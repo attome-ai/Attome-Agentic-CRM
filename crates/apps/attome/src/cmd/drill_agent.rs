@@ -221,6 +221,7 @@ pub trait DrillRunner: Send + Sync {
 }
 
 /// The runner that starts this same binary as a child process.
+#[derive(Debug)]
 pub struct ChildRunner {
     config: AgentConfig,
     config_path: PathBuf,

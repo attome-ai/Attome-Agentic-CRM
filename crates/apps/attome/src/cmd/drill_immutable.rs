@@ -23,7 +23,7 @@ use std::path::Path;
 use serde::Deserialize;
 use uuid::Uuid;
 
-/// The recovery credential file. No `Debug`: it holds a secret.
+/// The recovery credential file. Its `Debug` redacts the keys.
 #[derive(Deserialize)]
 pub struct RecoveryCredential {
     #[serde(default)]
@@ -35,6 +35,19 @@ pub struct RecoveryCredential {
     pub secret_key: String,
     #[serde(default = "yes")]
     pub verify_ssl: bool,
+}
+
+impl std::fmt::Debug for RecoveryCredential {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RecoveryCredential")
+            .field("endpoint", &self.endpoint)
+            .field("region", &self.region)
+            .field("bucket", &self.bucket)
+            .field("access_key", &"<redacted>")
+            .field("secret_key", &"<redacted>")
+            .field("verify_ssl", &self.verify_ssl)
+            .finish()
+    }
 }
 
 fn yes() -> bool {

@@ -54,6 +54,7 @@ pub trait Runner {
 }
 
 /// The real runner.
+#[derive(Debug)]
 pub struct System;
 
 impl Runner for System {

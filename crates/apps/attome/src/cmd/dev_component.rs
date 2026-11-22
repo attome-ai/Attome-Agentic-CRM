@@ -171,6 +171,7 @@ fn sources(folder: &Path) -> BTreeMap<PathBuf, SystemTime> {
 }
 
 /// One `attome dev` session on a component project.
+#[derive(Debug)]
 pub struct ComponentDev {
     pub folder: PathBuf,
     pub app: String,
@@ -308,6 +309,10 @@ fn tempdir_with(relative: &str, text: &str) -> Result<Staging, String> {
 }
 
 /// Watches `dev`'s sources and rebuilds after each settled change.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the CLI's own thread polls the folder; no async task runs on it"
+)]
 pub fn watch(dev: &ComponentDev, runtime: &tokio::runtime::Runtime, once: bool) {
     let mut seen = sources(&dev.folder);
     dev.cycle(runtime);

@@ -945,7 +945,7 @@ mod tests {
         let written = at("2026-11-06T02:00:00Z");
         let live = Some(at("2026-11-06T11:59:00Z"));
         let restored = Some(at("2026-11-06T01:59:30Z"));
-        assert_eq!(rpo_seconds(live, restored, written, now), 36_570.0);
+        assert_eq!(rpo_seconds(live, restored, written, now), 35_970.0);
         // A copy newer than live (clock skew) never reads negative.
         assert_eq!(rpo_seconds(restored, live, written, now), 0.0);
         // No audit rows: the archive's age stands in.
