@@ -6556,19 +6556,6 @@ pub fn register_job_types() {
             tracing::error!(%error, "job type registration failed");
         }
         if let Err(error) = attome_core::jobs::JOB_TYPES.register(
-            BASE_REINDEX,
-            |state: EngineState, job: attome_jobs::RegisteredJob| async move {
-                let payload: attome_records::base_index::ReindexJob = job.payload()?;
-                let written = attome_records::base_index::reindex(&state, &payload.base)
-                    .await
-                    .map_err(|e| Box::new(e) as attome_jobs::registry::BoxError)?;
-                tracing::info!(base = %payload.base, written, "base index rebuilt");
-                Ok::<(), attome_jobs::registry::BoxError>(())
-            },
-        ) {
-            tracing::error!(%error, "job type registration failed");
-        }
-        if let Err(error) = attome_core::jobs::JOB_TYPES.register(
             SALES_ORGCHART_DRAFT,
             |state: EngineState, job: attome_jobs::RegisteredJob| async move {
                 if !state.modules.load().has(attome_modules::MODULE_SALES) {

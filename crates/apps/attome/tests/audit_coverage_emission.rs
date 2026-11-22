@@ -289,6 +289,13 @@ const UNDRIVABLE: &[(&str, &str)] = &[
          `auth::federated_session` tail the OIDC link and MFA drivers exercise",
     ),
     (
+        "POST /api/v1/admin/extensions",
+        "stores the module in the object store before the event is written; this \
+         harness's storage config is a placeholder with no live bucket (attome-testapp \
+         tests/extensions.rs uploads versions; the publish and switch-off drivers below \
+         write the same Configuration event through the same audit helper)",
+    ),
+    (
         "POST /api/v1/admin/themes/{id}/assets",
         "writes the file to the object store before the event is written; this \
          harness's storage config is a placeholder with no live bucket \
@@ -425,6 +432,18 @@ const UNDRIVABLE: &[(&str, &str)] = &[
         "POST /api/v1/work-request/{id}/convert-to-project",
         "same gap as convert-to-ticket, plus attome_project is also a seeded \
          platform-bundle entity this harness does not provision",
+    ),
+    (
+        "PUT /api/v1/admin/integrations/whatsapp/templates/{template_id}/variables",
+        "an attome-integration route, which this harness answers 404 (the gap noted for \
+         systems/{id}/credential above); attome-testapp tests/whatsapp_template_variables.rs \
+         drives it and checks its Configuration/Update event",
+    ),
+    (
+        "POST /api/v1/contract/contracts/{id}/share-for-review",
+        "needs the contract-management pack's entities and the contract engine, which this \
+         harness does not install; attome-testapp tests/contract_negotiation.rs shares a \
+         contract and checks its Access/Create event",
     ),
 ];
 
@@ -590,6 +609,8 @@ struct Fx {
 
 async fn fixture() -> Option<Fx> {
     let mut config = test_config();
+    // AB9-T7: a production chaos run may be asked for only with game days on.
+    config.ops.chaos.production_game_days = true;
     let throwaway_url = attome_testkit::migrated_db_url()?;
     point_config_at(&mut config, &throwaway_url);
 
@@ -803,13 +824,7 @@ async fn provision_agent_entities_once(db: &attome_db::DbPool) {
         .execute(db)
         .await
         .expect("ai_agent.principal_ref");
-    for logicalname in [
-        "name",
-        "status",
-        "primary_model_ref",
-        "system_instructions",
-        "policy_ref",
-    ] {
+    for logicalname in ["name", "status", "system_instructions"] {
         ensure_attribute(
             db,
             agent,
@@ -836,6 +851,25 @@ async fn provision_agent_entities_once(db: &attome_db::DbPool) {
     )
     .await
     .expect("ensure_entity ai_agent_policy");
+    // Lookups, as the platform changeset defines them (uuid columns): the
+    // agent activation check reads both as uuids.
+    for (logicalname, target) in [("primary_model_ref", model), ("policy_ref", policy)] {
+        ensure_attribute(
+            db,
+            agent,
+            logicalname,
+            logicalname,
+            "lookup",
+            false,
+            false,
+            true,
+            true,
+            Some(target),
+            None,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("ensure_attribute ai_agent.{logicalname}: {e:?}"));
+    }
     let action_choices = json!({
         "choices": attome_ai::ActionRegistry::new()
             .all()
@@ -2122,36 +2156,245 @@ async fn publish_agent(fx: &Fx) {
     .await;
 }
 
+/// A fresh derived entity name.
+fn derived_name() -> String {
+    format!("dv_emit_{}", &Uuid::now_v7().simple().to_string()[20..])
+}
+
+/// A derived entity over `fx.entity` in `mode` (`live` or `stored`).
+async fn derived(fx: &Fx, mode: &str) -> String {
+    // A stored one queues its first fill, a job type the app registers.
+    attome::jobs::register_job_types();
+    let name = derived_name();
+    admin(
+        fx,
+        "PUT",
+        &format!("/api/v1/admin/derived-entities/{name}"),
+        Some(json!({
+            "anchor": fx.entity,
+            "condition": "startswith(title, \"emission\")",
+            "mode": mode,
+        })),
+    )
+    .await;
+    name
+}
+
+/// The `entity_info` id of `logicalname`.
+async fn entity_id(fx: &Fx, logicalname: &str) -> Uuid {
+    sqlx::query_scalar("SELECT id FROM entity_info WHERE logicalname = $1")
+        .bind(logicalname)
+        .fetch_one(&fx.base.db)
+        .await
+        .expect("the entity's id")
+}
+
+fn extension_name() -> String {
+    format!("ext_emit_{}", &Uuid::now_v7().simple().to_string()[20..])
+}
+
+/// A draft version 1 of a fresh extension, seeded as an upload leaves it
+/// (publishing and switching off never read the module).
+async fn extension_draft(fx: &Fx) -> String {
+    let name = extension_name();
+    sqlx::query(
+        "INSERT INTO extension (name, version, module_key, module_sha256, manifest, created_by) \
+         VALUES ($1, 1, $2, $3, '{}', $4)",
+    )
+    .bind(&name)
+    .bind(format!("extensions/{name}/1.wasm"))
+    .bind("00".repeat(32))
+    .bind(fx.admin_id)
+    .execute(&fx.base.db)
+    .await
+    .expect("seed an extension draft");
+    name
+}
+
 async fn drive(fx: &Fx, key: &str) -> Option<(Request<Body>, Option<StatusCode>)> {
     let t = Some(fx.admin_token.as_str());
     const S: &str = "/api/v1/admin/security";
     let req = match key {
-        // ── J5-T3: a WhatsApp template's variable map (Configuration Update) ─
-        "PUT /api/v1/admin/integrations/whatsapp/templates/{template_id}/variables" => {
-            // The route reads only the template; its number (an
-            // `integration_system` row, a pack entity this harness does not
-            // provision) is named by id alone.
-            let system = Uuid::now_v7();
-            let template: Uuid = sqlx::query_scalar(
-                "INSERT INTO whatsapp_template (system_id, name, language, category, components, variables) \
-                 VALUES ($1, 'order_ready', 'en', 'UTILITY', '[]', ARRAY['body.1']) RETURNING id",
+        // ── A26: derived entities (Configuration Update / HardDelete) ───────
+        "PUT /api/v1/admin/derived-entities/{name}" => request(
+            "PUT",
+            &format!("/api/v1/admin/derived-entities/{}", derived_name()),
+            t,
+            Some(json!({"anchor": fx.entity, "condition": "startswith(title, \"emission\")"})),
+        ),
+        "DELETE /api/v1/admin/derived-entities/{name}" => {
+            let name = derived(fx, "live").await;
+            request(
+                "DELETE",
+                &format!("/api/v1/admin/derived-entities/{name}"),
+                t,
+                None,
             )
-            .bind(system)
+        }
+        // A stored one, paused as A26-T2's surge guard leaves it.
+        "POST /api/v1/admin/derived-entities/{name}/resume" => {
+            let name = derived(fx, "stored").await;
+            sqlx::query("UPDATE derived_entity SET paused_at = now() WHERE name = $1")
+                .bind(&name)
+                .execute(&fx.base.db)
+                .await
+                .expect("pause the derived entity");
+            request(
+                "POST",
+                &format!("/api/v1/admin/derived-entities/{name}/resume"),
+                t,
+                None,
+            )
+        }
+        // ── A1: a lookup becomes a many-to-many (Configuration Create) ──────
+        "POST /api/v1/admin/entities/{entity_id}/refactor/to-many-to-many" => {
+            let target = second_entity(fx).await;
+            let holder = second_entity(fx).await;
+            let target_id = entity_id(fx, &target).await;
+            let holder_id = entity_id(fx, &holder).await;
+            admin(
+                fx,
+                "POST",
+                &format!("/api/v1/admin/entities/{holder_id}/fields"),
+                Some(json!({
+                    "logicalname": "org_ref", "name": "Org", "field_type": "lookup",
+                    "lookup_entity_ref": target_id,
+                })),
+            )
+            .await;
+            let registry = attome_core::build_registry(&fx.base.db)
+                .await
+                .expect("build metadata registry");
+            fx.xrm.entities.swap(registry);
+            request(
+                "POST",
+                &format!("/api/v1/admin/entities/{holder_id}/refactor/to-many-to-many"),
+                t,
+                Some(json!({
+                    "lookup": "org_ref", "name": format!("{holder}_orgs"),
+                    "role_a": "Member", "role_b": "Organisation",
+                })),
+            )
+        }
+        // ── Y5: the clean-exit export and the deletion it unlocks ───────────
+        "POST /api/v1/admin/exit/export" => {
+            attome::jobs::register_job_types();
+            // One export at a time: an earlier run's queued one is finished.
+            sqlx::query(
+                "UPDATE exit_export SET status = 'failed' \
+                  WHERE status IN ('queued', 'running', 'deleting')",
+            )
+            .execute(&fx.base.db)
+            .await
+            .expect("finish earlier exports");
+            request("POST", "/api/v1/admin/exit/export", t, None)
+        }
+        // A finished export, and two other administrators to approve.
+        "POST /api/v1/admin/exit/delete" => {
+            let export = Uuid::now_v7();
+            let sha = "ab".repeat(32);
+            sqlx::query(
+                "INSERT INTO exit_export (id, status, requested_by, sha256) \
+                 VALUES ($1, 'done', $2, $3)",
+            )
+            .bind(export)
+            .bind(fx.admin_id)
+            .bind(&sha)
+            .execute(&fx.base.db)
+            .await
+            .expect("seed a finished export");
+            changeset_author(fx).await;
+            changeset_author(fx).await;
+            request(
+                "POST",
+                "/api/v1/admin/exit/delete",
+                t,
+                Some(json!({"export_id": export, "export_sha256": sha})),
+            )
+        }
+        // ── Y10: extensions (Configuration Create / Update) ─────────────────
+        "POST /api/v1/admin/extensions/{name}/versions/{version}/publish" => {
+            let name = extension_draft(fx).await;
+            request(
+                "POST",
+                &format!("/api/v1/admin/extensions/{name}/versions/1/publish"),
+                t,
+                None,
+            )
+        }
+        "POST /api/v1/admin/extensions/{name}/off" => {
+            let name = extension_draft(fx).await;
+            request(
+                "POST",
+                &format!("/api/v1/admin/extensions/{name}/off"),
+                t,
+                None,
+            )
+        }
+        // ── next best actions (Configuration Create / SoftDelete) ───────────
+        "POST /api/v1/admin/predict/next-actions" => request(
+            "POST",
+            "/api/v1/admin/predict/next-actions",
+            t,
+            Some(json!({"entity": fx.entity, "name": uniq("next-action"), "action": {}})),
+        ),
+        "DELETE /api/v1/admin/predict/next-actions/{id}" => {
+            let created = admin(
+                fx,
+                "POST",
+                "/api/v1/admin/predict/next-actions",
+                Some(json!({"entity": fx.entity, "name": uniq("next-action"), "action": {}})),
+            )
+            .await;
+            request(
+                "DELETE",
+                &format!("/api/v1/admin/predict/next-actions/{}", id_of(&created)),
+                t,
+                None,
+            )
+        }
+        // ── unit ownership: the unit backfill, queued (Configuration Update) ─
+        "POST /api/v1/admin/security/ownership/{entity}/prepare" => {
+            attome::jobs::register_job_types();
+            request(
+                "POST",
+                &format!("/api/v1/admin/security/ownership/{}/prepare", fx.entity),
+                t,
+                None,
+            )
+        }
+        // ── AB9-T7: a production chaos run's approval (Security Submitted) ──
+        // The fixture turns production game days on; the Operations role
+        // approves.
+        "POST /api/v1/ops/chaos/requests" => {
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM role WHERE name = 'Operations' AND is_deleted = false)",
+            )
             .fetch_one(&fx.base.db)
             .await
-            .expect("seed a template");
-            with_if_match(
-                request(
-                    "PUT",
-                    &format!("/api/v1/admin/integrations/whatsapp/templates/{template}/variables"),
-                    t,
-                    Some(json!({"variable_map": {"body.1": "first_name"}})),
+            .expect("look for the Operations role");
+            if !exists {
+                admin(
+                    fx,
+                    "POST",
+                    "/api/v1/admin/security/roles",
+                    Some(json!({"name": "Operations"})),
+                )
+                .await;
+            }
+            request(
+                "POST",
+                "/api/v1/ops/chaos/requests",
+                t,
+                Some(
+                    json!({"fault": "process-kill", "duration_secs": 60, "reason": "emission test"}),
                 ),
-                0,
             )
         }
         // ── A1-T5: a base's index rebuild, queued (Configuration Update) ─────
         "POST /api/v1/admin/bases/{base}/reindex" => {
+            // The route queues `base_reindex`, a job type the app registers.
+            attome::jobs::register_job_types();
             request("POST", "/api/v1/admin/bases/note/reindex", t, None)
         }
         // ── attome-profiler ───────────────────────────────────────────────────
@@ -4310,6 +4553,33 @@ async fn drive(fx: &Fx, key: &str) -> Option<(Request<Body>, Option<StatusCode>)
                     &format!("/{}/api/v1/me/consent", portal.keyword),
                     None,
                     Some(json!({"terms_version": "v1"})),
+                ),
+                &cookies,
+            )
+        }
+        // G12-T2: the user keeps a password, so the link is not the last way in.
+        "DELETE /{keyword}/api/v1/me/identities/{id}" => {
+            let (portal, user, email) = portal_with_active_user(fx).await;
+            let link = Uuid::now_v7();
+            sqlx::query(
+                "INSERT INTO webportal_identity \
+                   (id, webportal_id, webportal_user_id, provider_key, issuer, subject) \
+                 VALUES ($1, $2, $3, 'oidc', 'https://idp.example', $4)",
+            )
+            .bind(link)
+            .bind(portal.id)
+            .bind(user)
+            .bind(link.to_string())
+            .execute(&fx.base.db)
+            .await
+            .expect("link an identity");
+            let cookies = portal_login(fx, &portal.keyword, &email).await;
+            with_cookies(
+                request(
+                    "DELETE",
+                    &format!("/{}/api/v1/me/identities/{link}", portal.keyword),
+                    None,
+                    None,
                 ),
                 &cookies,
             )

@@ -116,6 +116,17 @@ async fn share(app: &TestApp, contract: Uuid) -> Uuid {
         )
         .await;
     assert_eq!(code, StatusCode::CREATED, "{body}");
+    // Its declared Access + Create event, naming the contract (the audit
+    // emission harness installs no contract pack, so this is its proof).
+    let events: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_ingest WHERE payload->>'category' = 'Access' \
+           AND payload->>'operation' = 'Create' AND payload->>'record_id' = $1",
+    )
+    .bind(contract.to_string())
+    .fetch_one(app.db())
+    .await
+    .unwrap();
+    assert!(events >= 1, "the share wrote its Access event");
     body["link_id"].as_str().unwrap().parse().unwrap()
 }
 
