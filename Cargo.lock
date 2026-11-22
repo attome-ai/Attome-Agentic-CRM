@@ -2683,6 +2683,7 @@ dependencies = [
  "chrono",
  "ed25519-dalek 3.0.0",
  "hex",
+ "hmac 0.12.1",
  "jsonwebtoken",
  "object_store",
  "rust_decimal",

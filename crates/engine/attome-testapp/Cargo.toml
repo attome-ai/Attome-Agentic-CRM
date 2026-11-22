@@ -88,6 +88,8 @@ ed25519-dalek.workspace = true
 # Y5-T5: reading the clean-exit archive and checking its hash.
 hex.workspace = true
 sha2.workspace = true
+# F8-T5: signing a shop webhook.
+hmac.workspace = true
 zip.workspace = true
 rust_decimal.workspace = true
 tracing-subscriber.workspace = true
