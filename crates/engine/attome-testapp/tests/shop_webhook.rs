@@ -72,7 +72,10 @@ async fn connection_and_hook(app: &TestApp) -> (Uuid, String) {
             })),
         )
         .await;
-    assert!(status.is_success(), "create the connection: {status} {connection}");
+    assert!(
+        status.is_success(),
+        "create the connection: {status} {connection}"
+    );
     let connection_id = Uuid::parse_str(connection["id"].as_str().unwrap()).unwrap();
 
     let name = format!("shop-{}", Uuid::now_v7().simple());
@@ -144,7 +147,11 @@ fn replayed_webhook_creates_one_order() {
         let (first, accepted) = deliver(&app, &name, &headers).await;
         assert_eq!(first, StatusCode::ACCEPTED, "{accepted}");
         let (replay, refused) = deliver(&app, &name, &headers).await;
-        assert_eq!(replay, StatusCode::CONFLICT, "a replay is refused: {refused}");
+        assert_eq!(
+            replay,
+            StatusCode::CONFLICT,
+            "a replay is refused: {refused}"
+        );
 
         let received = events(&app, &name).await;
         assert_eq!(received.len(), 1, "one inbox event for two deliveries");
@@ -205,7 +212,10 @@ fn unsigned_webhook_is_401() {
         .await;
         assert_eq!(forged, StatusCode::UNAUTHORIZED);
 
-        assert!(events(&app, &name).await.is_empty(), "nothing reached the inbox");
+        assert!(
+            events(&app, &name).await.is_empty(),
+            "nothing reached the inbox"
+        );
         assert_eq!(sync_jobs(&app, connection).await, 0, "nothing queued");
     });
 }
