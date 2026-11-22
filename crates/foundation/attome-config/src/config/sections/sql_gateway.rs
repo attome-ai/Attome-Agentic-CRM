@@ -94,8 +94,14 @@ mod tests {
     fn enabled_needs_a_loopback_bind_and_a_bounded_pool() {
         assert!(section(true, "127.0.0.1:5433", 8).check().is_ok());
         assert!(section(true, "[::1]:5433", 8).check().is_ok());
-        assert_eq!(section(true, "0.0.0.0:5433", 8).check().unwrap_err().0, "sql_gateway.bind");
-        assert_eq!(section(true, "5433", 8).check().unwrap_err().0, "sql_gateway.bind");
+        assert_eq!(
+            section(true, "0.0.0.0:5433", 8).check().unwrap_err().0,
+            "sql_gateway.bind"
+        );
+        assert_eq!(
+            section(true, "5433", 8).check().unwrap_err().0,
+            "sql_gateway.bind"
+        );
         assert_eq!(
             section(true, "127.0.0.1:5433", 0).check().unwrap_err().0,
             "sql_gateway.max_connections"

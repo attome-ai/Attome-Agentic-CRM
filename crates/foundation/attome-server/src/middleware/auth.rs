@@ -91,6 +91,21 @@ pub struct CookieSession;
 /// below can attach `ApiKeyIdentity` for usage analytics, and `quota` (S10-T1)
 /// is the key's own per-minute budget; every check this function performs is
 /// unchanged and still keyed on `user_id`/the row it resolves internally.
+/// Y3-T1: an API key checked as the HTTP API checks `X-API-Key`, for a
+/// caller outside HTTP (the SQL gateway's sign-in): the key's user, or
+/// `Unauthorized` (unknown key, wrong secret, revoked, expired, disabled
+/// user) or `Forbidden` (an IP outside the key's allow-list).
+pub async fn authenticate_api_key(
+    state: &AppState,
+    public_key: &str,
+    secret: &str,
+    caller_ip: Option<IpAddr>,
+) -> Result<Uuid, AppError> {
+    resolve_api_key(state, public_key, secret, caller_ip)
+        .await
+        .map(|(user_id, _, _)| user_id)
+}
+
 async fn resolve_api_key(
     state: &AppState,
     public_key: &str,

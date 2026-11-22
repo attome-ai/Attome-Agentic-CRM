@@ -61,7 +61,11 @@ async fn grant(app: &TestApp, user: Uuid, key: &str) {
     app.state.base.security.invalidate(user).await;
 }
 
-async fn connect(addr: SocketAddr, user: &str, password: &str) -> Result<sqlx::PgConnection, sqlx::Error> {
+async fn connect(
+    addr: SocketAddr,
+    user: &str,
+    password: &str,
+) -> Result<sqlx::PgConnection, sqlx::Error> {
     sqlx::PgConnection::connect(&format!(
         "postgres://{user}:{password}@{addr}/attome?sslmode=disable"
     ))
@@ -88,7 +92,11 @@ fn bi_clients_read_only_what_their_user_may() {
 
         let marker = format!("Gateway Co {}", Uuid::now_v7().simple());
         let (status, body) = app
-            .request(Method::POST, "/api/v1/account", Some(json!({ "name": marker })))
+            .request(
+                Method::POST,
+                "/api/v1/account",
+                Some(json!({ "name": marker })),
+            )
             .await;
         assert!(status.is_success(), "{status}: {body}");
 
@@ -101,7 +109,9 @@ fn bi_clients_read_only_what_their_user_may() {
         assert!(refused.is_err(), "no {PRIVILEGE}: refused at sign-in");
 
         // The administrator reads the account as a table.
-        let mut admin = connect(addr, &admin_key, &admin_secret).await.expect("sign in");
+        let mut admin = connect(addr, &admin_key, &admin_secret)
+            .await
+            .expect("sign in");
         let rows = admin
             .fetch_all(format!("SELECT name FROM account WHERE name = '{marker}'").as_str())
             .await
@@ -122,7 +132,12 @@ fn bi_clients_read_only_what_their_user_may() {
             .await;
         assert!(bound.is_err(), "bound parameters are not taken yet");
         // A platform table that is no entity view stays out of reach.
-        assert!(admin.fetch_all("SELECT secret_hash FROM api_key").await.is_err());
+        assert!(
+            admin
+                .fetch_all("SELECT secret_hash FROM api_key")
+                .await
+                .is_err()
+        );
         admin.close().await.ok();
 
         // An author with no read on accounts sees no account view.
@@ -131,17 +146,26 @@ fn bi_clients_read_only_what_their_user_may() {
             .await
             .expect("an author signs in");
         assert!(
-            analyst_conn.fetch_all("SELECT name FROM account").await.is_err(),
+            analyst_conn
+                .fetch_all("SELECT name FROM account")
+                .await
+                .is_err(),
             "no account.read: no account view"
         );
-        let one = analyst_conn.fetch_one("SELECT 1 AS n").await.expect("a plain select");
+        let one = analyst_conn
+            .fetch_one("SELECT 1 AS n")
+            .await
+            .expect("a plain select");
         assert_eq!(one.try_get::<String, _>("n").unwrap(), "1");
         analyst_conn.close().await.ok();
 
-        // Every query is audited, by fingerprint, never by text.
+        // Every query is audited, by fingerprint, never by text. (The marker is
+        // also the account's name, so the account's own create event holds it;
+        // only the gateway's events are checked for it.)
         let (events, leaked): (i64, i64) = sqlx::query_as(
             "SELECT count(*) FILTER (WHERE payload->>'event_name' = $1), \
-                    count(*) FILTER (WHERE payload::text LIKE '%' || $2 || '%') \
+                    count(*) FILTER (WHERE payload->>'event_name' = $1 \
+                                     AND payload::text LIKE '%' || $2 || '%') \
                FROM audit_ingest",
         )
         .bind(EVENT)

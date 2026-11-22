@@ -146,6 +146,20 @@ async fn async_main() -> Result<(), Box<dyn std::error::Error>> {
     // A second handle for the search-index drain arm, taken here because the
     // worker builders below consume `attome_state`.
     let drain_state = attome_state.clone();
+    // Y3-T1: the SQL gateway, dark unless configured; `AppConfig::validate`
+    // has already refused a non-loopback bind.
+    if config.sql_gateway.enabled
+        && let Some(bind) = config.sql_gateway.bind_addr()
+    {
+        attome_sqlgateway::start(
+            attome_state.clone(),
+            attome_sqlgateway::GatewayConfig {
+                bind,
+                max_connections: usize::try_from(config.sql_gateway.max_connections).unwrap_or(1),
+            },
+        )
+        .await?;
+    }
     // P-license-enforcement-hardening Phase 5 (d): `auth::public_routes`
     // needs the live license handle for seat enforcement — cloned before
     // `system.core_routes()` below consumes `system`, same reasoning as

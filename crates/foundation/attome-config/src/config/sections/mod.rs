@@ -27,6 +27,7 @@ pub(crate) mod ops;
 pub(crate) mod platform;
 pub(crate) mod portal;
 pub(crate) mod shed;
+pub(crate) mod sql_gateway;
 pub(crate) mod storage;
 pub(crate) mod webchat;
 pub(crate) mod webcrawl;

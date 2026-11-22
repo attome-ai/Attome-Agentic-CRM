@@ -42,12 +42,12 @@ use pgwire::api::auth::{
 };
 use pgwire::api::portal::Portal;
 use pgwire::api::query::{ExtendedQueryHandler, SimpleQueryHandler};
-use pgwire::api::stmt::{NoopQueryParser, StoredStatement};
-use pgwire::api::store::PortalStore;
 use pgwire::api::results::{
     DataRowEncoder, DescribePortalResponse, DescribeStatementResponse, FieldFormat, FieldInfo,
     QueryResponse, Response,
 };
+use pgwire::api::stmt::{NoopQueryParser, StoredStatement};
+use pgwire::api::store::PortalStore;
 use pgwire::api::{ClientInfo, ClientPortalStore, PgWireServerHandlers, Type};
 use pgwire::error::{ErrorInfo, PgWireError, PgWireResult};
 use pgwire::messages::{PgWireBackendMessage, PgWireFrontendMessage};
@@ -119,7 +119,10 @@ impl AuthSource<Uuid> for KeySource {
             Ok(user_id) => {
                 let ctx = context(&self.state, user_id).await.map_err(to_wire)?;
                 if !may_query(&ctx) {
-                    return Err(user_error("42501", "permission denied: the key's user lacks attome_report.author_sql"));
+                    return Err(user_error(
+                        "42501",
+                        "permission denied: the key's user lacks attome_report.author_sql",
+                    ));
                 }
                 Ok(Some(user_id))
             }
@@ -185,14 +188,18 @@ fn fingerprint(sql: &str) -> String {
 fn to_response(run: SqlRun) -> PgWireResult<Response> {
     let fields: Arc<Vec<FieldInfo>> = Arc::new(fields_of(&run));
     let mut rows = Vec::with_capacity(run.rows.len());
+    // One encoder, reused per row (pgwire 0.37+).
+    let mut encoder = DataRowEncoder::new(fields.clone());
     for row in &run.rows {
-        let mut encoder = DataRowEncoder::new(fields.clone());
         for name in &run.columns {
             encoder.encode_field(&row.get(name).and_then(text_value))?;
         }
-        rows.push(encoder.finish());
+        rows.push(Ok(encoder.take_row()));
     }
-    Ok(Response::Query(QueryResponse::new(fields, stream::iter(rows))))
+    Ok(Response::Query(QueryResponse::new(
+        fields,
+        stream::iter(rows),
+    )))
 }
 
 /// Writes the query's audit event.
@@ -205,7 +212,11 @@ async fn audit(state: &EngineState, user_id: Uuid, sql: &str, outcome: &Result<S
             run.rows.len(),
             if run.truncated { " (capped)" } else { "" }
         ),
-        Err(_) => format!("sha256 {} chars {} failed", fingerprint(sql), sql.chars().count()),
+        Err(_) => format!(
+            "sha256 {} chars {} failed",
+            fingerprint(sql),
+            sql.chars().count()
+        ),
     };
     let event = attome_audit::BusinessEvent::new(
         "attome_report",
@@ -223,8 +234,12 @@ async fn audit(state: &EngineState, user_id: Uuid, sql: &str, outcome: &Result<S
     });
     let written = async {
         let mut tx = attome_db::tx::begin(&state.base.db).await?;
-        attome_audit::write_business_event_in_tx(&mut tx, &attome_audit::audit_service(state), event)
-            .await?;
+        attome_audit::write_business_event_in_tx(
+            &mut tx,
+            &attome_audit::audit_service(state),
+            event,
+        )
+        .await?;
         attome_db::tx::commit(tx).await
     }
     .await;
@@ -238,6 +253,14 @@ pub struct Gateway {
     state: EngineState,
     driver: AuthDriver<DefaultServerParameterProvider, Uuid>,
     cleartext: CleartextPasswordAuth<KeySource>,
+}
+
+impl std::fmt::Debug for Gateway {
+    // The handlers hold the engine state and the sign-in drivers; neither is
+    // useful (or safe) to print.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Gateway").finish_non_exhaustive()
+    }
 }
 
 impl Gateway {
@@ -255,7 +278,11 @@ impl Gateway {
 
 #[async_trait]
 impl StartupHandler for Gateway {
-    async fn on_startup<C>(&self, client: &mut C, message: PgWireFrontendMessage) -> PgWireResult<()>
+    async fn on_startup<C>(
+        &self,
+        client: &mut C,
+        message: PgWireFrontendMessage,
+    ) -> PgWireResult<()>
     where
         C: ClientInfo + Sink<PgWireBackendMessage> + Unpin + Send + Sync,
         C::Error: Debug,
@@ -281,9 +308,9 @@ impl StartupHandler for Gateway {
                             .complete_authentication(client, final_message)
                             .await
                     }
-                    AuthOutcome::Authenticated { identity: None, .. } => Err(
-                        PgWireError::InvalidPassword(String::new()),
-                    ),
+                    AuthOutcome::Authenticated { identity: None, .. } => {
+                        Err(PgWireError::InvalidPassword(String::new()))
+                    }
                     AuthOutcome::InProgress => Ok(()),
                 }
             }
@@ -345,7 +372,9 @@ impl SimpleQueryHandler for Gateway {
             return Ok(vec![Response::EmptyQuery]);
         }
         let user = client.session_extensions().get::<GatewayUser>();
-        let run = self.run_as(user, query, RunOptions::default(), true).await?;
+        let run = self
+            .run_as(user, query, RunOptions::default(), true)
+            .await?;
         Ok(vec![to_response(run)?])
     }
 }
@@ -521,9 +550,18 @@ mod gateway_tests {
         assert_eq!(text_value(&Value::Null), None);
         assert_eq!(text_value(&Value::Bool(true)).as_deref(), Some("t"));
         assert_eq!(text_value(&Value::Bool(false)).as_deref(), Some("f"));
-        assert_eq!(text_value(&serde_json::json!(12.5)).as_deref(), Some("12.5"));
-        assert_eq!(text_value(&serde_json::json!("Riyadh")).as_deref(), Some("Riyadh"));
-        assert_eq!(text_value(&serde_json::json!([1, 2])).as_deref(), Some("[1,2]"));
+        assert_eq!(
+            text_value(&serde_json::json!(12.5)).as_deref(),
+            Some("12.5")
+        );
+        assert_eq!(
+            text_value(&serde_json::json!("Riyadh")).as_deref(),
+            Some("Riyadh")
+        );
+        assert_eq!(
+            text_value(&serde_json::json!([1, 2])).as_deref(),
+            Some("[1,2]")
+        );
     }
 
     #[test]
@@ -531,7 +569,10 @@ mod gateway_tests {
         let print = fingerprint("select name from account where name = 'Secret Co'");
         assert_eq!(print.len(), 64);
         assert!(!print.contains("Secret"));
-        assert_eq!(print, fingerprint("select name from account where name = 'Secret Co'"));
+        assert_eq!(
+            print,
+            fingerprint("select name from account where name = 'Secret Co'")
+        );
     }
 
     #[test]

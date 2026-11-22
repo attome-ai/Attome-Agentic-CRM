@@ -22,6 +22,11 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `attome_metric.certify`.
 
 ### Added
+- The SQL gateway (Y3-T1): BI tools connect over the PostgreSQL wire protocol, signing in with an API
+  key (user name the public part, password the secret) whose user has `attome_report.author_sql`;
+  every query runs through the secured SQL runner and is audited by fingerprint, never its text. Off
+  by default (`sql_gateway.enabled`), loopback bind only, simple and extended protocol, no bound
+  parameters yet. See `docs/sql-gateway.md`.
 - `attome drill recover` (AB3-T3): with an approved disaster approval or two named people, restores the backup
   into a new or side-copy database, proves the configuration's secrets resolve and the server binary's digest,
   and writes `recover-state.json` for the next step.

@@ -48,6 +48,7 @@
 - [Device sign-in](device-sign-in.md): the CLI and the mail add-ins signing a person in with the RFC 8628 device grant, approved from a signed-in browser.
 - [Pages](pages.md): component pages, their bindings to views, queries, entities and the record, and an entity's record page such as the crm pack's Account 360.
 - [SQL reports](sql-reports.md): report authors writing SQL that reads only what they can read, and how PostgreSQL keeps it so.
+- [SQL gateway](sql-gateway.md): BI tools connecting over the PostgreSQL wire protocol with an API key, every query through the secured SQL runner; off by default.
 - [Packages](packages.md): building, signing, publishing and installing packages with `attome package`.
 - [Partners](partners.md): deal registration conflicts, decisions, protection and lapse.
 - [Polymorphic lookups](polymorphic-lookups.md): fields that point at a record of several entities, their targets and per-target delete rules.

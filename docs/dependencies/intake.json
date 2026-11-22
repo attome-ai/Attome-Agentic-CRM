@@ -343,6 +343,102 @@
       "licence": "ISC",
       "maintenance": "Pulled in by maplibre-gl, which pins and updates it.",
       "windows_native": true
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "pgwire",
+      "reason": "Y3-T1: the SQL gateway (attome-sqlgateway) speaks the PostgreSQL wire protocol (startup, cleartext password, simple and extended query) through this library; ring features only, never the aws-lc-rs default.",
+      "licence": "MIT OR Apache-2.0",
+      "maintenance": "Active; frequent releases (0.42.1, 2026-10), widely used by Rust databases that speak the Postgres protocol.",
+      "windows_native": true
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "postgres-types",
+      "reason": "Y3-T1: the SQL gateway (attome-sqlgateway): pgwire's type and wire-encoding definitions.",
+      "licence": "MIT OR Apache-2.0",
+      "maintenance": "Part of rust-postgres, maintained with tokio-postgres.",
+      "windows_native": true
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "postgres-protocol",
+      "reason": "Y3-T1: the SQL gateway (attome-sqlgateway): the message codec under postgres-types.",
+      "licence": "MIT OR Apache-2.0",
+      "maintenance": "Part of rust-postgres, maintained with tokio-postgres.",
+      "windows_native": true
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "pg_interval",
+      "reason": "Y3-T1: the SQL gateway (attome-sqlgateway): pgwire's PostgreSQL interval type.",
+      "licence": "MIT",
+      "maintenance": "Small, stable; released 2026-06.",
+      "windows_native": true
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "derive-new",
+      "reason": "Y3-T1: the SQL gateway (attome-sqlgateway): a derive macro pgwire uses for its constructors (build time only).",
+      "licence": "MIT",
+      "maintenance": "Stable, widely used.",
+      "windows_native": true
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "lazy-regex",
+      "reason": "Y3-T1: the SQL gateway (attome-sqlgateway): pgwire's compiled-once regular expressions.",
+      "licence": "MIT",
+      "maintenance": "Active; released 2026-10.",
+      "windows_native": true
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "lazy-regex-proc_macros",
+      "reason": "Y3-T1: the SQL gateway (attome-sqlgateway): the macros of lazy-regex (build time only).",
+      "licence": "MIT",
+      "maintenance": "Released in lock-step with lazy-regex.",
+      "windows_native": true
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "md5",
+      "reason": "Y3-T1: the SQL gateway (attome-sqlgateway): pgwire's MD5 password mechanism, which the gateway does not offer (it asks for the cleartext password and checks it against the stored API key hash).",
+      "licence": "Apache-2.0 OR MIT",
+      "maintenance": "Stable; released 2026-07.",
+      "windows_native": true
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "smol_str",
+      "reason": "Y3-T1: the SQL gateway (attome-sqlgateway): small-string type used inside pgwire.",
+      "licence": "MIT OR Apache-2.0",
+      "maintenance": "Maintained by the rust-analyzer team; released 2026-10.",
+      "windows_native": true
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "array-init",
+      "reason": "Y3-T1: the SQL gateway (attome-sqlgateway): array construction helper inside postgres-protocol.",
+      "licence": "MIT OR Apache-2.0",
+      "maintenance": "Small and stable.",
+      "windows_native": true
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "x509-certificate",
+      "reason": "Y3-T1: the SQL gateway (attome-sqlgateway): certificate parsing pgwire compiles in with its ring TLS features; the gateway runs without TLS (behind a proxy) and does not use it.",
+      "licence": "MPL-2.0",
+      "maintenance": "Maintained (released 2025-08); MPL-2.0 is file-level copyleft and allowed by deny.toml.",
+      "windows_native": true
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "bcder",
+      "reason": "Y3-T1: the SQL gateway (attome-sqlgateway): BER/DER encoding under x509-certificate.",
+      "licence": "BSD-3-Clause",
+      "maintenance": "Maintained by NLnet Labs; released 2026-06.",
+      "windows_native": true
     }
   ]
 }

@@ -3513,6 +3513,25 @@
       },
       "type": "object"
     },
+    "SqlGatewaySection": {
+      "properties": {
+        "bind": {
+          "default": "127.0.0.1:5433",
+          "type": "string"
+        },
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "max_connections": {
+          "default": 8,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
     "StandbyRegion": {
       "description": "AB2-T9: a standby cluster in another region, replicating the main one through Patroni's `standby_cluster`.",
       "properties": {
@@ -4048,6 +4067,10 @@
     "shed": {
       "$ref": "#/$defs/ShedSection",
       "description": "AB5-T7 — priority load shedding: slots per request class."
+    },
+    "sql_gateway": {
+      "$ref": "#/$defs/SqlGatewaySection",
+      "description": "Y3-T1 — the SQL gateway: the PostgreSQL wire protocol for BI tools, signed in\nwith an API key, every query through the secured SQL runner. Ships dark\n(`enabled: false`) and binds only to a loopback address. See\n`SqlGatewaySection`'s doc comment."
     },
     "storage": {
       "$ref": "#/$defs/StorageSection"

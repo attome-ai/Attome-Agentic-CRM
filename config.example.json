@@ -381,6 +381,12 @@
     "pg_dump": null,
     "files": true
   },
+  "sql_gateway": {
+    "_comment": "Y3-T1: the SQL gateway for BI tools (PostgreSQL wire protocol; user name = API key public part, password = its secret; the key's user needs attome_report.author_sql). Off by default. It has no TLS of its own, so bind must be a loopback address with a TLS-terminating proxy in front; do not expose it before the security review.",
+    "enabled": false,
+    "bind": "127.0.0.1:5433",
+    "max_connections": 8
+  },
   "_shed_comment": "AB5-T7: slots per request class; above interactive_high_water interactive requests in flight, reports, exports and AI calls run one at a time.",
   "shed": {
     "permits": { "report": 8, "export": 4, "ai": 8, "background": 4 },

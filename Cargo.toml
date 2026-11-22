@@ -61,6 +61,7 @@ members = [
     "crates/engine/attome-compliance",
     "crates/engine/attome-grc",
     "crates/engine/attome-search",
+    "crates/engine/attome-sqlgateway",
     "crates/engine/attome-report",
     "crates/engine/attome-docgen",
     "crates/engine/attome-document",
@@ -152,6 +153,7 @@ attome-compliance = { path = "crates/engine/attome-compliance" }
 attome-grc       = { path = "crates/engine/attome-grc" }
 attome-search    = { path = "crates/engine/attome-search" }
 attome-report    = { path = "crates/engine/attome-report" }
+attome-sqlgateway = { path = "crates/engine/attome-sqlgateway" }
 attome-docgen    = { path = "crates/engine/attome-docgen" }
 attome-document  = { path = "crates/engine/attome-document" }
 attome-api       = { path = "crates/engine/attome-api" }
@@ -193,6 +195,8 @@ mail-parser   = "0.9"
 tokio-rustls  = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
 webpki-roots  = "0.26"
 hex           = "0.4"
+# Y3-T1: the SQL gateway's wire protocol; ring, never the aws-lc-rs default (a native build).
+pgwire        = { version = "0.42", default-features = false, features = ["server-api-ring"] }
 hmac          = "0.12"
 http          = "1"
 # Z6-T6: upload thumbnails; pure Rust, three decoders only.

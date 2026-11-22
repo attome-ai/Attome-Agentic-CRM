@@ -628,6 +628,16 @@ AB5-T7 — priority load shedding: slots per request class.
 | `shed.permits.export` | integer | `4` |  |  |
 | `shed.permits.report` | integer | `8` |  |  |
 
+## `sql_gateway`
+
+Y3-T1 — the SQL gateway: the PostgreSQL wire protocol for BI tools, signed in with an API key, every query through the secured SQL runner. Ships dark (`enabled: false`) and binds only to a loopback address. See `SqlGatewaySection`'s doc comment.
+
+| Key | Type | Default | Secret | Description |
+|---|---|---|---|---|
+| `sql_gateway.bind` | string | `"127.0.0.1:5433"` |  |  |
+| `sql_gateway.enabled` | boolean | `false` |  |  |
+| `sql_gateway.max_connections` | integer | `8` |  |  |
+
 ## `storage`
 
 Required.

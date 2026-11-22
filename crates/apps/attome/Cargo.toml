@@ -81,6 +81,7 @@ attome-project.workspace        = true
 attome-records.workspace        = true
 attome-release.workspace        = true
 attome-report.workspace         = true
+attome-sqlgateway.workspace     = true
 attome-s2s.workspace            = true
 attome-search.workspace         = true
 attome-security.workspace       = true

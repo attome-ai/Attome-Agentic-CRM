@@ -61,6 +61,7 @@ pub use sections::observability::{
 pub use sections::ops::{ChaosSettings, OpsSection};
 pub use sections::portal::{CaptchaConfig, CaptchaProvider, PortalSection};
 pub use sections::shed::{ShedPermits, ShedSection};
+pub use sections::sql_gateway::SqlGatewaySection;
 pub use sections::storage::{
     AzureStorageSettings, GcsStorageSettings, LocalStorageSettings, S3Target, StorageBackend,
     StorageSection,
@@ -269,6 +270,12 @@ pub struct AppConfig {
     /// Wasmtime): fuel, memory and time.
     #[serde(default)]
     pub extensions: ExtensionsSection,
+    /// Y3-T1 — the SQL gateway: the PostgreSQL wire protocol for BI tools, signed in
+    /// with an API key, every query through the secured SQL runner. Ships dark
+    /// (`enabled: false`) and binds only to a loopback address. See
+    /// `SqlGatewaySection`'s doc comment.
+    #[serde(default)]
+    pub sql_gateway: SqlGatewaySection,
 
     /// BCF-5 (D-615) — the `${VAR}` names `from_file` left unresolved,
     /// recorded so the production profile can refuse boot even under

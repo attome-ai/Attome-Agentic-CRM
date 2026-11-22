@@ -40,6 +40,7 @@ attome-hr.workspace       = true
 # The marketing list, nurture and profile routes their tests call.
 attome-marketing.workspace = true
 attome-workforce.workspace = true
+attome-sqlgateway.workspace = true
 attome-modules.workspace  = true
 attome-ops.workspace      = true
 attome-partner.workspace  = true

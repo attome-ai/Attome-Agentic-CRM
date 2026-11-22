@@ -39,3 +39,4 @@ attome-sales -> attome-webcrawl  # account enrichment reads crawled company page
 attome-service -> attome-billing  # service raises or reads invoices
 attome-workflow -> attome-marketing  # journey steps run inside the workflow engine
 attome-workflow -> attome-sales  # sales steps (cadences) run inside the workflow engine
+attome-sqlgateway -> attome-report  # the gateway is a wire-protocol front for the report engine's secured SQL runner (Y3-T1); a second runner would be a second evaluator
