@@ -8,6 +8,9 @@ that makes it; the release gate's contract step refuses a release that breaks th
 ## [Unreleased]
 
 ### Breaking
+- `cache.backend = "memory"` is now refused at boot unless `ops.profile` is `solo` (AB5-T12): the
+  in-process store is private to one node, so on the team, ha or scale profiles a second node would
+  keep its own rate windows, nonces and revocations. Set `cache.backend = "redis"` there.
 - The shipped KPI queries now answer through the QuerySpec engine (V2-D1808): the service queue
   metrics name their queue column `work_queue_ref` (was `queue_ref`), the call trend reports name
   their week `day` (the start of the week bucket, was `week`), and a sum or average over no rows is
