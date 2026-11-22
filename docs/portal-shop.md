@@ -91,6 +91,35 @@ entry source `{"type": "event", "event_name": "cart.abandoned"}` picks it up and
 the cart is marked skipped. Changing the cart makes it eligible again. Nothing is sent by the sweep
 itself.
 
+## Store roles
+
+The sales pack (changeset 0036) adds four roles. Nobody holds them until an administrator assigns
+them, and the shop stays off until `commerce.enabled` is on.
+
+| Role | What it is for |
+|---|---|
+| Store Manager | Runs the store: shop connections, promotions, coupons, shipping, reviews, risk holds, and the products and orders it sells. |
+| Merchandiser | Keeps the catalogue and its offers: products, promotions, coupons and review moderation. |
+| Order Desk | Works the store orders: reads and updates them, decides risk holds, and reads what shapes them. |
+| Store Viewer | Reads the store and changes nothing. |
+
+A shopper is a portal user, not a holder of these roles. The shop routes take the person and their
+account from the portal sign-in, never from the request: a cart is that person's, and the orders
+listed are their account's.
+
+## Agent actions
+
+Three AI actions (`crates/engine/attome-ai/src/actions/commerce.rs`) serve shopper bots and staff:
+
+- `commerce.product_answer`: the orderable products whose name or SKU matches, read with the
+  caller's own access.
+- `commerce.order_track`: an order's status, only when the phone or email given is the order
+  contact's; a mismatch answers as not found, the same as an unknown number.
+- `commerce.draft_product_description`: an Arabic and an English description for a person to
+  review. Nothing is saved.
+
+No action changes a price, a promotion or a refund, or releases or cancels an order.
+
 ## Routes
 
 - `GET /{keyword}/api/v1/shop/catalogue?search=`
