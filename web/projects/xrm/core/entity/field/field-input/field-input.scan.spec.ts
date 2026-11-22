@@ -10,6 +10,8 @@ import { FieldInputComponent } from './field-input.component';
 import { scanToValues } from './scan-to-values';
 import { EntityService } from '@attome/xrm/core/entity/data';
 import { FileUploadService } from '../file-upload.service';
+import { ReadTextService } from '../read-text.service';
+import { NEVER, of } from 'rxjs';
 
 const MOCK_CURRENCY_SERVICE = {
   currencies: signal([{ code: 'USD', decimals: 2, symbol: '$', name: 'US Dollar', is_base: true }]),
@@ -58,6 +60,8 @@ describe('FieldInputComponent scanning (B16-T4)', () => {
       providers: [
         { provide: EntityService, useValue: {} },
         { provide: FileUploadService, useValue: {} },
+        // B16-T14: the field input asks once whether the deployment can read text; no here.
+        { provide: ReadTextService, useValue: { available: () => of(false), read: () => NEVER } },
         { provide: CurrencyService, useValue: MOCK_CURRENCY_SERVICE },
         { provide: LangService, useValue: { translate: (key: string) => key, isRtl: () => false } },
       ],

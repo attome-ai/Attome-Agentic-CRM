@@ -72,6 +72,8 @@ describe('FieldInputComponent — text input type (metadata over name heuristic)
         // service (and its own ApiService -> ATTOME_CONFIG dependency,
         // unprovided in this describe block) construct.
         { provide: FileUploadService, useValue: {} },
+        // B16-T14: the field input asks once whether the deployment can read text; no here.
+        { provide: ReadTextService, useValue: { available: () => of(false), read: () => NEVER } },
         { provide: CurrencyService, useValue: MOCK_CURRENCY_SERVICE },
         { provide: LangService, useValue: { translate: (key: string) => key } },
       ],
@@ -164,6 +166,8 @@ describe('FieldInputComponent — file field (P-file-upload-pipeline, D-144)', (
       imports: [HostComponent],
       providers: [
         { provide: FileUploadService, useValue: fileSvc },
+        // B16-T14: the field input asks once whether the deployment can read text; no here.
+        { provide: ReadTextService, useValue: { available: () => of(false), read: () => NEVER } },
         { provide: EntityService, useValue: {} },
         { provide: CurrencyService, useValue: MOCK_CURRENCY_SERVICE },
         { provide: LangService, useValue: { translate: (key: string) => key } },
@@ -315,6 +319,8 @@ describe('FieldInputComponent — U9 field types', () => {
       providers: [
         { provide: EntityService, useValue: {} },
         { provide: FileUploadService, useValue: { getDownloadUrl: vi.fn(() => of({ download_url: 'u' })) } },
+        // B16-T14: the field input asks once whether the deployment can read text; no here.
+        { provide: ReadTextService, useValue: { available: () => of(false), read: () => NEVER } },
         { provide: CurrencyService, useValue: MOCK_CURRENCY_SERVICE },
         { provide: LangService, useValue: { translate: (key: string) => key } },
       ],
@@ -405,6 +411,8 @@ describe('FieldInputComponent — business-rule policy (D-789)', () => {
       providers: [
         { provide: EntityService, useValue: {} },
         { provide: FileUploadService, useValue: {} },
+        // B16-T14: the field input asks once whether the deployment can read text; no here.
+        { provide: ReadTextService, useValue: { available: () => of(false), read: () => NEVER } },
         { provide: CurrencyService, useValue: MOCK_CURRENCY_SERVICE },
         { provide: LangService, useValue: { translate: (key: string) => key } },
         { provide: XRM_FIELD_POLICY, useValue: policy },
