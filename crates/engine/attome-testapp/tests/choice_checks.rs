@@ -15,30 +15,61 @@ use axum::http::{Method, StatusCode};
 use serde_json::json;
 use uuid::Uuid;
 
+/// An admin metadata write, retried while another test's metadata write
+/// holds the lock (409 "a metadata write is already in progress").
+async fn admin_write(
+    app: &TestApp,
+    method: Method,
+    path: &str,
+    body: serde_json::Value,
+) -> (StatusCode, serde_json::Value) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        let (status, answer) = app.request(method.clone(), path, Some(body.clone())).await;
+        let busy = status == StatusCode::CONFLICT
+            && answer
+                .to_string()
+                .contains("a metadata write is already in progress");
+        if !busy || std::time::Instant::now() > deadline {
+            return (status, answer);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+}
+
 /// An entity with a `stage` choice field of `choices`; answers the entity's
 /// name and id and the field's id.
 async fn choice_entity(app: &TestApp, choices: &[&str]) -> (String, Uuid, String) {
     let token = Uuid::now_v7().simple().to_string();
     let name = format!("chc_{}", &token[..12]);
-    let (status, entity) = app
-        .request(
-            Method::POST,
-            "/api/v1/admin/entities",
-            Some(json!({ "logicalname": name, "name": name })),
-        )
-        .await;
+    let (status, entity) = admin_write(
+        app,
+        Method::POST,
+        "/api/v1/admin/entities",
+        json!({ "logicalname": name, "name": name }),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED, "{entity}");
     let entity_id: Uuid = entity["id"].as_str().unwrap().parse().unwrap();
-    let (status, field) = app
-        .request(
-            Method::POST,
-            &format!("/api/v1/admin/entities/{entity_id}/fields"),
-            Some(json!({
-                "logicalname": "stage", "name": "Stage", "field_type": "choice",
-                "options": { "choices": choices, "multi": false },
-            })),
-        )
-        .await;
+    // A plain field, so a record can be made through the API with no stage.
+    let (status, label) = admin_write(
+        app,
+        Method::POST,
+        &format!("/api/v1/admin/entities/{entity_id}/fields"),
+        json!({ "logicalname": "label", "name": "Label", "field_type": "text" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{label}");
+    let (status, field) = admin_write(
+        app,
+        Method::POST,
+        &format!("/api/v1/admin/entities/{entity_id}/fields"),
+        json!({
+            "logicalname": "stage", "name": "Stage", "field_type": "choice",
+            "options": { "choices": choices, "multi": false },
+        }),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED, "{field}");
     let registry = attome_core::build_registry(app.db()).await.unwrap();
     app.state.entities.swap(registry);
@@ -49,7 +80,11 @@ async fn choice_entity(app: &TestApp, choices: &[&str]) -> (String, Uuid, String
 /// written raw (the API would refuse a value outside the choices itself).
 async fn insert_raw(app: &TestApp, entity: &str, value: &str) -> Result<(), sqlx::Error> {
     let (status, created) = app
-        .request(Method::POST, &format!("/api/v1/{entity}"), Some(json!({})))
+        .request(
+            Method::POST,
+            &format!("/api/v1/{entity}"),
+            Some(json!({ "label": "raw" })),
+        )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
     let id: Uuid = created["id"].as_str().unwrap().parse().unwrap();
@@ -119,15 +154,13 @@ fn removing_choice_value_rebuilds_check() {
             created["id"].as_str().unwrap().parse::<Uuid>().unwrap()
         };
         // `lost` leaves the choices; `pending` joins them.
-        let (status, body) = app
-            .request(
-                Method::PATCH,
-                &format!("/api/v1/admin/entities/{entity_id}/fields/{field_id}"),
-                Some(
-                    json!({ "options": { "choices": ["open", "won", "pending"], "multi": false } }),
-                ),
-            )
-            .await;
+        let (status, body) = admin_write(
+            &app,
+            Method::PATCH,
+            &format!("/api/v1/admin/entities/{entity_id}/fields/{field_id}"),
+            json!({ "options": { "choices": ["open", "won", "pending"], "multi": false } }),
+        )
+        .await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(check_valid(&app, &entity).await, Some(true));
         // The new value is admitted at once.
