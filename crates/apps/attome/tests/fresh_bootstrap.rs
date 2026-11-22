@@ -101,7 +101,7 @@ struct DatabaseUrlGuard {
 }
 
 impl DatabaseUrlGuard {
-    /// SAFETY: this file has exactly one `#[tokio::test]`, so there is no
+    /// SAFETY: this file has exactly one test, so there is no
     /// concurrent mutator of `DATABASE_URL` within this test binary's
     /// process.
     fn unset() -> Self {
@@ -234,8 +234,28 @@ fn test_config(db: &DbUrlParts, schema: &str) -> AppConfig {
 // deployment (D-002: one database per customer) runs on day one.
 // `scripts/backup/restore-drill.sh` boots a *restored* database for real,
 // which is a different path with different failure modes — not a substitute.
-#[tokio::test]
-async fn fresh_database_bootstraps_end_to_end() {
+//
+// Runs on its own thread with a 64 MiB stack: the whole boot future, polled in
+// place, overflows a debug-build test thread's stack on Windows (0xc00000fd),
+// as `audit_coverage_emission.rs` found for its route sweep.
+#[test]
+fn fresh_database_bootstraps_end_to_end() {
+    std::thread::Builder::new()
+        .name("fresh_database_bootstraps_end_to_end".into())
+        .stack_size(64 * 1024 * 1024)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("build the test runtime")
+                .block_on(Box::pin(fresh_database_bootstraps_end_to_end_body()));
+        })
+        .expect("spawn the large-stack test thread")
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+}
+
+async fn fresh_database_bootstraps_end_to_end_body() {
     // A database with nothing in it — not `attome_testkit::migrated_db_url()`'s
     // clone of the migrated template, which would already have every migration
     // applied and the global `apalis` schema present. Dropped when this guard
