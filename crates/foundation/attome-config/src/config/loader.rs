@@ -825,6 +825,19 @@ impl AppConfig {
                     .into(),
             });
         }
+        // AB5-T12: and private to one node. Only the Solo profile is one
+        // node by definition; on any other, a second node would keep its own
+        // rate windows, nonces and revocations, and a control would pass on
+        // one node that another refused.
+        if self.cache.backend == crate::config::CacheBackend::Memory && self.ops.profile != "solo" {
+            return Err(ConfigError::Invalid {
+                field: "cache.backend".into(),
+                reason: "\"memory\" is for ops.profile = \"solo\" only: the in-process store is \
+                         not shared between nodes. Use \"redis\" for the team, ha and scale \
+                         profiles."
+                    .into(),
+            });
+        }
         // BCA-14 — a role override is a fully separate endpoint with its own
         // timeout, so a `0` there is unbounded too. Checked here rather than
         // left to the role-specific production gate below, which only runs for

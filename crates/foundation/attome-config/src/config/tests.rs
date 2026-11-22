@@ -4735,3 +4735,24 @@ fn fingerprint_view_has_no_secret_values() {
         "a setting does"
     );
 }
+
+/// AB5-T12: the in-process store runs Solo on PostgreSQL alone, and only Solo:
+/// on a multi-node profile each node would keep its own rate windows, nonces
+/// and revocations.
+#[test]
+fn the_memory_backend_is_refused_on_every_profile_but_solo() {
+    let mut config = minimal_valid_config();
+    config.cache.backend = crate::config::CacheBackend::Memory;
+    config.jobs.run_worker_inline = true;
+    config.ops.profile = "solo".into();
+    assert!(config.validate().is_ok(), "memory is allowed on solo");
+    for profile in ["team", "ha", "scale"] {
+        config.ops.profile = profile.into();
+        match config.validate() {
+            Err(ConfigError::Invalid { field, .. }) => assert_eq!(field, "cache.backend"),
+            other => panic!("memory on {profile} must be refused, got {other:?}"),
+        }
+    }
+    config.cache.backend = crate::config::CacheBackend::Redis;
+    assert!(config.validate().is_ok(), "redis is allowed on scale");
+}

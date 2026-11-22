@@ -157,8 +157,27 @@ async fn boot_fresh(db: &attome_testkit::EmptyDatabase) -> (attome::boot::Boot, 
     (boot, config)
 }
 
-#[tokio::test]
-async fn solo_boots_on_postgres_alone_and_the_stores_work() {
+// The boot future, held in one place, overflows a debug-build test thread's
+// stack on Windows (0xc00000fd), as `fresh_bootstrap.rs` found; the body runs
+// on a 64 MiB thread.
+#[test]
+fn solo_boots_on_postgres_alone_and_the_stores_work() {
+    std::thread::Builder::new()
+        .name("solo_boots_on_postgres_alone_and_the_stores_work".into())
+        .stack_size(64 * 1024 * 1024)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("build the test runtime")
+                .block_on(Box::pin(solo_boots_on_postgres_alone_body()));
+        })
+        .expect("spawn the large-stack test thread")
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+}
+
+async fn solo_boots_on_postgres_alone_body() {
     let fresh = skip_if_no_db!(attome_testkit::empty_database("solo_memory_boot").await);
     let _database_url_guard = DatabaseUrlGuard::unset();
 
