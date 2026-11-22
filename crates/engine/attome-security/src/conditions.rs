@@ -619,11 +619,8 @@ mod tests {
     #[test]
     fn territory_access_names_the_callers_territory_accounts() {
         let caller = ctx(HashMap::new());
-        let on_account = with_caller(
-            &cond("id", ConditionOperator::Eq, json!(MY_TERRITORIES)),
-            &caller,
-        )
-        .unwrap();
+        let account_cond = cond("id", ConditionOperator::Eq, json!(MY_TERRITORIES));
+        let on_account = with_caller(&account_cond, &caller).unwrap();
         let rendered = render_condition(&on_account, &[], "t", 7).unwrap();
         assert!(
             rendered
@@ -645,11 +642,8 @@ mod tests {
         assert_eq!(rendered.bind_text, caller.user_id.to_string());
 
         let attrs = vec![attr("account_ref", 11, false, true)];
-        let on_deal = with_caller(
-            &cond("account_ref", ConditionOperator::In, json!(MY_TERRITORIES)),
-            &caller,
-        )
-        .unwrap();
+        let deal_cond = cond("account_ref", ConditionOperator::In, json!(MY_TERRITORIES));
+        let on_deal = with_caller(&deal_cond, &caller).unwrap();
         let rendered = render_condition(&on_deal, &attrs, "t", 1).unwrap();
         assert!(
             rendered.sql.starts_with("t.\"account_ref\" IN (SELECT"),
@@ -670,11 +664,8 @@ mod tests {
         );
         // A text field is not an account lookup.
         let attrs = vec![attr("name", 1, false, true)];
-        let on_name = with_caller(
-            &cond("name", ConditionOperator::Eq, json!(MY_TERRITORIES)),
-            &caller,
-        )
-        .unwrap();
+        let name_cond = cond("name", ConditionOperator::Eq, json!(MY_TERRITORIES));
+        let on_name = with_caller(&name_cond, &caller).unwrap();
         assert!(render_condition(&on_name, &attrs, "t", 1).is_err());
     }
 
