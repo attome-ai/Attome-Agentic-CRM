@@ -16,6 +16,12 @@ Tiers: `unit`, `db`, `contract`, `security`, `browser`, `all`. A tier that needs
 throwaway PostgreSQL (pgvector) and Redis in Docker on ports 5556 and 6380 when `DATABASE_URL` is
 not set; `--no-stack` skips that. Logs go to `target/attome-test/<time>/`.
 
+Setting `DATABASE_URL` yourself on Windows, name the host `127.0.0.1`, not `localhost`. `localhost`
+resolves to `::1` first, and a container published on IPv4 only refuses that after about 2 seconds.
+The test app opens a new connection for most provisioning statements, so each `attome-testapp` binary
+then spends about 20 minutes starting up (about 1,000 statements, each 2 seconds late). Set
+`RUST_MIN_STACK=33554432` too: the test app's futures overflow the default test-thread stack on Windows.
+
 A failing test is rerun once on its own. One that then passes is reported FLAKY (and listed in
 `target/attome-test/flaky.json`); the run still fails. `tests/quarantine.json` skips a test while it
 is being fixed:
