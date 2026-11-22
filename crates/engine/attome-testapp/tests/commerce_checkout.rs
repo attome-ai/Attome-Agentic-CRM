@@ -10,7 +10,7 @@
     reason = "test helpers: a failed setup step should panic with its message"
 )]
 
-use attome_sales::commerce::{cart, catalogue, checkout, set_line};
+use attome_sales::commerce::{cart, catalogue, checkout, orders, set_line};
 use attome_testapp::TestApp;
 use attome_types::AppError;
 use axum::http::Method;
@@ -113,10 +113,14 @@ fn the_shop_is_off_until_commerce_enabled_is_set() {
             return;
         };
         install(&app).await;
-        assert!(
-            !attome_sales::commerce::enabled(&app.state),
-            "off by default"
-        );
+        // The app is shared with the other tests, which turn the shop on, so
+        // "off by default" is the catalogue's default, not the live value.
+        let descriptor = attome_core::setting_registry()
+            .get("commerce.enabled")
+            .expect("commerce.enabled is in the catalogue");
+        assert_eq!((descriptor.default)(), json!(false), "off by default");
+        set(&app, "commerce.enabled", json!(false)).await;
+        assert!(!attome_sales::commerce::enabled(&app.state), "off");
         set(&app, "commerce.enabled", json!(true)).await;
         assert!(attome_sales::commerce::enabled(&app.state));
         set(&app, "commerce.enabled", json!(false)).await;
@@ -136,9 +140,11 @@ fn only_products_on_sale_reach_the_cart() {
         let (account, on_sale, hidden) = shop(&app).await;
         let portal_user = Uuid::now_v7();
 
+        // Other tests on the shared app add products of their own, so this
+        // one checks its own two.
         let listed = catalogue(&app.state, account, None).await.unwrap();
-        assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].product_id, on_sale);
+        assert!(listed.iter().any(|p| p.product_id == on_sale), "{listed:?}");
+        assert!(listed.iter().all(|p| p.product_id != hidden), "{listed:?}");
 
         let refused = set_line(&app.state, portal_user, account, hidden, Decimal::from(1)).await;
         assert!(matches!(refused, Err(AppError::NotFound)), "{refused:?}");
@@ -225,5 +231,146 @@ fn checkout_makes_a_draft_order_and_asks_approval_above_the_limit() {
                 .cart_id
                 .is_none()
         );
+    });
+}
+
+/// One GET through the portal router with no credential.
+async fn portal_get(router: &axum::Router, path: &str) -> axum::http::StatusCode {
+    tower::ServiceExt::oneshot(
+        router.clone(),
+        axum::http::Request::builder()
+            .uri(path)
+            .body(axum::body::Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap()
+    .status()
+}
+
+// feature: F8
+#[test]
+fn no_shop_route_answers_while_the_shop_is_off() {
+    // F8-T12: with commerce.enabled off every shop route is 404 before it
+    // looks at the caller, so the shop's existence does not show; on, the
+    // signed-in routes ask for a sign-in and the public ones answer.
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        install(&app).await;
+        let (_, on_sale, _) = shop(&app).await;
+        let keyword = format!("shop{}", &Uuid::now_v7().simple().to_string()[..10]);
+        sqlx::query(
+            "INSERT INTO webportal (name, keyword, portal_type, is_enabled) \
+             VALUES ('Shop', $1, 'authenticated', true)",
+        )
+        .bind(&keyword)
+        .execute(app.db())
+        .await
+        .unwrap();
+        // The app is shared, and other tests leave the shop on.
+        set(&app, "commerce.enabled", json!(false)).await;
+        let router = app.portal_router();
+        let signed_in = ["catalogue", "cart", "orders"];
+        let public = [
+            "shipping?country=SA".to_owned(),
+            format!("products/{on_sale}/reviews"),
+        ];
+
+        for route in signed_in
+            .iter()
+            .map(|r| (*r).to_owned())
+            .chain(public.clone())
+        {
+            let path = format!("/{keyword}/api/v1/shop/{route}");
+            assert_eq!(portal_get(&router, &path).await, 404, "off: {path}");
+        }
+        let guest = format!("/{keyword}/api/v1/shop/guest/catalogue");
+        assert_eq!(portal_get(&router, &guest).await, 404, "off: {guest}");
+
+        set(&app, "commerce.enabled", json!(true)).await;
+        for route in signed_in {
+            let path = format!("/{keyword}/api/v1/shop/{route}");
+            assert_eq!(
+                portal_get(&router, &path).await,
+                401,
+                "on, signed out: {path}"
+            );
+        }
+        for route in public {
+            let path = format!("/{keyword}/api/v1/shop/{route}");
+            assert_eq!(portal_get(&router, &path).await, 200, "on: {path}");
+        }
+        // Guest checkout needs its own guest account as well.
+        assert_eq!(
+            portal_get(&router, &guest).await,
+            404,
+            "no guest account: {guest}"
+        );
+    });
+}
+
+// feature: F8
+#[test]
+fn shoppers_see_only_their_own_cart_and_orders() {
+    // F8-T12: a cart is the signed-in person's, and the orders listed are
+    // their account's; a second shopper on another account sees neither.
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        install(&app).await;
+        set(&app, "commerce.enabled", json!(true)).await;
+        let (account_a, on_sale, _) = shop(&app).await;
+        let account_b: Uuid =
+            sqlx::query_scalar("INSERT INTO account (name) VALUES ('Other buyer') RETURNING id")
+                .fetch_one(app.db())
+                .await
+                .unwrap();
+        let (shopper_a, shopper_b) = (Uuid::now_v7(), Uuid::now_v7());
+
+        set_line(&app.state, shopper_a, account_a, on_sale, Decimal::from(2))
+            .await
+            .unwrap();
+        assert_eq!(
+            cart(&app.state, shopper_a, account_a)
+                .await
+                .unwrap()
+                .lines
+                .len(),
+            1
+        );
+        let b_cart = cart(&app.state, shopper_b, account_b).await.unwrap();
+        assert!(
+            b_cart.cart_id.is_none() && b_cart.lines.is_empty(),
+            "{b_cart:?}"
+        );
+        // Nor does a second person on the same account share the cart.
+        let colleague = cart(&app.state, Uuid::now_v7(), account_a).await.unwrap();
+        assert!(colleague.lines.is_empty(), "{colleague:?}");
+
+        let service = attome_security::resolve_uncached(app.db(), app.admin.id)
+            .await
+            .unwrap();
+        let done = checkout(
+            &app.state,
+            &service,
+            "portal user a",
+            shopper_a,
+            account_a,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        let a_orders = orders(&app.state, account_a).await.unwrap();
+        assert!(a_orders.iter().any(|o| o.id == done.order_id));
+        let b_orders = orders(&app.state, account_b).await.unwrap();
+        assert!(
+            b_orders.iter().all(|o| o.id != done.order_id),
+            "another account's order leaked: {b_orders:?}"
+        );
+        assert!(b_orders.is_empty());
     });
 }
