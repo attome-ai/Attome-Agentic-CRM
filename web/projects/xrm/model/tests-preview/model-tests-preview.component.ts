@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { ApiError, TranslatePipe } from '@attome/base';
 
-import { ModelService, QualityReport } from '../model.service';
+import { ImpactReport, ModelService, QualityReport } from '../model.service';
 
 /**
  * T7-T2, T1-T4 — the quality report of a metadata object's publish, run on
@@ -10,6 +10,12 @@ import { ModelService, QualityReport } from '../model.service';
  * page's accessibility and performance findings. A failing blocking test
  * stops the publish while the deployment requires tests to pass; the
  * findings stop it when `model.publish.quality_gate` is `block`.
+ *
+ * AD8-T1: the same run reads the publish impact report
+ * (`GET .../impact`) and shows it first: how many changes the draft makes,
+ * the checks it fails, how many objects read it, the entities and flows its
+ * customer tests watch, what refuses the publish, and whether it changes
+ * access.
  */
 @Component({
   selector: 'xrm-model-tests-preview',
@@ -32,6 +38,43 @@ import { ModelService, QualityReport } from '../model.service';
         </button>
       </div>
       @if (error(); as e) { <p class="mtp-fail" role="alert">{{ e }}</p> }
+      @if (impact(); as i) {
+        <div data-testid="mtp-impact" role="status">
+          <strong>{{ 'modelTests.impact' | translate }}</strong>
+          @if (!i.has_draft) {
+            <p class="mtp-muted">{{ 'modelTests.impactNoDraft' | translate }}</p>
+          } @else {
+            <ul>
+              <li>{{ 'modelTests.impactChanges' | translate: { count: i.changes.length } }}</li>
+              <li>{{ 'modelTests.impactDependents' | translate: { count: i.dependents_total } }}</li>
+              @if (i.affected_entities.length) {
+                <li dir="auto">{{ 'modelTests.impactEntities' | translate }} {{ i.affected_entities.join(', ') }}</li>
+              }
+              @if (i.affected_flows.length) {
+                <li dir="auto">{{ 'modelTests.impactFlows' | translate }} {{ i.affected_flows.join(', ') }}</li>
+              }
+              @if (i.security_change) {
+                <li class="mtp-fail" data-testid="mtp-security">{{ 'modelTests.impactSecurity' | translate }}</li>
+              }
+            </ul>
+            @if (i.issues.length) {
+              <div data-testid="mtp-issues">
+                <span class="mtp-fail">{{ 'modelTests.impactIssues' | translate }}</span>
+                <ul>@for (issue of i.issues; track $index) { <li dir="auto">{{ issue.path }}: {{ issue.message }}</li> }</ul>
+              </div>
+            }
+            @if (i.blocked.length) {
+              <div data-testid="mtp-blocked">
+                <span class="mtp-fail">{{ 'modelTests.impactBlocked' | translate }}</span>
+                <ul>@for (b of i.blocked; track $index) { <li dir="auto">{{ b }}</li> }</ul>
+              </div>
+            }
+            @if (i.warnings.length) {
+              <ul class="mtp-muted">@for (w of i.warnings; track $index) { <li dir="auto">{{ w }}</li> }</ul>
+            }
+          }
+        </div>
+      }
       @if (report(); as q) {
         @if (q.warnings.length || q.performance.length) {
           <p data-testid="mtp-gate" [class.mtp-fail]="q.quality_gate === 'block'" [class.mtp-muted]="q.quality_gate !== 'block'">
@@ -78,16 +121,30 @@ export class ModelTestsPreviewComponent {
   readonly doc = input<unknown>(null);
 
   readonly report = signal<QualityReport | null>(null);
+  readonly impact = signal<ImpactReport | null>(null);
   readonly results = computed(() => this.report()?.tests ?? null);
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
+  private pending = 0;
 
   run(): void {
     this.busy.set(true);
     this.error.set(null);
+    this.pending = 2;
+    const done = (): void => {
+      this.pending -= 1;
+      if (this.pending === 0) {
+        this.busy.set(false);
+      }
+    };
+    const failed = (e: ApiError): void => { this.error.set(e.message); done(); };
+    this.model.impact(this.kind(), this.objectId()).subscribe({
+      next: impact => { this.impact.set(impact); done(); },
+      error: failed,
+    });
     this.model.previewQuality(this.kind(), this.objectId(), this.doc()).subscribe({
-      next: report => { this.busy.set(false); this.report.set(report); },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+      next: report => { this.report.set(report); done(); },
+      error: failed,
     });
   }
 }

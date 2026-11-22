@@ -238,6 +238,37 @@ export interface QualityReport {
   quality_gate: 'warn' | 'block';
 }
 
+/** One publish check the draft fails now. */
+export interface ImpactIssue {
+  path: string;
+  code: string;
+  message: string;
+}
+
+/**
+ * AD8-T1: what publishing an object's open draft would change, in one report
+ * (`GET /api/v1/admin/model/{kind}/{id}/impact`): the diff against the
+ * published version, the checks it fails, the objects that read it, what its
+ * customer tests watch, the gates' refusals and warnings, and whether it
+ * changes access.
+ */
+export interface ImpactReport {
+  kind: string;
+  id: string;
+  version_no: number;
+  has_draft: boolean;
+  /** RFC 6902 operations from the published document to the draft's. */
+  changes: unknown[];
+  issues: ImpactIssue[];
+  dependents: unknown[];
+  dependents_total: number;
+  affected_entities: string[];
+  affected_flows: string[];
+  blocked: string[];
+  warnings: string[];
+  security_change: boolean;
+}
+
 /** The published metadata model, as the renderer reads it (roadmap Y14). */
 @Injectable({ providedIn: 'root' })
 export class ModelService {
@@ -369,6 +400,13 @@ export class ModelService {
       performance: r.performance ?? [],
       quality_gate: r.quality_gate === 'block' ? 'block' : 'warn',
     })));
+  }
+
+  /** AD8-T1: the publish impact report of the object's open draft. Writes nothing. */
+  impact(kind: string, id: string): Observable<ImpactReport> {
+    return this.sdk.get<ImpactReport>(
+      `/api/v1/admin/model/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/impact`,
+    );
   }
 
   publish(kind: string, id: string): Observable<{ id: string; version_no: number }> {
