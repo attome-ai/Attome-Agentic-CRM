@@ -255,6 +255,11 @@ async fn build_on(config: AppConfig, db: attome_db::DbPool) -> TestApp {
         coordination,
         storage,
     );
+    // Held from before the engine system's build (it seeds the sidebar and
+    // the platform rows) to after the platform definitions, as a real boot
+    // holds it (`attome::platform_seed_lock`): two test processes building an
+    // app at once against one database otherwise race on the same seed rows.
+    let seed_lock = platform_seed_lock(&db).await;
     let system = EngineSystem::builder(EngineState::new(base))
         .register(attome_security::model::SecurityModel)
         .register(attome_billing::BillingModel)
@@ -313,6 +318,7 @@ async fn build_on(config: AppConfig, db: attome_db::DbPool) -> TestApp {
             .add_bundle(system.core_routes())
             .build(|r| attome_api::apply_s2s_layer(r, base_state.clone()));
     apply_platform_definitions(&state).await;
+    release_platform_seed_lock(seed_lock).await;
     let admin = seed_admin(&state.base.db).await;
     TestApp {
         router,
@@ -321,17 +327,15 @@ async fn build_on(config: AppConfig, db: attome_db::DbPool) -> TestApp {
     }
 }
 
-/// The platform definitions the tests need, applied under the platform seed
-/// lock a real boot takes (`attome::platform_seed_lock`: the same namespace
-/// and key), so test processes building an app at once against one database
-/// never claim the same changeset together.
-async fn apply_platform_definitions(state: &EngineState) {
-    /// `attome::role_seed_lock::ADVISORY_LOCK_NAMESPACE`.
-    const SEED_NAMESPACE: i32 = 10;
-    const SEED_KEY: &str = "server/boot:platform-seed";
-    let mut conn = state
-        .base
-        .db
+/// `attome::role_seed_lock::ADVISORY_LOCK_NAMESPACE`.
+const SEED_NAMESPACE: i32 = 10;
+/// `attome::platform_seed_lock`'s key: the same lock a real boot takes.
+const SEED_KEY: &str = "server/boot:platform-seed";
+
+/// The platform seed lock, on a connection of its own that holds it until
+/// [`release_platform_seed_lock`].
+async fn platform_seed_lock(db: &attome_db::DbPool) -> sqlx::pool::PoolConnection<sqlx::Postgres> {
+    let mut conn = db
         .acquire()
         .await
         .expect("a connection for the platform seed lock");
@@ -343,10 +347,25 @@ async fn apply_platform_definitions(state: &EngineState) {
             .await
             .expect("try the platform seed lock");
         if held {
-            break;
+            return conn;
         }
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     }
+}
+
+async fn release_platform_seed_lock(mut conn: sqlx::pool::PoolConnection<sqlx::Postgres>) {
+    let _released: Result<bool, _> =
+        sqlx::query_scalar("SELECT pg_advisory_unlock($1, hashtext($2))")
+            .bind(SEED_NAMESPACE)
+            .bind(SEED_KEY)
+            .fetch_one(&mut *conn)
+            .await;
+}
+
+/// The platform definitions the tests need, applied while
+/// [`platform_seed_lock`] is held (`build_on`), so test processes building an
+/// app at once against one database never claim the same changeset together.
+async fn apply_platform_definitions(state: &EngineState) {
     // Docgen: boot seeds this entity; the packs upsert their document
     // templates into it. Then the entities of engines registered above that
     // pack and engine tests write to: saved searches, workflow definitions
@@ -371,12 +390,6 @@ async fn apply_platform_definitions(state: &EngineState) {
             .await
             .unwrap_or_else(|e| panic!("apply the {module} platform definition: {e}"));
     }
-    let _released: Result<bool, _> =
-        sqlx::query_scalar("SELECT pg_advisory_unlock($1, hashtext($2))")
-            .bind(SEED_NAMESPACE)
-            .bind(SEED_KEY)
-            .fetch_one(&mut *conn)
-            .await;
 }
 
 impl TestApp {
