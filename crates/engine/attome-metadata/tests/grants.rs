@@ -227,6 +227,17 @@ async fn readonly_role_cannot_read_sensitive_column() {
     .execute(&db)
     .await
     .expect("create the probe table");
+    // As a provisioned entity table is: owned by the migrator role (migration
+    // 0009), with the runtime role's grant its default privileges would give.
+    for statement in [
+        format!(r#"ALTER TABLE "{table}" OWNER TO attome_migrator"#),
+        format!(r#"GRANT SELECT, INSERT, UPDATE, DELETE ON "{table}" TO attome_runtime"#),
+    ] {
+        sqlx::query(&statement)
+            .execute(&db)
+            .await
+            .expect("own and grant the probe table as provisioning does");
+    }
     let entity: uuid::Uuid = sqlx::query_scalar(
         "INSERT INTO entity_info (logicalname, owner_layer) VALUES ($1, 'project') RETURNING id",
     )
@@ -259,7 +270,7 @@ async fn readonly_role_cannot_read_sensitive_column() {
     let read_secret = can_select_column(&db, "attome_readonly", table, "secret_note").await;
     let read_name = can_select_column(&db, "attome_readonly", table, "name").await;
 
-    let mut tx = db.begin().await.expect("begin");
+    let mut tx = attome_db::tx::begin(&db).await.expect("begin");
     sqlx::query("SET LOCAL ROLE attome_readonly")
         .execute(&mut *tx)
         .await
@@ -273,7 +284,7 @@ async fn readonly_role_cannot_read_sensitive_column() {
         .await;
     tx.rollback().await.expect("rollback");
 
-    let mut app = db.begin().await.expect("begin");
+    let mut app = attome_db::tx::begin(&db).await.expect("begin");
     sqlx::query("SET LOCAL ROLE attome_runtime")
         .execute(&mut *app)
         .await
