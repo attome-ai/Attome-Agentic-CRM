@@ -184,11 +184,12 @@ default where its inputs exist.
 | Request counts | SQL statements and Redis commands for get, list 50, update, search and sign-in | `cargo test -p attome --test request_counts` | `crates/apps/attome/tests/request_counts.json` |
 | Bundle budgets | the eager bundle (Angular `budgets` in `web/angular.json`) and each lazy chunk | `npm run build` then `npm run check:chunks` in `web/` | `web/angular.json`, `web/scripts/chunk-budget.mjs` |
 | Core Web Vitals (`web_vitals`, with `--web-vitals`) | largest paint within 2.5 s and interaction within 200 ms on three screens over a throttled link | `attome release --check --web-vitals` (needs `e2e/node_modules` and a production build) | the limits in `e2e/perf/web-vitals.spec.ts`; numbers kept as `target/release-gate/web-vitals.json` |
+| Install time (`install_timing`) | `attome init` (configuration, schema and roles, the build not counted) finishes within 10 minutes on an empty database | `attome release --check` with `ATTOME_INSTALL_DATABASE_URL` naming an empty database; without it the step says so and passes | `INSTALL_BUDGET` in `crates/apps/attome-release/src/lib.rs` |
 | Load-test regression (`perf_compare`, with `--perf`) | each SLO class's median p95 against the previous release on the same machine | `attome perf record --release <v>` then `attome perf compare` | `docs/perf-history/` and each class's `regression_threshold_pct` in `observability/slo-catalogue.json` |
 
 Reading a failure: a plan guard prints the `EXPLAIN` it got, so the index it stopped using is named;
 a budget failure prints the request, its count and its budget; a chunk failure names the chunk and
-its size; `perf_compare` prints each class's previous and new p95. Fix the code first. A limit is
+its size; `perf_compare` prints each class's previous and new p95; `install_timing` prints the time it took. Fix the code first. A limit is
 raised only on purpose, in the same commit as the change that needs it and with the reason; a count
 that drops below its budget is printed, and that commit lowers the budget too.
 
