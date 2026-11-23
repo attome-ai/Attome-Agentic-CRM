@@ -924,6 +924,14 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- The project booking board (`/xrm/admin/project/booking`) renders again. The router sets an input
+  the URL does not name to `undefined`, over its default, so the board had no weeks and its dates
+  threw `Invalid time value`, leaving the screen blank.
+- Accessibility (WCAG 2.2 AA, now checked on every built-in screen with none skipped): the documents
+  list is a listbox whose rows are all options, a failed upload and the active location use theme
+  colours that pass contrast, the entity editor's field details and the customer and platform layer
+  badges are readable on the light theme, and the booking grid and five other tables that scroll on a
+  phone can be reached from the keyboard.
 - A record form shows the stored value of a `date` field again: the API can send it as a full
   timestamp, which `<input type="date">` leaves empty, so the form now cuts it to `yyyy-mm-dd`, and a
   save no longer sends the untouched date back as a change.

@@ -193,7 +193,7 @@
 .ee-field-details p {
   margin: 0;
   font-size: 14px;
-  color: #b8cce0;
+  color: var(--color-text-secondary, #5b6170);
 }
 .ee-field-details strong {
   color: var(--color-text-primary);

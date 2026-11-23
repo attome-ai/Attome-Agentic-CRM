@@ -5,7 +5,7 @@ import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EntityService } from '@attome/xrm/core/entity';
-import { BookingBoardComponent, addDays, spanGeometry, weekStart } from './booking-board.component';
+import { BOOKING_WEEKS, BookingBoardComponent, addDays, spanGeometry, weekStart } from './booking-board.component';
 import { sdkFromApi } from '../../../../testing/sdk-from-api';
 
 const MONDAY = '2026-10-26';
@@ -68,6 +68,19 @@ describe('BookingBoardComponent (V4-T1)', () => {
   }
 
   const row = (root: HTMLElement, user: string) => root.querySelector(`[data-testid="bb-row"][data-user="${user}"]`) as HTMLElement;
+
+  it('opened as a route, inputs the URL leaves out keep their defaults', () => {
+    // withComponentInputBinding sets every input the URL does not name to undefined.
+    const fixture = TestBed.createComponent(BookingBoardComponent);
+    fixture.componentRef.setInput('start', undefined);
+    fixture.componentRef.setInput('weeks', undefined);
+    fixture.componentRef.setInput('projectEntity', undefined);
+    fixture.detectChanges();
+    const board = fixture.componentInstance;
+    expect(board.weekStarts().length).toBe(BOOKING_WEEKS);
+    expect(board.days()).toBe(BOOKING_WEEKS * 7);
+    expect(board.projectEntity()).toBe('project');
+  });
 
   it('rows are people with their load, bars are bookings, leave is shaded', () => {
     const root: HTMLElement = render().nativeElement;

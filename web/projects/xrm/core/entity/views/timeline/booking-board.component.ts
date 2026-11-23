@@ -101,7 +101,7 @@ export function spanGeometry(start: string, end: string | null, from: string, da
         <p class="bb-hint">{{ 'bookingBoard.clickToBook' | translate: { percent: percent } }}</p>
       }
       @if (message(); as m) { <p class="bb-message" role="alert" data-testid="bb-message">{{ m }}</p> }
-      <div class="bb-grid" role="grid" [attr.aria-label]="'bookingBoard.grid' | translate">
+      <div class="bb-grid" role="grid" tabindex="0" [attr.aria-label]="'bookingBoard.grid' | translate">
         <div class="bb-row bb-axis" role="row">
           <div class="bb-name" role="columnheader">{{ 'bookingBoard.person' | translate }}</div>
           <div class="bb-weeks" role="columnheader">
@@ -185,11 +185,14 @@ export class BookingBoardComponent {
 
   /** The first day shown (`YYYY-MM-DD`); this week's Monday when unset. */
   readonly start = input<string | undefined>(undefined);
-  readonly weeks = input(BOOKING_WEEKS);
+  // The router's component input binding sets an input the URL does not
+  // name to `undefined`, over its default: opened as /xrm/admin/project/booking
+  // the board had no weeks, and its dates threw `Invalid time value`.
+  readonly weeks = input(BOOKING_WEEKS, { transform: (v: number | undefined) => v ?? BOOKING_WEEKS });
   /** The project a click books people on; read only without one. */
   readonly projectId = input<string | null>(null);
   /** The project's entity, as `resource_allocation.regarding_entity` names it. */
-  readonly projectEntity = input('project');
+  readonly projectEntity = input('project', { transform: (v: string | undefined) => v ?? 'project' });
 
   readonly percent = DEFAULT_ALLOCATION_PERCENT;
   readonly people = signal<BookingPerson[]>([]);

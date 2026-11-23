@@ -1693,6 +1693,7 @@ export const xrmEn = {
   documents: {
     loading: 'Loading documents', locations: 'Locations', dismiss: 'Dismiss',
     colName: 'Name', colCreated: 'Date created', colModified: 'Date modified', colSize: 'Size',
+    files: 'Files',
     uploadFailedTitle: 'The upload for this document never finished. Delete it and upload again.',
     uploadFailed: 'upload failed', remove: 'Remove',
     dropzone: 'Drop files here or click to browse',

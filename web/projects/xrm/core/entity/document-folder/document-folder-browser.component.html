@@ -120,13 +120,13 @@
            rows in view are in the DOM. Every row is `rowHeight` tall. -->
       <cdk-virtual-scroll-viewport class="xdf-viewport" [itemSize]="rowHeight"
           [minBufferPx]="rowHeight * 10" [maxBufferPx]="rowHeight * 20">
-      <ul class="xdf-list">
+      <ul class="xdf-list" role="listbox" aria-multiselectable="true" [attr.aria-label]="'documents.files' | translate">
         <ng-container *cdkVirtualFor="let item of listItems(); trackBy: trackListItem">
         @switch (item.kind) {
         @case ('tile') {
           @let tile = item.tile;
           <li class="xdf-row xdf-row-folder" [class.xdf-drop-target]="dragTarget() === tile.key"
-              role="button" tabindex="0"
+              role="option" aria-selected="false" tabindex="0"
               (click)="enter(tile); $event.stopPropagation()"
               (keydown.enter)="enter(tile)"
               (keydown.space)="enter(tile); $event.preventDefault()"
@@ -141,7 +141,7 @@
           </li>
         }
         @case ('busy') {
-          <li class="xdf-row xdf-row-busy" aria-live="polite">
+          <li class="xdf-row xdf-row-busy" role="option" aria-selected="false" aria-disabled="true" aria-live="polite">
             <i class="las xdf-icon" [class.la-circle-notch]="uploadState() === 'uploading'"
                [class.la-shield-alt]="uploadState() === 'processing'"
                [style.animation]="uploadState() === 'uploading' ? 'xdf-spin .9s linear infinite' : null"></i>

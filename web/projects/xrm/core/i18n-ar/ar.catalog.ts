@@ -1653,6 +1653,7 @@ export const xrmAr = {
   documents: {
     loading: 'جاري تحميل المستندات', locations: 'المواقع', dismiss: 'إغلاق',
     colName: 'الاسم', colCreated: 'تاريخ الإنشاء', colModified: 'تاريخ التعديل', colSize: 'الحجم',
+    files: 'الملفات',
     uploadFailedTitle: 'لم يكتمل رفع هذا المستند. احذفه وارفعه مرة أخرى.',
     uploadFailed: 'فشل الرفع', remove: 'إزالة',
     dropzone: 'أفلت الملفات هنا أو انقر للتصفح',

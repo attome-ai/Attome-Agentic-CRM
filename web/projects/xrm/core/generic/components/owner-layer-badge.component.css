@@ -16,10 +16,10 @@
 }
 .xrm-owner-layer i { font-size: 0.95em; flex: none; }
 
-.xrm-owner-layer--platform { --layer-fg: var(--color-info, #5aa9ff); }
+.xrm-owner-layer--platform { --layer-fg: color-mix(in srgb, var(--color-info, #5aa9ff) 55%, var(--color-text-primary, #111827)); }
 .xrm-owner-layer--product  { --layer-fg: var(--color-accent, #b08cff); }
 .xrm-owner-layer--project  { --layer-fg: var(--color-success, #3ecf8e); }
-.xrm-owner-layer--customer { --layer-fg: var(--color-warning, #f5a524); }
+.xrm-owner-layer--customer { --layer-fg: color-mix(in srgb, var(--color-warning, #f5a524) 55%, var(--color-text-primary, #111827)); }
 
 .xrm-owner-layer.is-locked { border-style: dashed; }
 
