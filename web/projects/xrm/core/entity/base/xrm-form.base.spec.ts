@@ -338,6 +338,29 @@ describe('EngineFormBase — submit button state', () => {
       { queryParams: { id: 'rec-1' } },
     );
   });
+
+  it('shows a date the API sends as a timestamp, and does not send it back unchanged as an edit', () => {
+    svc.getSchema.mockReturnValue(of({
+      ...SCHEMA,
+      fields: [...SCHEMA.fields, {
+        id: 'f3', entity_id: 'e1', name: 'joined_on', display_name: 'Joined On',
+        field_type: 'date', options: null, sort_order: 2, is_required: false,
+      }],
+    }));
+    const stored = record('before', 3);
+    svc.get.mockReturnValue(of({ ...stored, data: { ...stored.data, joined_on: '2026-10-17T00:00:00+00:00' } }));
+    const c = editForm().componentInstance;
+
+    // `<input type="date">` shows only `yyyy-mm-dd`; a timestamp leaves it empty.
+    expect(c.form().get('joined_on')!.value).toBe('2026-10-17');
+
+    const control = c.form().get('user_name')!;
+    control.markAsDirty();
+    control.setValue('typed');
+    c.save();
+
+    expect(svc.update.mock.calls.at(-1)![2]).toEqual({ user_name: 'typed' });
+  });
 });
 
 // D-789 section 5 / D-791 rule 6 — business-rule policies applied live.

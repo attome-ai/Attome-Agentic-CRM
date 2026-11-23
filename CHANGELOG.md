@@ -924,6 +924,9 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- A record form shows the stored value of a `date` field again: the API can send it as a full
+  timestamp, which `<input type="date">` leaves empty, so the form now cuts it to `yyyy-mm-dd`, and a
+  save no longer sends the untouched date back as a change.
 - AB7-T10: a restarting node no longer loses requests at the handover. While it drains, HTTP/1
   responses carry `Connection: close`, so clients move to the new server instead of reusing a
   keep-alive connection that is about to close, and the search drain loop stops mid-tick instead of

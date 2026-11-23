@@ -349,7 +349,8 @@ export abstract class EngineFormBase implements OnInit {
     const id = this.id();
     if (!id || change.recordId !== id || change.entityName !== this.entityLogicalName) return;
     this.svc.get(this.entityLogicalName, id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: r => {
+      next: raw => {
+        const r = this.forForm(raw);
         if (this.id() !== id) return;
         this.record = r;
         this.loadedVersion.set(r.row_version);
@@ -600,9 +601,26 @@ export abstract class EngineFormBase implements OnInit {
     return this.schema()?.fields.find(f => f.name === name);
   }
 
+  /**
+   * The record as the form controls take it. The API can return a `date`
+   * field as a full timestamp (`2026-10-17T00:00:00+00:00`), which an
+   * `<input type="date">` cannot show (the box stays empty), so a date is cut
+   * to `yyyy-mm-dd`. The form keeps this copy as `record`, so a save compares
+   * like with like and does not send an untouched date as changed.
+   */
+  private forForm(r: EntityRecordResponse): EntityRecordResponse {
+    const data = { ...(r.data as Record<string, unknown>) };
+    for (const f of this.schema()?.fields ?? []) {
+      const v = data[f.name];
+      if (f.field_type === 'date' && typeof v === 'string' && v.length > 10) data[f.name] = v.slice(0, 10);
+    }
+    return { ...r, data } as EntityRecordResponse;
+  }
+
   private loadRecord(): void {
     this.svc.get(this.entityLogicalName, this.id()!).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: r => {
+      next: raw => {
+        const r = this.forForm(raw);
         this.record = r;
         this.loadedVersion.set(r.row_version);
         this.form().patchValue(r.data);
@@ -626,7 +644,8 @@ export abstract class EngineFormBase implements OnInit {
     if (!this.id()) return;
     this.reloading.set(true);
     this.svc.get(this.entityLogicalName, this.id()!).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: r => {
+      next: raw => {
+        const r = this.forForm(raw);
         this.record = r;
         this.loadedVersion.set(r.row_version);
         this.form().patchValue(r.data);
@@ -762,7 +781,8 @@ export abstract class EngineFormBase implements OnInit {
     }
 
     req$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: r => {
+      next: raw => {
+        const r = this.forForm(raw);
         // `r` carries the row_version the server just assigned. Keeping it is
         // what lets an update stay on the page: the next save sends the
         // current version instead of the one this form loaded with, which
