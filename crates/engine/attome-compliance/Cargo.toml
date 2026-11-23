@@ -47,7 +47,9 @@ utoipa.workspace          = true
 uuid.workspace            = true
 
 [dev-dependencies]
-attome-testkit.workspace = true
+attome-cache.workspace   = true
+attome-storage.workspace = true
+attome-testkit           = { workspace = true, features = ["app-config"] }
 
 [lints]
 workspace = true
