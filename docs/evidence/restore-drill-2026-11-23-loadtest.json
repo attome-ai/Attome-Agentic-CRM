@@ -1,0 +1,72 @@
+{
+  "evidence": {
+    "schema": "attome-evidence/v1",
+    "kind": "restore",
+    "drill_id": "01a209eb-795f-72dc-abb6-b51fd07f78ee",
+    "started_at": "2026-11-23T19:38:15.542405700Z",
+    "finished_at": "2026-11-23T19:39:16.703537Z",
+    "platform_version": "0.1.0",
+    "image_digest": "32b1cc7d284fd94d8504cef3040892f1c97e6342085ca7516e840a051903cade",
+    "deployment_id": null,
+    "checks": [
+      {
+        "name": "provenance",
+        "result": "pass",
+        "detail": "the server binary's digest is the expected one"
+      },
+      {
+        "name": "database_restore",
+        "result": "pass",
+        "detail": "archive restored into a throwaway database"
+      },
+      {
+        "name": "files_byte_identical",
+        "result": "pass",
+        "detail": "0 matched, 0 differ, 0 missing, 0 orphan"
+      },
+      {
+        "name": "encrypted_values_decrypt",
+        "result": "pass",
+        "detail": "0 sealed values opened, 0 did not"
+      },
+      {
+        "name": "search_index_restored",
+        "result": "pass",
+        "detail": "5500 loadtest_bulk documents, each with its record"
+      },
+      {
+        "name": "readiness",
+        "result": "pass",
+        "detail": "the server answered ready"
+      },
+      {
+        "name": "audit_chain_verify",
+        "result": "pass",
+        "detail": "intact"
+      },
+      {
+        "name": "sample_api_reads",
+        "result": "pass",
+        "detail": "5 entities read"
+      },
+      {
+        "name": "scratch_destroyed",
+        "result": "pass",
+        "detail": "the throwaway database and configuration are gone"
+      }
+    ],
+    "rpo_seconds": 0.0,
+    "rto_seconds": 44.2520985,
+    "data_size_bytes": 1894536895,
+    "restore_ok": true,
+    "provenance_ok": true,
+    "overall_ok": true,
+    "extra": {
+      "app_rto_seconds": 4.5777197,
+      "archive": "attome-20261123-1734.dump",
+      "postgres_rto_seconds": 39.6743788
+    }
+  },
+  "key_id": "51f59a3aa260957a",
+  "signature": "1mTqY0fDQd22yt0AzM7wz2P0xAKxrImHsuKLp/NRKMyXmFG7QgaPXuOTf+jf4TADgNUtRwqvL4PuMkS3lnFnBw=="
+}

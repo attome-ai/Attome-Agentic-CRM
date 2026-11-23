@@ -2764,6 +2764,11 @@
           },
           "type": "array"
         },
+        "drill_copy": {
+          "default": false,
+          "description": "Set only by `attome drill`'s throwaway configuration (`drill restore`,\n`drill recover`, `upgrade rehearse`): this process serves a restored\ncopy, runs no jobs (`jobs.run_worker_inline` must be false) and no\nworker is ever started against it, so the in-process cache is allowed\nwhatever the profile. Never set it on a deployment.",
+          "type": "boolean"
+        },
         "drill_public_keys": {
           "default": [],
           "description": "Public keys (base64) a drill report's signature is checked against.",

@@ -23,6 +23,12 @@ pub struct OpsSection {
     pub standby_region: Option<StandbyRegion>,
     // AB9-T7: production game days (see `ChaosSettings`).
     pub chaos: ChaosSettings,
+    /// Set only by `attome drill`'s throwaway configuration (`drill restore`,
+    /// `drill recover`, `upgrade rehearse`): this process serves a restored
+    /// copy, runs no jobs (`jobs.run_worker_inline` must be false) and no
+    /// worker is ever started against it, so the in-process cache is allowed
+    /// whatever the profile. Never set it on a deployment.
+    pub drill_copy: bool,
 }
 
 /// AB9-T7: production game days. Chaos runs against a production deployment
@@ -82,6 +88,7 @@ impl Default for OpsSection {
             dr_contacts: Vec::new(),
             standby_region: None,
             chaos: ChaosSettings::default(),
+            drill_copy: false,
         }
     }
 }

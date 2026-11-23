@@ -4756,3 +4756,25 @@ fn the_memory_backend_is_refused_on_every_profile_but_solo() {
     config.cache.backend = crate::config::CacheBackend::Redis;
     assert!(config.validate().is_ok(), "redis is allowed on scale");
 }
+
+/// A drill's throwaway copy (`attome drill restore`/`recover`, `upgrade
+/// rehearse`) boots with the in-process cache and no job worker on any
+/// profile, and is refused if it would run jobs.
+#[test]
+fn a_drill_copy_runs_on_the_memory_backend_without_jobs() {
+    let mut config = minimal_valid_config();
+    config.cache.backend = crate::config::CacheBackend::Memory;
+    config.jobs.run_worker_inline = false;
+    config.ops.profile = "scale".into();
+    assert!(
+        config.validate().is_err(),
+        "without the marker, memory and no worker is refused"
+    );
+    config.ops.drill_copy = true;
+    assert!(config.validate().is_ok(), "{:?}", config.validate());
+    config.jobs.run_worker_inline = true;
+    match config.validate() {
+        Err(ConfigError::Invalid { field, .. }) => assert_eq!(field, "ops.drill_copy"),
+        other => panic!("a drill copy that runs jobs must be refused, got {other:?}"),
+    }
+}

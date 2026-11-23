@@ -39,8 +39,11 @@ database server's credentials from the configuration) and leaves nothing behind:
    the copy's `pg_database_size`.
 4. It starts that binary against the copy on `--port` with a throwaway configuration made from the
    deployment's own file: the copy's database, the cache in process memory (the live Redis is never
-   touched), no job worker or scheduler, no email and no backup, so the copy sends nothing. The time
-   to `/health/ready` (up to 300 s) is the application's recovery time.
+   touched), no job worker or scheduler, no email and no backup, so the copy sends nothing. The file
+   says `ops.drill_copy: true`, which is what lets the in-process cache run with no worker on any
+   profile and refuses a copy that would run jobs. The time to `/health/ready` (up to 300 s) is the
+   application's recovery time; a server that exits first fails `readiness` at once, with its exit
+   status and the last line of its error output.
 5. It runs `verify-audit-chain` against the copy and, with the key in `--api-key-file` (a read-only
    key of the live deployment, which the copy holds too), reads a first page of five entities.
 6. It stops the server, drops the database and deletes the configuration (`scratch_destroyed`), and

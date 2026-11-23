@@ -815,7 +815,19 @@ impl AppConfig {
         // The in-process store is private to one process: a split worker (its
         // own process) would read an empty store where the server wrote its
         // buffers, rate windows and revocations.
-        if self.cache.backend == crate::config::CacheBackend::Memory && !self.jobs.run_worker_inline
+        // A drill's restored copy (`ops.drill_copy`) runs no jobs at all, so
+        // no worker can read its store; it must not run any, either: a copy
+        // that worked its restored queue would send the live deployment's
+        // mail, webhooks and integration calls again.
+        if self.ops.drill_copy && self.jobs.run_worker_inline {
+            return Err(ConfigError::Invalid {
+                field: "ops.drill_copy".into(),
+                reason: "a drill copy runs no jobs: set jobs.run_worker_inline = false".into(),
+            });
+        }
+        if self.cache.backend == crate::config::CacheBackend::Memory
+            && !self.jobs.run_worker_inline
+            && !self.ops.drill_copy
         {
             return Err(ConfigError::Invalid {
                 field: "cache.backend".into(),
@@ -829,7 +841,10 @@ impl AppConfig {
         // node by definition; on any other, a second node would keep its own
         // rate windows, nonces and revocations, and a control would pass on
         // one node that another refused.
-        if self.cache.backend == crate::config::CacheBackend::Memory && self.ops.profile != "solo" {
+        if self.cache.backend == crate::config::CacheBackend::Memory
+            && self.ops.profile != "solo"
+            && !self.ops.drill_copy
+        {
             return Err(ConfigError::Invalid {
                 field: "cache.backend".into(),
                 reason: "\"memory\" is for ops.profile = \"solo\" only: the in-process store is \

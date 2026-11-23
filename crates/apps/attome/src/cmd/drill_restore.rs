@@ -169,6 +169,9 @@ pub fn drill_config(base: &Value, dbname: &str, port: u16) -> Result<Value, Stri
     set("jobs", "run_worker_inline", json!(false));
     set("email", "enabled", json!(false));
     set("backup", "enabled", json!(false));
+    // The memory cache with no worker is refused unless the file says it is
+    // a drill copy, which in turn refuses to run jobs.
+    set("ops", "drill_copy", json!(true));
     Ok(config)
 }
 
@@ -233,6 +236,56 @@ pub(crate) async fn wait_ready(base: &str) -> Result<(), String> {
             return Err(format!("{url} did not answer ready within {READY_WAIT:?}"));
         }
         tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+}
+
+/// How much of the server's error output the drill keeps.
+const STDERR_TAIL_BYTES: usize = 4096;
+
+/// Reads `stderr` to its end in the background, keeping its last
+/// [`STDERR_TAIL_BYTES`].
+fn drain_tail(
+    stderr: Option<tokio::process::ChildStderr>,
+) -> std::sync::Arc<tokio::sync::Mutex<String>> {
+    let tail = std::sync::Arc::new(tokio::sync::Mutex::new(String::new()));
+    if let Some(mut stderr) = stderr {
+        let keep = tail.clone();
+        tokio::spawn(async move {
+            use tokio::io::AsyncReadExt;
+            let mut buf = [0u8; 1024];
+            while let Ok(n) = stderr.read(&mut buf).await {
+                if n == 0 {
+                    break;
+                }
+                let mut kept = keep.lock().await;
+                kept.push_str(&String::from_utf8_lossy(&buf[..n]));
+                if kept.len() > STDERR_TAIL_BYTES {
+                    let mut cut = kept.len() - STDERR_TAIL_BYTES;
+                    while !kept.is_char_boundary(cut) {
+                        cut += 1;
+                    }
+                    kept.drain(..cut);
+                }
+            }
+        });
+    }
+    tail
+}
+
+/// The readiness failure when the server exited before answering ready: its
+/// exit status and the last line it wrote to standard error (a boot error
+/// such as a refused configuration), at most 300 characters. Pure.
+pub fn exited_before_ready(status: &str, stderr: &str) -> String {
+    let last = stderr
+        .lines()
+        .map(str::trim)
+        .rfind(|l| !l.is_empty())
+        .unwrap_or("");
+    let last: String = last.chars().take(300).collect();
+    if last.is_empty() {
+        format!("the server exited before answering ready ({status})")
+    } else {
+        format!("the server exited before answering ready ({status}): {last}")
     }
 }
 
@@ -716,7 +769,7 @@ async fn exercise(
         .arg("serve")
         .env("CONFIG_FILE", drill_config_path)
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
         .kill_on_drop(true)
         .spawn();
     let mut child = match child {
@@ -732,7 +785,15 @@ async fn exercise(
         }
     };
     let base_url = format!("http://127.0.0.1:{}", args.port);
-    let ready = wait_ready(&base_url).await;
+    // Drained all the time: a full pipe would stall the server's own writes.
+    let stderr_tail = drain_tail(child.stderr.take());
+    let ready = tokio::select! {
+        ready = wait_ready(&base_url) => ready,
+        status = child.wait() => {
+            let status = status.map_or_else(|e| e.to_string(), |s| s.to_string());
+            Err(exited_before_ready(&status, &stderr_tail.lock().await))
+        }
+    };
     m.app_rto_seconds = Some(clock.elapsed().as_secs_f64());
     m.checks.push(match &ready {
         Ok(()) => check("readiness", true, "the server answered ready"),
@@ -961,6 +1022,22 @@ mod tests {
     }
 
     #[test]
+    fn a_server_that_exits_early_says_why() {
+        assert_eq!(
+            exited_before_ready("exit code: 1", "\nattome: invalid config value\n\n"),
+            "the server exited before answering ready (exit code: 1): attome: invalid config value"
+        );
+        assert_eq!(
+            exited_before_ready("exit code: 1", ""),
+            "the server exited before answering ready (exit code: 1)"
+        );
+        assert_eq!(
+            exited_before_ready("x", &"e".repeat(1000)).len(),
+            "the server exited before answering ready (x): ".len() + 300
+        );
+    }
+
+    #[test]
     fn drill_config_isolates_the_copy() {
         let base = json!({
             "database": { "dbname": "attome", "password": "${DB_PASSWORD}" },
@@ -978,6 +1055,7 @@ mod tests {
         assert_eq!(c["jobs"]["run_worker_inline"], false);
         assert_eq!(c["email"]["enabled"], false);
         assert_eq!(c["backup"]["enabled"], false);
+        assert_eq!(c["ops"]["drill_copy"], true);
         assert!(drill_config(&json!([]), "x", 1).is_err());
     }
 

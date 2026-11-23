@@ -924,6 +924,15 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- `attome drill restore`, `drill recover` and `upgrade rehearse` can boot the restored copy again.
+  Their throwaway configuration (the in-process cache with no job worker) was refused by the
+  configuration check, so the server never started, readiness waited out its 300 s and the audit
+  chain check failed. The file now carries the new `ops.drill_copy` marker, which allows that
+  combination for the copy alone and refuses a copy that would run jobs. A server that exits early
+  now fails `readiness` at once and says why.
+- The restore drill's checks of the copy (files, sealed values, search index, size) and the backup
+  drill read the deployment's schema (`database.schema`) as the pool does; on a deployment whose
+  tables are not in `public` they failed with `relation ... does not exist`.
 - The project booking board (`/xrm/admin/project/booking`) renders again. The router sets an input
   the URL does not name to `undefined`, over its default, so the board had no weeks and its dates
   threw `Invalid time value`, leaving the screen blank.

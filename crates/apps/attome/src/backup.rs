@@ -70,7 +70,11 @@ pub(crate) fn connect_options(
         .host(&db.host)
         .port(db.port)
         .username(&db.user)
-        .database(dbname);
+        .database(dbname)
+        // The pool's own search path (`{schema},public`, AppConfig's
+        // `database_url`): a deployment whose tables live in its schema
+        // reads them here too.
+        .options([("search_path", format!("{},public", db.schema))]);
     if let Some(password) = db.password.as_ref().map(|p| p.expose()) {
         options = options.password(password);
     }
@@ -884,6 +888,22 @@ mod tests {
         assert_eq!(args.last().map(String::as_str), Some("a.dump"));
         assert!(!args.iter().any(|a| a.contains("password")));
         assert_eq!(pg_restore_program(&config), "pg_restore");
+    }
+
+    /// A drill's connection to the copy reads the deployment's own schema,
+    /// as its pool does: tables outside `public` are found.
+    #[test]
+    fn the_copy_connection_keeps_the_deployment_schema() {
+        let mut config: AppConfig =
+            serde_json::from_str(include_str!("../../../../config.example.json")).unwrap();
+        config.database.schema = "attome_loadtest".into();
+        let options = connect_options(&config, "attome_drill_x");
+        assert_eq!(options.get_database(), Some("attome_drill_x"));
+        let set = options.get_options().unwrap_or_default();
+        assert!(
+            set.contains("search_path=attome_loadtest,public"),
+            "got {set}"
+        );
     }
 
     #[test]

@@ -523,6 +523,7 @@ AB4-T1 — the reliability engine's settings (Patroni, recovery drills). Empty b
 | `ops.chaos.max_duration_secs` | integer | `300` |  | The longest a production chaos run may last, in seconds (1 to 3600). |
 | `ops.chaos.production_game_days` | boolean | `false` |  | Whether a chaos run may target this production deployment at all (`attome drill chaos run --production --approval-id <id>`). Off by default. |
 | `ops.dr_contacts` | array of object |  |  | AB3-T8: the people the disaster runbook says to call. |
+| `ops.drill_copy` | boolean | `false` |  | Set only by `attome drill`'s throwaway configuration (`drill restore`, `drill recover`, `upgrade rehearse`): this process serves a restored copy, runs no jobs (`jobs.run_worker_inline` must be false) and no worker is ever started against it, so the in-process cache is allowed whatever the profile. Never set it on a deployment. |
 | `ops.drill_public_keys` | array of string | `[]` |  | Public keys (base64) a drill report's signature is checked against. |
 | `ops.drill_signing_key_path` | string, optional | `null` |  | The private key that signs recovery-drill reports. |
 | `ops.patroni_api_urls` | array of string | `[]` |  | The Patroni REST API of each database node (`http://db1:8008`), for cluster status and switchover. Empty: no Patroni cluster. |
