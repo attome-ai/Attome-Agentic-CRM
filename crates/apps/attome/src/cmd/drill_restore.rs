@@ -244,7 +244,7 @@ const STDERR_TAIL_BYTES: usize = 4096;
 
 /// Reads `stderr` to its end in the background, keeping its last
 /// [`STDERR_TAIL_BYTES`].
-fn drain_tail(
+pub(crate) fn drain_tail(
     stderr: Option<tokio::process::ChildStderr>,
 ) -> std::sync::Arc<tokio::sync::Mutex<String>> {
     let tail = std::sync::Arc::new(tokio::sync::Mutex::new(String::new()));

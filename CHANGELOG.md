@@ -924,6 +924,16 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- `attome drill recover compare` and `copy-back` run again: they started a second async runtime
+  inside the command's own and panicked before reading an argument. `compare` now reads every page
+  of live records (the entity list is keyset-paged); it read only the first, so every later record
+  was listed `missing_in_live`, and a copy-back of that list would have re-created them.
+  A second copy-back of the same records, after live changed again, is no longer refused with 409:
+  each batch's idempotency key now covers its whole request, so only a true retry reuses it.
+- A side-copy recovery (`drill recover --side-copy`) keeps its restore marker in the drill's own
+  folder. It wrote it into the deployment's backup folder, so the live deployment on that host
+  booted as if just restored, and refused to start if its file store was unreachable. A recovered
+  server that exits before answering ready now fails `readiness` at once and says why.
 - `attome drill restore`, `drill recover` and `upgrade rehearse` can boot the restored copy again.
   Their throwaway configuration (the in-process cache with no job worker) was refused by the
   configuration check, so the server never started, readiness waited out its 300 s and the audit

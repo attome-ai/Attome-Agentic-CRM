@@ -1,0 +1,96 @@
+{
+  "evidence": {
+    "schema": "attome-evidence/v1",
+    "kind": "recovery",
+    "drill_id": "01a20a10-c25e-726a-ba9f-2a25f9a636cc",
+    "started_at": "2026-11-23T20:19:06.440327100Z",
+    "finished_at": "2026-11-23T20:20:00.222513700Z",
+    "platform_version": "0.1.0",
+    "image_digest": "da17eae0071a1cad5651e116fb738e4c1d263f3d7d83ce3e03e176a6fbb1b346",
+    "deployment_id": null,
+    "checks": [
+      {
+        "name": "secrets_restored",
+        "result": "pass",
+        "detail": "the configuration loaded with every secret resolved"
+      },
+      {
+        "name": "database_restore",
+        "result": "pass",
+        "detail": "attome_recovered_full restored in 32.9 s"
+      },
+      {
+        "name": "provenance",
+        "result": "pass",
+        "detail": "the server binary is the pinned one"
+      },
+      {
+        "name": "files_reconciled",
+        "result": "pass",
+        "detail": "0 files put back, 0 missing, 0 orphan"
+      },
+      {
+        "name": "files_byte_identical",
+        "result": "pass",
+        "detail": "0 matched, 0 differ, 0 missing, 0 orphan"
+      },
+      {
+        "name": "encrypted_values_decrypt",
+        "result": "pass",
+        "detail": "0 sealed values opened, 0 did not"
+      },
+      {
+        "name": "search_index_restored",
+        "result": "pass",
+        "detail": "5500 loadtest_bulk documents, each with its record"
+      },
+      {
+        "name": "readiness",
+        "result": "pass",
+        "detail": "the server answered ready"
+      },
+      {
+        "name": "audit_chain_verify",
+        "result": "pass",
+        "detail": "intact"
+      },
+      {
+        "name": "sample_api_reads",
+        "result": "pass",
+        "detail": "5 entities read"
+      },
+      {
+        "name": "erasure_replayed",
+        "result": "pass",
+        "detail": "the erasure ledger was applied before the server served"
+      }
+    ],
+    "rpo_seconds": 9891.126,
+    "rto_seconds": 37.4438495,
+    "data_size_bytes": 1894250175,
+    "restore_ok": true,
+    "provenance_ok": true,
+    "overall_ok": true,
+    "extra": {
+      "approval": {
+        "first": "Drill Operator A",
+        "mode": "offline",
+        "second": "Drill Operator B"
+      },
+      "archive": "attome-20261123-1734.dump",
+      "database_rto_seconds": 32.8704157,
+      "files": {
+        "missing": 0,
+        "missing_first": [],
+        "orphans": 0,
+        "orphans_first": []
+      },
+      "files_seconds": 0.0001183,
+      "recovery_id": "01a20a10-71b7-724e-82cb-c830ec1737c8",
+      "side_copy": false,
+      "target_database": "attome_recovered_full"
+    }
+  },
+  "key_id": "51f59a3aa260957a",
+  "signature": "DSQpdsaJMcI3CUb6B9PR8x8lKh9HIuSQ6ONHB0OagjjCEwsBY2ieylFoYx4QVVN8H/Y3TcVRrFz6rrQFWheyAg=="
+}

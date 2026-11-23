@@ -270,7 +270,7 @@ pub async fn run_cli(args: &[String]) -> u8 {
         args.first().map(String::as_str),
         Some("compare" | "copy-back")
     ) {
-        return crate::cmd::drill_copy_back::run(args);
+        return crate::cmd::drill_copy_back::run(args).await;
     }
     // AB3-T4: part 2 continues from the state part 1 wrote.
     if args.iter().any(|a| a == "--continue") {
@@ -516,5 +516,14 @@ mod tests {
         );
         assert!(target_database(Some("bad-name; drop"), "attome").is_err());
         assert_eq!(target_database(None, "attome").unwrap(), "attome");
+    }
+
+    /// `compare` and `copy-back` run on the entry point's runtime; a second
+    /// runtime inside it panicked before reading a single argument.
+    #[test]
+    fn compare_and_copy_back_run_on_the_entry_runtime() {
+        for sub in ["compare", "copy-back"] {
+            assert_eq!(run_cli(&[sub.to_owned()]), EXIT_USAGE, "{sub}");
+        }
     }
 }

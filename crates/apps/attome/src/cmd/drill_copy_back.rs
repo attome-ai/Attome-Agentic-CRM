@@ -56,7 +56,7 @@ const EXIT_FAILED: u8 = 3;
 /// Records per bulk request (the route's own limit).
 pub const BATCH: usize = 500;
 /// Records per page of the live read.
-const PAGE_SIZE: usize = 100;
+const PAGE_SIZE: usize = 200;
 /// A guard on the live read: pages, not records.
 const MAX_PAGES: usize = 100_000;
 
@@ -129,17 +129,21 @@ pub fn parse_ids(text: &str) -> Vec<Uuid> {
     ids
 }
 
-/// One batch's `Idempotency-Key`: the same ids of the same entity give the
-/// same key, so a retry of a half-done copy-back is not applied twice. Pure.
-pub fn batch_key(entity: &str, operation: &str, ids: &[Uuid]) -> String {
+/// One batch's `Idempotency-Key`, from the entity, the side copy's ids it
+/// carries (two create batches can have equal bodies) and the whole body:
+/// a retry of a half-done copy-back sends the same body and so the same key,
+/// and is not applied twice. A later copy-back of the same ids, after live
+/// changed again, carries a new expected row version, so it is a new request
+/// rather than a reused key with another body (which the route refuses). Pure.
+pub fn batch_key(entity: &str, ids: &[Uuid], body: &Value) -> String {
     let mut hasher = Sha256::new();
     hasher.update(entity.as_bytes());
-    hasher.update([0]);
-    hasher.update(operation.as_bytes());
     for id in ids {
         hasher.update([0]);
         hasher.update(id.as_bytes());
     }
+    hasher.update([0]);
+    hasher.update(body.to_string().as_bytes());
     let digest = hasher.finalize();
     let mut bytes = [0u8; 16];
     bytes.copy_from_slice(&digest[..16]);
@@ -196,7 +200,7 @@ pub fn bulk_batches(
                 "batch_mode": "partial",
                 "records": chunk.iter().map(|(_, r)| r.clone()).collect::<Vec<_>>(),
             });
-            batches.push((batch_key(entity, operation, &chunk_ids), body, chunk.len()));
+            batches.push((batch_key(entity, &chunk_ids, &body), body, chunk.len()));
         }
     }
     batches
@@ -270,7 +274,9 @@ fn client(base: &str) -> Result<attome_outbound::http::Outbound, String> {
     .map_err(|e| e.to_string())
 }
 
-/// `(id, row_version)` of every record live holds, paged through the API.
+/// `(id, row_version)` of every record live holds, through the API. The
+/// entity list is keyset-paged (`{items, next_cursor}`, no page number and no
+/// total after the first page), so this follows `next_cursor` to the end.
 async fn live_versions(
     client: &attome_outbound::http::Outbound,
     base: &str,
@@ -278,11 +284,14 @@ async fn live_versions(
     entity: &str,
 ) -> Result<Vec<(Uuid, i64)>, String> {
     let mut out = Vec::new();
+    let mut cursor: Option<String> = None;
     for page in 1..=MAX_PAGES {
+        let url = match &cursor {
+            None => format!("{base}/api/v1/{entity}?page_size={PAGE_SIZE}"),
+            Some(c) => format!("{base}/api/v1/{entity}?page_size={PAGE_SIZE}&cursor={c}"),
+        };
         let response = client
-            .get(format!(
-                "{base}/api/v1/{entity}?page={page}&page_size={PAGE_SIZE}"
-            ))
+            .get(url)
             .header("authorization", format!("ApiKey {key}"))
             .send()
             .await
@@ -292,21 +301,48 @@ async fn live_versions(
             return Err(format!("reading {entity} page {page} answered {status}"));
         }
         let body: Value = response.json().await.map_err(|e| e.to_string())?;
-        let items = body["items"].as_array().cloned().unwrap_or_default();
-        for item in &items {
-            if let (Some(id), Some(version)) = (
-                item["id"].as_str().and_then(|s| Uuid::parse_str(s).ok()),
-                item["row_version"].as_i64(),
-            ) {
-                out.push((id, version));
-            }
-        }
-        let total = body["total"].as_u64().unwrap_or(0) as usize;
-        if items.is_empty() || out.len() >= total {
-            break;
+        let (versions, next) = page_versions(&body)?;
+        out.extend(versions);
+        match next {
+            Some(next) => cursor = Some(next),
+            None => return Ok(out),
         }
     }
-    Ok(out)
+    Err(format!("{entity}: more than {MAX_PAGES} pages"))
+}
+
+/// A record's id and row version.
+pub type Version = (Uuid, i64);
+
+/// One page of the keyset list: its `(id, row_version)` pairs and the cursor
+/// of the next page, if any. A cursor that is not URL-safe is refused rather
+/// than sent mangled. Pure.
+pub fn page_versions(body: &Value) -> Result<(Vec<Version>, Option<String>), String> {
+    let versions = body["items"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    Some((
+                        Uuid::parse_str(item["id"].as_str()?).ok()?,
+                        item["row_version"].as_i64()?,
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let next = match body["next_cursor"].as_str().filter(|c| !c.is_empty()) {
+        Some(c)
+            if c.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'=')) =>
+        {
+            Some(c.to_owned())
+        }
+        Some(_) => return Err("the list answered a cursor that is not URL-safe".into()),
+        None => None,
+    };
+    Ok((versions, next))
 }
 
 async fn side_pool(args: &Args) -> Result<(attome_db::DbPool, attome_config::AppConfig), String> {
@@ -414,8 +450,8 @@ async fn copy_back(args: Args) -> Result<(), String> {
     Ok(())
 }
 
-/// `attome drill recover compare|copy-back ...`.
-#[tokio::main]
+/// `attome drill recover compare|copy-back ...`, on the runtime
+/// `drill recover`'s entry point already runs.
 pub async fn run(args: &[String]) -> u8 {
     let (copy_back_mode, rest) = match args.split_first() {
         Some((first, rest)) if first == "compare" => (false, rest),
@@ -503,6 +539,16 @@ mod tests {
         assert!(create["records"][0].get("id").is_none());
         let sent: usize = batches.iter().map(|(_, _, n)| n).sum();
         assert_eq!(sent, 2, "the unlisted id is never sent");
+
+        // A retry sends the same key; the same id after live moved on does not.
+        let again = bulk_batches("account", &ids, &rows, &live);
+        assert_eq!(again[0].0, batches[0].0, "a retry keeps its key");
+        let moved: BTreeMap<Uuid, i64> = [(id(1), 1), (id(2), 8)].into_iter().collect();
+        let later = bulk_batches("account", &ids, &rows, &moved);
+        assert_ne!(
+            later[0].0, batches[0].0,
+            "a later copy-back is a new request"
+        );
     }
 
     #[test]
@@ -555,5 +601,24 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    /// The entity list is keyset-paged: the next page is `next_cursor`,
+    /// and the last page has none. Reading only the first page made every
+    /// record past it look `missing_in_live`.
+    #[test]
+    fn live_pages_follow_the_cursor_to_the_end() {
+        let a = Uuid::now_v7();
+        let first = serde_json::json!({
+            "items": [{ "id": a.to_string(), "row_version": 3 }, { "id": "not-a-uuid", "row_version": 1 }],
+            "next_cursor": "eyJzIjpbImlkIl19.v4Kq_FP4-x="
+        });
+        let (versions, next) = page_versions(&first).unwrap();
+        assert_eq!(versions, vec![(a, 3)]);
+        assert_eq!(next.as_deref(), Some("eyJzIjpbImlkIl19.v4Kq_FP4-x="));
+        let last = serde_json::json!({ "items": [], "next_cursor": null });
+        assert_eq!(page_versions(&last).unwrap(), (vec![], None));
+        let odd = serde_json::json!({ "items": [], "next_cursor": "a&b" });
+        assert!(page_versions(&odd).is_err());
     }
 }

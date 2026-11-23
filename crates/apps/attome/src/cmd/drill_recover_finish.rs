@@ -51,8 +51,8 @@ use uuid::Uuid;
 
 use crate::cmd::drill_recover::{RecoverState, STATE_FILE};
 use crate::cmd::drill_restore::{
-    check, copy_checks, drill_config, provenance_ok, rpo_seconds, run_audit_chain, sample_reads,
-    sample_reads_check, sha256_file, skipped, wait_ready,
+    check, copy_checks, drain_tail, drill_config, exited_before_ready, provenance_ok, rpo_seconds,
+    run_audit_chain, sample_reads, sample_reads_check, sha256_file, skipped, wait_ready,
 };
 use crate::cmd::output::take_value;
 
@@ -178,6 +178,20 @@ pub fn erasure_check(ready: bool, marker_left: bool) -> Check {
             "the server did not become ready; the replay is not shown",
         ),
     }
+}
+
+/// The boot configuration with its backup folder replaced by `dir`, where
+/// the restore marker goes. Pure.
+pub fn with_backup_dir(mut config: Value, dir: &Path) -> Value {
+    if let Some(root) = config.as_object_mut() {
+        let backup = root
+            .entry("backup".to_owned())
+            .or_insert_with(|| Value::Object(Map::new()));
+        if let Some(backup) = backup.as_object_mut() {
+            backup.insert("dir".to_owned(), json!(dir.display().to_string()));
+        }
+    }
+    config
 }
 
 /// The recovery point of the files: the archive's age when recovery started.
@@ -442,9 +456,30 @@ pub async fn run(args: &[String]) -> u8 {
     let mut stored = None;
     let mut child = None;
     let base_url = format!("http://127.0.0.1:{}", args.port);
+    // Where the marker below goes. A side copy is not the deployment's
+    // database, so its marker goes in a folder of the drill's own: in the
+    // deployment's backup folder the live deployment on this host would boot
+    // as if it had just been restored. A real recovery's marker stays in the
+    // deployment's folder, so a boot that fails here still refuses later.
+    let marker_dir = if state.side_copy {
+        args.dir.join(format!(".{}.backup", state.target_database))
+    } else {
+        config.backup.resolved_dir()
+    };
+    let boot_config = if state.side_copy {
+        boot_config.map(|cfg| with_backup_dir(cfg, &marker_dir))
+    } else {
+        boot_config
+    };
     match boot_config {
         Ok(cfg) => {
-            if let Err(e) = tokio::fs::write(
+            if let Err(e) = tokio::fs::create_dir_all(&marker_dir).await {
+                checks.push(check(
+                    "readiness",
+                    false,
+                    format!("create {}: {e}", marker_dir.display()),
+                ));
+            } else if let Err(e) = tokio::fs::write(
                 &boot_path,
                 serde_json::to_vec_pretty(&cfg).unwrap_or_default(),
             )
@@ -459,10 +494,7 @@ pub async fn run(args: &[String]) -> u8 {
                 // AB3-T6: the boot applies the erasure ledger before it serves
                 // when this marker is in the backup folder, and a ledger that
                 // cannot be read stops the boot.
-                let marker = config
-                    .backup
-                    .resolved_dir()
-                    .join(crate::backup::RESTORE_PENDING);
+                let marker = marker_dir.join(crate::backup::RESTORE_PENDING);
                 if let Err(e) = tokio::fs::write(&marker, b"recovery").await {
                     checks.push(check(
                         "erasure_replayed",
@@ -476,13 +508,20 @@ pub async fn run(args: &[String]) -> u8 {
                     .arg("serve")
                     .env("CONFIG_FILE", &boot_path)
                     .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::piped())
                     .kill_on_drop(true)
                     .spawn()
                 {
-                    Ok(c) => {
+                    Ok(mut c) => {
+                        let stderr_tail = drain_tail(c.stderr.take());
+                        let ready = tokio::select! {
+                            ready = wait_ready(&base_url) => ready,
+                            status = c.wait() => {
+                                let status = status.map_or_else(|e| e.to_string(), |s| s.to_string());
+                                Err(exited_before_ready(&status, &stderr_tail.lock().await))
+                            }
+                        };
                         child = Some(c);
-                        let ready = wait_ready(&base_url).await;
                         app_seconds = Some(clock.elapsed().as_secs_f64());
                         ready_ok = ready.is_ok();
                         checks.push(match &ready {
@@ -517,6 +556,9 @@ pub async fn run(args: &[String]) -> u8 {
         let left = tokio::fs::metadata(&marker).await.is_ok();
         if !checks.iter().any(|c| c.name == "erasure_replayed") {
             checks.push(erasure_check(ready_ok, left));
+        }
+        if state.side_copy {
+            let _ = tokio::fs::remove_dir_all(&marker_dir).await;
         }
     } else if !checks.iter().any(|c| c.name == "erasure_replayed") {
         checks.push(skipped("erasure_replayed", "the server was not started"));
@@ -657,5 +699,15 @@ mod tests {
         assert_eq!(ok.api_key_file, None);
         assert!(parse_args(&words("--key k")).is_err());
         assert!(parse_args(&words("--continue out --key k extra")).is_err());
+    }
+
+    #[test]
+    fn the_restore_marker_never_goes_in_the_deployment_backup_folder() {
+        let deployment = json!({ "backup": { "enabled": false, "dir": "/var/backups/attome" } });
+        let boot = with_backup_dir(deployment, Path::new("/drill/out/.attome_side.backup"));
+        assert_eq!(boot["backup"]["dir"], "/drill/out/.attome_side.backup");
+        assert_eq!(boot["backup"]["enabled"], false);
+        let bare = with_backup_dir(json!({}), Path::new("d"));
+        assert_eq!(bare["backup"]["dir"], "d");
     }
 }
