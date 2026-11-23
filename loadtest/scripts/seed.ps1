@@ -1,7 +1,7 @@
 # P1.8d step 3 (+ part of step 1) — idempotent-per-run seed script. Boots a
-# single node twice (bootstrap admin needs a real core_systemuser row to
-# exist before security.bootstrap_admin_email can grant it system.admin —
-# see attome_security::seed — so the first boot must NOT set it), then
+# single node twice (the first boot registers the users; then the one-shot
+# `attome serve --bootstrap-admin` grants the admin system.admin, D-128;
+# the second boot runs as that admin), then
 # provisions:
 #   - loadtest_wide   : 41 text fields, no bulk data — metadata-heavy entity
 #                       for the metadata_read (schema) scenario
@@ -169,15 +169,54 @@ foreach ($email in $profileEmails) {
 Write-Host "  registered $($profileEmails.Count) profile user(s)."
 Stop-LoadtestNodes
 
-Write-Host "=== Phase 2: reboot with bootstrap_admin_email set so the admin grant lands ==="
-Start-LoadtestNodes -Count 1 -BootstrapAdminEmail $AdminEmail | Out-Null
+# D-128 retired security.bootstrap_admin_email and its per-boot grant: the
+# first admin is granted by the one-shot `attome serve --bootstrap-admin
+# <email>`, which promotes the active account registered above and exits.
+# Start-LoadtestNodes left CONFIG_FILE, DATABASE_URL and APP_ENV pointing at
+# the isolated loadtest database, and the same working directory keeps
+# dotenvy from finding a real .env first.
+Write-Host "=== Granting system.admin to $AdminEmail (attome serve --bootstrap-admin) ==="
+Push-Location (Join-Path $script:RepoRoot "crates/apps/attome")
+try {
+    & $script:ServerExe serve --bootstrap-admin $AdminEmail
+    if ($LASTEXITCODE -ne 0) { throw "attome serve --bootstrap-admin exited $LASTEXITCODE" }
+} finally {
+    Pop-Location
+}
+
+Write-Host "=== Phase 2: reboot as the granted admin ==="
+# -ChainerEnabled: the audit path production runs (D-316). The bulk jobs below
+# write concurrently, and the dev-only synchronous append answers concurrent
+# writers 409 on its per-organization lock.
+Start-LoadtestNodes -Count 1 -BootstrapAdminEmail $AdminEmail -ChainerEnabled | Out-Null
 $port = @(Get-LoadtestNodePorts)[0]
 $baseUrl = "http://127.0.0.1:$port"
 
 $adminCookieJar = Join-Path $script:GenDir "admin-cookies.txt"
 Remove-Item $adminCookieJar -ErrorAction SilentlyContinue
-Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/auth/login" -CookieJar $adminCookieJar `
-    -Body @{ email = $AdminEmail; password = $AdminPassword } | Out-Null
+# A system.admin holder always needs a second factor, whatever
+# auth.mfa_policy says: the first run enrolls TOTP for the admin and keeps the
+# secret in loadtest/.generated (gitignored, throwaway like the database);
+# later runs answer the challenge from it. `docker compose ... down -v` wipes
+# the database, and with it the enrolment.
+$adminTotpPath = Join-Path $script:GenDir "admin-totp.txt"
+$login = Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/auth/login" -CookieJar $adminCookieJar `
+    -Body @{ email = $AdminEmail; password = $AdminPassword }
+if ($login.mfa -eq "enrollment_required") {
+    $enrol = Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/auth/mfa/pending-enroll" `
+        -Body @{ pending_token = $login.pending_token }
+    [System.IO.File]::WriteAllText($adminTotpPath, $enrol.secret_base32, (New-Object System.Text.UTF8Encoding($false)))
+    Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/auth/mfa/pending-confirm" -CookieJar $adminCookieJar `
+        -Body @{ pending_token = $login.pending_token; code = (Get-LoadtestTotp -SecretBase32 $enrol.secret_base32) } | Out-Null
+    Write-Host "  enrolled TOTP for $AdminEmail."
+} elseif ($login.mfa -eq "required") {
+    if (-not (Test-Path $adminTotpPath)) {
+        throw "$AdminEmail has a second factor but loadtest/.generated/admin-totp.txt is gone; wipe the stack (docker compose -f docker-compose.loadtest.yml down -v) and seed again."
+    }
+    $secret = (Get-Content -Raw -Path $adminTotpPath).Trim()
+    Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/auth/mfa/verify" -CookieJar $adminCookieJar `
+        -Body @{ pending_token = $login.pending_token; code = (Get-LoadtestTotp -SecretBase32 $secret) } | Out-Null
+}
 
 # AA1-T2: the rows already there, by the previous run's stored query.
 function Get-BulkRowCount {
@@ -235,12 +274,29 @@ for ($u = 0; $u -lt $profileEmails.Count; $u++) {
     }
 }
 
+# The admin entity and stored-query lists answer a PaginatedResponse (items,
+# total, page, page_size; MAX_PAGE_SIZE 200), so a re-run finds an existing
+# item page by page rather than filtering the envelope itself.
+function Find-AdminItem {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Field,
+        [Parameter(Mandatory)][string]$Value)
+    $page = 1
+    while ($true) {
+        $resp = Invoke-Api -Method Get -BaseUrl $baseUrl -Path "${Path}?page=$page&page_size=200" -CookieJar $adminCookieJar
+        $hit = @($resp.items) | Where-Object { $_.$Field -eq $Value } | Select-Object -First 1
+        if ($hit) { return $hit }
+        if (@($resp.items).Count -eq 0 -or ($page * 200) -ge [long]$resp.total) {
+            throw "$Value answered 409 on create but is not listed at $Path"
+        }
+        $page++
+    }
+}
+
 Write-Host "=== Provisioning loadtest_wide (41 text fields) ==="
 $wide = Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/admin/entities" -CookieJar $adminCookieJar -AllowConflict `
     -Body @{ logicalname = "loadtest_wide"; name = "Loadtest Wide" }
 if (-not $wide) {
-    $wide = (Invoke-Api -Method Get -BaseUrl $baseUrl -Path "/api/v1/admin/entities" -CookieJar $adminCookieJar) |
-        Where-Object { $_.logicalname -eq "loadtest_wide" } | Select-Object -First 1
+    $wide = Find-AdminItem -Path "/api/v1/admin/entities" -Field logicalname -Value "loadtest_wide"
 }
 for ($i = 1; $i -le 40; $i++) {
     $fname = "field_{0:D2}" -f $i
@@ -252,8 +308,7 @@ Write-Host "=== Provisioning loadtest_bulk (title, seq) + $RowCount rows ==="
 $bulk = Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/admin/entities" -CookieJar $adminCookieJar -AllowConflict `
     -Body @{ logicalname = "loadtest_bulk"; name = "Loadtest Bulk" }
 if (-not $bulk) {
-    $bulk = (Invoke-Api -Method Get -BaseUrl $baseUrl -Path "/api/v1/admin/entities" -CookieJar $adminCookieJar) |
-        Where-Object { $_.logicalname -eq "loadtest_bulk" } | Select-Object -First 1
+    $bulk = Find-AdminItem -Path "/api/v1/admin/entities" -Field logicalname -Value "loadtest_bulk"
 }
 Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/admin/entities/$($bulk.id)/fields" -CookieJar $adminCookieJar -AllowConflict `
     -Body @{ logicalname = "title"; name = "Title"; field_type = "text"; is_sortable = $true; is_filterable = $true } | Out-Null
@@ -328,8 +383,7 @@ Write-Host "=== Provisioning loadtest_mut (title, counter) + $MutRecordCount row
 $mut = Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/admin/entities" -CookieJar $adminCookieJar -AllowConflict `
     -Body @{ logicalname = "loadtest_mut"; name = "Loadtest Mutation Target" }
 if (-not $mut) {
-    $mut = (Invoke-Api -Method Get -BaseUrl $baseUrl -Path "/api/v1/admin/entities" -CookieJar $adminCookieJar) |
-        Where-Object { $_.logicalname -eq "loadtest_mut" } | Select-Object -First 1
+    $mut = Find-AdminItem -Path "/api/v1/admin/entities" -Field logicalname -Value "loadtest_mut"
 }
 Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/admin/entities/$($mut.id)/fields" -CookieJar $adminCookieJar -AllowConflict `
     -Body @{ logicalname = "title"; name = "Title"; field_type = "text" } | Out-Null
@@ -361,8 +415,7 @@ Write-Host "=== Provisioning loadtest_ddl (title, counter) + $DdlRowCount rows =
 $ddl = Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/admin/entities" -CookieJar $adminCookieJar -AllowConflict `
     -Body @{ logicalname = "loadtest_ddl"; name = "Loadtest DDL Target" }
 if (-not $ddl) {
-    $ddl = (Invoke-Api -Method Get -BaseUrl $baseUrl -Path "/api/v1/admin/entities" -CookieJar $adminCookieJar) |
-        Where-Object { $_.logicalname -eq "loadtest_ddl" } | Select-Object -First 1
+    $ddl = Find-AdminItem -Path "/api/v1/admin/entities" -Field logicalname -Value "loadtest_ddl"
 }
 $ddlTitleField = Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/admin/entities/$($ddl.id)/fields" -CookieJar $adminCookieJar -AllowConflict `
     -Body @{ logicalname = "title"; name = "Title"; field_type = "text" }
@@ -409,8 +462,7 @@ $bulkQuery = Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/admin/quer
     is_report            = $false
 }
 if (-not $bulkQuery) {
-    $bulkQuery = (Invoke-Api -Method Get -BaseUrl $baseUrl -Path "/api/v1/admin/queries" -CookieJar $adminCookieJar) |
-        Where-Object { $_.name -eq "loadtest_bulk_list_custom" } | Select-Object -First 1
+    $bulkQuery = Find-AdminItem -Path "/api/v1/admin/queries" -Field name -Value "loadtest_bulk_list_custom"
 }
 
 Write-Host "=== Grants for the non-admin test user (exercises the authz cache, not bypassed) ==="

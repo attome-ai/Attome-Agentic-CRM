@@ -27,6 +27,15 @@ export const options = {
 const TEST_EMAIL = __ENV.TEST_EMAIL;
 const TEST_PASSWORD = __ENV.TEST_PASSWORD;
 const MUT_ENTITY = __ENV.MUT_ENTITY || 'loadtest_mut';
+// IDEMPOTENCY_KEYS=1 (run-drain-exercise.ps1 sets it): each PATCH carries
+// its own Idempotency-Key. k6's Go client then replays a PATCH whose reused
+// keep-alive connection was closed under it, as it already does for a GET;
+// without the key it reports the EOF. The rolling drain lost a PATCH to an
+// nginx reload closing its old workers' idle client connections this way.
+// The server deduplicates the key, so a replay never applies twice. Off by
+// default: the key costs the write path a cache round trip, which the SLO
+// runs do not measure.
+const IDEMPOTENCY_KEYS = __ENV.IDEMPOTENCY_KEYS === '1';
 
 // A ~300-UUID JSON blob as a single -e env var value was getting mangled
 // somewhere in Windows/docker CLI argument passing (k6 saw invalid JSON);
@@ -65,7 +74,10 @@ export default function (data) {
       // `csrf_protect` fails closed on (cookie auth, unsafe method, no
       // browser-supplied Sec-Fetch-Site) — it 403'd rather than measuring the
       // write path from P-cookie-csrf-hardening until TODO-014's pre-run pass.
-      headers: jsonHeaders(data.cookie, { 'If-Match': String(rowVersion) }),
+      headers: jsonHeaders(data.cookie, {
+        'If-Match': String(rowVersion),
+        ...(IDEMPOTENCY_KEYS ? { 'Idempotency-Key': `loadtest-${__VU}-${__ITER}-${Date.now()}` } : {}),
+      }),
       tags: { name: 'mutating_write', slo_class: 'S6' },
     }
   );

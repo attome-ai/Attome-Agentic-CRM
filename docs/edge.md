@@ -189,3 +189,17 @@ while they overlap, so no request is refused. A new server that never becomes re
 the old one keeps serving; the answer is then 500. Ctrl+C or a service stop drains the server and
 ends the supervisor, and so does `POST /stop` with the same header (answered 202 before the drain
 starts), which lets a script stop one node of a rolling restart gracefully on Windows.
+
+While the two servers overlap, both hold their database pools, so a restart briefly needs twice
+one server's connections. Size PostgreSQL's `max_connections` (or pgbouncer's pool) for that,
+plus the audit chainer and any worker: when the overlap runs out, PostgreSQL refuses new
+connections ("too many clients") and requests in flight at the handover fail with 500. The
+AB7-T10 drain exercise met exactly this at the default of 100 with two 50-connection pools.
+
+A rolling restart behind a load balancer takes each node out of the balancer before stopping it
+(nginx: mark the server `down` and reload), then puts it back once `/health/ready` answers. A node
+that is stopped while the balancer still sends it new connections resets the ones queued on its
+listener when that closes. If the balancer pools upstream connections, keep its idle timeout below
+the drain delay (nginx: `keepalive_timeout` in the `upstream` block): a draining node marks every
+HTTP/1 response `Connection: close`, so a pooled connection to it is retired on use or by the
+balancer's idle timeout before the node closes it. `loadtest/nginx/drain.conf` is a working example.

@@ -14,6 +14,9 @@ $script:LoadtestCachePort = if ($env:LOADTEST_CACHE_PORT) { [int]$env:LOADTEST_C
 $script:LoadtestBasePort = 7900
 $script:LoadtestJwtSecret = "loadtest-throwaway-jwt-secret-do-not-reuse-anywhere-else-32chars-min"
 $script:LoadtestApikeyHashPepper = "loadtest-throwaway-api_key-pepper-do-not-reuse-anywhere-else-32chars-min"
+# Encrypts the admin's TOTP secret at rest (auth.mfa_encryption_key). A system.admin holder always
+# needs a second factor, whatever auth.mfa_policy says, so seed.ps1 enrolls one.
+$script:LoadtestMfaKey = "d52bd5f7f0f7e0916b6e3d4f1e9c2c98d46c22afcfa4b640eec180688a7d9f20"
 # P1.8d step 5 — pgbouncer overlay (docker-compose.pgbouncer.yml), fronting
 # postgres-loadtest only; see that file and loadtest/pgbouncer/pgbouncer.ini
 # for why this is a separate port from the real P1.12 recipe's 6432.
@@ -155,6 +158,7 @@ function New-LoadtestConfig {
     "jwt_secret": "$($script:LoadtestJwtSecret)",
     "jwt_issuer": "attome-loadtest",
     "apikey_hash_pepper": "$($script:LoadtestApikeyHashPepper)",
+    "mfa_encryption_key": "$($script:LoadtestMfaKey)",
     "jwt_expiry_hours": 1,
     "access_token_expiry_mins": 60,
     "refresh_token_expiry_days": 30,
@@ -167,9 +171,10 @@ function New-LoadtestConfig {
     "registration_mode": "public"
   },
   "rate_limit": {
-    "anonymous_rpm": 100000000,
-    "authenticated_rpm": 100000000,
-    "pre_auth_rpm": 100000000,
+    "_rpm_note": "10000000 is the ceiling the limits registry accepts (AA9-T2 refuses a boot-config limit outside its range); at about 166k requests a second it is still effectively unlimited for a k6 run.",
+    "anonymous_rpm": 10000000,
+    "authenticated_rpm": 10000000,
+    "pre_auth_rpm": 10000000,
     "_categories_note": "Deliberately empty (D-145): an unlisted category falls back to the effectively-unlimited top-level budgets above, which is what a load test needs — a rate limiter that engages mid-run measures the limiter, not the platform. Replaced per_endpoint_limits, which AppConfig now rejects outright as a DeprecatedField, i.e. no node here could boot at all until TODO-014's pre-run pass.",
     "categories": {}
   },
@@ -200,6 +205,37 @@ function New-LoadtestConfig {
   "oidc": { "providers": {} }
 }
 "@
+}
+
+# The current RFC 6238 code for a base32 TOTP secret: SHA-1, 6 digits, 30 s
+# steps, the parameters attome_auth::mfa uses. seed.ps1 signs the admin in
+# with it, since a system.admin holder always needs a second factor.
+function Get-LoadtestTotp {
+    param([Parameter(Mandatory)][string]$SecretBase32,
+        [long]$UnixTime = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+    $alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+    $bits = 0
+    $value = 0
+    $key = New-Object System.Collections.Generic.List[byte]
+    foreach ($ch in $SecretBase32.Trim().TrimEnd("=").ToUpperInvariant().ToCharArray()) {
+        $index = $alphabet.IndexOf($ch)
+        if ($index -lt 0) { throw "not a base32 TOTP secret" }
+        $value = (($value -shl 5) -bor $index) -band 0xFFFF
+        $bits += 5
+        if ($bits -ge 8) {
+            $bits -= 8
+            $key.Add([byte](($value -shr $bits) -band 0xFF))
+        }
+    }
+    $counter = [long][Math]::Floor($UnixTime / 30)
+    $message = [BitConverter]::GetBytes($counter)
+    if ([BitConverter]::IsLittleEndian) { [Array]::Reverse($message) }
+    $hmac = New-Object System.Security.Cryptography.HMACSHA1 -ArgumentList (, $key.ToArray())
+    try { $hash = $hmac.ComputeHash($message) } finally { $hmac.Dispose() }
+    $offset = $hash[$hash.Length - 1] -band 0x0F
+    $binary = (([int]$hash[$offset] -band 0x7F) -shl 24) -bor ([int]$hash[$offset + 1] -shl 16) -bor
+        ([int]$hash[$offset + 2] -shl 8) -bor [int]$hash[$offset + 3]
+    ($binary % 1000000).ToString("D6")
 }
 
 function Start-LoadtestNodes {

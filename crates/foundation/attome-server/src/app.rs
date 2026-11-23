@@ -524,8 +524,8 @@ async fn timeout_response(err: BoxError) -> Response {
     }
 }
 
-/// Applies the inner, identity-aware stack (outermost first): CachePolicy
-/// (AA7-T1) → authn → CSRF → authz → RateLimit → Shed (AB5-T7) →
+/// Applies the inner, identity-aware stack (outermost first): DrainClose
+/// (AB7-T10) → CachePolicy (AA7-T1) → authn → CSRF → authz → RateLimit → Shed (AB5-T7) →
 /// FailoverRetry (AB2-T3) → Idempotency → MetadataPin (Y8-T6) → ApiVersion (S8-T1). CSRF (`csrf::csrf_protect`,
 /// P-cookie-csrf-hardening) sits right after authn because it needs to know
 /// whether the request carries a session cookie at all — the same signal
@@ -543,7 +543,14 @@ pub fn apply_inner_layers(router: Router, state: AppState) -> Router {
     let timing = Mode::from_config(&config);
     router.layer(
         ServiceBuilder::new()
-            // AA7-T1: outermost of this stack, so a rejection by any layer
+            // AB7-T10: outermost, so every answer of a draining node, a
+            // rejection included, tells an HTTP/1 client not to reuse the
+            // connection.
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                crate::middleware::drain_close::drain_close,
+            ))
+            // AA7-T1: outermost of the rest, so a rejection by any layer
             // below also says how it may be cached.
             .layer(mark(&config, "cache_policy"))
             .layer(middleware::from_fn(

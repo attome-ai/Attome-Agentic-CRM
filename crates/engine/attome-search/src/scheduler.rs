@@ -366,7 +366,20 @@ pub async fn run_drain_loop(state: EngineState, shutdown: impl std::future::Futu
                 return;
             }
             _ = ticker.tick() => {
-                let outcome = drain_tick(&state).await;
+                // AB7-T10: a tick behind a bulk load can run for longer than
+                // the graceful shutdown deadline, which then exits with work
+                // pending. Dropping it is safe: its transaction only scopes the
+                // drain lock, the change-feed cursor advances per event after
+                // that event's projection, and projections are idempotent and
+                // hash-guarded, so the next holder at most redoes one event.
+                let outcome = tokio::select! {
+                    biased;
+                    () = &mut shutdown => {
+                        tracing::info!("search drain loop stopping mid-tick; the next tick redoes the batch");
+                        return;
+                    }
+                    outcome = drain_tick(&state) => outcome,
+                };
                 // A25-T5: once a day, on a node that held the lock.
                 if matches!(outcome, Ok(Some(_)))
                     && last_upkeep.is_none_or(|t: std::time::Instant| t.elapsed() >= UPKEEP_INTERVAL)

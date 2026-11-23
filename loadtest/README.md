@@ -235,6 +235,12 @@ docker compose -f docker-compose.loadtest.yml up -d
 #    500-record chunk is posted by the next profile user, so ownership is
 #    spread across them. The summary lands in results/seed-<profile>.json,
 #    and a re-run whose summary matches the API's count skips seeding.
+#    The admin gets system.admin from a one-shot `attome serve
+#    --bootstrap-admin` (D-128), and since an administrator always needs a
+#    second factor, the first run enrolls TOTP for it and keeps the secret
+#    in .generated/admin-totp.txt for later runs (`down -v` resets both).
+#    The k6 scenarios that sign in as the admin (metadata_read,
+#    schema_change_ddl, mcp_tools) still send a password only.
 ./scripts/seed.ps1 -Profile solo -DryRun   # the plan, no HTTP call
 ./scripts/seed.ps1 -RowCount 5000          # a quick dev-laptop seed
 # ./scripts/seed.ps1 -Profile solo         # 1,000,000 rows: hours through the bulk API
@@ -342,8 +348,16 @@ scripts. `node --test loadtest/scripts/bench-compare.test.mjs` tests the compari
 together while the server is replaced, and fails if k6 counts one failed request. `single` runs one
 node under `attome supervise` and calls `POST /restart` at 30 s and 70 s. `rolling` runs two nodes,
 each under its own supervisor, behind `nginx-loadtest` (compose profile `drain`, port 7990,
-`nginx/drain.conf`), and stops (`POST /stop`), restarts and waits for each node in turn. Both write
-`docs/evidence/drain-<date>-<mode>.md`. `-Plan` prints the steps and exits. Seed first (`seed.ps1`).
+`nginx/drain.conf`), and for each node in turn marks it `down` in nginx and reloads, stops it
+(`POST /stop`), starts it again and waits for it, then puts it back, as a production rolling restart
+takes a node out of its balancer first. `drain.conf` explains its other settings (pooled upstream
+connections, `max_fails=0`), each a failure an earlier run hit. The drain's `mutating_write.js` runs
+send an `Idempotency-Key` on each PATCH, so k6 replays one whose keep-alive connection a restart
+closed under it. Both modes write `docs/evidence/drain-<date>-<mode>.md`. `-Plan` prints the steps and
+exits. Seed first (`seed.ps1`).
+It runs with the audit chainer on, as production does (D-316): the dev-only synchronous audit append
+answers concurrent writers 409, which would count against the drain. The compose file gives
+PostgreSQL 300 connections because a restart briefly holds two servers' pools (docs/edge.md).
 
 ## The production-shape run (TODO-014) — runbook for a dedicated Linux host
 

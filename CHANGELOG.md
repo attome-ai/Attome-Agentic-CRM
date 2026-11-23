@@ -924,6 +924,11 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- AB7-T10: a restarting node no longer loses requests at the handover. While it drains, HTTP/1
+  responses carry `Connection: close`, so clients move to the new server instead of reusing a
+  keep-alive connection that is about to close, and the search drain loop stops mid-tick instead of
+  holding shutdown to its deadline. docs/edge.md now says to size `max_connections` for two servers'
+  pools during a restart.
 - `attome new extension --kind job|webhook` now reads its input where the server puts it
   (`input` for a job, `body` for a webhook); before, a generated job or webhook always answered
   `"continue"`.

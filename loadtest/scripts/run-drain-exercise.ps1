@@ -5,8 +5,8 @@
 #   single   one node under `attome supervise`; POST /restart at 30 s and 70 s.
 #   rolling  two nodes, each under its own supervisor, behind the loadtest
 #            nginx (docker-compose.loadtest.yml, profile "drain"): node 1 is
-#            stopped (POST /stop drains it), started again and waited for,
-#            then node 2.
+#            taken out of nginx (marked `down`, reload), stopped (POST /stop
+#            drains it), started again, waited for and put back, then node 2.
 #
 # Writes docs/evidence/drain-<date>-<mode>.md (hardware, method, request
 # counts, failures). Needs docker-compose.loadtest.yml up, seed.ps1 run, and
@@ -41,7 +41,7 @@ $planSteps = @{
         "Start two supervisors: node 1 on 0.0.0.0:7900 (control 7901), node 2 on 0.0.0.0:7910 (control 7911).",
         "Start nginx-loadtest (compose profile 'drain') on port 7990 over both nodes.",
         "Run k6 crud_read.js and mutating_write.js together for $DurationSecs s against nginx.",
-        "At 30 s: POST /stop to node 1, wait for its supervisor to exit, start it again, wait until ready.",
+        "At 30 s: mark node 1 down in nginx and reload, POST /stop to node 1, wait for its supervisor to exit, start it again, wait until ready, put it back in nginx and reload.",
         "Then the same for node 2.",
         "Wait for both k6 runs; fail (exit 1) if either reports http_req_failed above 0.",
         "Stop both supervisors and nginx; write docs/evidence/drain-<date>-rolling.md."
@@ -78,17 +78,23 @@ $token = -join ((1..40) | ForEach-Object { [char](Get-Random -Minimum 97 -Maximu
 $tokenFile = Join-Path $script:GenDir "drain-token.txt"
 [System.IO.File]::WriteAllText($tokenFile, $token, (New-Object System.Text.UTF8Encoding($false)))
 
-$nodes = if ($Mode -eq "single") {
-    @(@{ Port = 7900; Control = 7901 })
+# The outer @( ) matters: an `if` expression unrolls a one-element array, so
+# without it single mode's $nodes is the hashtable and $nodes[0] is $null.
+$nodes = @(if ($Mode -eq "single") {
+    @{ Port = 7900; Control = 7901 }
 } else {
-    @(@{ Port = 7900; Control = 7901 }, @{ Port = 7910; Control = 7911 })
-}
+    @{ Port = 7900; Control = 7901 }
+    @{ Port = 7910; Control = 7911 }
+})
 
 function Start-DrainSupervisor {
     param([Parameter(Mandatory)][hashtable]$Node)
     $port = $Node.Port
     $cfgPath = Join-Path $script:GenDir "config-node-$port.json"
-    $cfgJson = New-LoadtestConfig -Port $port -BootstrapAdminEmail $seed.admin_email
+    # -ChainerEnabled: the audit path production runs (D-316); the dev-only
+    # synchronous append answers concurrent writers 409, which would count as
+    # failed requests that have nothing to do with the drain.
+    $cfgJson = New-LoadtestConfig -Port $port -BootstrapAdminEmail $seed.admin_email -ChainerEnabled
     [System.IO.File]::WriteAllText($cfgPath, $cfgJson, (New-Object System.Text.UTF8Encoding($false)))
     # The same environment Start-LoadtestNodes gives a node; the supervisor
     # passes it on to the server it starts.
@@ -150,6 +156,9 @@ function Start-K6 {
     }
     if ($Vus) { $k6EnvVars.VUS = $Vus }
     if ($Scenario -eq "mutating_write") {
+        # Lets k6 replay a PATCH whose keep-alive connection a restarting
+        # nginx or node closed under it (k6/mutating_write.js).
+        $k6EnvVars.IDEMPOTENCY_KEYS = "1"
         $idsPath = Join-Path $script:GenDir "mut-record-ids.json"
         [System.IO.File]::WriteAllText($idsPath, ($seed.mut_record_ids | ConvertTo-Json -Compress),
             (New-Object System.Text.UTF8Encoding($false)))
@@ -160,7 +169,10 @@ function Start-K6 {
     return Start-Job -ScriptBlock {
         param($isWindows, $loadtestDir, $scenario, $envArgs, $resultName, $resultPath)
         if ($isWindows) {
-            & docker run --rm -v "${loadtestDir}:/work" @envArgs grafana/k6 run "/work/k6/$scenario.js" `
+            # Named so the finally block can remove it: stopping this job does not
+            # stop the container, and an orphaned k6 run from a failed attempt keeps
+            # writing the same records into the next one.
+            & docker run --rm --name "attome-drain-k6-$scenario" -v "${loadtestDir}:/work" @envArgs grafana/k6 run "/work/k6/$scenario.js" `
                 --summary-export "/work/results/$resultName" 2>&1
         } else {
             & k6 run @envArgs (Join-Path $loadtestDir "k6/$scenario.js") --summary-export $resultPath 2>&1
@@ -194,12 +206,38 @@ function Add-Event {
     Write-Host $line
 }
 
+# The nginx upstream servers (nginx/drain.conf includes the file); the node
+# on $DownPort, when given, is marked `down`. A running nginx is reloaded.
+$script:UpstreamDir = Join-Path $script:GenDir "nginx"
+function Set-DrainUpstream {
+    param([int]$DownPort = 0, [switch]$Reload)
+    New-Item -ItemType Directory -Force -Path $script:UpstreamDir | Out-Null
+    $lines = foreach ($node in $nodes) {
+        $down = if ($node.Port -eq $DownPort) { " down" } else { "" }
+        "server host.docker.internal:$($node.Port) max_fails=0$down;"
+    }
+    # nginx reads it; no BOM.
+    [IO.File]::WriteAllText((Join-Path $script:UpstreamDir "upstream.conf"), (($lines -join "`n") + "`n"))
+    if ($Reload) {
+        & docker compose -f (Join-Path $script:LoadtestDir "docker-compose.loadtest.yml") `
+            --profile drain exec -T nginx-loadtest nginx -s reload
+        if ($LASTEXITCODE -ne 0) { throw "nginx reload failed" }
+        # The new workers take new requests at once; the old ones finish what
+        # they hold, which the node's drain covers.
+        Start-Sleep -Seconds 2
+    }
+}
+
 $jobs = @()
 $exitCode = 1
 $started = Get-Date
 try {
     foreach ($node in $nodes) { Start-DrainSupervisor -Node $node }
+    # After the nodes, which own the migrations; drains audit_ingest so the
+    # backlog gate never answers writes 503 mid-run.
+    Start-LoadtestChainer
     if ($Mode -eq "rolling") {
+        Set-DrainUpstream
         & docker compose -f (Join-Path $script:LoadtestDir "docker-compose.loadtest.yml") `
             --profile drain up -d nginx-loadtest
         if ($LASTEXITCODE -ne 0) { throw "docker compose up nginx-loadtest failed" }
@@ -231,11 +269,13 @@ try {
     } else {
         & $sleepUntil 30
         foreach ($node in $nodes) {
-            Add-Event "POST /stop to the node on $($node.Port)"
+            Set-DrainUpstream -DownPort $node.Port -Reload
+            Add-Event "node on $($node.Port) marked down in nginx; POST /stop to it"
             Stop-DrainSupervisor -Node $node
             Add-Event "node on $($node.Port) drained and stopped; starting it again"
             Start-DrainSupervisor -Node $node
-            Add-Event "node on $($node.Port) ready"
+            Set-DrainUpstream -Reload
+            Add-Event "node on $($node.Port) ready and back in nginx"
         }
     }
 
@@ -302,7 +342,13 @@ try {
         Stop-Job -Job $job -ErrorAction SilentlyContinue
         Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
     }
+    if ($script:IsWindowsHost) {
+        foreach ($scenario in @("crud_read", "mutating_write")) {
+            & docker rm -f "attome-drain-k6-$scenario" 2>$null | Out-Null
+        }
+    }
     foreach ($node in $nodes) { Stop-DrainSupervisor -Node $node }
+    Stop-LoadtestChainer
     if ($Mode -eq "rolling") {
         & docker compose -f (Join-Path $script:LoadtestDir "docker-compose.loadtest.yml") `
             --profile drain stop nginx-loadtest | Out-Null

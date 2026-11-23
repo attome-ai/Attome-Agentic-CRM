@@ -78,7 +78,9 @@ function Get-Machine {
 }
 
 Write-Host "=== Footprint: profile=$Profile cache=$backend, idle ${IdleSeconds}s, then $rate req/s for $DurationMinutes min ==="
-$ports = Start-LoadtestNodes -Count 1 -BootstrapAdminEmail $seed.admin_email -CacheBackend $backend
+# -ChainerEnabled: the audit path every profile runs in production (D-316).
+# RSS below is still the node alone; the chainer is its own process.
+$ports = Start-LoadtestNodes -Count 1 -BootstrapAdminEmail $seed.admin_email -CacheBackend $backend -ChainerEnabled
 $port = $ports | Select-Object -First 1
 $startup = $script:NodeStartupSeconds[$port]
 $peak = 0.0
