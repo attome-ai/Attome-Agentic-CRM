@@ -29,7 +29,8 @@ that makes it; the release gate's contract step refuses a release that breaks th
   points at the record stops it, what goes with it is named, and a reason is asked when the entity
   requires one). A phone had no way to delete a record: its list has no selection.
 - Browser journeys for signing in and for creating, editing and deleting a record, in English,
-  Arabic and at phone size (`e2e/tests/journey-*.spec.ts`, AC5-T5).
+  Arabic and at phone size (`e2e/tests/journey-*.spec.ts`, AC5-T5); for views, sort and filter and
+  for approvals (AC5-T6); for the portal and the record form at phone width (AC5-T7).
 - The SQL gateway (Y3-T1): BI tools connect over the PostgreSQL wire protocol, signing in with an API
   key (user name the public part, password the secret) whose user has `attome_report.author_sql`;
   every query runs through the secured SQL runner and is audited by fingerprint, never its text. Off

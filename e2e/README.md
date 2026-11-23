@@ -24,10 +24,12 @@ shape, which an empty list body would break, gets sample data of that shape in t
 `tests/journey-*.spec.ts` are journeys that change data: signing in (a wrong password, then the
 second factor), a contact created, edited and deleted, in English, Arabic and at phone size; a
 list's views, sort and column filter; and an approval request approved, rejected, refused to its
-own requester, and reached from an emailed link. Their
+own requester, and reached from an emailed link; a portal customer signing in, accepting the
+terms and submitting a request; and a record form at phone width with no horizontal scroll. Their
 API is `helpers/journey-api.ts`, a stateful stand-in: each spec answers the calls it cares about
 from its own state (a signed-in flag, an in-memory record store with the server's wire shapes) and
-checks what the screens sent, such as the `If-Match` row version of an edit. Like the mock, it
+checks what the screens sent, such as the `If-Match` row version of an edit
+(`helpers/contact-store.ts` is the contact store the record journeys share). Like the mock, it
 proves the browser side, not the server.
 
 `tests/rtl-screens.spec.ts` compares the built-in screens, in English and in Arabic, with their
