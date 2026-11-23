@@ -22,7 +22,9 @@ being listed. They run over the API mock with empty data; a screen that reads a 
 shape, which an empty list body would break, gets sample data of that shape in the spec's `SAMPLE`.
 
 `tests/journey-*.spec.ts` are journeys that change data: signing in (a wrong password, then the
-second factor) and a contact created, edited and deleted, in English, Arabic and at phone size. Their
+second factor), a contact created, edited and deleted, in English, Arabic and at phone size; a
+list's views, sort and column filter; and an approval request approved, rejected, refused to its
+own requester, and reached from an emailed link. Their
 API is `helpers/journey-api.ts`, a stateful stand-in: each spec answers the calls it cares about
 from its own state (a signed-in flag, an in-memory record store with the server's wire shapes) and
 checks what the screens sent, such as the `If-Match` row version of an edit. Like the mock, it

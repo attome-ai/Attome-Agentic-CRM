@@ -929,6 +929,10 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- The approval request page opens from an emailed approval link and from a record's approval
+  history again. Both sent the person to `/xrm/approvals/requests/<id>`, which no route serves
+  (the page is `/xrm/admin/approvals/requests/<id>`), so the record wildcard answered "No form
+  registered".
 - `attome drill recover compare` and `copy-back` run again: they started a second async runtime
   inside the command's own and panicked before reading an argument. `compare` now reads every page
   of live records (the entity list is keyset-paged); it read only the first, so every later record

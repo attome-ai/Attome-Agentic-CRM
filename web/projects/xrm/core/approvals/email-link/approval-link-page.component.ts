@@ -123,6 +123,6 @@ export class ApprovalLinkPageComponent implements OnInit {
   }
 
   open(v: ApprovalLinkView): void {
-    void this.router.navigate(['/xrm/approvals/requests', v.request_id]);
+    void this.router.navigate(['/xrm/admin/approvals/requests', v.request_id]);
   }
 }

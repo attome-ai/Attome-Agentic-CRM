@@ -53,7 +53,7 @@ describe('ApprovalLinkPageComponent (M9-T3)', () => {
     const { fixture, navigate } = create({ ...VIEW, decide_here: false });
     expect(fixture.nativeElement.querySelector('.al-approve')).toBeNull();
     (fixture.nativeElement.querySelector('.al-open') as HTMLButtonElement).click();
-    expect(navigate).toHaveBeenCalledWith(['/xrm/approvals/requests', 'r-1']);
+    expect(navigate).toHaveBeenCalledWith(['/xrm/admin/approvals/requests', 'r-1']);
   });
 
   it('asks nothing of the server without a token', () => {
