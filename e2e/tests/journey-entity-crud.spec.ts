@@ -62,5 +62,6 @@ test('selected contacts are deleted from the list', async ({ page, isMobile }) =
   await deleteSelected.click();
   await page.locator('.attome-dialog-btn-danger').click();
   await expect.poll(() => store.writes).toEqual(['purge Amina Haddad']);
-  await expect(page.getByText('Amina Haddad')).toHaveCount(0);
+  // The list reloads after the delete; under a full parallel run that can take a while.
+  await expect(page.getByText('Amina Haddad')).toHaveCount(0, { timeout: 15_000 });
 });

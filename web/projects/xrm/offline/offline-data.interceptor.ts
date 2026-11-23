@@ -5,7 +5,7 @@ import { inject } from '@angular/core';
 import { LangService } from '@attome/base';
 import type { BusinessRuleClient, EntitySchema } from '@attome/xrm';
 import { computeFieldPolicies, fieldKindResolver } from '@attome/xrm/core/entity';
-import { Observable, catchError, from, tap, throwError } from 'rxjs';
+import { Observable, catchError, defer, from, tap, throwError } from 'rxjs';
 
 import { OFFLINE_STORE, OfflineQueueService } from './offline-queue.service';
 import { OfflineStore } from './offline-store';
@@ -22,6 +22,38 @@ export function schemaKey(entity: string): string {
   return `schema:${entity}`;
 }
 
+/** B18-T14: where an entity's list views are kept for offline use. */
+export function viewsKey(entity: string): string {
+  return `views:${entity}`;
+}
+
+/** B18-T14: where a list's columns are kept for offline use: per view, else per entity. */
+export function columnsKey(entity: string, viewId?: string | null): string {
+  return viewId ? `columns:${entity}:${viewId}` : `columns:${entity}`;
+}
+
+/** A list column as `query/execute` describes it. */
+interface ListColumn {
+  name: string;
+  display_name: string;
+  data_type: string;
+  is_clickable: boolean;
+  is_searchable: boolean;
+  is_sortable: boolean;
+  is_visible: boolean;
+  route_template: string;
+}
+
+/** The columns of an entity's kept schema, for a list the device never saw online. Pure. */
+export function schemaColumns(schema: EntitySchema | null): ListColumn[] {
+  return [...(schema?.fields ?? [])]
+    .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+    .map((f, i) => ({
+      name: f.name, display_name: f.display_name || f.name, data_type: String(f.field_type ?? 'text'),
+      is_clickable: i === 0, is_searchable: true, is_sortable: true, is_visible: true, route_template: '',
+    }));
+}
+
 const API = '/api/v1/';
 
 /**
@@ -31,20 +63,29 @@ const API = '/api/v1/';
  */
 export function offlineRoute(method: string, url: string, body: unknown):
   | { kind: 'schema'; entity: string }
+  | { kind: 'views'; entity: string }
   | { kind: 'list'; entity: string }
   | { kind: 'get' | 'update' | 'delete'; entity: string; id: string }
   | { kind: 'create'; entity: string }
   | { kind: 'bulk_create'; entity: string }
   | null {
   let path: string;
+  let query: URLSearchParams;
   try {
-    path = new URL(url, 'http://local/').pathname;
+    const parsed = new URL(url, 'http://local/');
+    path = parsed.pathname;
+    query = parsed.searchParams;
   } catch {
     return null;
   }
   if (!path.startsWith(API)) return null;
   const parts = path.slice(API.length).split('/').filter(Boolean).map(decodeURIComponent);
   if (parts[0] === 'schema' && parts.length === 2 && method === 'GET') return { kind: 'schema', entity: parts[1] };
+  // B18-T14: the list's views; without them the list never asks for its rows.
+  if (parts[0] === 'views' && parts.length === 1 && method === 'GET') {
+    const entity = query.get('entity');
+    return entity ? { kind: 'views', entity } : null;
+  }
   if (parts[0] === 'query' && parts[1] === 'execute' && method === 'POST') {
     const entity = (body as { entity?: unknown } | null)?.entity;
     return typeof entity === 'string' && entity ? { kind: 'list', entity } : null;
@@ -107,7 +148,7 @@ const isNetworkError = (e: unknown) => e instanceof HttpErrorResponse && e.statu
  * Online, everything passes through; schema answers are kept for later.
  */
 export const offlineDataInterceptor: HttpInterceptorFn = (req, next) => {
-  const route = offlineRoute(req.method, req.url, req.body);
+  const route = offlineRoute(req.method, req.urlWithParams, req.body);
   if (!route) return next(req);
   const offline = answerOffline(req);
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return offline;
@@ -124,7 +165,7 @@ export const offlineDataInterceptor: HttpInterceptorFn = (req, next) => {
  * entity read or write fails as the network did.
  */
 export function answerOffline(req: HttpRequest<unknown>): Observable<HttpEvent<unknown>> {
-  const route = offlineRoute(req.method, req.url, req.body);
+  const route = offlineRoute(req.method, req.urlWithParams, req.body);
   if (!route) return throwError(() => new HttpErrorResponse({ status: 0, url: req.url }));
   const store = inject(OFFLINE_STORE);
   const queue = inject(OfflineQueueService);
@@ -138,9 +179,18 @@ export function keepSchema(req: HttpRequest<unknown>, event: HttpEvent<unknown>)
 }
 
 function keepSchemaIn(store: OfflineStore, req: HttpRequest<unknown>, event: HttpEvent<unknown>): void {
-  const route = offlineRoute(req.method, req.url, req.body);
-  if (route?.kind !== 'schema' || !(event instanceof HttpResponse) || !event.ok) return;
-  void store.put('meta', schemaKey(route.entity), event.body).catch(() => undefined);
+  const route = offlineRoute(req.method, req.urlWithParams, req.body);
+  if (!(event instanceof HttpResponse) || !event.ok) return;
+  if (route?.kind === 'schema') void store.put('meta', schemaKey(route.entity), event.body).catch(() => undefined);
+  if (route?.kind === 'views') void store.put('meta', viewsKey(route.entity), event.body).catch(() => undefined);
+  // B18-T14: a list's columns, so its rows read the same offline (a phone card's title is its first column).
+  if (route?.kind === 'list') {
+    const columns = (event.body as { data?: { columns?: unknown } } | null)?.data?.columns;
+    const viewId = (req.body as { view_id?: string | null } | null)?.view_id ?? null;
+    if (Array.isArray(columns) && columns.length) {
+      void store.put('meta', columnsKey(route.entity, viewId), columns).catch(() => undefined);
+    }
+  }
 }
 
 function serveOffline(
@@ -150,10 +200,19 @@ function serveOffline(
   queue: OfflineQueueService,
   lang: LangService,
 ): Observable<HttpEvent<unknown>> {
-  return from((async (): Promise<HttpEvent<unknown>> => {
+  // Deferred: the interceptor builds this answer for every request, online
+  // ones included, and it must only touch the device when it is used. An
+  // eager promise looked every online request up on the device and left an
+  // unhandled rejection whenever the record was not there.
+  return defer(() => from((async (): Promise<HttpEvent<unknown>> => {
     if (route.kind === 'schema') {
       const schema = await store.get<EntitySchema>('meta', schemaKey(route.entity));
       if (schema) return respond(schema);
+      throw refuse(404, 'not_on_device', lang.translate('offline.notOnDevice'));
+    }
+    if (route.kind === 'views') {
+      const views = await store.get<unknown[]>('meta', viewsKey(route.entity));
+      if (views) return respond(views);
       throw refuse(404, 'not_on_device', lang.translate('offline.notOnDevice'));
     }
     const profile = await store.get<OfflineProfileBundle>('meta', PROFILE_KEY);
@@ -219,7 +278,7 @@ function serveOffline(
     await queue.enqueue({ kind: 'delete', entity: route.entity, id: route.id, base_row_version: Number(stored.row_version ?? 0) });
     await store.deleteRecord(route.entity, route.id);
     return respond(null, 204);
-  })());
+  })()));
 }
 
 /** Refuses a write the entity's rules refuse, with the server's 422 shape. */
@@ -240,7 +299,14 @@ function asResponse(id: string, record: StoredRecord): Record<string, unknown> {
 
 /** The device's records of `entity` as `query/execute` answers: equality filters, one page. */
 async function listResponse(store: OfflineStore, entity: string, body: unknown): Promise<Record<string, unknown>> {
-  const q = (body ?? {}) as { page?: number; page_size?: number; filters?: { field: string; op?: string; value?: unknown }[] };
+  const q = (body ?? {}) as {
+    page?: number; page_size?: number; view_id?: string | null;
+    filters?: { field: string; op?: string; value?: unknown }[];
+  };
+  // The columns the list last had online for this view, else this entity, else its schema's fields.
+  const columns = await store.get<ListColumn[]>('meta', columnsKey(entity, q.view_id))
+    ?? await store.get<ListColumn[]>('meta', columnsKey(entity))
+    ?? schemaColumns(await store.get<EntitySchema>('meta', schemaKey(entity)));
   const prefix = OfflineStore.recordKey(entity, '');
   const keys = (await store.keys('records')).filter(k => k.startsWith(prefix)).sort();
   const rows: Record<string, unknown>[] = [];
@@ -256,6 +322,6 @@ async function listResponse(store: OfflineStore, entity: string, body: unknown):
   const records = rows.slice((page - 1) * pageSize, page * pageSize);
   return {
     metadata: { query_id: '', view_id: null, record_no: null, entity_logical_name: entity, can_edit_query: false, view_kind: null, view_metadata: null },
-    data: { columns: [], records, total: rows.length, page, page_size: pageSize, total_pages: Math.ceil(rows.length / pageSize), offline: true },
+    data: { columns, records, total: rows.length, page, page_size: pageSize, total_pages: Math.ceil(rows.length / pageSize), offline: true },
   };
 }

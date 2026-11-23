@@ -1,6 +1,22 @@
-import { ChangeDetectionStrategy, Component, effect, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy, Component, EnvironmentInjector, InjectionToken, effect, inject, runInInjectionContext,
+} from '@angular/core';
 import { AuthService, TranslatePipe } from '@attome/base';
 import { DEFAULT_LOCK_MS, DeviceSecurityService, ManagedConfigService, NativeService } from '@attome/base/native';
+
+/**
+ * B18-T14: starts a registered phone's offline sync, when its person has an
+ * offline profile. Loaded only then, like the offline data shim, so the
+ * offline store stays out of the first page's bundle.
+ */
+export const OFFLINE_SYNC_START = new InjectionToken<(deviceId: string) => Promise<boolean>>('OFFLINE_SYNC_START', {
+  providedIn: 'root',
+  factory: () => {
+    const injector = inject(EnvironmentInjector);
+    return deviceId => import('@attome/xrm/offline').then(m =>
+      runInInjectionContext(injector, () => inject(m.SyncService)).startIfProfiled(deviceId));
+  },
+});
 
 /**
  * B17-T5 — the phone app's device security, started once in the host app.
@@ -59,6 +75,7 @@ export class DeviceLockComponent {
   private readonly managed = inject(ManagedConfigService);
   private readonly auth = inject(AuthService);
   private readonly native = inject(NativeService);
+  private readonly startSync = inject(OFFLINE_SYNC_START);
   private registered = false;
 
   constructor() {
@@ -80,7 +97,8 @@ export class DeviceLockComponent {
       void this.security
         .appVersion()
         .then(version => this.security.register(version))
-        .then(() => this.security.checkWipe())
+        // B18-T14: a phone that is not being wiped starts its offline sync.
+        .then(id => this.security.checkWipe().then(wiped => (wiped ? false : this.startSync(id))))
         .catch(() => {
           this.registered = false;
         });

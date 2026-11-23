@@ -39,6 +39,22 @@ describe('offline', () => {
     TestBed.inject(SyncService).stop();
   });
 
+  it('starts only for a person with an offline profile (B18-T14)', async () => {
+    api.get = vi.fn(() => throwError(() => ({ status: 404 })));
+    const none = setup();
+    expect(await none.sync.startIfProfiled('device-1')).toBe(false);
+    expect(none.sync.active()).toBe(false);
+    expect(api.post).not.toHaveBeenCalled();
+    none.sync.stop();
+
+    api.get = vi.fn(() => of({ bundle_version: 'v1', max_days_offline: 30, entities: [] }));
+    api.post = vi.fn(() => of({ upserts: [], removals: [], done: true, results: [] }));
+    const some = setup();
+    expect(await some.sync.startIfProfiled('device-1')).toBe(true);
+    expect(some.sync.active()).toBe(true);
+    expect(api.get).toHaveBeenCalledWith('/api/v1/offline/profile');
+  });
+
   it('values are encrypted at rest', async () => {
     const { store } = setup();
     await store.putRecord('account', 'a1', { name: 'Acme Trading', phone: '+966551234567' });

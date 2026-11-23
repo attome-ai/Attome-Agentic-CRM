@@ -736,6 +736,9 @@ export class EntityListComponent extends ListBase<EntityRecord> implements OnDes
     this.error.set(null);
 
     this.loadSub = this.querySvc.execute({
+      // B18-T14: the entity too, though the view decides on the server: the
+      // device answers this list offline, and it holds records by entity.
+      entity:        this.entityName(),
       view_id:       this.viewId() ?? undefined,
       page:          this.currentPage(),
       page_size:     this.pageSize(),

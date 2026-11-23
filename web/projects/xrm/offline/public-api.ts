@@ -7,9 +7,10 @@ export { OFFLINE_FILE_UPLOADER, OFFLINE_STORE, OfflineQueueService } from './off
 export type { OfflineFileUploader, OfflineUploadResult } from './offline-queue.service';
 // B18-T10: online state, the waiting changes and Sync now, for the header.
 export { SyncStatusComponent } from './sync-status.component';
+export { SyncProblemsComponent } from './sync-problems.component';
 // B18-T8 — entity reads and writes served on the device while offline.
 export {
-  answerOffline, keepSchema, offlineDataInterceptor, offlineRoute, ruleErrors, schemaKey,
+  answerOffline, columnsKey, keepSchema, offlineDataInterceptor, offlineRoute, ruleErrors, schemaColumns, schemaKey, viewsKey,
 } from './offline-data.interceptor';
 export type { NewOp, QueuedOp } from './offline-queue.service';
 export { PUSH_BATCH, SyncService, expired, nextBackoff } from './sync.service';

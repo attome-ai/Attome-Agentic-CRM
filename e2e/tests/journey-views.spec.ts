@@ -125,11 +125,13 @@ const rows = (page: Page) => page.locator('table.data-table tbody tr');
 const names = (page: Page) => page.locator('table.data-table tbody tr').evaluateAll(trs =>
   trs.map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent?.trim() ?? '').find(t => / /.test(t)) ?? ''));
 
-test('a list switches views, sorts and filters', async ({ page }) => {
+test('a list switches views, sorts and filters', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone shows the list as cards; this checks the desktop table');
   const queries: QueryBody[] = [];
   await journeyApi(page, listApi(queries));
   await page.goto(`/xrm/entity/${ENTITY}/list`);
-  await expect(rows(page)).toHaveCount(6);
+  // The first load compiles the list on a cold dev server; a placeholder row shows meanwhile.
+  await expect(rows(page)).toHaveCount(6, { timeout: 20_000 });
   expect(queries.at(-1)?.view_id).toBe(ALL);
 
   // Another view: its own condition decides the rows.

@@ -2,13 +2,15 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { AuthService, LangService } from '@attome/base';
 import { DeviceSecurityService, ManagedConfigService, NativeService } from '@attome/base/native';
-import { DeviceLockComponent } from './device-lock.component';
+import { describe, expect, it, vi } from 'vitest';
+import { DeviceLockComponent, OFFLINE_SYNC_START } from './device-lock.component';
 
 // B17-T5 — the host app starts device security only inside the phone shell:
 // the MDM's lock timeout is applied, the phone is registered once signed in
 // and checked for a wipe, and a refused unlock covers the app.
 describe('DeviceLockComponent', () => {
   const loggedIn = signal(false);
+  const startSync = vi.fn(async () => true);
   let security: {
     locked: ReturnType<typeof signal<boolean>>;
     start: ReturnType<typeof vi.fn>;
@@ -22,6 +24,7 @@ describe('DeviceLockComponent', () => {
 
   function setUp(native: boolean, lockMinutes: number | null = null, blockCopy = false) {
     loggedIn.set(false);
+    startSync.mockClear();
     security = {
       locked: signal(false),
       start: vi.fn(),
@@ -45,6 +48,7 @@ describe('DeviceLockComponent', () => {
         { provide: NativeService, useValue: { isNative: () => native } },
         { provide: AuthService, useValue: { isLoggedIn: loggedIn } },
         { provide: LangService, useValue: { translate: (key: string) => key } },
+        { provide: OFFLINE_SYNC_START, useValue: startSync },
       ],
     });
     const fixture = TestBed.createComponent(DeviceLockComponent);
@@ -53,6 +57,17 @@ describe('DeviceLockComponent', () => {
   }
 
   const settle = () => new Promise(resolve => setTimeout(resolve));
+
+  it('a phone being wiped does not start its offline sync', async () => {
+    setUp(true);
+    security.checkWipe.mockResolvedValue(true);
+    loggedIn.set(true);
+    TestBed.flushEffects();
+    await settle();
+    await settle();
+    expect(security.checkWipe).toHaveBeenCalled();
+    expect(startSync).not.toHaveBeenCalled();
+  });
 
   it('does nothing in a browser', async () => {
     const fixture = setUp(false);
@@ -74,6 +89,8 @@ describe('DeviceLockComponent', () => {
     await settle();
     expect(security.register).toHaveBeenCalledWith('1.2.3');
     expect(security.checkWipe).toHaveBeenCalled();
+    // B18-T14: the registered phone starts its offline sync.
+    expect(startSync).toHaveBeenCalledWith('device-1');
     loggedIn.set(false);
     TestBed.flushEffects();
     loggedIn.set(true);

@@ -13,7 +13,10 @@ The config starts the web app on port 4199, or uses one already running there.
 
 The specs under `tests/mobile` run only in the `phone` project (a Pixel 7): the record list as cards,
 a swipe that completes a task, and the Arabic phone layout right to left, with axe on the cards
-(`npx playwright test --project=phone`).
+(`npx playwright test --project=phone`). `tests/mobile/offline/offline-sync.spec.ts` runs the app as the
+phone shell does (a Capacitor bridge stand-in, so it registers the device and syncs) and takes the
+network away under it: an edit made offline syncs on reconnect, a clash shows both values, and a
+record the person lost access to leaves the device.
 
 `tests/accessibility.spec.ts` runs axe (WCAG 2.2 A and AA) on the public pages and on every built-in
 screen behind sign-in, in every project: the screens are read from the route tree itself

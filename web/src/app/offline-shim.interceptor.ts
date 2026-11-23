@@ -22,7 +22,9 @@ export const offlineShimInterceptor: HttpInterceptorFn = (req, next) => {
   const answer = (): Observable<HttpEvent<unknown>> =>
     from(load()).pipe(switchMap(m => runInInjectionContext(injector, () => m.answerOffline(req as HttpRequest<unknown>))));
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return answer();
-  const isSchema = req.method === 'GET' && req.url.includes('/api/v1/schema/');
+  // Schema and list-view answers are kept for offline use (B18-T8, B18-T14).
+  const isSchema = (req.method === 'GET' && (req.url.includes('/api/v1/schema/') || /\/api\/v1\/views\?/.test(req.urlWithParams)))
+    || (req.method === 'POST' && /\/api\/v1\/query\/execute$/.test(req.url));
   return next(req).pipe(
     tap(event => {
       if (isSchema) void load().then(m => runInInjectionContext(injector, () => m.keepSchema(req, event))).catch(() => undefined);

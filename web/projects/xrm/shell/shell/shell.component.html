@@ -53,6 +53,8 @@
       <!-- T5-T7: while inside a Develop workspace. -->
       <xrm-workspace-banner />
       <xrm-status-banner />
+      <!-- B18-T14: an offline change the sync could not apply. -->
+      @defer (on idle) { <xrm-offline-problems /> }
       <!-- X12-T3: until the deployment has a country, a way to the first-run wizard. -->
       <xrm-first-run-prompt />
       <!-- B14-T1: the running guided tour. -->

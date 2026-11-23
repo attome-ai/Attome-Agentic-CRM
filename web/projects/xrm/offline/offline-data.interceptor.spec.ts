@@ -6,7 +6,7 @@ import type { EntitySchema } from '@attome/xrm';
 import { firstValueFrom } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { offlineDataInterceptor, offlineRoute, schemaKey } from './offline-data.interceptor';
+import { columnsKey, offlineDataInterceptor, offlineRoute, schemaKey, viewsKey } from './offline-data.interceptor';
 import { OFFLINE_STORE, OfflineQueueService } from './offline-queue.service';
 import { MemoryBackend, OfflineStore } from './offline-store';
 import { PROFILE_KEY } from './state-machine';
@@ -24,6 +24,11 @@ const SCHEMA: EntitySchema = {
     policies: [{ type: 'error', field: 'reason', message: 'Say why it was lost' }],
   }],
 };
+
+/** A list answer, as far as these tests read it. */
+interface Listed {
+  data: { columns: { name: string }[]; records: unknown[] };
+}
 
 describe('offline data path (B18-T8)', () => {
   let http: HttpClient;
@@ -136,5 +141,48 @@ describe('offline data path (B18-T8)', () => {
       kept = await store.get<EntitySchema>('meta', schemaKey('visit'));
     }
     expect(kept?.name).toBe('Visit v2');
+  });
+
+  it('keeps the views of a list online and answers them offline, so the list still loads (B18-T14)', async () => {
+    expect(offlineRoute('GET', '/api/v1/views?entity=visit', null)).toEqual({ kind: 'views', entity: 'visit' });
+    expect(offlineRoute('GET', '/api/v1/views', null)).toBeNull();
+    const views = [{ id: 'v-all', name: 'All visits', is_default: true }];
+    const answer = firstValueFrom(http.get('/api/v1/views?entity=visit'));
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/views?entity=visit').flush(views);
+    await answer;
+    let kept: unknown = null;
+    for (let i = 0; i < 50 && !kept; i++) {
+      await new Promise(r => setTimeout(r, 10));
+      kept = await store.get('meta', viewsKey('visit'));
+    }
+    expect(kept).toEqual(views);
+
+    online = false;
+    expect(await firstValueFrom(http.get('/api/v1/views?entity=visit'))).toEqual(views);
+    await expect(firstValueFrom(http.get('/api/v1/views?entity=other'))).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('a list offline has the columns it had online, else its schema fields (B18-T14)', async () => {
+    // Never listed online: the schema's fields, so a phone card has a title.
+    online = false;
+    const fromSchema = await firstValueFrom(http.post<Listed>('/api/v1/query/execute', { entity: 'visit', view_id: 'v-all' }));
+    expect(fromSchema.data.columns.map(c => c.name)).toEqual(SCHEMA.fields.map(f => f.name));
+
+    // Listed online: that view's columns are kept and used.
+    online = true;
+    const columns = [{ name: 'outcome', display_name: 'Outcome', data_type: 'text', is_clickable: true, is_searchable: true, is_sortable: true, is_visible: true, route_template: '' }];
+    const answer = firstValueFrom(http.post('/api/v1/query/execute', { entity: 'visit', view_id: 'v-all' }));
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/query/execute').flush({ data: { columns, records: [] }, metadata: {} });
+    await answer;
+    let kept: unknown = null;
+    for (let i = 0; i < 50 && !kept; i++) {
+      await new Promise(r => setTimeout(r, 10));
+      kept = await store.get('meta', columnsKey('visit', 'v-all'));
+    }
+    expect(kept).toEqual(columns);
+    online = false;
+    const listed = await firstValueFrom(http.post<Listed>('/api/v1/query/execute', { entity: 'visit', view_id: 'v-all' }));
+    expect(listed.data.columns).toEqual(columns);
+    expect(listed.data.records).toHaveLength(1);
   });
 });

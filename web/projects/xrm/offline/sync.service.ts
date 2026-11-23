@@ -102,6 +102,23 @@ export class SyncService {
     this.deviceId = deviceId;
   }
 
+  /**
+   * B18-T14: starts syncing for the registered device when its person has an
+   * offline profile (`GET /api/v1/offline/profile` answers); without one (the
+   * offline module off, or no profile for their roles) nothing runs, so no
+   * sync loop retries against a deployment that has none. Whether it runs.
+   */
+  async startIfProfiled(deviceId: string): Promise<boolean> {
+    if (this.active()) return true;
+    try {
+      await firstValueFrom(this.sdk.get<OfflineProfileBundle>('/api/v1/offline/profile'));
+    } catch {
+      return false;
+    }
+    this.start(deviceId);
+    return true;
+  }
+
   /** Starts syncing for the registered device. */
   start(deviceId: string): void {
     this.setDevice(deviceId);

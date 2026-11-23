@@ -930,6 +930,13 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- Offline use on the phone app works end to end (B18-T14). The phone registered itself but never
+  started its offline sync, so nothing was taken offline or sent back; it now starts once the
+  device is registered and not being wiped, for a person with an offline profile. A change the
+  sync could not apply is now shown: a conflict opens the both-values dialog and a refused change is
+  listed (they were recorded and never displayed). Offline, a record list loads: its views and
+  columns are kept on the device (the list stopped at its views, and showed record ids for names),
+  and the list names its entity in `query/execute` so the device knows which records to answer.
 - The approval request page opens from an emailed approval link and from a record's approval
   history again. Both sent the person to `/xrm/approvals/requests/<id>`, which no route serves
   (the page is `/xrm/admin/approvals/requests/<id>`), so the record wildcard answered "No form
