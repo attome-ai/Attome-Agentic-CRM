@@ -1,6 +1,6 @@
 # Drain under load, single mode, 2026-11-23
 
-AB7-T10, written by `loadtest/scripts/run-drain-exercise.ps1 -Mode single` at commit `f83cd8aaf`.
+AB7-T10, written by `loadtest/scripts/run-drain-exercise.ps1 -Mode single` at commit `15a889f60`.
 
 **Result: PASS: no failed request.**
 
@@ -23,14 +23,14 @@ AB7-T10, written by `loadtest/scripts/run-drain-exercise.ps1 -Mode single` at co
 
 | Scenario | Requests | Failed | Failed rate |
 |---|---|---|---|
-| crud_read | 87908 | 0 | 0 |
-| mutating_write | 24585 | 0 | 0 |
+| crud_read | 87356 | 0 | 0 |
+| mutating_write | 24458 | 0 | 0 |
 
 ## Timeline
 
-- 05:38:42 load starts: crud_read + mutating_write for 120 s against http://host.docker.internal:7900
-- 05:39:12 POST /restart (at 30 s)
-- 05:39:27 restart answered 200
-- 05:39:52 POST /restart (at 70 s)
-- 05:41:26 restart answered 200
-- 05:41:26 load ends
+- 11:28:09 load starts: crud_read + mutating_write for 120 s against http://host.docker.internal:7900
+- 11:28:39 POST /restart (at 30 s)
+- 11:28:53 restart answered 200
+- 11:29:19 POST /restart (at 70 s)
+- 11:29:33 restart answered 200
+- 11:30:11 load ends

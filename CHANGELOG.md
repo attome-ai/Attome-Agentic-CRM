@@ -932,6 +932,12 @@ that makes it; the release gate's contract step refuses a release that breaks th
   keep-alive connection that is about to close, and the search drain loop stops mid-tick instead of
   holding shutdown to its deadline. docs/edge.md now says to size `max_connections` for two servers'
   pools during a restart.
+- `attome supervise` reads a server's output to the end as bytes. It used to stop at the first line
+  that was not UTF-8; the server then blocked on its next log line once the pipe filled, could
+  neither drain nor exit, and a restart waited out the 90 s stop timeout and killed it. A server
+  also gives blocking tasks at most 5 s once its graceful shutdown has finished, and logs
+  `graceful shutdown finished`. The drain exercise now waits for the audit chainer to catch up on
+  an earlier run's backlog before it starts load, so the backlog gate cannot refuse writes mid-run.
 - `attome new extension --kind job|webhook` now reads its input where the server puts it
   (`input` for a job, `body` for a webhook); before, a generated job or webhook always answered
   `"continue"`.

@@ -31,12 +31,18 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     std::thread::Builder::new()
         .stack_size(64 * 1024 * 1024)
         .spawn(|| {
-            tokio::runtime::Builder::new_multi_thread()
+            let runtime = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()
-                .expect("failed to build tokio runtime")
-                .block_on(async_main())
-                .map_err(|e| e.to_string())
+                .expect("failed to build tokio runtime");
+            let result = runtime.block_on(async_main()).map_err(|e| e.to_string());
+            // Dropping a runtime waits, without limit, for every
+            // `spawn_blocking` task still running. After the bounded graceful
+            // shutdown above, one stuck blocking task must not keep the
+            // process alive past it, or a supervised restart's old server
+            // runs into the supervisor's stop timeout and is killed.
+            runtime.shutdown_timeout(BLOCKING_TASKS_GRACE);
+            result
         })
         .expect("failed to spawn main thread")
         .join()
@@ -799,6 +805,7 @@ async fn async_main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(id) = drain_row.get() {
         attome_server::deploy_event::finish_drain(&deploy_db, *id, None).await;
     }
+    tracing::info!("graceful shutdown finished");
     tracing_guard.shutdown();
 
     Ok(())
@@ -816,6 +823,10 @@ async fn async_main() -> Result<(), Box<dyn std::error::Error>> {
 /// (S2). Short enough to stay inside a typical orchestrator grace period once
 /// the LB has already stopped sending traffic (`AppState::draining`).
 const SHUTDOWN_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How long the process waits, once `async_main` has returned, for blocking
+/// tasks still running before it ends anyway (`Runtime::shutdown_timeout`).
+const BLOCKING_TASKS_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// P-api-contract Phase 0: bare `--print-openapi` flag, same hand-rolled-argv
 /// convention as `bootstrap_admin_email_arg` below (guidelines §0.5) — no

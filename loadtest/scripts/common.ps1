@@ -425,6 +425,44 @@ function Start-LoadtestChainer {
     Write-Host "audit chainer running (pid $($proc.Id))"
 }
 
+function Wait-LoadtestChainerCaughtUp {
+    # The chainer runs only while a harness script does, so the audit_ingest
+    # backlog a run leaves behind is still there at the next one. Runs back to
+    # back on one stack add up until the backlog crosses
+    # audit.ingest_backlog_threshold, and the server's gate then answers every
+    # write 503 mid-run (the 2026-11-23 drain run 5: 16,220 PATCHes, none of
+    # them the restart's doing). So a run starts only once the chainer has
+    # brought the backlog under -MaxPending, read from the lag it logs after
+    # each batch; a chainer that writes no batch for 15 s has nothing left.
+    param(
+        [int]$MaxPending = 10000,
+        [int]$TimeoutSecs = 1200
+    )
+    $log = Join-Path $script:LogDir "chainer.out.log"
+    $deadline = (Get-Date).AddSeconds($TimeoutSecs)
+    $lastReport = Get-Date
+    while ($true) {
+        $pending = $null
+        $lines = @(Get-Content -Path $log -Tail 40 -ErrorAction SilentlyContinue)
+        foreach ($line in $lines) {
+            if ($line -match '"message":"audit chain lag".*"pending":(\d+)') { $pending = [int64]$Matches[1] }
+        }
+        $idle = ((Get-Date) - (Get-Item $log -ErrorAction SilentlyContinue).LastWriteTime).TotalSeconds -gt 15
+        if ($idle -or ($null -ne $pending -and $pending -lt $MaxPending)) {
+            Write-Host "audit chainer caught up (pending $(if ($null -ne $pending) { $pending } else { 'none logged' }))"
+            return
+        }
+        if ((Get-Date) -gt $deadline) {
+            throw "the audit chainer did not bring the ingest backlog under $MaxPending in $TimeoutSecs s (last pending $pending) — see $log"
+        }
+        if (((Get-Date) - $lastReport).TotalSeconds -ge 30) {
+            Write-Host "waiting for the audit chainer: $pending ingest rows pending"
+            $lastReport = Get-Date
+        }
+        Start-Sleep -Seconds 5
+    }
+}
+
 function Stop-LoadtestChainer {
     if (-not (Test-Path $script:ChainerPidFile)) { return }
     $chainerPid = (Get-Content $script:ChainerPidFile | Select-Object -First 1)

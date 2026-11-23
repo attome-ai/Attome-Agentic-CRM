@@ -340,15 +340,21 @@ async fn start(options: &Options, listener: &std::net::TcpListener) -> Result<Se
         stdin.flush().await.ok();
     }
     let stdout = child.stdout.take().ok_or("the server has no stdout")?;
-    let mut lines = BufReader::new(stdout).lines();
+    let mut output = BufReader::new(stdout);
     let ready = tokio::time::timeout(READY_TIMEOUT, async {
-        while let Ok(Some(line)) = lines.next_line().await {
-            println!("{line}");
-            if line.trim() == READY_LINE {
-                return true;
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            match output.read_until(b'\n', &mut line).await {
+                Ok(0) | Err(_) => return false,
+                Ok(_) => {
+                    pass_through(&mut std::io::stdout(), &line);
+                    if line.trim_ascii() == READY_LINE.as_bytes() {
+                        return true;
+                    }
+                }
             }
         }
-        false
     })
     .await
     .unwrap_or(false);
@@ -357,12 +363,44 @@ async fn start(options: &Options, listener: &std::net::TcpListener) -> Result<Se
         return Err("the new server did not become ready".into());
     }
     // The rest of its output passes through.
-    tokio::spawn(async move {
-        while let Ok(Some(line)) = lines.next_line().await {
-            println!("{line}");
-        }
-    });
+    tokio::spawn(forward_output(output, std::io::stdout()));
     Ok(Server { child, stdin })
+}
+
+/// Copies a server's output to `out` until the server closes it. It copies
+/// bytes, not text, and goes on past a line it cannot pass on: the server
+/// writes its log synchronously, so once nobody reads its stdout the pipe
+/// fills, its next log line blocks every runtime thread, and it can neither
+/// drain nor exit. AB7-T10's drain exercise met that as a restarted server
+/// running into [`STOP_TIMEOUT`] with no log line after its stop signal,
+/// under the line reader this replaces, which stopped at the first line that
+/// was not UTF-8.
+async fn forward_output<R, W>(mut output: R, mut out: W)
+where
+    R: tokio::io::AsyncBufRead + Unpin,
+    W: std::io::Write,
+{
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match output.read_until(b'\n', &mut line).await {
+            Ok(0) => return,
+            Ok(_) => pass_through(&mut out, &line),
+            Err(e) => {
+                eprintln!("supervise: cannot read the server's output any more: {e}");
+                return;
+            }
+        }
+    }
+}
+
+/// Writes one line of a server's output to `out`. A failed write is dropped,
+/// never a panic, so the reading goes on.
+fn pass_through(out: &mut impl std::io::Write, line: &[u8]) {
+    let _ = out.write_all(line);
+    if !line.ends_with(b"\n") {
+        let _ = out.write_all(b"\n");
+    }
 }
 
 /// Closes `server`'s stdin (its signal to drain) and waits for it to exit,
@@ -401,6 +439,14 @@ pub fn announce_ready_when_supervised() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn output_passes_through_past_a_line_that_is_not_utf8() {
+        let input: &[u8] = b"first\n\xff\xfe not text\nlast\n";
+        let mut out = Vec::new();
+        forward_output(input, &mut out).await;
+        assert_eq!(out, input);
+    }
 
     #[test]
     fn the_token_must_match_exactly() {

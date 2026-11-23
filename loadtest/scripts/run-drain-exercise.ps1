@@ -236,6 +236,8 @@ try {
     # After the nodes, which own the migrations; drains audit_ingest so the
     # backlog gate never answers writes 503 mid-run.
     Start-LoadtestChainer
+    # A backlog an earlier run left would trip the gate mid-run.
+    Wait-LoadtestChainerCaughtUp
     if ($Mode -eq "rolling") {
         Set-DrainUpstream
         & docker compose -f (Join-Path $script:LoadtestDir "docker-compose.loadtest.yml") `
