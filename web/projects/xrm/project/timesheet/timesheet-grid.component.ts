@@ -94,7 +94,7 @@ export function weekDays(start: Date): string[] {
       @if (loading()) {
         <p class="ts-note">{{ 'timesheetGrid.loading' | translate }}</p>
       } @else {
-        <div class="ts-wrap">
+        <div class="ts-wrap" tabindex="0" role="region" [attr.aria-label]="'timesheetGrid.title' | translate">
           <table class="ts-table">
             <thead>
               <tr>

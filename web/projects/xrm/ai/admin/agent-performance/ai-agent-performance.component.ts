@@ -78,7 +78,7 @@ export function trend(days: AgentPerformanceDay[], names: { done: string; resolv
       </form>
       @if (error(); as message) { <p class="aap-error" role="alert">{{ message }}</p> }
 
-      <div class="aap-scroll">
+      <div class="aap-scroll" tabindex="0" role="region" [attr.aria-label]="'aiPerformance.title' | translate">
         <table class="aap-table">
           <thead>
             <tr>
@@ -155,7 +155,7 @@ export function trend(days: AgentPerformanceDay[], names: { done: string; resolv
             <ng-container *ngComponentOutlet="m.DashboardChartComponent; inputs: inputs" />
           }
         }
-        <div class="aap-scroll">
+        <div class="aap-scroll" tabindex="0" role="region" [attr.aria-label]="'aiPerformance.title' | translate">
           <table class="aap-table">
             <thead>
               <tr>

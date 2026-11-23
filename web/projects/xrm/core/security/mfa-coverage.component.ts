@@ -22,7 +22,7 @@ import { MfaCoverageRow, MfaCoverageSummary, RoleItem, SecurityAdminService } fr
     </div>
     @if (error(); as message) { <p class="error-msg" role="alert">{{ message }}</p> }
 
-    <div class="table-wrap"><table>
+    <div class="table-wrap" tabindex="0" role="region" [attr.aria-label]="'mfaCoverage.title' | translate"><table>
       <thead><tr>
         <th>{{ 'mfaCoverage.colRole' | translate }}</th><th>{{ 'mfaCoverage.colUsers' | translate }}</th>
         <th>{{ 'mfaCoverage.colWithTotp' | translate }}</th><th>{{ 'mfaCoverage.colWithout' | translate }}</th>
@@ -52,7 +52,7 @@ import { MfaCoverageRow, MfaCoverageSummary, RoleItem, SecurityAdminService } fr
     @if (loading()) { <p class="state-msg">{{ 'mfaCoverage.loading' | translate }}</p> }
     @else if (rows().length === 0) { <div class="empty-state"><p>{{ 'mfaCoverage.empty' | translate }}</p></div> }
     @else {
-      <div class="table-wrap"><table>
+      <div class="table-wrap" tabindex="0" role="region" [attr.aria-label]="'mfaCoverage.title' | translate"><table>
         <thead><tr>
           <th>{{ 'mfaCoverage.colEmail' | translate }}</th><th>{{ 'mfaCoverage.colRoles' | translate }}</th>
           <th>{{ 'mfaCoverage.colFactors' | translate }}</th>

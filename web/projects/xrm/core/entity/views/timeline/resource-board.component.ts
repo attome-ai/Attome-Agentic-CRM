@@ -139,7 +139,7 @@ interface CandidateList { work_order_id: string; rules: string[]; candidates: { 
       </header>
       @if (message(); as m) { <p class="rb-message" role="alert" data-testid="rb-message">{{ m }}</p> }
       <div class="rb-layout">
-        <div class="rb-grid" role="grid" [attr.aria-label]="'resourceBoard.grid' | translate">
+        <div class="rb-grid" role="grid" tabindex="0" [attr.aria-label]="'resourceBoard.grid' | translate">
           <div class="rb-row rb-axis" role="row">
             <div class="rb-name" role="columnheader">{{ 'resourceBoard.technician' | translate }}</div>
             <div class="rb-track rb-hours" role="columnheader">

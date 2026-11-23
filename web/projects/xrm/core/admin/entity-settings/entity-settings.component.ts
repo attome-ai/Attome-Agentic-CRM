@@ -208,7 +208,7 @@ interface LegalHold { id: string; entity_logicalname: string; matter_reference: 
         }
 
         <h3>{{ 'entitySettings.compare' | translate }}</h3>
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" [attr.aria-label]="'entitySettings.compare' | translate">
           <table class="config-table" data-compare>
             <thead>
               <tr>
