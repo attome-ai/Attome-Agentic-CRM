@@ -59,6 +59,14 @@
               {{ 'xrmForm.duplicate' | translate }}
             </button>
           }
+          <!-- AC5-T5 — into the recycle bin; the only delete a phone has. -->
+          @if (!readOnly() && f.canDelete()) {
+            <button type="button" class="xf-btn xf-btn-danger" data-testid="entity-delete"
+                    [disabled]="f.deleting()" (click)="f.remove()">
+              <i class="las la-trash" aria-hidden="true"></i>
+              {{ 'xrmForm.delete' | translate }}
+            </button>
+          }
           <!-- B8-T3 — the record's values as a new draft template (admins). -->
           <xrm-save-as-template [entity]="f.name()" [recordId]="recordId" data-advanced />
           <!-- U7 Phase A — admin-only Assign / Share (renders nothing otherwise);

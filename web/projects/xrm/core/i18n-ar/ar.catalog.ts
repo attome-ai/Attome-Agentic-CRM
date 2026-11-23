@@ -183,6 +183,8 @@ export const xrmAr = {
     duplicate: 'تكرار',
     duplicateWithChildren: 'لهذا السجل سجلات مرتبطة: {details}. هل تُنسخ معه؟',
     duplicateCopyChildren: 'انسخها أيضًا', duplicateRecordOnly: 'هذا السجل فقط',
+    delete: 'حذف', deleted: 'حُذف السجل',
+    deleteConfirm: 'هل تحذف هذا السجل؟ ينتقل إلى سلة المحذوفات، ويمكن استعادته منها.',
     modelChanged: 'غيّر أحد المسؤولين حقول هذا النموذج أثناء فتحه. احفظ عملك ثم أعد فتح النموذج لرؤيتها.',
     recordChanged: 'تغيّر هذا السجل منذ أن فتحته (الساعة {time}).',
     recordChangedBy: 'غيّر {name} هذا السجل منذ أن فتحته (الساعة {time}).',

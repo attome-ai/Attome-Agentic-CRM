@@ -412,6 +412,73 @@ export abstract class EngineFormBase implements OnInit {
   /** B7-T3: whether a copy is being made. */
   readonly duplicating = signal(false);
 
+  /** AC5-T5: whether the record is being deleted. */
+  readonly deleting = signal(false);
+
+  /** AC5-T5: an open record the caller may delete (the schema's `allowed_actions`). */
+  readonly canDelete = computed(() =>
+    this.isEdit() && !!this.id() && actionAllowed(this.schema()?.allowed_actions, 'delete'));
+
+  /**
+   * AC5-T5: deletes this record into the recycle bin (restorable from
+   * there), the list's delete with the same checks: what still points at it
+   * stops the delete, what goes with it is named, and a reason is asked when
+   * the entity requires one. Then back to the list. The only delete a phone
+   * has, since its list has no selection.
+   */
+  async remove(): Promise<void> {
+    const id = this.id();
+    if (!id || this.deleting()) return;
+    const lang = this.formInjector.get(LangService);
+    const dialogs = this.formInjector.get(DialogService);
+    const impact = await firstValueFrom(this.svc.deleteImpact(this.entityLogicalName, [id])).catch(() => null);
+    if (impact?.blocked_by.length) {
+      dialogs.error({
+        title: lang.translate('entityList.actionFailedTitle'),
+        message: lang.translate('entityList.deleteBlocked', {
+          details: impact.blocked_by.map(b => `${b.entity} (${b.count})`).join(', '),
+        }),
+      });
+      return;
+    }
+    const question = lang.translate('xrmForm.deleteConfirm') + (impact?.cascades.length
+      ? ' ' + lang.translate('entityList.deleteCascades', {
+        details: impact.cascades.map(c => `${c.entity} (${c.count})`).join(', '),
+      })
+      : '');
+    let reason: string | undefined;
+    if (impact?.reason_required) {
+      const given = await dialogs.prompt({
+        title: lang.translate('xrmForm.delete'),
+        message: question,
+        label: lang.translate('entityList.deleteReason'),
+        confirmText: lang.translate('entityList.confirmButtonDelete'),
+        validator: value => value.trim() ? null : lang.translate('entityList.deleteReasonRequired'),
+      });
+      if (given === null || !given.trim()) return;
+      reason = given.trim();
+    } else {
+      const confirmed = await dialogs.confirm({
+        message: question,
+        variant: 'danger',
+        confirmText: lang.translate('entityList.confirmButtonDelete'),
+      });
+      if (!confirmed) return;
+    }
+    this.deleting.set(true);
+    this.svc.delete(this.entityLogicalName, id, { reason }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.deleting.set(false);
+        this.announcer.announce(lang.translate('xrmForm.deleted'));
+        void this.router.navigate(entityListRoute(this.entityLogicalName));
+      },
+      error: (err: ApiError) => {
+        this.deleting.set(false);
+        dialogs.error({ title: lang.translate('entityList.actionFailedTitle'), message: err.message });
+      },
+    });
+  }
+
   /**
    * B7-T3: copies this record and opens the copy. When it has child records,
    * asks once whether to copy them too.

@@ -5,7 +5,8 @@ import { of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EntityRecord, EntitySchema } from '@attome/xrm';
 import { Announcer, LangService } from '@attome/base';
-import { EntityService } from '@attome/xrm/core/entity/data';
+import { DialogService } from '@attome/base/dialog';
+import { EntityService, entityListRoute } from '@attome/xrm/core/entity/data';
 import { RecordChangeNotifier } from '../services/record-change-notifier.service';
 import { SAVED_CONFIRMATION_MS, EngineFormBase } from './xrm-form.base';
 
@@ -532,5 +533,80 @@ describe('EngineFormBase — business rules (D-789)', () => {
     c.save();
     expect(c.error()).toContain('locked by the rule');
     expect(c.serverFieldErrors().get('amount')).toContain('locked by the rule');
+  });
+});
+
+describe('EngineFormBase — delete (AC5-T5)', () => {
+  const navigate = vi.fn();
+  const dialogs = { confirm: vi.fn(), prompt: vi.fn(), error: vi.fn() };
+  let svc: Record<string, ReturnType<typeof vi.fn>>;
+  const impact = (over: object = {}) => ({
+    cascades: [], blocked_by: [], orphaned: [], hidden_dependents: false, reason_required: false, ...over,
+  });
+
+  function form(allowed: string[] | undefined, id: string | null = 'rec-1') {
+    svc = {
+      getSchema: vi.fn().mockReturnValue(of({ ...SCHEMA, allowed_actions: allowed })),
+      get: vi.fn().mockReturnValue(of(record('before', 3))),
+      deleteImpact: vi.fn().mockReturnValue(of(impact())),
+      delete: vi.fn().mockReturnValue(of(undefined)),
+    };
+    navigate.mockReset();
+    for (const f of Object.values(dialogs)) f.mockReset();
+    TestBed.configureTestingModule({
+      imports: [TestFormComponent],
+      providers: [
+        { provide: EntityService, useValue: svc },
+        { provide: Router, useValue: { navigate, url: '/', parseUrl: () => ({ queryParamMap: { get: () => null } }) } },
+        { provide: LangService, useValue: { translate: (key: string) => key } },
+        { provide: Announcer, useValue: announcer },
+        { provide: DialogService, useValue: dialogs },
+      ],
+    });
+    const fixture = TestBed.createComponent(TestFormComponent);
+    fixture.componentRef.setInput('name', 'user_account');
+    if (id) fixture.componentRef.setInput('id', id);
+    fixture.detectChanges();
+    return fixture.componentInstance;
+  }
+
+  it('is offered on an open record the caller may delete, never on a new one', () => {
+    expect(form(['read', 'update', 'delete']).canDelete()).toBe(true);
+    TestBed.resetTestingModule();
+    expect(form(['read', 'update']).canDelete()).toBe(false);
+    TestBed.resetTestingModule();
+    expect(form(['read', 'create', 'delete'], null).canDelete()).toBe(false);
+  });
+
+  it('asks, deletes into the bin and goes back to the list', async () => {
+    const c = form(['delete']);
+    dialogs.confirm.mockResolvedValue(true);
+    await c.remove();
+    expect(svc['deleteImpact']).toHaveBeenCalledWith('user_account', ['rec-1']);
+    expect(dialogs.confirm).toHaveBeenCalledWith(expect.objectContaining({ variant: 'danger', message: 'xrmForm.deleteConfirm' }));
+    expect(svc['delete']).toHaveBeenCalledWith('user_account', 'rec-1', { reason: undefined });
+    expect(navigate).toHaveBeenCalledWith(entityListRoute('user_account'));
+    expect(announcer.announce).toHaveBeenCalledWith('xrmForm.deleted');
+  });
+
+  it('sends nothing when the person cancels', async () => {
+    const c = form(['delete']);
+    dialogs.confirm.mockResolvedValue(false);
+    await c.remove();
+    expect(svc['delete']).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('stops when other records still point at it, and asks a reason when one is required', async () => {
+    const c = form(['delete']);
+    svc['deleteImpact'].mockReturnValue(of(impact({ blocked_by: [{ entity: 'order', field: 'contact_ref', count: 2 }] })));
+    await c.remove();
+    expect(dialogs.error).toHaveBeenCalled();
+    expect(svc['delete']).not.toHaveBeenCalled();
+
+    svc['deleteImpact'].mockReturnValue(of(impact({ reason_required: true })));
+    dialogs.prompt.mockResolvedValue('  duplicate entry  ');
+    await c.remove();
+    expect(svc['delete']).toHaveBeenCalledWith('user_account', 'rec-1', { reason: 'duplicate entry' });
   });
 });

@@ -25,6 +25,11 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `attome_metric.certify`.
 
 ### Added
+- A record form has a Delete button (into the recycle bin, with the list's checks: what still
+  points at the record stops it, what goes with it is named, and a reason is asked when the entity
+  requires one). A phone had no way to delete a record: its list has no selection.
+- Browser journeys for signing in and for creating, editing and deleting a record, in English,
+  Arabic and at phone size (`e2e/tests/journey-*.spec.ts`, AC5-T5).
 - The SQL gateway (Y3-T1): BI tools connect over the PostgreSQL wire protocol, signing in with an API
   key (user name the public part, password the secret) whose user has `attome_report.author_sql`;
   every query runs through the secured SQL runner and is audited by fingerprint, never its text. Off

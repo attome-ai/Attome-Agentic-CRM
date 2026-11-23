@@ -21,6 +21,13 @@ screen behind sign-in, in every project: the screens are read from the route tre
 being listed. They run over the API mock with empty data; a screen that reads a response of its own
 shape, which an empty list body would break, gets sample data of that shape in the spec's `SAMPLE`.
 
+`tests/journey-*.spec.ts` are journeys that change data: signing in (a wrong password, then the
+second factor) and a contact created, edited and deleted, in English, Arabic and at phone size. Their
+API is `helpers/journey-api.ts`, a stateful stand-in: each spec answers the calls it cares about
+from its own state (a signed-in flag, an in-memory record store with the server's wire shapes) and
+checks what the screens sent, such as the `If-Match` row version of an edit. Like the mock, it
+proves the browser side, not the server.
+
 `tests/rtl-screens.spec.ts` compares the built-in screens, in English and in Arabic, with their
 screenshot baselines (`tests/rtl-screens.spec.ts-snapshots/`, one per desktop project). The first
 run, or a change meant to move a screen, makes them: `npx playwright test rtl-screens.spec.ts

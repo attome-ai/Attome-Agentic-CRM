@@ -149,6 +149,17 @@
   background: var(--color-bg-alt, #111c33);
 }
 
+/* AC5-T5: the record's Delete, outlined so it does not compete with Save. */
+.xf-btn-danger {
+  background: transparent;
+  color: var(--color-danger, #b91c1c);
+  border: 1px solid var(--color-danger, #b91c1c);
+}
+
+.xf-btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-danger, #b91c1c) 10%, transparent);
+}
+
 /* ── Body (below header) ─────────────────────────────────────────────────── */
 .xf-body {
   display: flex;

@@ -198,6 +198,8 @@ export const xrmEn = {
     duplicate: 'Duplicate',
     duplicateWithChildren: 'This record has related records: {details}. Copy them with it?',
     duplicateCopyChildren: 'Copy them too', duplicateRecordOnly: 'Only this record',
+    delete: 'Delete', deleted: 'Record deleted',
+    deleteConfirm: 'Delete this record? It goes to the recycle bin, where it can be restored.',
     modelChanged: 'An administrator changed the fields of this form while it was open. Save your work, then reopen the form to see them.',
     recordChanged: 'This record changed since you opened it (at {time}).',
     recordChangedBy: '{name} changed this record since you opened it (at {time}).',
