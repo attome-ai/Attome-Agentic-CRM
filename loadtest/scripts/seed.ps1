@@ -495,7 +495,9 @@ $summary = [ordered]@{
     elapsed_seconds = [Math]::Round(((Get-Date) - $seedStarted).TotalSeconds, 1)
     finished_at     = (Get-Date).ToUniversalTime().ToString("o")
 }
-$summary | ConvertTo-Json -Depth 5 | Set-Content -Path $summaryPath -Encoding utf8
+# Without a BOM: Windows PowerShell's `-Encoding utf8` writes one, and k6's
+# JSON.parse (production_mix.js reads this file as SEED_FILE) rejects it.
+[System.IO.File]::WriteAllText($summaryPath, ($summary | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding($false)))
 Write-Host "Seed summary: $summaryPath ($($summary.elapsed_seconds) s)"
 
 $seedInfo = @{
@@ -515,7 +517,7 @@ $seedInfo = @{
     ddl_row_count  = $DdlRowCount
     ddl_record_ids = $ddlIds
 }
-$seedInfo | ConvertTo-Json -Depth 5 | Set-Content -Path (Join-Path $script:GenDir "seed-info.json") -Encoding utf8
+[System.IO.File]::WriteAllText((Join-Path $script:GenDir "seed-info.json"), ($seedInfo | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding($false)))
 
 Write-Host ""
 Write-Host "Seed complete. loadtest/.generated/seed-info.json written for run-matrix.ps1/k6 scripts."

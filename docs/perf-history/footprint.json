@@ -1,0 +1,27 @@
+{
+    "schema":  "attome-footprint/v1",
+    "profiles":  {
+                     "solo":  {
+                                  "measured_at":  "2026-11-23T09:27:08Z",
+                                  "commit":  "589643b1c",
+                                  "machine":  {
+                                                  "cpu":  "AMD Ryzen 9 9950X3D 16-Core Processor",
+                                                  "cores":  32,
+                                                  "memory_gb":  61.6,
+                                                  "os":  "Microsoft Windows 11 Pro 10.0.26200"
+                                              },
+                                  "cache_backend":  "memory",
+                                  "startup_seconds":  3.67,
+                                  "idle_rss_mb":  237.9,
+                                  "idle_seconds":  60,
+                                  "peak_rss_mb":  285.1,
+                                  "load":  {
+                                               "rate_rps":  50,
+                                               "fraction":  0.5,
+                                               "duration_minutes":  10,
+                                               "mix":  "k6/production_mix.js"
+                                           },
+                                  "bulk_rows":  5000
+                              }
+                 }
+}

@@ -30,7 +30,9 @@ const PROFILE_PASSWORD = __ENV.PROFILE_USER_PASSWORD || 'Loadtest-Profile-Pw1';
 const MAX_SESSIONS = Number(__ENV.MAX_SESSIONS || 20);
 const BULK_BATCH = Number(__ENV.BULK_BATCH || 10);
 
-const SEED = __ENV.SEED_FILE ? JSON.parse(open(__ENV.SEED_FILE)) : null;
+// A seed file Windows PowerShell 5.1 wrote starts with a BOM, which
+// JSON.parse refuses.
+const SEED = __ENV.SEED_FILE ? JSON.parse(open(__ENV.SEED_FILE).replace(/^\uFEFF/, '')) : null;
 const WARM = WARMUP !== '0s' && WARMUP !== '0';
 
 function scenario(op) {
