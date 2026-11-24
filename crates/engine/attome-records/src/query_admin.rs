@@ -696,6 +696,42 @@ fn reject_unsafe_single_entity_join(
     Ok(())
 }
 
+/// AA14-T9: the planner's view of reading every row stored query `query_id`
+/// matches, on this deployment's data as it is now: the plan's total cost and
+/// its estimated rows. Nothing runs (`EXPLAIN` without `ANALYZE`, on the
+/// read-only pool, as the publish lint plans it). `None` for a query that is
+/// not found, inactive, or has no SQL (a spec-only query is compiled and
+/// costed on every run).
+pub async fn full_read_estimate(
+    db: &DbPool,
+    db_readonly: &DbPool,
+    query_id: Uuid,
+) -> Result<Option<(f64, i64)>, AppError> {
+    let sql: Option<String> =
+        sqlx::query_scalar("SELECT sql_query FROM sql_query WHERE id = $1 AND is_active = true")
+            .bind(query_id)
+            .fetch_optional(db)
+            .await
+            .map_err(AppError::internal)?;
+    let Some(sql) = sql.filter(|s| !s.trim().is_empty()) else {
+        return Ok(None);
+    };
+    let explain_sql = format!("EXPLAIN (FORMAT JSON) SELECT * FROM ({sql}) AS t");
+    let plan: Value = sqlx::query_scalar(&explain_sql)
+        .fetch_one(db_readonly)
+        .await
+        .map_err(|e| AppError::Validation(format!("the view's query failed to plan: {e}")))?;
+    let cost = plan
+        .pointer("/0/Plan/Total Cost")
+        .and_then(Value::as_f64)
+        .ok_or_else(|| AppError::internal("PostgreSQL returned an invalid query plan"))?;
+    let rows = plan
+        .pointer("/0/Plan/Plan Rows")
+        .and_then(Value::as_f64)
+        .map_or(0, |r| r.round() as i64);
+    Ok(Some((cost, rows)))
+}
+
 async fn lint_and_plan(
     db_readonly: &DbPool,
     sql_query: &str,

@@ -25,6 +25,10 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `attome_metric.certify`.
 
 ### Added
+- A view's publish preview warns when the view would be slow (AA14-T9): its query is planned
+  against the deployment's data as it is now (nothing runs), and above a planner cost of 100,000
+  for the whole result the preview names the rows and cost and suggests narrowing the query or
+  indexing what it filters and sorts on.
 - A record form has a Delete button (into the recycle bin, with the list's checks: what still
   points at the record stops it, what goes with it is named, and a reason is asked when the entity
   requires one). A phone had no way to delete a record: its list has no selection.

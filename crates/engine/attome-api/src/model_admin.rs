@@ -819,6 +819,46 @@ async fn validate(
     }))
 }
 
+/// AA14-T9: the planner cost above which a view's preview warns that it is
+/// slow: reading every row its query matches, on this deployment's data. The
+/// same scale as the run-time ceiling a list page is held to
+/// (`query_exec`'s 100,000), here for the whole result a total, a sort or an
+/// export reads.
+pub const VIEW_COST_WARNING: f64 = 100_000.0;
+
+/// AA14-T9: the warning a slow view's publish preview shows, from its query
+/// planned against the current data (nothing runs). None when the view names
+/// no query, its query has no SQL, or it is under [`VIEW_COST_WARNING`]; a
+/// plan that cannot be made is a warning too, never a failed preview.
+async fn view_cost_warning(state: &EngineState, doc: &Value) -> Option<String> {
+    let query_id = doc["query"]
+        .as_str()
+        .and_then(|s| Uuid::parse_str(s).ok())?;
+    match attome_records::query_admin::full_read_estimate(
+        &state.base.db,
+        &state.base.db_readonly,
+        query_id,
+    )
+    .await
+    {
+        Ok(Some((cost, rows))) => view_cost_message(cost, rows),
+        Ok(None) => None,
+        Err(error) => {
+            tracing::warn!(%query_id, %error, "view publish preview: the query's cost could not be estimated");
+            Some("This view's query could not be planned, so its cost is unknown.".to_owned())
+        }
+    }
+}
+
+/// The slow-view warning for a plan of `cost` reading about `rows` rows. Pure.
+fn view_cost_message(cost: f64, rows: i64) -> Option<String> {
+    (cost > VIEW_COST_WARNING).then(|| {
+        format!(
+            "This view reads about {rows} rows on this deployment's data (planner cost {cost:.0}, above {VIEW_COST_WARNING:.0}): its total, sort and export will be slow. Narrow its query, or index the fields it filters and sorts on."
+        )
+    })
+}
+
 /// T1-T4: the performance findings of a form or page document, one line
 /// each with its fix.
 fn perf_warnings(kind: &str, doc: &serde_json::Value) -> Vec<String> {
@@ -1120,6 +1160,9 @@ async fn publish_impact_report(
     let gate = attome_ai::publish_gate::check(&state.base.db, kind.name().as_str(), id).await?;
     let mut blocked = gate.blocked;
     let mut warnings = gate.warnings;
+    if kind.name() == attome_model::kinds::VIEW {
+        warnings.extend(view_cost_warning(&state, &newest.doc).await);
+    }
     if matches!(kind.name().as_str(), "form" | "page") {
         let mut quality = a11y_warnings(kind.name().as_str(), &newest.doc);
         quality.extend(perf_warnings(kind.name().as_str(), &newest.doc));
@@ -3654,6 +3697,16 @@ mod impact_tests {
 
     /// AD8-T1: the publish checks' issues reach the report as plain
     /// `{path, code, message}` objects, and access kinds are named.
+    /// AA14-T9: a view over the cost line warns with its rows and cost; one
+    /// under it says nothing.
+    #[test]
+    fn a_slow_view_warns_and_a_quick_one_does_not() {
+        assert_eq!(view_cost_message(VIEW_COST_WARNING, 10), None);
+        let warning = view_cost_message(2_500_000.0, 1_000_000).expect("slow");
+        assert!(warning.contains("1000000 rows"), "{warning}");
+        assert!(warning.contains("2500000"), "{warning}");
+    }
+
     #[test]
     fn the_impact_report_lists_issues_and_names_access_kinds() {
         let issues = vec![Issue::new(
