@@ -930,6 +930,13 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- The privacy pack installs again, and its transfer rules fire (AG5-T2, AG6-T1). Its PDPL changeset
+  was refused on install (its rules' error policies had no severity, and one compared a yes/no
+  field with `ne`), so the PDPL, UAE and Egypt
+  content never reached a deployment; and the transfer rules tested a field the record of
+  processing does not have, so they could not fire once installed. Both changesets are fixed in
+  place (neither could have been applied anywhere) and test the Transferred Abroad flag
+  (`cross_border`).
 - Offline use on the phone app works end to end (B18-T14). The phone registered itself but never
   started its offline sync, so nothing was taken offline or sent back; it now starts once the
   device is registered and not being wiped, for a person with an offline profile. A change the

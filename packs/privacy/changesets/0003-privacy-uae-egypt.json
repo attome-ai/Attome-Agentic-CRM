@@ -1,6 +1,6 @@
 {
   "author": "packs",
-  "checksum": "sha256:118afcdacc0b7186d3e2e4424c88ee1451810ffddea9b1d0a40c98a9dad40fcb",
+  "checksum": "sha256:a7a44eca44e43b28abdeb301352d4e94942a486efe8e4d7b4177c2b2e7253936",
   "closed_at": "2026-11-06T00:00:00Z",
   "description": "UAE and Egypt privacy content (AG6-T1): the UAE's Federal Decree-Law 45 of 2021 (adequacy approved by the UAE Data Office, or Article 23's cases) and Egypt's Law 151 of 2020 with its Executive Regulations (a PDPC licence for every transfer abroad; sensitive data on explicit written consent), as values on the record of processing and business rules for activities under those laws.",
   "format": "attome-changeset/v1",
@@ -137,7 +137,7 @@
                 "value": "uae_pdpl"
               },
               {
-                "field": "transferred_abroad",
+                "field": "cross_border",
                 "op": "eq",
                 "value": true
               },
@@ -159,6 +159,7 @@
             {
               "field": "transfer_mechanism",
               "message": "Name how this transfer abroad is allowed.",
+              "severity": "error",
               "type": "error"
             }
           ],
@@ -186,7 +187,7 @@
                 "value": "uae_pdpl"
               },
               {
-                "field": "transferred_abroad",
+                "field": "cross_border",
                 "op": "eq",
                 "value": true
               },
@@ -221,6 +222,7 @@
             {
               "field": "transfer_mechanism",
               "message": "This is not one of the UAE law's transfer cases.",
+              "severity": "error",
               "type": "error"
             }
           ],
@@ -248,7 +250,7 @@
                 "value": "egypt_pdpl"
               },
               {
-                "field": "transferred_abroad",
+                "field": "cross_border",
                 "op": "eq",
                 "value": true
               },
@@ -270,6 +272,7 @@
             {
               "field": "transfer_licence_ref",
               "message": "Record the PDPC licence or permit for this transfer.",
+              "severity": "error",
               "type": "error"
             }
           ],
