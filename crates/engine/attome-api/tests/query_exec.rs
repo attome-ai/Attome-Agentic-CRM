@@ -2929,6 +2929,31 @@ fn filter_on_an_unreadable_field_is_refused_not_ignored() {
             "the refusal masks the field as unknown: {refused:?}"
         );
 
+        // Q15-T3: sorting on it is refused the same way (D-607: a hidden
+        // field answers as a missing one), and the admin's sort runs.
+        let sort =
+            serde_json::json!({ "query_id": query_id, "order_by": "secret", "order_dir": "desc" });
+        let (status, sorted) = send_json(
+            &app,
+            "POST",
+            "/api/v1/query/execute",
+            &admin_cookie,
+            sort.clone(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "admin sort on secret: {sorted:?}");
+        let (status, refused) =
+            send_json(&app, "POST", "/api/v1/query/execute", &reader_cookie, sort).await;
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "a sort on an unreadable field must be refused: {refused:?}"
+        );
+        assert!(
+            refused.to_string().contains("unknown order_by field"),
+            "the refusal masks the field as unknown: {refused:?}"
+        );
+
         let (status, body) = send_json(
             &app,
             "POST",

@@ -1407,6 +1407,54 @@ mod tests {
         assert_eq!(data_type_of(18), "file");
     }
 
+    /// Q15-T3: grouping (and filtering and measuring) on an attribute the
+    /// caller cannot read is refused on the aggregate path, the same answer as
+    /// a field that does not exist (D-607): the hidden field never enters the
+    /// whitelist `require_field` reads. A caller granted the field keeps it.
+    #[test]
+    fn a_hidden_attribute_is_not_in_the_aggregate_whitelist() {
+        let attr = |name: &str, sensitive: bool| attome_core::AttrInfo {
+            logicalname: name.into(),
+            field_type_int: 1,
+            is_required: false,
+            max_length: None,
+            is_sensitive: sensitive,
+            is_write_restricted: false,
+            is_sortable: true,
+            is_filterable: true,
+            lookup_entity_ref: None,
+            on_target_delete: Default::default(),
+            data_classification: Default::default(),
+            sensitivity: Default::default(),
+            sensitivity_confirmed: false,
+            options: None,
+        };
+        let meta = attome_core::EntityMeta {
+            entity_id: uuid::Uuid::from_u128(1),
+            logicalname: "deal".into(),
+            attrs: vec![attr("name", false), attr("margin", true)],
+            is_append_only: false,
+            primary_name_attribute: Some("name".into()),
+        };
+        let mut reader = SecurityContext::human(uuid::Uuid::from_u128(7), Default::default());
+        reader.privileges = ["deal.read".to_owned()].into_iter().collect();
+        let hidden = build_whitelist(&meta, &reader);
+        assert!(hidden.fields.contains_key("name"));
+        assert!(
+            !hidden.fields.contains_key("margin"),
+            "a hidden attribute must not be groupable"
+        );
+        assert_eq!(hidden.cast("margin"), Err(FieldCastError::Unknown));
+
+        let mut granted = reader;
+        granted.field_grants.insert("deal.margin".into());
+        assert!(
+            build_whitelist(&meta, &granted)
+                .fields
+                .contains_key("margin")
+        );
+    }
+
     /// The exact bucket-count boundary a caller relies on to distinguish
     /// "these are all the groups" from "there are more than we're showing" —
     /// wrong-by-one here is a dashboard silently under- or over-claiming
