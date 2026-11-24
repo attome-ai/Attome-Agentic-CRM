@@ -25,6 +25,11 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `attome_metric.certify`.
 
 ### Added
+- Enrichment's privacy gates (D24-T10): `enrichment.contact_data` (off by default) can be switched
+  on only by naming a live record of processing that states its lawful basis, and a contact
+  provider then runs only for people holding `enrichment.contact.run` (sales pack 1.36.0);
+  `enrichment.free_sources` (on by default) switches the register, National Address and website
+  sources off, including runs already queued. No contact provider ships yet.
 - A view's publish preview warns when the view would be slow (AA14-T9): its query is planned
   against the deployment's data as it is now (nothing runs), and above a planner cost of 100,000
   for the whole result the preview names the rows and cost and suggests narrowing the query or

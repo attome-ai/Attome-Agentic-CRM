@@ -145,6 +145,8 @@ pub async fn estimate(
     if state.entities.load().get(entity).is_none() {
         return Err(AppError::NotFound);
     }
+    // D24-T10: the provider's privacy gate, before any cost is shown.
+    super::privacy::provider_allowed(state, ctx, provider)?;
     Ok(estimate_of(ids.len(), budget_left(state, provider).await?))
 }
 
@@ -240,6 +242,15 @@ impl Batch<'_> {
 pub async fn run_job(state: &EngineState, payload: &EnrichPayload) -> Result<RunSummary, AppError> {
     if let Some(problem) = request_problem(&payload.provider, &payload.ids) {
         return Err(AppError::Validation(problem));
+    }
+    // D24-T10: a source switched off after the run was queued does not run.
+    if super::privacy::FREE_PROVIDERS.contains(&payload.provider.as_str())
+        && !super::privacy::free_sources_on(state)
+    {
+        return Err(AppError::Validation(format!(
+            "the free enrichment sources are switched off ({})",
+            super::privacy::FREE_SOURCES_SETTING
+        )));
     }
     let records = read_records(state, &payload.entity, &payload.ids).await?;
     let mut known = HashSet::new();

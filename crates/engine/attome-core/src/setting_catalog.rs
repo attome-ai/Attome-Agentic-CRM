@@ -1066,6 +1066,25 @@ fn records_settings() -> Vec<SettingDescriptor> {
             false,
             || json!({}),
         ),
+        // D24-T10: contact enrichment, off until a record of processing
+        // states the lawful basis it rests on.
+        SettingDescriptor::new(
+            "enrichment.contact_data",
+            "Whether enrichment may look up data about people (contact providers), as `{\"enabled\": true, \"processing_activity\": \"<id>\"}`. Off by default; switching it on names the live record of processing that states its lawful basis, and only people holding `enrichment.contact.run` run a contact provider (D24-T10).",
+            || json!({"type": "object", "additionalProperties": false, "properties": {"enabled": {"type": "boolean"}, "processing_activity": {"type": "string"}}}),
+            &[SettingScope::Deployment],
+            false,
+            || json!({"enabled": false}),
+        ),
+        // D24-T10: the free sources (register, National Address, website).
+        SettingDescriptor::new(
+            "enrichment.free_sources",
+            "Whether enrichment may use the free sources: the commercial register, the National Address and the company's own website. On by default (D24-T10).",
+            || json!({"type": "boolean"}),
+            &[SettingScope::Deployment],
+            false,
+            || json!(true),
+        ),
         // T8-T2: the publishers whose signed packages may be installed.
         SettingDescriptor::new(
             "packages.trusted_publishers",

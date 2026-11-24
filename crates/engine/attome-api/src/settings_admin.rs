@@ -142,6 +142,10 @@ pub(crate) async fn write_setting(
     }
     let schema = (descriptor.schema)();
     validate_against_schema(&value, &schema).map_err(AppError::Validation)?;
+    // D24-T10: contact enrichment switches on only with its lawful basis.
+    if key == attome_sales::enrichment::privacy::CONTACT_DATA_SETTING {
+        attome_sales::enrichment::privacy::check_contact_data(state, &value).await?;
+    }
 
     let (user_ctx, org_ref) = fetch_audit_ctx(state, actor_user_id).await;
 

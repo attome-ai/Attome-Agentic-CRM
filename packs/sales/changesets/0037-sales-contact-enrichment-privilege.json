@@ -1,0 +1,37 @@
+{
+  "author": "packs",
+  "checksum": "sha256:9bd6be93db3b6a848c9a475db5d12f856f7f8a37a87531dc165cacaa78c14453",
+  "closed_at": "2026-11-24T00:00:00Z",
+  "description": "D24-T10: the privilege to run a contact enrichment provider (data about people), which runs only while enrichment.contact_data is on and names its record of processing. It is given to no role here.",
+  "format": "attome-changeset/v1",
+  "id": "01a19c40-0000-7f08-8000-000000000037",
+  "layer": "product",
+  "name": "sales-contact-enrichment-privilege",
+  "opened_at": "2026-11-24T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "description": "Runs contact enrichment providers, which look up data about people; only while contact enrichment is switched on with its lawful basis.",
+          "key": "enrichment.contact.run",
+          "name": "Run Contact Enrichment"
+        }
+      },
+      "op": "ensure_privilege",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "privilege": "enrichment.contact.run"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "sales",
+  "seq": 37,
+  "title": "Pack: sales, contact enrichment privilege"
+}

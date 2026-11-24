@@ -20,6 +20,19 @@ contact or verification provider runs under the customer's own contract with tha
 an integration connection holding the customer's key. The provider catalogue (D24-T6) is not built
 yet, so no paid provider ships.
 
+## Privacy gates
+
+Two deployment settings decide what may run (D24-T10):
+
+- `enrichment.free_sources` (on by default): the registry, the National Address and the website.
+  Off, a run naming one of them is refused, and a run already queued stops before it calls out.
+- `enrichment.contact_data` (off by default): whether any provider of people's data may run.
+  Switching it on names the record of processing that covers it, as
+  `{"enabled": true, "processing_activity": "<id>"}`; the setting is refused unless that record
+  (the privacy pack's `processing_activity`) is live and states its lawful basis. While it is on,
+  only people holding the privilege `enrichment.contact.run` (sales pack) run a contact provider.
+  No contact provider ships yet, so today the gate guards the first one to be added.
+
 ## What each source is sent
 
 | Source | Sent | To | Processed in |
