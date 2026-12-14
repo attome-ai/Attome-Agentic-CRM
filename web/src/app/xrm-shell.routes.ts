@@ -6,8 +6,8 @@ import { provideXrmEntityFormLoaders } from './attome-metadata-form-loaders';
 import { rendersWithFirstCatalog } from './xrm-shell.load';
 
 /**
- * AA14-T6: the dashboard and record lists render with the first part of xrm's
- * English catalog; every other xrm screen waits for the rest too, which this
+ * AA14-T6: the dashboard and record lists and forms render with the first part
+ * of xrm's English catalog; every other xrm screen waits for the rest too, which
  * starts at once if the browser has not been idle yet.
  */
 const restOfXrmCatalog: CanActivateChildFn = (route, state) =>

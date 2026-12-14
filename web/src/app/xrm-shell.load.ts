@@ -66,12 +66,14 @@ function currentPath(): string {
 
 /**
  * AA14-T6: whether the screen at `url` renders with the first part of xrm's
- * English catalog alone: the dashboard and record lists. Everything else waits
- * for the rest (`xrm-shell.routes.ts`).
+ * English catalog alone: the dashboard and record lists and forms (the first
+ * catalog holds every namespace an entity form names, which
+ * first-catalog-forms.spec.ts checks). Everything else waits for the rest
+ * (`xrm-shell.routes.ts`).
  */
 export function rendersWithFirstCatalog(url: string): boolean {
   const path = url.split(/[?#]/)[0].replace(/\/$/, '');
-  return path === '/xrm' || path === '/xrm/dashboard' || /^\/xrm\/.+\/list$/.test(path);
+  return path === '/xrm' || path === '/xrm/dashboard' || /^\/xrm\/.+\/(list|form)$/.test(path);
 }
 
 /**

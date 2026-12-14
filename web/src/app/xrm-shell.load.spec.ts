@@ -15,11 +15,12 @@ describe('opensRecords (AA14-T6)', () => {
 });
 
 describe('rendersWithFirstCatalog (AA14-T6)', () => {
-  it('is true for the dashboard and record lists only', () => {
+  it('is true for the dashboard and record lists and forms only', () => {
     expect(rendersWithFirstCatalog('/xrm')).toBe(true);
     expect(rendersWithFirstCatalog('/xrm/dashboard?tab=2')).toBe(true);
     expect(rendersWithFirstCatalog('/xrm/entity/account/list/')).toBe(true);
-    expect(rendersWithFirstCatalog('/xrm/entity/account/form?id=1')).toBe(false);
+    expect(rendersWithFirstCatalog('/xrm/entity/account/form?id=1')).toBe(true);
+    expect(rendersWithFirstCatalog('/xrm/entity/account/form/x')).toBe(false);
     expect(rendersWithFirstCatalog('/xrm/admin/entities')).toBe(false);
   });
 });
