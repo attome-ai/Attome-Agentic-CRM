@@ -242,7 +242,6 @@
               "define": {
                 "ATTOME_FLEET_CONSOLE": "false"
               },
-              "tsConfig": "tsconfig.app.prod.json",
               "budgets": [
                 {
                   "type": "initial",
