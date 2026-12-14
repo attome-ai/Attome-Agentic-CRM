@@ -8,6 +8,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
 ## [Unreleased]
 
 ### Breaking
+- `@attome/base` no longer exports `IdlePreloading`; use `prefetchWhenIdle(load)`. The web app has no route preloader: Angular's preloader built every route's injector after the first navigation, and each route's `provideLayerCatalog` then downloaded its whole module (AA14-T6).
 - `cache.backend = "memory"` is now refused at boot unless `ops.profile` is `solo` (AB5-T12): the
   in-process store is private to one node, so on the team, ha or scale profiles a second node would
   keep its own rate windows, nonces and revocations. Set `cache.backend = "redis"` there.
