@@ -14,7 +14,7 @@ import type { Routes } from '@angular/router';
  * ignored: the guard or the route retries it and reports.
  */
 export function loadXrmShellRoutes(path: string = currentPath()): Promise<Routes> {
-  import('@attome/xrm/core/i18n-en').catch(() => undefined);
+  import('@attome/xrm/core/i18n-en/first').catch(() => undefined);
   import('@attome/xrm/shell').catch(() => undefined);
   if (opensRecords(path)) {
     import('@attome/xrm/core/entity/dispatcher').catch(() => undefined);
@@ -34,4 +34,14 @@ export function opensRecords(path: string): boolean {
 
 function currentPath(): string {
   return typeof location === 'undefined' ? '' : location.pathname;
+}
+
+/**
+ * AA14-T6: whether the screen at `url` renders with the first part of xrm's
+ * English catalog alone: the dashboard and record lists. Everything else waits
+ * for the rest (`xrm-shell.routes.ts`).
+ */
+export function rendersWithFirstCatalog(url: string): boolean {
+  const path = url.split(/[?#]/)[0].replace(/\/$/, '');
+  return path === '/xrm' || path === '/xrm/dashboard' || /^\/xrm\/.+\/list$/.test(path);
 }

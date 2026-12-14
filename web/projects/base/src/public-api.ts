@@ -86,7 +86,9 @@ export type { GoogleIdentityGlobal }       from './lib/google-identity';
 
 // NGB-5.2a / D-761 — each layer (base, xrm, the host) owns its catalog and
 // registers it where it mounts; base's catalog holds base's own copy only.
-export { provideLayerCatalog, layerCatalogsReady } from './lib/i18n/layer-catalog';
+export {
+  provideLayerCatalog, provideDeferredLayerCatalog, layerCatalogsReady, allLayerCatalogsReady,
+} from './lib/i18n/layer-catalog';
 export type { LayerCatalog }                       from './lib/i18n/layer-catalog';
 export { ATTOME_LANGUAGES, DEFAULT_LANGUAGES, fallbackChain } from './lib/i18n/languages';
 export type { LanguageDef }                        from './lib/i18n/languages';

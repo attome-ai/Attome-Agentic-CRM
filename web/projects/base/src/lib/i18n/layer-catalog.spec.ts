@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ATTOME_CONFIG } from '../config';
 import { LangService } from '../lang.service';
 import { provideAttomeI18n } from '../provide';
-import { layerCatalogsReady, provideLayerCatalog } from './layer-catalog';
+import {
+  allLayerCatalogsReady, layerCatalogsReady, provideDeferredLayerCatalog, provideLayerCatalog,
+} from './layer-catalog';
 
 // NGB-5.2a / D-761 — a layer's catalog merges into the one Transloco
 // registration: English at once, Arabic with (or after) base's Arabic.
@@ -109,6 +111,33 @@ describe('provideLayerCatalog', () => {
     await guard;
     expect(passed).toBe(true);
     expect(lang.translate('layerDemo.title')).toBe('Layer title');
+    expect(loadEn).toHaveBeenCalledTimes(1);
+  });
+
+  it('a deferred layer holds no first render, and allLayerCatalogsReady starts and waits for it (AA14-T6)', async () => {
+    setUp(undefined, false);
+    let release!: (c: typeof layerEn) => void;
+    const loadEn = vi.fn(() => new Promise<typeof layerEn>(r => { release = r; }));
+    const route = createEnvironmentInjector(
+      [provideDeferredLayerCatalog(loadEn, () => Promise.resolve({}))],
+      TestBed.inject(EnvironmentInjector),
+    );
+    const lang = TestBed.inject(LangService);
+
+    await (runInInjectionContext(route, () => layerCatalogsReady({} as never, {} as never)) as Promise<boolean>);
+    expect(loadEn).not.toHaveBeenCalled();
+
+    let passed = false;
+    const guard = (runInInjectionContext(route, () => allLayerCatalogsReady({} as never, {} as never)) as Promise<boolean>)
+      .then(v => { passed = v; });
+    expect(loadEn).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    expect(passed).toBe(false);
+    release(layerEn);
+    await guard;
+    expect(passed).toBe(true);
+    expect(lang.translate('layerDemo.title')).toBe('Layer title');
+    await lang.allCatalogsReady();
     expect(loadEn).toHaveBeenCalledTimes(1);
   });
 });

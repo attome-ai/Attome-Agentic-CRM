@@ -24,6 +24,9 @@ export type Lang = string;
  */
 export const FIRST_RENDER_BOOT_TIMEOUT_MS = 3_000;
 
+/** AA14-T6: how long a deferred catalog waits for the browser to be idle before it loads anyway. */
+export const DEFERRED_CATALOG_TIMEOUT_MS = 3_000;
+
 /**
  * Resolves when `load` settles **or** after `timeoutMs`, whichever comes
  * first. Never rejects: the caller here is an app initializer, and a slow
@@ -87,6 +90,11 @@ export class LangService {
   private readonly layerFetches = new Map<LayerCatalog, Map<Lang, Promise<Translation | null>>>();
   /** Loads a route may wait on (`catalogsReady`). */
   private readonly inflight = new Set<Promise<unknown>>();
+  /** AA14-T6: deferred layers' English, not started yet. */
+  private readonly deferredStarts: Array<() => void> = [];
+  /** AA14-T6: deferred layers' English in flight (`allCatalogsReady`). */
+  private readonly deferredInflight = new Set<Promise<unknown>>();
+  private deferredScheduled = false;
   /** Bumped on every late catalog merge so templates re-read their keys. */
   private readonly catalogVersion = signal(0);
 
@@ -173,6 +181,16 @@ export class LangService {
    */
   catalogsReady(): Promise<void> {
     return this.inflight.size ? raceBootDeadline(Promise.all(this.inflight)) : Promise.resolve();
+  }
+
+  /**
+   * AA14-T6: `catalogsReady`, plus every deferred layer's English, which this
+   * starts at once if the browser has not been idle yet. Never rejects.
+   */
+  allCatalogsReady(): Promise<void> {
+    this.startDeferred();
+    const all = [...this.inflight, ...this.deferredInflight];
+    return all.length ? raceBootDeadline(Promise.all(all)).then(() => undefined) : Promise.resolve();
   }
 
   /**
@@ -277,7 +295,16 @@ export class LangService {
       return;
     }
     const load = layer.en as () => Promise<Translation>;
-    void this.track(load().then(
+    if (layer.deferred) {
+      this.deferredStarts.push(() => this.loadEn(load, work => this.trackDeferred(work)));
+      this.scheduleDeferred();
+      return;
+    }
+    this.loadEn(load, work => this.track(work));
+  }
+
+  private loadEn(load: () => Promise<Translation>, track: (work: Promise<void>) => unknown): void {
+    void track(load().then(
       (catalog: Translation) => {
         this.transloco.setTranslation(catalog, 'en', { merge: true });
         this.catalogVersion.update(v => v + 1);
@@ -329,6 +356,32 @@ export class LangService {
       fetches.set(code, fetch);
     }
     return fetch;
+  }
+
+  private trackDeferred<T>(work: Promise<T>): Promise<T> {
+    this.deferredInflight.add(work);
+    const done = () => { this.deferredInflight.delete(work); };
+    work.then(done, done);
+    return work;
+  }
+
+  /** Starts every deferred layer's English not started yet. */
+  private startDeferred(): void {
+    for (const start of this.deferredStarts.splice(0)) start();
+  }
+
+  /** Starts the deferred layers at the browser's first idle moment after the first render. */
+  private scheduleDeferred(): void {
+    if (this.deferredScheduled || !isPlatformBrowser(this.platformId)) return;
+    this.deferredScheduled = true;
+    const idle = (globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
+      .requestIdleCallback;
+    const start = () => {
+      this.deferredScheduled = false;
+      this.startDeferred();
+    };
+    if (idle) idle(start, { timeout: DEFERRED_CATALOG_TIMEOUT_MS });
+    else setTimeout(start, DEFERRED_CATALOG_TIMEOUT_MS);
   }
 
   private track<T>(work: Promise<T>): Promise<T> {

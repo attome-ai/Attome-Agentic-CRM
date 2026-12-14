@@ -1,8 +1,17 @@
 import { inject } from '@angular/core';
-import { Router, Routes } from '@angular/router';
-import { authGuard, layerCatalogsReady, provideLayerCatalog } from '@attome/base';
+import { CanActivateChildFn, Router, Routes } from '@angular/router';
+import { allLayerCatalogsReady, authGuard, layerCatalogsReady, provideLayerCatalog } from '@attome/base';
 import { provideXrmI18n } from '@attome/xrm/core/i18n';
 import { provideXrmEntityFormLoaders } from './attome-metadata-form-loaders';
+import { rendersWithFirstCatalog } from './xrm-shell.load';
+
+/**
+ * AA14-T6: the dashboard and record lists render with the first part of xrm's
+ * English catalog; every other xrm screen waits for the rest too, which this
+ * starts at once if the browser has not been idle yet.
+ */
+const restOfXrmCatalog: CanActivateChildFn = (route, state) =>
+  rendersWithFirstCatalog(state.url) || allLayerCatalogsReady(route, state);
 
 /**
  * D-792 — the fleet console's build-time gate. `angular.json` defines it per
@@ -41,6 +50,7 @@ export const xrmShellRoutes: Routes = [
       provideXrmI18n(),
     ],
     canActivate: [layerCatalogsReady],
+    canActivateChild: [restOfXrmCatalog],
     children: [
       {
         // Listed BEFORE the empty-path block below: Angular resolves a

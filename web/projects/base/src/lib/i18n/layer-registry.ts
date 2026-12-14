@@ -12,6 +12,12 @@ export interface LayerCatalog {
   readonly en: Translation | (() => Promise<Translation>);
   readonly loadAr: () => Promise<Translation>;
   readonly loaders?: Readonly<Record<string, () => Promise<Translation>>>;
+  /**
+   * AA14-T6: English that no first render waits for. It loads when the
+   * browser is first idle, or as soon as `allCatalogsReady` (the
+   * `allLayerCatalogsReady` guard) asks; `catalogsReady` does not wait for it.
+   */
+  readonly deferred?: boolean;
 }
 
 /** The layer's own loader for `lang`, if it has one. */
