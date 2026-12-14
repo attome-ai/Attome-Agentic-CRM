@@ -68,10 +68,14 @@ slow-timeout = { period = "60s", terminate-after = 8 }
 
 # attome-api's integration tests start a whole engine system on the shared
 # test database, 30-60 s each on a loaded CI runner before the test's own
-# work; at 3 x 60 s the heavier ones were killed at random.
+# work; at 3 x 60 s the heavier ones were killed at random. They retry once
+# too: about one integration test in 1,300 stalls with no database session
+# busy and passes alone (rule_enforcement 36-39 s, then 300 s in 49349752351;
+# seen since at least 2026-12-04's runs, cause not yet found).
 [[profile.default.overrides]]
 filter = 'package(attome-api) & kind(test)'
 slow-timeout = { period = "60s", terminate-after = 5 }
+retries = 1
 
 # attome-testapp tests install whole packs on their own database and take
 # 60-180 s each on a CI runner; at the default 3 x 60 s the slowest were
