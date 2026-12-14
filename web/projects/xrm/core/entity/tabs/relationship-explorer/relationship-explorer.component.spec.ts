@@ -6,7 +6,7 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GraphEdge, RelationshipExplorerComponent, pathSteps, ringLayout } from './relationship-explorer.component';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
+import { sdkFromApi } from '../../../../testing/sdk-from-api';
 
 const edge = (from: [string, string], to: [string, string], type: string): GraphEdge => ({
   from_entity: from[0], from_id: from[1], to_entity: to[0], to_id: to[1], edge_type: type,

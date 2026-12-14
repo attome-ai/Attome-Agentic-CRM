@@ -1451,7 +1451,7 @@ export const xrmShellRoutes: Routes = [
             // through EntityRouterComponent.
             path: 'documents',
             canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/entity').then(m => m.DocumentsPageComponent),
+            loadComponent: () => import('@attome/xrm/core/entity/tabs').then(m => m.DocumentsPageComponent),
           },
           {
             // D-369/D-371/D-372: the unified Role form (General/Privilege

@@ -16,7 +16,7 @@ import {
   computeFieldPolicies, fieldErrorsFromApiError, isEmptyFieldValue, reconcileAllowed, ruleExpressions, writeWarnings,
   type FieldLockState, type FieldRuleMessage, type RuleWriteWarning,
 } from '@attome/xrm/core/entity/kit';
-import { withGoldenTab } from '../record-tabs/record-tabs';
+import { withGoldenTab, type XrmFormTabDef } from '@attome/xrm/core/entity/data';
 import { EntityRecordResponse, EntityService } from '@attome/xrm/core/entity/data';
 import { entityFormRoute, entityListRoute } from '@attome/xrm/core/entity/data';
 import { RecordChange, RecordChangeNotifier } from '@attome/xrm/core/entity/fields';
@@ -61,11 +61,9 @@ function sameValue(a: unknown, b: unknown): boolean {
   return false;
 }
 
-export interface XrmFormTabDef {
-  id: string;
-  label: string;
-  icon: string;
-}
+// AA14-T6: defined beside recordTabDefs in core/entity/data, which the record
+// tabs' own entry reads; exported here as always.
+export type { XrmFormTabDef } from '@attome/xrm/core/entity/data';
 
 /**
  * The one abstract base every xrm form extends — the generic metadata-driven

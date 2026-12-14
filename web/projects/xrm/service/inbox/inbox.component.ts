@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { ApiError, SdkService, AuthService, LangService, TranslatePipe } from '@attome/base';
-import { EntityService, NotesPanelComponent } from '@attome/xrm/core/entity';
+import { EntityService } from '@attome/xrm/core/entity';
+import { NotesPanelComponent } from '@attome/xrm/core/entity/tabs';
 import { PresenceComponent } from '@attome/xrm/service/workspace';
 import { catchError, forkJoin, map, of } from 'rxjs';
 

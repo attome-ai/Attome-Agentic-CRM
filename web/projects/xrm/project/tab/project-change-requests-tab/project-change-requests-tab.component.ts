@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, OnChanges, inject, input, signal } from '@angular/core';
 import { ApiError } from '@attome/base';
 import { EntityRecord } from '@attome/xrm';
-import { EntityService, RelatedGridComponent } from '@attome/xrm/core/entity';
+import { EntityService } from '@attome/xrm/core/entity';
+import { RelatedGridComponent } from '@attome/xrm/core/entity/tabs';
 import { ChangeRequestDecisionResponse, ProjectService } from '../../services/project.service';
 
 const ENTITY = 'project_change_request';

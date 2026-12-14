@@ -1,4 +1,9 @@
-import type { XrmFormTabDef } from '../base/xrm-form.base';
+/** One tab a form declares in `defineTabs()`. */
+export interface XrmFormTabDef {
+  id: string;
+  label: string;
+  icon: string;
+}
 
 /**
  * The generic "about this record" tabs every entity form can carry beside its

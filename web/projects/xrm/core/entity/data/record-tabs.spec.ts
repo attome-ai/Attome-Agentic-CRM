@@ -4,7 +4,7 @@ import { LangService, UserPreferencesService } from '@attome/base';
 import { RecordTimelineService } from '@attome/xrm/core/entity/record-activity';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
-import { RecordTabPanelsComponent } from './record-tab-panels.component';
+import { RecordTabPanelsComponent } from '../record-tabs/record-tab-panels.component';
 import { recordTabDefs, RECORD_TAB_IDS, withGoldenTab } from './record-tabs';
 import type { XrmFormTabDef } from '../base/xrm-form.base';
 

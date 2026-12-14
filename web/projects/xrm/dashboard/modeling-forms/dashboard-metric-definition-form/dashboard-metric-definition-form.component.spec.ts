@@ -7,7 +7,7 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { ATTOME_CONFIG, LangService, SdkService } from '@attome/base';
 import { AccessService } from '@attome/xrm/core/access/data';
-import { EntityService, RecordTabPanelsComponent, XrmBaseFormComponent } from '@attome/xrm/core/entity';
+import { EntityService, XrmBaseFormComponent, RecordTabPanelsComponent } from '@attome/xrm/core/entity';
 import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import type { EntitySchema } from '@attome/xrm';
 import { CERTIFY_PRIVILEGE, DashboardMetricDefinitionFormComponent } from './dashboard-metric-definition-form.component';

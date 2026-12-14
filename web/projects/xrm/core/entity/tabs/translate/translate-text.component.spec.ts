@@ -5,7 +5,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { TranslateTextComponent } from './translate-text.component';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
+import { sdkFromApi } from '../../../../testing/sdk-from-api';
 
 function render(post: ReturnType<typeof vi.fn>) {
   TestBed.resetTestingModule();

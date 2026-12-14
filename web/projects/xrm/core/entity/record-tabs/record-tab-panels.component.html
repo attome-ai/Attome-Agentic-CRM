@@ -1,3 +1,5 @@
+<!-- AA14-T6: each panel is core/entity/tabs, loaded once the form has painted
+     (on idle) or at once when its tab is the open one. -->
 @if (has('documents')) {
   <div [id]="panelId('documents')" class="xf-tab-panel" role="tabpanel"
        [attr.aria-labelledby]="tabId('documents')" [hidden]="activeTab() !== 'documents'"
@@ -7,8 +9,10 @@
            virtual-scroll viewport, which measures its height once. Measured
            inside a hidden tab it is 0 and the list stays empty. -->
       @if (activeTab() === 'documents') {
-        <attome-document-folder-browser
-          [entityName]="entityName()" [recordId]="docRecordId" folder="uploads" />
+        @defer (on immediate) {
+          <attome-document-folder-browser
+            [entityName]="entityName()" [recordId]="docRecordId" folder="uploads" />
+        }
       }
     } @else {
       <p class="xf-hint">{{ 'xrmForm.saveBeforeDocuments' | translate }}</p>
@@ -20,7 +24,9 @@
   <div [id]="panelId('communications')" class="xf-tab-panel" role="tabpanel"
        [attr.aria-labelledby]="tabId('communications')" [hidden]="activeTab() !== 'communications'"
        data-testid="communications-tab">
-    <xrm-communications-panel [entityName]="entityName()" [recordId]="recordId()" />
+    @defer (on idle; when activeTab() === 'communications') {
+      <xrm-communications-panel [entityName]="entityName()" [recordId]="recordId()" />
+    }
   </div>
 }
 
@@ -29,7 +35,9 @@
        [attr.aria-labelledby]="tabId('notes')" [hidden]="activeTab() !== 'notes'"
        data-testid="notes-grid">
     @if (recordId(); as notesRecordId) {
-      <xrm-notes-panel [entityName]="entityName()" [recordId]="notesRecordId" />
+      @defer (on idle; when activeTab() === 'notes') {
+        <xrm-notes-panel [entityName]="entityName()" [recordId]="notesRecordId" />
+      }
     } @else {
       <p class="xf-hint">{{ 'xrmForm.saveBeforeNotes' | translate }}</p>
     }
@@ -57,7 +65,9 @@
        [attr.aria-labelledby]="tabId('tags')" [hidden]="activeTab() !== 'tags'"
        data-testid="tags-tab">
     @if (recordId(); as tagRecordId) {
-      <xrm-tags-panel [entityName]="entityName()" [recordId]="tagRecordId" />
+      @defer (on idle; when activeTab() === 'tags') {
+        <xrm-tags-panel [entityName]="entityName()" [recordId]="tagRecordId" />
+      }
     } @else {
       <p class="xf-hint">{{ 'xrmForm.saveBeforeTags' | translate }}</p>
     }
@@ -69,7 +79,9 @@
        [attr.aria-labelledby]="tabId('consent')" [hidden]="activeTab() !== 'consent'"
        data-testid="consent-panel-tab">
     @if (recordId(); as consentRecordId) {
-      <xrm-consent-panel [entityName]="entityName()" [recordId]="consentRecordId" />
+      @defer (on idle; when activeTab() === 'consent') {
+        <xrm-consent-panel [entityName]="entityName()" [recordId]="consentRecordId" />
+      }
     } @else {
       <p class="xf-hint">{{ 'xrmForm.saveBeforeConsent' | translate }}</p>
     }
@@ -81,7 +93,9 @@
        [attr.aria-labelledby]="tabId('relationships')" [hidden]="activeTab() !== 'relationships'"
        data-testid="relationships-panel">
     @if (recordId(); as relRecordId) {
-      <xrm-relationship-explorer [entityName]="entityName()" [recordId]="relRecordId" />
+      @defer (on idle; when activeTab() === 'relationships') {
+        <xrm-relationship-explorer [entityName]="entityName()" [recordId]="relRecordId" />
+      }
     } @else {
       <p class="xf-hint">{{ 'xrmForm.saveBeforeRelationships' | translate }}</p>
     }

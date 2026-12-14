@@ -1,7 +1,8 @@
 import { Component, input, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { SdkService, AuthService, LangService } from '@attome/base';
-import { EntityService, NotesPanelComponent } from '@attome/xrm/core/entity';
+import { EntityService } from '@attome/xrm/core/entity';
+import { NotesPanelComponent } from '@attome/xrm/core/entity/tabs';
 import { PresenceComponent } from '@attome/xrm/service/workspace';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

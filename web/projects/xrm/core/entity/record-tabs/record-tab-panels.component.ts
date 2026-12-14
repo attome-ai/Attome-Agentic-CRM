@@ -1,14 +1,13 @@
 import { ChangeDetectionStrategy, Component, computed, effect, input, signal } from '@angular/core';
 import { NgComponentOutlet } from '@angular/common';
 import { TranslatePipe } from '@attome/base';
-import type { XrmFormTabDef } from '../base/xrm-form.base';
-import { ActivitiesPanelComponent } from '../activities/activities-panel.component';
-import { CommunicationsPanelComponent } from '../communications/communications-panel.component';
-import { ConsentPanelComponent } from '../consent/consent-panel.component';
-import { DocumentFolderBrowserComponent } from '../document-folder/document-folder-browser.component';
-import { NotesPanelComponent } from '../notes/notes-panel.component';
-import { RelationshipExplorerComponent } from '../relationship-explorer/relationship-explorer.component';
-import { TagsPanelComponent } from '../tags/tags-panel.component';
+import type { XrmFormTabDef } from '@attome/xrm/core/entity/data';
+// AA14-T6: the panels are core/entity/tabs, used only in @defer blocks, so a
+// form's first download carries only this component's tab wrappers.
+import {
+  ActivitiesPanelComponent, CommunicationsPanelComponent, ConsentPanelComponent, DocumentFolderBrowserComponent,
+  NotesPanelComponent, RelationshipExplorerComponent, TagsPanelComponent,
+} from '@attome/xrm/core/entity/tabs';
 
 /**
  * The tab panels for the record tabs `recordTabDefs` declares. Drop it inside

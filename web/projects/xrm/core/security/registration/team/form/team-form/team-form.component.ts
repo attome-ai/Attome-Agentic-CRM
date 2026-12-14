@@ -1,9 +1,8 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
 import { LangService } from '@attome/base';
-import {
-  FieldInputComponent, RelatedGridComponent, TeamRolesPanelComponent, XrmBaseFormComponent, EngineFormBase, XrmTabDirective, recordTabDefs,
-} from '@attome/xrm/core/entity';
+import { FieldInputComponent, TeamRolesPanelComponent, XrmBaseFormComponent, EngineFormBase, XrmTabDirective, recordTabDefs } from '@attome/xrm/core/entity';
+import { RelatedGridComponent } from '@attome/xrm/core/entity/tabs';
 import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 
 /**

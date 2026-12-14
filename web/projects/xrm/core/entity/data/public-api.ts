@@ -9,3 +9,4 @@
 export * from './entity.service';
 export * from './entity-route-registry.service';
 export * from './entity-url.utils';
+export * from './record-tabs';

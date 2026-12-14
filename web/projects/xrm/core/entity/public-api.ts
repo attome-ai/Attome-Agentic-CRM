@@ -8,7 +8,6 @@ export type {
   AvailableTransition, TransitionRequestBody, TransitionResult, PaginatedAvailableTransitions,
 } from '@attome/xrm/core/entity/data';
 export { EntityListComponent, resolveRouteTemplate } from '@attome/xrm/core/entity/kit';
-export { RelatedGridComponent }       from './related-grid/related-grid.component';
 export { TagPageComponent }           from './record-tags/tag-page.component';
 export { RecycleBinComponent }        from './recycle-bin/recycle-bin.component';
 export { BulkTagComponent }           from '@attome/xrm/core/entity/kit';
@@ -16,21 +15,13 @@ export { BulkTagComponent }           from '@attome/xrm/core/entity/kit';
 // the report runner (U16), so it is public rather than list-internal.
 export { BulkJobRunner, DEFAULT_POLL_INTERVAL_MS, DEFAULT_MAX_POLLS } from '@attome/xrm/core/entity/kit';
 export type { PollOptions }           from '@attome/xrm/core/entity/kit';
-export type {
-  RelatedGridFilter, RelatedGridType, RelationshipPickerConfig,
-} from './related-grid/related-grid.component';
 // M01 Core P3 gap (D-455) — the generic M:M relationship sub-grid, driven by
 // `EntitySchema.relationships` (`getSchema`), one instance per configured
 // relationship. NOT `RelatedGridComponent`: see the component's own doc
 // comment for why a `_mm_`-table-registered-as-an-entity subgrid and a
 // dedicated-join-table subgrid need two different mechanisms.
 export { RelationshipGridComponent }  from './relationship-grid/relationship-grid.component';
-export { DocumentFolderBrowserComponent } from './document-folder/document-folder-browser.component';
-export { DocumentsPageComponent }     from './document-folder/documents-page.component';
 export { ShareTargetComponent } from './share-target/share-target.component';
-export { CommunicationsPanelComponent } from './communications/communications-panel.component';
-export { EmailComposerComponent } from './communications/email-composer.component';
-export { NotesPanelComponent }          from './notes/notes-panel.component';
 // U4 (D-602) — "Remind me" on the record form header.
 export { RemindMeComponent, REMINDER_ENTITY } from './reminders/remind-me.component';
 export { FollowButtonComponent, FOLLOW_ENTITY } from './follow-button/follow-button.component';
@@ -50,11 +41,7 @@ export type {
 // Generic "Tags" section, mounted by EntityFormComponent and (as the first
 // hand-written form to carry it) UserFormComponent — see the component's
 // own doc comment.
-export { TagsPanelComponent }           from './tags/tags-panel.component';
 // M24 (D-428) — generic "Consent" tab, mounted by EntityFormComponent.
-export { ConsentPanelComponent }        from './consent/consent-panel.component';
-export { ConsentAdminService }          from './consent/consent-admin.service';
-export type { WithdrawConsentBody, ConsentRow } from './consent/consent-admin.service';
 export { TeamRolesPanelComponent }      from './team-roles-panel/team-roles-panel.component';
 // D-429/M64 — the kanban/calendar/timeline view kinds live in
 // `@attome/xrm/core/entity/views` (U13 moved them out to keep this entry's
@@ -63,8 +50,9 @@ export { TeamRolesPanelComponent }      from './team-roles-panel/team-roles-pane
 // Consent, Relationships) as a tab-definition helper plus one panels
 // component, shared by EntityFormComponent and any hand-written
 // EngineFormBase subclass that wants the same tabs (the service ticket form).
-export { recordTabDefs, RECORD_TAB_IDS, withGoldenTab } from './record-tabs/record-tabs';
-export type { RecordTabId }             from './record-tabs/record-tabs';
+// AA14-T6: the record tabs' panels are @attome/xrm/core/entity/tabs.
+export { recordTabDefs, RECORD_TAB_IDS, withGoldenTab } from '@attome/xrm/core/entity/data';
+export type { RecordTabId }             from '@attome/xrm/core/entity/data';
 export { RecordTabPanelsComponent }     from './record-tabs/record-tab-panels.component';
 // D-432 / M13 — the "possible duplicate" banner. Depends on
 // `@attome/xrm/core/admin/data`'s `DuplicatesService`, same "widely-used
@@ -90,10 +78,6 @@ export type { ServerChange }            from './record-changed-banner/record-cha
 export { PredictionBannerComponent }    from './prediction-banner/prediction-banner.component';
 // M38 Phase 1 — the entity form's "Relationships" tab, over
 // `POST /api/v1/graph/traverse`.
-export { RelationshipExplorerComponent } from './relationship-explorer/relationship-explorer.component';
-export type {
-  GraphDirection, GraphEdge, GraphNode, TraverseRequest, TraverseResponse,
-} from './relationship-explorer/relationship-explorer.component';
 // EntityFormComponent, EntityRouterComponent, and the pages/* wrappers
 // around them live in `@attome/xrm/core/entity/dispatcher` instead of here —
 // the generic metadata-driven form (full schema/tab rendering, save/conflict

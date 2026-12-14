@@ -2,9 +2,8 @@ import { NgComponentOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnChanges, Type, computed, inject, input, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { ApiError } from '@attome/base';
-import {
-  EntityRecordResponse, EntityRouteRegistry, EntityService, RelatedGridComponent, entityListRoute,
-} from '@attome/xrm/core/entity';
+import { EntityRecordResponse, EntityRouteRegistry, EntityService, entityListRoute } from '@attome/xrm/core/entity';
+import { RelatedGridComponent } from '@attome/xrm/core/entity/tabs';
 import { MissingFormPageComponent } from '@attome/xrm/core/entity/dispatcher';
 import { ProjectChangeRequestsTabComponent } from '../../tab/project-change-requests-tab/project-change-requests-tab.component';
 import { ProjectOverviewTabComponent } from '../../tab/project-overview-tab/project-overview-tab.component';

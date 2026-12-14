@@ -4,10 +4,8 @@ import {
 import { ReactiveFormsModule, Validators, type AbstractControl, type FormGroup, type ValidationErrors } from '@angular/forms';
 import { LangService, TranslatePipe, isValidTimeZone } from '@attome/base';
 import type { EntitySchema } from '@attome/xrm';
-import {
-  ImageUploadComponent, RECORD_TAB_IDS, RelatedGridComponent, TagsPanelComponent,
-  XrmBaseFormComponent, EngineFormBase, XrmTabDirective, recordTabDefs,
-} from '@attome/xrm/core/entity';
+import { ImageUploadComponent, RECORD_TAB_IDS, XrmBaseFormComponent, EngineFormBase, XrmTabDirective, recordTabDefs } from '@attome/xrm/core/entity';
+import { RelatedGridComponent, TagsPanelComponent } from '@attome/xrm/core/entity/tabs';
 import type { EntityRecordResponse, XrmFormTabDef } from '@attome/xrm/core/entity';
 import { UserSecurityPanelComponent } from '../user-security-panel/user-security-panel.component';
 

@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { SdkService, LangService } from '@attome/base';
 import { EntityService } from '@attome/xrm/core/entity/data';
 import { EmailComposerComponent, composeBody, splitAddresses } from './email-composer.component';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
+import { sdkFromApi } from '../../../../testing/sdk-from-api';
 
 describe('EmailComposerComponent (J1-T2)', () => {
   it('builds the compose request with a later time and the chosen files', () => {
