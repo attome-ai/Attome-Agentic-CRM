@@ -151,9 +151,7 @@ fn self_service_scoping_and_swaps() {
         assert_eq!(counts, (2, 0));
 
         // Refusals: someone else's shift, an outsider, oneself.
-        let swap = |assignment: Uuid, to: Uuid| {
-            json!({ "assignment_id": assignment, "to_user_id": to, "reason": "family" })
-        };
+        let swap = |assignment: Uuid, to: Uuid| json!({ "assignment_id": assignment, "to_user_id": to, "reason": "family" });
         let (status, body) = app
             .request_as(
                 &b.cookie,

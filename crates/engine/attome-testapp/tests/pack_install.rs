@@ -360,6 +360,9 @@ fn the_grc_pack_installs_the_nca_ecc_once() {
         .fetch_one(app.db())
         .await
         .expect("read 2-2-3");
-        assert!(mfa.contains("\n2.2.3.2 Multi-factor authentication"), "{mfa}");
+        assert!(
+            mfa.contains("\n2.2.3.2 Multi-factor authentication"),
+            "{mfa}"
+        );
     });
 }

@@ -33,26 +33,45 @@ fn stub_child() {
     let (listener, inherited) =
         attome::listener::bind_or_inherit("127.0.0.1:0").expect("take the inherited socket");
     assert!(inherited, "the socket came from the supervisor");
-    listener.set_nonblocking(false).unwrap();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            let mut request = [0u8; 1024];
-            let _ = stream.read(&mut request);
-            let body = std::process::id().to_string();
-            let _ = write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-        }
-    });
+    // Accept without blocking, so that once told to stop the server takes no
+    // further connection: the ones still queued on the shared socket belong
+    // to the next server. Exiting with an accepted, unanswered connection
+    // resets it, which on Windows the client sees as error 10054.
+    listener.set_nonblocking(true).unwrap();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let serving = {
+        let stop = std::sync::Arc::clone(&stop);
+        std::thread::spawn(move || {
+            while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+                let mut stream = match listener.accept() {
+                    Ok((stream, _)) => stream,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(1));
+                        continue;
+                    }
+                    Err(_) => continue,
+                };
+                let _ = stream.set_nonblocking(false);
+                let mut request = [0u8; 1024];
+                let _ = stream.read(&mut request);
+                let body = std::process::id().to_string();
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        })
+    };
     let mut out = std::io::stdout();
     writeln!(out, "{}", attome::cmd::supervise::READY_LINE).unwrap();
     out.flush().unwrap();
-    // The supervisor closes stdin when this server is to stop.
+    // The supervisor closes stdin when this server is to stop: finish the
+    // request in hand, then go.
     let mut sink = Vec::new();
     let _ = std::io::stdin().read_to_end(&mut sink);
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    let _ = serving.join();
 }
 
 fn free_addr() -> String {

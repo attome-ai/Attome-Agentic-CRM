@@ -102,7 +102,10 @@ fn build_publish_and_what_if() {
         let built = run(&app.state, &job).await.unwrap();
         assert!(built.assignments >= 1, "{built:?}");
         let again = run(&app.state, &job).await.unwrap();
-        assert_eq!(again.schedule_id, built.schedule_id, "a retry keeps its draft");
+        assert_eq!(
+            again.schedule_id, built.schedule_id,
+            "a retry keeps its draft"
+        );
         let rows: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM wfm_shift_assignment WHERE schedule_ref = $1 \
                AND (is_active IS NULL OR is_active = true)",
@@ -126,12 +129,22 @@ fn build_publish_and_what_if() {
         let publish = format!("{detail_path}/publish");
         let stale = format!("\"{}\"", version + 7);
         let (status, body) = app
-            .request_with(Method::POST, &publish, &[("if-match", stale.as_str())], None)
+            .request_with(
+                Method::POST,
+                &publish,
+                &[("if-match", stale.as_str())],
+                None,
+            )
             .await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
         let current = format!("\"{version}\"");
         let (status, published) = app
-            .request_with(Method::POST, &publish, &[("if-match", current.as_str())], None)
+            .request_with(
+                Method::POST,
+                &publish,
+                &[("if-match", current.as_str())],
+                None,
+            )
             .await;
         assert_eq!(status, StatusCode::OK, "{published}");
         assert_eq!(

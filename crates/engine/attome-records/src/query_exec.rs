@@ -3049,9 +3049,7 @@ pub async fn execute_stored_query_with_definition(
         });
     if td_names.is_some() && wants_system_column {
         for name in output_columns(&mut tx, base_sql).await? {
-            if attome_core::ALL_SYSTEM_COLS.contains(&name.as_str())
-                && !whitelist.contains(&name)
-            {
+            if attome_core::ALL_SYSTEM_COLS.contains(&name.as_str()) && !whitelist.contains(&name) {
                 whitelist.push(name);
             }
         }

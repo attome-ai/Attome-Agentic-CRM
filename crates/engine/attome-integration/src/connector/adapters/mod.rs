@@ -41,6 +41,8 @@ pub mod reputation;
 pub mod rest;
 /// A24-T1: Salesforce as a migration source.
 pub mod salesforce;
+/// F8-T3: Salla, on the shop-sync platform trait.
+pub mod salla;
 /// S12-T2: SAP Business One over its Service Layer.
 pub mod sap_b1;
 /// E13-T10: Search Console, Bing Webmaster Tools and IndexNow codecs.
@@ -48,14 +50,8 @@ pub mod search_console;
 /// F8-T2: what an online shop exchanges with Attome, the same for every
 /// platform.
 pub mod shop_sync;
-/// F8-T3: Salla, on the shop-sync platform trait.
-pub mod salla;
 /// F8-T4: Shopify, on the shop-sync platform trait.
 pub mod shopify;
-/// F8-T3: Zid, on the shop-sync platform trait.
-pub mod zid;
-/// F8-T4: WooCommerce, on the shop-sync platform trait.
-pub mod woocommerce;
 /// C6-T1: a Slack app: install, events, approvals, unfurls, `/attome search`.
 pub mod slack;
 /// J4-T1: SMS segments, senders and the provider codecs.
@@ -81,7 +77,11 @@ pub mod wathq;
 pub mod webchat;
 /// J5-T1: WhatsApp Cloud API messages, the 24-hour window and webhooks.
 pub mod whatsapp;
+/// F8-T4: WooCommerce, on the shop-sync platform trait.
+pub mod woocommerce;
 /// AJ3-T1: Yakeen identity checks with consent, keeping only the outcome.
 pub mod yakeen;
+/// F8-T3: Zid, on the shop-sync platform trait.
+pub mod zid;
 /// A24-T2: Zoho CRM as a migration source.
 pub mod zoho;
