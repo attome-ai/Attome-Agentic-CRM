@@ -350,8 +350,12 @@ proptest! {
     #[test]
     fn choice_compares_with_text_by_key(key in "[a-z]{1,6}", text in "[a-z]{1,6}") {
         let schema = Schema::new().with_field("status", Type::Choice);
-        let forward = compile(&format!("status == {text:?}"), &schema).expect("compiles");
-        let reversed = compile(&format!("{text:?} == status"), &schema).expect("compiles");
+        // The 25 ms default wall clock is a circuit breaker a busy CI runner
+        // can trip on a preempted thread (Windows, rc 784870fc); this test is
+        // about comparison, not time.
+        let roomy = Budgets { max_wall_clock: std::time::Duration::from_secs(5), ..Budgets::default() };
+        let forward = compile_with_budgets(&format!("status == {text:?}"), &schema, roomy).expect("compiles");
+        let reversed = compile_with_budgets(&format!("{text:?} == status"), &schema, roomy).expect("compiles");
         let ctx = Context::new(Utc::now()).with_field("status", Value::Choice(key.clone()));
         let expected = key == text;
         prop_assert_eq!(forward.eval(&ctx).unwrap(), Value::Bool(expected));
