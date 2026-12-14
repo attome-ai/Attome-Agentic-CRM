@@ -37,4 +37,16 @@ describe('EntityRouteRegistry forms (AA14-T6)', () => {
     expect(error).toHaveBeenCalled();
     error.mockRestore();
   });
+
+  it('starts a form asked for before its registration when the registration arrives', async () => {
+    const r = new EntityRouteRegistry();
+    const load = vi.fn(async () => AccountForm);
+    r.loadForm('account');
+    expect(load).not.toHaveBeenCalled();
+    r.register('account', { loadFormComponent: load });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(r.formComponent('account')).toBe(AccountForm);
+  });
 });

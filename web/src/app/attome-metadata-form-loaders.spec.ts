@@ -25,4 +25,16 @@ describe('startCurrentEntityForms (AA14-T6)', () => {
     startCurrentEntityForms(registry, '/xrm/dashboard');
     expect(ensureLoaded.mock.calls).toEqual([['account']]);
   });
+
+  it('asks for the form itself on a form URL only', () => {
+    const loadForm = vi.fn();
+    const registry = {
+      isRegistered: (name: string) => name === 'account',
+      ensureLoaded: vi.fn(),
+      loadForm,
+    } as unknown as EntityRouteRegistry;
+    startCurrentEntityForms(registry, '/xrm/entity/account/list');
+    startCurrentEntityForms(registry, '/xrm/entity/account/form');
+    expect(loadForm.mock.calls).toEqual([['account']]);
+  });
 });

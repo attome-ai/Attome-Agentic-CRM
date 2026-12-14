@@ -1,4 +1,4 @@
-import { Injectable, Type, signal } from '@angular/core';
+import { Injectable, Type, signal, untracked } from '@angular/core';
 import type { Observable } from 'rxjs';
 
 /**
@@ -104,6 +104,8 @@ export class EntityRouteRegistry {
   private readonly triggeredLoaders = new Set<string>();
   private readonly loadedForms = signal<ReadonlyMap<string, Type<unknown> | null>>(new Map());
   private readonly startedForms = new Set<string>();
+  /** Forms asked for before their entity's registration arrived. */
+  private readonly wantedForms = new Set<string>();
 
   register(logicalname: string, override: EntityRouteOverride): void {
     this.overridesSignal.update(overrides => {
@@ -111,6 +113,7 @@ export class EntityRouteRegistry {
       next.set(logicalname, { ...next.get(logicalname), ...override });
       return next;
     });
+    if (override.loadFormComponent && this.wantedForms.delete(logicalname)) this.loadForm(logicalname);
   }
 
   get(logicalname: string): EntityRouteOverride | null {
@@ -131,10 +134,20 @@ export class EntityRouteRegistry {
     return loaded.has(logicalname) ? loaded.get(logicalname) ?? null : undefined;
   }
 
-  /** Starts `logicalname`'s `loadFormComponent` import, once. */
+  /**
+   * Starts `logicalname`'s `loadFormComponent` import, once. Asked before the
+   * entity's registration has run, it starts when the registration arrives,
+   * so a form URL can ask during route matching (AA14-T6).
+   */
   loadForm(logicalname: string): void {
-    const load = this.get(logicalname)?.loadFormComponent;
-    if (!load || this.startedForms.has(logicalname)) return;
+    if (this.startedForms.has(logicalname)) return;
+    const override = untracked(() => this.get(logicalname));
+    if (!override) {
+      this.wantedForms.add(logicalname);
+      return;
+    }
+    const load = override.loadFormComponent;
+    if (!load) return;
     this.startedForms.add(logicalname);
     const settle = (form: Type<unknown> | null) =>
       this.loadedForms.update(loaded => new Map(loaded).set(logicalname, form));

@@ -256,8 +256,13 @@ export function provideXrmEntityFormLoaders(): EnvironmentProviders {
  * loader once, so the router's own call later is a no-op.
  */
 export function startCurrentEntityForms(registry: EntityRouteRegistry, path: string): void {
+  const opensForm = /\/form\/?$/.test(path);
   for (const name of currentEntityCandidates(path)) {
-    if (registry.isRegistered(name)) registry.ensureLoaded(name);
+    if (!registry.isRegistered(name)) continue;
+    registry.ensureLoaded(name);
+    // A form URL also asks for the form itself, which starts as soon as the
+    // registration above says where it lives.
+    if (opensForm) registry.loadForm(name);
   }
 }
 
