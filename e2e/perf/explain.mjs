@@ -103,4 +103,15 @@ for (const [screen, r] of Object.entries(results)) {
     }
     console.log(`${String(Math.round(c.start)).padStart(6)}-${String(Math.round(c.end)).padStart(5)} ms ${c.kind} ${where.slice(0, 160)}`);
   }
+  for (const c of r.trace?.lcp_candidates ?? []) console.log(`  LCP candidate at ${c.at} ms: ${c.element}`);
+  // Where the main thread went: each frame over 50 ms and its longest scripts,
+  // named by chunk (and its entry point) where the metafile knows it.
+  for (const f of r.trace?.long_frames ?? []) {
+    console.log(`  long frame ${f.start}-${f.start + f.duration} ms (${f.duration} ms, ${f.blocking} blocking)`);
+    for (const x of f.scripts) {
+      const out = chunks.get(basename(x.source.split(' ')[0]));
+      const entry = out ? `, ${out.entryPoint ? `entry ${short(out.entryPoint)}` : makeup(out).slice(0, 2).join(', ')}` : '';
+      console.log(`      ${x.duration} ms ${x.invoker} ${x.source}${entry}`);
+    }
+  }
 }

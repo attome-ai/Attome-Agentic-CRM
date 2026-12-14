@@ -35,6 +35,11 @@ interface Trace {
   lcp_element: string;
   first_contentful_paint: number;
   resources: { name: string; kind: string; start: number; end: number; bytes: number }[];
+  /** Every LCP candidate, in order: when, and which element. */
+  lcp_candidates?: { at: number; element: string }[];
+  /** Frames over 50 ms before LCP (`long-animation-frame`), with the scripts
+   * that ran longest in each: where the main thread went. */
+  long_frames?: { start: number; duration: number; blocking: number; scripts: { source: string; invoker: string; duration: number }[] }[];
 }
 
 interface Vitals { lcp: number; inp: number; trace?: Trace }
@@ -65,10 +70,22 @@ for (const screen of SCREENS) {
     });
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     await page.addInitScript(() => {
-      const w = window as unknown as { __lcp: number; __inp: number; __lcpElement: string };
+      const w = window as unknown as {
+        __lcp: number; __inp: number; __lcpElement: string;
+        __lcpCandidates: { at: number; element: string }[];
+        __frames: PerformanceEntry[];
+      };
       w.__lcp = 0;
       w.__inp = 0;
       w.__lcpElement = '';
+      w.__lcpCandidates = [];
+      w.__frames = [];
+      try {
+        new PerformanceObserver(list => { w.__frames.push(...list.getEntries()); })
+          .observe({ type: 'long-animation-frame', buffered: true } as PerformanceObserverInit);
+      } catch {
+        // An older Chrome without long-animation-frame: no frame list.
+      }
       new PerformanceObserver(list => {
         for (const entry of list.getEntries()) {
           w.__lcp = entry.startTime;
@@ -76,6 +93,7 @@ for (const screen of SCREENS) {
           w.__lcpElement = el
             ? `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}${el.classList.length ? `.${[...el.classList].join('.')}` : ''} "${(el.textContent ?? '').trim().slice(0, 40)}"`
             : '';
+          w.__lcpCandidates.push({ at: Math.round(entry.startTime), element: w.__lcpElement });
         }
       }).observe({ type: 'largest-contentful-paint', buffered: true });
       new PerformanceObserver(list => {
@@ -87,7 +105,14 @@ for (const screen of SCREENS) {
     await page.waitForLoadState('networkidle');
     const lcp = await page.evaluate(() => (window as unknown as { __lcp: number }).__lcp);
     const trace = await page.evaluate((until: number): Trace => {
-      const w = window as unknown as { __lcpElement: string };
+      const w = window as unknown as {
+        __lcpElement: string;
+        __lcpCandidates: { at: number; element: string }[];
+        __frames: (PerformanceEntry & {
+          blockingDuration?: number;
+          scripts?: { sourceURL: string; sourceFunctionName: string; invoker: string; duration: number }[];
+        })[];
+      };
       const fcp = performance.getEntriesByName('first-contentful-paint')[0];
       const resources = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
         .filter(r => r.startTime <= until)
@@ -102,6 +127,20 @@ for (const screen of SCREENS) {
         lcp_element: w.__lcpElement,
         first_contentful_paint: Math.round(fcp?.startTime ?? 0),
         resources,
+        lcp_candidates: w.__lcpCandidates,
+        long_frames: w.__frames.filter(f => f.startTime <= until).map(f => ({
+          start: Math.round(f.startTime),
+          duration: Math.round(f.duration),
+          blocking: Math.round(f.blockingDuration ?? 0),
+          scripts: (f.scripts ?? [])
+            .sort((a, b) => b.duration - a.duration)
+            .slice(0, 3)
+            .map(x => ({
+              source: `${x.sourceURL ? new URL(x.sourceURL).pathname : ''}${x.sourceFunctionName ? ` ${x.sourceFunctionName}` : ''}`,
+              invoker: x.invoker,
+              duration: Math.round(x.duration),
+            })),
+        })),
       };
     }, lcp);
     // Two interactions: a key press and a click on the page's main area.

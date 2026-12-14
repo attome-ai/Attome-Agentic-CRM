@@ -1,4 +1,4 @@
-import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpClient, HttpResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { KEEP_SCHEMA_DELAY_MS, offlineModule, offlineShimInterceptor } from './offline-shim.interceptor';
 
 const keepSchema = vi.fn();
+/** The answers kept: `keepSchema` also sees each request's Sent event, as it always has. */
+const kept = () => keepSchema.mock.calls.filter(([, event]) => event instanceof HttpResponse).length;
 vi.spyOn(offlineModule, 'load').mockResolvedValue(
   { keepSchema, answerOffline: vi.fn() } as unknown as Awaited<ReturnType<typeof offlineModule.load>>,
 );
@@ -34,11 +36,11 @@ describe('offlineShimInterceptor (AA14-T6)', () => {
     expect(keepSchema).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(1);
-    await vi.waitFor(() => expect(keepSchema).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(kept()).toBe(2));
 
     http.get('/api/v1/schema/lead').subscribe();
     backend.expectOne('/api/v1/schema/lead').flush({});
-    expect(keepSchema).toHaveBeenCalledTimes(3);
+    expect(kept()).toBe(3);
   });
 
   it('passes a record request through untouched', () => {
