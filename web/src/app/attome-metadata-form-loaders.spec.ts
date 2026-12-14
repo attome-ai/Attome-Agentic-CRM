@@ -1,0 +1,28 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import type { EntityRouteRegistry } from '@attome/xrm/core/entity/data';
+
+import { currentEntityCandidates, startCurrentEntityForms } from './attome-metadata-form-loaders';
+
+describe('currentEntityCandidates (AA14-T6)', () => {
+  it('lists every tail of a record URL and nothing for other screens', () => {
+    expect(currentEntityCandidates('/xrm/entity/account/list')).toEqual(['entity_account', 'account']);
+    expect(currentEntityCandidates('/xrm/bmd/work/package/form/')).toEqual(['bmd_work_package', 'work_package', 'package']);
+    expect(currentEntityCandidates('/xrm/service/price-list/list')).toEqual(['service_price_list', 'price_list']);
+    expect(currentEntityCandidates('/xrm/dashboard')).toEqual([]);
+    expect(currentEntityCandidates('/p/acme/list')).toEqual([]);
+  });
+});
+
+describe('startCurrentEntityForms (AA14-T6)', () => {
+  it('starts only the registered entity named by the URL', () => {
+    const ensureLoaded = vi.fn();
+    const registry = {
+      isRegistered: (name: string) => name === 'account',
+      ensureLoaded,
+    } as unknown as EntityRouteRegistry;
+    startCurrentEntityForms(registry, '/xrm/entity/account/list');
+    startCurrentEntityForms(registry, '/xrm/dashboard');
+    expect(ensureLoaded.mock.calls).toEqual([['account']]);
+  });
+});

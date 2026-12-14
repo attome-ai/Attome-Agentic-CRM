@@ -236,8 +236,40 @@ export function provideXrmEntityFormLoaders(): EnvironmentProviders {
   return makeEnvironmentProviders([
     {
       provide: ENVIRONMENT_INITIALIZER,
-      useValue: () => registerLoaders(inject(EntityRouteRegistry), inject(EnvironmentInjector)),
+      useValue: () => {
+        const registry = inject(EntityRouteRegistry);
+        registerLoaders(registry, inject(EnvironmentInjector));
+        startCurrentEntityForms(registry, typeof location === 'undefined' ? '' : location.pathname);
+      },
       multi: true,
     },
   ]);
+}
+
+/**
+ * AA14-T6: on a record list or form URL, start that entity's form module now.
+ * This initializer runs while the router matches the xrm route, about when
+ * the dispatcher's own chunks start; `EntityRouterComponent` used to trigger
+ * the same loader only after its chunk arrived, so the vertical (crm's 85 kB)
+ * downloaded after the record code instead of beside it. A URL segment that
+ * names no registered entity starts nothing, and `ensureLoaded` runs each
+ * loader once, so the router's own call later is a no-op.
+ */
+export function startCurrentEntityForms(registry: EntityRouteRegistry, path: string): void {
+  for (const name of currentEntityCandidates(path)) {
+    if (registry.isRegistered(name)) registry.ensureLoaded(name);
+  }
+}
+
+/**
+ * The logical names a record URL may name: every tail of the path between
+ * `/xrm/` and `/list` or `/form`, joined with `_` (`/xrm/bmd/work/package/list`
+ * gives `bmd_work_package`, `work_package`, `package`). Only registered names
+ * start a loader, so the extra candidates cost a `Map` lookup each.
+ */
+export function currentEntityCandidates(path: string): string[] {
+  const match = /^\/xrm\/(.+)\/(?:list|form)\/?$/.exec(path);
+  if (!match) return [];
+  const segments = match[1].split('/').map(s => decodeURIComponent(s).replace(/-/g, '_'));
+  return segments.map((_, i) => segments.slice(i).join('_'));
 }
