@@ -41,6 +41,13 @@ export interface EntityRouteOverride {
   /** Per-column cell renderers for the generic list (see `ListCellRenderers`). */
   cellRenderers?: ListCellRenderers;
   formComponent?: Type<unknown>;
+  /**
+   * The form, imported when a form route first opens it (AA14-T6). A
+   * registration that names its form classes directly makes every route to
+   * the entity, the list included, download every form of the module and the
+   * record-form code they extend; this keeps a list to what a list shows.
+   */
+  loadFormComponent?: () => Promise<Type<unknown>>;
   /** Extra bulk actions for this entity's selection toolbar. */
   selectionActions?: SelectionAction[];
   /**
@@ -95,6 +102,8 @@ export class EntityRouteRegistry {
   private readonly loaders = new Map<string, EntityOverrideLoader>();
   private readonly pendingSignal = signal<ReadonlySet<string>>(new Set());
   private readonly triggeredLoaders = new Set<string>();
+  private readonly loadedForms = signal<ReadonlyMap<string, Type<unknown> | null>>(new Map());
+  private readonly startedForms = new Set<string>();
 
   register(logicalname: string, override: EntityRouteOverride): void {
     this.overridesSignal.update(overrides => {
@@ -106,6 +115,33 @@ export class EntityRouteRegistry {
 
   get(logicalname: string): EntityRouteOverride | null {
     return this.overridesSignal().get(logicalname) ?? null;
+  }
+
+  /**
+   * The entity's form component: `null` when it has none, `undefined` while a
+   * `loadFormComponent` import is in flight (call `loadForm` first). A failed
+   * import reads as no form, after its error reaches the console, the same
+   * as a failed override loader.
+   */
+  formComponent(logicalname: string): Type<unknown> | null | undefined {
+    const override = this.get(logicalname);
+    if (override?.formComponent) return override.formComponent;
+    if (!override?.loadFormComponent) return null;
+    const loaded = this.loadedForms();
+    return loaded.has(logicalname) ? loaded.get(logicalname) ?? null : undefined;
+  }
+
+  /** Starts `logicalname`'s `loadFormComponent` import, once. */
+  loadForm(logicalname: string): void {
+    const load = this.get(logicalname)?.loadFormComponent;
+    if (!load || this.startedForms.has(logicalname)) return;
+    this.startedForms.add(logicalname);
+    const settle = (form: Type<unknown> | null) =>
+      this.loadedForms.update(loaded => new Map(loaded).set(logicalname, form));
+    load().then(settle, (error: unknown) => {
+      console.error(`[entity-route-registry] the form of ${logicalname} did not load`, error);
+      settle(null);
+    });
   }
 
   /**

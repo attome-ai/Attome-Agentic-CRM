@@ -93,6 +93,14 @@ export class EntityRouterComponent {
         this.registry.ensureLoaded(logicalname);
       });
     });
+    // AA14-T6: a form route imports its form only now, once the entity's
+    // registration (above) has said where it lives.
+    effect(() => {
+      const [urlSegments] = this.routeState();
+      const logicalname = this.logicalname();
+      if (urlSegments.at(-1)?.path !== 'form' || this.registry.isPending(logicalname)) return;
+      untracked(() => this.registry.loadForm(logicalname));
+    });
   }
 
   /**
@@ -135,8 +143,10 @@ export class EntityRouterComponent {
     // FORMS-IN-CODE-PLAN.md §6 step 2): every entity has its own form in
     // code, so an entity without a registered formComponent gets the explicit
     // "no form registered" page. Lists stay generic.
+    const form = this.registry.formComponent(logicalname);
+    if (form === undefined) return null;
     return {
-      component: (override?.formComponent ?? MissingFormPageComponent) as Type<unknown>,
+      component: (form ?? MissingFormPageComponent) as Type<unknown>,
       inputs:    { name: logicalname, id: editId },
     };
   });

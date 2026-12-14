@@ -44,7 +44,7 @@ import { registerVendorSupplierEntityForms } from '@attome/xrm/verticals/vendor-
  * (D-773). This spec is that rule's enforcement:
  *
  *  1. every entity declared in `platform-bundles/*.json` gets a
- *     `formComponent` from one of the module registration functions below;
+ *     `formComponent` (or `loadFormComponent`) from one of the module registration functions below;
  *  2. every such entity is named in the host app's loader table
  *     (`web/src/app/attome-metadata-form-loaders.ts`) — `ensureLoaded` only runs
  *     a module's registration for a logicalname listed there, so an entity
@@ -122,7 +122,7 @@ describe('entity form coverage (SYSTEM-CHANGES.md Topic 14)', () => {
     const withForm = new Set<string>();
     const registry = {
       register(logicalname: string, override: EntityRouteOverride): void {
-        if (override.formComponent) withForm.add(logicalname);
+        if (override.formComponent || override.loadFormComponent) withForm.add(logicalname);
       },
     } as unknown as EntityRouteRegistry;
     TestBed.runInInjectionContext(() => {

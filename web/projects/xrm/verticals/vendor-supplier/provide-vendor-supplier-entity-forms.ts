@@ -1,7 +1,4 @@
-import { EntityRouteRegistry } from '@attome/xrm/core/entity';
-import { VendorFormComponent } from './forms/vendor-form/vendor-form.component';
-import { VendorComplianceDocumentFormComponent } from './forms/vendor-compliance-document-form/vendor-compliance-document-form.component';
-import { VendorEvaluationFormComponent } from './forms/vendor-evaluation-form/vendor-evaluation-form.component';
+import type { EntityRouteRegistry } from '@attome/xrm/core/entity/data';
 
 // The vendor-supplier vertical's entity forms (verticals/vendor-supplier/bundle.json).
 // SYSTEM-CHANGES.md Topic 14: every entity has its own form in code; these are
@@ -12,7 +9,7 @@ import { VendorEvaluationFormComponent } from './forms/vendor-evaluation-form/ve
 // Called from `EntityRouteRegistry.ensureLoaded`'s lazy `import()`, not
 // eagerly — see that class's doc comment for why (260KB lazy-chunk cap).
 export function registerVendorSupplierEntityForms(registry: EntityRouteRegistry): void {
-  registry.register('vendor', { formComponent: VendorFormComponent });
-  registry.register('vendor_compliance_document', { formComponent: VendorComplianceDocumentFormComponent });
-  registry.register('vendor_evaluation', { formComponent: VendorEvaluationFormComponent });
+  registry.register('vendor', { loadFormComponent: () => import('./forms/vendor-form/vendor-form.component').then(m => m.VendorFormComponent) });
+  registry.register('vendor_compliance_document', { loadFormComponent: () => import('./forms/vendor-compliance-document-form/vendor-compliance-document-form.component').then(m => m.VendorComplianceDocumentFormComponent) });
+  registry.register('vendor_evaluation', { loadFormComponent: () => import('./forms/vendor-evaluation-form/vendor-evaluation-form.component').then(m => m.VendorEvaluationFormComponent) });
 }

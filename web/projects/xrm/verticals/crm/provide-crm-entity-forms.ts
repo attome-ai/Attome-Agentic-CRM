@@ -1,9 +1,4 @@
-import { EntityRouteRegistry } from '@attome/xrm/core/entity';
-import { AccountFormComponent } from './forms/account-form/account-form.component';
-import { ActivityFormComponent } from './forms/activity-form/activity-form.component';
-import { ContactFormComponent } from './forms/contact-form/contact-form.component';
-import { LeadFormComponent } from './forms/lead-form/lead-form.component';
-import { OpportunityFormComponent } from './forms/opportunity-form/opportunity-form.component';
+import type { EntityRouteRegistry } from '@attome/xrm/core/entity/data';
 
 // The crm vertical's entity forms (verticals/crm/bundle.json).
 // SYSTEM-CHANGES.md Topic 14: every entity has its own form in code; these are
@@ -14,9 +9,9 @@ import { OpportunityFormComponent } from './forms/opportunity-form/opportunity-f
 // Called from `EntityRouteRegistry.ensureLoaded`'s lazy `import()`, not
 // eagerly — see that class's doc comment for why (260KB lazy-chunk cap).
 export function registerCrmEntityForms(registry: EntityRouteRegistry): void {
-  registry.register('account', { formComponent: AccountFormComponent });
-  registry.register('activity', { formComponent: ActivityFormComponent });
-  registry.register('contact', { formComponent: ContactFormComponent });
-  registry.register('lead', { formComponent: LeadFormComponent });
-  registry.register('opportunity', { formComponent: OpportunityFormComponent });
+  registry.register('account', { loadFormComponent: () => import('./forms/account-form/account-form.component').then(m => m.AccountFormComponent) });
+  registry.register('activity', { loadFormComponent: () => import('./forms/activity-form/activity-form.component').then(m => m.ActivityFormComponent) });
+  registry.register('contact', { loadFormComponent: () => import('./forms/contact-form/contact-form.component').then(m => m.ContactFormComponent) });
+  registry.register('lead', { loadFormComponent: () => import('./forms/lead-form/lead-form.component').then(m => m.LeadFormComponent) });
+  registry.register('opportunity', { loadFormComponent: () => import('./forms/opportunity-form/opportunity-form.component').then(m => m.OpportunityFormComponent) });
 }

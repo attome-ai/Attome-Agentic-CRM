@@ -1,6 +1,4 @@
-import { EntityRouteRegistry } from '@attome/xrm/core/entity';
-import { AssetFormComponent } from './forms/asset-form/asset-form.component';
-import { LocationFormComponent } from './forms/location-form/location-form.component';
+import type { EntityRouteRegistry } from '@attome/xrm/core/entity/data';
 
 // The asset-management vertical's entity forms (verticals/asset-management/bundle.json).
 // SYSTEM-CHANGES.md Topic 14: every entity has its own form in code; these are
@@ -11,6 +9,6 @@ import { LocationFormComponent } from './forms/location-form/location-form.compo
 // Called from `EntityRouteRegistry.ensureLoaded`'s lazy `import()`, not
 // eagerly — see that class's doc comment for why (260KB lazy-chunk cap).
 export function registerAssetManagementEntityForms(registry: EntityRouteRegistry): void {
-  registry.register('asset', { formComponent: AssetFormComponent });
-  registry.register('location', { formComponent: LocationFormComponent });
+  registry.register('asset', { loadFormComponent: () => import('./forms/asset-form/asset-form.component').then(m => m.AssetFormComponent) });
+  registry.register('location', { loadFormComponent: () => import('./forms/location-form/location-form.component').then(m => m.LocationFormComponent) });
 }
