@@ -2,7 +2,7 @@ import { HttpEventType, type HttpEvent } from '@angular/common/http';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it } from 'vitest';
 
-import type { FileUploadService } from './file-upload.service';
+import type { FileUploadService } from '../../shared/field/file-upload.service';
 import { UploadPipeline } from './upload-pipeline';
 
 describe('UploadPipeline multipart (AB7-T6)', () => {

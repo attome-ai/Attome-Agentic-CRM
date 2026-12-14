@@ -19,7 +19,7 @@ import {
 import { withGoldenTab } from '../record-tabs/record-tabs';
 import { EntityRecordResponse, EntityService } from '@attome/xrm/core/entity/data';
 import { entityFormRoute, entityListRoute } from '@attome/xrm/core/entity/data';
-import { RecordChange, RecordChangeNotifier } from '@attome/xrm/core/entity/kit';
+import { RecordChange, RecordChangeNotifier } from '@attome/xrm/core/entity/fields';
 import { DuplicatesService } from '@attome/xrm/core/admin/data';
 import { DuplicateNotice, duplicateWarningsOf } from '../duplicate-banner/duplicate-notice';
 import { ConflictChoices } from '@attome/xrm/core/entity/kit';

@@ -162,22 +162,20 @@ export type { HasUnsavedChanges }     from './guards/unsaved-changes.guard';
 // this entry point rather than a separate leaf entry (splitting it out would
 // just duplicate EntityService into two chunks for no real code-splitting
 // gain — see the "packaging: xrm barrel splitting" note in DECISIONS.md). ──
-export { FieldInputComponent }        from '@attome/xrm/core/entity/kit';
-export { ImageUploadComponent }       from '@attome/xrm/core/entity/kit';
+export { FieldInputComponent } from '@attome/xrm/core/entity/fields';
+export { ImageUploadComponent } from '@attome/xrm/core/entity/fields';
 // U9 (D-605) — the rich_text editor, and the image field's list thumbnail.
-export { RichTextEditorComponent }    from '@attome/xrm/core/entity/kit';
+export { RichTextEditorComponent } from '@attome/xrm/core/entity/fields';
 export { ImageThumbComponent }        from '@attome/xrm/core/entity/kit';
 export { AttachmentComponent }        from './field/attachment/attachment.component';
 export { FileUploadService }          from '@attome/xrm/core/entity/kit';
 // U18 (M55 P2) — the single-file field's "Versions" panel, and the signal it
 // uses to tell the hosting form the record moved on the server.
-export { FileVersionsComponent }      from '@attome/xrm/core/entity/kit';
-export { RecordChangeNotifier }       from '@attome/xrm/core/entity/kit';
-export type { RecordChange }          from '@attome/xrm/core/entity/kit';
-export { UploadPipeline }             from '@attome/xrm/core/entity/kit';
-export type {
-  UploadTarget, UploadHandlers, UploadResult,
-} from '@attome/xrm/core/entity/kit';
+export { FileVersionsComponent } from '@attome/xrm/core/entity/fields';
+export { RecordChangeNotifier } from '@attome/xrm/core/entity/fields';
+export type { RecordChange } from '@attome/xrm/core/entity/fields';
+export { UploadPipeline } from '@attome/xrm/core/entity/fields';
+export type { UploadTarget, UploadHandlers, UploadResult } from '@attome/xrm/core/entity/fields';
 export type {
   UploadSessionRequest, UploadSessionResponse, FinalizeResponse,
   SessionStatusResponse, DownloadUrlResponse,
@@ -193,8 +191,8 @@ export { provideAttomeXrm }           from './services/provide';
 export { Customer360Component, SECTION_ROWS, sectionsFor } from './customer-360/customer-360.component';
 export type { Customer360Filter, Customer360Section } from './customer-360/customer-360.component';
 // A8-T5: the polymorphic lookup picker.
-export { PolymorphicLookupComponent } from '@attome/xrm/core/entity/kit';
+export { PolymorphicLookupComponent } from '@attome/xrm/core/entity/fields';
 // A2-T5: the multi-lookup chips over a many-to-many relationship.
 export { MultiLookupComponent, chipsChanged } from './field/multi-lookup/multi-lookup.component';
 export type { Chip } from './field/multi-lookup/multi-lookup.component';
-export type { PolymorphicValue } from '@attome/xrm/core/entity/kit';
+export type { PolymorphicValue } from '@attome/xrm/core/entity/fields';

@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LangService } from '@attome/base';
 
 import { ImageUploadComponent } from './image-upload.component';
-import { FileUploadService } from '../file-upload.service';
+import { FileUploadService } from '../../../shared/field/file-upload.service';
 
 const SESSION_ID_36 = '00000000-0000-0000-0000-000000000000';
 

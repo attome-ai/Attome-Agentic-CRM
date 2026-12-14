@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CurrencyService, LangService } from '@attome/base';
 import { FieldInputComponent, fromLocalDateTimeInput, toLocalDateTimeInput } from './field-input.component';
 import { EntityService } from '@attome/xrm/core/entity/data';
-import { FileUploadService } from '../file-upload.service';
+import { FileUploadService } from '../../../shared/field/file-upload.service';
 import { ScanService } from '@attome/base/scan';
 import { ReadTextService } from '../read-text.service';
 import {

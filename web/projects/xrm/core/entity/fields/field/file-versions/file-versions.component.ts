@@ -5,7 +5,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ApiError, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 
-import { FileUploadService, FileVersion, RestoreVersionResponse } from '../file-upload.service';
+import { FileUploadService, FileVersion, RestoreVersionResponse } from '@attome/xrm/core/entity/shared';
 import { RecordChangeNotifier } from '../../services/record-change-notifier.service';
 
 let nextPanelId = 0;

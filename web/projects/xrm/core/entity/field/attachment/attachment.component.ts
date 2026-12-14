@@ -8,8 +8,8 @@ import { Subscription } from 'rxjs';
 import { TranslatePipe } from '@attome/base';
 
 import { FileUploadService, RestoreVersionResponse } from '@attome/xrm/core/entity/kit';
-import { UploadPipeline } from '@attome/xrm/core/entity/kit';
-import { FileVersionsComponent } from '@attome/xrm/core/entity/kit';
+import { UploadPipeline } from '@attome/xrm/core/entity/fields';
+import { FileVersionsComponent } from '@attome/xrm/core/entity/fields';
 
 /**
  * Generic single-file attachment control — a compact one-row drop zone that

@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@ang
 import { RouterLink } from '@angular/router';
 import { AuthService, TranslatePipe } from '@attome/base';
 import { FileUploadService } from '@attome/xrm/core/entity/kit';
-import { UploadPipeline } from '@attome/xrm/core/entity/kit';
+import { UploadPipeline } from '@attome/xrm/core/entity/fields';
 import { EntityService } from '@attome/xrm/core/entity/data';
 import { firstValueFrom } from 'rxjs';
 

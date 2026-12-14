@@ -4,7 +4,7 @@ import {
 import { Subscription } from 'rxjs';
 import { TranslatePipe } from '@attome/base';
 
-import { FileUploadService } from '../file-upload.service';
+import { FileUploadService } from '@attome/xrm/core/entity/shared';
 
 /**
  * U9 — a small thumbnail of an `image` field's stored object, for list

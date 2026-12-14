@@ -6,11 +6,11 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { CurrencyService, LangService } from '@attome/base';
 import { FieldSchema } from '@attome/xrm';
 
-import { FieldInputComponent } from './field-input.component';
-import { scanToValues } from './scan-to-values';
+import { FieldInputComponent } from '../../../fields/field/field-input/field-input.component';
+import { scanToValues } from '../../../fields/field/field-input/scan-to-values';
 import { EntityService } from '@attome/xrm/core/entity/data';
-import { FileUploadService } from '../file-upload.service';
-import { ReadTextService } from '../read-text.service';
+import { FileUploadService } from '../../../shared/field/file-upload.service';
+import { ReadTextService } from '../../../fields/field/read-text.service';
 import { NEVER, of } from 'rxjs';
 
 const MOCK_CURRENCY_SERVICE = {

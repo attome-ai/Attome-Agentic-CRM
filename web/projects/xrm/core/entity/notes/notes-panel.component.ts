@@ -13,7 +13,7 @@ import { DialogService } from '@attome/base/dialog';
 import { NativeService } from '@attome/base/native';
 import { EntityService } from '@attome/xrm/core/entity/data';
 import { FileUploadService } from '@attome/xrm/core/entity/kit';
-import { UploadPipeline } from '@attome/xrm/core/entity/kit';
+import { UploadPipeline } from '@attome/xrm/core/entity/fields';
 import { TranslateTextComponent } from '../translate/translate-text.component';
 import { NoteMark, applyMark, filesOf, isPreviewable } from './note-format';
 import { NoteTextComponent } from './note-text.component';

@@ -13,7 +13,7 @@ import type {
   BulkOperationStatus, BulkRecordEnvelope,
 } from '@attome/xrm/core/entity/data';
 import { FieldInputComponent } from '../field/field-input/field-input.component';
-import { BulkJobRunner, isBulkTerminal } from './bulk-job-runner.service';
+import { BulkJobRunner, isBulkTerminal } from '@attome/xrm/core/entity/shared';
 
 // ── Bulk edit (PROD-12, B5-T4) — pure helpers ──
 
@@ -71,7 +71,7 @@ export function firstBulkError(errors: unknown): string | null {
 
 // Lives beside the job runner so the list can use it without importing this
 // (deferred) file; re-exported here for existing callers.
-export { isBulkTerminal } from './bulk-job-runner.service';
+export { isBulkTerminal } from '@attome/xrm/core/entity/shared';
 
 /** Whether a field is a multi-select choice. */
 export function isMultiChoice(field: FieldSchema): boolean {

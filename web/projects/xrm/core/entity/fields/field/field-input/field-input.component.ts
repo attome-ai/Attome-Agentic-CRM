@@ -19,7 +19,7 @@ import {
 } from '@attome/xrm';
 import { XRM_FIELD_POLICY, isEmptyFieldValue } from '@attome/xrm/core/entity/rules';
 import { EntityService } from '@attome/xrm/core/entity/data';
-import { FileUploadService, RestoreVersionResponse } from '../file-upload.service';
+import { FileUploadService, RestoreVersionResponse } from '@attome/xrm/core/entity/shared';
 import { FileVersionsComponent } from '../file-versions/file-versions.component';
 import { UploadPipeline } from '../upload-pipeline';
 import { MultiAttachmentComponent } from '../multi-attachment/multi-attachment.component';
@@ -29,7 +29,7 @@ import { PolymorphicLookupComponent, type PolymorphicValue } from '../polymorphi
 import { ImageUploadComponent } from '../image-upload/image-upload.component';
 import { ScanFieldOptions, scanToValues } from './scan-to-values';
 import { ReadTextService, captureFrame } from '../read-text.service';
-import { checkFailure } from '../field-checks';
+import { checkFailure } from '@attome/xrm/core/entity/shared';
 import { RollupExplainComponent } from './rollup-explain.component';
 
 /** Y2-T1: a stored moment as a `datetime-local` value in the viewer's zone;

@@ -6,7 +6,7 @@ import { LangService, UserPreferencesService } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 
 import { FileVersionsComponent } from './file-versions.component';
-import { FileUploadService, FileVersion } from '../file-upload.service';
+import { FileUploadService, FileVersion } from '../../../shared/field/file-upload.service';
 import { RecordChange, RecordChangeNotifier } from '../../services/record-change-notifier.service';
 
 const SESSION = '00000000-0000-0000-0000-000000000000';

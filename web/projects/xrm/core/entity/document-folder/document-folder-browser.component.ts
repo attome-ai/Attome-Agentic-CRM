@@ -9,7 +9,7 @@ import { ApiComponents, SdkService, TranslatePipe } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 import { EntityService, EntityRecordResponse } from '@attome/xrm/core/entity/data';
 import { FileUploadService } from '@attome/xrm/core/entity/kit';
-import { UploadPipeline } from '@attome/xrm/core/entity/kit';
+import { UploadPipeline } from '@attome/xrm/core/entity/fields';
 
 // P-api-contract (C-26): these used to be hand-written wire shapes of
 // `crates/engine/attome-api/src/documents_tree.rs::TreeResponse` and friends —

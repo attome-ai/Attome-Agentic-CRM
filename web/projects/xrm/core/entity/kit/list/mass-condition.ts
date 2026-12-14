@@ -1,4 +1,4 @@
-import type { QueryFilter } from './column-filters';
+import type { QueryFilter } from '@attome/xrm/core/entity/shared';
 
 // AA10-T8: kept out of mass-confirm-dialog.component.ts so the list can
 // import it without pulling the deferred dialog into its own chunk.

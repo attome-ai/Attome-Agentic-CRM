@@ -91,7 +91,7 @@ export class LangService {
   /** Loads a route may wait on (`catalogsReady`). */
   private readonly inflight = new Set<Promise<unknown>>();
   /** AA14-T6: deferred layers' English, not started yet. */
-  private readonly deferredStarts: Array<() => void> = [];
+  private readonly deferredStarts: (() => void)[] = [];
   /** AA14-T6: deferred layers' English in flight (`allCatalogsReady`). */
   private readonly deferredInflight = new Set<Promise<unknown>>();
   private deferredScheduled = false;

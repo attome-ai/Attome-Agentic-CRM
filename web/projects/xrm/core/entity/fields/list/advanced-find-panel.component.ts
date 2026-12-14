@@ -7,11 +7,11 @@ import { ApiError, LangService, TranslatePipe } from '@attome/base';
 import type { FieldSchema } from '@attome/xrm';
 import { EntityService } from '@attome/xrm/core/entity/data';
 import { FieldInputComponent } from '../field/field-input/field-input.component';
-import type { ColumnFilterDraft, FilterKind, QueryFilter } from './column-filters';
+import type { ColumnFilterDraft, FilterKind, QueryFilter } from '@attome/xrm/core/entity/shared';
 import {
   AdvancedCondition, MAX_ADVANCED_CONDITIONS, advancedFindFields, choiceOptions, conditionKind,
   conditionOperators, conditionsToFilters, filtersToConditions, newCondition,
-} from './advanced-find';
+} from '@attome/xrm/core/entity/shared';
 
 /** i18n key for each operator the builder offers — the grid popover's own labels. */
 const OPERATOR_LABELS: Record<string, string> = {

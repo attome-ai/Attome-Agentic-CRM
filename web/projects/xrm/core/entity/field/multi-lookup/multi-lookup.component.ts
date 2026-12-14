@@ -4,7 +4,7 @@ import { ApiError, LangService, TranslatePipe } from '@attome/base';
 import { Subject, catchError, debounceTime, distinctUntilChanged, map, of, switchMap } from 'rxjs';
 
 import { EntityService } from '@attome/xrm/core/entity/data';
-import { recordLabel } from '@attome/xrm/core/entity/kit';
+import { recordLabel } from '@attome/xrm/core/entity/fields';
 
 /** One linked record, as a chip. */
 export interface Chip {

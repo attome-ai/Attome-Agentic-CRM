@@ -2,7 +2,7 @@ import { HttpEventType } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import type { ApiError } from '@attome/base';
 
-import { FileUploadService } from './file-upload.service';
+import { FileUploadService } from '@attome/xrm/core/entity/shared';
 
 /**
  * The client half of P-file-upload-pipeline (D-144): create session -> PUT to

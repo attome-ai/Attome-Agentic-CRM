@@ -7,7 +7,7 @@ import {
 import { Subscription } from 'rxjs';
 import { TranslatePipe } from '@attome/base';
 
-import { FileUploadService } from '../file-upload.service';
+import { FileUploadService } from '@attome/xrm/core/entity/shared';
 import { UploadPipeline } from '../upload-pipeline';
 
 /**

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LangService } from '@attome/base';
 
 import { ImageThumbComponent } from './image-thumb.component';
-import { FileUploadService } from '../file-upload.service';
+import { FileUploadService } from '../../../shared/field/file-upload.service';
 
 describe('ImageThumbComponent', () => {
   let getDownloadUrl: ReturnType<typeof vi.fn>;

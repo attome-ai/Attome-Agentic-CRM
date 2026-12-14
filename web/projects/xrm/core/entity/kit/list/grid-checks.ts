@@ -13,7 +13,7 @@ import type { FieldSchema } from '@attome/xrm';
 
 import { fieldKindResolver } from '@attome/xrm/core/entity/rules';
 import { computeFieldPolicies, isEmptyFieldValue } from '@attome/xrm/core/entity/rules';
-import { checkFailure, fieldValidators } from '../field/field-checks';
+import { checkFailure, fieldValidators } from '@attome/xrm/core/entity/shared';
 
 /** One cell's issue: a catalogue key with its parameters, or a rule's own message. */
 export interface CellIssue {
