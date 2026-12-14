@@ -26,7 +26,8 @@ concurrency:
 jobs:
   vitals:
     name: core web vitals
-    runs-on: ubuntu-latest
+    # ubuntu-latest is 26.04, which Playwright 1.56 has no Chromium for.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
