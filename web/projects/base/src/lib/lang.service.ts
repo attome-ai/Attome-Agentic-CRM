@@ -24,7 +24,16 @@ export type Lang = string;
  */
 export const FIRST_RENDER_BOOT_TIMEOUT_MS = 3_000;
 
-/** AA14-T6: how long a deferred catalog waits for the browser to be idle before it loads anyway. */
+/**
+ * AA14-T6: a deferred catalog loads no sooner than this after the app starts,
+ * then at the browser's next idle moment (or `DEFERRED_CATALOG_TIMEOUT_MS`
+ * later). The browser reads as idle while it waits on the network, so an idle
+ * callback alone fired mid-download and took bandwidth from the first screen.
+ * A screen that needs the catalog sooner starts it through
+ * `allLayerCatalogsReady`.
+ */
+export const DEFERRED_CATALOG_DELAY_MS = 5_000;
+/** AA14-T6: how long a deferred catalog then waits for an idle moment. */
 export const DEFERRED_CATALOG_TIMEOUT_MS = 3_000;
 
 /**
@@ -370,7 +379,7 @@ export class LangService {
     for (const start of this.deferredStarts.splice(0)) start();
   }
 
-  /** Starts the deferred layers at the browser's first idle moment after the first render. */
+  /** Starts the deferred layers once the first screen has had the network to itself. */
   private scheduleDeferred(): void {
     if (this.deferredScheduled || !isPlatformBrowser(this.platformId)) return;
     this.deferredScheduled = true;
@@ -380,8 +389,10 @@ export class LangService {
       this.deferredScheduled = false;
       this.startDeferred();
     };
-    if (idle) idle(start, { timeout: DEFERRED_CATALOG_TIMEOUT_MS });
-    else setTimeout(start, DEFERRED_CATALOG_TIMEOUT_MS);
+    setTimeout(() => {
+      if (idle) idle(start, { timeout: DEFERRED_CATALOG_TIMEOUT_MS });
+      else start();
+    }, DEFERRED_CATALOG_DELAY_MS);
   }
 
   private track<T>(work: Promise<T>): Promise<T> {
