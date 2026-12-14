@@ -75,6 +75,13 @@ for (const [screen, r] of Object.entries(results)) {
     }
     console.log(`${head}  ${Math.round(out.bytes / 1024)}k raw${out.entryPoint ? `, entry ${short(out.entryPoint)}` : ''}`);
     console.log(`      made of: ${makeup(out).join(', ')}`);
+    if (out.bytes > 200 * 1024) {
+      const files = Object.entries(out.inputs ?? {})
+        .sort((x, y) => (y[1].bytesInOutput ?? 0) - (x[1].bytesInOutput ?? 0))
+        .slice(0, 25)
+        .map(([p, i]) => `${short(p)} ${Math.round((i.bytesInOutput ?? 0) / 1024)}k`);
+      console.log(`      biggest files: ${files.join(', ')}`);
+    }
     const st = imports(out, 'import-statement');
     const dy = imports(out, 'dynamic-import');
     if (st.length) console.log(`      static:  ${st.join(' ')}`);
