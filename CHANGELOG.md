@@ -28,6 +28,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `attome_metric.certify`.
 
 ### Added
+- The web build writes a quality-11 Brotli copy (`<file>.br`) of each text file it outputs (`web/scripts/precompress.mjs`, run as `postbuild`), and the server sends it to a browser that accepts `br` instead of compressing the file at level 4 per request: the app's code is about a fifth smaller on the wire (AA14-T6). `index.html` is still compressed per response, since it carries a fresh CSP nonce.
 - A record a migration wave creates keeps when and by whom the source created it (A24-T4): the
   source's creation time (not in the future) restamps `created_at`, and its creator, when they map
   to an active user here, is `created_by`, beside the owner it already kept. Only a migration

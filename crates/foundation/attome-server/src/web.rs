@@ -123,9 +123,42 @@ fn with_nonce(html: &str, nonce: &str) -> String {
     out
 }
 
-async fn file_response(path: &Path, method: &Method) -> Option<Response> {
-    let mut bytes = tokio::fs::read(path).await.ok()?;
+/// Whether an `Accept-Encoding` value accepts Brotli: a `br` (or `*`) coding
+/// whose `q` is not zero. Pure.
+fn accepts_brotli(accept_encoding: &str) -> bool {
+    accept_encoding.split(',').any(|item| {
+        let mut parts = item.split(';');
+        let coding = parts.next().unwrap_or("").trim();
+        if !(coding.eq_ignore_ascii_case("br") || coding == "*") {
+            return false;
+        }
+        parts
+            .filter_map(|param| param.trim().strip_prefix("q="))
+            .all(|q| !matches!(q.trim().parse::<f32>(), Ok(q) if q <= 0.0))
+    })
+}
+
+/// AA14-T6: the build's `<file>.br` (Brotli at quality 11, written by
+/// `web/scripts/precompress.mjs`), when the browser accepts it and the build
+/// made one. `index.html` never has one: its nonce changes per response.
+async fn precompressed(path: &Path) -> Option<Vec<u8>> {
+    let mut name = path.file_name()?.to_os_string();
+    name.push(".br");
+    tokio::fs::read(path.with_file_name(name)).await.ok()
+}
+
+async fn file_response(path: &Path, method: &Method, brotli: bool) -> Option<Response> {
     let is_index = path.file_name().is_some_and(|name| name == "index.html");
+    let packed = if brotli && !is_index {
+        precompressed(path).await
+    } else {
+        None
+    };
+    let encoded = packed.is_some();
+    let mut bytes = match packed {
+        Some(bytes) => bytes,
+        None => tokio::fs::read(path).await.ok()?,
+    };
     let nonce = is_index.then(new_nonce);
     if let Some(nonce) = &nonce
         && let Ok(html) = std::str::from_utf8(&bytes)
@@ -154,6 +187,13 @@ async fn file_response(path: &Path, method: &Method) -> Option<Response> {
         body,
     )
         .into_response();
+    if encoded {
+        // Already encoded: the compression layer leaves a response that
+        // names its content-encoding alone.
+        let headers = response.headers_mut();
+        headers.insert(header::CONTENT_ENCODING, HeaderValue::from_static("br"));
+        headers.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
+    }
     if let Some(nonce) = nonce {
         response.extensions_mut().insert(CspNonce(nonce));
     }
@@ -210,10 +250,15 @@ pub async fn serve_web(State(root): State<WebRoot>, mut request: Request, next: 
     let Some(file) = file_for(&root.0, &path) else {
         return next.run(request).await;
     };
+    let brotli = request
+        .headers()
+        .get(header::ACCEPT_ENCODING)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(accepts_brotli);
     let is_file = tokio::fs::metadata(&file)
         .await
         .is_ok_and(|meta| meta.is_file());
-    if is_file && let Some(response) = file_response(&file, &method).await {
+    if is_file && let Some(response) = file_response(&file, &method, brotli).await {
         return response;
     }
     // An app route (no extension) gets the app; a missing asset falls
@@ -223,7 +268,7 @@ pub async fn serve_web(State(root): State<WebRoot>, mut request: Request, next: 
         .next()
         .is_some_and(|last| last.contains('.'));
     if !has_extension
-        && let Some(response) = file_response(&root.0.join("index.html"), &method).await
+        && let Some(response) = file_response(&root.0.join("index.html"), &method, brotli).await
     {
         return response;
     }
@@ -253,6 +298,72 @@ mod tests {
         let (a, b) = (new_nonce(), new_nonce());
         assert_ne!(a, b);
         assert_eq!(a.len(), 24, "16 bytes, base64");
+    }
+
+    /// AA14-T6: which `Accept-Encoding` values take the build's `.br` file.
+    #[test]
+    fn brotli_is_taken_only_when_accepted() {
+        assert!(accepts_brotli("gzip, deflate, br, zstd"));
+        assert!(accepts_brotli("BR;q=0.5"));
+        assert!(accepts_brotli("*"));
+        assert!(!accepts_brotli("gzip, deflate"));
+        assert!(!accepts_brotli("br;q=0"));
+        assert!(!accepts_brotli("br;q=0.0, gzip"));
+        assert!(!accepts_brotli("brotli"));
+        assert!(!accepts_brotli(""));
+    }
+
+    /// AA14-T6: a hashed file with a `.br` beside it goes out as that file,
+    /// encoded, to a browser that accepts Brotli, and as itself otherwise;
+    /// `index.html` never takes one.
+    #[tokio::test]
+    async fn the_build_brotli_file_is_served_when_accepted() {
+        let dir = std::env::temp_dir().join(format!("attome-web-br-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        std::fs::write(dir.join("main-X.js"), b"plain").expect("write");
+        std::fs::write(dir.join("main-X.js.br"), b"packed").expect("write");
+        std::fs::write(dir.join("index.html"), b"<app-root></app-root>").expect("write");
+        std::fs::write(dir.join("index.html.br"), b"stale").expect("write");
+
+        let body = |r: Response| async move {
+            axum::body::to_bytes(r.into_body(), 1024)
+                .await
+                .expect("body")
+                .to_vec()
+        };
+        let js = dir.join("main-X.js");
+        let r = file_response(&js, &Method::GET, true).await.expect("file");
+        assert_eq!(
+            r.headers()
+                .get(header::CONTENT_ENCODING)
+                .map(|v| v.as_bytes()),
+            Some(&b"br"[..])
+        );
+        assert_eq!(
+            r.headers().get(header::VARY).map(|v| v.as_bytes()),
+            Some(&b"accept-encoding"[..])
+        );
+        assert_eq!(
+            r.headers().get(header::CONTENT_TYPE).map(|v| v.as_bytes()),
+            Some(&b"text/javascript; charset=utf-8"[..])
+        );
+        assert_eq!(body(r).await, b"packed");
+
+        let r = file_response(&js, &Method::GET, false).await.expect("file");
+        assert!(r.headers().get(header::CONTENT_ENCODING).is_none());
+        assert_eq!(body(r).await, b"plain");
+
+        let r = file_response(&dir.join("index.html"), &Method::GET, true)
+            .await
+            .expect("index");
+        assert!(r.headers().get(header::CONTENT_ENCODING).is_none());
+        assert!(
+            String::from_utf8(body(r).await)
+                .expect("utf-8")
+                .contains("ngCspNonce")
+        );
+
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

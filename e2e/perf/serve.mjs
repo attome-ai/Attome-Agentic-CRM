@@ -1,6 +1,8 @@
-// AA14-T6: serves the production build for the Core Web Vitals check, gzipped
-// as the deployment's edge serves it, with the app's routes falling back to
-// index.html. Build it first: `npm --prefix ../web run build`.
+// AA14-T6: serves the production build for the Core Web Vitals check as the
+// server's `web.rs` does: the build's quality-11 `<file>.br`
+// (web/scripts/precompress.mjs) to a browser that accepts Brotli, gzip
+// otherwise, with the app's routes falling back to index.html. Build it
+// first: `npm --prefix ../web run build`.
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve } from 'node:path';
@@ -29,7 +31,11 @@ createServer((request, response) => {
   }
   const type = extname(file);
   const headers = { 'content-type': TYPES[type] ?? 'application/octet-stream' };
-  if (COMPRESSED.has(type)) {
+  const accepts = String(request.headers['accept-encoding'] ?? '');
+  if (COMPRESSED.has(type) && /(^|,)\s*br\s*(,|;|$)/i.test(accepts) && existsSync(`${file}.br`)) {
+    response.writeHead(200, { ...headers, 'content-encoding': 'br', vary: 'accept-encoding' });
+    createReadStream(`${file}.br`).pipe(response);
+  } else if (COMPRESSED.has(type)) {
     response.writeHead(200, { ...headers, 'content-encoding': 'gzip' });
     createReadStream(file).pipe(createGzip()).pipe(response);
   } else {
