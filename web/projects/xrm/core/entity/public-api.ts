@@ -7,10 +7,8 @@ export type { EntityRecordResponse }  from '@attome/xrm/core/entity/data';
 export type {
   AvailableTransition, TransitionRequestBody, TransitionResult, PaginatedAvailableTransitions,
 } from '@attome/xrm/core/entity/data';
-export { EntityListComponent, resolveRouteTemplate } from '@attome/xrm/core/entity/kit';
 export { TagPageComponent }           from './record-tags/tag-page.component';
 export { RecycleBinComponent }        from './recycle-bin/recycle-bin.component';
-export { BulkTagComponent }           from '@attome/xrm/core/entity/kit';
 // The bounded poll loop for durable jobs (bulk edit, export) — also used by
 // the report runner (U16), so it is public rather than list-internal.
 export { BulkJobRunner, DEFAULT_POLL_INTERVAL_MS, DEFAULT_MAX_POLLS } from '@attome/xrm/core/entity/kit';
@@ -60,10 +58,8 @@ export { RecordTabPanelsComponent }     from './record-tabs/record-tab-panels.co
 // `EntityMetadataChangeService`'s own doc comment already describes for the
 // reverse direction.
 export { ConflictDialogComponent }      from '@attome/xrm/core/entity/kit';
-export { RecordTypePickerComponent }    from '@attome/xrm/core/entity/kit';
 export { PendingTimersComponent }       from './pending-timers/pending-timers.component';
 export type { PendingTimer }           from './pending-timers/pending-timers.component';
-export type { RecordTypeOption }        from '@attome/xrm/core/entity/kit';
 export type { ConflictChoice, ConflictChoices } from '@attome/xrm/core/entity/kit';
 export { DuplicateBannerComponent }     from './duplicate-banner/duplicate-banner.component';
 export { duplicateWarningsOf }          from './duplicate-banner/duplicate-notice';
@@ -150,7 +146,6 @@ export { FieldInputComponent } from '@attome/xrm/core/entity/fields';
 export { ImageUploadComponent } from '@attome/xrm/core/entity/fields';
 // U9 (D-605) — the rich_text editor, and the image field's list thumbnail.
 export { RichTextEditorComponent } from '@attome/xrm/core/entity/fields';
-export { ImageThumbComponent }        from '@attome/xrm/core/entity/kit';
 export { AttachmentComponent }        from './field/attachment/attachment.component';
 export { FileUploadService }          from '@attome/xrm/core/entity/kit';
 // U18 (M55 P2) — the single-file field's "Versions" panel, and the signal it

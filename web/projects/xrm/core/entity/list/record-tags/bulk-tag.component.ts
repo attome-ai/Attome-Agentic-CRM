@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
 import { ApiError, SdkService, TranslatePipe } from '@attome/base';
 
-import { TagSuggestionItem } from './record-tags.component';
+import type { TagSuggestionItem } from '@attome/xrm/core/entity/kit';
 
 /** `tags::BulkTagResult`. */
 export interface BulkTagResult {

@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
 import { Router } from '@angular/router';
-import { EntityListComponent, entityFormRoute } from '@attome/xrm/core/entity';
+import { entityFormRoute } from '@attome/xrm/core/entity';
+import { EntityListComponent } from '@attome/xrm/core/entity/list';
 import type { EntityRecord } from '@attome/xrm';
 
 /**

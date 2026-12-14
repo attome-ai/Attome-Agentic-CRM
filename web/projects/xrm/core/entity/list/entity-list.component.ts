@@ -14,7 +14,7 @@ import { DialogService } from '@attome/base/dialog';
 import { EntityRecord, FieldType, ListFilter, LookupMeta } from '@attome/xrm';
 import { EntityService, type DeleteImpact } from '@attome/xrm/core/entity/data';
 import { logicalToUrlPath } from '@attome/xrm/core/entity/data';
-import { actionAllowed } from '../services/allowed-actions';
+import { actionAllowed } from '@attome/xrm/core/entity/kit';
 import { EntityRouteRegistry } from '@attome/xrm/core/entity/data';
 import type { SelectionAction } from '@attome/xrm/core/entity/data';
 import {
@@ -28,8 +28,8 @@ import {
   draftValue, draftValueTo, fieldTypeToFilterKind, isColumnFilterDraftActive, isValuelessOperator,
   serializeColumnFilters,
 } from '@attome/xrm/core/entity/shared';
-import { BulkTagComponent } from '../record-tags/bulk-tag.component';
-import { ActionBarComponent } from '../action-bar/action-bar.component';
+import { BulkTagComponent } from './record-tags/bulk-tag.component';
+import { ActionBarComponent } from '@attome/xrm/core/entity/kit';
 
 import { BulkJobRunner, isBulkTerminal } from '@attome/xrm/core/entity/shared';
 import { liveRows } from './live-rows';
@@ -51,14 +51,14 @@ import { AdvancedFindPanelComponent } from './advanced-find-panel.component';
 import { viewFilters } from '@attome/xrm/core/entity/shared';
 // U7 Phase A — admin-only Assign on the selection; renders nothing for a
 // non-admin, and its dialog is itself deferred.
-import { RecordAccessActionsComponent } from '../record-access/record-access-actions.component';
-import { ImageThumbComponent } from '../field/image-thumb/image-thumb.component';
+import { RecordAccessActionsComponent } from '@attome/xrm/core/entity/kit';
+import { ImageThumbComponent } from './field/image-thumb/image-thumb.component';
 import { ListCardsComponent, SwipeAction, mobileOptions } from './list-cards.component';
 import { EditableGridComponent } from './editable-grid.component';
 import type { RowSave } from './editable-grid.component';
 import { EmptyStateComponent, type EmptyReason } from './empty-state.component';
-import { RecordTemplatePickerComponent } from '../record-template/record-template-picker.component';
-import { RecordTypePickerComponent } from '../record-type-picker/record-type-picker.component';
+import { RecordTemplatePickerComponent } from './record-template/record-template-picker.component';
+import { RecordTypePickerComponent } from './record-type-picker/record-type-picker.component';
 
 type SalesModule = typeof import('@attome/xrm/sales');
 

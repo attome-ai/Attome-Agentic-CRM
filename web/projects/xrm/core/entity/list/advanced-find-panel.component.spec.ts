@@ -5,7 +5,7 @@ import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EntityService } from '@attome/xrm/core/entity/data';
 import { AdvancedFindPanelComponent } from './advanced-find-panel.component';
-import type { QueryFilter } from '../../shared/list/column-filters';
+import type { QueryFilter } from '../shared/list/column-filters';
 
 const field = (name: string, field_type: FieldSchema['field_type'], options: FieldSchema['options'] = null): FieldSchema => ({
   id: `f-${name}`, entity_id: 'e-1', name, display_name: name, field_type, options, sort_order: 0, is_required: false,

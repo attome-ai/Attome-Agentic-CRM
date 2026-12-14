@@ -6,7 +6,8 @@ import { Router, RouterLink, UrlTree } from '@angular/router';
 import { Subject, Subscription, catchError, map, of, switchMap } from 'rxjs';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
 import { EntityRecord } from '@attome/xrm';
-import { logicalToUrlPath, resolveRouteTemplate } from '@attome/xrm/core/entity';
+import { logicalToUrlPath } from '@attome/xrm/core/entity';
+import { resolveRouteTemplate } from '@attome/xrm/core/entity/list';
 import { QueryColumnDef, QueryExecResponse } from '@attome/xrm/core/query/data';
 import {
   BucketKey, DashboardService, DashboardVariableBusService, KpiMetric, PageWidgetResult, RenderKind,

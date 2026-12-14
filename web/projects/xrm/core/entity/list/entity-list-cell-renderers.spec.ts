@@ -8,7 +8,7 @@ import { DialogService } from '@attome/base/dialog';
 import { AvailableView, QueryService, ViewAdminService } from '@attome/xrm/core/query/data';
 import { EntityRouteRegistry } from '@attome/xrm/core/entity/data';
 import { EntityService } from '@attome/xrm/core/entity/data';
-import { BulkJobRunner } from '../../shared/list/bulk-job-runner.service';
+import { BulkJobRunner } from '../shared/list/bulk-job-runner.service';
 import { EntityListComponent, richTextToPlainText } from './entity-list.component';
 
 /** A registered cell renderer: echoes a hidden helper column of its row. */

@@ -3,7 +3,7 @@ import { ApiError, LangService, TranslatePipe, VersionConflictState } from '@att
 import { EntityRecord, EntitySchema } from '@attome/xrm';
 import { concatMap, from, map, of, catchError, toArray } from 'rxjs';
 import { fieldErrorsFromApiError } from '@attome/xrm/core/entity/rules';
-import { ConflictChoices, ConflictDialogComponent } from '../conflict-dialog/conflict-dialog.component';
+import { ConflictChoices, ConflictDialogComponent } from '@attome/xrm/core/entity/kit';
 import { EntityService } from '@attome/xrm/core/entity/data';
 import type { Col } from './entity-list.component';
 import { CellPos, EditableType, changed, editable, editorText, keyMove, parseCell } from './editable-grid.model';

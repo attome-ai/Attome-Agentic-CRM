@@ -20,15 +20,11 @@ export type { ConflictChoice, ConflictChoices } from './conflict-dialog/conflict
 export { fieldValidators } from '@attome/xrm/core/entity/shared';
 export { FileUploadService } from '@attome/xrm/core/entity/shared';
 export type { DownloadTarget, DownloadUrlResponse, FileVersion, FileVersionPage, FinalizeResponse, RestoreVersionResponse, SessionStatusResponse, UploadSessionRequest, UploadSessionResponse } from '@attome/xrm/core/entity/shared';
-export { ImageThumbComponent } from './field/image-thumb/image-thumb.component';
 export { BulkJobRunner, DEFAULT_MAX_POLLS, DEFAULT_POLL_INTERVAL_MS } from '@attome/xrm/core/entity/shared';
 export type { PollOptions } from '@attome/xrm/core/entity/shared';
-export { EntityListComponent, resolveRouteTemplate } from './list/entity-list.component';
 export { RecordAccessActionsComponent } from './record-access/record-access-actions.component';
 export { RecordSharingService, SHARE_CAPABILITIES } from './record-access/record-sharing.service';
 export type { CreateRecordShareBody, OwnerItem, ReassignOwnerBody, RecordShareItem, ShareCapability } from './record-access/record-sharing.service';
-export { BulkTagComponent } from './record-tags/bulk-tag.component';
 export { RecordTagsComponent } from './record-tags/record-tags.component';
-export { RecordTypePickerComponent } from './record-type-picker/record-type-picker.component';
-export type { RecordTypeOption } from './record-type-picker/record-type-picker.component';
+export type { TagSuggestionItem } from './record-tags/record-tags.component';
 export { actionAllowed } from './services/allowed-actions';
