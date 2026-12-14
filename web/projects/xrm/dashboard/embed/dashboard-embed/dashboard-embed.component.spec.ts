@@ -102,7 +102,7 @@ function setup(options: {
 
 describe('DashboardEmbedComponent', () => {
   describe('id-based lookup path', () => {
-    it('renders the named dashboard directly, with no tag/entity query at all', () => {
+    it('renders the named dashboard directly, with no tag/entity query at all', async () => {
       const listImpl = vi.fn(() => of({ data: [], meta: { total: 0, limit: 50, offset: 0 } }));
       const { fixture, loadTreeSpy } = setup({ dashboardId: 'd1', listImpl });
 
@@ -112,8 +112,12 @@ describe('DashboardEmbedComponent', () => {
       // DashboardViewerComponent's own dashboard_parameter list is the
       // only `list` call this path makes.
       expect(listImpl).not.toHaveBeenCalledWith('tag_item', expect.anything());
+      // AA14-T6: the viewer loads through `@defer (on immediate)`.
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(fixture.nativeElement.querySelector('attome-dashboard-viewer')).not.toBeNull();
+      });
       expect(loadTreeSpy).toHaveBeenCalledWith('d1');
-      expect(fixture.nativeElement.querySelector('attome-dashboard-viewer')).not.toBeNull();
     });
 
     it('never shows the multi-match picker for a direct id', () => {
@@ -141,7 +145,7 @@ describe('DashboardEmbedComponent', () => {
       });
     }
 
-    it('resolves a tag name through tag_category -> tag_item and renders it, no picker', () => {
+    it('resolves a tag name through tag_category -> tag_item and renders it, no picker', async () => {
       const listImpl = tagListImpl('sales', [tagItem('t1', 'd1')]);
       const getImpl = vi.fn((_entity: string, id: string) => of(dashboardResponse(id, 'Sales Overview')));
       const { fixture, loadTreeSpy } = setup({ tags: ['sales'], listImpl, getImpl });
@@ -149,7 +153,11 @@ describe('DashboardEmbedComponent', () => {
       expect(fixture.componentInstance.matches().map(m => m.id)).toEqual(['d1']);
       expect(fixture.componentInstance.selectedId()).toBe('d1');
       expect(fixture.componentInstance.emptyState()).toBe(false);
-      expect(loadTreeSpy).toHaveBeenCalledWith('d1');
+      // AA14-T6: the viewer loads through `@defer (on immediate)`.
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(loadTreeSpy).toHaveBeenCalledWith('d1');
+      });
       expect(fixture.nativeElement.querySelector('.xde-picker')).toBeNull();
 
       // The category is looked up by its real `name` column...

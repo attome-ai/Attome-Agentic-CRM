@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, Type, computed, inject, signal } from '@angular/core';
 import { NgComponentOutlet } from '@angular/common';
 import { TranslatePipe } from '@attome/base';
-import type { DashboardEmbedComponent } from '@attome/xrm/dashboard';
+import type { DashboardEmbedComponent } from '@attome/xrm/dashboard/embed';
 import { AppContextService } from '../services/app-context.service';
 
 /**
@@ -25,7 +25,7 @@ export class DashboardComponent {
 
   readonly embedComponent = signal<Type<DashboardEmbedComponent> | null>(null);
 
-  /** R-20 — set when the lazy `import('@attome/xrm/dashboard')` rejects (deploy skew, offline, a
+  /** R-20 — set when the lazy `import('@attome/xrm/dashboard/embed')` rejects (deploy skew, offline, a
    * failed chunk load). Without it the template's `@else` spinner never resolved. Holds an i18n
    * key, translated in the template. */
   readonly loadError = signal<string | null>(null);
@@ -38,7 +38,7 @@ export class DashboardComponent {
   });
 
   constructor() {
-    import('@attome/xrm/dashboard')
+    import('@attome/xrm/dashboard/embed')
       .then(m => this.embedComponent.set(m.DashboardEmbedComponent))
       .catch(() => this.loadError.set('dashboard.shell.loadFailed'));
   }

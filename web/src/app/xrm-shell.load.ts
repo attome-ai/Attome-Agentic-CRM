@@ -30,6 +30,11 @@ export function loadXrmShellRoutes(path: string = currentPath()): Promise<Routes
   if (opensRecords(path) && /\/list\/?$/.test(path)) {
     import('@attome/xrm/core/entity/list-page').catch(() => undefined);
   }
+  // The home page's dashboard embed, which the page asks for only once it
+  // has rendered.
+  if (/^\/xrm(\/dashboard)?\/?$/.test(path)) {
+    import('@attome/xrm/dashboard/embed').catch(() => undefined);
+  }
   // Every entity form extends the record-form code in core/entity, which the
   // form's own module only names once it has arrived.
   if (opensRecords(path) && /\/form\/?$/.test(path)) {

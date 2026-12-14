@@ -3,8 +3,9 @@ import { RouterLink } from '@angular/router';
 import { Observable, catchError, filter, from, map, mergeMap, of, toArray } from 'rxjs';
 import { ApiError, TranslatePipe } from '@attome/base';
 import { EntityRecord } from '@attome/xrm';
-import { EntityService, entityFormRoute } from '@attome/xrm/core/entity';
-import { DashboardViewerComponent } from '../dashboard-viewer/dashboard-viewer.component';
+import { EntityService, entityFormRoute } from '@attome/xrm/core/entity/data';
+// AA14-T6: used only inside `@defer`, so Angular loads it on demand.
+import { DashboardViewerComponent } from '@attome/xrm/dashboard';
 
 /**
  * Drop a live dashboard into any unrelated record's form — the "dashboard

@@ -31,9 +31,8 @@ export { DashboardSectionViewComponent } from './viewer/dashboard-section-view/d
 export { DashboardWidgetViewComponent } from './viewer/dashboard-widget-view/dashboard-widget-view.component';
 export type { ChartBucket } from './viewer/dashboard-widget-view/dashboard-widget-view.component';
 
-// "dashboard component can also be used in normal forms" — embed a dashboard
-// by id or by tag(s) inside any unrelated record's form.
-export { DashboardEmbedComponent } from './viewer/dashboard-embed/dashboard-embed.component';
+// The dashboard embed (by id or tag, in a form or the home page) is the
+// entry point `@attome/xrm/dashboard/embed` (AA14-T6).
 
 // P9-T15: the scorecard view, metric catalogue and target spread dialog.
 export { MetricScorecardComponent } from './viewer/metric-scorecard/metric-scorecard.component';

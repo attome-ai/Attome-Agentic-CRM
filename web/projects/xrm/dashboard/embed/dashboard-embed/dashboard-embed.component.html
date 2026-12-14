@@ -24,5 +24,11 @@
       </select>
     </div>
   }
-  <attome-dashboard-viewer [id]="id" [embedded]="embedded()" />
+  @defer (on immediate) {
+    <attome-dashboard-viewer [id]="id" [embedded]="embedded()" />
+  } @placeholder {
+    <div class="xf-loading">
+      <i class="las la-circle-notch" style="animation:xf-spin .9s linear infinite"></i>
+    </div>
+  }
 }
