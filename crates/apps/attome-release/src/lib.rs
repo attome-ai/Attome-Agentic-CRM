@@ -45,6 +45,8 @@ pub mod rehearsal;
 pub mod release;
 pub mod repro;
 pub mod sbom;
+/// AC7-T3: the trivy scan of the checkout (`--trivy`).
+pub mod scan;
 /// M17-T3 — typed entity code from a deployment's OpenAPI document.
 pub mod sdk_generate;
 pub mod sign;
@@ -102,6 +104,10 @@ pub struct Options {
     /// AB9-T10: also run the chaos suite against a test rig (`--chaos`;
     /// the rig's flags in `ATTOME_CHAOS_SUITE_ARGS`).
     pub chaos: bool,
+    /// AC7-T3: also scan the checkout with trivy (`--trivy`): lockfile
+    /// vulnerabilities, deployment misconfigurations and secrets, failing
+    /// on an unwaived CRITICAL or HIGH.
+    pub trivy: bool,
 }
 
 /// One override: the step and why its failure may be accepted.
@@ -214,6 +220,9 @@ pub fn check_with(options: &Options) -> ExitCode {
     // AB9-T10: every catalogue fault against the release candidate on a rig.
     if options.chaos {
         steps.push(("chaos_suite", chaos_suite as Step));
+    }
+    if options.trivy {
+        steps.push(("trivy_scan", scan::step as Step));
     }
     if let Some(unknown) = options
         .skip
@@ -541,6 +550,7 @@ pub fn dispatch(args: &[String]) -> Option<ExitCode> {
                     "--web-vitals" => options.web_vitals = true,
                     "--e2e" => options.e2e = true,
                     "--chaos" => options.chaos = true,
+                    "--trivy" => options.trivy = true,
                     "--by" => options.by = Some(rest.next()?.clone()),
                     "--skip" => options.skip.push(rest.next()?.clone()),
                     "--customer-tests" => {
@@ -1547,6 +1557,7 @@ mod tests {
             web_vitals: false,
             e2e: false,
             chaos: false,
+            trivy: false,
             overrides: overrides
                 .iter()
                 .map(|(step, reason)| Override {

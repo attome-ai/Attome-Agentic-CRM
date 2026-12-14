@@ -25,6 +25,10 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `attome_metric.certify`.
 
 ### Added
+- `attome release --check --trivy` (AC7-T3): the step `trivy_scan` scans the checkout with
+  `trivy fs` (lockfile vulnerabilities, `deploy/` misconfigurations, secrets) and fails on a
+  CRITICAL or HIGH finding not waived in `.trivyignore.yaml`; the JSON goes to
+  `target/release-gate/scan/repository.json`.
 - Enrichment's privacy gates (D24-T10): `enrichment.contact_data` (off by default) can be switched
   on only by naming a live record of processing that states its lawful basis, and a contact
   provider then runs only for people holding `enrichment.contact.run` (sales pack 1.36.0);

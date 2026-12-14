@@ -90,6 +90,14 @@ On the release candidate, run the chaos suite once against a test rig (never pro
 `network-delay` and `ai-slow` need `--allow-net-admin` in those flags and a host where `tc` may run
 (NET_ADMIN); without it they are left out.
 
+Then scan the checkout once with trivy: `attome release --check --trivy` (trivy installed:
+`winget install AquaSecurity.Trivy`, or the install script on Linux). The step `trivy_scan` runs
+`trivy fs` over the repository for lockfile vulnerabilities, misconfigurations in `deploy/` and
+secrets in any file, and fails on a CRITICAL or HIGH finding not waived in `.trivyignore.yaml`
+(each entry with an owner and an `expired_at`, held by the `waivers` step). Its JSON is
+`target/release-gate/scan/repository.json`. Attome ships no container image of its own, so there
+is no image to scan (AC7-T3).
+
 ## 5. Check the restore drill
 
 The newest restore drill must be ok and at most 7 days old ([recovery drills](drills.md#before-a-release-is-tagged)).
