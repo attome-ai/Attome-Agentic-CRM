@@ -3,6 +3,10 @@ import {
   makeEnvironmentProviders, runInInjectionContext,
 } from '@angular/core';
 import { EntityRouteRegistry, RuntimeFormAnswers } from '@attome/xrm/core/entity/data';
+import { VERTICAL_ENTITY_MODULES } from './vertical-entity-modules';
+import { currentEntityCandidates } from './xrm-shell.load';
+
+export { currentEntityCandidates };
 
 /**
  * Declares (but does not run) every built-in entity's bespoke-form loader,
@@ -111,17 +115,6 @@ function registerLoaders(registry: EntityRouteRegistry, injector: EnvironmentInj
   const lazy = <M>(load: () => Promise<M>, pick: (m: M) => (r: EntityRouteRegistry) => void) =>
     async (r: EntityRouteRegistry) => withInjectionContext(pick(await load()), r);
   const portal = lazy(() => import('@attome/xrm/portal'), m => m.registerPortalEntityForms);
-  // The verticals' entity forms (verticals/*/bundle.json), one entry point each.
-  const assetManagement = lazy(() => import('@attome/xrm/verticals/asset-management'), m => m.registerAssetManagementEntityForms);
-  const contractManagement = lazy(() => import('@attome/xrm/verticals/contract-management'), m => m.registerContractManagementEntityForms);
-  const crm = lazy(() => import('@attome/xrm/verticals/crm'), m => m.registerCrmEntityForms);
-  const customerService = lazy(() => import('@attome/xrm/verticals/customer-service'), m => m.registerCustomerServiceEntityForms);
-  const enterpriseArchitecture = lazy(() => import('@attome/xrm/verticals/enterprise-architecture'), m => m.registerEnterpriseArchitectureEntityForms);
-  const finance = lazy(() => import('@attome/xrm/verticals/finance'), m => m.registerFinanceEntityForms);
-  const billing = lazy(() => import('@attome/xrm/verticals/billing'), m => m.registerBillingEntityForms);
-  const humanResources = lazy(() => import('@attome/xrm/verticals/human-resources'), m => m.registerHumanResourcesEntityForms);
-  const sales = lazy(() => import('@attome/xrm/verticals/sales'), m => m.registerSalesEntityForms);
-  const vendorSupplier = lazy(() => import('@attome/xrm/verticals/vendor-supplier'), m => m.registerVendorSupplierEntityForms);
 
   // Grouped per shared loader, one `for` instead of one `registerLoader`
   // call per entity — with ~100 registered entities now, spelling each
@@ -202,30 +195,16 @@ function registerLoaders(registry: EntityRouteRegistry, injector: EnvironmentInj
       'service_case_link', 'service_quality_review', 'work_item',
     ]],
     [portal, ['webportal', 'webportal_user']],
-    [assetManagement, ['asset', 'location']],
-    [contractManagement, [
-      'amendment', 'clause', 'contract', 'obligation',
-      'contract_playbook_rule', 'contract_version', 'contract_comparison', 'contract_import',
-      'counterparty_match_proposal',
-    ]],
-    [crm, ['account', 'activity', 'contact', 'lead', 'opportunity']],
-    [customerService, ['customer']],
-    [enterpriseArchitecture, ['ea_application', 'ea_capability', 'ea_system', 'ea_technology']],
-    [finance, ['budget', 'cost_center', 'expense', 'invoice', 'payment']],
-    [billing, ['invoice_line', 'invoice_schedule', 'region_tax_rate']],
-    [humanResources, ['attendance', 'employee', 'leave_request', 'performance_review']],
-    [sales, [
-      'order', 'price_list', 'price_list_item', 'product', 'quote', 'quote_line', 'territory',
-      'call_analysis', 'call_tracker', 'call_finding', 'call_scorecard', 'call_scorecard_answer',
-      'call_comment', 'call_library', 'call_library_item', 'call_daily_aggregate',
-      'points_model', 'points_rule', 'points_score',
-      // D21-T11: "Start dialer" on the call list's list view.
-      'call_list',
-    ]],
-    [vendorSupplier, ['vendor', 'vendor_compliance_document', 'vendor_evaluation']],
   ];
   for (const [loader, names] of groups) {
     for (const name of names) registry.registerLoader(name, loader);
+  }
+  // The verticals' entity forms (vertical-entity-modules.ts, which the main
+  // bundle's prefetch reads too). After the groups above, so a vertical's
+  // entity (crm's `activity`) wins over a core one of the same name.
+  for (const vertical of VERTICAL_ENTITY_MODULES) {
+    const loader = lazy(vertical.load, m => (m as Record<string, unknown>)[vertical.register] as (r: EntityRouteRegistry) => void);
+    for (const name of vertical.entities) registry.registerLoader(name, loader);
   }
 }
 
@@ -274,15 +253,3 @@ export function startCurrentEntityForms(
   }
 }
 
-/**
- * The logical names a record URL may name: every tail of the path between
- * `/xrm/` and `/list` or `/form`, joined with `_` (`/xrm/bmd/work/package/list`
- * gives `bmd_work_package`, `work_package`, `package`). Only registered names
- * start a loader, so the extra candidates cost a `Map` lookup each.
- */
-export function currentEntityCandidates(path: string): string[] {
-  const match = /^\/xrm\/(.+)\/(?:list|form)\/?$/.exec(path);
-  if (!match) return [];
-  const segments = match[1].split('/').map(s => decodeURIComponent(s).replace(/-/g, '_'));
-  return segments.map((_, i) => segments.slice(i).join('_'));
-}

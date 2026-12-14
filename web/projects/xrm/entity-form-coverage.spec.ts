@@ -134,7 +134,9 @@ describe('entity form coverage (SYSTEM-CHANGES.md Topic 14)', () => {
   });
 
   it('lists every entity in the host app loader table', () => {
-    const loaders = readFileSync(join(root, 'web', 'src', 'app', 'attome-metadata-form-loaders.ts'), 'utf8');
+    // AA14-T6: the verticals' entities are in their own table beside it.
+    const loaders = ['attome-metadata-form-loaders.ts', 'vertical-entity-modules.ts']
+      .map(file => readFileSync(join(root, 'web', 'src', 'app', file), 'utf8')).join('\n');
     const missing = entities.filter(e => !loaders.includes(`'${e.logicalname}'`)).map(e => `${e.logicalname} (${e.bundle})`);
     expect(missing).toEqual([]);
   });

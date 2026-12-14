@@ -1,4 +1,5 @@
 import type { Routes } from '@angular/router';
+import { prefetchVerticalForm } from './vertical-entity-modules';
 
 /**
  * The signed-in app's routes, for the `xrm` route's `loadChildren` and for
@@ -33,6 +34,9 @@ export function loadXrmShellRoutes(path: string = currentPath()): Promise<Routes
   // form's own module only names once it has arrived.
   if (opensRecords(path) && /\/form\/?$/.test(path)) {
     import('@attome/xrm/core/entity').catch(() => undefined);
+    // A vertical's form and its registration, which otherwise start only once
+    // the route tree below has evaluated and registered its loaders.
+    prefetchVerticalForm(currentEntityCandidates(path));
   }
   return import('./xrm-shell.routes').then(m => m.xrmShellRoutes);
 }
@@ -63,4 +67,17 @@ function currentPath(): string {
 export function rendersWithFirstCatalog(url: string): boolean {
   const path = url.split(/[?#]/)[0].replace(/\/$/, '');
   return path === '/xrm' || path === '/xrm/dashboard' || /^\/xrm\/.+\/list$/.test(path);
+}
+
+/**
+ * The logical names a record URL may name: every tail of the path between
+ * `/xrm/` and `/list` or `/form`, joined with `_` (`/xrm/bmd/work/package/list`
+ * gives `bmd_work_package`, `work_package`, `package`). Only registered names
+ * start a loader, so the extra candidates cost a `Map` lookup each.
+ */
+export function currentEntityCandidates(path: string): string[] {
+  const match = /^\/xrm\/(.+)\/(?:list|form)\/?$/.exec(path);
+  if (!match) return [];
+  const segments = match[1].split('/').map(s => decodeURIComponent(s).replace(/-/g, '_'));
+  return segments.map((_, i) => segments.slice(i).join('_'));
 }
