@@ -643,11 +643,13 @@ fn erasure_and_schema_events_delivered() {
             erased.get("record").is_none(),
             "an erasure carries no values"
         );
+        // The entity's own create event can reach the stream after the
+        // starting cursor (the feed holds an event back while an older
+        // transaction is open), so pick the field's event by name.
         let schema = events
             .iter()
-            .find(|e| e["operation"] == "schema")
-            .unwrap_or_else(|| panic!("no schema event: {events:?}"));
-        assert_eq!(schema["event_name"], "schema.add_field");
+            .find(|e| e["operation"] == "schema" && e["event_name"] == "schema.add_field")
+            .unwrap_or_else(|| panic!("no add_field schema event: {events:?}"));
         assert_eq!(schema["changed_attributes"], serde_json::json!(["notes"]));
 
         let erased_id = erased["event_id"].as_str().unwrap().to_owned();
