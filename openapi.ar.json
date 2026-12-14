@@ -117955,7 +117955,7 @@
           "model"
         ],
         "summary": "An entity's runtime form",
-        "description": "A12-T5: the published metadata form `entity`'s record pages open in place of the hand-written\none, when the deployment has switched the entity (`forms.runtime_entities`); 404 when it has\nnot. Anyone who may read the entity's records.",
+        "description": "A12-T5: the published metadata form `entity`'s record pages open: the one the deployment names\nin `forms.runtime_entities` (`source: setting`, in place of any hand-written form), else the\nentity's own published main form, named after it, for everyone (`source: published`, which a\nhand-written form overrides); 404 when there is neither. Anyone who may read the entity's\nrecords.",
         "operationId": "runtime_form",
         "parameters": [
           {
@@ -118000,7 +118000,7 @@
             }
           },
           "404": {
-            "description": "The entity is not switched to a metadata form",
+            "description": "The entity has no metadata form",
             "content": {
               "application/json": {
                 "schema": {
@@ -254902,15 +254902,28 @@
         "type": "object",
         "description": "The form an entity is switched to.",
         "required": [
-          "form_id"
+          "form_id",
+          "source"
         ],
         "properties": {
           "form_id": {
             "type": "string",
             "format": "uuid",
             "description": "The published form to draw with `GET /api/v1/model/forms/{id}/plan`."
+          },
+          "source": {
+            "$ref": "#/components/schemas/RuntimeFormSource",
+            "description": "Where the form comes from."
           }
         }
+      },
+      "RuntimeFormSource": {
+        "type": "string",
+        "description": "Where an entity's runtime form comes from.",
+        "enum": [
+          "setting",
+          "published"
+        ]
       },
       "RuntimeSwitchView": {
         "type": "object",
@@ -273202,8 +273215,8 @@
       "description": "فحوص السلامة والجاهزية والإصدار"
     }
   ],
-  "x-version-adapters": [],
   "x-api-version": "2026-10",
+  "x-version-adapters": [],
   "webhooks": {
     "entityChanged": {
       "post": {

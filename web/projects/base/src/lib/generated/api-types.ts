@@ -24820,9 +24820,11 @@ export interface paths {
         };
         /**
          * An entity's runtime form
-         * @description A12-T5: the published metadata form `entity`'s record pages open in place of the hand-written
-         *     one, when the deployment has switched the entity (`forms.runtime_entities`); 404 when it has
-         *     not. Anyone who may read the entity's records.
+         * @description A12-T5: the published metadata form `entity`'s record pages open: the one the deployment names
+         *     in `forms.runtime_entities` (`source: setting`, in place of any hand-written form), else the
+         *     entity's own published main form, named after it, for everyone (`source: published`, which a
+         *     hand-written form overrides); 404 when there is neither. Anyone who may read the entity's
+         *     records.
          */
         get: operations["runtime_form"];
         put?: never;
@@ -69036,7 +69038,14 @@ export interface components {
              * @description The published form to draw with `GET /api/v1/model/forms/{id}/plan`.
              */
             form_id: string;
+            /** @description Where the form comes from. */
+            source: components["schemas"]["RuntimeFormSource"];
         };
+        /**
+         * @description Where an entity's runtime form comes from.
+         * @enum {string}
+         */
+        RuntimeFormSource: "setting" | "published";
         RuntimeSwitchView: {
             surfaces: components["schemas"]["SurfaceSwitchView"][];
         };
@@ -147859,7 +147868,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The entity is not switched to a metadata form */
+            /** @description The entity has no metadata form */
             404: {
                 headers: {
                     [name: string]: unknown;
