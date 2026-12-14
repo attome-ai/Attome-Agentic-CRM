@@ -161,8 +161,11 @@ fn enrichment_full_flow() {
         )
         .await;
         let lead_id = id_of(&lead);
+        // The change feed holds the lead's event back while an older
+        // transaction is open, so sweep for a while, not a number of times.
         let mut lead_row = lead.clone();
-        for _ in 0..200 {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while std::time::Instant::now() < deadline {
             attome_sales::enrichment::domain::sweep_new_leads(&app.state)
                 .await
                 .expect("sweep");
@@ -173,6 +176,7 @@ fn enrichment_full_flow() {
                 lead_row = read;
                 break;
             }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
         assert_eq!(
             lead_row["suggested_account_ref"], known_account["id"],

@@ -81,15 +81,18 @@ fn lead_gets_existing_account_by_domain() {
         .await
         .expect("free-mail lead");
 
-        // The consumer may start behind other tests' events: sweep until it
-        // has read past these leads.
-        for _ in 0..200 {
+        // The consumer may start behind other tests' events, and the feed
+        // holds an event back while an older transaction is open: sweep
+        // until it has read past these leads, for up to a minute.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while std::time::Instant::now() < deadline {
             attome_sales::enrichment::domain::sweep_new_leads(&app.state)
                 .await
                 .expect("sweep");
             if suggested(&app, work).await.is_some() {
                 break;
             }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
         assert_eq!(suggested(&app, work).await, Some(account));
         assert_eq!(
