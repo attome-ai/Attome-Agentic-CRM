@@ -1,5 +1,5 @@
 import { Directive, effect, inject, input, TemplateRef, ViewContainerRef } from '@angular/core';
-import { XRM_FIELD_POLICY } from './field-policy';
+import { XRM_FIELD_POLICY } from '@attome/xrm/core/entity/kit';
 
 /**
  * D-789 §5 — a form field rendered **outside** `<attome-field-input>` (a

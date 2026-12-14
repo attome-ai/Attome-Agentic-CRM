@@ -7,15 +7,15 @@ export type { EntityRecordResponse }  from '@attome/xrm/core/entity/data';
 export type {
   AvailableTransition, TransitionRequestBody, TransitionResult, PaginatedAvailableTransitions,
 } from '@attome/xrm/core/entity/data';
-export { EntityListComponent, resolveRouteTemplate } from './list/entity-list.component';
+export { EntityListComponent, resolveRouteTemplate } from '@attome/xrm/core/entity/kit';
 export { RelatedGridComponent }       from './related-grid/related-grid.component';
 export { TagPageComponent }           from './record-tags/tag-page.component';
 export { RecycleBinComponent }        from './recycle-bin/recycle-bin.component';
-export { BulkTagComponent }           from './record-tags/bulk-tag.component';
+export { BulkTagComponent }           from '@attome/xrm/core/entity/kit';
 // The bounded poll loop for durable jobs (bulk edit, export) — also used by
 // the report runner (U16), so it is public rather than list-internal.
-export { BulkJobRunner, DEFAULT_POLL_INTERVAL_MS, DEFAULT_MAX_POLLS } from './list/bulk-job-runner.service';
-export type { PollOptions }           from './list/bulk-job-runner.service';
+export { BulkJobRunner, DEFAULT_POLL_INTERVAL_MS, DEFAULT_MAX_POLLS } from '@attome/xrm/core/entity/kit';
+export type { PollOptions }           from '@attome/xrm/core/entity/kit';
 export type {
   RelatedGridFilter, RelatedGridType, RelationshipPickerConfig,
 } from './related-grid/related-grid.component';
@@ -26,6 +26,7 @@ export type {
 // dedicated-join-table subgrid need two different mechanisms.
 export { RelationshipGridComponent }  from './relationship-grid/relationship-grid.component';
 export { DocumentFolderBrowserComponent } from './document-folder/document-folder-browser.component';
+export { DocumentsPageComponent }     from './document-folder/documents-page.component';
 export { ShareTargetComponent } from './share-target/share-target.component';
 export { CommunicationsPanelComponent } from './communications/communications-panel.component';
 export { EmailComposerComponent } from './communications/email-composer.component';
@@ -33,19 +34,19 @@ export { NotesPanelComponent }          from './notes/notes-panel.component';
 // U4 (D-602) — "Remind me" on the record form header.
 export { RemindMeComponent, REMINDER_ENTITY } from './reminders/remind-me.component';
 export { FollowButtonComponent, FOLLOW_ENTITY } from './follow-button/follow-button.component';
-export { ActionBarComponent, appliesTo, actionLabel } from './action-bar/action-bar.component';
-export type { CatalogAction } from './action-bar/action-bar.component';
+export { ActionBarComponent, appliesTo, actionLabel } from '@attome/xrm/core/entity/kit';
+export type { CatalogAction } from '@attome/xrm/core/entity/kit';
 // B16-T11 — record codes; the `/r/{entity}/{id}` route is the host app's.
 export { RecordCodeComponent, recordLink } from './record-code/record-code.component';
 export { FollowingListComponent } from './follow-button/following-list.component';
 // U7 Phase A — admin-only Assign / Share on the record form header and the
 // list's bulk bar. Only the button pair is exported; its dialog is deferred
 // inside it and stays out of this entry's shared chunk.
-export { RecordAccessActionsComponent } from './record-access/record-access-actions.component';
-export { RecordSharingService, SHARE_CAPABILITIES } from './record-access/record-sharing.service';
+export { RecordAccessActionsComponent } from '@attome/xrm/core/entity/kit';
+export { RecordSharingService, SHARE_CAPABILITIES } from '@attome/xrm/core/entity/kit';
 export type {
   RecordShareItem, CreateRecordShareBody, ReassignOwnerBody, OwnerItem, ShareCapability,
-} from './record-access/record-sharing.service';
+} from '@attome/xrm/core/entity/kit';
 // Generic "Tags" section, mounted by EntityFormComponent and (as the first
 // hand-written form to carry it) UserFormComponent — see the component's
 // own doc comment.
@@ -70,12 +71,12 @@ export { RecordTabPanelsComponent }     from './record-tabs/record-tab-panels.co
 // services live in /data, this barrel is fine depending on it" shape
 // `EntityMetadataChangeService`'s own doc comment already describes for the
 // reverse direction.
-export { ConflictDialogComponent }      from './conflict-dialog/conflict-dialog.component';
-export { RecordTypePickerComponent }    from './record-type-picker/record-type-picker.component';
+export { ConflictDialogComponent }      from '@attome/xrm/core/entity/kit';
+export { RecordTypePickerComponent }    from '@attome/xrm/core/entity/kit';
 export { PendingTimersComponent }       from './pending-timers/pending-timers.component';
 export type { PendingTimer }           from './pending-timers/pending-timers.component';
-export type { RecordTypeOption }        from './record-type-picker/record-type-picker.component';
-export type { ConflictChoice, ConflictChoices } from './conflict-dialog/conflict-dialog.component';
+export type { RecordTypeOption }        from '@attome/xrm/core/entity/kit';
+export type { ConflictChoice, ConflictChoices } from '@attome/xrm/core/entity/kit';
 export { DuplicateBannerComponent }     from './duplicate-banner/duplicate-banner.component';
 export { duplicateWarningsOf }          from './duplicate-banner/duplicate-notice';
 export type { DuplicateNotice }         from './duplicate-banner/duplicate-notice';
@@ -138,19 +139,19 @@ export { XrmTabDirective }             from './base/base-form/xrm-tab.directive'
 // outside attome-field-input.
 export {
   evaluateBusinessRuleCondition, fieldKindResolver, rulesTypesOf,
-} from './business-rules/business-rule-condition';
-export type { ConditionResult, FieldKindResolver } from './business-rules/business-rule-condition';
+} from '@attome/xrm/core/entity/kit';
+export type { ConditionResult, FieldKindResolver } from '@attome/xrm/core/entity/kit';
 // The condition/policy wire types and the operator table live in
 // `@attome/xrm/core/admin/data` (D-314: wire types in a /data entry point),
 // shared with the business-rule editor.
 export {
   XRM_FIELD_POLICY, computeFieldPolicies, fieldErrorsFromApiError, writeWarnings, ruleLabel,
   FIELD_LOCKED_CODES, ruleExpressions,
-} from './business-rules/field-policy';
+} from '@attome/xrm/core/entity/kit';
 export type {
   XrmFieldPolicy, FieldLockEffect, FieldLockState, FieldRuleMessage, FieldPolicyOutcome,
   RuleWriteWarning,
-} from './business-rules/field-policy';
+} from '@attome/xrm/core/entity/kit';
 export { XrmFieldVisibleDirective }     from './business-rules/field-visible.directive';
 // Dashboard 10/10 Phase 1.4 — generic "leave with unsaved work?" route guard.
 export { unsavedChangesGuard }        from './guards/unsaved-changes.guard';
@@ -161,27 +162,27 @@ export type { HasUnsavedChanges }     from './guards/unsaved-changes.guard';
 // this entry point rather than a separate leaf entry (splitting it out would
 // just duplicate EntityService into two chunks for no real code-splitting
 // gain — see the "packaging: xrm barrel splitting" note in DECISIONS.md). ──
-export { FieldInputComponent }        from './field/field-input/field-input.component';
-export { ImageUploadComponent }       from './field/image-upload/image-upload.component';
+export { FieldInputComponent }        from '@attome/xrm/core/entity/kit';
+export { ImageUploadComponent }       from '@attome/xrm/core/entity/kit';
 // U9 (D-605) — the rich_text editor, and the image field's list thumbnail.
-export { RichTextEditorComponent }    from './field/rich-text-editor/rich-text-editor.component';
-export { ImageThumbComponent }        from './field/image-thumb/image-thumb.component';
+export { RichTextEditorComponent }    from '@attome/xrm/core/entity/kit';
+export { ImageThumbComponent }        from '@attome/xrm/core/entity/kit';
 export { AttachmentComponent }        from './field/attachment/attachment.component';
-export { FileUploadService }          from './field/file-upload.service';
+export { FileUploadService }          from '@attome/xrm/core/entity/kit';
 // U18 (M55 P2) — the single-file field's "Versions" panel, and the signal it
 // uses to tell the hosting form the record moved on the server.
-export { FileVersionsComponent }      from './field/file-versions/file-versions.component';
-export { RecordChangeNotifier }       from './services/record-change-notifier.service';
-export type { RecordChange }          from './services/record-change-notifier.service';
-export { UploadPipeline }             from './field/upload-pipeline';
+export { FileVersionsComponent }      from '@attome/xrm/core/entity/kit';
+export { RecordChangeNotifier }       from '@attome/xrm/core/entity/kit';
+export type { RecordChange }          from '@attome/xrm/core/entity/kit';
+export { UploadPipeline }             from '@attome/xrm/core/entity/kit';
 export type {
   UploadTarget, UploadHandlers, UploadResult,
-} from './field/upload-pipeline';
+} from '@attome/xrm/core/entity/kit';
 export type {
   UploadSessionRequest, UploadSessionResponse, FinalizeResponse,
   SessionStatusResponse, DownloadUrlResponse,
   FileVersion, FileVersionPage, RestoreVersionResponse, DownloadTarget,
-} from './field/file-upload.service';
+} from '@attome/xrm/core/entity/kit';
 
 // provideAttomeXrm lives here (not in the root `@attome/xrm` entry) because it
 // wires up EntityService, which this entry already owns.
@@ -192,8 +193,8 @@ export { provideAttomeXrm }           from './services/provide';
 export { Customer360Component, SECTION_ROWS, sectionsFor } from './customer-360/customer-360.component';
 export type { Customer360Filter, Customer360Section } from './customer-360/customer-360.component';
 // A8-T5: the polymorphic lookup picker.
-export { PolymorphicLookupComponent } from './field/polymorphic-lookup/polymorphic-lookup.component';
+export { PolymorphicLookupComponent } from '@attome/xrm/core/entity/kit';
 // A2-T5: the multi-lookup chips over a many-to-many relationship.
 export { MultiLookupComponent, chipsChanged } from './field/multi-lookup/multi-lookup.component';
 export type { Chip } from './field/multi-lookup/multi-lookup.component';
-export type { PolymorphicValue } from './field/polymorphic-lookup/polymorphic-lookup.component';
+export type { PolymorphicValue } from '@attome/xrm/core/entity/kit';

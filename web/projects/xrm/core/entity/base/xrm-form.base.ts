@@ -11,20 +11,20 @@ import { DialogService } from '@attome/base/dialog';
 import { DeviceSecurityService, NativeService } from '@attome/base/native';
 import { firstValueFrom } from 'rxjs';
 import { BusinessRuleClient, ChoiceOptions, EntitySchema, FieldSchema } from '@attome/xrm';
-import { fieldKindResolver, rulesTypesOf } from '../business-rules/business-rule-condition';
+import { fieldKindResolver, rulesTypesOf } from '@attome/xrm/core/entity/kit';
 import {
   computeFieldPolicies, fieldErrorsFromApiError, isEmptyFieldValue, reconcileAllowed, ruleExpressions, writeWarnings,
   type FieldLockState, type FieldRuleMessage, type RuleWriteWarning,
-} from '../business-rules/field-policy';
+} from '@attome/xrm/core/entity/kit';
 import { withGoldenTab } from '../record-tabs/record-tabs';
 import { EntityRecordResponse, EntityService } from '@attome/xrm/core/entity/data';
 import { entityFormRoute, entityListRoute } from '@attome/xrm/core/entity/data';
-import { RecordChange, RecordChangeNotifier } from '../services/record-change-notifier.service';
+import { RecordChange, RecordChangeNotifier } from '@attome/xrm/core/entity/kit';
 import { DuplicatesService } from '@attome/xrm/core/admin/data';
 import { DuplicateNotice, duplicateWarningsOf } from '../duplicate-banner/duplicate-notice';
-import { ConflictChoices } from '../conflict-dialog/conflict-dialog.component';
-import { fieldValidators } from '../field/field-checks';
-import { actionAllowed } from '../services/allowed-actions';
+import { ConflictChoices } from '@attome/xrm/core/entity/kit';
+import { fieldValidators } from '@attome/xrm/core/entity/kit';
+import { actionAllowed } from '@attome/xrm/core/entity/kit';
 
 /**
  * How long the post-save tick holds before the submit button returns to its

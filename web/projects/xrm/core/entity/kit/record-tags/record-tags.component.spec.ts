@@ -4,7 +4,7 @@ import { SdkService, LangService } from '@attome/base';
 import { Observable, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { RecordTag, RecordTagsComponent } from './record-tags.component';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
+import { sdkFromApi } from '../../../../testing/sdk-from-api';
 
 const VIP: RecordTag = { id: 't1', name: 'VIP', colour: '#aa3300', group_id: null, personal: false };
 

@@ -5,12 +5,10 @@
 // metadata-driven EntityFormComponent (and its EntityFormPageComponent
 // wrapper) were removed: every entity has its own form in code, and an entity
 // without one gets MissingFormPageComponent (SYSTEM-CHANGES.md Topic 14,
-// FORMS-IN-CODE-PLAN.md §6 steps 2-3). EntityListComponent stays in
-// the parent entry (not split here) because RelatedGridComponent is built
-// directly on top of it, and RelatedGridComponent is a widget every form
-// can use — splitting the list out would just re-create this same problem
-// for every form with a related-records tab.
+// FORMS-IN-CODE-PLAN.md §6 steps 2-3). EntityListComponent lives in
+// `@attome/xrm/core/entity/kit` (AA14-T6), which this entry imports instead of
+// the parent barrel, so the record list no longer downloads the record form;
+// the system Documents page moved to the parent entry for the same reason.
 export { EntityListPageComponent }    from './pages/entity-list-page.component';
 export { MissingFormPageComponent }   from './pages/missing-form-page.component';
-export { DocumentsPageComponent }     from './pages/documents-page.component';
 export { EntityRouterComponent }      from './entity-router.component';

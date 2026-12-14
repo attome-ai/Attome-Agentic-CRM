@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, input, isDevMode } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslatePipe } from '@attome/base';
-import { entityListRoute } from '@attome/xrm/core/entity';
+import { entityListRoute } from '@attome/xrm/core/entity/data';
 
 /**
  * What `EntityRouterComponent` shows for a form route whose entity has no

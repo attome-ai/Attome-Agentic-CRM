@@ -8,7 +8,8 @@ import { NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs';
 import { TranslatePipe } from '@attome/base';
 import type { EntityRecord } from '@attome/xrm';
-import { EntityListComponent, entityFormRoute } from '@attome/xrm/core/entity';
+import { EntityListComponent } from '@attome/xrm/core/entity/kit';
+import { entityFormRoute } from '@attome/xrm/core/entity/data';
 import {
   CalendarViewComponent, KanbanBoardComponent, MapViewComponent, SplitViewComponent, TimelineViewComponent,
 } from '@attome/xrm/core/entity/views';

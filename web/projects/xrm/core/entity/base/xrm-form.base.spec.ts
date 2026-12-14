@@ -7,7 +7,7 @@ import { EntityRecord, EntitySchema } from '@attome/xrm';
 import { Announcer, LangService } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 import { EntityService, entityListRoute } from '@attome/xrm/core/entity/data';
-import { RecordChangeNotifier } from '../services/record-change-notifier.service';
+import { RecordChangeNotifier } from '../kit/services/record-change-notifier.service';
 import { SAVED_CONFIRMATION_MS, EngineFormBase } from './xrm-form.base';
 
 const SCHEMA: EntitySchema = {

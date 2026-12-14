@@ -5,7 +5,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { RecordTypeOption, RecordTypePickerComponent } from './record-type-picker.component';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
+import { sdkFromApi } from '../../../../testing/sdk-from-api';
 
 const TYPES: RecordTypeOption[] = [
   { code: 'service', label_en: 'Service', label_ar: 'خدمة', form: null, is_default: true },

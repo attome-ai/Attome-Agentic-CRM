@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   MassConfirmDialogComponent, MassEstimate, durationLabel, filtersToCondition,
 } from './mass-confirm-dialog.component';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
+import { sdkFromApi } from '../../../../testing/sdk-from-api';
 
 describe('MassConfirmDialogComponent (AA10-T8)', () => {
   function create(estimate: MassEstimate) {

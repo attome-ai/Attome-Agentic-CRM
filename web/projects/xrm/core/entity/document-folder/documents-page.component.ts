@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
-import { DocumentFolderBrowserComponent } from '@attome/xrm/core/entity';
+import { DocumentFolderBrowserComponent } from './document-folder-browser.component';
 
 /**
  * The system-wide Documents page (D-36x) — `xrm-shell.routes.ts`'s literal

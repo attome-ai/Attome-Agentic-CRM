@@ -4,7 +4,7 @@ import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActionBarComponent, appliesTo } from './action-bar.component';
 import type { CatalogAction } from './action-bar.component';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
+import { sdkFromApi } from '../../../../testing/sdk-from-api';
 
 const RECORD = '01900000-0000-7000-8000-0000000000b1';
 const OTHER = '01900000-0000-7000-8000-0000000000b2';

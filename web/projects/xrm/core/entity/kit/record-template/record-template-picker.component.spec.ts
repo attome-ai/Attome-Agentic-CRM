@@ -6,7 +6,7 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { OfferedTemplate, RecordTemplatePickerComponent, missingAnswers } from './record-template-picker.component';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
+import { sdkFromApi } from '../../../../testing/sdk-from-api';
 
 const RENEWAL: OfferedTemplate = {
   id: 'tpl-1',

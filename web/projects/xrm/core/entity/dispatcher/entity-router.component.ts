@@ -6,7 +6,7 @@ import { combineLatest } from 'rxjs';
 
 import { EntityListPageComponent } from './pages/entity-list-page.component';
 import { MissingFormPageComponent } from './pages/missing-form-page.component';
-import { EntityRouteRegistry, resolveEntityUrlPath } from '@attome/xrm/core/entity';
+import { EntityRouteRegistry, resolveEntityUrlPath } from '@attome/xrm/core/entity/data';
 import { RuntimeFormSwitch } from './runtime-form-switch';
 
 type EntityAction = 'list' | 'form';
