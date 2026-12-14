@@ -15,7 +15,9 @@
               "@attribute:lead.email",
               "@attribute:lead.phone",
               "@attribute:lead.lead_status",
-              "@attribute:lead.source"
+              "@attribute:lead.source",
+              "@attribute:lead.converted_account_ref",
+              "@attribute:lead.disqualify_reason"
             ],
             "label": "xrmForm.tabs.details"
           },
