@@ -1074,7 +1074,7 @@ export const xrmShellRoutes: Routes = [
             path: 'me/settings',
             canActivate: [authGuard],
             loadComponent: () =>
-              import('@attome/xrm/shell').then(m => m.PersonalSettingsPageComponent),
+              import('@attome/xrm/shell/settings-page').then(m => m.PersonalSettingsPageComponent),
           },
           {
             // Q13-T2 — who has seen or acted as the signed-in person, and
@@ -1082,7 +1082,7 @@ export const xrmShellRoutes: Routes = [
             path: 'me/impersonation',
             canActivate: [authGuard],
             loadComponent: () =>
-              import('@attome/xrm/shell').then(m => m.ImpersonationAccessPageComponent),
+              import('@attome/xrm/shell/impersonation-access').then(m => m.ImpersonationAccessPageComponent),
           },
           {
             // B11-T2 — the signed-in person's own settings, from the profile

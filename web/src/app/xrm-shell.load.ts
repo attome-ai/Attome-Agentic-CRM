@@ -27,6 +27,15 @@ export function loadXrmShellRoutes(path: string = currentPath()): Promise<Routes
   return import('./xrm-shell.routes').then(m => m.xrmShellRoutes);
 }
 
+/**
+ * Whether the page opens on a signed-in xrm screen, whose downloads `main.ts`
+ * starts before bootstrap. Not the sign-in page: it prefetches the app itself
+ * once idle, and must not share the network with it first.
+ */
+export function startsSignedInApp(path: string = currentPath()): boolean {
+  return /^\/xrm(\/|$)/.test(path) && !/^\/xrm\/(login|auth)(\/|$)/.test(path);
+}
+
 /** Whether `path` is a record list or form (`/xrm/entity/{e}/list`, `/xrm/{module}/{e}/form`). */
 export function opensRecords(path: string): boolean {
   return /^\/xrm\/.+\/(list|form)\/?$/.test(path);

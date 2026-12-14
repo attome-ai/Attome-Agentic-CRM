@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
-import { PERSONAL_KEYS, PersonalKey, PersonalSettingsService } from './personal-settings.service';
+import { PERSONAL_KEYS, PersonalKey, PersonalSettingsService } from '@attome/xrm/shell';
 
 /** How each setting is edited. */
 type Control =

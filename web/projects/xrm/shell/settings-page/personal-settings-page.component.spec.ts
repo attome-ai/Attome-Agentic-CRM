@@ -4,7 +4,7 @@ import { SdkService, LangService, ThemeService, UserPreferencesService } from '@
 import { Observable, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { PersonalSettingsPageComponent, labelKey, optionKey } from './personal-settings-page.component';
-import { PersonalSettingsService, REDUCED_MOTION_CLASS, SIMPLE_MODE_CLASS, TEXT_LARGE_CLASS } from './personal-settings.service';
+import { PersonalSettingsService, REDUCED_MOTION_CLASS, SIMPLE_MODE_CLASS, TEXT_LARGE_CLASS } from '@attome/xrm/shell';
 import { sdkFromApi } from '../../testing/sdk-from-api';
 
 const ITEMS = [
