@@ -15,8 +15,10 @@ import {
   initGoogleIdentityOnce,
   isMfaChallenge,
   isPasskeyCancelled,
+  prefetchWhenIdle,
   type GoogleIdentityGlobal,
 } from '@attome/base';
+import { loadXrmShellRoutes } from '../../xrm-shell.load';
 import { solvePow } from './pow';
 
 declare const google: GoogleIdentityGlobal;
@@ -408,6 +410,8 @@ export class LoginComponent implements OnInit, AfterViewInit {
   private googleScriptLoaded = false;
 
   ngOnInit(): void {
+    // AA12-T1: the signed-in app, fetched while the person signs in.
+    prefetchWhenIdle(() => loadXrmShellRoutes('/xrm/dashboard'));
     this.auth.getRegistrationConfig().subscribe({
       next:  cfg => this.registrationOpen.set(cfg.mode !== 'disabled'),
       error: () => this.registrationOpen.set(true),

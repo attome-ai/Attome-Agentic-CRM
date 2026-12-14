@@ -64,7 +64,7 @@ export type { CurrencyInfo }               from './lib/currency.service';
 export { LangService }                     from './lib/lang.service';
 export { compareText, textCollator, textDirection } from './lib/text-direction';
 // AA12-T1: the next screens' code loads while the browser is idle.
-export { IdlePreloading, IDLE_PRELOAD_TIMEOUT_MS, preloadAllowed } from './lib/idle-preloading';
+export { prefetchWhenIdle, IDLE_PRELOAD_TIMEOUT_MS, preloadAllowed } from './lib/idle-preloading';
 // B16-T2: GS1 element strings and GTIN check digits, for scanning.
 export { FNC1, isValidGtinCheckDigit, parseGs1 } from './lib/scan/gs1';
 // C4-T2: mention people, teams and records while typing.

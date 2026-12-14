@@ -4,6 +4,7 @@ import { catchError, map, of } from 'rxjs';
 import { authGuard, AuthService, layerCatalogsReady, SdkService } from '@attome/base';
 import { provideXrmI18n } from '@attome/xrm/core/i18n';
 import { RECORD_LINK_ROUTE } from './record-link.route';
+import { loadXrmShellRoutes } from './xrm-shell.load';
 
 // Same rule as `authGuard`: wait for the one session bootstrap before
 // branching, so /xrm never sends a logged-in user to the login page merely
@@ -84,19 +85,9 @@ export const routes: Routes = [
     // a route-scoped provider instead of living in the root ApplicationConfig
     // — see that file's header comment for why.
     path: 'xrm',
-    // AA14-T6: the first xrm render waits on three downloads that used to
-    // start one after another: this route chunk, then xrm's English catalog
-    // (its `layerCatalogsReady` guard), then the shell. All three start
-    // together here; the guard and the shell's `loadComponent` then find
-    // their module already fetched (one module record per URL). A failed
-    // early fetch is ignored: the guard or the route retries it and reports.
-    loadChildren: () => {
-      import('@attome/xrm/core/i18n-en').catch(() => undefined);
-      import('@attome/xrm/shell').catch(() => undefined);
-      return import('./xrm-shell.routes').then(m => m.xrmShellRoutes);
-    },
-    // AA12-T1: the signed-in app is where the sign-in page leads.
-    data: { preload: true },
+    // AA14-T6: its downloads start together (`loadXrmShellRoutes`); the
+    // sign-in page prefetches them when idle (AA12-T1).
+    loadChildren: () => loadXrmShellRoutes(),
   },
   {
     // Solution 7 Phase 2 (design §10.5): the post-apply notification's route

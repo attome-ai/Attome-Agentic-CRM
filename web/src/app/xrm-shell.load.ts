@@ -1,0 +1,32 @@
+import type { Routes } from '@angular/router';
+
+/**
+ * The signed-in app's routes, for the `xrm` route's `loadChildren` and for
+ * the sign-in page's idle prefetch (AA12-T1).
+ *
+ * AA14-T6: the first xrm render waits on downloads that used to start one
+ * after another: this route chunk, then xrm's English catalog (its
+ * `layerCatalogsReady` guard), then the shell, then, on a record list or
+ * form, the entity dispatcher. They start together here; the guard and the
+ * routes' `loadComponent` then find their module already fetched (one module
+ * record per URL). The dispatcher starts only on a list or form URL, so the
+ * dashboard does not download the record list. A failed early fetch is
+ * ignored: the guard or the route retries it and reports.
+ */
+export function loadXrmShellRoutes(path: string = currentPath()): Promise<Routes> {
+  import('@attome/xrm/core/i18n-en').catch(() => undefined);
+  import('@attome/xrm/shell').catch(() => undefined);
+  if (opensRecords(path)) {
+    import('@attome/xrm/core/entity/dispatcher').catch(() => undefined);
+  }
+  return import('./xrm-shell.routes').then(m => m.xrmShellRoutes);
+}
+
+/** Whether `path` is a record list or form (`/xrm/entity/{e}/list`, `/xrm/{module}/{e}/form`). */
+export function opensRecords(path: string): boolean {
+  return /^\/xrm\/.+\/(list|form)\/?$/.test(path);
+}
+
+function currentPath(): string {
+  return typeof location === 'undefined' ? '' : location.pathname;
+}

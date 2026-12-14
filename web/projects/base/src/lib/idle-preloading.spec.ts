@@ -1,24 +1,34 @@
-import { firstValueFrom, of, toArray } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { IdlePreloading, preloadAllowed } from './idle-preloading';
+import { prefetchWhenIdle, preloadAllowed } from './idle-preloading';
 
-describe('IdlePreloading (AA12-T1)', () => {
+describe('prefetchWhenIdle (AA12-T1)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('preloads only a route that opts in, once the browser is idle', async () => {
+  it('fetches once the browser is idle, and ignores a failed fetch', async () => {
+    let idle: (() => void) | undefined;
+    vi.stubGlobal('requestIdleCallback', (cb: () => void) => {
+      idle = cb;
+      return 1;
+    });
+    const load = vi.fn(() => Promise.reject(new Error('offline')));
+
+    prefetchWhenIdle(load, {});
+    expect(load).not.toHaveBeenCalled();
+    idle?.();
+    expect(load).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+  });
+
+  it('never fetches when the person saves data or the connection is 2G', () => {
     vi.stubGlobal('requestIdleCallback', (cb: () => void) => {
       cb();
       return 1;
     });
-    const strategy = new IdlePreloading();
-    const load = vi.fn(() => of('chunk'));
-
-    expect(await firstValueFrom(strategy.preload({ path: 'a' }, load).pipe(toArray()))).toEqual([]);
+    const load = vi.fn(() => Promise.resolve());
+    prefetchWhenIdle(load, { connection: { saveData: true } });
+    prefetchWhenIdle(load, { connection: { effectiveType: '2g' } });
     expect(load).not.toHaveBeenCalled();
-
-    expect(await firstValueFrom(strategy.preload({ path: 'b', data: { preload: true } }, load))).toBe('chunk');
-    expect(load).toHaveBeenCalledTimes(1);
   });
 
   it('holds back when the person saves data or the connection is 2G', () => {

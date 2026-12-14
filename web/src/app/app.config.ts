@@ -1,8 +1,8 @@
 import { ApplicationConfig, inject, isDevMode, provideAppInitializer, provideZonelessChangeDetection } from '@angular/core';
 import { provideServiceWorker } from '@angular/service-worker';
-import { provideRouter, withComponentInputBinding, withPreloading } from '@angular/router';
+import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { provideAnimationsAsync } from '@angular/platform-browser/animations/async';
-import { BrandService, IdlePreloading, provideAttomeBase } from '@attome/base';
+import { BrandService, provideAttomeBase } from '@attome/base';
 import { environment } from '../environments/environment';
 import { routes } from './app.routes';
 import { provideHostI18n } from './i18n/provide-host-i18n';
@@ -22,8 +22,10 @@ export const appConfig: ApplicationConfig = {
     // rendering and a fast second sidebar click could be lost. Pages and list
     // rows fade in with plain CSS animations instead (styles.css), which never
     // touch input.
-    // AA12-T1: routes marked `data: { preload: true }` load when the browser is idle.
-    provideRouter(routes, withComponentInputBinding(), withPreloading(IdlePreloading)),
+    // No route preloader (AA14-T6): it built every route's injector after
+    // the first navigation, and their catalogs pulled in every module. The
+    // sign-in page prefetches the signed-in app instead (AA12-T1).
+    provideRouter(routes, withComponentInputBinding()),
     provideAnimationsAsync(),
     // Guards and logout return XRM users to the canonical XRM login. The
     // public website keeps its separate, root-owned sign-in modal.
