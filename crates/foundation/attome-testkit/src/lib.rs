@@ -446,7 +446,7 @@ fn create_seeded(
                 ))
                 .execute(&mut conn)
                 .await
-                .map_err(|error| format!("DROP DATABASE {template}: {error}"))?;
+                .map_err(|error| format!("could not drop database {template}: {error}"))?;
             }
             sqlx::query(&format!(
                 "CREATE DATABASE {} TEMPLATE {}",
@@ -455,7 +455,7 @@ fn create_seeded(
             ))
             .execute(&mut conn)
             .await
-            .map_err(|error| format!("CREATE DATABASE {template}: {error}"))?;
+            .map_err(|error| format!("could not create database {template}: {error}"))?;
             sqlx::query(&format!(
                 "GRANT CONNECT ON DATABASE {} TO attome_readonly, attome_migrator, attome_runtime",
                 quote_ident(template)
@@ -515,7 +515,7 @@ fn create_seeded(
             .execute(&mut conn)
             .await
             .map(|_| ())
-            .map_err(|error| format!("CREATE DATABASE {name} from {template}: {error}"));
+            .map_err(|error| format!("could not create database {name} from {template}: {error}"));
             if created.is_ok() {
                 break;
             }

@@ -220,22 +220,49 @@ impl std::fmt::Debug for TestApp {
 
 static SHARED: tokio::sync::OnceCell<Option<TestApp>> = tokio::sync::OnceCell::const_new();
 
-async fn build() -> Option<TestApp> {
-    let mut config = test_config();
-    attome_testkit::migrated_db_url()?;
-    // CI: a copy of the platform as a boot leaves it, made once per server,
-    // instead of every test process seeding it from the migrations.
-    if std::env::var_os(attome_testkit::SEEDED_TEMPLATE_ENV).is_some() {
-        match attome_testkit::seeded_db_url(&seed_key(), seed_template) {
-            Ok(url) => attome_testkit::point_config_at(&mut config, &url),
-            Err(error) => {
-                eprintln!(
-                    "attome-testapp: no seeded template ({error}); booting from the migrations"
-                );
+/// The seeded copy this process's apps share, made once; `None` when the
+/// process boots from the migrations.
+static SEEDED_URL: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
+/// CI: a copy of the platform as a boot leaves it, made once per server,
+/// instead of every test process seeding it from the migrations. Every app
+/// of the process (the shared one, `start_with`, the schema variants) runs
+/// on this one database, so a second app sees what the first one made.
+fn seeded_url() -> Option<&'static str> {
+    SEEDED_URL
+        .get_or_init(|| {
+            std::env::var_os(attome_testkit::SEEDED_TEMPLATE_ENV)?;
+            match attome_testkit::seeded_db_url(&seed_key(), seed_template) {
+                Ok(url) => Some(url),
+                Err(error) => {
+                    eprintln!(
+                        "attome-testapp: no seeded template ({error}); booting from the migrations"
+                    );
+                    None
+                }
             }
-        }
+        })
+        .as_deref()
+}
+
+/// The test configuration, on the process's database.
+fn process_config() -> AppConfig {
+    let mut config = test_config();
+    if let Some(url) = seeded_url() {
+        attome_testkit::point_config_at(&mut config, url);
     }
-    build_with(config).await
+    config
+}
+
+/// The process's database URL: the seeded copy, else the migrated database.
+fn process_db_url() -> Option<String> {
+    let migrated = attome_testkit::migrated_db_url()?;
+    Some(seeded_url().map_or(migrated, str::to_owned))
+}
+
+async fn build() -> Option<TestApp> {
+    attome_testkit::migrated_db_url()?;
+    build_with(process_config()).await
 }
 
 /// What the seeded template depends on beyond the migrations: the platform
@@ -485,7 +512,8 @@ impl TestApp {
     /// test configuration: a fault test points the object store at a fake
     /// (`faults::FakeS3`). `None` when no test database is configured.
     pub async fn start_with(edit: impl FnOnce(&mut AppConfig)) -> Option<TestApp> {
-        let mut config = test_config();
+        attome_testkit::migrated_db_url()?;
+        let mut config = process_config();
         edit(&mut config);
         build_with(config).await
     }
@@ -503,9 +531,9 @@ impl TestApp {
         search_path: &str,
         edit: impl FnOnce(&mut AppConfig),
     ) -> Option<TestApp> {
-        let mut config = test_config();
+        let url = process_db_url()?;
+        let mut config = process_config();
         edit(&mut config);
-        let url = attome_testkit::migrated_db_url()?;
         // A later `-c search_path` overrides the one the URL carries.
         let options = sqlx::postgres::PgConnectOptions::from_str(&url)
             .expect("the test database URL parses")
