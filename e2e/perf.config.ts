@@ -12,7 +12,9 @@ export default defineConfig({
   workers: 1,
   forbidOnly: !!process.env['CI'],
   reporter: [['list']],
-  use: { baseURL: 'http://localhost:4198', trace: 'retain-on-failure' },
+  // HTTP/2 over TLS with a self-signed certificate, as a deployment serves
+  // the app (perf/serve.mjs).
+  use: { baseURL: 'https://localhost:4198', ignoreHTTPSErrors: true, trace: 'retain-on-failure' },
   projects: [
     {
       name: 'chromium-en',
@@ -21,7 +23,8 @@ export default defineConfig({
   ],
   webServer: {
     command: 'node perf/serve.mjs',
-    url: 'http://localhost:4198',
+    url: 'https://localhost:4198',
+    ignoreHTTPSErrors: true,
     reuseExistingServer: true,
     timeout: 30_000,
   },

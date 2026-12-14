@@ -3,8 +3,17 @@
 // (web/scripts/precompress.mjs) to a browser that accepts Brotli, gzip
 // otherwise, with the app's routes falling back to index.html. Build it
 // first: `npm --prefix ../web run build`.
-import { createReadStream, existsSync, statSync } from 'node:fs';
-import { createServer } from 'node:http';
+//
+// Over HTTP/2 with TLS, as a deployment serves the app: the built-in edge
+// (crates/apps/attome/src/tls.rs) and any proxy in front of it offer ALPN
+// `h2`. Over HTTP/1.1 Chrome opens at most six connections to the host, so
+// the twenty or so chunks a screen asks for at once queued in rounds of the
+// emulated 150 ms latency, a cost no deployment has. The certificate is a
+// throwaway self-signed one, made with `openssl` at start.
+import { execFileSync } from 'node:child_process';
+import { createReadStream, existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { createSecureServer } from 'node:http2';
+import { tmpdir } from 'node:os';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGzip } from 'node:zlib';
@@ -23,8 +32,19 @@ const TYPES = {
 };
 const COMPRESSED = new Set(['.html', '.js', '.css', '.json', '.svg', '.wasm']);
 
-createServer((request, response) => {
-  const path = normalize(decodeURIComponent(new URL(request.url, 'http://localhost').pathname));
+const certDir = mkdtempSync(join(tmpdir(), 'attome-perf-tls-'));
+execFileSync('openssl', [
+  'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=localhost',
+  '-addext', 'subjectAltName=DNS:localhost',
+  '-keyout', join(certDir, 'key.pem'), '-out', join(certDir, 'cert.pem'),
+], { stdio: 'ignore' });
+
+createSecureServer({
+  key: readFileSync(join(certDir, 'key.pem')),
+  cert: readFileSync(join(certDir, 'cert.pem')),
+  allowHTTP1: true,
+}, (request, response) => {
+  const path = normalize(decodeURIComponent(new URL(request.url, 'https://localhost').pathname));
   let file = join(ROOT, path);
   if (!file.startsWith(ROOT) || !existsSync(file) || statSync(file).isDirectory()) {
     file = join(ROOT, 'index.html');
