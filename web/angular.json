@@ -175,7 +175,10 @@
           "builder": "@angular/build:application",
           "options": {
             "outputPath": "dist/attome-website",
-            "index": "src/index.html",
+            "index": {
+              "input": "src/index.html",
+              "preloadInitial": true
+            },
             "browser": "src/main.ts",
             "tsConfig": "tsconfig.app.json",
             "webWorkerTsConfig": "tsconfig.worker.json",
