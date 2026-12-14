@@ -75,10 +75,14 @@ slow-timeout = { period = "60s", terminate-after = 5 }
 
 # attome-testapp tests install whole packs on their own database and take
 # 60-180 s each on a CI runner; at the default 3 x 60 s the slowest were
-# killed at random. They get five periods.
+# killed at random. They get five periods, and one retry: on a loaded runner
+# one test in a run has stalled with no database session busy, then passed
+# alone (package_upgrade 6-49 s, then 300 s in 49312892112; billing_money_path
+# in 784870fc's run). A retried pass is listed FLAKY in the summary.
 [[profile.default.overrides]]
 filter = 'package(attome-testapp)'
 slow-timeout = { period = "60s", terminate-after = 5 }
+retries = 1
 
 # The migration-path test replays the whole migration set ~20 times on
 # empty databases of its own (it also runs migration 0009's cluster-wide

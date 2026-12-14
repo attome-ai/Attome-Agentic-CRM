@@ -498,17 +498,6 @@ fn leaver_deals_listed() {
     });
 }
 
-/// The deal-close consumer's cursor.
-async fn close_cursor(app: &TestApp) -> Option<(String, Option<Uuid>)> {
-    sqlx::query_as(
-        "SELECT last_commit_xid::text, last_id FROM change_consumer_cursor WHERE consumer = $1",
-    )
-    .bind(attome_sales::win_loss::DEAL_CLOSE_CONSUMER)
-    .fetch_optional(app.db())
-    .await
-    .unwrap()
-}
-
 // feature: D7
 #[test]
 fn split_amount_follows_amount_change() {
@@ -570,20 +559,25 @@ fn split_amount_follows_amount_change() {
             )
             .await;
         assert!(status.is_success(), "{status} {body}");
-        for _ in 0..500 {
-            let before = close_cursor(&app).await;
+        // The change feed hands out an event only once no older transaction
+        // is still open, so a sweep that moves nothing does not yet mean the
+        // amount change was seen: sweep until the splits follow it or time
+        // runs out.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let amounts = loop {
             attome_sales::win_loss::sweep_closes(&app.state)
                 .await
                 .unwrap();
-            if close_cursor(&app).await == before {
-                break;
+            let amounts: Vec<f64> = split_amounts(&app, deal)
+                .await
+                .iter()
+                .map(|a| a.parse().unwrap())
+                .collect();
+            if amounts == [1200.0, 800.0] || std::time::Instant::now() > deadline {
+                break amounts;
             }
-        }
-        let amounts: Vec<f64> = split_amounts(&app, deal)
-            .await
-            .iter()
-            .map(|a| a.parse().unwrap())
-            .collect();
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        };
         assert_eq!(amounts, vec![1200.0, 800.0]);
     });
 }
