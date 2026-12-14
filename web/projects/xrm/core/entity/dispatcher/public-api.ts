@@ -9,6 +9,7 @@
 // `@attome/xrm/core/entity/kit` (AA14-T6), which this entry imports instead of
 // the parent barrel, so the record list no longer downloads the record form;
 // the system Documents page moved to the parent entry for the same reason.
-export { EntityListPageComponent }    from './pages/entity-list-page.component';
+// The generic list page is @attome/xrm/core/entity/list-page, which the router
+// imports only on a list URL (AA14-T6).
 export { MissingFormPageComponent }   from './pages/missing-form-page.component';
 export { EntityRouterComponent }      from './entity-router.component';

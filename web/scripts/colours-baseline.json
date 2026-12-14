@@ -28,7 +28,7 @@
   "projects/xrm/core/approvals/policy/list/approval-policy-list/approval-policy-list.component.css": 3,
   "projects/xrm/core/entity/tabs/activities/activities-panel.component.css": 4,
   "projects/xrm/core/entity/tabs/consent/consent-panel.component.css": 8,
-  "projects/xrm/core/entity/dispatcher/pages/entity-list-page.component.css": 1,
+  "projects/xrm/core/entity/list-page/entity-list-page.component.css": 1,
   "projects/xrm/core/entity/tabs/document-folder/document-folder-browser.component.css": 16,
   "projects/xrm/core/entity/field/attachment/attachment.component.css": 3,
   "projects/xrm/core/entity/fields/field/field-input/field-input.component.css": 8,

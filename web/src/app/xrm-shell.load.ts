@@ -19,6 +19,11 @@ export function loadXrmShellRoutes(path: string = currentPath()): Promise<Routes
   if (opensRecords(path)) {
     import('@attome/xrm/core/entity/dispatcher').catch(() => undefined);
   }
+  // The generic list page is its own entry, which the router asks for only
+  // once it runs; on a list URL it starts here, beside the router.
+  if (opensRecords(path) && /\/list\/?$/.test(path)) {
+    import('@attome/xrm/core/entity/list-page').catch(() => undefined);
+  }
   // Every entity form extends the record-form code in core/entity, which the
   // form's own module only names once it has arrived.
   if (opensRecords(path) && /\/form\/?$/.test(path)) {

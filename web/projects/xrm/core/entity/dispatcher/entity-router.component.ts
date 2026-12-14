@@ -1,10 +1,9 @@
 import { NgComponentOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, effect, inject, Type, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, Type, untracked } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { combineLatest } from 'rxjs';
 
-import { EntityListPageComponent } from './pages/entity-list-page.component';
 import { MissingFormPageComponent } from './pages/missing-form-page.component';
 import { EntityRouteRegistry, resolveEntityUrlPath } from '@attome/xrm/core/entity/data';
 import { RuntimeFormSwitch } from './runtime-form-switch';
@@ -93,6 +92,15 @@ export class EntityRouterComponent {
         this.registry.ensureLoaded(logicalname);
       });
     });
+    // AA14-T6: a list route imports the generic list page only now, unless
+    // the entity brings its own list.
+    effect(() => {
+      const [urlSegments] = this.routeState();
+      const logicalname = this.logicalname();
+      if ((urlSegments.at(-1)?.path ?? 'list') !== 'list' || this.registry.isPending(logicalname)) return;
+      if (this.registry.get(logicalname)?.listComponent || untracked(this.listPage) !== null) return;
+      untracked(() => this.loadListPage());
+    });
     // AA14-T6: a form route imports its form only now, once the entity's
     // registration (above) has said where it lives.
     effect(() => {
@@ -101,6 +109,22 @@ export class EntityRouterComponent {
       if (urlSegments.at(-1)?.path !== 'form' || this.registry.isPending(logicalname)) return;
       untracked(() => this.registry.loadForm(logicalname));
     });
+  }
+
+  /** AA14-T6: the generic list page (core/entity/list-page) once imported. */
+  private readonly listPage = signal<Type<unknown> | null>(null);
+  private listPageLoading = false;
+
+  private loadListPage(): void {
+    if (this.listPageLoading) return;
+    this.listPageLoading = true;
+    import('@attome/xrm/core/entity/list-page')
+      .then(m => this.listPage.set(m.EntityListPageComponent))
+      .catch((err: unknown) => {
+        // The spinner stays; a reload retries. Logged so a failed chunk is seen.
+        console.error('[entity-router] the record list failed to load', err);
+        this.listPageLoading = false;
+      });
   }
 
   /**
@@ -122,8 +146,10 @@ export class EntityRouterComponent {
     const override = this.registry.get(logicalname);
 
     if (action === 'list') {
+      const list = override?.listComponent ?? this.listPage();
+      if (!list) return null;
       return {
-        component: (override?.listComponent ?? EntityListPageComponent) as Type<unknown>,
+        component: list as Type<unknown>,
         inputs:    { name: logicalname },
       };
     }
