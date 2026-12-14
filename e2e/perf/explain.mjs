@@ -1,17 +1,30 @@
 // AA14-T6: names what each screen waited on. Reads the Web Vitals results
 // (perf/results.json, each screen's files fetched before its LCP) and the
 // production build's esbuild metafile (`ng build --stats-json` writes
-// web/dist/attome-website/stats.json), and prints, per script a screen
+// a stats.json under web/dist), and prints, per script a screen
 // fetched, its size, the source modules that make up most of it, and the
 // chunks it imports statically (fetched with it) and dynamically (later).
 // `node perf/explain.mjs [results.json] [stats.json]`.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const resultsPath = process.argv[2] ?? join(here, 'results.json');
-const statsPath = process.argv[3] ?? join(here, '../../web/dist/attome-website/stats.json');
+/** The first `stats.json` under `dir`, at most three folders down. */
+const findStats = (dir, depth = 0) => {
+  if (!existsSync(dir) || depth > 3) return undefined;
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isFile() && e.name === 'stats.json') return p;
+    if (e.isDirectory()) {
+      const found = findStats(p, depth + 1);
+      if (found) return found;
+    }
+  }
+  return undefined;
+};
+const statsPath = process.argv[3] ?? findStats(join(here, '../../web/dist')) ?? 'web/dist/**/stats.json';
 if (!existsSync(resultsPath) || !existsSync(statsPath)) {
   console.log(`explain: needs ${resultsPath} and ${statsPath}`);
   process.exit(0);
