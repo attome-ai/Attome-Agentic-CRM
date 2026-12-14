@@ -148,9 +148,16 @@ async fn db_clock_wins_over_skewed_app_clock() {
             .expect("read the ingest row");
 
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    chainer::run_once(&db, None, 1000, None)
-        .await
-        .expect("chainer run");
+    // One pass chains only rows below the cluster's xmin watermark.
+    chainer::run_until_caught_up(
+        &db,
+        None,
+        1000,
+        Some(org),
+        std::time::Duration::from_secs(60),
+    )
+    .await
+    .expect("chainer run");
 
     let (stored, version): (DateTime<Utc>, i16) = sqlx::query_as(
         "SELECT changed_on, hash_version FROM audit_header WHERE organization_ref = $1",
@@ -309,9 +316,16 @@ async fn an_unanchored_batch_reports_the_time_bound_as_unknown() {
         .await
         .expect("audit write (chainer path)");
     // Chained without anchoring (as if the anchor write had failed).
-    chainer::run_once(&db, None, 1000, None)
-        .await
-        .expect("chainer run without anchoring");
+    // One pass chains only rows below the cluster's xmin watermark.
+    chainer::run_until_caught_up(
+        &db,
+        None,
+        1000,
+        Some(org),
+        std::time::Duration::from_secs(60),
+    )
+    .await
+    .expect("chainer run without anchoring");
 
     let report = verify::verify_chain_with_anchors(&db, None, Some(&store), org)
         .await
@@ -339,9 +353,16 @@ async fn v1_rows_are_reported_as_application_time() {
         .execute(&db)
         .await
         .expect("insert legacy ingest row");
-    chainer::run_once(&db, None, 1000, None)
-        .await
-        .expect("chainer run");
+    // One pass chains only rows below the cluster's xmin watermark.
+    chainer::run_until_caught_up(
+        &db,
+        None,
+        1000,
+        Some(org),
+        std::time::Duration::from_secs(60),
+    )
+    .await
+    .expect("chainer run");
 
     let (stored, version): (DateTime<Utc>, i16) = sqlx::query_as(
         "SELECT changed_on, hash_version FROM audit_header WHERE organization_ref = $1",
