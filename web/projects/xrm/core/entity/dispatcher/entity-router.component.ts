@@ -153,16 +153,20 @@ export class EntityRouterComponent {
         inputs:    { name: logicalname },
       };
     }
-    // A12-T5: an entity switched to a metadata form opens it in the runtime
-    // renderer; the hand-written form stays until the switch is verified.
+    // A12-T5: an entity's metadata form opens in the plan form, the shared
+    // base form laid out by the form's plan: always when the deployment
+    // named it (`forms.runtime_entities`), else when the entity has no
+    // hand-written form.
     const runtimeForm = this.runtimeForms.formFor(logicalname);
     if (runtimeForm === undefined) return null;
-    if (runtimeForm) {
+    const ownForm = !!(override?.formComponent || override?.loadFormComponent);
+    if (runtimeForm && (runtimeForm.source === 'setting' || !ownForm)) {
+      this.runtimeForms.loadRenderer();
       const renderer = this.runtimeForms.renderer();
       if (!renderer) return null;
       return {
         component: renderer,
-        inputs:    { formId: runtimeForm, recordId: editId, creates: !editId },
+        inputs:    { name: logicalname, id: editId, formId: runtimeForm.formId },
       };
     }
     // No generic form fallback (SYSTEM-CHANGES.md Topic 14,

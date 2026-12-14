@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+
+import { FormPlanShape, gridClass, isLabelKey, layOut, rejectionText, sectionShown } from './plan';
+
+const plan = (tabs?: FormPlanShape['tabs']): FormPlanShape => ({
+  id: 'f1',
+  name: 'deal',
+  entity: 'deal',
+  sections: [
+    { label: 'xrmForm.tabs.details', columns: 2, fields: [{ attribute: 'name' }, { attribute: 'amount' }] },
+    { label: 'Notes', fields: [{ attribute: 'notes' }] },
+    { label: 'Enrichment', visible_when: 'any_filled', fields: [{ attribute: 'industry' }] },
+  ],
+  tabs,
+});
+
+describe('plan layout (A12-T5)', () => {
+  it('puts every section on one Details tab when the plan has no tabs', () => {
+    const tabs = layOut(plan(), text => `t:${text}`);
+    expect(tabs).toHaveLength(1);
+    expect(tabs[0]).toMatchObject({ id: 'plan-0', label: 't:xrmForm.tabs.details' });
+    expect(tabs[0].sections).toHaveLength(3);
+  });
+
+  it('gives each tab the next run of sections', () => {
+    const tabs = layOut(plan([{ label: 'Main', sections: 2 }, { label: 'More', sections: 1 }]), text => text);
+    expect(tabs.map(t => [t.id, t.label, t.sections.map(s => s.label)])).toEqual([
+      ['plan-0', 'Main', ['xrmForm.tabs.details', 'Notes']],
+      ['plan-1', 'More', ['Enrichment']],
+    ]);
+  });
+
+  it('reads catalog keys and leaves plain labels', () => {
+    expect(isLabelKey('xrmForm.tabs.details')).toBe(true);
+    expect(isLabelKey('Notes')).toBe(false);
+    expect(isLabelKey('Deal amount.')).toBe(false);
+  });
+
+  it('maps columns to the form grids', () => {
+    expect(gridClass(undefined)).toBe('');
+    expect(gridClass(1)).toBe('');
+    expect(gridClass(2)).toBe('xf-grid-2');
+    expect(gridClass(3)).toBe('xf-grid-3');
+    expect(gridClass(4)).toBe('xf-grid-3');
+  });
+
+  it('shows an any_filled section only while one of its fields has a value', () => {
+    const section = plan().sections[2];
+    expect(sectionShown(section, {})).toBe(false);
+    expect(sectionShown(section, { industry: '  ' })).toBe(false);
+    expect(sectionShown(section, { industry: 'Retail' })).toBe(true);
+    expect(sectionShown(plan().sections[0], {})).toBe(true);
+  });
+
+  it('shows a refusal in the person language when the extension wrote one', () => {
+    const answer = { changes: {}, rejection: 'No', rejection_translations: { ar: 'لا' }, events: [] };
+    expect(rejectionText(answer, 'ar')).toBe('لا');
+    expect(rejectionText(answer, 'fr')).toBe('No');
+    expect(rejectionText({ ...answer, rejection: null }, 'ar')).toBeNull();
+  });
+});

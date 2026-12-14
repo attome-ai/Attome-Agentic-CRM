@@ -9,7 +9,5 @@ import type { EntityRouteRegistry } from '@attome/xrm/core/entity/data';
 // Called from `EntityRouteRegistry.ensureLoaded`'s lazy `import()`, not
 // eagerly (260KB lazy-chunk cap).
 export function registerBillingEntityForms(registry: EntityRouteRegistry): void {
-  registry.register('invoice_line', { loadFormComponent: () => import('./forms/invoice-line-form/invoice-line-form.component').then(m => m.InvoiceLineFormComponent) });
-  registry.register('invoice_schedule', { loadFormComponent: () => import('./forms/invoice-schedule-form/invoice-schedule-form.component').then(m => m.InvoiceScheduleFormComponent) });
   registry.register('region_tax_rate', { loadFormComponent: () => import('./forms/region-tax-rate-form/region-tax-rate-form.component').then(m => m.RegionTaxRateFormComponent) });
 }

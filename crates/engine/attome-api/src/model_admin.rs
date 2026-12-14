@@ -1341,6 +1341,9 @@ struct CookedForm {
     form_kind: Option<String>,
     #[serde(default)]
     tabs: Vec<CookedTab>,
+    /// Who and which records the form is for; absent for everyone.
+    #[serde(default)]
+    targeting: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -1620,18 +1623,53 @@ pub fn runtime_form_for(setting: &Value, entity: &str) -> Option<Uuid> {
     setting.get(entity)?.as_str()?.parse().ok()
 }
 
+/// A12-T5: the entity's own published form: the untargeted main form named
+/// after the entity, as a pack ships it (`packs/<pack>/model/form/<pack>/<entity>.json`).
+/// `forms` is the current version's forms as (artefact key, form). Pure.
+fn own_form<'a>(
+    forms: impl IntoIterator<Item = (&'a str, &'a CookedForm)>,
+    entity_id: Uuid,
+    entity: &str,
+) -> Option<Uuid> {
+    forms
+        .into_iter()
+        .filter(|(_, form)| {
+            form.entity == entity_id
+                && form.name == entity
+                && form.form_kind.as_deref().unwrap_or("main") == "main"
+                && form.targeting.as_ref().is_none_or(Value::is_null)
+        })
+        .find_map(|(key, _)| key.strip_prefix("form:")?.parse().ok())
+}
+
+/// Where an entity's runtime form comes from.
+#[derive(Debug, Serialize, ToSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RuntimeFormSource {
+    /// The deployment named it in `forms.runtime_entities`: it replaces any
+    /// hand-written form.
+    Setting,
+    /// The entity's own published form; a hand-written form, where the web
+    /// app has one, is shown instead.
+    Published,
+}
+
 /// The form an entity is switched to.
 #[derive(Debug, Serialize, ToSchema)]
 pub(crate) struct RuntimeForm {
     /// The published form to draw with `GET /api/v1/model/forms/{id}/plan`.
     form_id: Uuid,
+    /// Where the form comes from.
+    source: RuntimeFormSource,
 }
 
 /// An entity's runtime form
 ///
-/// A12-T5: the published metadata form `entity`'s record pages open in place of the hand-written
-/// one, when the deployment has switched the entity (`forms.runtime_entities`); 404 when it has
-/// not. Anyone who may read the entity's records.
+/// A12-T5: the published metadata form `entity`'s record pages open: the one the deployment names
+/// in `forms.runtime_entities` (`source: setting`, in place of any hand-written form), else the
+/// entity's own published main form, named after it, for everyone (`source: published`, which a
+/// hand-written form overrides); 404 when there is neither. Anyone who may read the entity's
+/// records.
 #[utoipa::path(
     get,
     path = "/api/v1/model/entities/{entity}/runtime-form",
@@ -1641,7 +1679,7 @@ pub(crate) struct RuntimeForm {
         (status = 200, description = "The form the entity is switched to", body = RuntimeForm),
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
         (status = 403, description = "The caller may not read the entity's records", body = ErrorResponse),
-        (status = 404, description = "The entity is not switched to a metadata form", body = ErrorResponse),
+        (status = 404, description = "The entity has no metadata form", body = ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
 )]
@@ -1655,8 +1693,40 @@ async fn runtime_form(
         .get(RUNTIME_FORMS_SETTING)
         .ok_or(AppError::NotFound)?;
     let (value, _) = state.settings.load().resolve(descriptor, None, None);
-    let form_id = runtime_form_for(&value, &entity).ok_or(AppError::NotFound)?;
-    Ok(Json(RuntimeForm { form_id }))
+    if let Some(form_id) = runtime_form_for(&value, &entity) {
+        return Ok(Json(RuntimeForm {
+            form_id,
+            source: RuntimeFormSource::Setting,
+        }));
+    }
+    let entity_id = state
+        .entities
+        .load()
+        .get(&entity)
+        .map(|meta| meta.entity_id)
+        .ok_or(AppError::NotFound)?;
+    ensure_cooked(&state).await?;
+    let registry = cooked();
+    let forms: Vec<(String, Arc<CookedForm>)> = registry
+        .hashes("form")
+        .into_iter()
+        .filter_map(|(key, _)| {
+            let form = registry.get::<CookedForm>("form", &key)?;
+            Some((key, form))
+        })
+        .collect();
+    let form_id = own_form(
+        forms
+            .iter()
+            .map(|(key, form)| (key.as_str(), form.as_ref())),
+        entity_id,
+        &entity,
+    )
+    .ok_or(AppError::NotFound)?;
+    Ok(Json(RuntimeForm {
+        form_id,
+        source: RuntimeFormSource::Published,
+    }))
 }
 
 /// An entity's default form
@@ -3813,5 +3883,55 @@ mod runtime_form_tests {
         assert_eq!(runtime_form_for(&setting, "lead"), None);
         assert_eq!(runtime_form_for(&setting, "account"), None);
         assert_eq!(runtime_form_for(&json!({}), "deal"), None);
+    }
+
+    fn form(entity: Uuid, name: &str, kind: Option<&str>, targeting: Option<Value>) -> CookedForm {
+        CookedForm {
+            entity,
+            name: name.to_owned(),
+            sections: Vec::new(),
+            form_kind: kind.map(str::to_owned),
+            tabs: Vec::new(),
+            targeting,
+        }
+    }
+
+    // feature: A12
+    #[test]
+    fn an_entity_s_own_form_is_its_untargeted_main_form_named_after_it() {
+        let deal = Uuid::now_v7();
+        let other = Uuid::now_v7();
+        let own = Uuid::now_v7();
+        let own_key = format!("form:{own}");
+        let forms = [
+            (
+                "form:quick".to_owned(),
+                form(deal, "deal", Some("quick_create"), None),
+            ),
+            (
+                "form:targeted".to_owned(),
+                form(deal, "deal", None, Some(json!({"roles": ["sales"]}))),
+            ),
+            (
+                "form:renamed".to_owned(),
+                form(deal, "deal_wide", Some("main"), None),
+            ),
+            (
+                "form:elsewhere".to_owned(),
+                form(other, "deal", Some("main"), None),
+            ),
+            (own_key, form(deal, "deal", Some("main"), Some(Value::Null))),
+        ];
+        let found = own_form(forms.iter().map(|(k, f)| (k.as_str(), f)), deal, "deal");
+        assert_eq!(found, Some(own));
+        assert_eq!(
+            own_form(
+                forms.iter().take(4).map(|(k, f)| (k.as_str(), f)),
+                deal,
+                "deal"
+            ),
+            None,
+            "a quick-create, targeted, differently named or other entity's form is not the entity's own",
+        );
     }
 }

@@ -1,10 +1,13 @@
 //! A12-T5: a pack's metadata form (`packs/<pack>/model/form/<pack>/<entity>.json`)
-//! shows every field the entity's hand-written form shows, so switching the
-//! entity to it (`forms.runtime_entities`) loses nothing. The hand-written
-//! form is `web/projects/xrm/verticals/<pack>/forms/<entity>-form/`, its
-//! fields the `@for (field of fieldsIn([...]))` lists of its template. A pack
-//! form may show more (D24-T11's enrichment sections); the fields it may
-//! leave out are listed in `ALLOWED_GAPS` with the reason. No database needed.
+//! replaces the entity's hand-written form: the web app opens it in the plan
+//! form when no hand-written form is registered. A hand-written form
+//! (`web/projects/xrm/verticals/<pack>/forms/<entity>-form/`) stays only for
+//! an entity in `KEPT`, whose form shows what a form document cannot (a
+//! panel component); its pack form still shows every field it shows (the
+//! `@for (field of fieldsIn([...]))` lists of its template), so a deployment
+//! that switches it (`forms.runtime_entities`) loses no field. A pack form
+//! may show more (D24-T11's enrichment sections); the fields it may leave out
+//! are listed in `ALLOWED_GAPS` with the reason. No database needed.
 
 #![recursion_limit = "512"]
 #![allow(
@@ -34,6 +37,21 @@ const ALLOWED_GAPS: &[(&str, &str)] = &[
     ("email_status", "marketing pack"),
     ("email_status_reason", "marketing pack"),
 ];
+
+/// The hand-written forms kept beside their pack form, as (pack/entity, why).
+const KEPT: &[(&str, &str)] = &[
+    ("crm/account", "the customer 360 panel (G15-T1)"),
+    ("crm/contact", "the customer 360 panel (G15-T1)"),
+    (
+        "crm/opportunity",
+        "the sales plays, commission estimate and battle card panels (D26-T2, F10-T15, D25-T9)",
+    ),
+];
+
+fn kept(pack: &str, entity: &str) -> bool {
+    KEPT.iter()
+        .any(|(name, _)| *name == format!("{pack}/{entity}"))
+}
 
 /// Every pack form file, as (pack, entity, document).
 fn pack_forms() -> Vec<(String, String, Value)> {
@@ -115,14 +133,41 @@ fn allowed_gap(field: &str) -> bool {
 
 // feature: A12
 #[test]
-fn pack_forms_show_every_field_their_hand_written_form_shows() {
+fn pack_forms_replace_their_hand_written_forms() {
+    let forms = pack_forms();
+    assert!(forms.len() >= 30, "found only {} pack forms", forms.len());
+    let mut problems = Vec::new();
+    for (pack, entity, _) in &forms {
+        let hand = template(pack, entity);
+        if hand.is_some() && !kept(pack, entity) {
+            problems.push(format!(
+                "{pack}/{entity}: the pack form replaces web/projects/xrm/verticals/{pack}/forms/; \
+                 delete the hand-written form and its registration, or add it to KEPT with the reason"
+            ));
+        }
+    }
+    for (name, _) in KEPT {
+        let (pack, entity) = name.split_once('/').expect("pack/entity");
+        if template(pack, entity).is_none() {
+            problems.push(format!("{name}: in KEPT but has no hand-written form"));
+        }
+        if !forms.iter().any(|(p, e, _)| p == pack && e == entity) {
+            problems.push(format!("{name}: in KEPT but its pack ships no form"));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+// feature: A12
+#[test]
+fn kept_forms_pack_forms_show_every_field_they_show() {
     let mut compared = 0;
     let mut problems = Vec::new();
     for (pack, entity, doc) in pack_forms() {
+        if !kept(&pack, &entity) {
+            continue;
+        }
         let Some(path) = template(&pack, &entity) else {
-            problems.push(format!(
-                "{pack}/{entity}: no hand-written form at web/projects/xrm/verticals/{pack}/forms/"
-            ));
             continue;
         };
         let html = std::fs::read_to_string(&path).expect("read a template");
@@ -141,7 +186,7 @@ fn pack_forms_show_every_field_their_hand_written_form_shows() {
         }
         compared += 1;
     }
-    assert!(compared >= 30, "compared only {compared} pack forms");
+    assert_eq!(compared, KEPT.len(), "compared {compared} kept forms");
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 

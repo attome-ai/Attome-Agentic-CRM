@@ -25,13 +25,6 @@ export function callListActions(): SelectionAction[] {
 
 export function registerSalesEntityForms(registry: EntityRouteRegistry): void {
   registry.register('call_list', { selectionActions: callListActions() });
-  registry.register('order', { loadFormComponent: () => import('./forms/order-form/order-form.component').then(m => m.OrderFormComponent) });
-  registry.register('price_list', { loadFormComponent: () => import('./forms/price-list-form/price-list-form.component').then(m => m.PriceListFormComponent) });
-  registry.register('price_list_item', { loadFormComponent: () => import('./forms/price-list-item-form/price-list-item-form.component').then(m => m.PriceListItemFormComponent) });
-  registry.register('product', { loadFormComponent: () => import('./forms/product-form/product-form.component').then(m => m.ProductFormComponent) });
-  registry.register('quote', { loadFormComponent: () => import('./forms/quote-form/quote-form.component').then(m => m.QuoteFormComponent) });
-  registry.register('quote_line', { loadFormComponent: () => import('./forms/quote-line-form/quote-line-form.component').then(m => m.QuoteLineFormComponent) });
-  registry.register('territory', { loadFormComponent: () => import('./forms/territory-form/territory-form.component').then(m => m.TerritoryFormComponent) });
   registry.register('call_analysis', { loadFormComponent: () => import('./forms/call-analysis-form/call-analysis-form.component').then(m => m.CallAnalysisFormComponent) });
   registry.register('call_tracker', { loadFormComponent: () => import('./forms/call-tracker-form/call-tracker-form.component').then(m => m.CallTrackerFormComponent) });
   registry.register('points_model', { loadFormComponent: () => import('./forms/points-model-form/points-model-form.component').then(m => m.PointsModelFormComponent) });

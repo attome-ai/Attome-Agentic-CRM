@@ -1,0 +1,29 @@
+<xrm-base-form [form]="this" [formGroup]="form()" idPrefix="plan">
+  @for (tab of planTabs(); track tab.id) {
+    <ng-template [xrmTab]="tab.id">
+      @if (hookMessage(); as message) {
+        <div class="xf-error-banner" role="alert">{{ message }}</div>
+      }
+      @for (section of tab.sections; track $index) {
+        @if (shown(section)) {
+          <section class="xf-section">
+            <div class="xf-section-header">
+              <div class="xf-section-icon"><i class="las la-list-alt"></i></div>
+              <div class="xf-section-meta"><h2 class="xf-section-title">{{ labelOf(section.label) }}</h2></div>
+            </div>
+            <div class="xf-section-body">
+              <div [class]="gridClass(section.columns)">
+                @for (field of fieldsOf(section); track field.id) {
+                  <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
+                }
+              </div>
+            </div>
+          </section>
+        }
+      }
+    </ng-template>
+  }
+  @if (planError(); as message) {
+    <div class="xf-error-banner" role="alert">{{ message }}</div>
+  }
+</xrm-base-form>

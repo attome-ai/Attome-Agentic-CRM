@@ -27,12 +27,9 @@ import { registerS2sEntityForms } from '@attome/xrm/s2s';
 import { registerSearchEntityForms } from '@attome/xrm/search';
 import { registerServiceEntityForms } from '@attome/xrm/service';
 import { registerPortalEntityForms } from '@attome/xrm/portal';
-import { registerAssetManagementEntityForms } from '@attome/xrm/verticals/asset-management';
 import { registerBillingEntityForms } from '@attome/xrm/verticals/billing';
 import { registerContractManagementEntityForms } from '@attome/xrm/verticals/contract-management';
 import { registerCrmEntityForms } from '@attome/xrm/verticals/crm';
-import { registerCustomerServiceEntityForms } from '@attome/xrm/verticals/customer-service';
-import { registerEnterpriseArchitectureEntityForms } from '@attome/xrm/verticals/enterprise-architecture';
 import { registerFinanceEntityForms } from '@attome/xrm/verticals/finance';
 import { registerHumanResourcesEntityForms } from '@attome/xrm/verticals/human-resources';
 import { registerSalesEntityForms } from '@attome/xrm/verticals/sales';
@@ -63,8 +60,7 @@ const REGISTRATIONS: ((r: EntityRouteRegistry) => void)[] = [
   registerWebcrawlEntityForms, registerIntegrationEntityForms, registerGrcEntityForms,
   registerAiEntityForms, registerReportEntityForms, registerS2sEntityForms,
   registerSearchEntityForms, registerServiceEntityForms, registerPortalEntityForms,
-  registerAssetManagementEntityForms, registerContractManagementEntityForms, registerCrmEntityForms,
-  registerCustomerServiceEntityForms, registerEnterpriseArchitectureEntityForms, registerFinanceEntityForms,
+  registerContractManagementEntityForms, registerCrmEntityForms, registerFinanceEntityForms,
   registerHumanResourcesEntityForms, registerSalesEntityForms, registerBillingEntityForms,
   registerVendorSupplierEntityForms,
 ];

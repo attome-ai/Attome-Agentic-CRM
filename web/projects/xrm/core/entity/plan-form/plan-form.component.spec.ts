@@ -1,0 +1,123 @@
+import { Component, input } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
+import { EMPTY, of } from 'rxjs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ATTOME_CONFIG, LangService, SdkService } from '@attome/base';
+import type { EntitySchema } from '@attome/xrm';
+import { EntityService, RecordTabPanelsComponent, XrmBaseFormComponent } from '@attome/xrm/core/entity';
+import type { XrmFormTabDef } from '@attome/xrm/core/entity';
+
+import { PlanFormComponent } from './plan-form.component';
+import type { FormPlanShape } from './plan';
+import { sdkFromApi } from '../../../testing/sdk-from-api';
+
+/**
+ * A12-T5: an entity switched to a metadata form opens on the shared base
+ * form, laid out by the published form's plan.
+ */
+const field = (id: string, name: string) => ({
+  id, entity_id: 'e1', name, display_name: name, field_type: 'text', options: null,
+  sort_order: 0, is_required: false,
+});
+
+const schema = {
+  id: 'e1', name: 'Deal', logical_name: 'deal',
+  fields: [field('f1', 'name'), field('f2', 'amount'), field('f3', 'notes'), field('f4', 'industry')],
+  relationships: [],
+} as unknown as EntitySchema;
+
+const PLAN: FormPlanShape = {
+  id: 'form-1', name: 'deal', entity: 'deal',
+  sections: [
+    { label: 'xrmForm.tabs.details', columns: 2, fields: [{ attribute: 'name' }, { attribute: 'amount' }, { attribute: 'gone' }] },
+    { label: 'Notes', fields: [{ attribute: 'notes' }] },
+    { label: 'Enrichment', visible_when: 'any_filled', fields: [{ attribute: 'industry' }] },
+    { label: 'Marketing', fields: [{ attribute: 'email_status' }] },
+  ],
+};
+
+const INERT = [
+  'bulkStatus', 'bulkUpdate', 'delete', 'exportRecords', 'exportStatus', 'hardDelete',
+  'invalidateSchema', 'linkRelated', 'list', 'listRelated', 'listTransitions',
+  'lookupSearch', 'restore', 'transition', 'unlinkRelated', 'update', 'create',
+] as const;
+
+@Component({ selector: 'xrm-record-tab-panels', standalone: true, template: '' })
+class RecordTabPanelsStubComponent {
+  readonly entityName = input.required<string>();
+  readonly recordId   = input<string | null>(null);
+  readonly tabs       = input.required<XrmFormTabDef[]>();
+  readonly activeTab  = input.required<string>();
+  readonly idPrefix   = input('entity');
+}
+
+describe('PlanFormComponent (A12-T5)', () => {
+  let get: ReturnType<typeof vi.fn>;
+  let post: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    get = vi.fn((path: string) => (path.endsWith('/plan') ? of(PLAN) : EMPTY));
+    post = vi.fn().mockReturnValue(of({ changes: {}, rejection: null, rejection_translations: {}, events: [] }));
+    const inert: Record<string, unknown> = {};
+    for (const m of INERT) inert[m] = vi.fn().mockReturnValue(EMPTY);
+    TestBed.configureTestingModule({
+      imports: [PlanFormComponent],
+      providers: [
+        {
+          provide: EntityService,
+          useValue: {
+            ...inert,
+            getSchema: vi.fn().mockReturnValue(of(schema)),
+            get: vi.fn().mockReturnValue(of({ id: 'd-1', data: { name: 'Deal', amount: 5 }, row_version: 1 })),
+          },
+        },
+        { provide: SdkService, useValue: sdkFromApi({ get, post, put: vi.fn().mockReturnValue(EMPTY), patch: vi.fn().mockReturnValue(EMPTY), delete: vi.fn().mockReturnValue(EMPTY) }) },
+        { provide: Router, useValue: { navigate: vi.fn(), parseUrl: () => ({ queryParamMap: { get: () => null } }), url: '/' } },
+        { provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } },
+        { provide: LangService, useValue: { translate: (key: string) => key, current: () => 'en' } },
+      ],
+    });
+    TestBed.overrideComponent(XrmBaseFormComponent, {
+      remove: { imports: [RecordTabPanelsComponent] },
+      add: { imports: [RecordTabPanelsStubComponent] },
+    });
+  });
+
+  async function render(id: string | null) {
+    const fixture = TestBed.createComponent(PlanFormComponent);
+    fixture.componentRef.setInput('name', 'deal');
+    fixture.componentRef.setInput('id', id);
+    fixture.componentRef.setInput('formId', 'form-1');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return { fixture, html: fixture.nativeElement as HTMLElement };
+  }
+
+  it('reads the plan of the form it is switched to', async () => {
+    await render('d-1');
+    expect(get).toHaveBeenCalledWith('/api/v1/model/forms/form-1/plan');
+  });
+
+  it('lays the record out by the plan: sections in order, fields the schema has, no empty section', async () => {
+    const { html } = await render('d-1');
+    const titles = [...html.querySelectorAll('.xf-section-title')].map(t => t.textContent?.trim());
+    expect(titles).toEqual(['xrmForm.tabs.details', 'Notes']);
+    expect(html.querySelectorAll('attome-field-input').length).toBe(3);
+    expect(html.querySelector('.xf-grid-2')).not.toBeNull();
+  });
+
+  it('opens the details tab first and keeps the platform record tabs', async () => {
+    const { fixture } = await render('d-1');
+    const tabs = fixture.componentInstance.tabs().map(t => t.id);
+    expect(tabs[0]).toBe('plan-0');
+    expect(tabs.length).toBeGreaterThan(1);
+    expect(fixture.componentInstance.activeTab()).toBe('plan-0');
+  });
+
+  it('runs the load hook once the record is loaded', async () => {
+    await render('d-1');
+    expect(post).toHaveBeenCalledWith('/api/v1/deal/form-hooks', expect.objectContaining({ event: 'load', record_id: 'd-1' }));
+  });
+});

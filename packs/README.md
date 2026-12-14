@@ -20,8 +20,9 @@ install: `@entity:account`, `@attribute:account.industry`, `@view:account/Active
 Ten packs ship a **metadata form** per entity they create (`model/form/<pack>/<entity>.json`, A12-T5),
 generated from the entity's hand-written form: its tabs, sections, columns and fields, with tab and
 section labels as catalog keys (`xrmForm.tabs.details`) that the form renderer translates. The
-hand-written form stays the one shown until the entity is listed in `forms.runtime_entities` with its
-published form's id (`docs/pages.md`).
+pack form is the entity's form: its hand-written form is deleted, except the crm account, contact
+and opportunity forms, kept for their panels (customer 360, sales plays, commission, battle card),
+which a deployment can still replace through `forms.runtime_entities` (`docs/pages.md`).
 
 A pack may also keep **golden workflows** in `golden/golden.json` (`attome-pack-golden/v1`): `packs`,
 the packs to install first, in order (itself included), and `tests`, customer tests (`name`,
@@ -369,8 +370,9 @@ nothing else widens, and being on an account's team still grants nothing by itse
 `model/form/crm/account.json`, `contact.json` and `lead.json` (D24-T11) are metadata forms for the
 three CRM entities: their main fields, then a section shown only when filled (`visible_when:
 any_filled`) with the enrichment fields from `0003`: **Company details** on the account, **Profile** on
-contacts and leads. They name only the CRM pack's own attributes. Like the other pack forms, they are
-drawn once the entity is listed in `forms.runtime_entities`.
+contacts and leads. They name only the CRM pack's own attributes. The lead opens on its pack form; the
+account and contact keep their hand-written forms for the customer 360 panel unless the deployment
+lists them in `forms.runtime_entities`.
 
 ## crm: industry codes
 

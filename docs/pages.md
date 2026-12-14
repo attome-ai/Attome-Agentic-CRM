@@ -92,15 +92,20 @@ objection or erasure, giving their password again to prove it is them
 (`GET` there). A request is a data subject request about their verified email address, worked by
 staff with the others under the deployment's law.
 
-## Switching an entity to a metadata form
+## Metadata forms on record pages
 
-A record page opens the entity's hand-written form unless the deployment switches the entity to a
-published metadata form: the setting `forms.runtime_entities` maps entity logical names to form ids
-(`{"deal": "<form id>"}`). A switched entity's record page draws that form with the runtime
-renderer (tabs, columns, live rules, field security, form hooks) and creates or saves records
-through it; `GET /api/v1/model/entities/{entity}/runtime-form` answers the form, or 404 when the
-entity keeps its own. The hand-written form stays in the code until the switch is verified; removing
-the entity from the setting brings it back.
+A record page opens the entity's metadata form in the plan form (A12-T5): the shared base form every
+hand-written form uses (header actions, live rules, field security, conflicts, duplicates, the
+record tabs, form hooks), laid out by the form's plan (tabs, sections, columns, fields).
+`GET /api/v1/model/entities/{entity}/runtime-form` answers which form, and where it comes from:
+
+- `source: setting`: the deployment names it in `forms.runtime_entities`, a map of entity logical
+  names to form ids (`{"deal": "<form id>"}`). It replaces any hand-written form; removing the
+  entity from the setting brings that form back.
+- `source: published`: the entity's own published main form, named after the entity and with no
+  targeting, as a pack ships it. The web app shows it only when the entity has no hand-written form.
+
+The answer is 404 when the entity has neither, and its hand-written form, if any, is shown.
 
 A form section can be shown only when it has something to show (D24-T11): `"visible_when":
 "any_filled"` on the section hides it while all of its fields are empty, and shows it once one has a

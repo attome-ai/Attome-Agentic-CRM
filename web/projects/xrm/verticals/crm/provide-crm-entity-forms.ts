@@ -10,8 +10,6 @@ import type { EntityRouteRegistry } from '@attome/xrm/core/entity/data';
 // eagerly — see that class's doc comment for why (260KB lazy-chunk cap).
 export function registerCrmEntityForms(registry: EntityRouteRegistry): void {
   registry.register('account', { loadFormComponent: () => import('./forms/account-form/account-form.component').then(m => m.AccountFormComponent) });
-  registry.register('activity', { loadFormComponent: () => import('./forms/activity-form/activity-form.component').then(m => m.ActivityFormComponent) });
   registry.register('contact', { loadFormComponent: () => import('./forms/contact-form/contact-form.component').then(m => m.ContactFormComponent) });
-  registry.register('lead', { loadFormComponent: () => import('./forms/lead-form/lead-form.component').then(m => m.LeadFormComponent) });
   registry.register('opportunity', { loadFormComponent: () => import('./forms/opportunity-form/opportunity-form.component').then(m => m.OpportunityFormComponent) });
 }

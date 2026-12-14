@@ -1,0 +1,117 @@
+/**
+ * A12-T5: a published metadata form's render plan (`GET
+ * /api/v1/model/forms/{id}/plan`) as `PlanFormComponent` lays it out, and the
+ * pure helpers that do it. The shapes repeat `@attome/xrm/model`'s
+ * `FormPlan` (the server's `FormPlan`), so this entry does not load the model
+ * designer to open a record.
+ */
+
+/** One field of a plan section. */
+export interface PlanField {
+  /** The attribute's logical name: the key of its value in a record. */
+  attribute: string;
+  /** An AI attribute: `record.ai_field` can suggest its value (N11-T1). */
+  ai?: boolean;
+}
+
+/** One section of a plan. */
+export interface PlanSection {
+  label: string;
+  /** The columns its fields are laid out in, 1 to 4. */
+  columns?: number;
+  /** D24-T11: `any_filled`: shown only while one of its fields has a value. */
+  visible_when?: 'any_filled';
+  fields: PlanField[];
+}
+
+/** One tab of a plan: the next `sections` of its sections. */
+export interface PlanTab {
+  label: string;
+  sections: number;
+}
+
+/** A form's render plan. */
+export interface FormPlanShape {
+  id: string;
+  name: string;
+  entity: string;
+  form_kind?: string;
+  sections: PlanSection[];
+  /** Absent for a form without tabs. */
+  tabs?: PlanTab[];
+}
+
+/** A tab as the form shows it. */
+export interface LaidOutTab {
+  /** The base form's tab id: `plan-0`, `plan-1`, … */
+  id: string;
+  label: string;
+  sections: PlanSection[];
+}
+
+/** A label that names a catalog key (`xrmForm.tabs.details`), as pack forms write them. Pure. */
+export function isLabelKey(label: string): boolean {
+  return /^[a-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(label);
+}
+
+/**
+ * The plan's tabs, each with its sections; a plan without tabs is one
+ * "Details" tab holding every section. `label` translates a catalog key.
+ * Pure.
+ */
+export function layOut(plan: FormPlanShape, label: (text: string) => string): LaidOutTab[] {
+  const tabs = plan.tabs ?? [];
+  if (!tabs.length) {
+    return [{ id: 'plan-0', label: label('xrmForm.tabs.details'), sections: plan.sections }];
+  }
+  const out: LaidOutTab[] = [];
+  let next = 0;
+  tabs.forEach((tab, index) => {
+    out.push({ id: `plan-${index}`, label: label(tab.label), sections: plan.sections.slice(next, next + tab.sections) });
+    next += tab.sections;
+  });
+  return out;
+}
+
+/** The grid class for a section's columns: one column stacks, four lay out as three. Pure. */
+export function gridClass(columns: number | undefined): string {
+  if (columns === 2) return 'xf-grid-2';
+  if (columns !== undefined && columns >= 3) return 'xf-grid-3';
+  return '';
+}
+
+/** Whether a form value counts as filled: not null, not blank, not an empty list. Pure. */
+export function isFilled(value: unknown): boolean {
+  if (value === null || value === undefined) return false;
+  if (typeof value === 'string') return value.trim() !== '';
+  if (Array.isArray(value)) return value.length > 0;
+  return true;
+}
+
+/** Whether a section shows for `values`: always, or (`any_filled`) while one of its fields has a value. Pure. */
+export function sectionShown(section: PlanSection, values: Readonly<Record<string, unknown>>): boolean {
+  if (section.visible_when !== 'any_filled') return true;
+  return section.fields.some(field => isFilled(values[field.attribute]));
+}
+
+// ── A12-T4: extension hooks ─────────────────────────────────────────────────
+
+/** A form event an extension can answer. */
+export type FormHookEvent = 'load' | 'change' | 'before_save';
+
+/** What the extensions answered (`POST /api/v1/{entity}/form-hooks`). */
+export interface FormHookAnswer {
+  changes: Record<string, unknown>;
+  rejection: string | null;
+  rejection_translations: Record<string, string>;
+  events: FormHookEvent[];
+}
+
+/** How long a typing pause is before `change` is sent. */
+export const CHANGE_DEBOUNCE_MS = 400;
+
+/** The refusal in the person's language when the extension wrote one, else its English text. Pure. */
+export function rejectionText(answer: FormHookAnswer, lang: string): string | null {
+  if (!answer.rejection) return null;
+  return answer.rejection_translations[lang] ?? answer.rejection;
+}
