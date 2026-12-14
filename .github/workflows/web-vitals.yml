@@ -42,7 +42,10 @@ jobs:
         working-directory: web
         run: |
           npm ci
-          npm run build:all
+          npm run build:sdk && npm run build:base && npm run build:xrm
+          # The esbuild metafile (dist/attome-website/stats.json) lets
+          # perf/explain.mjs name what each fetched chunk holds.
+          npm run build -- --stats-json
       - name: install playwright
         working-directory: e2e
         run: |
@@ -54,7 +57,9 @@ jobs:
       - name: results
         if: always()
         working-directory: e2e
-        run: cat perf/results.json || echo "no results.json"
+        run: |
+          cat perf/results.json || echo "no results.json"
+          node perf/explain.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

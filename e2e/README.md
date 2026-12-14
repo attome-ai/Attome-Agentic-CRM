@@ -50,7 +50,7 @@ throttled "Fast 3G" link with a 4x slower CPU, against the API mock, and fails a
 largest content paints after 2.5 s (LCP) or whose interaction takes over 200 ms (INP). The numbers
 go to `perf/results.json`, each screen's with a `trace`: the element that painted last, the first
 contentful paint, and every file fetched before the LCP with its start, end and bytes, so a slow
-screen shows which chain of chunks and API calls it waited on. The release gate runs it with `attome release --check --web-vitals` and
+screen shows which chain of chunks and API calls it waited on. Build with `npm --prefix ../web run build -- --stats-json` and `node perf/explain.mjs` names what each of those chunks holds (its biggest source modules) and what it imports; the `web-vitals` workflow prints both on every push to `web/`. The release gate runs it with `attome release --check --web-vitals` and
 keeps the numbers as `target/release-gate/web-vitals.json`; the bundle budgets stay in
 `web/angular.json`, which every build checks.
 

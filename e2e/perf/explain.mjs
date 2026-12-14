@@ -1,0 +1,70 @@
+// AA14-T6: names what each screen waited on. Reads the Web Vitals results
+// (perf/results.json, each screen's files fetched before its LCP) and the
+// production build's esbuild metafile (`ng build --stats-json` writes
+// web/dist/attome-website/stats.json), and prints, per script a screen
+// fetched, its size, the source modules that make up most of it, and the
+// chunks it imports statically (fetched with it) and dynamically (later).
+// `node perf/explain.mjs [results.json] [stats.json]`.
+import { existsSync, readFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const resultsPath = process.argv[2] ?? join(here, 'results.json');
+const statsPath = process.argv[3] ?? join(here, '../../web/dist/attome-website/stats.json');
+if (!existsSync(resultsPath) || !existsSync(statsPath)) {
+  console.log(`explain: needs ${resultsPath} and ${statsPath}`);
+  process.exit(0);
+}
+const results = JSON.parse(readFileSync(resultsPath, 'utf8'));
+const stats = JSON.parse(readFileSync(statsPath, 'utf8'));
+
+// Output chunks by file name; the metafile keys carry the output folder.
+const chunks = new Map();
+for (const [path, out] of Object.entries(stats.outputs ?? {})) {
+  if (path.endsWith('.js')) chunks.set(basename(path), out);
+}
+
+/** A module path, short: the package for node_modules, the project path otherwise. */
+const short = p => {
+  const nm = p.lastIndexOf('node_modules/');
+  if (nm >= 0) {
+    const rest = p.slice(nm + 'node_modules/'.length).split('/');
+    return rest[0].startsWith('@') ? `${rest[0]}/${rest[1]}` : rest[0];
+  }
+  return p.replace(/^.*?(projects\/|src\/)/, '$1');
+};
+
+/** The biggest groups of a chunk's inputs (by package or folder), with their bytes. */
+const makeup = out => {
+  const groups = new Map();
+  for (const [p, i] of Object.entries(out.inputs ?? {})) {
+    const s = short(p);
+    const key = s.startsWith('projects/') || s.startsWith('src/') ? s.split('/').slice(0, 4).join('/') : s;
+    groups.set(key, (groups.get(key) ?? 0) + (i.bytesInOutput ?? 0));
+  }
+  return [...groups].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, b]) => `${k} ${Math.round(b / 1024)}k`);
+};
+
+const imports = (out, kind) =>
+  (out.imports ?? []).filter(i => i.kind === kind && i.path.endsWith('.js')).map(i => basename(i.path));
+
+for (const [screen, r] of Object.entries(results)) {
+  console.log(`\n== ${screen}: LCP ${r.lcp} ms, first paint ${r.trace?.first_contentful_paint} ms, LCP element ${r.trace?.lcp_element}`);
+  const scripts = (r.trace?.resources ?? []).filter(x => x.name.endsWith('.js')).sort((a, b) => a.start - b.start);
+  for (const s of scripts) {
+    const name = basename(s.name);
+    const out = chunks.get(name);
+    const head = `${String(Math.round(s.start)).padStart(6)}-${String(Math.round(s.end)).padStart(5)} ms ${name}`;
+    if (!out) {
+      console.log(`${head}  (not in the metafile)`);
+      continue;
+    }
+    console.log(`${head}  ${Math.round(out.bytes / 1024)}k raw${out.entryPoint ? `, entry ${short(out.entryPoint)}` : ''}`);
+    console.log(`      made of: ${makeup(out).join(', ')}`);
+    const st = imports(out, 'import-statement');
+    const dy = imports(out, 'dynamic-import');
+    if (st.length) console.log(`      static:  ${st.join(' ')}`);
+    if (dy.length) console.log(`      dynamic: ${dy.length} chunks`);
+  }
+}
