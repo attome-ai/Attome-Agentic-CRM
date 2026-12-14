@@ -23,7 +23,7 @@ describe('EntityListPageComponent', () => {
   let loadChart: ReturnType<typeof vi.fn>;
   class FakeChartView {}
 
-  beforeEach(() => {
+  beforeEach(async () => {
     navigate.mockReset();
     navigateByUrl.mockReset();
     events = new Subject();
@@ -46,6 +46,9 @@ describe('EntityListPageComponent', () => {
       ],
     });
     TestBed.overrideComponent(EntityListPageComponent, { set: { template: '' } });
+    // The page's views are @defer dependencies (AA14-T6), which resolve
+    // asynchronously before the first createComponent.
+    await TestBed.compileComponents();
   });
 
   function create(name = 'contact') {

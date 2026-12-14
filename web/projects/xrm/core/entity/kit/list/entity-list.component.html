@@ -227,8 +227,11 @@
     <xrm-list-cards [records]="records()" [columns]="cardColumns()" [options]="mobile()" [rtl]="rtl()"
                     (activate)="runCardAction($event)" />
     } @else if (gridEdit()) {
+    <!-- AA14-T6: the grid editor loads when someone turns it on. -->
+    @defer (on immediate) {
     <xrm-editable-grid [entityName]="entityName()" [columns]="columns()" [records]="records()"
                        (saved)="onGridSaved($event)" (closed)="gridEdit.set(false)" />
+    }
     } @else {
     <table class="data-table">
       <thead>
