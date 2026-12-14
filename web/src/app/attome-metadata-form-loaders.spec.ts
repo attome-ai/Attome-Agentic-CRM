@@ -37,4 +37,16 @@ describe('startCurrentEntityForms (AA14-T6)', () => {
     startCurrentEntityForms(registry, '/xrm/entity/account/form');
     expect(loadForm.mock.calls).toEqual([['account']]);
   });
+
+  it('asks whether a form URL opens a metadata form, for the registered entity only', () => {
+    const ask = vi.fn();
+    const registry = {
+      isRegistered: (name: string) => name === 'account',
+      ensureLoaded: vi.fn(),
+      loadForm: vi.fn(),
+    } as unknown as EntityRouteRegistry;
+    startCurrentEntityForms(registry, '/xrm/entity/account/list', { ask });
+    startCurrentEntityForms(registry, '/xrm/crm/account/form', { ask });
+    expect(ask.mock.calls).toEqual([['account']]);
+  });
 });

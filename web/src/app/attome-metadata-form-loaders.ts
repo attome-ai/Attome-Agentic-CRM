@@ -2,7 +2,7 @@ import {
   ENVIRONMENT_INITIALIZER, EnvironmentInjector, EnvironmentProviders, inject,
   makeEnvironmentProviders, runInInjectionContext,
 } from '@angular/core';
-import { EntityRouteRegistry } from '@attome/xrm/core/entity/data';
+import { EntityRouteRegistry, RuntimeFormAnswers } from '@attome/xrm/core/entity/data';
 
 /**
  * Declares (but does not run) every built-in entity's bespoke-form loader,
@@ -239,7 +239,9 @@ export function provideXrmEntityFormLoaders(): EnvironmentProviders {
       useValue: () => {
         const registry = inject(EntityRouteRegistry);
         registerLoaders(registry, inject(EnvironmentInjector));
-        startCurrentEntityForms(registry, typeof location === 'undefined' ? '' : location.pathname);
+        startCurrentEntityForms(
+          registry, typeof location === 'undefined' ? '' : location.pathname, inject(RuntimeFormAnswers),
+        );
       },
       multi: true,
     },
@@ -255,14 +257,20 @@ export function provideXrmEntityFormLoaders(): EnvironmentProviders {
  * names no registered entity starts nothing, and `ensureLoaded` runs each
  * loader once, so the router's own call later is a no-op.
  */
-export function startCurrentEntityForms(registry: EntityRouteRegistry, path: string): void {
+export function startCurrentEntityForms(
+  registry: EntityRouteRegistry, path: string, runtimeForms?: Pick<RuntimeFormAnswers, 'ask'>,
+): void {
   const opensForm = /\/form\/?$/.test(path);
   for (const name of currentEntityCandidates(path)) {
     if (!registry.isRegistered(name)) continue;
     registry.ensureLoaded(name);
     // A form URL also asks for the form itself, which starts as soon as the
-    // registration above says where it lives.
-    if (opensForm) registry.loadForm(name);
+    // registration above says where it lives, and whether the entity opens a
+    // metadata form instead, which the router waits on before showing either.
+    if (opensForm) {
+      registry.loadForm(name);
+      runtimeForms?.ask(name);
+    }
   }
 }
 

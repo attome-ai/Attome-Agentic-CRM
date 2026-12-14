@@ -3,6 +3,7 @@ import { SdkService } from '@attome/base';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { RuntimeFormAnswers } from '@attome/xrm/core/entity/data';
 import { RuntimeFormSwitch } from './runtime-form-switch';
 
 function make(get: ReturnType<typeof vi.fn>): RuntimeFormSwitch {
@@ -29,5 +30,18 @@ describe('RuntimeFormSwitch (A12-T5)', () => {
     const forms = make(vi.fn().mockReturnValue(of({ items: [] })));
     forms.formFor('account');
     expect(forms.formFor('account')).toBeNull();
+  });
+});
+
+describe('RuntimeFormAnswers (AA14-T6)', () => {
+  it('asks early once, and formFor then reuses that question', () => {
+    const get = vi.fn().mockReturnValue(of({ form_id: 'f2' }));
+    TestBed.configureTestingModule({ providers: [{ provide: SdkService, useValue: { get } }] });
+    const answers = TestBed.inject(RuntimeFormAnswers);
+    answers.ask('deal');
+    answers.ask('deal');
+    expect(answers.formFor('deal')).toBe('f2');
+    expect(TestBed.inject(RuntimeFormSwitch).formFor('deal')).toBe('f2');
+    expect(get).toHaveBeenCalledTimes(1);
   });
 });
