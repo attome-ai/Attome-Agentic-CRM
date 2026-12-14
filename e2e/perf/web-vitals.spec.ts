@@ -26,7 +26,18 @@ const SCREENS: { name: string; path: string }[] = [
 
 const RESULTS = join(__dirname, 'results.json');
 
-interface Vitals { lcp: number; inp: number }
+/**
+ * Where an LCP went, for the next person who has to bring it down: the
+ * element that painted last, and every resource the page fetched before it,
+ * with when it started and finished (ms from navigation) and its bytes.
+ */
+interface Trace {
+  lcp_element: string;
+  first_contentful_paint: number;
+  resources: { name: string; kind: string; start: number; end: number; bytes: number }[];
+}
+
+interface Vitals { lcp: number; inp: number; trace?: Trace }
 
 function record(name: string, vitals: Vitals): void {
   mkdirSync(dirname(RESULTS), { recursive: true });
@@ -54,11 +65,18 @@ for (const screen of SCREENS) {
     });
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     await page.addInitScript(() => {
-      const w = window as unknown as { __lcp: number; __inp: number };
+      const w = window as unknown as { __lcp: number; __inp: number; __lcpElement: string };
       w.__lcp = 0;
       w.__inp = 0;
+      w.__lcpElement = '';
       new PerformanceObserver(list => {
-        for (const entry of list.getEntries()) w.__lcp = entry.startTime;
+        for (const entry of list.getEntries()) {
+          w.__lcp = entry.startTime;
+          const el = (entry as PerformanceEntry & { element?: Element | null }).element;
+          w.__lcpElement = el
+            ? `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}${el.classList.length ? `.${[...el.classList].join('.')}` : ''} "${(el.textContent ?? '').trim().slice(0, 40)}"`
+            : '';
+        }
       }).observe({ type: 'largest-contentful-paint', buffered: true });
       new PerformanceObserver(list => {
         for (const entry of list.getEntries()) w.__inp = Math.max(w.__inp, entry.duration);
@@ -68,13 +86,31 @@ for (const screen of SCREENS) {
     await page.goto(screen.path);
     await page.waitForLoadState('networkidle');
     const lcp = await page.evaluate(() => (window as unknown as { __lcp: number }).__lcp);
+    const trace = await page.evaluate((until: number): Trace => {
+      const w = window as unknown as { __lcpElement: string };
+      const fcp = performance.getEntriesByName('first-contentful-paint')[0];
+      const resources = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+        .filter(r => r.startTime <= until)
+        .map(r => ({
+          name: new URL(r.name).pathname,
+          kind: r.initiatorType,
+          start: Math.round(r.startTime),
+          end: Math.round(r.responseEnd),
+          bytes: r.transferSize,
+        }));
+      return {
+        lcp_element: w.__lcpElement,
+        first_contentful_paint: Math.round(fcp?.startTime ?? 0),
+        resources,
+      };
+    }, lcp);
     // Two interactions: a key press and a click on the page's main area.
     await page.keyboard.press('Tab');
     await page.mouse.click(10, 200);
     await page.waitForTimeout(500);
     const inp = await page.evaluate(() => (window as unknown as { __inp: number }).__inp);
 
-    record(screen.name, { lcp: Math.round(lcp), inp: Math.round(inp) });
+    record(screen.name, { lcp: Math.round(lcp), inp: Math.round(inp), trace });
     expect(lcp, `${screen.name} LCP`).toBeLessThanOrEqual(LCP_LIMIT_MS);
     expect(inp, `${screen.name} INP`).toBeLessThanOrEqual(INP_LIMIT_MS);
   });
