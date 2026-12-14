@@ -87,4 +87,14 @@ for (const [screen, r] of Object.entries(results)) {
     if (st.length) console.log(`      static:  ${st.join(' ')}`);
     if (dy.length) console.log(`      dynamic: ${dy.length} chunks`);
   }
+  // The API calls and other non-script fetches before LCP, in order: a list
+  // that waits on its schema, then its views, then its records shows here as
+  // a staircase.
+  const calls = (r.trace?.resources ?? [])
+    .filter(x => !x.name.endsWith('.js') && !x.name.endsWith('.css') && !/\.(woff2?|png|svg|ico)$/.test(x.name))
+    .sort((a, b) => a.start - b.start);
+  for (const c of calls) {
+    const url = new URL(c.name);
+    console.log(`${String(Math.round(c.start)).padStart(6)}-${String(Math.round(c.end)).padStart(5)} ms ${c.kind} ${url.pathname}${url.search}`);
+  }
 }
