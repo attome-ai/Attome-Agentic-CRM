@@ -252,7 +252,7 @@ fn full_load_then_catch_up_keeps_links_and_history() {
                           "fields": [field("Surname", "text", None),
                                      field("AccountId", "lookup", Some(&account))] },
                     ],
-                    "users": [{ "id": "005C", "name": "Creator", "email": creator_email }],
+                    "users": [{ "id": "005C", "name": "Creator", "email": creator_email, "active": true }],
                 } })),
             )
             .await;
