@@ -2,7 +2,7 @@ import {
   ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, OnInit, signal, untracked, viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterOutlet } from '@angular/router';
+import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import {
   AuthService, BrandService, CommandRegistry, IdleSessionService, IdleWarningComponent, LangService,
   ShortcutRegistry, TranslatePipe, UiTextOverrides, isTypingTarget,
@@ -112,6 +112,11 @@ const PALETTE_RECORDS = 8;
  * sidebar *fetch* rather than pushing it down, because quick search searches
  * the same tree and one request should feed both.
  */
+/** AA14-T6: how long after the first navigation the shell's tools wait. */
+export const SHELL_TOOLS_DELAY_MS = 800;
+/** AA14-T6: and then how long at most for an idle moment. */
+export const SHELL_TOOLS_IDLE_TIMEOUT_MS = 2_000;
+
 @Component({
   selector:   'xrm-shell',
   standalone: true,
@@ -146,6 +151,14 @@ export class ShellComponent implements OnInit {
   private readonly idle = inject(IdleSessionService);
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
+  /**
+   * AA14-T6: the header's tools and the shell's overlays (`@defer (when
+   * toolsReady())`) load once the first screen has had the network: a short
+   * while after the first navigation ends, at the browser's next idle moment.
+   * `on idle` alone fired while the screen's own code and data were still
+   * downloading, since a browser waiting on the network reads as idle.
+   */
+  protected readonly toolsReady = signal(false);
   readonly shortcutRegistry = inject(ShortcutRegistry);
   /** B10-T2: the `?` help listing the shortcuts that work here. */
   readonly shortcutsOpen = signal(false);
@@ -215,7 +228,25 @@ export class ShellComponent implements OnInit {
   readonly qsRecords = signal<QsItem[]>([]);
   private recordTimer: ReturnType<typeof setTimeout> | null = null;
 
+  private scheduleTools(): void {
+    if (typeof window === 'undefined') return;
+    const idle = (globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
+      .requestIdleCallback;
+    const ready = () => this.toolsReady.set(true);
+    const start = () => setTimeout(
+      () => (idle ? idle(ready, { timeout: SHELL_TOOLS_IDLE_TIMEOUT_MS }) : ready()), SHELL_TOOLS_DELAY_MS);
+    // The first navigation may have ended before the shell was created.
+    if (this.router.navigated) { start(); return; }
+    const subscription = this.router.events.subscribe(event => {
+      if (!(event instanceof NavigationEnd)) return;
+      subscription.unsubscribe();
+      start();
+    });
+    this.destroyRef.onDestroy(() => subscription.unsubscribe());
+  }
+
   constructor() {
+    this.scheduleTools();
     // B10-T1: search records a moment after typing stops.
     effect(() => {
       const raw = this.quickSearchOpen() ? this.qsQuery() : null;

@@ -33,16 +33,16 @@
           <!-- AA14-T6: the header's tools load once the first screen is up; the
                placeholder keeps their room so nothing moves when they arrive.
                The copilot launcher stays eager: the shell queries it by class. -->
-          @defer (on idle) {
+          @defer (when toolsReady()) {
           <!-- Solution 7 (D-785): dev-only, admin-only open-changeset picker -->
           <xrm-changeset-indicator data-advanced />
           <!-- T5-T7: admin-only Develop workspace picker -->
           <xrm-workspace-picker data-advanced />
           }
-          @defer (on idle) { <xrm-sync-status /> }
-          @defer (on idle) { <xrm-app-switcher (appChanged)="onAppChanged($event)" /> }
+          @defer (when toolsReady()) { <xrm-sync-status /> }
+          @defer (when toolsReady()) { <xrm-app-switcher (appChanged)="onAppChanged($event)" /> }
           <xrm-copilot-launcher />
-          @defer (on idle) {
+          @defer (when toolsReady()) {
           <xrm-softphone-launcher />
           <xrm-favourites />
           <attome-notification-bell />
@@ -63,11 +63,11 @@
       <xrm-workspace-banner />
       <xrm-status-banner />
       <!-- B18-T14: an offline change the sync could not apply. -->
-      @defer (on idle) { <xrm-offline-problems /> }
+      @defer (when toolsReady()) { <xrm-offline-problems /> }
       <!-- X12-T3: until the deployment has a country, a way to the first-run wizard. -->
-      @defer (on idle) { <xrm-first-run-prompt /> }
+      @defer (when toolsReady()) { <xrm-first-run-prompt /> }
       <!-- B14-T1: the running guided tour. -->
-      @defer (on idle) { <xrm-tour-overlay /> }
+      @defer (when toolsReady()) { <xrm-tour-overlay /> }
       <!-- Q8-T9: a minute's warning before an idle sign-out. -->
       <base-idle-warning />
       <router-outlet />
