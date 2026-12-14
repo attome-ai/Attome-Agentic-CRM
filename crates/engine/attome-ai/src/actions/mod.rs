@@ -58,6 +58,8 @@ pub mod draft_model;
 pub mod duplicates;
 /// Z11-T12: expression.validate and expression.spec.
 pub mod expression;
+/// AD9-T1: a record hook extension and its tests, written from a description.
+pub mod extension_draft;
 pub mod extract_document;
 /// T6-T4: customer flags as agent tools.
 pub mod flags;
@@ -66,8 +68,6 @@ pub mod flags;
 pub mod flow_draft;
 pub mod followup;
 pub mod form_draft;
-/// AD9-T1: a record hook extension and its tests, written from a description.
-pub mod extension_draft;
 /// AD5-T1: model.from_files, a model from several sheets and their import.
 pub mod from_files;
 /// L3-T8: governance.list_overdue, governance.propose_domains, governance.draft_policy.
