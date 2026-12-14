@@ -21,7 +21,7 @@ import { EntityRecordResponse, EntityService } from '@attome/xrm/core/entity/dat
 import { entityFormRoute, entityListRoute } from '@attome/xrm/core/entity/data';
 import { RecordChange, RecordChangeNotifier } from '@attome/xrm/core/entity/fields';
 import { DuplicatesService } from '@attome/xrm/core/admin/data';
-import { DuplicateNotice, duplicateWarningsOf } from '../duplicate-banner/duplicate-notice';
+import { DuplicateNotice, duplicateWarningsOf } from '@attome/xrm/core/entity/data';
 import { ConflictChoices } from '@attome/xrm/core/entity/kit';
 import { fieldValidators } from '@attome/xrm/core/entity/kit';
 import { actionAllowed } from '@attome/xrm/core/entity/kit';

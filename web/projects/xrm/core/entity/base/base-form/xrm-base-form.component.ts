@@ -4,7 +4,7 @@ import { LangService, TranslatePipe } from '@attome/base';
 import { XRM_FIELD_POLICY, XrmFieldPolicy } from '@attome/xrm/core/entity/kit';
 import { ConflictDialogComponent } from '@attome/xrm/core/entity/kit';
 import { PendingTimersComponent } from '../../pending-timers/pending-timers.component';
-import { DuplicateBannerComponent } from '../../duplicate-banner/duplicate-banner.component';
+import { DuplicateBannerSlotComponent } from './duplicate-banner-slot.component';
 import { PredictionBannerComponent } from '../../prediction-banner/prediction-banner.component';
 import { RecordChangedBannerComponent } from '../../record-changed-banner/record-changed-banner.component';
 import { RecordAccessActionsComponent } from '@attome/xrm/core/entity/kit';
@@ -63,7 +63,7 @@ import { XrmTabDirective } from './xrm-tab.directive';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     RecordAncestorsComponent,
-    NgTemplateOutlet, TranslatePipe, DuplicateBannerComponent, PredictionBannerComponent,
+    NgTemplateOutlet, TranslatePipe, DuplicateBannerSlotComponent, PredictionBannerComponent,
     RecordChangedBannerComponent, ConflictDialogComponent, PendingTimersComponent,
     RecordAccessActionsComponent, SaveAsTemplateComponent, RecordTabPanelsComponent, RemindMeComponent, FollowButtonComponent, RecordTagsComponent,
     StageBarComponent, RecordCodeComponent, ActionBarComponent,

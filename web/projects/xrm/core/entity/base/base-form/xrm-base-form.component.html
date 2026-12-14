@@ -115,8 +115,8 @@
       <xrm-record-changed-banner [entity]="f.name()" [recordId]="f.id()"
                                  [rowVersion]="f.loadedVersion()" (reload)="f.reload()" />
       <!-- D-432 / A15 — a save refused or warned as a likely duplicate, and open candidates. -->
-      <xrm-duplicate-banner [entity]="f.name()" [recordId]="f.id()" [notice]="f.duplicateNotice()"
-                            (saveWithReason)="f.saveWithDuplicateReason($event)" (changed)="f.reload()" />
+      <xrm-duplicate-banner-slot [entity]="f.name()" [recordId]="f.id()" [notice]="f.duplicateNotice()"
+                                 (saveWithReason)="f.saveWithDuplicateReason($event)" (changed)="f.reload()" />
 
       <!-- M10-T4 — what is waiting to happen to this record; nothing when none. -->
       @if (f.id()) {

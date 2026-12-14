@@ -7,7 +7,7 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DuplicateBannerComponent } from './duplicate-banner.component';
-import { DuplicateNotice, duplicateWarningsOf } from './duplicate-notice';
+import { DuplicateNotice, duplicateWarningsOf } from '@attome/xrm/core/entity/data';
 
 describe('DuplicateBannerComponent (A15-T4/T10)', () => {
   function setUp(notice: DuplicateNotice | null) {

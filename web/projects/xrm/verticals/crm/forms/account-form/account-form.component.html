@@ -15,7 +15,8 @@
     </section>
     @if (id(); as recordId) {
       <!-- G15-T1 — the customer's open work, timeline and AI summary. -->
-      <xrm-customer-360 entity="account" [recordId]="recordId" />
+      <!-- AA14-T6: after the form has rendered. -->
+      @defer (on idle) { <xrm-customer-360 entity="account" [recordId]="recordId" /> }
     }
   </ng-template>
 </xrm-base-form>

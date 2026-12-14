@@ -6,7 +6,7 @@ import {
   CandidateExplanation, DuplicateCandidate, DuplicateStats, DuplicatesService, MATCH_COMPARATORS,
   MatchComparator, MatchField, MatchRule, MergeResponse, ON_SAVE_MODES, OnSave, RulePreview,
 } from '@attome/xrm/core/admin/data';
-import { MergeDialogComponent, MergeUndoBarComponent } from '@attome/xrm/core/entity';
+import { MergeDialogComponent, MergeUndoBarComponent } from '@attome/xrm/core/entity/duplicates';
 
 /** Catalogue keys, spelled out so the catalogue coverage check sees each one. */
 const COMPARATOR_KEYS: Record<MatchComparator, string> = {

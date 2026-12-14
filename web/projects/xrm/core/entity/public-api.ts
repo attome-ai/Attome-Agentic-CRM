@@ -18,7 +18,6 @@ export type { PollOptions }           from '@attome/xrm/core/entity/kit';
 // relationship. NOT `RelatedGridComponent`: see the component's own doc
 // comment for why a `_mm_`-table-registered-as-an-entity subgrid and a
 // dedicated-join-table subgrid need two different mechanisms.
-export { RelationshipGridComponent }  from './relationship-grid/relationship-grid.component';
 export { ShareTargetComponent } from './share-target/share-target.component';
 // U4 (D-602) — "Remind me" on the record form header.
 export { RemindMeComponent, REMINDER_ENTITY } from './reminders/remind-me.component';
@@ -40,7 +39,6 @@ export type {
 // hand-written form to carry it) UserFormComponent — see the component's
 // own doc comment.
 // M24 (D-428) — generic "Consent" tab, mounted by EntityFormComponent.
-export { TeamRolesPanelComponent }      from './team-roles-panel/team-roles-panel.component';
 // D-429/M64 — the kanban/calendar/timeline view kinds live in
 // `@attome/xrm/core/entity/views` (U13 moved them out to keep this entry's
 // shared widget chunk inside the lazy-chunk budget).
@@ -61,11 +59,8 @@ export { ConflictDialogComponent }      from '@attome/xrm/core/entity/kit';
 export { PendingTimersComponent }       from './pending-timers/pending-timers.component';
 export type { PendingTimer }           from './pending-timers/pending-timers.component';
 export type { ConflictChoice, ConflictChoices } from '@attome/xrm/core/entity/kit';
-export { DuplicateBannerComponent }     from './duplicate-banner/duplicate-banner.component';
-export { duplicateWarningsOf }          from './duplicate-banner/duplicate-notice';
-export type { DuplicateNotice }         from './duplicate-banner/duplicate-notice';
-export { MergeDialogComponent }         from './merge-dialog/merge-dialog.component';
-export { MergeUndoBarComponent }        from './merge-dialog/merge-undo-bar.component';
+export { duplicateWarningsOf }          from '@attome/xrm/core/entity/data';
+export type { DuplicateNotice }         from '@attome/xrm/core/entity/data';
 export { RecordChangedBannerComponent } from './record-changed-banner/record-changed-banner.component';
 export type { ServerChange }            from './record-changed-banner/record-changed-banner.component';
 // M36 Phase 0+1 (Predictive Intelligence, D-473) — the record form's
@@ -167,8 +162,6 @@ export { provideAttomeXrm }           from './services/provide';
 
 // G15-T1: the customer 360 panel, on the account and contact pages and in the
 // agent workspace's context panel.
-export { Customer360Component, SECTION_ROWS, sectionsFor } from './customer-360/customer-360.component';
-export type { Customer360Filter, Customer360Section } from './customer-360/customer-360.component';
 // A8-T5: the polymorphic lookup picker.
 export { PolymorphicLookupComponent } from '@attome/xrm/core/entity/fields';
 // A2-T5: the multi-lookup chips over a many-to-many relationship.

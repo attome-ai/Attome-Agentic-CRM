@@ -5,7 +5,7 @@ import { DuplicateCandidate, DuplicatesService, MergeResponse } from '@attome/xr
 import { MergeDialogComponent } from '../merge-dialog/merge-dialog.component';
 import { MergeUndoBarComponent } from '../merge-dialog/merge-undo-bar.component';
 import { entityFormRoute } from '@attome/xrm/core/entity/data';
-import { DuplicateNotice } from './duplicate-notice';
+import { DuplicateNotice } from '@attome/xrm/core/entity/data';
 
 /**
  * D-432 / M13 — the record form's duplicate banner, in two parts.
@@ -26,7 +26,7 @@ import { DuplicateNotice } from './duplicate-notice';
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, TranslatePipe, MergeDialogComponent, MergeUndoBarComponent],
-  styleUrls: ['../../../styles/inline-actions.css', './duplicate-banner.component.css'],
+  styleUrls: ['../../../../styles/inline-actions.css', './duplicate-banner.component.css'],
   templateUrl: './duplicate-banner.component.html',
 })
 export class DuplicateBannerComponent {
