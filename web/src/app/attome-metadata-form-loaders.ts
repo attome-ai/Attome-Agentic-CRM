@@ -2,7 +2,7 @@ import {
   ENVIRONMENT_INITIALIZER, EnvironmentInjector, EnvironmentProviders, inject,
   makeEnvironmentProviders, runInInjectionContext,
 } from '@angular/core';
-import { EntityRouteRegistry, RuntimeFormAnswers } from '@attome/xrm/core/entity/data';
+import { EntityRouteRegistry, EntityService, RuntimeFormAnswers } from '@attome/xrm/core/entity/data';
 import { VERTICAL_ENTITY_MODULES } from './vertical-entity-modules';
 import { currentEntityCandidates } from './xrm-shell.load';
 
@@ -220,6 +220,7 @@ export function provideXrmEntityFormLoaders(): EnvironmentProviders {
         registerLoaders(registry, inject(EnvironmentInjector));
         startCurrentEntityForms(
           registry, typeof location === 'undefined' ? '' : location.pathname, inject(RuntimeFormAnswers),
+          inject(EntityService),
         );
       },
       multi: true,
@@ -238,6 +239,7 @@ export function provideXrmEntityFormLoaders(): EnvironmentProviders {
  */
 export function startCurrentEntityForms(
   registry: EntityRouteRegistry, path: string, runtimeForms?: Pick<RuntimeFormAnswers, 'ask'>,
+  entities?: Pick<EntityService, 'getSchema'>,
 ): void {
   const opensForm = /\/form\/?$/.test(path);
   for (const name of currentEntityCandidates(path)) {
@@ -249,6 +251,11 @@ export function startCurrentEntityForms(
     if (opensForm) {
       registry.loadForm(name);
       runtimeForms?.ask(name);
+      // The schema every record form loads first: asked for now, beside the
+      // code, instead of once the form exists. `getSchema` shares the request
+      // (and its answer) with the form's own call; a failure is the form's
+      // to report, which retries.
+      entities?.getSchema(name).subscribe({ error: () => undefined });
     }
   }
 }

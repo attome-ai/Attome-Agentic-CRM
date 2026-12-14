@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { of } from 'rxjs';
 
 import type { EntityRouteRegistry } from '@attome/xrm/core/entity/data';
 
@@ -48,5 +49,17 @@ describe('startCurrentEntityForms (AA14-T6)', () => {
     startCurrentEntityForms(registry, '/xrm/entity/account/list', { ask });
     startCurrentEntityForms(registry, '/xrm/crm/account/form', { ask });
     expect(ask.mock.calls).toEqual([['account']]);
+  });
+
+  it('asks for the schema of a form URL\'s registered entity only', () => {
+    const getSchema = vi.fn(() => of({}));
+    const registry = {
+      isRegistered: (name: string) => name === 'account',
+      ensureLoaded: vi.fn(),
+      loadForm: vi.fn(),
+    } as unknown as EntityRouteRegistry;
+    startCurrentEntityForms(registry, '/xrm/entity/account/list', undefined, { getSchema } as never);
+    startCurrentEntityForms(registry, '/xrm/crm/account/form', undefined, { getSchema } as never);
+    expect(getSchema.mock.calls).toEqual([['account']]);
   });
 });
