@@ -39,8 +39,8 @@ use attome_document::import_routes::{Withdrawn, withdraw_import};
 use attome_integration::connector::adapters::migration_connect::NamedSource;
 use attome_integration::connector::adapters::migration_mapping::{MapAction, ModelMapping};
 use attome_integration::connector::adapters::migration_waves::{
-    MetadataStep, OWNER, SOURCE_ID, Wave, import_mapping, import_row, key_attribute, load_order,
-    metadata_steps, next_wave, owner_of,
+    CREATED_AT, CREATED_BY, MetadataStep, OWNER, SOURCE_ID, Wave, created_of, import_mapping,
+    import_row, key_attribute, load_order, metadata_steps, next_wave, owner_of,
 };
 use attome_server::authz::{Authorized, Privilege, area};
 use attome_types::{AppError, ErrorResponse, PaginatedResponse};
@@ -385,7 +385,12 @@ async fn load(
         };
         let import = serde_json::to_value(import_mapping(entity, &mapping, kind))
             .map_err(AppError::internal)?;
-        let mut header = vec![SOURCE_ID.to_owned(), OWNER.to_owned()];
+        let mut header = vec![
+            SOURCE_ID.to_owned(),
+            OWNER.to_owned(),
+            CREATED_AT.to_owned(),
+            CREATED_BY.to_owned(),
+        ];
         header.extend(
             entity
                 .attributes
@@ -407,6 +412,13 @@ async fn load(
                         let mut row = import_row(r, entity);
                         if let Some(owner) = owner_of(r, kind, &mapping.users) {
                             row.insert(OWNER.to_owned(), Value::String(owner));
+                        }
+                        let (created_at, created_by) = created_of(r, kind, &mapping.users);
+                        if let Some(at) = created_at {
+                            row.insert(CREATED_AT.to_owned(), Value::String(at));
+                        }
+                        if let Some(by) = created_by {
+                            row.insert(CREATED_BY.to_owned(), Value::String(by));
                         }
                         header
                             .iter()

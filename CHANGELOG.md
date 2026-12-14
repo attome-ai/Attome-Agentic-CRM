@@ -25,6 +25,11 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `attome_metric.certify`.
 
 ### Added
+- A record a migration wave creates keeps when and by whom the source created it (A24-T4): the
+  source's creation time (not in the future) restamps `created_at`, and its creator, when they map
+  to an active user here, is `created_by`, beside the owner it already kept. Only a migration
+  wave's import does this; an uploaded file's `__created_at` and `__created_by` columns are never
+  read. Odoo's `[id, name]` people now map too.
 - `attome release --check --trivy` (AC7-T3): the step `trivy_scan` scans the checkout with
   `trivy fs` (lockfile vulnerabilities, `deploy/` misconfigurations, secrets) and fails on a
   CRITICAL or HIGH finding not waived in `.trivyignore.yaml`; the JSON goes to

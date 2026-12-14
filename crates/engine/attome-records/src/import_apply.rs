@@ -72,6 +72,38 @@ struct StageRow {
     /// a job the migration wave made carries one; an uploaded file's
     /// `__owner` column is never read.
     owner: Option<String>,
+    /// A24-T4 step 3: when the source created the record (RFC 3339) and the
+    /// user account here its creator maps to, the staged `__created_at` and
+    /// `__created_by` cells, read on the same terms as `owner`.
+    created_at: Option<String>,
+    created_by: Option<String>,
+}
+
+/// A staged user account id when it names an active user here.
+async fn active_user(
+    tx: &mut attome_db::Tx<'_>,
+    cell: Option<&str>,
+) -> Result<Option<Uuid>, AppError> {
+    let Some(id) = cell.and_then(|c| Uuid::parse_str(c.trim()).ok()) else {
+        return Ok(None);
+    };
+    let active: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM user_account WHERE id = $1 AND is_active IS NOT FALSE)",
+    )
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(active.then_some(id))
+}
+
+/// A staged creation time, refused when it is not RFC 3339 or lies in the
+/// future (a source clock ahead of ours keeps the import's own time).
+fn created_time(cell: Option<&str>) -> Option<chrono::DateTime<chrono::Utc>> {
+    let at = chrono::DateTime::parse_from_rfc3339(cell?.trim())
+        .ok()?
+        .with_timezone(&chrono::Utc);
+    (at <= chrono::Utc::now()).then_some(at)
 }
 
 /// The entity an import writes, resolved once per run.
@@ -200,27 +232,13 @@ async fn apply_row(
     let user_id = ctx.user_id;
     let (mutation, operation, version_before) = match row.action.as_deref() {
         Some("create") => {
-            // A24-T4: a migrated record keeps its owner when the source
-            // owner maps to an active user account here.
-            let owner = match row
-                .owner
-                .as_deref()
-                .and_then(|o| Uuid::parse_str(o.trim()).ok())
-            {
-                Some(owner) => {
-                    let active: bool = sqlx::query_scalar(
-                        "SELECT EXISTS(SELECT 1 FROM user_account WHERE id = $1 AND is_active IS NOT FALSE)",
-                    )
-                    .bind(owner)
-                    .fetch_one(&mut **tx)
-                    .await
-                    .map_err(AppError::internal)?;
-                    active.then_some(owner)
-                }
-                None => None,
-            };
+            // A24-T4: a migrated record keeps its owner and its creator
+            // when the source's map to active user accounts here.
+            let owner = active_user(tx, row.owner.as_deref()).await?;
+            let creator = active_user(tx, row.created_by.as_deref()).await?;
             let stamp = entity_mutation::CreateStamp {
                 owner_ref: owner.unwrap_or(user_id),
+                created_by: Some(creator.unwrap_or(user_id)),
                 ..entity_mutation::CreateStamp::staff(user_id, org_ref)
             };
             let created = entity_mutation::with_defaults(
@@ -242,6 +260,21 @@ async fn apply_row(
             if let Some(owner) = owner.filter(|o| *o != user_id) {
                 entity_crud::grant_creator_share(tx, target.entity_id, created.record_id, owner)
                     .await?;
+            }
+            // A24-T4 step 3: and when the source created it. `created_at`
+            // is provenance no record write may set (it defaults to now()),
+            // so only a migration wave's import restamps it, here, in the
+            // row's own transaction.
+            if let Some(at) = created_time(row.created_at.as_deref()) {
+                sqlx::query(&format!(
+                    "UPDATE {table} SET created_at = $1 WHERE id = $2",
+                    table = attome_core::quote_ident(&target.entity_name)
+                ))
+                .bind(at)
+                .bind(created.record_id)
+                .execute(&mut **tx)
+                .await
+                .map_err(AppError::internal)?;
             }
             (created, AuditOperation::Create, None)
         }
@@ -536,7 +569,9 @@ pub async fn apply(state: &EngineState, job_id: Uuid) -> Result<ApplyCounts, App
     loop {
         let rows: Vec<StageRow> = sqlx::query_as(
             "SELECT s.row_no, s.mapped, s.action, s.record_id, s.record_row_version, \
-                    CASE WHEN j.counts->>'source' = 'migration' THEN s.raw->>'__owner' END AS owner \
+                    CASE WHEN j.counts->>'source' = 'migration' THEN s.raw->>'__owner' END AS owner, \
+                    CASE WHEN j.counts->>'source' = 'migration' THEN s.raw->>'__created_at' END AS created_at, \
+                    CASE WHEN j.counts->>'source' = 'migration' THEN s.raw->>'__created_by' END AS created_by \
                FROM import_stage s JOIN import_job j ON j.id = s.job_id \
               WHERE s.job_id = $1 AND s.status = 'valid' AND s.action IN ('create', 'update') \
                 AND NOT EXISTS (SELECT 1 FROM import_row r \
@@ -626,7 +661,20 @@ mod tests {
             record_id: None,
             record_row_version: None,
             owner: None,
+            created_at: None,
+            created_by: None,
         };
+        assert_eq!(
+            created_time(Some("2021-03-04T05:06:07.000000Z")).map(|t| t.timestamp()),
+            Some(1_614_834_367)
+        );
+        assert_eq!(
+            created_time(Some("2999-01-01T00:00:00Z")),
+            None,
+            "the future"
+        );
+        assert_eq!(created_time(Some("yesterday")), None);
+        assert_eq!(created_time(None), None);
         assert_eq!(Value::Object(body_of(&row)), json!({"title": "a"}));
         assert_eq!(row_version_of(Some(&json!({"row_version": 3}))), Some(3));
     }
