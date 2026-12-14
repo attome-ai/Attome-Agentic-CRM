@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { BusinessRuleClient } from '@attome/xrm/core/admin/data';
-import { fieldKindResolver } from '../kit/business-rules/business-rule-condition';
-import { computeFieldPolicies, reconcileAllowed } from '../kit/business-rules/field-policy';
+import { fieldKindResolver } from '../rules/business-rule-condition';
+import { computeFieldPolicies, reconcileAllowed } from '../rules/field-policy';
 
 const kindOf = fieldKindResolver([
   { name: 'region', field_type: 'choice', options: { choices: ['central', 'western'], multi: false } },

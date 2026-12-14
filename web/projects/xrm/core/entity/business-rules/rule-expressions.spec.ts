@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { BusinessRuleClient } from '@attome/xrm/core/admin/data';
-import { evaluateBusinessRuleCondition, fieldKindResolver, rulesTypesOf } from '../kit/business-rules/business-rule-condition';
-import { computeFieldPolicies, ruleExpressions } from '../kit/business-rules/field-policy';
+import { evaluateBusinessRuleCondition, fieldKindResolver, rulesTypesOf } from '../rules/business-rule-condition';
+import { computeFieldPolicies, ruleExpressions } from '../rules/field-policy';
 
 const kindOf = fieldKindResolver([
   { name: 'amount', field_type: 'number', options: null },

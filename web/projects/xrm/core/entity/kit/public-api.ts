@@ -11,10 +11,10 @@
 
 export { ActionBarComponent, actionLabel, appliesTo } from './action-bar/action-bar.component';
 export type { CatalogAction } from './action-bar/action-bar.component';
-export { evaluateBusinessRuleCondition, fieldKindResolver, rulesTypesOf } from './business-rules/business-rule-condition';
-export type { ConditionResult, FieldKindResolver } from './business-rules/business-rule-condition';
-export { FIELD_LOCKED_CODES, XRM_FIELD_POLICY, computeFieldPolicies, fieldErrorsFromApiError, isEmptyFieldValue, reconcileAllowed, ruleExpressions, ruleLabel, writeWarnings } from './business-rules/field-policy';
-export type { FieldLockEffect, FieldLockState, FieldPolicyOutcome, FieldRuleMessage, RuleWriteWarning, XrmFieldPolicy } from './business-rules/field-policy';
+export { evaluateBusinessRuleCondition, fieldKindResolver, rulesTypesOf } from '@attome/xrm/core/entity/rules';
+export type { ConditionResult, FieldKindResolver } from '@attome/xrm/core/entity/rules';
+export { FIELD_LOCKED_CODES, XRM_FIELD_POLICY, computeFieldPolicies, fieldErrorsFromApiError, isEmptyFieldValue, reconcileAllowed, ruleExpressions, ruleLabel, writeWarnings } from '@attome/xrm/core/entity/rules';
+export type { FieldLockEffect, FieldLockState, FieldPolicyOutcome, FieldRuleMessage, RuleWriteWarning, XrmFieldPolicy } from '@attome/xrm/core/entity/rules';
 export { ConflictDialogComponent } from './conflict-dialog/conflict-dialog.component';
 export type { ConflictChoice, ConflictChoices } from './conflict-dialog/conflict-dialog.component';
 export { fieldValidators } from './field/field-checks';

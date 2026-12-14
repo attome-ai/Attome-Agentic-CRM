@@ -8,7 +8,7 @@ import {
   computeFieldPolicies, fieldErrorsFromApiError, isEmptyFieldValue, writeWarnings,
   XRM_FIELD_POLICY, type FieldLockState, type XrmFieldPolicy,
 } from './field-policy';
-import { XrmFieldVisibleDirective } from '../../business-rules/field-visible.directive';
+import { XrmFieldVisibleDirective } from '../business-rules/field-visible.directive';
 
 const kindOf = fieldKindResolver([
   { name: 'status', field_type: 'choice', options: { choices: ['open', 'closed'], multi: false } },

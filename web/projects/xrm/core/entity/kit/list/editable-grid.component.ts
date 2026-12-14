@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, ou
 import { ApiError, LangService, TranslatePipe, VersionConflictState } from '@attome/base';
 import { EntityRecord, EntitySchema } from '@attome/xrm';
 import { concatMap, from, map, of, catchError, toArray } from 'rxjs';
-import { fieldErrorsFromApiError } from '../business-rules/field-policy';
+import { fieldErrorsFromApiError } from '@attome/xrm/core/entity/rules';
 import { ConflictChoices, ConflictDialogComponent } from '../conflict-dialog/conflict-dialog.component';
 import { EntityService } from '@attome/xrm/core/entity/data';
 import type { Col } from './entity-list.component';

@@ -11,8 +11,8 @@ import { FormControl, Validators } from '@angular/forms';
 import type { BusinessRuleClient } from '@attome/xrm/core/admin/data';
 import type { FieldSchema } from '@attome/xrm';
 
-import { fieldKindResolver } from '../business-rules/business-rule-condition';
-import { computeFieldPolicies, isEmptyFieldValue } from '../business-rules/field-policy';
+import { fieldKindResolver } from '@attome/xrm/core/entity/rules';
+import { computeFieldPolicies, isEmptyFieldValue } from '@attome/xrm/core/entity/rules';
 import { checkFailure, fieldValidators } from '../field/field-checks';
 
 /** One cell's issue: a catalogue key with its parameters, or a rule's own message. */

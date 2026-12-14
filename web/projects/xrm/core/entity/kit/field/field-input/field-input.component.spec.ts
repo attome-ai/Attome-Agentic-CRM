@@ -13,7 +13,7 @@ import { ScanService } from '@attome/base/scan';
 import { ReadTextService } from '../read-text.service';
 import {
   XRM_FIELD_POLICY, type FieldLockState, type FieldRuleMessage, type XrmFieldPolicy,
-} from '../../business-rules/field-policy';
+} from '../../../rules/field-policy';
 import { FieldSchema } from '@attome/xrm';
 
 // `FieldInputComponent` injects `CurrencyService` unconditionally (every

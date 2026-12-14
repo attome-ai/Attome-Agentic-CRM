@@ -8,7 +8,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
 ## [Unreleased]
 
 ### Breaking
-- `DocumentsPageComponent` moved from `@attome/xrm/core/entity/dispatcher` to `@attome/xrm/core/entity`, and the record list and its widgets moved to the new entry `@attome/xrm/core/entity/kit` (re-exported by `@attome/xrm/core/entity`), so the record list no longer downloads the record form (AA14-T6).
+- `DocumentsPageComponent` moved from `@attome/xrm/core/entity/dispatcher` to `@attome/xrm/core/entity`, and the record list and its widgets moved to the new entry `@attome/xrm/core/entity/kit`, and the business-rule interpreter to `@attome/xrm/core/entity/rules` (both re-exported by `@attome/xrm/core/entity`), so the record list no longer downloads the record form (AA14-T6).
 - `@attome/base` no longer exports `IdlePreloading`; use `prefetchWhenIdle(load)`. The web app has no route preloader: Angular's preloader built every route's injector after the first navigation, and each route's `provideLayerCatalog` then downloaded its whole module (AA14-T6).
 - `cache.backend = "memory"` is now refused at boot unless `ops.profile` is `solo` (AB5-T12): the
   in-process store is private to one node, so on the team, ha or scale profiles a second node would

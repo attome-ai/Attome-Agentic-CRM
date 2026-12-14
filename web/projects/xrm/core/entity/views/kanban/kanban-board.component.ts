@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
 import type { ChoiceOptions } from '@attome/xrm';
-import { EntityService } from '@attome/xrm/core/entity';
-import type { AvailableTransition } from '@attome/xrm/core/entity';
+import { EntityService } from '@attome/xrm/core/entity/data';
+import type { AvailableTransition } from '@attome/xrm/core/entity/data';
 import {
   AvailableView, KanbanViewMetadata, QueryService, ViewAdminService,
 } from '@attome/xrm/core/query/data';

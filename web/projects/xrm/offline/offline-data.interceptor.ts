@@ -4,7 +4,7 @@ import {
 import { inject } from '@angular/core';
 import { LangService } from '@attome/base';
 import type { BusinessRuleClient, EntitySchema } from '@attome/xrm';
-import { computeFieldPolicies, fieldKindResolver } from '@attome/xrm/core/entity';
+import { computeFieldPolicies, fieldKindResolver } from '@attome/xrm/core/entity/rules';
 import { Observable, catchError, defer, from, tap, throwError } from 'rxjs';
 
 import { OFFLINE_STORE, OfflineQueueService } from './offline-queue.service';

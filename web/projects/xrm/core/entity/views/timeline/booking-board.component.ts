@@ -5,7 +5,7 @@ import { ApiError, SdkService, LangService, Page, TranslatePipe } from '@attome/
 import { QueryService } from '@attome/xrm/core/query/data';
 import { catchError, forkJoin, of } from 'rxjs';
 
-import { EntityService } from '@attome/xrm/core/entity';
+import { EntityService } from '@attome/xrm/core/entity/data';
 
 const DAY_MS = 24 * 3600 * 1000;
 

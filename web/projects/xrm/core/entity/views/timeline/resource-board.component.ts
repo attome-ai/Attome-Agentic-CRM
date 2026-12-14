@@ -5,7 +5,7 @@ import { ApiError, SdkService, LangService, LiveChannel, LiveRecords, TranslateP
 import { QueryService } from '@attome/xrm/core/query/data';
 import { Observable, catchError, forkJoin, map, of } from 'rxjs';
 
-import { EntityService } from '@attome/xrm/core/entity';
+import { EntityService } from '@attome/xrm/core/entity/data';
 
 import { MapPoint, PointsMapComponent } from '../map/points-map.component';
 
