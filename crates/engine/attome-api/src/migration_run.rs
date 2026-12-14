@@ -19,8 +19,9 @@
 //!    load created and links resolve whichever record arrives first.
 //!
 //! The imports validate and apply on their own queue; the wave is `loaded`
-//! once every page is queued. Not yet: keeping the source's created-by,
-//! created-at and owner values (a migration write mode), and copying files.
+//! once every page is queued. A record a wave creates keeps the source's
+//! owner, creator and creation time (`import_apply`'s migration rows), and
+//! the files are copied once the imports applied (`migration_files`).
 //!
 //! A24-T5: each import a wave queues is recorded (`migration_wave_import`,
 //! migration 0309). `GET .../waves/{wave_id}/compare` reports, per target
@@ -38,6 +39,7 @@ use attome_core::changeset::{Recording, RecordingMode, RequestContext};
 use attome_document::import_routes::{Withdrawn, withdraw_import};
 use attome_integration::connector::adapters::migration_connect::NamedSource;
 use attome_integration::connector::adapters::migration_mapping::{MapAction, ModelMapping};
+use attome_integration::connector::adapters::migration_source::SourceConnector;
 use attome_integration::connector::adapters::migration_waves::{
     CREATED_AT, CREATED_BY, MetadataStep, OWNER, SOURCE_ID, Wave, created_of, import_mapping,
     import_row, key_attribute, load_order, metadata_steps, next_wave, owner_of,
@@ -297,6 +299,26 @@ async fn set_status(
 /// Runs wave `wave_id` (the job's body). A failure marks the wave `failed`
 /// with the reason and is returned to the queue.
 pub async fn run_wave(state: &EngineState, wave_id: Uuid) -> Result<(), AppError> {
+    run_wave_from(state, wave_id, None).await
+}
+
+/// [`run_wave`] reading from `source` (its kind and connector) instead of
+/// the connection the wave's system names: for tests with an in-memory
+/// source; the job always passes `None`.
+pub async fn run_wave_with(
+    state: &EngineState,
+    wave_id: Uuid,
+    kind: &str,
+    connector: &mut dyn SourceConnector,
+) -> Result<(), AppError> {
+    run_wave_from(state, wave_id, Some((kind, connector))).await
+}
+
+async fn run_wave_from(
+    state: &EngineState,
+    wave_id: Uuid,
+    source: Option<(&str, &mut dyn SourceConnector)>,
+) -> Result<(), AppError> {
     // project_id, system, since, created_by, kind
     type Claimed = (Uuid, String, Option<DateTime<Utc>>, Uuid, String);
     let claimed: Option<Claimed> = sqlx::query_as(
@@ -313,17 +335,39 @@ pub async fn run_wave(state: &EngineState, wave_id: Uuid) -> Result<(), AppError
         return Ok(());
     };
     let mut counts = json!({ "metadata_steps": 0, "entities": 0, "rows": 0, "imports": 0 });
-    match load(
-        state,
-        wave_id,
-        project_id,
-        &system,
-        since,
-        actor,
-        &mut counts,
-    )
-    .await
-    {
+    let loaded = match source {
+        Some((kind, connector)) => {
+            load(
+                state,
+                wave_id,
+                project_id,
+                kind,
+                connector,
+                since,
+                actor,
+                &mut counts,
+            )
+            .await
+        }
+        None => match NamedSource::open(state, &system).await {
+            Ok(named) => {
+                let mut connector = named.connector();
+                load(
+                    state,
+                    wave_id,
+                    project_id,
+                    named.kind.as_str(),
+                    connector.as_mut(),
+                    since,
+                    actor,
+                    &mut counts,
+                )
+                .await
+            }
+            Err(e) => Err(e),
+        },
+    };
+    match loaded {
         Ok(()) => {
             set_status(state, wave_id, "loaded", &counts, None).await?;
             // Then its files, once the imports it queued have applied.
@@ -342,11 +386,13 @@ fn bump(counts: &mut Value, key: &str, by: u64) {
     counts[key] = json!(now + by);
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn load(
     state: &EngineState,
     wave_id: Uuid,
     project_id: Uuid,
-    system: &str,
+    kind: &str,
+    connector: &mut dyn SourceConnector,
     since: Option<DateTime<Utc>>,
     actor: Uuid,
     counts: &mut Value,
@@ -359,8 +405,6 @@ async fn load(
             .map_err(AppError::internal)?
             .ok_or_else(|| AppError::Validation("the project has no model mapping".into()))?;
     let mapping: ModelMapping = serde_json::from_value(mapping).map_err(AppError::internal)?;
-    let source = NamedSource::open(state, system).await?;
-    let kind = source.kind.as_str();
 
     // 1. The metadata.
     let recording = wave_recording(state, actor, wave_id);
@@ -374,7 +418,6 @@ async fn load(
 
     // 2. The records, dependencies first, a page at a time.
     let key = key_attribute(kind);
-    let mut connector = source.connector();
     for name in load_order(&mapping) {
         let Some(entity) = mapping
             .entities
