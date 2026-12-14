@@ -15,6 +15,11 @@ import type { Routes } from '@angular/router';
  */
 export function loadXrmShellRoutes(path: string = currentPath()): Promise<Routes> {
   import('@attome/xrm/core/i18n-en/first').catch(() => undefined);
+  // A screen that waits for the rest of the catalog (restOfXrmCatalog) starts
+  // it now too, not once the guard runs about 0.6 s later on Fast 3G.
+  if (!rendersWithFirstCatalog(path)) {
+    import('@attome/xrm/core/i18n-en/rest').catch(() => undefined);
+  }
   import('@attome/xrm/shell').catch(() => undefined);
   if (opensRecords(path)) {
     import('@attome/xrm/core/entity/dispatcher').catch(() => undefined);

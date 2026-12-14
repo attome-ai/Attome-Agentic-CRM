@@ -6,7 +6,7 @@ import type { Subscription } from 'rxjs';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
 import type { FieldSchema } from '@attome/xrm';
 import { EntityService } from '@attome/xrm/core/entity/data';
-import { FieldInputComponent } from '../field/field-input/field-input.component';
+import { FieldInputComponent } from '@attome/xrm/core/entity/fields';
 import type { ColumnFilterDraft, FilterKind, QueryFilter } from '@attome/xrm/core/entity/shared';
 import {
   AdvancedCondition, MAX_ADVANCED_CONDITIONS, advancedFindFields, choiceOptions, conditionKind,

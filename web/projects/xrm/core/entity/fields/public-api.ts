@@ -16,6 +16,4 @@ export * from './field/polymorphic-lookup/polymorphic-lookup.component';
 export * from './field/read-text.service';
 export * from './field/rich-text-editor/rich-text-editor.component';
 export * from './field/upload-pipeline';
-export * from './list/advanced-find-panel.component';
-export * from './list/bulk-edit-dialog.component';
 export * from './services/record-change-notifier.service';

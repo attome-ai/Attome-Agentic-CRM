@@ -37,17 +37,17 @@ import { liveRows } from './live-rows';
 // (`@defer` in the template), which keeps it out of the shared entity chunk
 // every bespoke form loads (scripts/chunk-budget.mjs). Referenced only by the
 // `imports` array, the `@defer` block and a type position, so it stays deferrable.
-import { BulkEditDialogComponent } from '@attome/xrm/core/entity/fields';
+import { BulkEditDialogComponent } from './bulk-edit-dialog.component';
 // Type-only, apart from the import above, which only `imports:` and the
 // template's `@defer` use, so the dialog stays out of the list's chunk (AA14-T6).
-import type { BulkEditDialogComponent as BulkEditDialog } from '@attome/xrm/core/entity/fields';
+import type { BulkEditDialogComponent as BulkEditDialog } from './bulk-edit-dialog.component';
 // AA10-T8: deferred the same way; the estimate-confirm step before a mass action.
 import { MassConfirmDialogComponent } from './mass-confirm-dialog.component';
 import type { MassRun } from './mass-confirm-dialog.component';
 import { filtersToCondition } from './mass-condition';
 // Deferred the same way (U12 Phase A, D-607): the advanced-find builder loads
 // the first time it is opened.
-import { AdvancedFindPanelComponent } from '@attome/xrm/core/entity/fields';
+import { AdvancedFindPanelComponent } from './advanced-find-panel.component';
 import { viewFilters } from '@attome/xrm/core/entity/shared';
 // U7 Phase A — admin-only Assign on the selection; renders nothing for a
 // non-admin, and its dialog is itself deferred.

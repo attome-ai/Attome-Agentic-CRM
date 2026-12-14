@@ -12,7 +12,7 @@ import type {
   BulkEditFilter, BulkEditOp, BulkEditOperation, BulkEditPreview, BulkEditRequest, BulkEditSubmitted,
   BulkOperationStatus, BulkRecordEnvelope,
 } from '@attome/xrm/core/entity/data';
-import { FieldInputComponent } from '../field/field-input/field-input.component';
+import { FieldInputComponent } from '@attome/xrm/core/entity/fields';
 import { BulkJobRunner, isBulkTerminal } from '@attome/xrm/core/entity/shared';
 
 // ── Bulk edit (PROD-12, B5-T4) — pure helpers ──
