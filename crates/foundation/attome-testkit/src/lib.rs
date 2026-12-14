@@ -11,7 +11,10 @@
 //! needs a migrated database on a server builds `attome_tmpl_<hash>` (every
 //! migration applied, the hash over the migrations' versions and checksums);
 //! every process then gets `CREATE DATABASE ... TEMPLATE` of it, which takes a
-//! fraction of a second instead of a full migration run.
+//! fraction of a second instead of a full migration run. With
+//! [`SEEDED_TEMPLATE_ENV`] set, attome-testapp goes one step further: its
+//! shared app starts from a copy of a template that already holds what a
+//! boot seeds ([`seeded_db_url`]).
 //!
 //! **Two databases, both empty of data.** [`test_db_url`] is bare: crates that
 //! test schema machinery (attome-db's migrator) apply their own fixtures to
@@ -365,6 +368,163 @@ fn create_database(admin_url: &str, name: &str, migrate_url: Option<&str>) -> Re
         // one migration 0009 makes.
         sqlx::query(&format!(
             "GRANT CONNECT ON DATABASE \"{name}\" TO attome_readonly, attome_migrator, attome_runtime"
+        ))
+        .execute(&mut conn)
+        .await
+        .map_err(|error| format!("grant connect on {name}: {error}"))?;
+        conn.close()
+            .await
+            .map_err(|error| format!("close: {error}"))
+    })
+}
+
+/// Set (to anything) to give attome-testapp's shared app a copy of a seeded
+/// template instead of a boot from the migrations ([`seeded_db_url`]). CI
+/// sets it: its database server is new each run, so a template can never be
+/// older than the code. Left unset, every app boots from the migrations.
+pub const SEEDED_TEMPLATE_ENV: &str = "ATTOME_TEST_SEEDED_TEMPLATE";
+
+/// A database of this process's own, copied from the seeded template `key`
+/// names (`attome_seed_<migrations>_<key>`), building that template first
+/// when the server has none: a copy of the migrated template on which
+/// `seed(url)` runs once (on a thread of its own, so its runtime and every
+/// task it spawned are gone when it returns), then sealed (connections
+/// ended and refused, marked a template). All of it runs under the same
+/// server-wide lock as the migrated template. `key` names what the seed
+/// depends on beyond the migrations (the caller's hash of its seed inputs).
+/// An error leaves no half-built template behind.
+pub fn seeded_db_url(key: &str, seed: fn(&str) -> Result<(), String>) -> Result<String, String> {
+    migrated_db_url().ok_or_else(|| "no test database is configured".to_owned())?;
+    let base = server_url().ok_or_else(|| "DATABASE_URL is not set".to_owned())?;
+    let template = format!(
+        "attome_seed_{}_{key}",
+        template_name().trim_start_matches("attome_tmpl_")
+    );
+    let name = format!("attome_t_{}", Uuid::now_v7().simple());
+    let mut url =
+        url::Url::parse(&base).map_err(|error| format!("DATABASE_URL is not a URL: {error}"))?;
+    url.set_path(&format!("/{name}"));
+    let test_url = url.to_string();
+    let admin_url = base.clone();
+    let create_name = name.clone();
+    std::thread::spawn(move || create_seeded(&admin_url, &create_name, &template, seed))
+        .join()
+        .map_err(|_| "creating the seeded test database panicked".to_owned())??;
+    Ok(test_url)
+}
+
+fn create_seeded(
+    admin_url: &str,
+    name: &str,
+    template: &str,
+    seed: fn(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| format!("start a runtime: {error}"))?;
+    runtime.block_on(async {
+        let mut conn = PgConnection::connect(admin_url)
+            .await
+            .map_err(|error| format!("connect DATABASE_URL: {error}"))?;
+        sqlx::query("SELECT pg_advisory_lock($1)")
+            .bind(MIGRATE_LOCK_KEY)
+            .execute(&mut conn)
+            .await
+            .map_err(|error| format!("lock for the seeded template: {error}"))?;
+        let state: Option<bool> =
+            sqlx::query_scalar("SELECT datistemplate FROM pg_database WHERE datname = $1")
+                .bind(template)
+                .fetch_optional(&mut conn)
+                .await
+                .map_err(|error| format!("look up {template}: {error}"))?;
+        if state != Some(true) {
+            if state.is_some() {
+                sqlx::query(&format!(
+                    "DROP DATABASE {} WITH (FORCE)",
+                    quote_ident(template)
+                ))
+                .execute(&mut conn)
+                .await
+                .map_err(|error| format!("DROP DATABASE {template}: {error}"))?;
+            }
+            sqlx::query(&format!(
+                "CREATE DATABASE {} TEMPLATE {}",
+                quote_ident(template),
+                quote_ident(&template_name())
+            ))
+            .execute(&mut conn)
+            .await
+            .map_err(|error| format!("CREATE DATABASE {template}: {error}"))?;
+            sqlx::query(&format!(
+                "GRANT CONNECT ON DATABASE {} TO attome_readonly, attome_migrator, attome_runtime",
+                quote_ident(template)
+            ))
+            .execute(&mut conn)
+            .await
+            .map_err(|error| format!("grant connect on {template}: {error}"))?;
+            let mut seed_url = url::Url::parse(admin_url)
+                .map_err(|error| format!("DATABASE_URL is not a URL: {error}"))?;
+            seed_url.set_path(&format!("/{template}"));
+            let seed_url = seed_url.to_string();
+            let seeded = std::thread::spawn(move || seed(&seed_url))
+                .join()
+                .map_err(|_| "the seed panicked".to_owned())
+                .and_then(|r| r);
+            if let Err(error) = seeded {
+                let _ = sqlx::query(&format!(
+                    "DROP DATABASE IF EXISTS {} WITH (FORCE)",
+                    quote_ident(template)
+                ))
+                .execute(&mut conn)
+                .await;
+                return Err(format!("seed {template}: {error}"));
+            }
+            // Seal it: no session may stay or join, or no copy can be made.
+            sqlx::query(&format!(
+                "ALTER DATABASE {} WITH ALLOW_CONNECTIONS false",
+                quote_ident(template)
+            ))
+            .execute(&mut conn)
+            .await
+            .map_err(|error| format!("close {template} to connections: {error}"))?;
+            sqlx::query(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity \
+                  WHERE datname = $1 AND pid <> pg_backend_pid()",
+            )
+            .bind(template)
+            .execute(&mut conn)
+            .await
+            .map_err(|error| format!("end the sessions on {template}: {error}"))?;
+            sqlx::query(&format!(
+                "ALTER DATABASE {} IS_TEMPLATE true",
+                quote_ident(template)
+            ))
+            .execute(&mut conn)
+            .await
+            .map_err(|error| format!("mark {template} as a template: {error}"))?;
+        }
+        // A session ended a moment ago may still be leaving: retry briefly.
+        let mut created = Err(String::new());
+        for attempt in 0..20u64 {
+            created = sqlx::query(&format!(
+                "CREATE DATABASE {} TEMPLATE {}",
+                quote_ident(name),
+                quote_ident(template)
+            ))
+            .execute(&mut conn)
+            .await
+            .map(|_| ())
+            .map_err(|error| format!("CREATE DATABASE {name} from {template}: {error}"));
+            if created.is_ok() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100 * (attempt + 1))).await;
+        }
+        created?;
+        sqlx::query(&format!(
+            "GRANT CONNECT ON DATABASE {} TO attome_readonly, attome_migrator, attome_runtime",
+            quote_ident(name)
         ))
         .execute(&mut conn)
         .await

@@ -221,7 +221,83 @@ impl std::fmt::Debug for TestApp {
 static SHARED: tokio::sync::OnceCell<Option<TestApp>> = tokio::sync::OnceCell::const_new();
 
 async fn build() -> Option<TestApp> {
-    build_with(test_config()).await
+    let mut config = test_config();
+    attome_testkit::migrated_db_url()?;
+    // CI: a copy of the platform as a boot leaves it, made once per server,
+    // instead of every test process seeding it from the migrations.
+    if std::env::var_os(attome_testkit::SEEDED_TEMPLATE_ENV).is_some() {
+        match attome_testkit::seeded_db_url(&seed_key(), seed_template) {
+            Ok(url) => attome_testkit::point_config_at(&mut config, &url),
+            Err(error) => {
+                eprintln!(
+                    "attome-testapp: no seeded template ({error}); booting from the migrations"
+                );
+            }
+        }
+    }
+    build_with(config).await
+}
+
+/// What the seeded template depends on beyond the migrations: the platform
+/// bundles and the platform changesets, hashed (FNV-1a over each file's path
+/// and bytes, in path order). The engines' seed code is not in it, which is
+/// why only CI, whose database server is new each run, uses the template
+/// ([`attome_testkit::SEEDED_TEMPLATE_ENV`]).
+fn seed_key() -> String {
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else {
+                out.push(path);
+            }
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let mut files = Vec::new();
+    for dir in ["platform-bundles", "changesets"] {
+        walk(&root.join(dir), &mut files);
+    }
+    files.sort();
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for file in &files {
+        let rel = file.strip_prefix(&root).unwrap_or(file).to_string_lossy();
+        let bytes = std::fs::read(file).unwrap_or_default();
+        for byte in rel.as_bytes().iter().chain(bytes.iter()) {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    format!("{hash:016x}")
+}
+
+/// Boots the engine system once on `url` (the template being built), on a
+/// runtime of its own that is dropped, with every task it spawned, before
+/// this returns. No administrator is seeded: each test process seeds its own.
+fn seed_template(url: &str) -> Result<(), String> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .map_err(|error| format!("start the seed runtime: {error}"))?;
+    let mut config = test_config();
+    attome_testkit::point_config_at(&mut config, url);
+    let result = runtime.block_on(async {
+        let db = attome_db::create_pool(&config)
+            .await
+            .map_err(|error| format!("connect the template: {error}"))?;
+        let (router, state) = build_system(config, db.clone()).await;
+        drop(router);
+        drop(state);
+        db.close().await;
+        Ok(())
+    });
+    runtime.shutdown_timeout(std::time::Duration::from_secs(5));
+    result
 }
 
 async fn build_with(config: AppConfig) -> Option<TestApp> {
@@ -233,6 +309,18 @@ async fn build_with(config: AppConfig) -> Option<TestApp> {
 }
 
 async fn build_on(config: AppConfig, db: attome_db::DbPool) -> TestApp {
+    let (router, state) = build_system(config, db).await;
+    let admin = seed_admin(&state.base.db).await;
+    TestApp {
+        router,
+        state,
+        admin,
+    }
+}
+
+/// The engine system and its router on `db`, the platform definitions
+/// applied: what a boot leaves, before any test user.
+async fn build_system(config: AppConfig, db: attome_db::DbPool) -> (axum::Router, EngineState) {
     let redis = attome_cache::create_redis_pool(&config)
         .await
         .expect("connect the test Redis");
@@ -319,12 +407,7 @@ async fn build_on(config: AppConfig, db: attome_db::DbPool) -> TestApp {
             .build(|r| attome_api::apply_s2s_layer(r, base_state.clone()));
     apply_platform_definitions(&state).await;
     release_platform_seed_lock(seed_lock).await;
-    let admin = seed_admin(&state.base.db).await;
-    TestApp {
-        router,
-        state,
-        admin,
-    }
+    (router, state)
 }
 
 /// `attome::role_seed_lock::ADVISORY_LOCK_NAMESPACE`.

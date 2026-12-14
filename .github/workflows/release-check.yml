@@ -233,6 +233,11 @@ jobs:
       # one drops the copies left by finished ones (attome-testkit), or they
       # fill the disk.
       ATTOME_TEST_DROP_STALE_DBS: "1"
+      # attome-testapp's shared app starts from a copy of a template the
+      # first such test builds (the platform as a boot leaves it), not a boot
+      # from the migrations in every process. Safe here: the database server
+      # is new each run, so the template is never older than the code.
+      ATTOME_TEST_SEEDED_TEMPLATE: "1"
     steps:
       # The gate's test binaries outgrow the runner's free disk ("No space left
       # on device"); the preinstalled SDKs this job never uses free ~25 GB.
