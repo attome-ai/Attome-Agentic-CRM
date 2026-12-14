@@ -209,7 +209,7 @@ const LIVE_SCHEMA = {
   id: 'e1', name: 'User', logical_name: 'user_account', relationships: [],
   fields: [
     field('auth_type', 'number'), field('currency', 'number'), field('email', 'text'),
-    field('is_active', 'bool'), field('language', 'number'), field('last_login', 'date'),
+    field('is_active', 'bool'), field('language', 'number'), field('last_login', 'date_time'),
     field('locale', 'text'), field('max_page_size', 'number'), field('phone', 'text'),
     field('status', 'choice', { choices: ['online', 'away', 'busy', 'offline'], multi: false }),
     field('theme', 'text'), field('timezone', 'text'), field('user_name', 'text'),

@@ -2718,7 +2718,21 @@ async fn c7_record_latency_and_statements_per_request() {
                 .on
                 .store(false, std::sync::atomic::Ordering::Relaxed);
             assert_eq!(status, StatusCode::OK, "{uri}");
-            capture.statements.lock().unwrap().clone()
+            // The metadata catch-up check (a node polls metadata_current and
+            // the change log every few seconds, on whichever request comes
+            // next) is periodic, not per request: it landed on the list in
+            // release-check 47289492074 and made it 8. Not counted.
+            capture
+                .statements
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|sql| {
+                    !sql.contains("FROM metadata_current")
+                        && !sql.contains("FROM metadata_change_log")
+                })
+                .cloned()
+                .collect::<Vec<_>>()
         }
     };
     // G-9: C7 is the warm path. After a cold start the first request only

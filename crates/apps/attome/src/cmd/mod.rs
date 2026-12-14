@@ -26,14 +26,14 @@ pub mod dev;
 pub mod dev_component;
 /// AB4-T3: drill keys, evidence verification and readiness.
 pub mod drill;
-/// AB3-T3: `attome drill recover`, part 1 of a disaster recovery.
-pub mod drill_recover;
 /// AB4-T8: `attome drill agent`, the drill host's polling mode.
 pub mod drill_agent;
 /// AB3-T9: side-copy compare and copy-back through the API.
 pub mod drill_copy_back;
 /// AB3-T5: the recovery credential guard of `--immutable-only`.
 pub mod drill_immutable;
+/// AB3-T3: `attome drill recover`, part 1 of a disaster recovery.
+pub mod drill_recover;
 /// AB3-T4: `attome drill recover --continue`, part 2 of a disaster recovery.
 pub mod drill_recover_finish;
 /// AB4-T4: `attome drill restore` on the daily pg_dump archive.
@@ -77,9 +77,9 @@ pub mod upgrade_apply;
 pub mod upgrade_check;
 /// AB8-T4: `attome upgrade rehearse`, an upgrade tried on a restored copy.
 pub mod upgrade_rehearse;
+/// AC7-T8: offline verification of a release file before install or upgrade.
+pub mod verify;
 pub mod verify_audit_chain;
 pub mod worker;
 /// T4-T3: `attome workspace list|create|switch|preview|publish|refresh|rollback`.
 pub mod workspace;
-/// AC7-T8: offline verification of a release file before install or upgrade.
-pub mod verify;

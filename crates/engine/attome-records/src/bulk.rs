@@ -625,6 +625,8 @@ async fn enqueue(
 struct BulkLinesQuery {
     /// `create`, `update`, `upsert` or `delete`, as the JSON body's `operation`.
     operation: String,
+    /// Omit it or send `true`: the bulk safeguards cannot be turned off,
+    /// and `false` is refused.
     #[serde(default)]
     strict: Option<bool>,
     /// `partial` (default) or `atomic`.

@@ -1078,6 +1078,9 @@ mod tests {
                 id: "com.attome.sales".into(),
                 publisher: PLATFORM_PUBLISHER.into(),
                 namespace: "sales".into(),
+                // The shared fixture depends on com.attome.sales, which is
+                // this package: a self-dependency fails validation first.
+                depends: Vec::new(),
                 ..manifest()
             },
             bundle: bundle(),

@@ -215,6 +215,10 @@ const BASELINE: &[&str] = &[
     "metadata_label_admin",
     "metrics",
     "migration",
+    // A24-T4: a migration wave's files copied onto the migrated records,
+    // through attome-integration's source connectors and the generic record
+    // update beside migration_run: composition across both.
+    "migration_files",
     // A24-T3: a migration project's model mapping.
     "migration_model",
     // A24-T4: running a migration project's waves.
@@ -231,6 +235,9 @@ const BASELINE: &[&str] = &[
     "openapi",
     // Ownership changes reassign records across every entity.
     "ownership_change",
+    // T3-T2: a custom component's manifest and its installed package file,
+    // beside bundle::package (the installed-package store) and model_admin.
+    "package_files",
     "profiler_admin",
     // L2-T2/L2-T3: quality dimensions and the incremental sweep, beside quality_score.
     "quality",
@@ -288,6 +295,10 @@ const BASELINE: &[&str] = &[
     // A3: rule outcome counts beside business_rule_admin.
     "validation_stats",
     "view_admin",
+    // V2-D1815: the expand step mirroring system views into the model
+    // store, run from view_admin, pack install and boot; it goes when the
+    // contract step makes the model the views' only home.
+    "view_model",
     "webcrawl_admin",
     // T5-T2: Develop workspaces copy every engine's entity tables and, at
     // publish, apply through the changeset engine: composition.

@@ -178,33 +178,47 @@ fn test_config(readonly_password: &str, database: &TestDatabase) -> AppConfig {
 }
 
 async fn synchronize_readonly_login(db: &attome_db::DbPool, password: &str) {
-    let mut tx = db
-        .begin()
-        .await
-        .expect("open readonly-role seed transaction");
-    sqlx::query("SELECT set_config('attome.readonly_password', $1, true)")
-        .bind(password)
+    // A role is cluster-wide: test processes running at once alter the same
+    // row, and Postgres answers the loser "tuple concurrently updated"
+    // (release-check 47289492074 shard 4), so the loser retries.
+    for attempt in 0..10u64 {
+        let mut tx = db
+            .begin()
+            .await
+            .expect("open readonly-role seed transaction");
+        sqlx::query("SELECT set_config('attome.readonly_password', $1, true)")
+            .bind(password)
+            .execute(&mut *tx)
+            .await
+            .expect("stage readonly test credential");
+        let altered = sqlx::query(
+            r#"
+            DO $$
+            BEGIN
+                EXECUTE format(
+                    'ALTER ROLE attome_readonly WITH LOGIN PASSWORD %L',
+                    current_setting('attome.readonly_password')
+                );
+            END
+            $$;
+            "#,
+        )
         .execute(&mut *tx)
-        .await
-        .expect("stage readonly test credential");
-    sqlx::query(
-        r#"
-        DO $$
-        BEGIN
-            EXECUTE format(
-                'ALTER ROLE attome_readonly WITH LOGIN PASSWORD %L',
-                current_setting('attome.readonly_password')
-            );
-        END
-        $$;
-        "#,
-    )
-    .execute(&mut *tx)
-    .await
-    .expect("apply readonly test credential");
-    tx.commit()
-        .await
-        .expect("commit readonly-role seed transaction");
+        .await;
+        match altered {
+            Ok(_) => {
+                tx.commit()
+                    .await
+                    .expect("commit readonly-role seed transaction");
+                return;
+            }
+            Err(e) if attempt < 9 && e.to_string().contains("tuple concurrently updated") => {
+                drop(tx);
+                tokio::time::sleep(std::time::Duration::from_millis(50 * (attempt + 1))).await;
+            }
+            Err(e) => panic!("apply readonly test credential: {e}"),
+        }
+    }
 }
 
 async fn build_test_system() -> Option<EngineSystem> {

@@ -88,7 +88,22 @@ ignore = [
     # 0.12.0 included, still depends on it (checked in the crates.io index on
     # 2026-11-05), so the fix is an async-imap release that drops it.
     { id = "RUSTSEC-2026-0441", reason = "Owner: @attome-ai/seniors — unmaintained, no vulnerability; only path is async-imap (IMAP inbox), whose every release incl. 0.12.0 still needs it; triaged 2026-11-05; fix = an async-imap release without it — revisit 2027-02-05" },
-    { id = "RUSTSEC-2026-0387", reason = "Owner: @attome-ai/seniors — no fixed release on the crypto-bigint 0.5 line; reached via elliptic-curve 0.13 (k256 e-invoice signing, p256 WebAuthn verify); triaged 2026-10-28; fix = k256/p256 0.14 once stable — revisit 2026-11-28" },
+    # Re-triaged 2026-12-14: k256 and p256 0.14 are now released, but p256 and
+    # p384 0.13 also arrive through webauthn_rp 0.3.0 (its latest release), so
+    # moving attome-einvoice to k256 0.14 alone would not drop crypto-bigint 0.5.
+    { id = "RUSTSEC-2026-0387", reason = "Owner: @attome-ai/seniors — no fixed release on the crypto-bigint 0.5 line; reached via elliptic-curve 0.13 (k256 e-invoice signing, and p256/p384 through webauthn_rp 0.3.0, its latest); re-triaged 2026-12-14 (k256/p256 0.14 out, webauthn_rp not moved); fix = a webauthn_rp release on p256 0.14, then k256 0.14 in attome-einvoice — revisit 2027-02-14" },
+    # 2026-12-14: chrono, chrono-tz and humantime were declared unmaintained with
+    # no successor release; no vulnerability is reported in any of them. chrono
+    # is in every engine's types (timestamps on the wire and in SQLx), so a move
+    # to jiff is a workspace-wide change planned separately, not a lockfile fix.
+    { id = "RUSTSEC-2026-0543", reason = "Owner: @attome-ai/seniors — chrono unmaintained, no vulnerability, no safe upgrade; used by every engine and by sqlx/utoipa; triaged 2026-12-14; fix = workspace move to jiff once sqlx and utoipa support it — revisit 2027-03-14" },
+    { id = "RUSTSEC-2026-0555", reason = "Owner: @attome-ai/seniors — chrono-tz unmaintained, no vulnerability, no safe upgrade; follows chrono (time zones for calendars and SLAs); triaged 2026-12-14; fix = with the chrono move (jiff carries tz data) — revisit 2027-03-14" },
+    { id = "RUSTSEC-2026-0542", reason = "Owner: @attome-ai/seniors — humantime unmaintained, no vulnerability, no safe upgrade; parses duration settings; triaged 2026-12-14; fix = replace with jiff's span parser in the chrono move, or drop it — revisit 2027-03-14" },
+    # 2026-12-14: curve25519-dalek 5.0.0 was bumped to the fixed 5.1.0 in
+    # Cargo.lock. 4.1.3 (ed25519-dalek 2 / x25519) has no fixed release; the
+    # advisory reaches 4.x only on a NIGHTLY compiler with runtime AVX-512, and
+    # rust-toolchain.toml pins stable 1.97.1, so the affected backend is never built.
+    { id = "RUSTSEC-2026-0620", reason = "Owner: @attome-ai/seniors — curve25519-dalek 4.1.3 is affected only when compiled on nightly (AVX-512 runtime backend); we pin stable 1.97.1; 5.x already on fixed 5.1.0; triaged 2026-12-14; fix = ed25519-dalek on curve25519-dalek 5 — revisit 2027-03-14" },
 ]
 
 [licenses]

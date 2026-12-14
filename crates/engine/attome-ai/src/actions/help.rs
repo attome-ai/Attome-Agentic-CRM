@@ -458,6 +458,18 @@ pub const DOCS: &[(&str, &str)] = &[
     ),
     ("docs/jobs.md", include_str!("../../../../../docs/jobs.md")),
     ("docs/slo.md", include_str!("../../../../../docs/slo.md")),
+    (
+        "docs/drills.md",
+        include_str!("../../../../../docs/drills.md"),
+    ),
+    (
+        "docs/mobile-app.md",
+        include_str!("../../../../../docs/mobile-app.md"),
+    ),
+    (
+        "docs/sql-gateway.md",
+        include_str!("../../../../../docs/sql-gateway.md"),
+    ),
 ];
 
 const SCHEMA: &str = r#"{

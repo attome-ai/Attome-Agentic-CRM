@@ -744,7 +744,13 @@ async fn run_async(args: RehearseArgs) -> Result<bool, String> {
         let _ = tokio::fs::remove_file(args.out.join(format!(".{temp}.{suffix}.json"))).await;
     }
     let dropped = admin
-        .execute(format!("DROP DATABASE IF EXISTS \"{temp}\" WITH (FORCE)").as_str())
+        .execute(
+            format!(
+                "DROP DATABASE IF EXISTS {temp} WITH (FORCE)",
+                temp = attome_core::quote_ident(&temp)
+            )
+            .as_str(),
+        )
         .await;
     let gone: bool =
         sqlx::query_scalar("SELECT NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)")

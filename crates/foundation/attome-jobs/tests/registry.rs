@@ -171,8 +171,13 @@ async fn a_registered_type_is_enqueued_and_run_without_a_new_variant() {
     let (_, _, max_attempts, _) = job_row(&pool).await;
     assert_eq!(max_attempts, 2, "the registered type's budget is stored");
 
-    run_worker_until(&pool, "registry-run-worker", || async {
-        GREETED.load(Ordering::SeqCst) > before
+    // The worker marks the job Done after the handler returns, so waiting
+    // for the handler alone can stop the worker before that write lands
+    // (status still "Running", release-check 47289492074 shard 8).
+    let poll = pool.clone();
+    run_worker_until(&pool, "registry-run-worker", || {
+        let poll = poll.clone();
+        async move { GREETED.load(Ordering::SeqCst) > before && job_row(&poll).await.0 == "Done" }
     })
     .await;
     assert_eq!(

@@ -1120,6 +1120,11 @@ async fn entity_level(
                 (SELECT confined FROM wall_confined)
             "#
     );
+    // The budget is the query's, not the wait for a pooled connection: under
+    // a burst of writes the pool wait alone passed 500 ms and every write
+    // failed 500 (release-check 47289492074, audit_throughput_load). The
+    // pool's own acquire timeout bounds the wait.
+    let mut conn = db.acquire().await.map_err(AppError::internal)?;
     let (max_level, confined): (Option<i16>, Option<bool>) = tokio::time::timeout(
         QUERY_TIMEOUT,
         sqlx::query_as(&sql)
@@ -1129,7 +1134,7 @@ async fn entity_level(
             .bind(action.as_str())
             .bind(crate::company_walls::CROSS_COMPANY)
             .bind(crate::company_walls::MAX_DEPTH)
-            .fetch_one(db),
+            .fetch_one(&mut *conn),
     )
     .await
     .map_err(|_| AppError::internal("entity-access-level resolution query timed out"))?
@@ -1551,13 +1556,15 @@ async fn all_entity_access_levels(
             GROUP BY logicalname, entity_ref
             "#
     );
+    // As in entity_level: the budget is the query's, not the pool wait's.
+    let mut conn = db.acquire().await.map_err(AppError::internal)?;
     let rows: Vec<(String, Uuid, Option<i16>)> = tokio::time::timeout(
         QUERY_TIMEOUT,
         sqlx::query_as(&sql)
             .bind(user_id)
             .bind(&suffix)
             .bind(action.as_str())
-            .fetch_all(db),
+            .fetch_all(&mut *conn),
     )
     .await
     .map_err(|_| AppError::internal("bulk entity-access-level resolution query timed out"))?

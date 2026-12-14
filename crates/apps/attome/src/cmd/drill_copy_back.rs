@@ -367,12 +367,13 @@ async fn side_pool(args: &Args) -> Result<(attome_db::DbPool, attome_config::App
 async fn compare(args: Args) -> Result<(), String> {
     let key = read_key(&args.api_key_file)?;
     let (pool, _) = side_pool(&args).await?;
-    let table = attome_core::quote_ident(&args.entity);
-    let side: Vec<(Uuid, i64)> =
-        sqlx::query_as(&format!("SELECT id, row_version FROM {table} ORDER BY id"))
-            .fetch_all(&pool)
-            .await
-            .map_err(|e| format!("read the side copy: {e}"))?;
+    let side: Vec<(Uuid, i64)> = sqlx::query_as(&format!(
+        "SELECT id, row_version FROM {table} ORDER BY id",
+        table = attome_core::quote_ident(&args.entity)
+    ))
+    .fetch_all(&pool)
+    .await
+    .map_err(|e| format!("read the side copy: {e}"))?;
     pool.close().await;
     let http = client(&args.live_url)?;
     let live = live_versions(&http, &args.live_url, &key, &args.entity).await?;
@@ -400,9 +401,9 @@ async fn copy_back(args: Args) -> Result<(), String> {
         return Err(format!("{} lists no record id", ids_path.display()));
     }
     let (pool, _) = side_pool(&args).await?;
-    let table = attome_core::quote_ident(&args.entity);
     let rows: Vec<(Uuid, Value)> = sqlx::query_as(&format!(
-        "SELECT id, to_jsonb(t) FROM {table} t WHERE id = ANY($1)"
+        "SELECT id, to_jsonb(t) FROM {table} t WHERE id = ANY($1)",
+        table = attome_core::quote_ident(&args.entity)
     ))
     .bind(&ids)
     .fetch_all(&pool)

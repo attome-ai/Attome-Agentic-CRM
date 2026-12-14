@@ -167,17 +167,18 @@ pub async fn run_files(state: &EngineState, job: FilesJob) -> Result<(), AppErro
         if i64::try_from(records.len()).unwrap_or(i64::MAX) > RECORDS_PER_RUN {
             left = true;
         }
-        let table = attome_core::quote_ident(&entity.target);
-        let key_col = attome_core::quote_ident(&key);
+        let source_sql = format!(
+            "SELECT {key_col}::text FROM {table} WHERE id = $1",
+            key_col = attome_core::quote_ident(&key),
+            table = attome_core::quote_ident(&entity.target)
+        );
         for record_id in records.into_iter().take(RECORDS_PER_RUN as usize) {
-            let source_id: Option<String> = sqlx::query_scalar(&format!(
-                "SELECT {key_col}::text FROM {table} WHERE id = $1"
-            ))
-            .bind(record_id)
-            .fetch_optional(&state.base.db)
-            .await
-            .map_err(AppError::internal)?
-            .flatten();
+            let source_id: Option<String> = sqlx::query_scalar(&source_sql)
+                .bind(record_id)
+                .fetch_optional(&state.base.db)
+                .await
+                .map_err(AppError::internal)?
+                .flatten();
             if let Some(source_id) = source_id {
                 copy_record(
                     state,
@@ -370,11 +371,11 @@ async fn attach_scanned(
         }
     }
     for ((entity, record_id), copies) in by_record {
-        let table = attome_core::quote_ident(&entity);
-        let column = attome_core::quote_ident(ATTACHMENTS);
         let current: Option<(i64, Option<Value>)> = sqlx::query_as(&format!(
             "SELECT row_version, to_jsonb({column}) FROM {table} \
-              WHERE id = $1 AND is_active IS NOT FALSE"
+              WHERE id = $1 AND is_active IS NOT FALSE",
+            column = attome_core::quote_ident(ATTACHMENTS),
+            table = attome_core::quote_ident(&entity)
         ))
         .bind(record_id)
         .fetch_optional(&state.base.db)

@@ -156,10 +156,12 @@ pub async fn sync_choice_check(
             "invalid identifier for a choice check: {entity}.{field}"
         )));
     }
-    let table = quote_ident(entity);
-    let column = quote_ident(field);
-    let name = quote_ident(&choice_check_name(entity, field)?);
-    let drop_sql = format!("ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {name}");
+    let check_name = choice_check_name(entity, field)?;
+    let drop_sql = format!(
+        "ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {name}",
+        table = quote_ident(entity),
+        name = quote_ident(&check_name)
+    );
     exec_ddl_locked(db, &[], &drop_sql)
         .await
         .map_err(AppError::internal)?;
@@ -177,10 +179,12 @@ pub async fn sync_choice_check(
     let kept: Vec<String> = sqlx::query_scalar(&format!(
         "SELECT DISTINCT {column}::text FROM {table} \
           WHERE {column} IS NOT NULL AND {column}::text <> ALL($1::text[]) \
-          LIMIT {}",
-        MAX_KEPT_VALUES + 1
+          LIMIT $2",
+        column = quote_ident(field),
+        table = quote_ident(entity)
     ))
     .bind(&choices)
+    .bind(MAX_KEPT_VALUES + 1)
     .fetch_all(db)
     .await
     .map_err(AppError::internal)?;
@@ -212,7 +216,10 @@ pub async fn sync_choice_check(
         db,
         &[],
         &format!(
-            "ALTER TABLE {table} ADD CONSTRAINT {name} CHECK ({column}::text IN ({literals})) NOT VALID"
+            "ALTER TABLE {table} ADD CONSTRAINT {name} CHECK ({column}::text IN ({literals})) NOT VALID",
+            table = quote_ident(entity),
+            name = quote_ident(&check_name),
+            column = quote_ident(field)
         ),
     )
     .await
@@ -220,7 +227,11 @@ pub async fn sync_choice_check(
     if let Err(e) = exec_ddl_locked(
         db,
         &[],
-        &format!("ALTER TABLE {table} VALIDATE CONSTRAINT {name}"),
+        &format!(
+            "ALTER TABLE {table} VALIDATE CONSTRAINT {name}",
+            table = quote_ident(entity),
+            name = quote_ident(&check_name)
+        ),
     )
     .await
     {
