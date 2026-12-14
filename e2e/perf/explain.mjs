@@ -94,7 +94,13 @@ for (const [screen, r] of Object.entries(results)) {
     .filter(x => !x.name.endsWith('.js') && !x.name.endsWith('.css') && !/\.(woff2?|png|svg|ico)$/.test(x.name))
     .sort((a, b) => a.start - b.start);
   for (const c of calls) {
-    const url = new URL(c.name);
-    console.log(`${String(Math.round(c.start)).padStart(6)}-${String(Math.round(c.end)).padStart(5)} ms ${c.kind} ${url.pathname}${url.search}`);
+    let where = c.name;
+    try {
+      const url = new URL(c.name);
+      where = `${url.pathname}${url.search}`;
+    } catch {
+      // A name that is not a URL (an empty or data: entry): print it as it is.
+    }
+    console.log(`${String(Math.round(c.start)).padStart(6)}-${String(Math.round(c.end)).padStart(5)} ms ${c.kind} ${where.slice(0, 160)}`);
   }
 }

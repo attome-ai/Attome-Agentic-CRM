@@ -33,6 +33,8 @@
 </div>
   }
 } @else {
+  <!-- AA14-T6: the split view and the boards come from core/entity/views,
+       which a plain record list does not need; each loads when shown. -->
   @switch (activeKind()) {
     @case ('list') {
     @if (split()) {
@@ -43,7 +45,7 @@
           <ng-container [ngTemplateOutlet]="splitToggle" />
         </div>
       </div>
-      <xrm-split-view [entityName]="name()" [viewId]="selectedView()?.id ?? null" (openRecord)="onEditId($event)" />
+      @defer (on immediate) { <xrm-split-view [entityName]="name()" [viewId]="selectedView()?.id ?? null" (openRecord)="onEditId($event)" /> }
     </div>
     } @else {
     <attome-metadata-list
@@ -84,16 +86,16 @@
       </div>
       @switch (activeKind()) {
         @case ('kanban') {
-        <xrm-kanban-board [entityName]="name()" [viewId]="selectedView()?.id ?? null" (cardClick)="onEditId($event)" />
+        @defer (on immediate) { <xrm-kanban-board [entityName]="name()" [viewId]="selectedView()?.id ?? null" (cardClick)="onEditId($event)" /> }
         }
         @case ('calendar') {
-        <xrm-calendar-view [entityName]="name()" [viewId]="selectedView()?.id ?? null" (recordClick)="onEditId($event)" />
+        @defer (on immediate) { <xrm-calendar-view [entityName]="name()" [viewId]="selectedView()?.id ?? null" (recordClick)="onEditId($event)" /> }
         }
         @case ('timeline') {
-        <xrm-timeline-view [entityName]="name()" [viewId]="selectedView()?.id ?? null" (recordClick)="onEditId($event)" />
+        @defer (on immediate) { <xrm-timeline-view [entityName]="name()" [viewId]="selectedView()?.id ?? null" (recordClick)="onEditId($event)" /> }
         }
         @case ('map') {
-        <xrm-map-view [entityName]="name()" [viewId]="selectedView()?.id ?? null" (recordClick)="onEditId($event)" />
+        @defer (on immediate) { <xrm-map-view [entityName]="name()" [viewId]="selectedView()?.id ?? null" (recordClick)="onEditId($event)" /> }
         }
         @case ('chart') {
           @if (chartViewComponent(); as chartView) {

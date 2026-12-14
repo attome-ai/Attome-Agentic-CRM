@@ -30,17 +30,26 @@
             <kbd>⇧⇧</kbd>
           </button>
 
+          <!-- AA14-T6: the header's tools load once the first screen is up; the
+               placeholder keeps their room so nothing moves when they arrive.
+               The copilot launcher stays eager: the shell queries it by class. -->
+          @defer (on idle) {
           <!-- Solution 7 (D-785): dev-only, admin-only open-changeset picker -->
           <xrm-changeset-indicator data-advanced />
           <!-- T5-T7: admin-only Develop workspace picker -->
           <xrm-workspace-picker data-advanced />
+          }
           @defer (on idle) { <xrm-sync-status /> }
-          <xrm-app-switcher (appChanged)="onAppChanged($event)" />
+          @defer (on idle) { <xrm-app-switcher (appChanged)="onAppChanged($event)" /> }
           <xrm-copilot-launcher />
+          @defer (on idle) {
           <xrm-softphone-launcher />
           <xrm-favourites />
           <attome-notification-bell />
           <xrm-profile-menu />
+          } @placeholder {
+          <span class="header-tools-placeholder" aria-hidden="true"></span>
+          }
 
         </div>
       </div>
@@ -56,9 +65,9 @@
       <!-- B18-T14: an offline change the sync could not apply. -->
       @defer (on idle) { <xrm-offline-problems /> }
       <!-- X12-T3: until the deployment has a country, a way to the first-run wizard. -->
-      <xrm-first-run-prompt />
+      @defer (on idle) { <xrm-first-run-prompt /> }
       <!-- B14-T1: the running guided tour. -->
-      <xrm-tour-overlay />
+      @defer (on idle) { <xrm-tour-overlay /> }
       <!-- Q8-T9: a minute's warning before an idle sign-out. -->
       <base-idle-warning />
       <router-outlet />
@@ -76,7 +85,7 @@
           <input class="qs-input" type="text" [placeholder]="'shell.palettePlaceholder' | translate"
                  [ngModel]="qsQuery()"
                  (ngModelChange)="qsQuery.set($event); qsActive.set(0)" />
-          <xrm-scan-find (done)="closeQuickSearch()" />
+          @defer (on immediate) { <xrm-scan-find (done)="closeQuickSearch()" /> }
           <button type="button" class="qs-esc" (click)="closeQuickSearch()">ESC</button>
         </div>
         <ul class="qs-results" role="listbox">

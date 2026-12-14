@@ -31,6 +31,8 @@
 .header-left  { flex: 1; min-width: 0; }
 .header-search { display: block; max-width: 28rem; }
 .header-right { display: flex; align-items: center; gap: 8px; }
+/* AA14-T6: the deferred header tools' room (softphone, favourites, bell, profile). */
+.header-tools-placeholder { display: inline-block; inline-size: 152px; block-size: 32px; }
 
 /* Quick search trigger — text pill */
 .qs-trigger {
@@ -66,6 +68,7 @@
   .xrm-nav { padding: 0 8px; gap: 8px; }
   .header-left { display: none; }
   .header-right { flex: 1; min-width: 0; justify-content: flex-end; gap: 4px; }
+  .header-tools-placeholder { inline-size: 120px; }
   .qs-trigger kbd { display: none; }
 }
 .xrm-main:has(xrm-page-editor) {
