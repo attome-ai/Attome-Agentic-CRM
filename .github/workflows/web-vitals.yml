@@ -47,6 +47,8 @@ jobs:
           # perf/explain.mjs name what each fetched chunk holds.
           npm run build -- --stats-json
           find dist -maxdepth 3 -name '*.json' -not -path '*/i18n/*' | head -20
+          # Which scripts the page asks for before main.js runs.
+          grep -oE '<(script|link)[^>]*>' dist/attome-website/browser/index.html || true
       - name: install playwright
         working-directory: e2e
         run: |
