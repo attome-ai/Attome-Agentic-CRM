@@ -624,13 +624,17 @@ fn cycle_and_dangling_reference_listed_in_cleanup() {
 }
 
 /// Moves captured audit events into the chain, where `audit_header` holds them.
+/// One empty pass is not the end (a pass takes only events whose
+/// transactions resolved under the snapshot's xmin): chain until nothing is
+/// pending, for up to a minute.
 async fn drain_audit(db: &attome_db::DbPool) {
-    for _ in 0..20 {
-        let done = attome_audit::chainer::run_once(db, None, 1000, None)
-            .await
-            .expect("chain the captured audit events");
-        if done.is_empty() {
-            break;
-        }
-    }
+    attome_audit::chainer::run_until_caught_up(
+        db,
+        None,
+        1000,
+        None,
+        std::time::Duration::from_secs(60),
+    )
+    .await
+    .expect("chain the captured audit events");
 }

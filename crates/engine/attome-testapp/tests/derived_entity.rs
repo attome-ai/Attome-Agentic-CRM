@@ -149,6 +149,7 @@ fn derived_entity_lists_members_and_refuses_writes() {
 
 /// Reads the change feed until the derived entity consumer has caught up.
 async fn drain(app: &TestApp) {
+    attome_testapp::feed_settled(app).await;
     while attome_api::derived_maintain::tick(&app.state)
         .await
         .unwrap()

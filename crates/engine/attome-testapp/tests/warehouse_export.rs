@@ -39,6 +39,7 @@ async fn cursor(app: &TestApp) -> Option<(String, Option<Uuid>)> {
 /// Runs the export until its cursor stops moving: the change feed is
 /// drained (other tests' events come first on a shared database).
 async fn drain(app: &TestApp) {
+    attome_testapp::feed_settled(app).await;
     for _ in 0..500 {
         let before = cursor(app).await;
         warehouse_export::run(&app.state).await.unwrap();

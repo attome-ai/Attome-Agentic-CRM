@@ -57,6 +57,7 @@ async fn emit(app: &TestApp, entity: &str, id: Uuid, operation: ChangeOperation)
 
 /// Runs the sweep until it has read everything there is.
 async fn sweep(app: &TestApp) -> u64 {
+    attome_testapp::feed_settled(app).await;
     let mut drafts = 0;
     for _ in 0..10 {
         let run = attome_contract::links::run(&app.state).await.unwrap();

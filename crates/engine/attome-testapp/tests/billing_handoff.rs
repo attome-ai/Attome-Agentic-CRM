@@ -64,6 +64,7 @@ async fn events(app: &TestApp, subscription: Uuid, name: &str) -> i64 {
 
 /// Runs the hand-offs until the feed has nothing more for them.
 async fn drain(app: &TestApp) {
+    attome_testapp::feed_settled(app).await;
     for _ in 0..20 {
         let run = handoff::run(app.db()).await.unwrap();
         if run.churned == 0 && run.revenue_events == 0 {

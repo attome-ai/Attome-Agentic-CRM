@@ -47,6 +47,7 @@ async fn create(app: &TestApp, entity: &str, body: Value) -> Value {
 
 /// Ticks until the consumer has read everything waiting.
 async fn catch_up(app: &TestApp) {
+    attome_testapp::feed_settled(app).await;
     for _ in 0..200 {
         let read = attome_records::rollup_fast::tick(&app.state)
             .await

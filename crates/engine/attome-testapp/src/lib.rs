@@ -155,6 +155,28 @@ pub async fn drain_audit(app: &TestApp) {
     .expect("chain the captured audit events");
 }
 
+/// Waits, up to a minute, until the change feed holds no committed event
+/// back. A consumer reads an event only once every older transaction on the
+/// server has finished (`pg_snapshot_xmin`), so while another process holds
+/// one open a sweep can come back empty with events still to read. After
+/// this, one empty pass does mean the events written so far are all read.
+pub async fn feed_settled(app: &TestApp) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        let held: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM entity_change_event \
+                             WHERE commit_xid >= pg_snapshot_xmin(pg_current_snapshot()))",
+        )
+        .fetch_one(app.db())
+        .await
+        .expect("read the change feed's horizon");
+        if !held || std::time::Instant::now() >= deadline {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
+
 /// A user signed in for tests.
 #[derive(Debug, Clone)]
 pub struct TestUser {
