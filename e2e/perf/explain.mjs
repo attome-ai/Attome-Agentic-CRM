@@ -11,12 +11,12 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const resultsPath = process.argv[2] ?? join(here, 'results.json');
-/** The first `stats.json` under `dir`, at most three folders down. */
+/** The build's metafile under `dir` (`browser-stats.json` from the application builder), at most three folders down. */
 const findStats = (dir, depth = 0) => {
   if (!existsSync(dir) || depth > 3) return undefined;
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
-    if (e.isFile() && e.name === 'stats.json') return p;
+    if (e.isFile() && (e.name === 'browser-stats.json' || e.name === 'stats.json')) return p;
     if (e.isDirectory()) {
       const found = findStats(p, depth + 1);
       if (found) return found;
