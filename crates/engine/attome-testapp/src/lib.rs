@@ -140,21 +140,19 @@ pub fn session_cookie(user_id: Uuid) -> String {
 
 /// Moves every captured audit event into the hash chain, so a test can read
 /// `audit_header`/`audit_detail` (the record history) as the deployment's
-/// chainer would have written them.
+/// chainer would have written them. A pass takes only events whose
+/// transactions resolved under the snapshot's xmin, so an empty pass is not
+/// the end: it chains until nothing is pending, for up to a minute.
 pub async fn drain_audit(app: &TestApp) {
-    for _ in 0..20 {
-        let done = attome_audit::chainer::run_once(
-            app.db(),
-            app.state.audit_signer.as_deref(),
-            1000,
-            None,
-        )
-        .await
-        .expect("chain the captured audit events");
-        if done.is_empty() {
-            break;
-        }
-    }
+    attome_audit::chainer::run_until_caught_up(
+        app.db(),
+        app.state.audit_signer.as_deref(),
+        1000,
+        None,
+        std::time::Duration::from_secs(60),
+    )
+    .await
+    .expect("chain the captured audit events");
 }
 
 /// A user signed in for tests.

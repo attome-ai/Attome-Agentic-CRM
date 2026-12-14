@@ -2721,7 +2721,9 @@ async fn c7_record_latency_and_statements_per_request() {
             // The metadata catch-up check (a node polls metadata_current and
             // the change log every few seconds, on whichever request comes
             // next) is periodic, not per request: it landed on the list in
-            // release-check 47289492074 and made it 8. Not counted.
+            // release-check 47289492074 and made it 8. Not counted. Nor is a
+            // change-feed consumer's read of entity_change_event, a background
+            // sweep on the same runtime that landed on the list in 49349752351.
             capture
                 .statements
                 .lock()
@@ -2730,6 +2732,7 @@ async fn c7_record_latency_and_statements_per_request() {
                 .filter(|sql| {
                     !sql.contains("FROM metadata_current")
                         && !sql.contains("FROM metadata_change_log")
+                        && !sql.contains("FROM entity_change_event")
                 })
                 .cloned()
                 .collect::<Vec<_>>()
