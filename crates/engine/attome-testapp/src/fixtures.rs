@@ -54,9 +54,18 @@ pub fn value_for(attr: &AttrInfo, seed: u64, rng: &mut Seeded, token: &str) -> O
                 choices
             }
         }
-        11 | 12 | 13 | 16 | 18 => return None,
+        11 | 12 | 13 | 16 | 18 | 23 => return None,
         14 => json!("las la-star"),
         15 => json!("#336699"),
+        // The same shapes `attome-api/tests/type_completeness.rs` writes: a
+        // date-time, time, point or document is refused as free text.
+        19 => {
+            let day = (seed + n % 28) % 28 + 1;
+            json!(format!("2026-01-{day:02}T10:00:00Z"))
+        }
+        20 => json!(format!("{:02}:30", n % 24)),
+        21 => json!({ "lat": 24.71, "lng": 46.67 }),
+        22 => json!({ "n": n % 1000 }),
         _ => {
             let max = attr
                 .max_length
@@ -126,5 +135,30 @@ mod tests {
         assert!(!a.contains_key("note"), "optional attributes are left out");
         assert!(!a.contains_key("owner"), "a lookup is left to the caller");
         assert!(a["title"].as_str().unwrap().starts_with("t-title-"));
+    }
+
+    #[test]
+    fn typed_fields_get_values_of_their_type() {
+        // call_daily_aggregate.day (date_time) got free text and the create
+        // was refused (release-check 2aa0576e, start.rs).
+        let mut rng = Seeded::new(1);
+        let at = value_for(&attr("day", 19, true), 1, &mut rng, "t").unwrap();
+        assert!(
+            chrono::DateTime::parse_from_rfc3339(at.as_str().unwrap()).is_ok(),
+            "{at}"
+        );
+        let time = value_for(&attr("opens", 20, true), 1, &mut rng, "t").unwrap();
+        assert!(
+            chrono::NaiveTime::parse_from_str(time.as_str().unwrap(), "%H:%M").is_ok(),
+            "{time}"
+        );
+        let point = value_for(&attr("site", 21, true), 1, &mut rng, "t").unwrap();
+        assert!(
+            point["lat"].is_number() && point["lng"].is_number(),
+            "{point}"
+        );
+        let doc = value_for(&attr("extra", 22, true), 1, &mut rng, "t").unwrap();
+        assert!(doc.is_object(), "{doc}");
+        assert!(value_for(&attr("total", 23, true), 1, &mut rng, "t").is_none());
     }
 }
