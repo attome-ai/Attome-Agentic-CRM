@@ -28,9 +28,27 @@ Scheduled refresh in the Power BI service needs the deployment's address reachab
 on-premises data gateway inside the customer's network) and the key stored as the data source's
 credential (**Anonymous** authentication with the `Authorization` header from the query).
 
-## Metabase and other SQL tools
+## Metabase, Superset and other SQL tools
 
-Not supported yet. Metabase, Superset and similar tools read a database over SQL, and a direct
-connection to Attome's database would bypass record-level access. They will connect through the
-SQL gateway (roadmap Y3), which signs in with an API key and applies the same access as the API;
-until it ships, use the OData feed from a tool that reads OData, or export records.
+SQL tools connect through the [SQL gateway](../../sql-gateway.md), never to the database itself: a
+direct database connection would bypass record-level access. The gateway signs in with an API key
+and runs every query as that key's person, with the same access as the API. It is off by default
+and is switched on only after the owner's security review, behind a TLS-terminating proxy.
+
+1. The report's person creates an API key for it and holds `attome_report.author_sql` (the
+   privilege SQL reports need).
+2. In Metabase choose **Admin → Databases → Add database → PostgreSQL**: the host and port of the
+   gateway's TLS proxy, any database name, user name = the key's public part, password = its
+   secret. In the database's scheduling options, turn the automatic syncs and scans off: the
+   gateway does not answer the catalog queries (`pg_catalog`, `information_schema`) a tool uses to
+   list tables yet, so the table browser stays empty.
+3. Create a **native SQL question** and paste
+   [`templates/metabase-pipeline.sql`](templates/metabase-pipeline.sql): deals and amount by
+   stage and close month over the last two calendar years, ready for a stacked bar chart.
+4. Every value comes back as text: in the question's column settings set `amount` and `deals` to
+   numbers and `close_month` to a date before charting.
+
+Each query is one `SELECT`, read only, at most 10 seconds and 1,000 rows, and is audited as
+`sql_gateway.query` (the SQL's hash, never its text). Bound parameters (`$1`) are refused, so a
+question whose variables (`{{...}}`) Metabase sends as bound parameters fails: write the values
+into the SQL instead.
