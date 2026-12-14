@@ -73,7 +73,7 @@ export function fromLocalDateTimeInput(raw: string): string | null | undefined {
   },
   // Shares the form design language with the rest of the platform's forms, so
   // a generic metadata-driven field looks the same as a hand-written one.
-  styleUrls: ['../../../../styles/xrm-form.css', './field-input.component.css'],
+  styleUrls: ['../../../../../styles/xrm-form.css', './field-input.component.css'],
   templateUrl: './field-input.component.html',
 })
 export class FieldInputComponent implements OnInit, OnDestroy {
