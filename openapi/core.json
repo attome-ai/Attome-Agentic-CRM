@@ -81997,6 +81997,7 @@
           {
             "name": "strict",
             "in": "query",
+            "description": "Omit it or send `true`: the bulk safeguards cannot be turned off,\nand `false` is refused.",
             "required": false,
             "schema": {
               "type": "boolean"

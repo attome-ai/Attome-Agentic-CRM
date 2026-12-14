@@ -152568,6 +152568,7 @@
           {
             "name": "strict",
             "in": "query",
+            "description": "Omit it or send `true`: the bulk safeguards cannot be turned off,\nand `false` is refused.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -273201,7 +273202,7 @@
       "description": "Health, readiness, and version probes"
     }
   ],
-  "x-version-adapters": [],
+  "x-api-version": "2026-10",
   "webhooks": {
     "entityChanged": {
       "post": {
@@ -273254,5 +273255,5 @@
       }
     }
   },
-  "x-api-version": "2026-10"
+  "x-version-adapters": []
 }

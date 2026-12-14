@@ -168876,6 +168876,10 @@ export interface operations {
             query: {
                 /** @description `create`, `update`, `upsert` or `delete`, as the JSON body's `operation`. */
                 operation: string;
+                /**
+                 * @description Omit it or send `true`: the bulk safeguards cannot be turned off,
+                 *     and `false` is refused.
+                 */
                 strict?: boolean;
                 /** @description `partial` (default) or `atomic`. */
                 batch_mode?: string;
