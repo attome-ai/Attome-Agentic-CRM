@@ -65,6 +65,18 @@ describe('LazyMessageFormatTranspiler', () => {
     expect(calls.constructed).toBe(1);
   });
 
+  it('starts the plugin on the first ICU message, not on plain ones (AA14-T6)', async () => {
+    const transpiler = make();
+
+    transpiler.transpile({ key: 'greet', value: 'Hi {{name}}', params: { name: 'Ada' }, translation: {} });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(calls.constructed).toBe(0);
+
+    expect(transpiler.transpile({ key: 'k', value: ICU, params: { count: 1 }, translation: {} })).toBe(ICU);
+    await vi.waitFor(() => expect(calls.constructed).toBe(1));
+    expect(transpiler.transpile({ key: 'k', value: ICU, params: { count: 1 }, translation: {} })).toBe('MF:' + ICU);
+  });
+
   it('replays the active language to a plugin that arrives later', async () => {
     const transpiler = make();
 
