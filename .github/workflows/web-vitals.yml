@@ -1,0 +1,63 @@
+name: web-vitals
+
+# AA14-T6: the Core Web Vitals check (e2e/perf) on the production build, over
+# the API mock: the record list, a record form and a dashboard on throttled
+# Fast 3G with a 4x slower CPU, failing above 2.5 s LCP or 200 ms INP. Its own
+# workflow so web-check stays the web gate while the LCP work is open; the
+# numbers, with each screen's trace of what it waited on, are printed in the
+# log and kept as an artifact.
+
+on:
+  push:
+    paths:
+      - "web/**"
+      - "e2e/perf/**"
+      - "e2e/perf.config.ts"
+      - ".github/workflows/web-vitals.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-vitals-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vitals:
+    name: core web vitals
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            e2e/package-lock.json
+      - name: build the web app (production)
+        working-directory: web
+        run: |
+          npm ci
+          npm run build:all
+      - name: install playwright
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: measure
+        working-directory: e2e
+        run: npx playwright test -c perf.config.ts
+      - name: results
+        if: always()
+        working-directory: e2e
+        run: cat perf/results.json || echo "no results.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-vitals
+          path: e2e/perf/results.json
+          if-no-files-found: ignore
+          retention-days: 30
