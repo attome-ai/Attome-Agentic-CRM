@@ -89,6 +89,16 @@ async fn stand_in_model(reply: String) -> String {
     format!("http://127.0.0.1:{port}/v1")
 }
 
+/// A lead as the domain sweep reads it: email, converted account, suggested
+/// account, owner, row version.
+type LeadRow = (
+    Option<String>,
+    Option<Uuid>,
+    Option<Uuid>,
+    Option<Uuid>,
+    i64,
+);
+
 async fn create(app: &TestApp, entity: &str, body: Value) -> Value {
     let (status, created) = app
         .request(Method::POST, &format!("/api/v1/{entity}"), Some(body))
@@ -178,10 +188,47 @@ fn enrichment_full_flow() {
             }
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
-        assert_eq!(
-            lead_row["suggested_account_ref"], known_account["id"],
-            "the lead's domain names the account"
-        );
+        if lead_row["suggested_account_ref"] != known_account["id"] {
+            // Which of the sweep's quiet refusals it was: the lead row it
+            // reads, where the consumer stands against the lead's event, and
+            // the match as the lead's owner.
+            let row: Option<LeadRow> = sqlx::query_as(
+                "SELECT email, converted_account_ref, suggested_account_ref, owner_ref, \
+                            row_version FROM lead WHERE id = $1",
+            )
+            .bind(lead_id)
+            .fetch_optional(app.db())
+            .await
+            .unwrap();
+            let feed: (Option<String>, Option<String>, Option<String>) = sqlx::query_as(
+                "SELECT (SELECT last_commit_xid::text FROM change_consumer_cursor \
+                          WHERE consumer = $1), \
+                        (SELECT string_agg(operation || '@' || commit_xid::text, ',') \
+                           FROM entity_change_event WHERE record_id = $2), \
+                        pg_snapshot_xmin(pg_current_snapshot())::text",
+            )
+            .bind(attome_sales::enrichment::domain::LEAD_DOMAIN_CONSUMER)
+            .bind(lead_id)
+            .fetch_one(app.db())
+            .await
+            .unwrap();
+            let matched = match row.as_ref().and_then(|r| r.3) {
+                Some(owner) => {
+                    let ctx = app.state.base.security.resolve(owner).await.expect("ctx");
+                    format!(
+                        "{:?}",
+                        attome_sales::enrichment::domain::match_account(&app.state, &ctx, &domain)
+                            .await
+                    )
+                }
+                None => "no owner".to_owned(),
+            };
+            panic!(
+                "the lead's domain names the account {}: lead {row:?}; cursor, lead events, \
+                 xmin {feed:?}; match as owner {matched}; read {lead_row}",
+                known_account["id"]
+            );
+        }
         assert!(
             attome_sales::enrichment::domain::known_before_provider(&app.state, &lead_row).await
         );
