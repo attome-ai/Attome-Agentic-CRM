@@ -314,12 +314,14 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny,cargo-nextest
+      # 2026-12-14: the Windows image no longer has unzip; PowerShell
+      # unpacks the archive itself.
       - name: install promtool
-        shell: bash
+        shell: pwsh
         run: |
-          curl -sSL -o prometheus.zip https://github.com/prometheus/prometheus/releases/download/v3.5.0/prometheus-3.5.0.windows-amd64.zip
-          unzip -q prometheus.zip 'prometheus-3.5.0.windows-amd64/promtool.exe'
-          echo "ATTOME_PROMTOOL=$(cygpath -w "$PWD/prometheus-3.5.0.windows-amd64/promtool.exe")" >> "$GITHUB_ENV"
+          Invoke-WebRequest -Uri https://github.com/prometheus/prometheus/releases/download/v3.5.0/prometheus-3.5.0.windows-amd64.zip -OutFile prometheus.zip
+          Expand-Archive -Path prometheus.zip -DestinationPath . -Force
+          "ATTOME_PROMTOOL=$PWD\prometheus-3.5.0.windows-amd64\promtool.exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: attome release --check --skip tests
         shell: bash
         run: |
