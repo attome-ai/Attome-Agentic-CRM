@@ -2,6 +2,7 @@
   "name": "@attome/base",
   "version": "1.0.0",
   "license": "AGPL-3.0-only",
+  "sideEffects": false,
   "peerDependencies": {
     "@angular/common": "^22.0.0",
     "@angular/core":   "^22.0.0",
