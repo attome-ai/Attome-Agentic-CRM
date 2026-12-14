@@ -132,7 +132,7 @@ for (const screen of SCREENS) {
           start: Math.round(f.startTime),
           duration: Math.round(f.duration),
           blocking: Math.round(f.blockingDuration ?? 0),
-          scripts: (f.scripts ?? [])
+          scripts: [...(f.scripts ?? [])]
             .sort((a, b) => b.duration - a.duration)
             .slice(0, 3)
             .map(x => ({
