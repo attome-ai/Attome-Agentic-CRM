@@ -1,7 +1,7 @@
 import type { EntityRouteRegistry } from '@attome/xrm/core/entity/data';
 
 /**
- * The verticals' entity-form modules (verticals/*/bundle.json, one entry
+ * The verticals' entity-form modules (verticals/<name>/bundle.json, one entry
  * point each), the registration function each exports, and the entities it
  * registers. `attome-metadata-form-loaders.ts` registers a loader per entity
  * from this table; `xrm-shell.load.ts` (main bundle) reads it too, so on a
