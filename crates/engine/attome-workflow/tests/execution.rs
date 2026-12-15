@@ -393,9 +393,13 @@ async fn instances_for_record(state: &EngineState, record_id: Uuid) -> i64 {
         .expect("count instances for this record")
 }
 
-/// Bounded poll budget for the entity-dispatch helpers below — 50 passes at
-/// 20ms is the same shape as [`run_to_checkpoint`]'s 50-pass loop.
-const DISPATCH_POLL_PASSES: usize = 50;
+/// Bounded poll budget for the entity-dispatch helpers below: passes of
+/// 20ms, a minute in all. Every loop stops as soon as its effect shows; the
+/// budget is for the change feed, which hands out an event only once every
+/// older transaction on the server has finished, and another test process's
+/// long transaction holds it back for seconds (one second was not enough in
+/// 49392440159).
+const DISPATCH_POLL_PASSES: usize = 3_000;
 
 /// Dispatches the entity-change outbox until this test's own record has
 /// started its instance.

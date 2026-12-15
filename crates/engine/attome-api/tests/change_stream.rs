@@ -413,8 +413,10 @@ fn subscriber_reads_in_order_filtered_by_permission() {
         assert_eq!(status, StatusCode::OK, "{body}");
 
         // The feed shows an event once every earlier transaction finished.
+        // Up to two minutes: the feed holds events back while any older
+        // transaction on the server is open.
         let mut events = Vec::new();
-        for _ in 0..20 {
+        for _ in 0..600 {
             let (status, page) = send(
                 &app,
                 get(
@@ -608,8 +610,10 @@ fn erasure_and_schema_events_delivered() {
         .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
 
+        // Up to two minutes: the feed holds events back while any older
+        // transaction on the server is open.
         let mut events = Vec::new();
-        for _ in 0..20 {
+        for _ in 0..600 {
             let (status, page) = send(
                 &app,
                 get(

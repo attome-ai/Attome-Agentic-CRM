@@ -563,7 +563,7 @@ fn split_amount_follows_amount_change() {
         // is still open, so a sweep that moves nothing does not yet mean the
         // amount change was seen: sweep until the splits follow it or time
         // runs out.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
         let amounts = loop {
             attome_sales::win_loss::sweep_closes(&app.state)
                 .await

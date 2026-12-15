@@ -65,6 +65,12 @@ slow-timeout = { period = "60s", terminate-after = 8 }
 filter = 'package(attome-testapp) & binary(opportunity_team)'
 slow-timeout = { period = "60s", terminate-after = 8 }
 
+# enrichment_full_flow installs three packs, then waits up to three minutes
+# for the change feed (held back by other processes' long transactions).
+[[profile.default.overrides]]
+filter = 'package(attome-testapp) & binary(enrichment_full_flow)'
+slow-timeout = { period = "60s", terminate-after = 8 }
+
 # The billing tests install seven packs first: 100-210 s on a quiet runner,
 # past 300 s once on a loaded one with the database idle (784870fc
 # shard 4).
