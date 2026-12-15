@@ -249,31 +249,25 @@ async fn no_conflicts_and_no_fork_on_the_chainer_path() {
         errors.len()
     );
 
-    // Drain the way the `audit_chainer` process does. Looped, not a single
-    // call: `chainer::run_once` stops at the xmin safe-harbor watermark, so
-    // rows whose transactions committed while an older one was still open are
-    // deliberately withheld until a later poll (see chainer.rs's module doc,
-    // and chainer_race_and_leader_election.rs, which tests that behavior
-    // directly). A bounded budget rather than an unbounded loop so a genuine
-    // stall fails the test instead of hanging it.
-    const MAX_DRAIN_POLLS: usize = 40;
-    let mut pending = i64::MAX;
-    for _ in 0..MAX_DRAIN_POLLS {
-        attome_audit::chainer::run_once(&db, Some(&signer), 500, None)
-            .await
-            .expect("chainer run_once");
-        pending = attome_audit::verify::lag(&db, organization_ref)
-            .await
-            .expect("chain lag")
-            .0;
-        if pending == 0 {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
+    // Drain the way the `audit_chainer` process does: pass after pass, because
+    // one stops at the xmin watermark and leaves rows committed while an older
+    // transaction was still open (chainer_race_and_leader_election.rs tests
+    // that directly). Bounded, so a genuine stall fails instead of hanging.
+    attome_audit::chainer::run_until_caught_up(
+        &db,
+        Some(&signer),
+        500,
+        Some(organization_ref),
+        std::time::Duration::from_secs(60),
+    )
+    .await
+    .expect("drain the chain");
+    let (pending, _) = attome_audit::verify::lag(&db, organization_ref)
+        .await
+        .expect("chain lag");
     assert_eq!(
         pending, 0,
-        "the chainer must drain every ingest row within {MAX_DRAIN_POLLS} polls"
+        "the chainer must drain every ingest row within a minute"
     );
 
     // No gaps, no orphans, no forged/mismatched batch signature — verify_chain

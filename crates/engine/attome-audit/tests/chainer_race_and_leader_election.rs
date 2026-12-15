@@ -35,6 +35,9 @@ use chrono::Utc;
 use sqlx::{Connection, PgConnection, postgres::PgPoolOptions};
 use uuid::Uuid;
 
+mod resolved;
+use resolved::wait_resolved;
+
 async fn test_db() -> Option<DbPool> {
     let url = attome_testkit::migrated_db_url()?;
     Some(
@@ -188,6 +191,7 @@ async fn chainer_withholds_a_committed_row_while_an_older_transaction_is_still_o
             .expect("count visible rows after A commits");
     assert_eq!(visible_after, 2, "both rows are now durably visible");
 
+    wait_resolved(&db, org).await;
     let batches = attome_audit::chainer::run_once(&db, Some(&signer), 100, None)
         .await
         .expect("run_once after A commits");
@@ -266,6 +270,7 @@ async fn chainer_skips_a_batch_when_another_leader_already_holds_the_chain_lock(
         .await
         .expect("release holder lock");
 
+    wait_resolved(&db, org).await;
     let batches = attome_audit::chainer::run_once(&db, Some(&signer), 100, None)
         .await
         .expect("run_once after release");
@@ -293,29 +298,8 @@ async fn two_concurrent_chainer_polls_never_double_process_the_same_batch() {
         insert_ingest_row_on(&db, &make_event(org, i)).await;
     }
 
-    // Both polls must see every row: wait until the rows' transactions are
-    // below the cluster's xmin watermark, which a busy shared cluster holds
-    // back, or a poll leaves them for later and fewer than N land.
-    let started = std::time::Instant::now();
-    loop {
-        let resolved: bool = sqlx::query_scalar(
-            "SELECT bool_and(xact_id::text::bigint \
-                             < pg_snapshot_xmin(pg_current_snapshot())::text::bigint) \
-               FROM audit_ingest WHERE organization_ref = $1",
-        )
-        .bind(org)
-        .fetch_one(&db)
-        .await
-        .expect("watermark");
-        if resolved {
-            break;
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(60),
-            "rows never resolved"
-        );
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
+    // Both polls must see every row, or fewer than N land.
+    wait_resolved(&db, org).await;
     let (r1, r2) = tokio::join!(
         attome_audit::chainer::run_once(&db, Some(&signer), 100, None),
         attome_audit::chainer::run_once(&db, Some(&signer), 100, None),

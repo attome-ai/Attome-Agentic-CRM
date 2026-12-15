@@ -59,6 +59,9 @@ use serde::{Deserialize, Serialize};
 use sqlx::postgres::PgPoolOptions;
 use uuid::Uuid;
 
+mod resolved;
+use resolved::wait_resolved;
+
 async fn test_db() -> Option<DbPool> {
     let url = attome_testkit::migrated_db_url()?;
     let db = PgPoolOptions::new()
@@ -144,22 +147,20 @@ async fn chained_headers(db: &DbPool, org: Uuid, n: usize) -> Vec<Uuid> {
     header_ids(db, org).await
 }
 
-/// Runs the chainer until `org` has nothing left to chain. Every chainer
-/// run drains every organization, so another test process may hold this
-/// one's chain lock mid-batch: this run then skips it, and its headers land
-/// when that batch commits.
+/// Runs the chainer until `org` has nothing left to chain. One pass can leave
+/// rows behind: another test's open transaction holds the watermark back.
 async fn drain(db: &DbPool, org: Uuid) {
-    for _ in 0..100 {
-        chainer::run_once(db, None, 1000, None)
-            .await
-            .expect("chainer run");
-        let (pending, _) = verify::lag(db, org).await.expect("pending ingest rows");
-        if pending == 0 {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-    panic!("the chainer never drained {org}");
+    chainer::run_until_caught_up(
+        db,
+        None,
+        1000,
+        Some(org),
+        std::time::Duration::from_secs(60),
+    )
+    .await
+    .expect("chainer run");
+    let (pending, _) = verify::lag(db, org).await.expect("pending ingest rows");
+    assert_eq!(pending, 0, "the chainer never drained {org}");
 }
 
 async fn header_ids(db: &DbPool, org: Uuid) -> Vec<Uuid> {
@@ -583,6 +584,7 @@ async fn v1_only_chain_verifies() {
     for i in 0..3 {
         insert_legacy_ingest_row(&db, &full_event(org, i)).await;
     }
+    wait_resolved(&db, org).await;
     chainer::run_once(&db, None, 1000, None)
         .await
         .expect("chainer run");
@@ -612,6 +614,7 @@ async fn mixed_v1_to_v2_chain_verifies() {
     for i in 0..2 {
         insert_legacy_ingest_row(&db, &full_event(org, i)).await;
     }
+    wait_resolved(&db, org).await;
     chainer::run_once(&db, None, 1000, None)
         .await
         .expect("chainer run (v1)");
@@ -628,6 +631,7 @@ async fn mixed_v1_to_v2_chain_verifies() {
         .write(full_event(org, 4))
         .await
         .expect("v2 write");
+    wait_resolved(&db, org).await;
     chainer::run_once(&db, None, 1000, None)
         .await
         .expect("chainer run (mixed)");
@@ -736,6 +740,7 @@ async fn a_payload_digest_that_does_not_match_the_stored_rows_fails_the_batch() 
     .await
     .expect("tamper ingest payload");
 
+    wait_resolved(&db, org).await;
     chainer::run_once(&db, None, 1000, None)
         .await
         .expect("chainer run (per-org failures are logged, not returned)");

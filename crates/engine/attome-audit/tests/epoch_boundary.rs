@@ -53,6 +53,9 @@ use chrono::{Datelike, NaiveDate, Utc};
 use sqlx::postgres::PgPoolOptions;
 use uuid::Uuid;
 
+mod resolved;
+use resolved::wait_resolved;
+
 async fn test_db() -> Option<DbPool> {
     let url = attome_testkit::migrated_db_url()?;
     Some(
@@ -221,6 +224,7 @@ async fn verify_bridges_a_sealed_epoch_once_its_batch_row_is_dropped() {
     for i in 0..N1 {
         insert_ingest_row(&db, &make_event(org, i)).await;
     }
+    wait_resolved(&db, org).await;
     let batches_a = chainer::run_once(&db, Some(&signer), 100, Some(&store))
         .await
         .expect("chainer run_once (batch A)");
@@ -240,6 +244,7 @@ async fn verify_bridges_a_sealed_epoch_once_its_batch_row_is_dropped() {
     for i in N1..(N1 + N2) {
         insert_ingest_row(&db, &make_event(org, i)).await;
     }
+    wait_resolved(&db, org).await;
     let batches_b = chainer::run_once(&db, Some(&signer), 100, Some(&store))
         .await
         .expect("chainer run_once (batch B, crosses the epoch boundary)");
@@ -341,6 +346,7 @@ async fn verify_still_reports_a_genuine_prev_batch_hash_mismatch_with_a_store_co
     for i in 0..N {
         insert_ingest_row(&db, &make_event(org, i)).await;
     }
+    wait_resolved(&db, org).await;
     let batches = chainer::run_once(&db, Some(&signer), 100, Some(&store))
         .await
         .expect("chainer run_once");

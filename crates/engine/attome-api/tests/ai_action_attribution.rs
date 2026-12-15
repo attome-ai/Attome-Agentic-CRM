@@ -491,9 +491,10 @@ async fn records_agent_model_approval_and_initiator() {
 
     // Kept on the chainer path: drain and read the header columns back. A
     // chainer in another test process may hold this organization's chain
-    // lock mid-batch, when this run skips it: run again until it lands.
+    // lock mid-batch, when this run skips it, and another test's open
+    // transaction holds the watermark back: run again until it lands.
     let mut found: Option<HeaderAttribution> = None;
-    for _ in 0..100 {
+    for _ in 0..600 {
         attome_audit::chainer::run_once(&db, None, 10_000, None)
             .await
             .expect("chainer run");

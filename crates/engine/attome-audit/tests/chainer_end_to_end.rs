@@ -25,6 +25,9 @@ use chrono::Utc;
 use sqlx::postgres::PgPoolOptions;
 use uuid::Uuid;
 
+mod resolved;
+use resolved::wait_resolved;
+
 async fn test_db() -> Option<DbPool> {
     let url = attome_testkit::migrated_db_url()?;
     Some(
@@ -115,6 +118,7 @@ async fn chainer_drains_ingest_into_a_verifiable_signed_batch_and_verify_catches
     // of header rows, and nothing in a test run starts a chainer to drain them.
     // Observed as a real failure (2 batches: this org plus a leftover nil-UUID
     // org) against the shared `attomedb_test` database.
+    wait_resolved(&db, org).await;
     let batches: Vec<_> = attome_audit::chainer::run_once(&db, Some(&signer), 100, None)
         .await
         .expect("chainer run_once")
@@ -224,6 +228,7 @@ async fn cutover_write_produces_no_header_row_until_the_chainer_drains_it() {
         "every cutover-mode write must land exactly one ingest row"
     );
 
+    wait_resolved(&db, org).await;
     let batches = attome_audit::chainer::run_once(&db, Some(&signer), 100, None)
         .await
         .expect("chainer run_once");
@@ -299,6 +304,7 @@ async fn chainer_drained_events_keep_their_attribution() {
         .write_attributed(make_event(chainer_org, 0), agent_attribution)
         .await
         .expect("chainer-mode agent-attributed write");
+    wait_resolved(&db, chainer_org).await;
     attome_audit::chainer::run_once(&db, Some(&signer), 100, None)
         .await
         .expect("chainer run_once (agent case)");
@@ -328,6 +334,7 @@ async fn chainer_drained_events_keep_their_attribution() {
         .write_attributed(make_event(system_org, 0), system_attribution)
         .await
         .expect("chainer-mode system-attributed write");
+    wait_resolved(&db, system_org).await;
     attome_audit::chainer::run_once(&db, Some(&signer), 100, None)
         .await
         .expect("chainer run_once (system case)");
@@ -369,6 +376,7 @@ async fn rotating_the_signing_key_keeps_every_prior_batch_verifiable_via_the_reg
     for i in 0..N {
         insert_ingest_row(&db, &make_event(org, i)).await;
     }
+    wait_resolved(&db, org).await;
     let batches_a = attome_audit::chainer::run_once(&db, Some(&signer_a), 100, None)
         .await
         .expect("chainer run_once (key a)");
@@ -389,6 +397,7 @@ async fn rotating_the_signing_key_keeps_every_prior_batch_verifiable_via_the_reg
     for i in N..(2 * N) {
         insert_ingest_row(&db, &make_event(org, i)).await;
     }
+    wait_resolved(&db, org).await;
     let batches_b = attome_audit::chainer::run_once(&db, Some(&signer_b), 100, None)
         .await
         .expect("chainer run_once (key b)");

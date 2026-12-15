@@ -36,6 +36,9 @@ use chrono::Utc;
 use sqlx::{Connection, PgConnection, postgres::PgPoolOptions};
 use uuid::Uuid;
 
+mod resolved;
+use resolved::wait_resolved;
+
 async fn test_db() -> Option<DbPool> {
     let url = attome_testkit::migrated_db_url()?;
     Some(
@@ -177,6 +180,7 @@ async fn an_abandoned_batch_transaction_leaves_ingest_rows_intact_for_a_clean_re
     // fails as soon as any other suite leaves undrained rows behind, which
     // D-316's default flip makes routine. Every assertion below this point is
     // already org-scoped.
+    wait_resolved(&db, org).await;
     let batches: Vec<_> = attome_audit::chainer::run_once(&db, Some(&signer), 100, None)
         .await
         .expect("retry after simulated crash")

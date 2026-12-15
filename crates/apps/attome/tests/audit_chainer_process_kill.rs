@@ -204,31 +204,19 @@ async fn killing_the_audit_chainer_process_mid_batch_leaves_a_cleanly_resumable_
     // library entrypoint directly is an equivalent stand-in and avoids a
     // second flaky process-timing dependency in this same test.
     //
-    // `audit_ingest` is append-only (D-005) — chaining a row never
-    // deletes it, so its row count can't be used as a "still pending" signal
-    // (retention pruning, P1.13 step 6, is a separate not-yet-built piece).
-    // `run_once` returning empty is also ambiguous on its own
-    // (`run_batch_for_org` returns the same `Ok(None)` for "nothing left to
-    // drain" and "another session's advisory lock is still held" — see
-    // chainer.rs — and immediately after a hard kill, the killed process's
-    // own Postgres backend may take a short moment to notice the dropped TCP
-    // connection and release that lock). So: keep polling, and only treat it
-    // as done once a few consecutive polls all come back empty.
-    let mut consecutive_empty = 0;
-    for _ in 0..100 {
-        let batches = attome_audit::chainer::run_once(&db, Some(&signer), 1000, None)
-            .await
-            .expect("resume after kill");
-        if batches.is_empty() {
-            consecutive_empty += 1;
-            if consecutive_empty >= 3 {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        } else {
-            consecutive_empty = 0;
-        }
-    }
+    // Pass after pass until nothing is left: the killed process's own Postgres
+    // backend may take a moment to notice the dropped connection and release
+    // the chain lock, and another test's open transaction holds the watermark
+    // back, so an empty pass does not mean the chain is current.
+    attome_audit::chainer::run_until_caught_up(
+        &db,
+        Some(&signer),
+        1000,
+        Some(org),
+        Duration::from_secs(60),
+    )
+    .await
+    .expect("resume after kill");
 
     let report = attome_audit::verify::verify_chain(&db, Some(&signer), org)
         .await
