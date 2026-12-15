@@ -247,7 +247,7 @@ fn enrichment_full_flow() {
             app.db(),
             &registry_for_lead,
             "lead",
-            &[(lead_id, lead_row.clone())],
+            &[(lead_id, lead_row["data"].clone())],
             &HashSet::from([lead_id]),
             100,
         )
@@ -293,7 +293,8 @@ fn enrichment_full_flow() {
                 app.db(),
                 source,
                 "account",
-                &[(fresh_id, fresh.clone())],
+                // A run reads a record's field map, not the API envelope.
+                &[(fresh_id, fresh["data"].clone())],
                 &HashSet::new(),
                 10_000,
             )
