@@ -97,9 +97,13 @@ fn answer_like_an_empty_bucket(stream: &mut impl ReadWrite, observed: &Observed)
         "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
-    if stream.write_all(response.as_bytes()).is_ok() && stream.flush().is_ok() {
-        observed.requests_answered.fetch_add(1, Ordering::SeqCst);
-    }
+    // Counted before the answer is sent: counted after, the client could
+    // have it and the test read the count before this thread got here
+    // (49502639888, Windows). That the answer arrived is what the tests'
+    // `health.reachable` shows.
+    observed.requests_answered.fetch_add(1, Ordering::SeqCst);
+    let _ = stream.write_all(response.as_bytes());
+    let _ = stream.flush();
 }
 
 trait ReadWrite: Read + Write {}
