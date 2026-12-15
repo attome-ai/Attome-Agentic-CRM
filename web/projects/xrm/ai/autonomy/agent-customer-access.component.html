@@ -1,0 +1,109 @@
+<section class="au">
+  <h2>{{ 'aiCustomerAccess.title' | translate }}</h2>
+  <p class="au-muted">{{ 'aiCustomerAccess.intro' | translate }}</p>
+  @if (error(); as message) {
+    <p class="au-error" role="alert">{{ message }}</p>
+  }
+  @if (draft(); as d) {
+    <div class="au-field">
+      <label for="ca-portal">{{ 'aiCustomerAccess.portal' | translate }}</label>
+      <select #portal id="ca-portal" aria-describedby="ca-portal-hint" (change)="choosePortal(portal.value)">
+        <option value="" [selected]="!d.webportal_id">{{ 'aiCustomerAccess.choosePortal' | translate }}</option>
+        @for (p of choices(); track p.id) {
+          <option [value]="p.id" [selected]="p.id === d.webportal_id">{{ p.name }} ({{ p.keyword }})</option>
+        }
+      </select>
+      <span id="ca-portal-hint" class="au-muted">{{ 'aiCustomerAccess.portalHint' | translate }}</span>
+      @if (portalUnusable()) {
+        <span class="au-warning" role="note" data-portal-unusable>{{ 'aiCustomerAccess.portalUnusable' | translate }}</span>
+      }
+    </div>
+
+    <div class="au-field">
+      <label for="ca-signed-in">{{ 'aiCustomerAccess.signedIn' | translate }}</label>
+      <select #signedIn id="ca-signed-in" aria-describedby="ca-signed-in-hint"
+              (change)="setLevel('signed_in_level', signedIn.value)">
+        @for (l of levels; track l) {
+          <option [value]="l" [selected]="d.signed_in_level === l">{{ levelText('signed_in_level', l) | translate }}</option>
+        }
+      </select>
+      <span id="ca-signed-in-hint" class="au-muted">{{ 'aiCustomerAccess.signedInHint' | translate }}</span>
+    </div>
+
+    <div class="au-field">
+      <label for="ca-visitor">{{ 'aiCustomerAccess.visitor' | translate }}</label>
+      <select #visitor id="ca-visitor" aria-describedby="ca-visitor-hint"
+              (change)="setLevel('visitor_level', visitor.value)">
+        @for (l of levels; track l) {
+          <option [value]="l" [selected]="d.visitor_level === l">{{ levelText('visitor_level', l) | translate }}</option>
+        }
+      </select>
+      <span id="ca-visitor-hint" class="au-muted">{{ 'aiCustomerAccess.visitorHint' | translate }}</span>
+      @if (needsVisitorRole()) {
+        <span class="au-warning" role="note" data-no-visitor-role>{{ 'aiCustomerAccess.noVisitorRole' | translate }}</span>
+      }
+    </div>
+
+    <fieldset class="au-choices">
+      <legend>{{ 'aiCustomerAccess.blockedActions' | translate }}</legend>
+      @for (a of actions; track a.id) {
+        <label>
+          <input #box type="checkbox" [attr.data-action]="a.id" [checked]="d.blocked_actions.includes(a.id)"
+                 (change)="blockAction(a.id, box.checked)" />
+          {{ ('aiCustomerAccess.actions.' + a.text) | translate }}
+        </label>
+      }
+    </fieldset>
+
+    <div class="au-field">
+      <label for="ca-entity">{{ 'aiCustomerAccess.blockedEntities' | translate }}</label>
+      <div class="au-actions">
+        <input #entity id="ca-entity" list="ca-entity-options" autocomplete="off" aria-describedby="ca-entity-hint"
+               (keydown.enter)="$event.preventDefault(); blockEntity(entity)" />
+        <button type="button" data-block-entity (click)="blockEntity(entity)">
+          {{ 'aiCustomerAccess.block' | translate }}
+        </button>
+      </div>
+      <datalist id="ca-entity-options">
+        @for (e of entities(); track e.id) {
+          <option [value]="e.logicalname">{{ e.name }}</option>
+        }
+      </datalist>
+      <span id="ca-entity-hint" class="au-muted">{{ 'aiCustomerAccess.blockedEntitiesHint' | translate }}</span>
+      @if (unknownEntity(); as name) {
+        <span class="au-error" role="alert">{{ 'aiCustomerAccess.unknownEntity' | translate: { name: name } }}</span>
+      }
+      @if (d.blocked_entities.length) {
+        <ul class="au-list" data-blocked-entities>
+          @for (e of d.blocked_entities; track e) {
+            <li class="au-item">
+              <span class="au-action">{{ entityName(e) }}</span>
+              <code dir="ltr">{{ e }}</code>
+              <button type="button" (click)="unblockEntity(e)"
+                      [attr.aria-label]="'aiCustomerAccess.unblockNamed' | translate: { name: entityName(e) }">
+                {{ 'aiCustomerAccess.unblock' | translate }}
+              </button>
+            </li>
+          }
+        </ul>
+      }
+    </div>
+
+    @if (conflict()) {
+      <div class="au-review" role="alert">
+        <p class="au-figures">{{ 'aiCustomerAccess.conflict' | translate }}</p>
+        <div class="au-actions">
+          <button type="button" data-reload (click)="load(agentId())">{{ 'aiCustomerAccess.reload' | translate }}</button>
+        </div>
+      </div>
+    }
+    <div class="au-actions">
+      <button type="button" data-save [disabled]="busy() || !d.webportal_id" (click)="save()">
+        {{ 'aiCustomerAccess.save' | translate }}
+      </button>
+      <span role="status">
+        @if (saved()) { {{ 'aiCustomerAccess.saved' | translate }} }
+      </span>
+    </div>
+  }
+</section>

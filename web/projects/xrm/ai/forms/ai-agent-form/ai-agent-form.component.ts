@@ -7,6 +7,7 @@ import {
 import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import type { FieldSchema } from '@attome/xrm';
 import { AiAgentAutonomyComponent } from '../../autonomy/agent-autonomy.component';
+import { AiAgentCustomerAccessComponent } from '../../autonomy/agent-customer-access.component';
 import { AiAgentTrialComponent } from '../../autonomy/agent-trial.component';
 import { AiAgentPermissionsComponent } from '../../autonomy/agent-permissions.component';
 
@@ -26,7 +27,7 @@ import { AiAgentPermissionsComponent } from '../../autonomy/agent-permissions.co
   selector:   'attome-ai-agent-form',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, XrmBaseFormComponent, XrmTabDirective, FieldInputComponent, TranslatePipe, AiAgentAutonomyComponent, AiAgentTrialComponent, AiAgentPermissionsComponent],
+  imports: [ReactiveFormsModule, XrmBaseFormComponent, XrmTabDirective, FieldInputComponent, TranslatePipe, AiAgentAutonomyComponent, AiAgentTrialComponent, AiAgentPermissionsComponent, AiAgentCustomerAccessComponent],
   styleUrls:  ['../../../styles/xrm-form.css', './ai-agent-form.component.css'],
   templateUrl: './ai-agent-form.component.html',
 })
@@ -38,6 +39,8 @@ export class AiAgentFormComponent extends EngineFormBase {
       { id: 'general', label: 'General', icon: 'las la-list-alt' },
       // AH8: per-action autonomy levels.
       { id: 'autonomy', label: this.lang.translate('aiAutonomy.tab'), icon: 'las la-user-shield' },
+      // N18: what it may do for visitors and signed-in customers.
+      { id: 'customer-access', label: this.lang.translate('aiCustomerAccess.tab'), icon: 'las la-users' },
       // AH6: the trial report and go-live.
       { id: 'trial', label: this.lang.translate('aiTrial.tab'), icon: 'las la-vial' },
       // AH7-T5: the permission test.

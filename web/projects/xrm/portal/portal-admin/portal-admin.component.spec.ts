@@ -115,6 +115,36 @@ describe('PortalAdminComponent', () => {
     }));
   });
 
+  it('makes a visitor role, which takes fixed values and no changes, and which no account can hold', async () => {
+    const mine = { id: 'r1', name: 'mine', is_visitor: false, user_count: 0 };
+    const visitor = { id: 'rv', name: 'visitors', is_visitor: true, user_count: 0 };
+    const createRole = vi.fn(() => of(visitor));
+    const listRoles = vi.fn(() => of(page([mine])));
+    const { fixture, host } = setup({
+      createRole, listRoles,
+      getRole: vi.fn(() => of({ ...visitor, webportal_id: 'p1', grants: [] })),
+    });
+    const c = fixture.componentInstance;
+    c.select(portal);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(host.querySelector('[name="nr-visitor"]')).not.toBeNull();
+
+    listRoles.mockReturnValue(of(page([mine, visitor])));
+    c.newRoleName = 'visitors';
+    c.newRoleIsVisitor = true;
+    c.createRole();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(createRole).toHaveBeenCalledWith('p1', 'visitors', true);
+    expect(host.querySelector('[name="nr-visitor"]')).toBeNull();
+    expect(host.querySelector('[data-visitor-role]')).not.toBeNull();
+    expect(host.querySelector('[name="g-create"]')).not.toBeNull();
+    expect(host.querySelector('[name="g-update"]')).toBeNull();
+    expect(c.grant.conditions[0].value).toBe('');
+    expect(c.accountRoles().map(r => r.id)).toEqual(['r1']);
+  });
+
   it('parses a literal condition value as JSON when it can', () => {
     const { fixture } = setup();
     const c = fixture.componentInstance;

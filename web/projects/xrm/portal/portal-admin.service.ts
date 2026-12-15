@@ -46,6 +46,8 @@ export interface PortalUserDetail {
 export interface RoleSummary {
   id: string;
   name: string;
+  /** N18: the role of people who are not signed in; at most one per portal. */
+  is_visitor: boolean;
   user_count: number;
 }
 
@@ -83,6 +85,8 @@ export interface RoleView {
   id: string;
   webportal_id: string;
   name: string;
+  /** N18: the role of people who are not signed in. */
+  is_visitor: boolean;
   user_count: number;
   grants: GrantView[];
 }
@@ -244,8 +248,8 @@ export class PortalAdminService {
     return this.sdk.get<RoleView>(`${BASE}/${portalId}/roles/${roleId}`);
   }
 
-  createRole(portalId: string, name: string): Observable<RoleSummary> {
-    return this.sdk.post<RoleSummary>(`${BASE}/${portalId}/roles`, { body: { name } });
+  createRole(portalId: string, name: string, isVisitor = false): Observable<RoleSummary> {
+    return this.sdk.post<RoleSummary>(`${BASE}/${portalId}/roles`, { body: { name, is_visitor: isVisitor } });
   }
 
   putGrant(portalId: string, roleId: string, entity: string, grant: GrantSpec): Observable<void> {

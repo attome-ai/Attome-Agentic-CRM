@@ -87,6 +87,13 @@
       <p class="xf-helper">{{ 'aiAutonomy.saveFirst' | translate }}</p>
     }
   </ng-template>
+  <ng-template xrmTab="customer-access">
+    @if (id(); as agentId) {
+      <xrm-ai-agent-customer-access [agentId]="agentId" />
+    } @else {
+      <p class="xf-helper">{{ 'aiCustomerAccess.saveFirst' | translate }}</p>
+    }
+  </ng-template>
   <ng-template xrmTab="autonomy">
     @if (id(); as agentId) {
       <xrm-ai-agent-autonomy [agentId]="agentId" />

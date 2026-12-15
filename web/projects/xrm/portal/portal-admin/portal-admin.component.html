@@ -147,7 +147,7 @@
             <label for="pp-role">{{ 'portalAdmin.signupRole' | translate }}</label>
             <select id="pp-role" name="pp-role" [(ngModel)]="d.signup_role_ref" aria-describedby="pp-role-hint">
               <option value="">{{ 'portalAdmin.noSignupRole' | translate }}</option>
-              @for (r of roles(); track r.id) { <option [value]="r.id">{{ r.name }}</option> }
+              @for (r of accountRoles(); track r.id) { <option [value]="r.id">{{ r.name }}</option> }
             </select>
             <span id="pp-role-hint" class="hint">{{ 'portalAdmin.signupRoleHint' | translate }}</span>
           </div>
@@ -255,7 +255,7 @@
                 <label class="visually-hidden" [for]="'role-' + u.id">{{ 'portalAdmin.chooseRole' | translate }}</label>
                 <select [id]="'role-' + u.id" [name]="'role-' + u.id" [(ngModel)]="roleChoice[u.id]">
                   <option value="">{{ 'portalAdmin.chooseRole' | translate }}</option>
-                  @for (r of roles(); track r.id) { <option [value]="r.id">{{ r.name }}</option> }
+                  @for (r of accountRoles(); track r.id) { <option [value]="r.id">{{ r.name }}</option> }
                 </select>
                 <button type="button" class="btn-ghost" [disabled]="busy() || !roleChoice[u.id]" (click)="assignRole(u)"
                         [attr.aria-label]="'portalAdmin.assignRoleTo' | translate: { name: u.name }">{{ 'portalAdmin.assignRole' | translate }}</button>
@@ -316,7 +316,11 @@
         @for (r of roles(); track r.id) {
           <li>
             <button type="button" class="btn-text" [attr.aria-pressed]="role()?.id === r.id" (click)="openRole(r.id)">{{ r.name }}</button>
-            <span class="hint">{{ 'portalAdmin.userCount' | translate: { count: r.user_count } }}</span>
+            @if (r.is_visitor) {
+              <span class="hint">{{ 'portalAdmin.visitorRole' | translate }}</span>
+            } @else {
+              <span class="hint">{{ 'portalAdmin.userCount' | translate: { count: r.user_count } }}</span>
+            }
           </li>
         }
       </ul>
@@ -326,12 +330,19 @@
         <label for="nr-name">{{ 'portalAdmin.newRole' | translate }}</label>
         <input id="nr-name" name="nr-name" [(ngModel)]="newRoleName" required>
       </div>
+      @if (!hasVisitorRole()) {
+        <div class="field checks">
+          <label><input type="checkbox" name="nr-visitor" [(ngModel)]="newRoleIsVisitor" aria-describedby="nr-visitor-hint"> {{ 'portalAdmin.forVisitors' | translate }}</label>
+          <span id="nr-visitor-hint" class="hint">{{ 'portalAdmin.forVisitorsHint' | translate }}</span>
+        </div>
+      }
       <button type="submit" class="btn-primary" [disabled]="busy()">{{ 'portalAdmin.createRole' | translate }}</button>
     </form>
 
     @if (role(); as r) {
       <div class="inline-form-panel">
         <h4>{{ 'portalAdmin.grantsOf' | translate: { name: r.name } }}</h4>
+        @if (r.is_visitor) { <p class="hint" data-visitor-role>{{ 'portalAdmin.visitorRoleHint' | translate }}</p> }
         <form class="form-inline role-manage" (ngSubmit)="renameRole()">
           <div class="field">
             <label for="rr-name">{{ 'portalAdmin.roleName' | translate }}</label>
@@ -359,7 +370,7 @@
                 <tr>
                   <td>
                     {{ entityName(g.entity) }} <code>{{ g.entity }}</code>
-                    @if (g.public) { <span class="badge-public">{{ 'portalAdmin.publicLabel' | translate }}</span> }
+                    @if (g.public && !r.is_visitor) { <span class="badge-public">{{ 'portalAdmin.publicLabel' | translate }}</span> }
                   </td>
                   <td>
                     @if (g.can_read) { {{ 'portalAdmin.canRead' | translate }} }
@@ -396,13 +407,15 @@
               <legend class="field-caption">{{ 'portalAdmin.actionsAllowed' | translate }}</legend>
               <label><input type="checkbox" name="g-read" [(ngModel)]="grant.can_read"> {{ 'portalAdmin.canRead' | translate }}</label>
               <label><input type="checkbox" name="g-create" [(ngModel)]="grant.can_create"> {{ 'portalAdmin.canCreate' | translate }}</label>
-              <label><input type="checkbox" name="g-update" [(ngModel)]="grant.can_update"> {{ 'portalAdmin.canUpdate' | translate }}</label>
-              <label><input type="checkbox" name="g-delete" [(ngModel)]="grant.can_delete"> {{ 'portalAdmin.canDelete' | translate }}</label>
+              @if (!r.is_visitor) {
+                <label><input type="checkbox" name="g-update" [(ngModel)]="grant.can_update"> {{ 'portalAdmin.canUpdate' | translate }}</label>
+                <label><input type="checkbox" name="g-delete" [(ngModel)]="grant.can_delete"> {{ 'portalAdmin.canDelete' | translate }}</label>
+              }
             </fieldset>
           </div>
           <fieldset class="conditions">
             <legend class="field-caption">{{ 'portalAdmin.conditions' | translate }}</legend>
-            <p id="g-value-hint" class="hint">{{ 'portalAdmin.conditionValueHint' | translate }}</p>
+            <p id="g-value-hint" class="hint">{{ (r.is_visitor ? 'portalAdmin.visitorConditionHint' : 'portalAdmin.conditionValueHint') | translate }}</p>
             @for (c of grant.conditions; track c; let i = $index) {
               <div class="form-row-3 condition-row">
                 <div class="field">

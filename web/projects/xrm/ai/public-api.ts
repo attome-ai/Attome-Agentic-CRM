@@ -25,6 +25,9 @@ export { AgentPrincipalsComponent, movesFor, scopeOf } from './admin/agent-princ
 export { AiScopeSwitchesComponent, SCOPE_KINDS } from './admin/scope-switches/ai-scope-switches.component';
 export { AiAgentAutonomyComponent, AUTONOMY_LEVELS, raisesConsequential } from './autonomy/agent-autonomy.component';
 export type { AutonomyEntry, AutonomyLevel, AutonomyRow } from './autonomy/agent-autonomy.component';
+// N18: what a customer-facing agent may do for visitors and signed-in customers.
+export { AiAgentCustomerAccessComponent, CUSTOMER_ACCESS_LEVELS, servesCustomers } from './autonomy/agent-customer-access.component';
+export type { AccessPortal, CustomerAccess, CustomerAccessLevel } from './autonomy/agent-customer-access.component';
 export { AiPendingActionsComponent } from './autonomy/pending-actions.component';
 export { AiAgentTrialComponent, percent } from './autonomy/agent-trial.component';
 export type { ActionAgreement, DifferentDecision, TrialReport } from './autonomy/agent-trial.component';

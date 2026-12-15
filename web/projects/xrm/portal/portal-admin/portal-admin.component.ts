@@ -66,14 +66,15 @@ interface GrantDraft {
   fields: FieldSpec[];
 }
 
-function emptyCondition(): ConditionDraft {
-  return { field: '', operator: 'eq', value: '@portal_user.id' };
+/** A visitor has no account to bind to, so their conditions start empty. */
+function emptyCondition(visitor: boolean): ConditionDraft {
+  return { field: '', operator: 'eq', value: visitor ? '' : '@portal_user.id' };
 }
 
-function emptyGrant(): GrantDraft {
+function emptyGrant(visitor = false): GrantDraft {
   return {
     entity: '', can_read: true, can_create: false, can_update: false, can_delete: false,
-    conditions: [emptyCondition()],
+    conditions: [emptyCondition(visitor)],
     fields: [{ field: '', can_read: true, can_write: false, can_filter: false }],
   };
 }
@@ -161,6 +162,9 @@ export class PortalAdminComponent {
   readonly selected = signal<PortalDetail | null>(null);
   readonly users = signal<PortalUserDetail[]>([]);
   readonly roles = signal<RoleSummary[]>([]);
+  /** Roles an account can hold: never the visitor role (N18). */
+  readonly accountRoles = computed(() => this.roles().filter(r => !r.is_visitor));
+  readonly hasVisitorRole = computed(() => this.roles().some(r => r.is_visitor));
   readonly role = signal<RoleView | null>(null);
   readonly entityConfigs = signal<EntityConfigView[]>([]);
   readonly erasures = signal<ErasureRequest[]>([]);
@@ -184,6 +188,7 @@ export class PortalAdminComponent {
   newPortal = { name: '', keyword: '', portal_type: 'authenticated' as PortalType, is_enabled: true, owning_team_ref: '' };
   newUser = { name: '', email: '', username: '' };
   newRoleName = '';
+  newRoleIsVisitor = false;
   grant: GrantDraft = emptyGrant();
   entityConfig = { entity: '', portal_user_field: '' };
   /** Role picked per user row, before "Assign". */
@@ -233,6 +238,7 @@ export class PortalAdminComponent {
   select(portal: PortalDetail): void {
     this.selected.set(portal);
     this.role.set(null);
+    this.newRoleIsVisitor = false;
     this.grant = emptyGrant();
     this.grantFields.set([]);
     this.settings.set(settingsOf(portal));
@@ -411,11 +417,13 @@ export class PortalAdminComponent {
   // ── Roles and grants ─────────────────────────────────────────────────────
 
   createRole(): void {
-    this.run(this.service.createRole(this.portalId(), this.newRoleName.trim()), created => {
+    const visitor = this.newRoleIsVisitor && !this.hasVisitorRole();
+    this.run(this.service.createRole(this.portalId(), this.newRoleName.trim(), visitor), created => {
       this.newRoleName = '';
+      this.newRoleIsVisitor = false;
       this.refreshPortal();
       this.openRole(created.id);
-    });
+    }, { conflict: visitor ? 'portalAdmin.visitorRoleTaken' : 'portalAdmin.roleNameTaken' });
   }
 
   openRole(roleId: string): void {
@@ -423,7 +431,7 @@ export class PortalAdminComponent {
       next: view => {
         this.role.set(view);
         this.roleName = view.name;
-        this.grant = emptyGrant();
+        this.grant = emptyGrant(view.is_visitor);
         this.grantFields.set([]);
       },
       error: (err: ApiError) => this.fail(err),
@@ -470,7 +478,7 @@ export class PortalAdminComponent {
     this.grant = {
       entity: g.entity,
       can_read: g.can_read, can_create: g.can_create, can_update: g.can_update, can_delete: g.can_delete,
-      conditions: conditions.length ? conditions : [emptyCondition()],
+      conditions: conditions.length ? conditions : [emptyCondition(this.isVisitorRole())],
       fields: g.fields.map(f => ({ ...f })),
     };
     this.onGrantEntityChange(g.entity);
@@ -484,7 +492,7 @@ export class PortalAdminComponent {
 
   addCondition(): void {
     if (this.grant.conditions.length >= MAX_GRANT_CONDITIONS) return;
-    this.grant.conditions = [...this.grant.conditions, emptyCondition()];
+    this.grant.conditions = [...this.grant.conditions, emptyCondition(this.isVisitorRole())];
   }
 
   removeCondition(index: number): void {
@@ -597,6 +605,10 @@ export class PortalAdminComponent {
   }
 
   // ── Plumbing ─────────────────────────────────────────────────────────────
+
+  private isVisitorRole(): boolean {
+    return this.role()?.is_visitor ?? false;
+  }
 
   private portalId(): string {
     return this.selected()?.id ?? '';
