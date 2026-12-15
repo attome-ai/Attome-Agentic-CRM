@@ -24,13 +24,18 @@
 //!   policy's, snapshotted at start.
 //! - **The allow-list** is the definition's own list intersected with
 //!   [`RETRIEVAL_ACTIONS`] (a definition with no list contributes both), plus
-//!   `bot.handoff`. `query.execute` and every write are unreachable: they run
-//!   as the service principal, and there is no public-query authorization
-//!   boundary to run them under.
+//!   `bot.handoff` and the customer actions
+//!   ([`crate::actions::customer_records`]). `query.execute` and the staff
+//!   writes are unreachable: they run as the service principal, which is nobody
+//!   the visitor is. The customer actions never read that principal. They act
+//!   for the person in the chat, with that person's own portal permissions, and
+//!   only as far as the administrator's live setting goes
+//!   ([`crate::customer_access`], N18): with no setting, none is offered.
 //! - **The ceiling is `Reversible`** (row A-68), never `Read`, which would
 //!   refuse `bot.handoff`. With the allow-list above, the only `Reversible`
-//!   action the session can hold is `bot.handoff`, which the channel — not
-//!   the model — dispatches.
+//!   actions the session can hold are `bot.handoff`, which the channel — not
+//!   the model — dispatches, and the customer writes, which the customer
+//!   confirms in the chat ([`crate::customer_confirm`]).
 //! - **The token limit** is the lower of the policy's and
 //!   `webchat.session_token_cap`, and `budget_guard` meters the session as its
 //!   own visitor (`AgentSession::anonymous_channel`).
@@ -41,8 +46,8 @@
 //! under that session. It is never offered to the model
 //! ([`CHANNEL_OWNED_ACTIONS`], filtered in `turn::run`): a turn that has
 //! retrieved knowledge is tainted (I-10), a tainted `Reversible` call needs a
-//! human confirmation, and an anonymous visitor has no route to give one. The
-//! handoff would wait forever. The channel decides handoffs deterministically
+//! human confirmation, and a visitor should not have to confirm being handed to
+//! a person. The channel decides handoffs deterministically
 //! instead ([`reply_for`]).
 
 use attome_config::{AiEnablement, AiSurface, WebchatSection};
@@ -52,11 +57,13 @@ use attome_types::AppError;
 use uuid::Uuid;
 
 use crate::actions::bot_handoff::{BOT_HANDOFF, HandoffReason};
+use crate::actions::customer_records::{CUSTOMER_ACTIONS, is_customer_action};
 use crate::agent::ResolvedStart;
 use crate::chat_view::Grounding;
 use crate::conversation::TerminalState;
 use crate::descriptor::RiskTier;
 use crate::session::{AgentSession, PolicySnapshot};
+use crate::turn::StepOutcome;
 
 use std::sync::Arc;
 
@@ -117,6 +124,9 @@ pub fn clamp(
             .collect()
     };
     allowed.push(BOT_HANDOFF.to_owned());
+    // N18: what the session could ever do for its customer. What it may do now
+    // is the live setting's answer, asked at every step and every action.
+    allowed.extend(CUSTOMER_ACTIONS.map(str::to_owned));
 
     let cap = session_token_cap.and_then(|c| i64::try_from(c).ok());
     let max_tokens_per_session = match (policy.max_tokens_per_session, cap) {
@@ -263,6 +273,17 @@ pub async fn answer(
         tracing::error!(%session_id, "web chat session has no conversation ledger");
         return Ok(offline);
     };
+    let said = |text: String| Answered {
+        reply: Reply::Answer,
+        text,
+        citations: Vec::new(),
+    };
+    // N18-T6: a change waiting for this customer's yes or no comes first.
+    if let Some(reply) =
+        crate::customer_confirm::settle(state, &governance.session, conversation_id, text).await?
+    {
+        return Ok(said(reply));
+    }
     let outcome = crate::turn::run(
         state,
         &crate::engine::REGISTRY,
@@ -277,11 +298,26 @@ pub async fn answer(
     )
     .await?;
 
+    if outcome.terminal_state == TerminalState::AwaitingConfirmation
+        && let Some(question) =
+            crate::customer_confirm::ask(state, &governance.session, conversation_id, text).await?
+    {
+        return Ok(said(question));
+    }
+
     let executed = crate::chat_view::executed_knowledge(db, conversation_id, &[outcome.turn_id])
         .await?
         .remove(&outcome.turn_id)
         .unwrap_or_default();
-    let grounding = crate::chat_view::grounding_from(&executed).grounding;
+    // An answer from the customer's own records needs no article behind it.
+    let from_records = outcome
+        .steps
+        .iter()
+        .any(|s| s.outcome == StepOutcome::Completed && is_customer_action(&s.action_id));
+    let grounding = match crate::chat_view::grounding_from(&executed).grounding {
+        Grounding::NoSources if from_records => Grounding::None,
+        grounding => grounding,
+    };
     let declined = executed.iter().any(|(action, result)| {
         action == crate::actions::knowledge_answer::KNOWLEDGE_ANSWER
             && result.get("status").and_then(|s| s.as_str()) == Some("declined")
@@ -351,10 +387,10 @@ pub enum Reply {
 ///   the cap: exhaust it, get a person, repeat), the kill switch, a model or
 ///   tool failure, a protocol error, a session no longer live. These are
 ///   infrastructure or policy states, not the assistant declining.
-/// - `AwaitingConfirmation` / `AwaitingApproval` cannot arise (the session
-///   offers no action that needs either), nor can `Cancelled` (the widget has
-///   no Stop); all three are treated as the offline message rather than
-///   trusted.
+/// - `AwaitingConfirmation` is the customer's question, which [`answer`] asks
+///   before this runs; one that reaches here has no proposal to show.
+///   `AwaitingApproval` and `Cancelled` (the widget has no Stop) do not arise
+///   from the built-in rules. All three are the offline message.
 ///
 /// The step-limit and refusal mapping is `bot_handoff::handoff_reason`'s (M54 §5),
 /// not restated here; this adds the two triggers that function leaves to its
@@ -424,12 +460,23 @@ mod tests {
             Some(10_000),
         )
         .unwrap();
-        assert_eq!(g.allowed_action_ids, vec![BOT_HANDOFF.to_owned()]);
+        assert_eq!(g.allowed_action_ids, with_customer_actions(&[BOT_HANDOFF]));
         assert_eq!(g.policy.knowledge_source_refs, Some(vec![]));
     }
 
-    /// The allow-list is clamped to the retrieval actions plus the handoff,
-    /// whatever the definition grants: `query.execute` and writes are gone,
+    /// The session's list: `first`, then the customer actions the live
+    /// setting decides about.
+    fn with_customer_actions(first: &[&str]) -> Vec<String> {
+        first
+            .iter()
+            .copied()
+            .chain(CUSTOMER_ACTIONS)
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The allow-list is clamped to the retrieval actions, the handoff and the
+    /// customer actions, whatever the definition grants: `query.execute` and writes are gone,
     /// and a retrieval action the definition does not grant is not added.
     #[test]
     fn the_allow_list_is_clamped_to_retrieval_plus_handoff() {
@@ -450,17 +497,13 @@ mod tests {
         .unwrap();
         assert_eq!(
             wide.allowed_action_ids,
-            vec!["search.knowledge".to_owned(), BOT_HANDOFF.to_owned()]
+            with_customer_actions(&["search.knowledge", BOT_HANDOFF])
         );
 
         let unrestricted = clamp(resolved(None, scope, RiskTier::Consequential), None).unwrap();
         assert_eq!(
             unrestricted.allowed_action_ids,
-            vec![
-                "search.knowledge".to_owned(),
-                "knowledge.answer".to_owned(),
-                BOT_HANDOFF.to_owned()
-            ]
+            with_customer_actions(&["search.knowledge", "knowledge.answer", BOT_HANDOFF])
         );
     }
 

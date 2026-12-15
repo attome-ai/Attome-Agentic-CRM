@@ -65,6 +65,7 @@ use crate::session;
 use crate::telemetry;
 
 mod account;
+mod assistant;
 /// F3-T13: a portal user's own subscriptions.
 mod billing;
 /// F7-T1: the portal shop.
@@ -2043,6 +2044,7 @@ pub fn routes() -> Router<EngineState> {
             get(download_record_file),
         )
         .merge(account::routes())
+        .merge(assistant::routes())
         .merge(billing::routes())
         .merge(commerce::routes())
         .merge(fulfilment::routes())
@@ -2079,6 +2081,7 @@ struct ApiDocFragment;
 pub fn openapi_fragment() -> utoipa::openapi::OpenApi {
     let mut doc = <ApiDocFragment as utoipa::OpenApi>::openapi();
     doc.merge(<account::AccountApiDoc as utoipa::OpenApi>::openapi());
+    doc.merge(<assistant::AssistantApiDoc as utoipa::OpenApi>::openapi());
     doc.merge(<billing::BillingApiDoc as utoipa::OpenApi>::openapi());
     doc.merge(<commerce::CommerceApiDoc as utoipa::OpenApi>::openapi());
     doc.merge(<fulfilment::FulfilmentApiDoc as utoipa::OpenApi>::openapi());

@@ -65,6 +65,8 @@ service, **E**levation of privilege.
 |---|---|---|
 | S | A portal visitor using a staff route | Portal sessions have their own token type and audience; staff validation refuses them, and portal validation refuses staff tokens. |
 | I | Seeing another customer's records | Portal grants are conditions evaluated on the server for every read; sensitive fields are not exposed unless a grant allows it. |
+| E | The chat assistant reaching past the customer it talks to | It never gets a staff identity. Each action resolves the person from the chat's own sign-in (or the portal's visitor role) and uses that role's access plan, read again each time; the model can name a record, never a person. Changes wait for the customer's yes, and the question is written by the server. |
+| S | Taking over a customer's chat or its sign-in code | Codes are single use, last two minutes, are stored hashed and work only for agents of their own portal; a chat signed in for one customer refuses another, and signing out of the portal ends its access. |
 | D | Sign-up and login abuse | CAPTCHA and per-address throttling on sign-up, login and recovery. |
 
 ## Service-to-service and integrations

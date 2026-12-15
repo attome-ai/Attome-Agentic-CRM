@@ -17,6 +17,7 @@ attome-audit.workspace        = true
 attome-auth.workspace         = true
 attome-cache.workspace        = true
 attome-partner.workspace      = true
+attome-portal.workspace       = true
 attome-commission.workspace   = true
 attome-compliance.workspace   = true
 attome-content.workspace      = true

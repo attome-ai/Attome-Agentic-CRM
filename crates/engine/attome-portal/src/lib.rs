@@ -28,6 +28,8 @@
 
 pub mod account;
 pub mod admin;
+/// N18: who a customer-facing bot acts for.
+pub mod assistant;
 pub mod auth;
 pub mod cache;
 /// D1-T3: a verified sign-up linked to its contact.

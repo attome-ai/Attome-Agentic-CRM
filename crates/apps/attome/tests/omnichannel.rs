@@ -824,6 +824,15 @@ async fn set_setting(system: &EngineSystem, key: &str, value: &str) {
     system.state().settings.swap(fresh);
 }
 
+/// What a widget session with no knowledge is allowed: the handoff, and the
+/// customer actions, which the live setting decides about (N18; none here).
+fn handoff_and_customer_actions() -> Vec<String> {
+    std::iter::once("bot.handoff")
+        .chain(attome_ai::actions::customer_records::CUSTOMER_ACTIONS)
+        .map(str::to_owned)
+        .collect()
+}
+
 struct Widget {
     app: axum::Router,
     db: attome_db::DbPool,
@@ -1107,7 +1116,7 @@ async fn an_enabled_widget_answers_under_the_clamped_session() {
     .await
     .expect("session row");
     assert_eq!(ceiling, 1, "Reversible");
-    assert_eq!(allowed, Some(vec!["bot.handoff".to_owned()]));
+    assert_eq!(allowed, Some(handoff_and_customer_actions()));
     assert!(
         definition.is_some(),
         "started from the configured definition"
@@ -1507,7 +1516,7 @@ async fn a_policy_without_a_scope_serves_the_visitor_unassisted() {
     .fetch_one(&w.db)
     .await
     .expect("session");
-    assert_eq!(allowed, Some(vec!["bot.handoff".to_owned()]));
+    assert_eq!(allowed, Some(handoff_and_customer_actions()));
     assert!(
         definition.is_none(),
         "the unassisted session, not a wider one"

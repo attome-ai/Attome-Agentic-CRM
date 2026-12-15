@@ -101,6 +101,10 @@ pub mod conversation_event;
 pub mod conversation_routes;
 /// AE1-T1: published custom actions, the registry's second source.
 pub mod custom_action;
+/// N18-T7: what a customer-facing bot may do, set while the server runs.
+pub mod customer_access;
+/// N18-T6: the customer's yes or no in the chat.
+pub mod customer_confirm;
 pub mod decision;
 /// AH8 — the undo window: actions held before they run, cancellable.
 pub mod deferred;
@@ -268,6 +272,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
     doc.merge(write_policy::openapi_fragment());
     doc.merge(digital_worker::openapi_fragment());
     doc.merge(autonomy::openapi_fragment());
+    doc.merge(customer_access::openapi_fragment());
     doc.merge(deferred::openapi_fragment());
     doc.merge(trial::openapi_fragment());
     doc.merge(evidence::openapi_fragment());

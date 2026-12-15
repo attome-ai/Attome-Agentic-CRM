@@ -16,6 +16,10 @@
 //!   condition bound to the caller (`value_ref`). A literal such as
 //!   `status ne 99` is not a boundary between customers, so a grant with only
 //!   literal conditions is read-only reference data, reported as `public`.
+//!   The portal's one **visitor role** (N18-T9) is the exception: it has no
+//!   caller to bind to, so its grants carry only literal conditions, and it may
+//!   create (a lead form, a booking request) but never update or delete. No
+//!   account can hold it.
 //! - **I-8.** A readable or writable lookup needs a read grant, in the same
 //!   role, on the lookup's target. The request path enforces the target's
 //!   scope on every value either way; this check stops an admin configuring a
@@ -133,6 +137,8 @@ pub struct RoleDetail {
     pub id: Uuid,
     pub webportal_id: Uuid,
     pub name: String,
+    /// The role of people who are not signed in.
+    pub is_visitor: bool,
 }
 
 pub fn parse_operator(op: &str) -> Option<ConditionOperator> {
@@ -200,13 +206,15 @@ pub fn is_public(spec: &GrantSpec) -> bool {
 }
 
 /// Validates a grant against live metadata. `portal_user_field` is the
-/// portal's configured stamp field for this entity, if any.
+/// portal's configured stamp field for this entity, if any; `visitor_role`
+/// whether the grant is for the portal's visitor role.
 pub fn validate_grant(
     registry: &EntityMetaRegistry,
     engine_owned: &HashSet<String>,
     entity: &str,
     spec: &GrantSpec,
     portal_user_field: Option<&str>,
+    visitor_role: bool,
 ) -> Result<(), AppError> {
     if !entity_allowed(entity) || engine_owned.contains(entity) {
         return Err(invalid(format!(
@@ -231,7 +239,18 @@ pub fn validate_grant(
             "a portal grant has at most {MAX_CONDITIONS} row conditions"
         )));
     }
-    if (spec.can_create || spec.can_update || spec.can_delete) && is_public(spec) {
+    if visitor_role {
+        if spec.can_update || spec.can_delete {
+            return Err(invalid(
+                "the visitor role can read and create, never update or delete",
+            ));
+        }
+        if !is_public(spec) {
+            return Err(invalid(
+                "the visitor role has no signed-in user, so its conditions need a literal value",
+            ));
+        }
+    } else if (spec.can_create || spec.can_update || spec.can_delete) && is_public(spec) {
         return Err(invalid(
             "a grant that can create, update or delete needs a condition bound to the portal user \
              (value_ref); a grant with only literal conditions is read-only reference data",
@@ -397,29 +416,42 @@ pub async fn create_role(
     conn: &mut PgConnection,
     portal_id: Uuid,
     name: &str,
+    is_visitor: bool,
 ) -> Result<RoleDetail, AppError> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 200 {
         return Err(invalid("name is required (at most 200 characters)"));
     }
     ensure_portal_with_users(conn, portal_id).await?;
+    // No conflict target: the name and the one-visitor-role index both count.
     let id: Option<Uuid> = sqlx::query_scalar(
-        "INSERT INTO webportal_role (webportal_id, name) VALUES ($1, $2) \
-         ON CONFLICT (webportal_id, name) DO NOTHING RETURNING id",
+        "INSERT INTO webportal_role (webportal_id, name, is_visitor) VALUES ($1, $2, $3) \
+         ON CONFLICT DO NOTHING RETURNING id",
     )
     .bind(portal_id)
     .bind(name)
+    .bind(is_visitor)
     .fetch_optional(&mut *conn)
     .await
     .map_err(AppError::internal)?;
     let id = id.ok_or(AppError::Conflict(
-        "this portal already has a role with this name",
+        "this portal already has a role with this name, or already has a visitor role",
     ))?;
     Ok(RoleDetail {
         id,
         webportal_id: portal_id,
         name: name.to_owned(),
+        is_visitor,
     })
+}
+
+/// Whether `role_id` is its portal's visitor role.
+async fn is_visitor_role(conn: &mut PgConnection, role_id: Uuid) -> Result<bool, AppError> {
+    sqlx::query_scalar("SELECT is_visitor FROM webportal_role WHERE id = $1")
+        .bind(role_id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(AppError::internal)
 }
 
 async fn portal_user_field(
@@ -452,7 +484,15 @@ pub async fn put_grant(
     ensure_role_in_portal(conn, portal_id, role_id).await?;
     lock(conn, format!("attome-portal/role:{role_id}")).await?;
     let stamp_field = portal_user_field(conn, portal_id, entity).await?;
-    validate_grant(registry, engine_owned, entity, spec, stamp_field.as_deref())?;
+    let visitor_role = is_visitor_role(conn, role_id).await?;
+    validate_grant(
+        registry,
+        engine_owned,
+        entity,
+        spec,
+        stamp_field.as_deref(),
+        visitor_role,
+    )?;
     require_lookup_target_grants(conn, registry, role_id, entity, spec).await?;
 
     sqlx::query("DELETE FROM webportal_grant WHERE role_id = $1 AND entity_logicalname = $2")
@@ -591,6 +631,11 @@ pub async fn assign_role(
     role_id: Uuid,
 ) -> Result<(), AppError> {
     ensure_role_in_portal(conn, portal_id, role_id).await?;
+    if is_visitor_role(conn, role_id).await? {
+        return Err(invalid(
+            "the visitor role is for people who are not signed in; no account can hold it",
+        ));
+    }
     let in_portal: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM webportal_user \
          WHERE id = $1 AND webportal_ref = $2 AND is_active IS NOT FALSE)",
@@ -701,12 +746,14 @@ pub fn operator_name(op: ConditionOperator) -> &'static str {
 pub struct RoleSummary {
     pub id: Uuid,
     pub name: String,
+    /// The role of people who are not signed in.
+    pub is_visitor: bool,
     /// Portal users holding this role.
     pub user_count: i64,
 }
 
 /// A grant as stored, with the G-3 label: `public` when no condition is bound
-/// to the portal user, which only a read-only grant may be.
+/// to the portal user: a read-only grant, or one of the visitor role's.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct GrantView {
     pub entity: String,
@@ -724,6 +771,8 @@ pub struct RoleView {
     pub id: Uuid,
     pub webportal_id: Uuid,
     pub name: String,
+    /// The role of people who are not signed in.
+    pub is_visitor: bool,
     pub user_count: i64,
     pub grants: Vec<GrantView>,
 }
@@ -740,11 +789,11 @@ pub async fn list_roles(
     portal_id: Uuid,
 ) -> Result<Vec<RoleSummary>, AppError> {
     ensure_portal_with_users(conn, portal_id).await?;
-    let rows: Vec<(Uuid, String, i64)> = sqlx::query_as(
-        "SELECT r.id, r.name, count(ur.webportal_user_id) \
+    let rows: Vec<(Uuid, String, bool, i64)> = sqlx::query_as(
+        "SELECT r.id, r.name, r.is_visitor, count(ur.webportal_user_id) \
          FROM webportal_role r \
          LEFT JOIN webportal_user_role ur ON ur.role_id = r.id \
-         WHERE r.webportal_id = $1 GROUP BY r.id, r.name ORDER BY r.name",
+         WHERE r.webportal_id = $1 GROUP BY r.id, r.name, r.is_visitor ORDER BY r.name",
     )
     .bind(portal_id)
     .fetch_all(&mut *conn)
@@ -752,9 +801,10 @@ pub async fn list_roles(
     .map_err(AppError::internal)?;
     Ok(rows
         .into_iter()
-        .map(|(id, name, user_count)| RoleSummary {
+        .map(|(id, name, is_visitor, user_count)| RoleSummary {
             id,
             name,
+            is_visitor,
             user_count,
         })
         .collect())
@@ -789,8 +839,8 @@ pub async fn get_role(
     portal_id: Uuid,
     role_id: Uuid,
 ) -> Result<RoleView, AppError> {
-    let role: Option<(String, i64)> = sqlx::query_as(
-        "SELECT r.name, \
+    let role: Option<(String, bool, i64)> = sqlx::query_as(
+        "SELECT r.name, r.is_visitor, \
                 (SELECT count(*) FROM webportal_user_role ur WHERE ur.role_id = r.id) \
          FROM webportal_role r WHERE r.id = $1 AND r.webportal_id = $2",
     )
@@ -799,7 +849,7 @@ pub async fn get_role(
     .fetch_optional(&mut *conn)
     .await
     .map_err(AppError::internal)?;
-    let Some((name, user_count)) = role else {
+    let Some((name, is_visitor, user_count)) = role else {
         return Err(AppError::NotFound);
     };
     let grants: Vec<GrantRowView> = sqlx::query_as(
@@ -867,6 +917,7 @@ pub async fn get_role(
         id: role_id,
         webportal_id: portal_id,
         name,
+        is_visitor,
         user_count,
         grants: views,
     })

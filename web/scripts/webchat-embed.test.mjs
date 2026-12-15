@@ -43,3 +43,14 @@ test('messages are shown once and the cursor moves to the newest', () => {
   assert.notEqual(chat.messageKey(a), chat.messageKey(b));
   assert.equal(chat.messageKey({ direction: 'outbound', body: 'local', created_at: null }), null);
 });
+
+test('a sign-in code goes out once and a failing page still chats', async () => {
+  assert.equal(await chat.nextCode(), null);
+  chat.signIn('code-1');
+  assert.equal(await chat.nextCode(), 'code-1');
+  assert.equal(await chat.nextCode(), null);
+  chat.signIn(() => Promise.resolve('code-2'));
+  assert.equal(await chat.nextCode(), 'code-2');
+  chat.signIn(() => Promise.reject(new Error('offline')));
+  assert.equal(await chat.nextCode(), null);
+});

@@ -214,6 +214,10 @@ pub struct SendMessageRequest {
     #[serde(default)]
     pub session_token: Option<String>,
     pub message: String,
+    /// A code from `POST /{keyword}/api/v1/assistant/code`: signs the customer
+    /// in to this chat, so the assistant can act with their own permissions.
+    #[serde(default)]
+    pub customer_code: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -670,7 +674,8 @@ async fn write_message(
     responses(
         (status = 200, description = "Success", body = SendMessageResponse),
         (status = 404, description = "Not licensed, no web-chat channel configured, or an unrecognized session token — identical response for all three", body = ErrorResponse),
-        (status = 422, description = "Request failed validation", body = ErrorResponse),
+        (status = 409, description = "The chat belongs to another signed-in customer", body = ErrorResponse),
+        (status = 422, description = "Request failed validation, or `customer_code` is not valid any more", body = ErrorResponse),
         (status = 429, description = "Too many messages from this caller or this session", body = ErrorResponse),
     ),
     extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::Entity, attome_audit::AuditOperation::Create)])))),
@@ -811,6 +816,11 @@ async fn send_message(
             (session.id, issued.public_id, issued.bearer, false, assisted)
         }
     };
+
+    // N18-T5: the chat learns who it speaks for before it answers.
+    if let Some(code) = body.customer_code.as_deref() {
+        attome_ai::customer_access::sign_in(&state, agent_session_id, code).await?;
+    }
 
     // The anchor to write THIS inbound message against — the agent session
     // pre-handoff, the routed work request once one exists (see the module

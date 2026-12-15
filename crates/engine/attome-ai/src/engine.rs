@@ -183,6 +183,8 @@ impl EngineModel for ActionModel {
             .merge(crate::digital_worker::routes())
             // AH8 — autonomy levels (admin-only) and the undo window.
             .merge(crate::autonomy::routes())
+            // N18-T7 — what a customer-facing bot may do, admin-only.
+            .merge(crate::customer_access::routes())
             .merge(crate::deferred::routes())
             // AH6 — trial report and go-live, admin-only.
             .merge(crate::trial::routes())

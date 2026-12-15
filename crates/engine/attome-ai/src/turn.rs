@@ -896,6 +896,10 @@ pub async fn run(
             ctx = ctx.tainted();
         }
 
+        // N18-T7: what the customer on the other side may have the bot do,
+        // read again every step so a changed setting or a sign-out applies now.
+        let customer_actions = crate::customer_access::offered(db, &session_now).await?;
+
         // C11 B5: the runtime AI switch is re-read every step too, so a
         // surface an operator switches off mid-turn is gone at the next step.
         attome_core::ai_runtime_switch::refresh(db).await;
@@ -942,6 +946,10 @@ pub async fn run(
                 .filter(|d| {
                     !(inputs.session.anonymous_channel
                         && crate::webchat::CHANNEL_OWNED_ACTIONS.contains(&d.id.as_str()))
+                })
+                .filter(|d| {
+                    !crate::actions::customer_records::is_customer_action(d.id.as_str())
+                        || customer_actions.contains(&d.id.as_str())
                 })
                 .collect();
             let ids: std::collections::HashSet<String> =

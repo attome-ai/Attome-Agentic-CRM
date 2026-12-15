@@ -139,6 +139,11 @@ struct Fx {
 }
 
 async fn fixture() -> Option<Fx> {
+    fixture_with(|_| {}).await
+}
+
+/// [`fixture`] with `tune` applied to its configuration.
+async fn fixture_with(tune: impl FnOnce(&mut AppConfig)) -> Option<Fx> {
     // Server-side errors behind a masked 500 (the staff admin API has
     // intermittently answered 500 while a world is built) are logged, so a
     // failing run says why instead of only "internal_error".
@@ -148,6 +153,7 @@ async fn fixture() -> Option<Fx> {
         .with_env_filter(tracing_subscriber::EnvFilter::new("warn"))
         .try_init();
     let mut config = test_config();
+    tune(&mut config);
     let throwaway_url = attome_testkit::migrated_db_url()?;
     // Also names the runtime identity the listeners need (a missing one left
     // the portal's G-9 cache reading the change feed inside requests).
@@ -181,6 +187,7 @@ async fn fixture() -> Option<Fx> {
     let system = EngineSystem::builder(EngineState::new(base))
         .register(attome_security::model::SecurityModel)
         .register(attome_portal::PortalModel)
+        .register(attome_ai::ActionModel)
         .build()
         .await
         .expect("build EngineSystem");
@@ -518,13 +525,18 @@ async fn portal_user_with(
 /// inside the process removes the race even when `--test-threads=1` is
 /// forgotten.
 async fn world() -> Option<World> {
-    static BUILDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let _one_at_a_time = BUILDING.lock().await;
-    build_world().await
+    world_with(|_| {}).await
 }
 
-async fn build_world() -> Option<World> {
-    let fx = fixture().await?;
+/// [`world`] with `tune` applied to its configuration.
+async fn world_with(tune: impl FnOnce(&mut AppConfig)) -> Option<World> {
+    static BUILDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _one_at_a_time = BUILDING.lock().await;
+    build_world(tune).await
+}
+
+async fn build_world(tune: impl FnOnce(&mut AppConfig)) -> Option<World> {
+    let fx = fixture_with(tune).await?;
     let team = Uuid::now_v7();
     sqlx::query("INSERT INTO team (id, name) VALUES ($1, $2)")
         .bind(team)
@@ -4520,4 +4532,403 @@ async fn partner_admin_manages_only_its_own_members() {
             .await
             .unwrap();
     assert_eq!(bound, Some(a));
+}
+
+// ── N18: the assistant acts with the customer's own permissions ─────────────
+
+/// A scripted OpenAI-compatible model that records what it was sent.
+#[derive(Clone, Default)]
+struct BotModel {
+    script: std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<Value>>>,
+    seen: std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
+}
+
+impl BotModel {
+    async fn serve(&self) -> String {
+        let model = self.clone();
+        let app = axum::Router::new().route(
+            "/chat/completions",
+            axum::routing::post(move |axum::Json(request): axum::Json<Value>| {
+                let model = model.clone();
+                async move {
+                    model.seen.lock().unwrap().push(request);
+                    let next = model.script.lock().unwrap().pop_front();
+                    axum::Json(next.unwrap_or_else(|| bot_says("SCRIPT EXHAUSTED")))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        format!("http://{addr}")
+    }
+
+    fn push(&self, reply: Value) {
+        self.script.lock().unwrap().push_back(reply);
+    }
+
+    fn calls(&self) -> usize {
+        self.seen.lock().unwrap().len()
+    }
+
+    /// The customer actions the newest request offered, sorted.
+    fn offered(&self) -> Vec<String> {
+        let seen = self.seen.lock().unwrap();
+        let mut names: Vec<String> = seen.last().expect("a model request")["tools"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| t["function"]["name"].as_str())
+            .filter(|n| n.starts_with("customer."))
+            .map(str::to_owned)
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Everything the newest request carried, as text.
+    fn newest(&self) -> String {
+        self.seen
+            .lock()
+            .unwrap()
+            .last()
+            .expect("a model request")
+            .to_string()
+    }
+}
+
+fn bot_says(text: &str) -> Value {
+    json!({"choices": [{"message": {"content": text}, "finish_reason": "stop"}]})
+}
+
+fn bot_calls(action: &str, args: Value) -> Value {
+    json!({"choices": [{"message": {"tool_calls": [{
+        "id": format!("c{}", short()), "type": "function",
+        "function": {"name": action, "arguments": args.to_string()},
+    }]}, "finish_reason": "tool_calls"}]})
+}
+
+/// A world whose assistant answers through a scripted model.
+async fn bot_world() -> Option<(World, BotModel)> {
+    let model = BotModel::default();
+    let url = model.serve().await;
+    let w = world_with(|config| {
+        config.inference.ai.enabled = true;
+        config.inference.ai.chat = true;
+        config.inference.ai.fields = true;
+        config.inference.generation.base_url = url;
+        config.inference.generation.model = "fake-model-1".to_owned();
+        config.inference.generation.request_timeout_secs = 10;
+        config.webchat.session_token_cap = Some(1_000_000);
+        config.webchat.daily_token_cap = Some(10_000_000);
+        config.webchat.deployment_daily_token_cap = Some(100_000_000);
+    })
+    .await?;
+    Some((w, model))
+}
+
+/// One open chat, on a channel whose own user holds no privilege.
+struct BotChat {
+    session: Uuid,
+    owner: Uuid,
+}
+
+async fn bot_chat(w: &World, agent: Uuid) -> BotChat {
+    let state = &w.fx.xrm;
+    let owner = seed_staff(&w.fx.base).await;
+    let session = attome_ai::session::start(
+        &state.base.db,
+        &attome_audit::audit_service(state),
+        attome_ai::session::SessionStart {
+            owner_user_id: owner,
+            risk_ceiling: attome_ai::descriptor::RiskTier::Reversible,
+            allowed_action_ids: Some(
+                attome_ai::actions::customer_records::CUSTOMER_ACTIONS
+                    .map(str::to_owned)
+                    .to_vec(),
+            ),
+            surface: "webchat",
+            agent_definition_ref: Some(agent),
+            integration_system_id: Some(Uuid::now_v7()),
+            tainted: false,
+            policy: attome_ai::session::PolicySnapshot {
+                max_tokens_per_session: Some(1_000_000),
+                ..attome_ai::session::PolicySnapshot::NONE
+            },
+        },
+    )
+    .await
+    .expect("start session");
+    attome_ai::conversation::create(
+        &state.base.db,
+        attome_ai::conversation::NewConversation {
+            agent_session_id: session.id,
+            owner_user_id: owner,
+            agent_definition_ref: Some(agent),
+            surface: attome_ai::conversation::Surface::WebChat,
+            title: None,
+        },
+    )
+    .await
+    .expect("create conversation");
+    BotChat {
+        session: session.id,
+        owner,
+    }
+}
+
+/// One message to the chat, through the web chat's own answer path.
+async fn bot_ask(w: &World, chat: &BotChat, text: &str) -> String {
+    let state = &w.fx.xrm;
+    let security = attome_security::resolve_uncached(&state.base.db, chat.owner)
+        .await
+        .expect("resolve security context");
+    attome_ai::webchat::answer(state, std::sync::Arc::new(security), chat.session, text)
+        .await
+        .expect("answer")
+        .text
+}
+
+async fn set_bot_access(w: &World, agent: Uuid, visitor: &str, signed_in: &str) {
+    admin(
+        &w.fx,
+        "PUT",
+        &format!("/api/v1/admin/ai/agents/{agent}/customer-access"),
+        Some(json!({
+            "webportal_id": w.a.id, "visitor_level": visitor, "signed_in_level": signed_in,
+        })),
+    )
+    .await;
+}
+
+/// A code from the portal page of the signed-in `who`.
+async fn assistant_code(w: &World, p: &Portal, who: &Session) -> String {
+    let uri = format!("/{}/api/v1/assistant/code", p.keyword);
+    let (status, body) = as_user(w, who, "POST", &uri, None, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["code"].as_str().expect("code").to_owned()
+}
+
+async fn bot_sign_in(w: &World, chat: &BotChat, p: &Portal, who: &Session) {
+    let code = assistant_code(w, p, who).await;
+    attome_ai::customer_access::sign_in(&w.fx.xrm, chat.session, &code)
+        .await
+        .expect("sign in");
+}
+
+/// With no setting nothing is offered; a saved one applies to the same open
+/// chat, and narrowing it again applies to the next message.
+#[tokio::test]
+async fn n18_the_setting_applies_to_the_next_message_of_an_open_chat() {
+    let (w, model) = skip_if_no_db!(bot_world().await);
+    let agent = Uuid::now_v7();
+    let chat = bot_chat(&w, agent).await;
+    bot_ask(&w, &chat, "hello").await;
+    assert!(model.offered().is_empty(), "{:?}", model.offered());
+
+    set_bot_access(&w, agent, "knowledge", "read").await;
+    bot_sign_in(&w, &chat, &w.a, &w.a1).await;
+    bot_ask(&w, &chat, "hello again").await;
+    assert_eq!(
+        model.offered(),
+        [
+            "customer.record.get",
+            "customer.record.list",
+            "customer.record.types"
+        ]
+    );
+
+    set_bot_access(&w, agent, "knowledge", "full").await;
+    bot_ask(&w, &chat, "and now").await;
+    assert_eq!(model.offered().len(), 6, "{:?}", model.offered());
+
+    set_bot_access(&w, agent, "knowledge", "knowledge").await;
+    bot_ask(&w, &chat, "and now?").await;
+    assert!(model.offered().is_empty(), "{:?}", model.offered());
+}
+
+/// The bot reads its own customer's records and nobody else's, by list or by
+/// id, and nothing once the customer signs out of the portal.
+#[tokio::test]
+async fn n18_the_bot_reads_only_its_own_customers_records() {
+    let (w, model) = skip_if_no_db!(bot_world().await);
+    create_case(&w, &w.a1, &w.a, "mine-title").await;
+    let theirs = create_case(&w, &w.a2, &w.a, "theirs-title").await;
+    let agent = Uuid::now_v7();
+    set_bot_access(&w, agent, "knowledge", "full").await;
+    let chat = bot_chat(&w, agent).await;
+    bot_sign_in(&w, &chat, &w.a, &w.a1).await;
+
+    model.push(bot_calls("customer.record.list", json!({"entity": w.case})));
+    bot_ask(&w, &chat, "my cases").await;
+    let sent = model.newest();
+    assert!(sent.contains("mine-title"), "{sent}");
+    assert!(!sent.contains("theirs-title"), "{sent}");
+
+    model.push(bot_calls(
+        "customer.record.get",
+        json!({"entity": w.case, "record_id": theirs["id"]}),
+    ));
+    bot_ask(&w, &chat, "that one").await;
+    assert!(!model.newest().contains("theirs-title"));
+
+    let (status, _) = as_user(
+        &w,
+        &w.a1,
+        "POST",
+        &format!("/{}/api/v1/auth/logout", w.a.keyword),
+        None,
+        None,
+    )
+    .await;
+    assert!(status.is_success(), "logout: {status}");
+    bot_ask(&w, &chat, "still there?").await;
+    assert!(model.offered().is_empty(), "{:?}", model.offered());
+}
+
+/// A change waits for the customer's yes in the chat, runs once as that
+/// customer, and a no or another message drops it.
+#[tokio::test]
+async fn n18_a_change_runs_only_after_the_customer_says_yes() {
+    let (w, model) = skip_if_no_db!(bot_world().await);
+    let agent = Uuid::now_v7();
+    set_bot_access(&w, agent, "knowledge", "full").await;
+    let chat = bot_chat(&w, agent).await;
+    bot_sign_in(&w, &chat, &w.a, &w.a1).await;
+    let uri = records(&w.a, &w.case);
+    let create = |title: &str| {
+        bot_calls(
+            "customer.record.create",
+            json!({"entity": w.case, "values": {"title": title, "company_ref": w.acme}}),
+        )
+    };
+
+    model.push(create("from-the-bot"));
+    let question = bot_ask(&w, &chat, "open a case").await;
+    assert!(question.starts_with("Reply YES"), "{question}");
+    assert!(question.contains("from-the-bot"), "{question}");
+    let (_, list) = as_user(&w, &w.a1, "GET", &uri, None, None).await;
+    assert!(titles(&list).is_empty(), "nothing before the yes: {list}");
+
+    let before = model.calls();
+    assert_eq!(bot_ask(&w, &chat, "yes").await, "Done.");
+    assert_eq!(model.calls(), before, "the yes never reaches the model");
+    let (_, list) = as_user(&w, &w.a1, "GET", &uri, None, None).await;
+    assert_eq!(titles(&list), ["from-the-bot"]);
+    let (_, others) = as_user(&w, &w.a2, "GET", &uri, None, None).await;
+    assert!(titles(&others).is_empty(), "{others}");
+
+    model.push(create("refused"));
+    bot_ask(&w, &chat, "another one").await;
+    assert!(
+        bot_ask(&w, &chat, "no")
+            .await
+            .contains("nothing was changed")
+    );
+    model.push(create("dropped"));
+    bot_ask(&w, &chat, "one more").await;
+    bot_ask(&w, &chat, "what are your hours?").await;
+    bot_ask(&w, &chat, "yes").await;
+    let (_, list) = as_user(&w, &w.a1, "GET", &uri, None, None).await;
+    assert_eq!(titles(&list), ["from-the-bot"]);
+}
+
+/// A code signs in once, only to an agent of its own portal, and never hands a
+/// customer's chat to another customer.
+#[tokio::test]
+async fn n18_a_sign_in_code_works_once_and_a_chat_keeps_its_customer() {
+    let (w, _model) = skip_if_no_db!(bot_world().await);
+    let agent = Uuid::now_v7();
+    set_bot_access(&w, agent, "knowledge", "read").await;
+    let chat = bot_chat(&w, agent).await;
+    let sign_in = async |chat: &BotChat, code: &str| {
+        attome_ai::customer_access::sign_in(&w.fx.xrm, chat.session, code).await
+    };
+
+    let other_portal = assistant_code(&w, &w.b, &w.b1).await;
+    assert!(sign_in(&chat, &other_portal).await.is_err());
+    let code = assistant_code(&w, &w.a, &w.a1).await;
+    assert!(sign_in(&chat, &code).await.is_ok());
+    let second = bot_chat(&w, agent).await;
+    assert!(sign_in(&second, &code).await.is_err(), "used twice");
+    let a2 = assistant_code(&w, &w.a, &w.a2).await;
+    assert!(
+        matches!(
+            sign_in(&chat, &a2).await,
+            Err(attome_types::AppError::Conflict(_))
+        ),
+        "a1's chat is never handed to a2"
+    );
+    // The same customer may sign in to it again.
+    let again = assistant_code(&w, &w.a, &w.a1).await;
+    assert!(sign_in(&chat, &again).await.is_ok());
+}
+
+/// A person who is not signed in gets what the portal's visitor role grants:
+/// the rows its literal conditions name, never a change or a removal.
+#[tokio::test]
+async fn n18_a_visitor_gets_what_the_visitor_role_grants() {
+    let (w, model) = skip_if_no_db!(bot_world().await);
+    create_case(&w, &w.a1, &w.a, "public-title").await;
+    create_case(&w, &w.a1, &w.a, "private-title").await;
+    let agent = Uuid::now_v7();
+    set_bot_access(&w, agent, "full", "full").await;
+    let chat = bot_chat(&w, agent).await;
+    bot_ask(&w, &chat, "hello").await;
+    assert!(model.offered().is_empty(), "no visitor role yet");
+
+    let roles = format!("/api/v1/admin/webportals/{}/roles", w.a.id);
+    let role = id_of(
+        &admin(
+            &w.fx,
+            "POST",
+            &roles,
+            Some(json!({"name": "visitor", "is_visitor": true})),
+        )
+        .await,
+    );
+    let grant = |conditions: Value, can_update: bool| {
+        json!({
+            "can_read": true, "can_update": can_update, "conditions": conditions,
+            "fields": [{"field": "title", "can_read": true}],
+        })
+    };
+    let uri = format!("{roles}/{role}/grants/{}", w.case);
+    let literal = json!([{"field": "title", "operator": "eq", "value": "public-title"}]);
+    let bound =
+        json!([{"field": "portal_user_ref", "operator": "eq", "value_ref": "@portal_user.id"}]);
+    for refused in [grant(literal.clone(), true), grant(bound, false)] {
+        let (status, body) = admin_status(&w.fx, "PUT", &uri, Some(refused)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    }
+    admin(&w.fx, "PUT", &uri, Some(grant(literal, false))).await;
+    let (status, body) = admin_status(
+        &w.fx,
+        "PUT",
+        &format!(
+            "/api/v1/admin/webportals/{}/users/{}/role",
+            w.a.id, w.a2.user
+        ),
+        Some(json!({"role_id": role})),
+    )
+    .await;
+    assert!(
+        !status.is_success(),
+        "an account never holds the visitor role: {body}"
+    );
+
+    model.push(bot_calls("customer.record.list", json!({"entity": w.case})));
+    bot_ask(&w, &chat, "what do you have?").await;
+    let sent = model.newest();
+    assert!(sent.contains("public-title"), "{sent}");
+    assert!(!sent.contains("private-title"), "{sent}");
+    let offered = model.offered();
+    assert!(
+        !offered
+            .iter()
+            .any(|a| a.ends_with(".update") || a.ends_with(".delete")),
+        "{offered:?}"
+    );
 }

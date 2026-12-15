@@ -18,6 +18,13 @@
  * - Ending the chat asks for a 1-5 rating and a comment, sent as the
  *   conversation's last message, then forgets the session.
  *
+ * On a customer portal, sign the customer in so the assistant can work on
+ * their own records (N18): ask POST /{keyword}/api/v1/assistant/code for a
+ * code and call AttomeWebchat.signIn(code). It goes with the next message,
+ * works once and lasts two minutes. Give a function that returns a code, or a
+ * promise of one, to have it asked when the message is sent, and again for
+ * each new chat.
+ *
  * The server must list the page's origin in cors.allowed_origins and have
  * the omnichannel module licensed. Sharing files is not offered: uploads
  * need a signed-in person, and a visitor has none.
@@ -32,7 +39,7 @@
       end: 'End chat', rate: 'How was this chat?', comment: 'Anything to add? (optional)', submit: 'Send rating',
       thanks: 'Thank you. The chat has ended.', failed: 'The message could not be sent. Please try again.',
       busy: 'Too many messages. Please wait a moment.', unavailable: 'Chat is not available right now.',
-      from: 'From', rating: 'Rating'
+      from: 'From', rating: 'Rating', other: 'That chat was for another account. Please start a new one.'
     },
     ar: {
       open: 'تحدث معنا', close: 'إغلاق', title: 'المحادثة', name: 'اسمك', email: 'بريدك الإلكتروني (اختياري)',
@@ -40,7 +47,7 @@
       end: 'إنهاء المحادثة', rate: 'كيف كانت هذه المحادثة؟', comment: 'هل تود إضافة شيء؟ (اختياري)', submit: 'إرسال التقييم',
       thanks: 'شكرًا لك. انتهت المحادثة.', failed: 'تعذّر إرسال الرسالة. حاول مرة أخرى.',
       busy: 'رسائل كثيرة. انتظر قليلًا.', unavailable: 'المحادثة غير متاحة الآن.',
-      from: 'من', rating: 'التقييم'
+      from: 'من', rating: 'التقييم', other: 'كانت تلك المحادثة لحساب آخر. ابدأ محادثة جديدة.'
     }
   };
 
@@ -91,6 +98,23 @@
     newest: newest, messageKey: messageKey, TEXT: TEXT
   };
   if (typeof window !== 'undefined') window.AttomeWebchat = api;
+
+  var signInWith = null, asked = null;
+
+  /** Signs the customer in with the next message: a code, or a function giving one. */
+  api.signIn = function (source) { signInWith = source || null; };
+
+  /** The code to send now, as a promise; null for none. A plain code is used once. */
+  function nextCode() {
+    var source = signInWith;
+    if (!source) return Promise.resolve(null);
+    signInWith = null;
+    asked = typeof source === 'function' ? source : null;
+    if (typeof source !== 'function') return Promise.resolve(String(source));
+    // A chat without its code still works, as a visitor's.
+    return Promise.resolve().then(source).catch(function () { return null; });
+  }
+  api.nextCode = nextCode;
 
   var script = typeof document !== 'undefined' ? document.currentScript : null;
   if (!script || !script.src) return;
@@ -196,11 +220,29 @@
   }
 
   function post(text, done) {
+    nextCode().then(function (code) { send(text, code, done); });
+  }
+
+  function send(text, code, done) {
+    var message = { session_token: token, message: text };
+    if (code) message.customer_code = code;
     fetch(base + '/api/v1/omnichannel/webchat/message', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ session_token: token, message: text })
+      body: JSON.stringify(message)
     }).then(function (r) {
+      if (code && r.status === 409 && token) {
+        // This chat is another customer's: the page starts a new one.
+        stop();
+        remember(null);
+        signInWith = asked;
+        since = null;
+        seen = {};
+        list.textContent = '';
+        fail(t.other);
+        show(pre);
+        return null;
+      }
       if (!r.ok) { fail(statusText(r.status)); return null; }
       return r.json();
     }).then(function (body) {
@@ -284,6 +326,7 @@
     post(text, function () {
       stop();
       remember(null);
+      signInWith = signInWith || asked;
       since = null;
       seen = {};
       list.textContent = '';

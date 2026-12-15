@@ -539,6 +539,23 @@ async fn invite_user(
 // ── Roles and grants (D-574, D-575, D-579) ────────────────────────────────────
 
 #[derive(serde::Deserialize, utoipa::ToSchema)]
+pub struct CreatePortalRole {
+    pub name: String,
+    /// The role of the portal's visitors, people who are not signed in: what a
+    /// customer-facing bot may read or create for them. At most one per portal,
+    /// and no account can hold it.
+    #[serde(default)]
+    pub is_visitor: bool,
+}
+
+impl std::fmt::Debug for CreatePortalRole {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreatePortalRole").finish_non_exhaustive()
+    }
+}
+
+/// A role's new name.
+#[derive(serde::Deserialize, utoipa::ToSchema)]
 pub struct NewRole {
     pub name: String,
 }
@@ -576,21 +593,22 @@ impl std::fmt::Debug for EntityConfig {
 
 /// Create a portal role
 ///
-/// A named role of the portal, with no grants yet. Role administrators only. Audited.
+/// A named role of the portal, with no grants yet. With `is_visitor` it is the role of people who
+/// are not signed in. Role administrators only. Audited.
 #[utoipa::path(
     post,
     operation_id = "portal_admin_create_role",
     path = "/api/v1/admin/webportals/{id}/roles",
     tag = "admin-security",
     params(("id" = Uuid, Path, description = "Web portal id")),
-    request_body = NewRole,
+    request_body = CreatePortalRole,
     extensions(("x-audit" = json!(x_audit(&[(AuditCategory::Access, AuditOperation::Create)])))),
     responses(
         (status = 201, description = "Role created", body = crate::roles::RoleDetail),
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
         (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
         (status = 404, description = "No such portal", body = ErrorResponse),
-        (status = 409, description = "Name already used in this portal", body = ErrorResponse),
+        (status = 409, description = "Name already used in this portal, or it already has a visitor role", body = ErrorResponse),
         (status = 422, description = "Request failed validation", body = ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
@@ -599,7 +617,7 @@ async fn create_role(
     State(state): State<EngineState>,
     ctx: Authorized<Privilege<area::Roles>>,
     Path(id): Path<Uuid>,
-    Json(body): Json<NewRole>,
+    Json(body): Json<CreatePortalRole>,
 ) -> Result<(StatusCode, Json<crate::roles::RoleDetail>), AppError> {
     let mut tx = SecurityTx::begin(
         &state,
@@ -612,7 +630,7 @@ async fn create_role(
         ),
     )
     .await?;
-    let role = crate::roles::create_role(&mut tx, id, &body.name).await?;
+    let role = crate::roles::create_role(&mut tx, id, &body.name, body.is_visitor).await?;
     tx.event_mut().set_record_id(role.id);
     tx.commit().await?;
     crate::cache::invalidate(&state).await;

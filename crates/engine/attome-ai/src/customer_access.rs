@@ -1,0 +1,585 @@
+//! N18-T7/T9: what a customer-facing bot may do for the person it talks to,
+//! set by an administrator while the server runs.
+//!
+//! The setting names a web portal and one level for each kind of person:
+//!
+//! | Level | The bot may… |
+//! |---|---|
+//! | `knowledge` | answer from its knowledge scope only (the default) |
+//! | `read` | also read records the person's portal role can read |
+//! | `full` | also make the changes that role allows |
+//!
+//! **The level only narrows.** What exists to be allowed is the portal's own
+//! permissions: a signed-in customer's one role, or the portal's visitor role
+//! for someone who is not signed in ([`attome_portal::assistant`]). A level, a
+//! blocked entity or a blocked action takes from that and never adds to it.
+//!
+//! **Nothing is copied into a session.** `resolve` reads the setting, the
+//! sign-in and the role again for every step of a turn and for every action,
+//! so a change, a sign-out or a disabled account applies to the next one, in
+//! chats already open too.
+
+use attome_audit::AuditOperation;
+use attome_audit::security::{MandatoryCategory, SecurityEvent, write_security_event};
+use attome_core::EngineState;
+use attome_portal::assistant::{self, BotCaller, SignIn};
+use attome_server::authz::{Authorized, Privilege, area};
+use attome_types::{AppError, ErrorResponse};
+use axum::{
+    Json, Router,
+    extract::{Path, State},
+    routing::get,
+};
+use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::actions::customer_records::{
+    CUSTOMER_ACTIONS, CUSTOMER_RECORD_CREATE, CUSTOMER_RECORD_DELETE, CUSTOMER_RECORD_GET,
+    CUSTOMER_RECORD_LIST, CUSTOMER_RECORD_TYPES, CUSTOMER_RECORD_UPDATE,
+};
+use crate::session::AgentSession;
+
+/// The most entities one setting may block.
+const MAX_BLOCKED: usize = 200;
+
+/// How far the bot goes for one kind of person.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize, ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum AccessLevel {
+    /// Answers from its knowledge scope only.
+    #[default]
+    Knowledge,
+    /// Also reads the records the person's portal role can read.
+    Read,
+    /// Also makes the changes that role allows.
+    Full,
+}
+
+impl AccessLevel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Knowledge => "knowledge",
+            Self::Read => "read",
+            Self::Full => "full",
+        }
+    }
+
+    /// A value this build does not know is the narrowest level.
+    fn from_stored(value: &str) -> Self {
+        match value {
+            "read" => Self::Read,
+            "full" => Self::Full,
+            _ => Self::Knowledge,
+        }
+    }
+}
+
+/// What a customer-facing bot may do, as stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct CustomerAccess {
+    /// The portal whose customers and visitor role the bot serves; unset until
+    /// an administrator saves the setting.
+    pub webportal_id: Option<Uuid>,
+    /// For a person who is not signed in.
+    pub visitor_level: AccessLevel,
+    /// For a signed-in customer.
+    pub signed_in_level: AccessLevel,
+    /// Entities the bot never reaches, whatever the role grants.
+    pub blocked_entities: Vec<String>,
+    /// Actions the bot never takes, e.g. `customer.record.delete`.
+    pub blocked_actions: Vec<String>,
+    /// 0 until the setting is first saved.
+    pub row_version: i64,
+}
+
+/// A new setting. It replaces the stored one.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetCustomerAccess {
+    /// A live web portal with accounts.
+    pub webportal_id: Uuid,
+    #[serde(default)]
+    pub visitor_level: AccessLevel,
+    #[serde(default)]
+    pub signed_in_level: AccessLevel,
+    #[serde(default)]
+    pub blocked_entities: Vec<String>,
+    #[serde(default)]
+    pub blocked_actions: Vec<String>,
+    /// The `row_version` read; a stale one is refused with 409.
+    #[serde(default)]
+    pub row_version: Option<i64>,
+}
+
+#[derive(sqlx::FromRow)]
+struct AccessRow {
+    webportal_id: Uuid,
+    visitor_level: String,
+    signed_in_level: String,
+    blocked_entities: Vec<String>,
+    blocked_actions: Vec<String>,
+    row_version: i64,
+}
+
+const ACCESS_COLUMNS: &str = "webportal_id, visitor_level, signed_in_level, blocked_entities, \
+     blocked_actions, row_version";
+
+impl From<AccessRow> for CustomerAccess {
+    fn from(row: AccessRow) -> Self {
+        Self {
+            webportal_id: Some(row.webportal_id),
+            visitor_level: AccessLevel::from_stored(&row.visitor_level),
+            signed_in_level: AccessLevel::from_stored(&row.signed_in_level),
+            blocked_entities: row.blocked_entities,
+            blocked_actions: row.blocked_actions,
+            row_version: row.row_version,
+        }
+    }
+}
+
+/// The actions a level gives a person, before their role is asked. Pure.
+///
+/// A visitor never changes or deletes: without an account there is nobody to
+/// tie an existing record to.
+fn actions_for(level: AccessLevel, signed_in: bool, blocked: &[String]) -> Vec<&'static str> {
+    let given: &[&'static str] = match (level, signed_in) {
+        (AccessLevel::Knowledge, _) => &[],
+        (AccessLevel::Read, _) => &[
+            CUSTOMER_RECORD_TYPES,
+            CUSTOMER_RECORD_LIST,
+            CUSTOMER_RECORD_GET,
+        ],
+        (AccessLevel::Full, false) => &[
+            CUSTOMER_RECORD_TYPES,
+            CUSTOMER_RECORD_LIST,
+            CUSTOMER_RECORD_GET,
+            CUSTOMER_RECORD_CREATE,
+        ],
+        (AccessLevel::Full, true) => &[
+            CUSTOMER_RECORD_TYPES,
+            CUSTOMER_RECORD_LIST,
+            CUSTOMER_RECORD_GET,
+            CUSTOMER_RECORD_CREATE,
+            CUSTOMER_RECORD_UPDATE,
+            CUSTOMER_RECORD_DELETE,
+        ],
+    };
+    given
+        .iter()
+        .copied()
+        .filter(|action| !blocked.iter().any(|b| b == action))
+        .collect()
+}
+
+/// Who one bot session acts for, and what it may do for them now.
+pub(crate) struct Resolved {
+    pub caller: BotCaller,
+    pub actions: Vec<&'static str>,
+    pub blocked_entities: Vec<String>,
+}
+
+#[derive(sqlx::FromRow)]
+struct SessionAccessRow {
+    #[sqlx(flatten)]
+    access: AccessRow,
+    customer_portal: Option<Uuid>,
+    webportal_user_id: Option<Uuid>,
+    auth_epoch: Option<i32>,
+    family_id: Option<Uuid>,
+}
+
+/// Resolves a channel session, live. `None` when its agent has no setting, or
+/// when nobody it could act for is admitted.
+pub(crate) async fn resolve(db: &PgPool, session_id: Uuid) -> Result<Option<Resolved>, AppError> {
+    let mut conn = db.acquire().await.map_err(AppError::internal)?;
+    let row: Option<SessionAccessRow> = sqlx::query_as(
+        "SELECT a.webportal_id, a.visitor_level, a.signed_in_level, a.blocked_entities, \
+                a.blocked_actions, a.row_version, c.webportal_id AS customer_portal, \
+                c.webportal_user_id, c.auth_epoch, c.family_id \
+           FROM agent_session s \
+           JOIN customer_bot_access a ON a.agent_definition_ref = s.agent_definition_ref \
+           LEFT JOIN agent_session_customer c ON c.agent_session_id = s.id \
+          WHERE s.id = $1 AND s.integration_system_id IS NOT NULL",
+    )
+    .bind(session_id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(AppError::internal)?;
+    let Some(row) = row else { return Ok(None) };
+    let portal = row.access.webportal_id;
+    let access = CustomerAccess::from(row.access);
+    let sign_in = match (
+        row.customer_portal,
+        row.webportal_user_id,
+        row.auth_epoch,
+        row.family_id,
+    ) {
+        // The setting may have moved to another portal since the sign-in.
+        (Some(webportal_id), Some(webportal_user_id), Some(auth_epoch), Some(family_id))
+            if webportal_id == portal =>
+        {
+            Some(SignIn {
+                webportal_id,
+                webportal_user_id,
+                auth_epoch,
+                family_id,
+            })
+        }
+        _ => None,
+    };
+    let signed_in = match &sign_in {
+        Some(sign_in) => assistant::signed_in(&mut conn, sign_in).await?,
+        None => None,
+    };
+    // A sign-in that ended leaves the person what any visitor has.
+    let caller = match signed_in {
+        Some(caller) => Some(caller),
+        None if access.visitor_level == AccessLevel::Knowledge => None,
+        None => assistant::visitor(&mut conn, portal).await?,
+    };
+    Ok(caller.map(|caller| {
+        let level = if caller.signed_in {
+            access.signed_in_level
+        } else {
+            access.visitor_level
+        };
+        let actions = if caller.principal.role_id.is_some() {
+            actions_for(level, caller.signed_in, &access.blocked_actions)
+        } else {
+            Vec::new()
+        };
+        Resolved {
+            caller,
+            actions,
+            blocked_entities: access.blocked_entities,
+        }
+    }))
+}
+
+/// The customer actions to offer the model in `session` now; none outside a
+/// channel session.
+pub(crate) async fn offered(
+    db: &PgPool,
+    session: &AgentSession,
+) -> Result<Vec<&'static str>, AppError> {
+    if !session.anonymous_channel {
+        return Ok(Vec::new());
+    }
+    Ok(resolve(db, session.id)
+        .await?
+        .map(|r| r.actions)
+        .unwrap_or_default())
+}
+
+/// Signs the customer behind `code` in to the chat `session_id`.
+///
+/// The code must come from the portal the session's agent serves. A chat that
+/// already speaks for one customer is never handed to another: its transcript
+/// holds the first one's answers.
+pub async fn sign_in(state: &EngineState, session_id: Uuid, code: &str) -> Result<(), AppError> {
+    let refused =
+        || AppError::Validation("the sign-in code is not valid or has expired".to_owned());
+    let ring = state.base.pepper_ring();
+    let mut tx = attome_db::tx::begin(&state.base.db).await?;
+    let sign_in = assistant::redeem_code(&mut tx, &ring, code)
+        .await?
+        .ok_or_else(refused)?;
+    let serves: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM agent_session s \
+           JOIN customer_bot_access a ON a.agent_definition_ref = s.agent_definition_ref \
+          WHERE s.id = $1 AND s.integration_system_id IS NOT NULL AND a.webportal_id = $2)",
+    )
+    .bind(session_id)
+    .bind(sign_in.webportal_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
+    if !serves || assistant::signed_in(&mut tx, &sign_in).await?.is_none() {
+        return Err(refused());
+    }
+    let bound = sqlx::query(
+        "INSERT INTO agent_session_customer \
+           (agent_session_id, webportal_id, webportal_user_id, auth_epoch, family_id) \
+         VALUES ($1, $2, $3, $4, $5) \
+         ON CONFLICT (agent_session_id) DO UPDATE SET \
+           auth_epoch = EXCLUDED.auth_epoch, family_id = EXCLUDED.family_id, verified_at = NOW() \
+         WHERE agent_session_customer.webportal_user_id = EXCLUDED.webportal_user_id \
+           AND agent_session_customer.webportal_id = EXCLUDED.webportal_id",
+    )
+    .bind(session_id)
+    .bind(sign_in.webportal_id)
+    .bind(sign_in.webportal_user_id)
+    .bind(sign_in.auth_epoch)
+    .bind(sign_in.family_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
+    if bound.rows_affected() == 0 {
+        return Err(AppError::Conflict(
+            "this chat belongs to another signed-in customer; start a new chat",
+        ));
+    }
+    write_security_event(
+        &mut tx,
+        &attome_audit::audit_service(state),
+        SecurityEvent::new(
+            MandatoryCategory::Security,
+            AuditOperation::Login,
+            Uuid::nil(),
+            "webportal_user",
+            Some(sign_in.webportal_user_id),
+        )
+        .portal_actor(sign_in.webportal_user_id)
+        .named("portal customer signed in to the chat assistant"),
+    )
+    .await?;
+    attome_db::tx::commit(tx).await?;
+    Ok(())
+}
+
+/// Checks what can be checked without the database. Pure.
+fn validate(body: &SetCustomerAccess) -> Result<(), AppError> {
+    if let Some(unknown) = body
+        .blocked_actions
+        .iter()
+        .find(|a| !CUSTOMER_ACTIONS.contains(&a.as_str()))
+    {
+        return Err(AppError::Validation(format!(
+            "blocked_actions names '{unknown}', which is not a customer action"
+        )));
+    }
+    if body.blocked_entities.len() > MAX_BLOCKED {
+        return Err(AppError::Validation(format!(
+            "blocked_entities has at most {MAX_BLOCKED} names"
+        )));
+    }
+    Ok(())
+}
+
+/// Get what a customer-facing agent may do
+///
+/// What the agent may do for visitors and for signed-in customers in web chat, WhatsApp and SMS. An
+/// agent with no setting answers from its knowledge only. AI administrators only.
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/ai/agents/{id}/customer-access",
+    operation_id = "get_agent_customer_access",
+    tag = "action",
+    params(("id" = Uuid, Path, description = "The agent definition the channel's bot uses")),
+    responses(
+        (status = 200, description = "The setting, or the defaults", body = CustomerAccess),
+        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
+        (status = 403, description = "Caller is not an administrator", body = ErrorResponse),
+    ),
+    security(("session_cookie" = []), ("api_key" = [])),
+)]
+async fn get_access(
+    State(state): State<EngineState>,
+    _ctx: Authorized<Privilege<area::Ai>>,
+    Path(agent_id): Path<Uuid>,
+) -> Result<Json<CustomerAccess>, AppError> {
+    let row: Option<AccessRow> = sqlx::query_as(&format!(
+        "SELECT {ACCESS_COLUMNS} FROM customer_bot_access WHERE agent_definition_ref = $1"
+    ))
+    .bind(agent_id)
+    .fetch_optional(&state.base.db)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(Json(row.map_or_else(
+        || CustomerAccess {
+            webportal_id: None,
+            visitor_level: AccessLevel::Knowledge,
+            signed_in_level: AccessLevel::Knowledge,
+            blocked_entities: Vec::new(),
+            blocked_actions: Vec::new(),
+            row_version: 0,
+        },
+        CustomerAccess::from,
+    )))
+}
+
+/// Set what a customer-facing agent may do
+///
+/// Sets the web portal the agent serves and how far it goes for visitors and for signed-in customers
+/// (`knowledge`, `read` or `full`, within their portal role). Applies to the next message, in open
+/// chats too. AI administrators only. Audited.
+#[utoipa::path(
+    put,
+    path = "/api/v1/admin/ai/agents/{id}/customer-access",
+    operation_id = "set_agent_customer_access",
+    tag = "action",
+    params(("id" = Uuid, Path, description = "The agent definition the channel's bot uses")),
+    request_body = SetCustomerAccess,
+    responses(
+        (status = 200, description = "The stored setting", body = CustomerAccess),
+        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
+        (status = 403, description = "Caller is not an administrator", body = ErrorResponse),
+        (status = 409, description = "The setting changed since row_version", body = ErrorResponse),
+        (status = 422, description = "No such portal, or an unknown entity or action", body = ErrorResponse),
+    ),
+    security(("session_cookie" = []), ("api_key" = [])),
+    extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::Configuration, AuditOperation::Update)])))),
+)]
+async fn set_access(
+    State(state): State<EngineState>,
+    ctx: Authorized<Privilege<area::Ai>>,
+    Path(agent_id): Path<Uuid>,
+    Json(body): Json<SetCustomerAccess>,
+) -> Result<Json<CustomerAccess>, AppError> {
+    validate(&body)?;
+    {
+        // A misspelled name would block nothing without saying so.
+        let registry = state.entities.load();
+        if let Some(unknown) = body
+            .blocked_entities
+            .iter()
+            .find(|e| registry.get(e.as_str()).is_none())
+        {
+            return Err(AppError::Validation(format!(
+                "blocked_entities names '{unknown}', which is not an entity"
+            )));
+        }
+    }
+    let mut tx = attome_db::tx::begin(&state.base.db).await?;
+    if !assistant::portal_usable(&mut tx, body.webportal_id).await? {
+        return Err(AppError::Validation(
+            "webportal_id is not an enabled web portal with accounts".into(),
+        ));
+    }
+    let stored: Option<i64> = sqlx::query_scalar(
+        "SELECT row_version FROM customer_bot_access WHERE agent_definition_ref = $1 FOR UPDATE",
+    )
+    .bind(agent_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
+    if let Some(expected) = body.row_version
+        && expected != stored.unwrap_or(0)
+    {
+        return Err(AppError::Conflict(
+            "the customer access setting changed since it was read",
+        ));
+    }
+    let row: AccessRow = sqlx::query_as(&format!(
+        "INSERT INTO customer_bot_access \
+           (agent_definition_ref, webportal_id, visitor_level, signed_in_level, \
+            blocked_entities, blocked_actions, updated_by) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7) \
+         ON CONFLICT (agent_definition_ref) DO UPDATE SET \
+           webportal_id = EXCLUDED.webportal_id, visitor_level = EXCLUDED.visitor_level, \
+           signed_in_level = EXCLUDED.signed_in_level, \
+           blocked_entities = EXCLUDED.blocked_entities, \
+           blocked_actions = EXCLUDED.blocked_actions, updated_by = EXCLUDED.updated_by, \
+           updated_at = now(), row_version = customer_bot_access.row_version + 1 \
+         RETURNING {ACCESS_COLUMNS}"
+    ))
+    .bind(agent_id)
+    .bind(body.webportal_id)
+    .bind(body.visitor_level.as_str())
+    .bind(body.signed_in_level.as_str())
+    .bind(&body.blocked_entities)
+    .bind(&body.blocked_actions)
+    .bind(ctx.user_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
+    write_security_event(
+        &mut tx,
+        &attome_audit::audit_service(&state),
+        SecurityEvent::new(
+            MandatoryCategory::Configuration,
+            AuditOperation::Update,
+            ctx.user_id,
+            "customer_bot_access",
+            Some(agent_id),
+        )
+        .named("ai.customer_access.set")
+        .comment(format!(
+            "agent {agent_id}: visitors {}, signed-in customers {}, portal {}; {} entities and \
+             {} actions blocked",
+            body.visitor_level.as_str(),
+            body.signed_in_level.as_str(),
+            body.webportal_id,
+            body.blocked_entities.len(),
+            body.blocked_actions.len(),
+        )),
+    )
+    .await?;
+    attome_db::tx::commit(tx).await?;
+    Ok(Json(row.into()))
+}
+
+pub fn routes() -> Router<EngineState> {
+    Router::new().route(
+        "/api/v1/admin/ai/agents/{id}/customer-access",
+        get(get_access).put(set_access),
+    )
+}
+
+#[derive(utoipa::OpenApi)]
+#[openapi(
+    paths(get_access, set_access),
+    components(schemas(AccessLevel, CustomerAccess, SetCustomerAccess))
+)]
+struct ApiDocFragment;
+
+pub(crate) fn openapi_fragment() -> utoipa::openapi::OpenApi {
+    <ApiDocFragment as utoipa::OpenApi>::openapi()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn knowledge_gives_no_record_action_to_anyone() {
+        for signed_in in [false, true] {
+            assert!(actions_for(AccessLevel::Knowledge, signed_in, &[]).is_empty());
+        }
+        assert_eq!(AccessLevel::default(), AccessLevel::Knowledge);
+        assert_eq!(
+            AccessLevel::from_stored("everything"),
+            AccessLevel::Knowledge
+        );
+    }
+
+    #[test]
+    fn a_visitor_creates_but_never_changes_or_deletes() {
+        let visitor = actions_for(AccessLevel::Full, false, &[]);
+        assert!(visitor.contains(&CUSTOMER_RECORD_CREATE));
+        assert!(!visitor.contains(&CUSTOMER_RECORD_UPDATE));
+        assert!(!visitor.contains(&CUSTOMER_RECORD_DELETE));
+        assert_eq!(
+            actions_for(AccessLevel::Full, true, &[]).len(),
+            CUSTOMER_ACTIONS.len()
+        );
+    }
+
+    #[test]
+    fn read_gives_no_write_and_a_blocked_action_is_gone() {
+        let read = actions_for(AccessLevel::Read, true, &[]);
+        assert!(!read.contains(&CUSTOMER_RECORD_CREATE));
+        let blocked = [CUSTOMER_RECORD_DELETE.to_owned()];
+        let full = actions_for(AccessLevel::Full, true, &blocked);
+        assert!(full.contains(&CUSTOMER_RECORD_UPDATE));
+        assert!(!full.contains(&CUSTOMER_RECORD_DELETE));
+    }
+
+    #[test]
+    fn an_unknown_blocked_action_is_refused() {
+        let body = |actions: &[&str]| SetCustomerAccess {
+            webportal_id: Uuid::nil(),
+            visitor_level: AccessLevel::Knowledge,
+            signed_in_level: AccessLevel::Full,
+            blocked_entities: Vec::new(),
+            blocked_actions: actions.iter().map(|a| (*a).to_owned()).collect(),
+            row_version: None,
+        };
+        assert!(validate(&body(&[CUSTOMER_RECORD_DELETE])).is_ok());
+        assert!(validate(&body(&["record.delete"])).is_err());
+    }
+}

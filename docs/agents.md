@@ -465,8 +465,8 @@ system's is its config's `bot` object:
 ```
 
 (`"enabled": false` turns it off). Every channel gets the same session: the definition's policy
-with an explicit knowledge scope, knowledge search and `bot.handoff` only, `Reversible` at most,
-and the lower of the policy's and the channel's token limit. A definition still in testing never
+with an explicit knowledge scope, knowledge search, `bot.handoff` and the customer actions below,
+`Reversible` at most, and the lower of the policy's and the channel's token limit. A definition still in testing never
 answers the public.
 
 - **Web chat** works as before (`webchat.enabled`); the widget's session now starts through the
@@ -483,6 +483,49 @@ answers the public.
   Arabic, and the bot stays silent on that thread. When the assistant cannot answer (switched
   off, no model, a fault) the message is routed to people as well.
 - A stop word is never sent to the bot; a number no record holds is not answered by it.
+
+### What a bot may do for a customer
+
+A bot answers from its knowledge until an administrator lets it do more. The setting belongs to the
+agent definition and is changed while the server runs; it applies to the next message, in open chats
+too:
+
+```http
+PUT /api/v1/admin/ai/agents/{id}/customer-access
+{
+  "webportal_id": "<a web portal with accounts>",
+  "visitor_level": "read",
+  "signed_in_level": "full",
+  "blocked_entities": ["contract"],
+  "blocked_actions": ["customer.record.delete"]
+}
+```
+
+| Level | The bot may |
+|---|---|
+| `knowledge` (default) | answer from its knowledge scope only |
+| `read` | also read the records the person's portal role can read (`customer.record.types`, `.list`, `.get`) |
+| `full` | also create, change and remove records as that role allows (`customer.record.create`, `.update`, `.delete`) |
+
+- **A signed-in customer.** The bot has exactly that customer's portal role: the same rows, the same
+  fields, and changes recorded under the customer's name. Nothing the bot is told can widen it, and a
+  level or a blocked entity or action only narrows it. Signing out, disabling the account or changing
+  its role applies to the next message.
+- **A visitor.** A person who is not signed in gets the portal's *visitor role*: create a role with
+  `"is_visitor": true` (one per portal) and grant it entities as usual. Its row conditions must be
+  fixed values, such as "published is true", and it can read and create, never change or remove. A
+  portal with no visitor role, or one open only to listed addresses, gives visitors nothing. An
+  account can never hold this role.
+- **Signing a chat in.** A signed-in portal page asks `POST /{keyword}/api/v1/assistant/code` for a
+  code (single use, two minutes) and the chat sends it as `customer_code` with its next message. With
+  the embedded widget, call `AttomeWebchat.signIn(code)`, or give it a function that fetches one. A
+  chat that belongs to one customer is never handed to another (409); start a new one.
+- **Confirmation.** Before a change the chat shows what will be saved and waits for a plain yes or no,
+  in English or Arabic. Any other message drops the change. To let one action run without asking, set
+  its autonomy level for the agent.
+- Special-category fields (health, religion and the like) are never given to the model. One chat makes
+  at most 50 changes of each kind a day and 10 a minute.
+- WhatsApp and SMS chats have no sign-in yet, so the person there has the visitor's access.
 
 ## Agent performance
 

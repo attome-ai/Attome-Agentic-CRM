@@ -2691,6 +2691,17 @@ async fn drive(fx: &Fx, key: &str) -> Option<(Request<Body>, Option<StatusCode>)
             Some(json!({ "from": "2027-01-01", "to": "2027-01-02" })),
         ),
 
+        // ── what a customer-facing bot may do (N18-T7) ──────────────────────
+        "PUT /api/v1/admin/ai/agents/{id}/customer-access" => {
+            let (portal, _, _) = portal_with_invited_user(fx).await;
+            request(
+                "PUT",
+                &format!("/api/v1/admin/ai/agents/{}/customer-access", Uuid::now_v7()),
+                t,
+                Some(json!({ "webportal_id": portal.id, "signed_in_level": "read" })),
+            )
+        }
+
         // ── metrics (D-786) ─────────────────────────────────────────────────
         "POST /api/v1/metrics/{id}/compute" => {
             let id = query_metric(fx).await;
@@ -4336,6 +4347,19 @@ async fn drive(fx: &Fx, key: &str) -> Option<(Request<Body>, Option<StatusCode>)
                 ),
                 Some(StatusCode::UNAUTHORIZED),
             ));
+        }
+        "POST /{keyword}/api/v1/assistant/code" => {
+            let (portal, _, email) = portal_with_active_user(fx).await;
+            let cookies = portal_login(fx, &portal.keyword, &email).await;
+            with_cookies(
+                request(
+                    "POST",
+                    &format!("/{}/api/v1/assistant/code", portal.keyword),
+                    None,
+                    None,
+                ),
+                &cookies,
+            )
         }
         "POST /{keyword}/api/v1/auth/logout" => {
             let (portal, _, email) = portal_with_active_user(fx).await;

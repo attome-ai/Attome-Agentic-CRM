@@ -303,6 +303,14 @@ pub fn admissible(
         return Err(GateRefusal::NotAvailable);
     }
 
+    // 1b. N18: a customer's bot action exists only in a channel session, which
+    // is the only place a portal customer or visitor is on the other side.
+    if crate::actions::customer_records::is_customer_action(descriptor.id.as_str())
+        && !ctx.anonymous_channel
+    {
+        return Err(GateRefusal::NotAvailable);
+    }
+
     // 2. Air-gap (I-7). An external-effect action on a deployment that has not
     // enabled outbound effects does not exist, as far as any caller can tell.
     if descriptor.effect == Effect::External && !inputs.external_effects_enabled {

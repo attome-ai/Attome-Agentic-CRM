@@ -686,6 +686,7 @@ dependencies = [
  "attome-ops",
  "attome-outbound",
  "attome-partner",
+ "attome-portal",
  "attome-project",
  "attome-records",
  "attome-rules",

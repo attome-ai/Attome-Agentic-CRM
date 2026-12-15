@@ -410,7 +410,8 @@ pub async fn save(
     check_editable_profile_fields(&policy.editable_profile_fields, profile_fields)?;
     if let Some(role) = policy.signup_role_ref {
         let ok: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM webportal_role WHERE id = $1 AND webportal_id = $2)",
+            "SELECT EXISTS (SELECT 1 FROM webportal_role \
+             WHERE id = $1 AND webportal_id = $2 AND NOT is_visitor)",
         )
         .bind(role)
         .bind(webportal_id)
@@ -419,7 +420,7 @@ pub async fn save(
         .map_err(AppError::internal)?;
         if !ok {
             return Err(AppError::Validation(
-                "signup_role_ref is not a role of this portal".into(),
+                "signup_role_ref is not a role this portal's accounts can hold".into(),
             ));
         }
     }

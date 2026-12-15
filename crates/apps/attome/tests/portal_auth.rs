@@ -1652,7 +1652,7 @@ async fn set_policy(fx: &Fx, p: &Portal, policy: attome_portal::policy::AuthPoli
 
 async fn signup_role(fx: &Fx, p: &Portal) -> Uuid {
     let mut tx = fx.base.db.begin().await.unwrap();
-    let role = attome_portal::roles::create_role(&mut tx, p.id, "self-registered")
+    let role = attome_portal::roles::create_role(&mut tx, p.id, "self-registered", false)
         .await
         .expect("create role");
     tx.commit().await.unwrap();
