@@ -76,12 +76,16 @@ Custom code runs as WebAssembly on Wasmtime inside the server (Y10, V2-D125), in
 - **Starting one.** `attome new extension <name> --kind hook|job|webhook [--dir <folder>]` writes
   a Rust crate `attome dev` builds: `Cargo.toml`, `src/lib.rs` (the logic in one pure `decide`
   function with unit tests `cargo test` runs natively, and the calling convention around it),
-  `manifest.json` with a starting set of grants, and a README. `--lang ts` is refused until
-  JavaScript extensions are supported.
+  `manifest.json` with a starting set of grants, and a README. `--lang js` writes the same
+  extension in JavaScript (`src/index.js`, `test/decide.test.js` for `node --test`,
+  `package.json`), built with Javy (Y10-T7); `--lang ts` is refused, since Javy takes one
+  JavaScript file.
 - **Developing.** `attome dev <folder>` watches a Rust extension crate (with its `manifest.json`),
   builds it for `wasm32-unknown-unknown` on every change, prints cargo's errors with their source
   lines, and uploads each good build as a new draft version (`--once` builds one time; `--target`
-  or `--url` names the deployment). JavaScript extensions are not supported yet.
+  or `--url` names the deployment). A folder with `package.json` and `src/index.js` and no
+  `Cargo.toml` is a JavaScript extension, built with `javy build src/index.js` into a WASI module
+  the server calls with the input on standard input and the answer on standard output.
 - **Vulnerable dependencies (M17-T4).** Before each upload `attome dev` checks the extension's
   `Cargo.lock` against the RustSec advisories (`cargo audit --json`; install it with
   `cargo install cargo-audit`). An advisory with a CVSS v3 score of 7.0 or more, or with no score,
@@ -135,5 +139,5 @@ Custom code runs as WebAssembly on Wasmtime inside the server (Y10, V2-D125), in
   the runs are logged as test runs. Drafts can be tested before they are published.
 
 Not yet: the host API calls from inside a hook (reading other records, secrets, HTTP after the
-commit), JavaScript extensions, and approving grants at publish by a second person.
+commit), and approving grants at publish by a second person.
 

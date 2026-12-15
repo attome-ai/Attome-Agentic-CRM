@@ -20,7 +20,12 @@
 //!   <ID>=<reason>` names it, and a check that cannot run refuses it unless
 //!   `--skip-audit <reason>` says why.
 //!
-//! JavaScript extensions (Javy) are not built here: Y10-T7 is parked.
+//! Y10-T7: a folder with `package.json` and `src/index.js` and no
+//! `Cargo.toml` (an `attome new extension --lang js` project) is a
+//! JavaScript extension: it is built with `javy build src/index.js` into
+//! `target/<name>.wasm`, a WASI module the server calls with the input on
+//! standard input. Its name is `package.json`'s `name`, or `--name`. Javy
+//! bundles no npm package, so there is no dependency check.
 //!
 //! T3-T4: a folder holding `component.json` (an `attome new component`
 //! project) is a custom component instead: see [`super::dev_component`].
@@ -101,6 +106,28 @@ pub fn wasm_path(folder: &Path, crate_name: &str) -> PathBuf {
         .join(format!("{}.wasm", crate_name.replace('-', "_")))
 }
 
+/// Y10-T7: the `name` in a JavaScript extension's `package.json`. Pure.
+pub fn js_project_name(package_json: &str) -> Option<String> {
+    serde_json::from_str::<Value>(package_json)
+        .ok()?
+        .get("name")?
+        .as_str()
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+}
+
+/// Y10-T7: whether `folder` holds a JavaScript extension.
+pub fn is_js_project(folder: &Path) -> bool {
+    !folder.join("Cargo.toml").exists()
+        && folder.join("package.json").is_file()
+        && folder.join("src").join("index.js").is_file()
+}
+
+/// Y10-T7: where `javy build` puts a JavaScript extension's module. Pure.
+pub fn js_wasm_path(folder: &Path, name: &str) -> PathBuf {
+    folder.join("target").join(format!("{name}.wasm"))
+}
+
 /// The errors in cargo's output, each with the source lines cargo shows
 /// under it, in order; warnings are left out. Pure.
 pub fn build_errors(stderr: &str) -> Vec<String> {
@@ -132,6 +159,8 @@ struct Dev {
     folder: PathBuf,
     name: String,
     crate_name: String,
+    /// Y10-T7: built with Javy, not cargo.
+    js: bool,
     url: String,
     target: Option<String>,
     /// M17-T4: advisories allowed, by id, with the reason.
@@ -173,12 +202,24 @@ pub fn run(args: &[String]) -> Result<(), String> {
         super::dev_component::watch(&dev, &runtime, once);
         return Ok(());
     }
-    let cargo_toml = std::fs::read_to_string(folder.join("Cargo.toml"))
-        .map_err(|e| format!("{}: no Cargo.toml: {e}", folder.display()))?;
-    let crate_name = package_name(&cargo_toml).ok_or("Cargo.toml names no [package]")?;
+    let js = is_js_project(&folder);
+    let crate_name = if js {
+        let package = std::fs::read_to_string(folder.join("package.json"))
+            .map_err(|e| format!("{}: package.json: {e}", folder.display()))?;
+        js_project_name(&package).ok_or("package.json names no `name`")?
+    } else {
+        let cargo_toml = std::fs::read_to_string(folder.join("Cargo.toml")).map_err(|e| {
+            format!(
+                "{}: no Cargo.toml (or package.json and src/index.js): {e}",
+                folder.display()
+            )
+        })?;
+        package_name(&cargo_toml).ok_or("Cargo.toml names no [package]")?
+    };
     let dev = Dev {
         name: name.unwrap_or_else(|| crate_name.replace('-', "_")),
         crate_name,
+        js,
         folder,
         url,
         target,
@@ -228,6 +269,10 @@ impl Dev {
     /// One build and, when it succeeds, one upload. Problems are printed;
     /// the watch goes on.
     fn cycle(&self, runtime: &tokio::runtime::Runtime) {
+        if self.js {
+            self.js_cycle(runtime);
+            return;
+        }
         println!("building {}", self.crate_name);
         let built = std::process::Command::new("cargo")
             .args(["build", "--release", "--target", WASM_TARGET])
@@ -288,9 +333,49 @@ impl Dev {
         }
     }
 
+    /// Y10-T7: one Javy build and, when it succeeds, one upload.
+    fn js_cycle(&self, runtime: &tokio::runtime::Runtime) {
+        println!("building {} with javy", self.crate_name);
+        if let Err(error) = std::fs::create_dir_all(self.folder.join("target")) {
+            println!("create target/: {error}");
+            return;
+        }
+        let out = js_wasm_path(Path::new("."), &self.crate_name);
+        let built = std::process::Command::new("javy")
+            .arg("build")
+            .arg(Path::new("src").join("index.js"))
+            .arg("-o")
+            .arg(&out)
+            .current_dir(&self.folder)
+            .output();
+        let output = match built {
+            Ok(output) => output,
+            Err(error) => {
+                println!(
+                    "javy did not start: {error}; install it from \
+                     https://github.com/bytecodealliance/javy/releases and put it on the PATH"
+                );
+                return;
+            }
+        };
+        if !output.status.success() {
+            println!("{}", String::from_utf8_lossy(&output.stderr));
+            println!("build failed; nothing uploaded");
+            return;
+        }
+        match runtime.block_on(self.upload()) {
+            Ok(version) => println!("uploaded {} version {version} as a draft", self.name),
+            Err(error) => println!("upload failed: {error}"),
+        }
+    }
+
     async fn upload(&self) -> Result<Value, String> {
-        let module = std::fs::read(wasm_path(&self.folder, &self.crate_name))
-            .map_err(|e| format!("read the built module: {e}"))?;
+        let path = if self.js {
+            js_wasm_path(&self.folder, &self.crate_name)
+        } else {
+            wasm_path(&self.folder, &self.crate_name)
+        };
+        let module = std::fs::read(path).map_err(|e| format!("read the built module: {e}"))?;
         let manifest: Value = match std::fs::read_to_string(self.folder.join("manifest.json")) {
             Ok(text) => serde_json::from_str(&text).map_err(|e| format!("manifest.json: {e}"))?,
             Err(_) => json!({}),
@@ -349,6 +434,29 @@ error: could not compile `hook` (lib) due to 1 previous error\n";
         assert!(errors[0].contains("5 |     \"text\""));
         assert!(!errors[0].contains("unused variable"));
         assert!(errors[1].starts_with("error: could not compile"));
+    }
+
+    #[test]
+    fn dev_finds_a_javascript_extension_and_its_module() {
+        let dir = std::env::temp_dir().join(format!("attome-dev-js-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        assert!(!is_js_project(&dir));
+        std::fs::write(dir.join("package.json"), r#"{"name": "erp_sync"}"#).unwrap();
+        std::fs::write(dir.join("src/index.js"), "function decide() {}").unwrap();
+        assert!(is_js_project(&dir));
+        std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"erp_sync\"\n").unwrap();
+        assert!(!is_js_project(&dir), "a Rust crate wins");
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            js_project_name(r#"{"name": "erp_sync"}"#).as_deref(),
+            Some("erp_sync")
+        );
+        assert_eq!(js_project_name(r#"{"name": ""}"#), None);
+        assert_eq!(js_project_name("not json"), None);
+        assert_eq!(
+            js_wasm_path(Path::new("ext"), "erp_sync"),
+            Path::new("ext/target/erp_sync.wasm")
+        );
     }
 
     #[test]

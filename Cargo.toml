@@ -255,6 +255,10 @@ wasmtime      = { version = "36.0.20", default-features = false, features = [
     "pooling-allocator", "demangle", "addr2line", "coredump", "debug-builtins", "runtime",
     "component-model", "threads", "stack-switching", "std",
 ] }
+# Y10-T7: WASI preview 1 for modules that read their input on stdin and
+# write their answer to stdout (Javy's JavaScript modules), on the same LTS
+# line as wasmtime.
+wasmtime-wasi = { version = "36.0.20", default-features = false, features = ["preview1"] }
 zeroize       = "1"
 tokio         = { version = "1", features = ["full"] }
 totp-rs       = { version = "6", default-features = false, features = ["gen_secret", "otpauth", "std"] }

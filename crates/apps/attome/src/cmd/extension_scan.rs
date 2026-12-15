@@ -16,8 +16,8 @@
 //!   refused unless `--skip-audit <reason>` says why (at least 20
 //!   characters); the reason is printed with every upload.
 //!
-//! JavaScript extensions (Javy, Y10-T7) are not built yet, so npm's audit
-//! data is not read here.
+//! JavaScript extensions (Javy, Y10-T7) are one file with no npm packages
+//! (Javy bundles no imports), so there is no dependency to check for them.
 
 use std::collections::BTreeMap;
 use std::path::Path;

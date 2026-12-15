@@ -103,20 +103,16 @@ mod tests {
 }
 ```
 
-## Example: TypeScript (not buildable yet)
+## Example: JavaScript
 
-For when TypeScript extensions ship (Javy, Y10-T7):
+The same webhook in JavaScript (Y10-T7), as `attome new extension <name> --kind webhook --lang js`
+writes its `decide`; `attome dev` builds it with Javy:
 
-```ts
-import type { Account } from './generated/attome';
-
-interface Delivery<B> { kind: 'webhook'; hook: string; body: B }
-type Answer = 'continue' | { records: { entity: string; id?: string; values: Partial<Account> }[] };
-
-export function decide(delivery: Delivery<{ company?: string; website?: string }>): Answer {
-  const company = delivery.body.company?.trim();
+```js
+function decide(delivery) {
+  const company = typeof delivery.body?.company === 'string' ? delivery.body.company.trim() : '';
   if (!company) return 'continue';
-  const values: Partial<Account> = { name: company };
+  const values = { name: company };
   if (delivery.body.website) values.website = delivery.body.website;
   return { records: [{ entity: 'account', values }] };
 }

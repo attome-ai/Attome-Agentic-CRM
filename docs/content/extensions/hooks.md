@@ -117,36 +117,30 @@ The refusal uses a message key, so `manifest.json` declares the text:
 English is required and Arabic is optional. `{name}` in a text is filled from the refusal's `args`.
 A caller sending `Accept-Language: ar` reads the Arabic text.
 
-## Example: TypeScript (not buildable yet)
+## Example: JavaScript
 
-The same logic, for when TypeScript extensions ship (Javy, Y10-T7). It cannot be built or uploaded
-today. `attome sdk generate` writes the `Account` type from the deployment's own model.
+The same logic in JavaScript (Y10-T7), as `attome new extension account_name_rules --kind hook
+--lang js` writes it: `decide` in `src/index.js`, with the standard input and output code Javy
+builds around it shortened. `attome dev` builds it with `javy build src/index.js`.
 
-```ts
-import type { Account } from './generated/attome';
-
-interface RecordEvent<T> {
-  stage: 'before_validation' | 'before_save' | 'after_save' | 'after_commit';
-  entity: string;
-  record_id: string;
-  is_create: boolean;
-  values: Partial<T>;
-  previous: Partial<T> | null;
-  actor: string;
-}
-
-type Answer =
-  | 'continue'
-  | { change: Record<string, unknown> }
-  | { reject: string | { key: string; args: Record<string, unknown> } };
-
-export function decide(input: RecordEvent<Account>): Answer {
-  const name = input.values.name;
+```js
+function decide(input) {
+  const name = input.values ? input.values.name : undefined;
   if (input.is_create && !name) return { reject: { key: 'name_required', args: {} } };
-  if (name && name.trim() !== name) return { change: { name: name.trim() } };
+  if (typeof name === 'string' && name.trim() !== name) return { change: { name: name.trim() } };
   return 'continue';
 }
+
+// Under Javy: read the input JSON from standard input, call `decide`, and
+// write the answer JSON to standard output.
+if (typeof Javy !== 'undefined') {
+  // ... readInput() reads standard input with Javy.IO.readSync(0, buffer) ...
+  const answer = decide(JSON.parse(readInput()));
+  Javy.IO.writeSync(1, new TextEncoder().encode(JSON.stringify(answer)));
+}
 ```
+
+`node --test` checks `decide` without the server or Javy.
 
 ## Try it
 

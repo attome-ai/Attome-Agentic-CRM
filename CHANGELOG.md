@@ -34,6 +34,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `attome_metric.certify`.
 
 ### Added
+- JavaScript extensions (Y10-T7): a module that imports `wasi_snapshot_preview1`, as Javy builds JavaScript, is called with its input JSON on standard input and its answer read from standard output (at most 1 MiB; exit status 0 or none is success), with no files, environment or network and the same fuel, memory and time limits; a Javy dynamic-mode module is refused. `attome new extension --lang js` writes a JavaScript hook, job or webhook with `node --test` tests, and `attome dev` builds a JavaScript folder with `javy build`. New dependency: `wasmtime-wasi` 36 (preview 1 only).
 - The web build writes a quality-11 Brotli copy (`<file>.br`) of each text file it outputs (`web/scripts/precompress.mjs`, run as `postbuild`), and the server sends it to a browser that accepts `br` instead of compressing the file at level 4 per request: the app's code is about a fifth smaller on the wire (AA14-T6). `index.html` is still compressed per response, since it carries a fresh CSP nonce.
 - A record a migration wave creates keeps when and by whom the source created it (A24-T4): the
   source's creation time (not in the future) restamps `created_at`, and its creator, when they map

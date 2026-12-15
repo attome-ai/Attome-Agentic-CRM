@@ -90,19 +90,14 @@ mod tests {
 }
 ```
 
-## Example: TypeScript (not buildable yet)
+## Example: JavaScript
 
-For when TypeScript extensions ship (Javy, Y10-T7):
+The same job in JavaScript (Y10-T7), as `attome new extension <name> --kind job --lang js` writes
+its `decide`; `attome dev` builds it with Javy:
 
-```ts
-import type { Account } from './generated/attome';
-
-interface JobRun<I> { kind: 'job'; input: I }
-type Write<T> = { entity: string; id?: string; values: Partial<T> };
-type Answer = 'continue' | { records: Write<Account>[] };
-
-export function decide(run: JobRun<{ account_id?: string; website?: string }>): Answer {
-  const { account_id, website } = run.input;
+```js
+function decide(run) {
+  const { account_id, website } = run.input || {};
   if (!account_id || !website) return 'continue';
   return { records: [{ entity: 'account', id: account_id, values: { website } }] };
 }

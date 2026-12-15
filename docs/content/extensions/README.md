@@ -37,12 +37,14 @@ a developer.
 - `cargo install cargo-audit`, for the dependency check `attome dev` runs before every upload.
 - An administrator account on the deployment, or someone who can publish for you.
 
-**TypeScript is not supported yet.** Each kind's page shows the logic in TypeScript, but a
-TypeScript extension cannot be built or uploaded until the JavaScript runtime (Javy, roadmap
-Y10-T7) ships; `attome new extension --lang ts` says so and stops. Until then, write the
-extension in Rust. The TypeScript examples show the same logic, so that a team that knows
-TypeScript can read the Rust beside it, and so the code can be moved over when the runtime ships.
-Other languages that compile to WebAssembly may work but are not supported.
+**Rust or JavaScript.** `attome new extension <name> --kind <kind> --lang js` makes the same
+extension in JavaScript: `src/index.js` with the logic in one `decide` function, and
+`test/decide.test.js`, which checks it with `node --test`. `attome dev` builds it with
+[Javy](https://github.com/bytecodealliance/javy) (`javy build src/index.js`, on your machine;
+install Javy and put `javy` on the PATH), and the server runs the WebAssembly it makes. Keep a
+JavaScript extension in one file: Javy does not bundle imports, so npm packages are not
+available. TypeScript is not built directly: compile it to one JavaScript file first. Other
+languages that compile to WebAssembly may work but are not supported.
 
 ## Start, build, upload
 
@@ -77,6 +79,13 @@ An extension is a plain WebAssembly module that exports three things:
   `(ptr: i32, len: i32) -> i64`. The server writes the input JSON at `ptr` and calls the entry
   point. The entry point returns the answer's place in the high 32 bits and its length in the low
   32 bits.
+
+A module that imports `wasi_snapshot_preview1` (what Javy makes of JavaScript) is called the WASI
+way instead: the server writes the input JSON to its standard input, runs `_start` (with the entry
+point's name as its one argument), and reads the answer JSON from its standard output, at most
+1 MiB. Exiting with status 0 is a normal end; any other status fails the run. It gets no files, no
+environment variables and no network, and the same fuel, memory and time limits. Javy's dynamic
+mode (`-C dynamic`) is refused: build in the default static mode.
 
 Every call runs in a fresh instance of the module, so nothing carries over from one run to the
 next: no globals and no cache. Keep anything that must last in records.
@@ -210,7 +219,8 @@ pack, see [packages](../../packages.md).
 
 Customer changes must survive Attome's upgrades (V2-D469). For extensions, that means:
 
-- **What is stable**: the calling convention (`memory`, `alloc` and the kind's entry point), the
+- **What is stable**: the calling conventions (`memory`, `alloc` and the kind's entry point, or
+  WASI standard input and output), the
   JSON shape of each kind's input and answer as described on its page, and the manifest's fields.
   An upgrade keeps them working, or the upgrade's release notes say otherwise and give a year's
   overlap.
@@ -229,6 +239,5 @@ Customer changes must survive Attome's upgrades (V2-D469). For extensions, that 
 
 - Calls from a running module into the host API (reading other records, secrets, HTTP after the
   commit).
-- TypeScript and JavaScript extensions (Javy, Y10-T7).
 - A second person approving grants at publish.
 - Custom actions, flow steps and computed attributes as extension kinds.

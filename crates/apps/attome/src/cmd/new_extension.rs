@@ -18,8 +18,14 @@
 //! - `webhook`: given `{"kind": "webhook", "hook", "body": {"company",
 //!   "website"}}`, answers a new account.
 //!
-//! `--lang ts` is refused: JavaScript extensions need Javy (Y10-T7), which
-//! is not built. `[--dir <folder>]` (default: the name) must be new or empty.
+//! Y10-T7: `--lang js` makes the same extension in JavaScript instead:
+//! `src/index.js` holds `decide` and the WASI calling convention Javy
+//! builds to (the input JSON on standard input, the answer on standard
+//! output), `test/decide.test.js` checks `decide` with `node --test`, and
+//! `attome dev` builds it with `javy build` on the developer's machine; the
+//! server only loads the WebAssembly. `--lang ts` is refused: Javy takes one
+//! JavaScript file. `[--dir <folder>]` (default: the name) must be new or
+//! empty.
 
 #![allow(
     clippy::print_stdout,
@@ -33,7 +39,7 @@ use serde_json::{Value, json};
 use crate::cmd::output::take_value;
 
 const USAGE: &str = "usage: attome new extension <name> --kind hook|job|webhook \
-                     [--lang rust] [--dir <folder>]";
+                     [--lang rust|js] [--dir <folder>]";
 
 /// The kinds of extension a project can be made for.
 pub const KINDS: [&str; 3] = ["hook", "job", "webhook"];
@@ -59,6 +65,11 @@ struct KindTemplate {
     tests: &'static str,
     on_bad_input: &'static str,
     what: &'static str,
+    /// Y10-T7: the same `decide`, its tests and its bad-input answer in
+    /// JavaScript.
+    js_decide: &'static str,
+    js_tests: &'static str,
+    js_on_bad_input: &'static str,
 }
 
 fn template(kind: &str) -> Option<KindTemplate> {
@@ -98,6 +109,33 @@ pub fn decide(input: &Value) -> Value {
 "#,
             on_bad_input: r#"json!({ "reject": format!("the input is not JSON: {error}") })"#,
             what: "a record hook: called at `before_save` on accounts (manifest.json's `hooks`)",
+            js_decide: r#"// What the hook answers for one account write: a new account with no
+// name is refused, a name with spaces around it is trimmed, anything else
+// goes on. Pure, so `node --test` checks it without the server.
+function decide(input) {
+  const name = input.values ? input.values.name : undefined;
+  if (input.is_create && (name === undefined || name === null || name === "")) {
+    return { reject: "A new account needs a name." };
+  }
+  if (typeof name === "string" && name.trim() !== name) {
+    return { change: { name: name.trim() } };
+  }
+  return "continue";
+}
+"#,
+            js_tests: r#"test("a new account without a name is refused", () => {
+  const input = { stage: "before_save", entity: "account", is_create: true, values: {} };
+  assert.deepEqual(decide(input), { reject: "A new account needs a name." });
+});
+
+test("a name is trimmed and a clean one goes on", () => {
+  const input = { stage: "before_save", entity: "account", values: { name: "  Acme " } };
+  assert.deepEqual(decide(input), { change: { name: "Acme" } });
+  const clean = { stage: "before_save", entity: "account", values: { name: "Acme" } };
+  assert.equal(decide(clean), "continue");
+});
+"#,
+            js_on_bad_input: r#"{ reject: "the input is not JSON: " + error.message }"#,
         },
         "job" => KindTemplate {
             export: "on_job",
@@ -139,6 +177,33 @@ pub fn decide(run: &Value) -> Value {
         }"#,
             what: "a job: run on demand (`POST /api/v1/admin/extensions/<name>/jobs`) or on a \
                    `schedule` in manifest.json",
+            js_decide: r#"// What the job answers for its run: the server calls it with
+// `{"kind": "job", "input": ...}`, the input it was queued with (or its
+// schedule's). Given `{"account_id", "website"}` it sets the account's
+// website; with either missing it writes nothing. The server makes the
+// write as the user who queued the run, within the grants. Pure.
+function decide(run) {
+  const input = run.input || {};
+  const id = input.account_id;
+  const website = input.website;
+  if (typeof id === "string" && id !== "" && typeof website === "string" && website !== "") {
+    return { records: [{ entity: "account", id, values: { website } }] };
+  }
+  return "continue";
+}
+"#,
+            js_tests: r#"test("the job updates the account it is given", () => {
+  const run = { kind: "job", input: { account_id: "0190a0b0-0000-7000-8000-000000000001", website: "https://acme.example" } };
+  const answer = decide(run);
+  assert.equal(answer.records[0].entity, "account");
+  assert.equal(answer.records[0].values.website, "https://acme.example");
+});
+
+test("a job without an account writes nothing", () => {
+  assert.equal(decide({ kind: "job", input: { website: "https://acme.example" } }), "continue");
+});
+"#,
+            js_on_bad_input: r#""continue""#,
         },
         "webhook" => KindTemplate {
             export: "on_webhook",
@@ -181,6 +246,35 @@ pub fn decide(delivery: &Value) -> Value {
         }"#,
             what: "a webhook: called with an inbound hook's event whose handler is \
                    `{\"type\": \"extension\", \"name\": \"<name>\"}`",
+            js_decide: r#"// What the webhook answers for one event: the server calls it with
+// `{"kind": "webhook", "hook": <inbound hook name>, "body": <the event>}`
+// after the inbound hook's signature and replay checks. A body
+// `{"company", "website"}` makes a new account; one with no company writes
+// nothing. Pure.
+function decide(delivery) {
+  const event = delivery.body || {};
+  const company = typeof event.company === "string" ? event.company.trim() : "";
+  if (company === "") {
+    return "continue";
+  }
+  const values = { name: company };
+  if (typeof event.website === "string" && event.website !== "") {
+    values.website = event.website;
+  }
+  return { records: [{ entity: "account", values }] };
+}
+"#,
+            js_tests: r#"test("an event with a company creates an account", () => {
+  const answer = decide({ kind: "webhook", hook: "crm_signup", body: { company: " Acme ", website: "https://acme.example" } });
+  assert.equal(answer.records[0].values.name, "Acme");
+  assert.equal(answer.records[0].id, undefined, "a create, not an update");
+});
+
+test("an event without a company writes nothing", () => {
+  assert.equal(decide({ kind: "webhook", hook: "crm_signup", body: { website: "x" } }), "continue");
+});
+"#,
+            js_on_bad_input: r#""continue""#,
         },
         _ => return None,
     })
@@ -230,6 +324,128 @@ mod tests {
 
 {{TESTS}}}
 "#;
+
+/// Y10-T7: a JavaScript extension's `src/index.js`.
+const INDEX_JS: &str = r#"// {{NAME}}: an Attome extension, {{WHAT}}.
+//
+// `decide` is the extension; the code under it is how the server calls a
+// JavaScript extension built with Javy: the input JSON on standard input,
+// the answer JSON on standard output. One file: Javy does not bundle
+// imports.
+
+{{DECIDE}}
+// What the extension answers when its input is not JSON.
+function onBadInput(error) {
+  return {{ON_BAD_INPUT}};
+}
+
+function readInput() {
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const buffer = new Uint8Array(4096);
+    const read = Javy.IO.readSync(0, buffer);
+    if (read === 0) {
+      break;
+    }
+    chunks.push(buffer.subarray(0, read));
+    total += read;
+  }
+  const all = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) {
+    all.set(chunk, at);
+    at += chunk.length;
+  }
+  return new TextDecoder().decode(all);
+}
+
+// Only under Javy: `node --test` loads this file for `decide` alone.
+if (typeof Javy !== "undefined") {
+  let input;
+  let answer;
+  try {
+    input = JSON.parse(readInput());
+  } catch (error) {
+    answer = onBadInput(error);
+  }
+  if (answer === undefined) {
+    answer = decide(input);
+  }
+  Javy.IO.writeSync(1, new TextEncoder().encode(JSON.stringify(answer)));
+}
+"#;
+
+/// Y10-T7: a JavaScript extension's `test/decide.test.js`.
+const DECIDE_TEST_JS: &str = r#"// `decide`, checked with `node --test` without the server or Javy.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+const decide = new Function(`${source}\nreturn decide;`)();
+
+{{TESTS}}"#;
+
+/// Y10-T7: the JavaScript project's files, `(path, contents)`. Pure.
+pub fn js_extension_project(name: &str, kind: &str) -> Result<Vec<(String, String)>, String> {
+    if !valid_name(name) {
+        return Err(format!(
+            "{name} is not an extension name: lower case letters, digits and `_`, \
+             starting with a letter, at most 63 characters"
+        ));
+    }
+    let Some(t) = template(kind) else {
+        return Err(format!("--kind is one of {}", KINDS.join(", ")));
+    };
+    let index_js = INDEX_JS
+        .replace("{{NAME}}", name)
+        .replace("{{WHAT}}", t.what)
+        .replace("{{DECIDE}}", t.js_decide)
+        .replace("{{ON_BAD_INPUT}}", t.js_on_bad_input);
+    let test_js = DECIDE_TEST_JS.replace("{{TESTS}}", t.js_tests);
+    let package = serde_json::to_string_pretty(&json!({
+        "name": name,
+        "version": "0.1.0",
+        "private": true,
+        "type": "module",
+        "scripts": { "test": "node --test" },
+    }))
+    .unwrap_or_default()
+        + "\n";
+    let manifest = serde_json::to_string_pretty(&t.manifest).unwrap_or_default() + "\n";
+    let readme = format!(
+        "# {name}\n\n\
+         An Attome extension in JavaScript: {what}.\n\n\
+         - `src/index.js`: `decide` is the extension; the code under it reads the input from\n  \
+         standard input and writes the answer to standard output, as Javy builds it.\n\
+         - `manifest.json`: what it may touch (entities and attributes, secrets, hosts){hook}. An\n  \
+         administrator approves these grants when the extension is published; it reaches nothing else.\n\n\
+         ```\n\
+         node --test                                  # the logic, in Node\n\
+         attome dev . --once --target <deployment>    # build with Javy and upload a draft version\n\
+         ```\n\n\
+         `attome dev` runs `javy build src/index.js` (install Javy from\n\
+         https://github.com/bytecodealliance/javy/releases and put `javy` on the PATH); the server\n\
+         runs the WebAssembly it makes. Keep the extension in one file: Javy does not bundle imports.\n\
+         `attome dev .` without `--once` rebuilds and uploads on every change. Test a draft with\n\
+         `POST /api/v1/admin/extensions/{name}/versions/<v>/test`, then publish it.\n",
+        what = t.what,
+        hook = if kind == "hook" {
+            ", and the stage it runs at"
+        } else {
+            ""
+        },
+    );
+    Ok(vec![
+        ("package.json".into(), package),
+        ("src/index.js".into(), index_js),
+        ("test/decide.test.js".into(), test_js),
+        ("manifest.json".into(), manifest),
+        ("README.md".into(), readme),
+        (".gitignore".into(), "/target\n".into()),
+    ])
+}
 
 /// The project's files, `(path, contents)`. Pure.
 pub fn extension_project(name: &str, kind: &str) -> Result<Vec<(String, String)>, String> {
@@ -299,21 +515,26 @@ pub fn run(args: &[String]) -> Result<(), String> {
     if what != "extension" {
         return Err(USAGE.to_owned());
     }
-    match lang.as_deref() {
-        None | Some("rust") => {}
+    let js = match lang.as_deref() {
+        None | Some("rust") => false,
+        Some("js") => true,
         Some("ts") => {
             return Err(
-                "TypeScript extensions need Javy (roadmap Y10-T7), which is not built \
-                        yet; use --lang rust"
+                "Javy builds one JavaScript file, not TypeScript: use --lang js, or compile \
+                 your TypeScript to one JavaScript file first"
                     .to_owned(),
             );
         }
-        Some(other) => return Err(format!("--lang is rust or ts, not {other}")),
-    }
+        Some(other) => return Err(format!("--lang is rust or js, not {other}")),
+    };
     let Some(kind) = kind else {
         return Err(USAGE.to_owned());
     };
-    let files = extension_project(name, &kind)?;
+    let files = if js {
+        js_extension_project(name, &kind)?
+    } else {
+        extension_project(name, &kind)?
+    };
     let dir = PathBuf::from(dir.unwrap_or_else(|| name.clone()));
     if std::fs::read_dir(&dir).is_ok_and(|mut entries| entries.next().is_some()) {
         return Err(format!("{} exists and is not empty", dir.display()));
@@ -327,9 +548,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
         std::fs::write(&path, contents).map_err(|e| format!("write {}: {e}", path.display()))?;
     }
     println!(
-        "wrote a {kind} extension in {} ({} files); `cargo test` there, then `attome dev .`",
+        "wrote a {kind} extension in {} ({} files); `{}` there, then `attome dev .`",
         dir.display(),
-        files.len()
+        files.len(),
+        if js { "node --test" } else { "cargo test" }
     );
     Ok(())
 }
@@ -398,6 +620,35 @@ mod tests {
             .map(String::from)
             .collect();
         let ts = run(&args);
-        assert!(ts.unwrap_err().contains("Javy"));
+        assert!(ts.unwrap_err().contains("--lang js"));
+    }
+
+    #[test]
+    fn every_kind_makes_a_javascript_project_javy_builds() {
+        for kind in KINDS {
+            let files = js_extension_project("erp_sync", kind).unwrap();
+            let package: Value = serde_json::from_str(file(&files, "package.json")).unwrap();
+            assert_eq!(package["name"], "erp_sync");
+            let index = file(&files, "src/index.js");
+            assert!(index.contains("function decide("), "{kind}");
+            assert!(index.contains("Javy.IO.readSync(0, buffer)"));
+            assert!(index.contains("Javy.IO.writeSync(1,"));
+            assert!(index.contains("if (typeof Javy !== \"undefined\")"));
+            assert!(!index.contains("{{"), "every placeholder is filled: {kind}");
+            let tests = file(&files, "test/decide.test.js");
+            assert!(tests.contains("test(\""), "{kind}");
+            assert!(!tests.contains("{{"), "{kind}");
+            let manifest: attome_extension::Grants =
+                serde_json::from_str(file(&files, "manifest.json")).unwrap();
+            assert!(
+                attome_extension::grants::check(&manifest).is_empty(),
+                "{kind}"
+            );
+            assert!(file(&files, "README.md").contains("javy build src/index.js"));
+            assert_eq!(
+                crate::cmd::dev::js_project_name(file(&files, "package.json")).as_deref(),
+                Some("erp_sync")
+            );
+        }
     }
 }
