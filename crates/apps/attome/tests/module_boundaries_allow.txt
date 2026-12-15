@@ -15,6 +15,7 @@ attome-ai -> attome-marketing  # its agent tools for this module are registered 
 attome-ai -> attome-metric  # its agent tools for this module are registered in the action gate (V2-D1807; Y4-T3 decided no crate split)
 attome-ai -> attome-ops  # its agent tools for this module are registered in the action gate (V2-D1807; Y4-T3 decided no crate split)
 attome-ai -> attome-partner  # its agent tools for this module are registered in the action gate (V2-D1807; Y4-T3 decided no crate split)
+attome-ai -> attome-portal  # the customer bot's record tools, registered in the action gate like the lines above, run under the portal's own access plan for the signed-in customer or visitor (N18); a second copy of that permission check would be worse than the edge
 attome-ai -> attome-sales  # its agent tools for this module are registered in the action gate (V2-D1807; Y4-T3 decided no crate split)
 attome-ai -> attome-service  # its agent tools for this module are registered in the action gate (V2-D1807; Y4-T3 decided no crate split)
 attome-ai -> attome-webcrawl  # its agent tools for this module are registered in the action gate (V2-D1807; Y4-T3 decided no crate split)
