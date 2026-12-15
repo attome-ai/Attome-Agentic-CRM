@@ -647,14 +647,18 @@ fn erasure_and_schema_events_delivered() {
             erased.get("record").is_none(),
             "an erasure carries no values"
         );
-        // The entity's own create event can reach the stream after the
-        // starting cursor (the feed holds an event back while an older
-        // transaction is open), so pick the field's event by name.
+        // The setup's own schema events (the entity and its `title` field)
+        // can reach the stream after the starting cursor, because the feed
+        // holds an event back while an older transaction is open. Pick the
+        // `notes` field's event by its attribute, not by being the first.
         let schema = events
             .iter()
-            .find(|e| e["operation"] == "schema" && e["event_name"] == "schema.add_field")
-            .unwrap_or_else(|| panic!("no add_field schema event: {events:?}"));
-        assert_eq!(schema["changed_attributes"], serde_json::json!(["notes"]));
+            .find(|e| {
+                e["operation"] == "schema"
+                    && e["changed_attributes"] == serde_json::json!(["notes"])
+            })
+            .unwrap_or_else(|| panic!("no add_field event for notes: {events:?}"));
+        assert_eq!(schema["event_name"], "schema.add_field");
 
         let erased_id = erased["event_id"].as_str().unwrap().to_owned();
         for expected in [1, 0] {
