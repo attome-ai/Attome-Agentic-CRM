@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { ApiError, LangService, SdkService, TranslatePipe, type ApiComponents, type Page } from '@attome/base';
 import { AdminService, type EntityMeta } from '@attome/xrm/core/admin/data';
 
@@ -89,7 +89,11 @@ export class AiAgentCustomerAccessComponent {
     this.hasVisitorRole() === false && this.draft()?.visitor_level !== 'knowledge');
 
   constructor() {
-    effect(() => this.load(this.agentId()));
+    // Only another agent reloads: an edit to the draft must never read the stored setting over itself.
+    effect(() => {
+      const agentId = this.agentId();
+      untracked(() => this.load(agentId));
+    });
     this.sdk.get<Page<AccessPortal>>('/api/v1/admin/webportals', { query: { page: '1', page_size: '200' } }).subscribe({
       next: page => { this.portals.set(page.items ?? []); this.portalsLoaded.set(true); },
       error: (e: ApiError) => this.fail(e),
