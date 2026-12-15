@@ -430,11 +430,16 @@ async fn run_mutation_round(
                     break start.elapsed();
                 }
                 attempts += 1;
-                if status == StatusCode::CONFLICT && attempts < 200 {
+                let body = body_json(res).await;
+                // An answer the server marks `retryable` (a pool or lock
+                // timeout on a loaded runner: 500 retryable in
+                // 49466194025 shard 5) is retried like a 409, as a client
+                // is told to.
+                let retryable = status == StatusCode::CONFLICT || body["retryable"] == true;
+                if retryable && attempts < 200 {
                     tokio::time::sleep(Duration::from_millis(25)).await;
                     continue;
                 }
-                let body = body_json(res).await;
                 panic!("PATCH #{i} (round {round}) must succeed, got {status}: {body}");
             }
         });
