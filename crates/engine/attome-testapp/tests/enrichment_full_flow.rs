@@ -185,13 +185,14 @@ fn enrichment_full_flow() {
             let (_, read) = app
                 .request(Method::GET, &format!("/api/v1/lead/{lead_id}"), None)
                 .await;
-            if !read["suggested_account_ref"].is_null() {
+            // A record read carries its fields under `data`.
+            if !read["data"]["suggested_account_ref"].is_null() {
                 lead_row = read;
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
-        if lead_row["suggested_account_ref"] != known_account["id"] {
+        if lead_row["data"]["suggested_account_ref"] != known_account["id"] {
             // Which of the sweep's quiet refusals it was: the lead row it
             // reads, where the consumer stands against the lead's event, and
             // the match as the lead's owner.
@@ -233,7 +234,8 @@ fn enrichment_full_flow() {
             );
         }
         assert!(
-            attome_sales::enrichment::domain::known_before_provider(&app.state, &lead_row).await
+            attome_sales::enrichment::domain::known_before_provider(&app.state, &lead_row["data"])
+                .await
         );
         let lead_calls = Arc::new(AtomicUsize::new(0));
         let registry_for_lead = StandInSource {
@@ -314,7 +316,11 @@ fn enrichment_full_flow() {
         };
         assert!(has("cr_number", "registry"), "{found:?}");
         assert!(has("logo_url", "website"), "{found:?}");
-        assert_eq!(fresh["cr_number"], Value::Null, "a proposal, never a write");
+        assert_eq!(
+            fresh["data"]["cr_number"],
+            Value::Null,
+            "a proposal, never a write"
+        );
 
         // 3. A Latin legal name gets its Arabic suggestion from the model.
         sqlx::query(
