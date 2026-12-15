@@ -324,6 +324,17 @@ fn enrichment_full_flow() {
         );
 
         // 3. A Latin legal name gets its Arabic suggestion from the model.
+        // The model catalogue is the server boot's to apply, not the test
+        // app's; its provider comes first, as there.
+        for definition in ["attome-ai-provider", "attome-ai-model-catalog"] {
+            attome_api::changeset::boot::apply_platform_definition(&app.state, definition)
+                .await
+                .unwrap_or_else(|e| panic!("{definition}: {e}"));
+        }
+        let registry = attome_core::build_registry(app.db())
+            .await
+            .expect("build the metadata registry");
+        app.state.entities.swap(registry);
         sqlx::query(
             "INSERT INTO ai_model (id, name, provider_model_id, approval_status, created_at) \
              VALUES ($1, $2, $2, 'approved', NOW()) ON CONFLICT DO NOTHING",
