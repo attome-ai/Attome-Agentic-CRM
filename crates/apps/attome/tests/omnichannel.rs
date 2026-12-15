@@ -1516,7 +1516,8 @@ async fn a_policy_without_a_scope_serves_the_visitor_unassisted() {
     .fetch_one(&w.db)
     .await
     .expect("session");
-    assert_eq!(allowed, Some(handoff_and_customer_actions()));
+    // No customer actions either: their setting belongs to a definition (N18).
+    assert_eq!(allowed, Some(vec!["bot.handoff".to_owned()]));
     assert!(
         definition.is_none(),
         "the unassisted session, not a wider one"

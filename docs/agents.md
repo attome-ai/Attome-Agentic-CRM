@@ -488,7 +488,7 @@ answers the public.
 
 A bot answers from its knowledge until an administrator lets it do more. The setting belongs to the
 agent definition and is changed while the server runs; it applies to the next message, in open chats
-too:
+too. Set it on the agent's **Customers** tab, or through the API:
 
 ```http
 PUT /api/v1/admin/ai/agents/{id}/customer-access
@@ -509,10 +509,12 @@ PUT /api/v1/admin/ai/agents/{id}/customer-access
 
 - **A signed-in customer.** The bot has exactly that customer's portal role: the same rows, the same
   fields, and changes recorded under the customer's name. Nothing the bot is told can widen it, and a
-  level or a blocked entity or action only narrows it. Signing out, disabling the account or changing
+  level or a blocked entity or action only narrows it. The agent policy's allowed actions do not
+  decide about these six; this setting alone does. Signing out, disabling the account or changing
   its role applies to the next message.
 - **A visitor.** A person who is not signed in gets the portal's *visitor role*: create a role with
-  `"is_visitor": true` (one per portal) and grant it entities as usual. Its row conditions must be
+  `"is_visitor": true` (one per portal; on the portal screen, *For visitors who are not signed in*)
+  and grant it entities as usual. Its row conditions must be
   fixed values, such as "published is true", and it can read and create, never change or remove. A
   portal with no visitor role, or one open only to listed addresses, gives visitors nothing. An
   account can never hold this role.

@@ -1920,6 +1920,21 @@ async fn set_widget_policy(fx: &Fx, definition: Uuid, allowed: &[&str], scope: O
     .expect("set the policy");
 }
 
+/// What a widget session is allowed: `first`, then the customer actions (N18).
+/// The definition's policy does not decide about those. They are listed in
+/// every session so that a change of the agent's customer access reaches open
+/// chats, and that setting says at every step and every call what may be done:
+/// nothing until an administrator saves one (`portal_isolation`'s
+/// `n18_the_setting_applies_to_the_next_message_of_an_open_chat`).
+fn with_customer_actions(first: &[&str]) -> Vec<String> {
+    first
+        .iter()
+        .copied()
+        .chain(attome_ai::actions::customer_records::CUSTOMER_ACTIONS)
+        .map(str::to_owned)
+        .collect()
+}
+
 async fn sessions_from(fx: &Fx, definition: Uuid) -> i64 {
     sqlx::query_scalar("SELECT COUNT(*) FROM agent_session WHERE agent_definition_ref = $1")
         .bind(definition)
@@ -1930,8 +1945,8 @@ async fn sessions_from(fx: &Fx, definition: Uuid) -> i64 {
 
 /// **Rows A-68 and A-39, and C9 invariant 1, against a real definition.** The
 /// definition grants `query.execute`, a write and a `consequential` ceiling;
-/// the widget session holds exactly `search.knowledge` + `bot.handoff` at
-/// `Reversible`, the policy's explicit scope, the lower token limit, and reads
+/// the widget session holds exactly `search.knowledge` + `bot.handoff`, with the
+/// customer actions its live setting decides about, at `Reversible`, the policy's explicit scope, the lower token limit, and reads
 /// back from its row as an anonymous channel session.
 #[tokio::test]
 async fn the_widget_session_is_the_definitions_policy_clamped() {
@@ -1964,10 +1979,7 @@ async fn the_widget_session_is_the_definitions_policy_clamped() {
     assert_eq!(session.risk_ceiling, attome_ai::RiskTier::Reversible);
     assert_eq!(
         session.allowed_action_ids,
-        Some(vec![
-            "search.knowledge".to_owned(),
-            "bot.handoff".to_owned()
-        ])
+        Some(with_customer_actions(&["search.knowledge", "bot.handoff"]))
     );
     assert_eq!(session.policy.knowledge_source_refs, Some(vec![collection]));
     assert_eq!(session.policy.max_tokens_per_session, Some(10_000));
@@ -2019,8 +2031,8 @@ async fn a_widget_policy_without_an_explicit_scope_starts_nothing() {
     assert_eq!(sessions_from(&fx, definition).await, 0);
 }
 
-/// An empty scope is no knowledge: the session holds the handoff alone and an
-/// empty scope, never "all".
+/// An empty scope is no knowledge: the session holds no retrieval action, only
+/// the handoff and the customer actions, and an empty scope, never "all".
 #[tokio::test]
 async fn an_empty_widget_scope_is_no_knowledge() {
     let fx = skip_if_no_db!(fixture().await);
@@ -2050,7 +2062,7 @@ async fn an_empty_widget_scope_is_no_knowledge() {
     .expect("start");
     assert_eq!(
         session.allowed_action_ids,
-        Some(vec!["bot.handoff".to_owned()])
+        Some(with_customer_actions(&["bot.handoff"]))
     );
     assert_eq!(session.policy.knowledge_source_refs, Some(vec![]));
 }
