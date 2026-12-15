@@ -402,7 +402,7 @@ async fn reply_from(state: &EngineState, contact: Uuid) {
 /// only shows an event once every older transaction has finished), or
 /// gives up after a while and returns the status it has.
 async fn sweep_until_not(state: &EngineState, contact: Uuid, status: &str) -> String {
-    for _ in 0..40 {
+    for _ in 0..600 {
         attome_workflow::sequence::sweep(state)
             .await
             .expect("sweep");
@@ -493,6 +493,7 @@ async fn sequence_reply_ignored_when_not_an_exit() {
         .expect("enrol");
     reply_from(&state, person).await;
     // A few sweeps: the reply is read, but this sequence does not exit on it.
+    attome_testkit::feed_settled(&state.base.db).await;
     for _ in 0..5 {
         attome_workflow::sequence::sweep(&state)
             .await

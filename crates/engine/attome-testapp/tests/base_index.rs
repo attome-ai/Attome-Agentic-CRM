@@ -59,6 +59,7 @@ fn base_index_follows_child_writes() {
         let (_, ticket) = entity(&app, Some(base_id)).await;
         let (_, task) = entity(&app, Some(base_id)).await;
         // Whatever the feed held before, from here on.
+        attome_testapp::feed_settled(&app).await;
         attome_records::base_index::run(&app.state).await.unwrap();
 
         let mut ids = Vec::new();
@@ -73,6 +74,7 @@ fn base_index_follows_child_writes() {
             assert!(code.is_success(), "{code} {body}");
             ids.push(body["id"].as_str().unwrap().to_owned());
         }
+        attome_testapp::feed_settled(&app).await;
         assert!(attome_records::base_index::run(&app.state).await.unwrap() >= 2);
 
         let all = list(&app, &base, "").await;
@@ -99,6 +101,7 @@ fn base_index_follows_child_writes() {
             )
             .await;
         assert!(code.is_success(), "{code} {body}");
+        attome_testapp::feed_settled(&app).await;
         attome_records::base_index::run(&app.state).await.unwrap();
         let left = list(&app, &base, "").await;
         assert_eq!(left["total"], 1, "{left}");

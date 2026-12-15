@@ -120,6 +120,9 @@ async fn write_invalidates_dependent_entry_on_other_node() {
         .await
         .expect("emit");
     tx.commit().await.expect("commit");
+    // The three seconds are node B's own: first let the older transactions of
+    // other test processes finish, which no node can read past.
+    attome_testkit::feed_settled(&db).await;
     let written = Instant::now();
 
     let deadline = written + Duration::from_secs(3);
@@ -166,7 +169,7 @@ async fn a_record_dependency_is_dropped_by_a_write_of_that_record_only() {
         .expect("emit");
     tx.commit().await.expect("commit");
 
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while loads_one.load(Ordering::SeqCst) < 2 {
         bus.poll_once(&db).await.expect("poll");
         read(&cache, "one", &dep_one, &loads_one).await;

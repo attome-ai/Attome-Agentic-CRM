@@ -48,6 +48,7 @@ async fn scored_at(app: &TestApp, record: Uuid) -> Option<DateTime<Utc>> {
 
 /// Ticks until `done` holds (the cursor may start behind other tests' events).
 async fn tick_until(app: &TestApp, mut done: impl AsyncFnMut() -> bool) {
+    attome_testapp::feed_settled(app).await;
     for _ in 0..400 {
         incremental::tick(&app.state).await.expect("tick");
         if done().await {

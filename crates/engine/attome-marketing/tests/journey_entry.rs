@@ -244,6 +244,7 @@ static DATE_TESTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Ticks until the feed is read to its end (other tests' events included).
 async fn drain(state: &EngineState) {
+    attome_testkit::feed_settled(&state.base.db).await;
     for _ in 0..40 {
         entry::entry_tick(state).await.expect("entry tick");
     }

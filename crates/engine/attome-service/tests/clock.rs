@@ -451,6 +451,7 @@ async fn auto_pause_sweep_pauses_on_waiting_and_resumes_after() {
     .expect("emit change event");
     drop(conn);
 
+    attome_testkit::feed_settled(db).await;
     let reconciled = attome_service::clock::sweep_auto_pause(db)
         .await
         .expect("sweep_auto_pause (pause pass)");
@@ -482,6 +483,7 @@ async fn auto_pause_sweep_pauses_on_waiting_and_resumes_after() {
     .expect("emit change event");
     drop(conn);
 
+    attome_testkit::feed_settled(db).await;
     let reconciled_again = attome_service::clock::sweep_auto_pause(db)
         .await
         .expect("sweep_auto_pause (resume pass)");
@@ -526,6 +528,7 @@ async fn auto_pause_sweep_stamps_and_clears_resolved_at() {
         .await
         .expect("update ticket status to resolved");
     emit_ticket_update(db, ticket_id).await;
+    attome_testkit::feed_settled(db).await;
     attome_service::clock::sweep_auto_pause(db)
         .await
         .expect("sweep_auto_pause (resolve pass)");
@@ -547,6 +550,7 @@ async fn auto_pause_sweep_stamps_and_clears_resolved_at() {
         .await
         .expect("reopen ticket");
     emit_ticket_update(db, ticket_id).await;
+    attome_testkit::feed_settled(db).await;
     attome_service::clock::sweep_auto_pause(db)
         .await
         .expect("sweep_auto_pause (reopen pass)");

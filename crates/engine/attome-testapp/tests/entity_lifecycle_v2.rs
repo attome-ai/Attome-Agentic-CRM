@@ -112,6 +112,7 @@ fn entity_lifecycle_end_to_end() {
             assert!(status.is_success(), "{status} {body}");
             ids.push(body["id"].as_str().unwrap().to_owned());
         }
+        attome_testapp::feed_settled(&app).await;
         attome_records::base_index::run(&app.state).await.unwrap();
 
         // The base's list shows all three.
