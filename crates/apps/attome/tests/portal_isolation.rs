@@ -138,11 +138,8 @@ struct Fx {
     admin_token: String,
 }
 
-async fn fixture() -> Option<Fx> {
-    fixture_with(|_| {}).await
-}
-
-/// [`fixture`] with `tune` applied to its configuration.
+/// The full stack over a throwaway database, with `tune` applied to its
+/// configuration.
 async fn fixture_with(tune: impl FnOnce(&mut AppConfig)) -> Option<Fx> {
     // Server-side errors behind a masked 500 (the staff admin API has
     // intermittently answered 500 while a world is built) are logged, so a
