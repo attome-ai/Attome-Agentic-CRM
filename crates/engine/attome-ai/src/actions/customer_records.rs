@@ -23,6 +23,7 @@
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 
 use attome_core::EngineState;
 use attome_modules::MODULE_CORE;
@@ -311,7 +312,7 @@ pub(crate) async fn plan_for(
     if resolved.blocked_entities.iter().any(|e| e == entity) {
         return Err(out_of_reach(entity));
     }
-    let registry = state.entities.load_full();
+    let registry = Arc::clone(&state.entities.load());
     let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
     let plan = assistant::plan(&mut conn, &registry, &resolved.caller, entity, write).await?;
     plan.ok_or_else(|| out_of_reach(entity))
@@ -380,7 +381,7 @@ impl Action for CustomerRecordTypes {
                 ));
             };
             let may = |action: &str| resolved.actions.contains(&action);
-            let registry = state.entities.load_full();
+            let registry = Arc::clone(&state.entities.load());
             let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
             let mut types = Vec::new();
             for entity in assistant::entities(&mut conn, &resolved.caller)
