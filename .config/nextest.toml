@@ -8,7 +8,9 @@ slow-timeout = { period = "60s", terminate-after = 3 }
 # Tests that run the migrations or a full boot on their own database
 # (rather than copying attome-testkit's template) race on the cluster-wide
 # roles migration 0009 creates ("tuple concurrently updated") when two run at
-# once, so they run one at a time, alongside everything else.
+# once, so they run one at a time, alongside everything else. A full boot
+# takes 80-130 s on a loaded CI runner, and concurrent_boot runs two at once:
+# 83-105 s before, past 180 s in 49431521545 shard 2. They get six periods.
 [test-groups]
 own-migrations = { max-threads = 1 }
 profiler-redis = { max-threads = 1 }
@@ -24,6 +26,7 @@ binary(changeset_platform_boot) | binary(concurrent_boot) | binary(fresh_bootstr
 | (package(attome-db) & kind(lib) & test(/^migrate::/))
 '''
 test-group = 'own-migrations'
+slow-timeout = { period = "60s", terminate-after = 6 }
 
 # The profiler's probe keys are one Redis keyspace every test process shares:
 # a test that seeds a measurement and one that expects none, run at once,
