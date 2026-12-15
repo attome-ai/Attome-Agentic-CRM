@@ -2682,6 +2682,179 @@
         "x-risk": "low"
       }
     },
+    "/api/v1/admin/ai/agents/{id}/customer-access": {
+      "get": {
+        "tags": [
+          "action"
+        ],
+        "summary": "Get what a customer-facing agent may do",
+        "description": "What the agent may do for visitors and for signed-in customers in web chat, WhatsApp and SMS. An\nagent with no setting answers from its knowledge only. AI administrators only.",
+        "operationId": "get_agent_customer_access",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The agent definition the channel's bot uses",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The setting, or the defaults",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "x-cache": "private-revalidate",
+        "x-idempotent": "natural",
+        "x-module": "ai",
+        "x-privilege": "admin",
+        "x-rate-class": "api",
+        "x-risk": "low"
+      },
+      "put": {
+        "tags": [
+          "action"
+        ],
+        "summary": "Set what a customer-facing agent may do",
+        "description": "Sets the web portal the agent serves and how far it goes for visitors and for signed-in customers\n(`knowledge`, `read` or `full`, within their portal role). Applies to the next message, in open\nchats too. AI administrators only. Audited.",
+        "operationId": "set_agent_customer_access",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The agent definition the channel's bot uses",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetCustomerAccess"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The stored setting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The setting changed since row_version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No such portal, or an unknown entity or action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "x-audit": {
+          "events": [
+            {
+              "category": "configuration",
+              "operation": "update"
+            }
+          ],
+          "policy": "mandatory"
+        },
+        "x-cache": "no-store",
+        "x-idempotent": "key",
+        "x-module": "ai",
+        "x-privilege": "admin",
+        "x-rate-class": "api",
+        "x-risk": "medium"
+      }
+    },
     "/api/v1/admin/ai/agents/{id}/go-live": {
       "post": {
         "tags": [
@@ -72771,7 +72944,7 @@
           "admin-security"
         ],
         "summary": "Create a portal role",
-        "description": "A named role of the portal, with no grants yet. Role administrators only. Audited.",
+        "description": "A named role of the portal, with no grants yet. With `is_visitor` it is the role of people who\nare not signed in. Role administrators only. Audited.",
         "operationId": "portal_admin_create_role",
         "parameters": [
           {
@@ -72789,7 +72962,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NewRole"
+                "$ref": "#/components/schemas/CreatePortalRole"
               }
             }
           },
@@ -72837,7 +73010,7 @@
             }
           },
           "409": {
-            "description": "Name already used in this portal",
+            "description": "Name already used in this portal, or it already has a visitor role",
             "content": {
               "application/json": {
                 "schema": {
@@ -119910,8 +120083,18 @@
               }
             }
           },
+          "409": {
+            "description": "The chat belongs to another signed-in customer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "Request failed validation",
+            "description": "Request failed validation, or `customer_code` is not valid any more",
             "content": {
               "application/json": {
                 "schema": {
@@ -163001,6 +163184,99 @@
         "x-risk": "low"
       }
     },
+    "/{keyword}/api/v1/assistant/code": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Create a chat sign-in code",
+        "description": "A single-use code, valid for two minutes, that tells the chat assistant which signed-in customer\nit is talking to, so it can act with that customer's own permissions. Audited.",
+        "operationId": "portal_assistant_code",
+        "parameters": [
+          {
+            "name": "keyword",
+            "in": "path",
+            "description": "Web portal keyword",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The code and when it expires",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantCode"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid portal session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "MFA enrollment required first, or cross-site request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such portal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many codes requested",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "portal_session": []
+          }
+        ],
+        "x-audit": {
+          "events": [
+            {
+              "category": "credential",
+              "operation": "create"
+            }
+          ],
+          "policy": "mandatory"
+        },
+        "x-cache": "no-store",
+        "x-idempotent": "key",
+        "x-module": "portal",
+        "x-privilege": "authenticated",
+        "x-rate-class": "api",
+        "x-risk": "medium"
+      }
+    },
     "/{keyword}/api/v1/auth/email/verify": {
       "post": {
         "tags": [
@@ -169246,6 +169522,15 @@
           }
         }
       },
+      "AccessLevel": {
+        "type": "string",
+        "description": "How far the bot goes for one kind of person.",
+        "enum": [
+          "knowledge",
+          "read",
+          "full"
+        ]
+      },
       "AccessLogItem": {
         "type": "object",
         "required": [
@@ -173736,6 +174021,24 @@
               "null"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "AssistantCode": {
+        "type": "object",
+        "description": "A code that signs this customer in to the chat assistant.",
+        "required": [
+          "code",
+          "expires_at"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Send it as `customer_code` with the next web chat message. Works once."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -186218,6 +186521,21 @@
           }
         }
       },
+      "CreatePortalRole": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "is_visitor": {
+            "type": "boolean",
+            "description": "The role of the portal's visitors, people who are not signed in: what a\ncustomer-facing bot may read or create for them. At most one per portal,\nand no account can hold it."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "CreatePositionBody": {
         "type": "object",
         "required": [
@@ -188563,6 +188881,54 @@
             ],
             "format": "int64",
             "description": "Exact size of the whole window, when the route counts it (first page\nonly); absent otherwise."
+          }
+        }
+      },
+      "CustomerAccess": {
+        "type": "object",
+        "description": "What a customer-facing bot may do, as stored.",
+        "required": [
+          "visitor_level",
+          "signed_in_level",
+          "blocked_entities",
+          "blocked_actions",
+          "row_version"
+        ],
+        "properties": {
+          "blocked_actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Actions the bot never takes, e.g. `customer.record.delete`."
+          },
+          "blocked_entities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Entities the bot never reaches, whatever the role grants."
+          },
+          "row_version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "0 until the setting is first saved."
+          },
+          "signed_in_level": {
+            "$ref": "#/components/schemas/AccessLevel",
+            "description": "For a signed-in customer."
+          },
+          "visitor_level": {
+            "$ref": "#/components/schemas/AccessLevel",
+            "description": "For a person who is not signed in."
+          },
+          "webportal_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The portal whose customers and visitor role the bot serves; unset until\nan administrator saves the setting."
           }
         }
       },
@@ -200091,7 +200457,7 @@
       },
       "GrantView": {
         "type": "object",
-        "description": "A grant as stored, with the G-3 label: `public` when no condition is bound\nto the portal user, which only a read-only grant may be.",
+        "description": "A grant as stored, with the G-3 label: `public` when no condition is bound\nto the portal user: a read-only grant, or one of the visitor role's.",
         "required": [
           "entity",
           "can_read",
@@ -211151,6 +211517,7 @@
       },
       "NewRole": {
         "type": "object",
+        "description": "A role's new name.",
         "required": [
           "name"
         ],
@@ -235382,12 +235749,17 @@
               "required": [
                 "id",
                 "name",
+                "is_visitor",
                 "user_count"
               ],
               "properties": {
                 "id": {
                   "type": "string",
                   "format": "uuid"
+                },
+                "is_visitor": {
+                  "type": "boolean",
+                  "description": "The role of people who are not signed in."
                 },
                 "name": {
                   "type": "string"
@@ -253020,12 +253392,17 @@
         "required": [
           "id",
           "webportal_id",
-          "name"
+          "name",
+          "is_visitor"
         ],
         "properties": {
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "is_visitor": {
+            "type": "boolean",
+            "description": "The role of people who are not signed in."
           },
           "name": {
             "type": "string"
@@ -253307,12 +253684,17 @@
         "required": [
           "id",
           "name",
+          "is_visitor",
           "user_count"
         ],
         "properties": {
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "is_visitor": {
+            "type": "boolean",
+            "description": "The role of people who are not signed in."
           },
           "name": {
             "type": "string"
@@ -253422,6 +253804,7 @@
           "id",
           "webportal_id",
           "name",
+          "is_visitor",
           "user_count",
           "grants"
         ],
@@ -253435,6 +253818,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "is_visitor": {
+            "type": "boolean",
+            "description": "The role of people who are not signed in."
           },
           "name": {
             "type": "string"
@@ -258440,6 +258827,13 @@
           "message"
         ],
         "properties": {
+          "customer_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A code from `POST /{keyword}/api/v1/assistant/code`: signs the customer\nin to this chat, so the assistant can act with their own permissions."
+          },
           "message": {
             "type": "string"
           },
@@ -259216,6 +259610,47 @@
             "description": "When the stored key was set."
           }
         }
+      },
+      "SetCustomerAccess": {
+        "type": "object",
+        "description": "A new setting. It replaces the stored one.",
+        "required": [
+          "webportal_id"
+        ],
+        "properties": {
+          "blocked_actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "blocked_entities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "row_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The `row_version` read; a stale one is refused with 409."
+          },
+          "signed_in_level": {
+            "$ref": "#/components/schemas/AccessLevel"
+          },
+          "visitor_level": {
+            "$ref": "#/components/schemas/AccessLevel"
+          },
+          "webportal_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A live web portal with accounts."
+          }
+        },
+        "additionalProperties": false
       },
       "SetCustomerFlag": {
         "type": "object",
@@ -273215,6 +273650,8 @@
       "description": "Health, readiness, and version probes"
     }
   ],
+  "x-api-version": "2026-10",
+  "x-version-adapters": [],
   "webhooks": {
     "entityChanged": {
       "post": {
@@ -273266,7 +273703,5 @@
         ]
       }
     }
-  },
-  "x-api-version": "2026-10",
-  "x-version-adapters": []
+  }
 }

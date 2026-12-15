@@ -707,8 +707,18 @@
               }
             }
           },
+          "409": {
+            "description": "The chat belongs to another signed-in customer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "Request failed validation",
+            "description": "Request failed validation, or `customer_code` is not valid any more",
             "content": {
               "application/json": {
                 "schema": {
@@ -2299,6 +2309,13 @@
           "message"
         ],
         "properties": {
+          "customer_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A code from `POST /{keyword}/api/v1/assistant/code`: signs the customer\nin to this chat, so the assistant can act with their own permissions."
+          },
           "message": {
             "type": "string"
           },

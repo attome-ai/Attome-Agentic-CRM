@@ -1449,6 +1449,179 @@
         "x-risk": "low"
       }
     },
+    "/api/v1/admin/ai/agents/{id}/customer-access": {
+      "get": {
+        "tags": [
+          "action"
+        ],
+        "summary": "Get what a customer-facing agent may do",
+        "description": "What the agent may do for visitors and for signed-in customers in web chat, WhatsApp and SMS. An\nagent with no setting answers from its knowledge only. AI administrators only.",
+        "operationId": "get_agent_customer_access",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The agent definition the channel's bot uses",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The setting, or the defaults",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "x-cache": "private-revalidate",
+        "x-idempotent": "natural",
+        "x-module": "ai",
+        "x-privilege": "admin",
+        "x-rate-class": "api",
+        "x-risk": "low"
+      },
+      "put": {
+        "tags": [
+          "action"
+        ],
+        "summary": "Set what a customer-facing agent may do",
+        "description": "Sets the web portal the agent serves and how far it goes for visitors and for signed-in customers\n(`knowledge`, `read` or `full`, within their portal role). Applies to the next message, in open\nchats too. AI administrators only. Audited.",
+        "operationId": "set_agent_customer_access",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The agent definition the channel's bot uses",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetCustomerAccess"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The stored setting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The setting changed since row_version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No such portal, or an unknown entity or action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "x-audit": {
+          "events": [
+            {
+              "category": "configuration",
+              "operation": "update"
+            }
+          ],
+          "policy": "mandatory"
+        },
+        "x-cache": "no-store",
+        "x-idempotent": "key",
+        "x-module": "ai",
+        "x-privilege": "admin",
+        "x-rate-class": "api",
+        "x-risk": "medium"
+      }
+    },
     "/api/v1/admin/ai/agents/{id}/go-live": {
       "post": {
         "tags": [
@@ -8799,6 +8972,15 @@
         },
         "additionalProperties": false
       },
+      "AccessLevel": {
+        "type": "string",
+        "description": "How far the bot goes for one kind of person.",
+        "enum": [
+          "knowledge",
+          "read",
+          "full"
+        ]
+      },
       "ActionAgreement": {
         "type": "object",
         "description": "The counts for one action.",
@@ -10329,6 +10511,54 @@
             ],
             "format": "int64",
             "description": "Exact size of the whole window, when the route counts it (first page\nonly); absent otherwise."
+          }
+        }
+      },
+      "CustomerAccess": {
+        "type": "object",
+        "description": "What a customer-facing bot may do, as stored.",
+        "required": [
+          "visitor_level",
+          "signed_in_level",
+          "blocked_entities",
+          "blocked_actions",
+          "row_version"
+        ],
+        "properties": {
+          "blocked_actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Actions the bot never takes, e.g. `customer.record.delete`."
+          },
+          "blocked_entities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Entities the bot never reaches, whatever the role grants."
+          },
+          "row_version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "0 until the setting is first saved."
+          },
+          "signed_in_level": {
+            "$ref": "#/components/schemas/AccessLevel",
+            "description": "For a signed-in customer."
+          },
+          "visitor_level": {
+            "$ref": "#/components/schemas/AccessLevel",
+            "description": "For a person who is not signed in."
+          },
+          "webportal_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The portal whose customers and visitor role the bot serves; unset until\nan administrator saves the setting."
           }
         }
       },
@@ -14743,6 +14973,47 @@
             "description": "When the stored key was set."
           }
         }
+      },
+      "SetCustomerAccess": {
+        "type": "object",
+        "description": "A new setting. It replaces the stored one.",
+        "required": [
+          "webportal_id"
+        ],
+        "properties": {
+          "blocked_actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "blocked_entities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "row_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The `row_version` read; a stale one is refused with 409."
+          },
+          "signed_in_level": {
+            "$ref": "#/components/schemas/AccessLevel"
+          },
+          "visitor_level": {
+            "$ref": "#/components/schemas/AccessLevel"
+          },
+          "webportal_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A live web portal with accounts."
+          }
+        },
+        "additionalProperties": false
       },
       "SetSwitchRequest": {
         "type": "object",

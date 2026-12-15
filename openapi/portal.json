@@ -1108,7 +1108,7 @@
           "admin-security"
         ],
         "summary": "Create a portal role",
-        "description": "A named role of the portal, with no grants yet. Role administrators only. Audited.",
+        "description": "A named role of the portal, with no grants yet. With `is_visitor` it is the role of people who\nare not signed in. Role administrators only. Audited.",
         "operationId": "portal_admin_create_role",
         "parameters": [
           {
@@ -1126,7 +1126,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NewRole"
+                "$ref": "#/components/schemas/CreatePortalRole"
               }
             }
           },
@@ -1174,7 +1174,7 @@
             }
           },
           "409": {
-            "description": "Name already used in this portal",
+            "description": "Name already used in this portal, or it already has a visitor role",
             "content": {
               "application/json": {
                 "schema": {
@@ -3658,6 +3658,99 @@
             },
             {
               "category": "security",
+              "operation": "create"
+            }
+          ],
+          "policy": "mandatory"
+        },
+        "x-cache": "no-store",
+        "x-idempotent": "key",
+        "x-module": "portal",
+        "x-privilege": "authenticated",
+        "x-rate-class": "api",
+        "x-risk": "medium"
+      }
+    },
+    "/{keyword}/api/v1/assistant/code": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Create a chat sign-in code",
+        "description": "A single-use code, valid for two minutes, that tells the chat assistant which signed-in customer\nit is talking to, so it can act with that customer's own permissions. Audited.",
+        "operationId": "portal_assistant_code",
+        "parameters": [
+          {
+            "name": "keyword",
+            "in": "path",
+            "description": "Web portal keyword",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The code and when it expires",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantCode"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid portal session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "MFA enrollment required first, or cross-site request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such portal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many codes requested",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "portal_session": []
+          }
+        ],
+        "x-audit": {
+          "events": [
+            {
+              "category": "credential",
               "operation": "create"
             }
           ],
@@ -9874,6 +9967,24 @@
           }
         }
       },
+      "AssistantCode": {
+        "type": "object",
+        "description": "A code that signs this customer in to the chat assistant.",
+        "required": [
+          "code",
+          "expires_at"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Send it as `customer_code` with the next web chat message. Works once."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "AuthPolicy": {
         "type": "object",
         "properties": {
@@ -10283,6 +10394,21 @@
           }
         }
       },
+      "CreatePortalRole": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "is_visitor": {
+            "type": "boolean",
+            "description": "The role of the portal's visitors, people who are not signed in: what a\ncustomer-facing bot may read or create for them. At most one per portal,\nand no account can hold it."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "DownloadUrlResponse": {
         "type": "object",
         "required": [
@@ -10662,7 +10788,7 @@
       },
       "GrantView": {
         "type": "object",
-        "description": "A grant as stored, with the G-3 label: `public` when no condition is bound\nto the portal user, which only a read-only grant may be.",
+        "description": "A grant as stored, with the G-3 label: `public` when no condition is bound\nto the portal user: a read-only grant, or one of the visitor role's.",
         "required": [
           "entity",
           "can_read",
@@ -11075,6 +11201,7 @@
       },
       "NewRole": {
         "type": "object",
+        "description": "A role's new name.",
         "required": [
           "name"
         ],
@@ -12079,12 +12206,17 @@
               "required": [
                 "id",
                 "name",
+                "is_visitor",
                 "user_count"
               ],
               "properties": {
                 "id": {
                   "type": "string",
                   "format": "uuid"
+                },
+                "is_visitor": {
+                  "type": "boolean",
+                  "description": "The role of people who are not signed in."
                 },
                 "name": {
                   "type": "string"
@@ -13102,12 +13234,17 @@
         "required": [
           "id",
           "webportal_id",
-          "name"
+          "name",
+          "is_visitor"
         ],
         "properties": {
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "is_visitor": {
+            "type": "boolean",
+            "description": "The role of people who are not signed in."
           },
           "name": {
             "type": "string"
@@ -13124,6 +13261,7 @@
           "id",
           "webportal_id",
           "name",
+          "is_visitor",
           "user_count",
           "grants"
         ],
@@ -13137,6 +13275,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "is_visitor": {
+            "type": "boolean",
+            "description": "The role of people who are not signed in."
           },
           "name": {
             "type": "string"

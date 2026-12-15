@@ -607,6 +607,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/ai/agents/{id}/customer-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get what a customer-facing agent may do
+         * @description What the agent may do for visitors and for signed-in customers in web chat, WhatsApp and SMS. An
+         *     agent with no setting answers from its knowledge only. AI administrators only.
+         */
+        get: operations["get_agent_customer_access"];
+        /**
+         * Set what a customer-facing agent may do
+         * @description Sets the web portal the agent serves and how far it goes for visitors and for signed-in customers
+         *     (`knowledge`, `read` or `full`, within their portal role). Applies to the next message, in open
+         *     chats too. AI administrators only. Audited.
+         */
+        put: operations["set_agent_customer_access"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/ai/agents/{id}/go-live": {
         parameters: {
             query?: never;
@@ -14492,7 +14519,8 @@ export interface paths {
         put?: never;
         /**
          * Create a portal role
-         * @description A named role of the portal, with no grants yet. Role administrators only. Audited.
+         * @description A named role of the portal, with no grants yet. With `is_visitor` it is the role of people who
+         *     are not signed in. Role administrators only. Audited.
          */
         post: operations["portal_admin_create_role"];
         delete?: never;
@@ -34443,6 +34471,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/{keyword}/api/v1/assistant/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a chat sign-in code
+         * @description A single-use code, valid for two minutes, that tells the chat assistant which signed-in customer
+         *     it is talking to, so it can act with that customer's own permissions. Audited.
+         */
+        post: operations["portal_assistant_code"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/{keyword}/api/v1/auth/email/verify": {
         parameters: {
             query?: never;
@@ -35898,6 +35947,11 @@ export interface components {
             /** Format: uuid */
             user_id: string;
         };
+        /**
+         * @description How far the bot goes for one kind of person.
+         * @enum {string}
+         */
+        AccessLevel: "knowledge" | "read" | "full";
         AccessLogItem: {
             correlation_id?: string | null;
             /** Format: date-time */
@@ -37566,6 +37620,13 @@ export interface components {
             start_at?: string | null;
             /** Format: uuid */
             user_id?: string | null;
+        };
+        /** @description A code that signs this customer in to the chat assistant. */
+        AssistantCode: {
+            /** @description Send it as `customer_code` with the next web chat message. Works once. */
+            code: string;
+            /** Format: date-time */
+            expires_at: string;
         };
         /** @description One person's time in a meeting. */
         Attendee: {
@@ -42376,6 +42437,15 @@ export interface components {
             name: string;
             plan: components["schemas"]["ApprovalPlan"];
         };
+        CreatePortalRole: {
+            /**
+             * @description The role of the portal's visitors, people who are not signed in: what a
+             *     customer-facing bot may read or create for them. At most one per portal,
+             *     and no account can hold it.
+             */
+            is_visitor?: boolean;
+            name: string;
+        };
         CreatePositionBody: {
             description?: string | null;
             name: string;
@@ -43380,6 +43450,28 @@ export interface components {
              *     only); absent otherwise.
              */
             total?: number | null;
+        };
+        /** @description What a customer-facing bot may do, as stored. */
+        CustomerAccess: {
+            /** @description Actions the bot never takes, e.g. `customer.record.delete`. */
+            blocked_actions: string[];
+            /** @description Entities the bot never reaches, whatever the role grants. */
+            blocked_entities: string[];
+            /**
+             * Format: int64
+             * @description 0 until the setting is first saved.
+             */
+            row_version: number;
+            /** @description For a signed-in customer. */
+            signed_in_level: components["schemas"]["AccessLevel"];
+            /** @description For a person who is not signed in. */
+            visitor_level: components["schemas"]["AccessLevel"];
+            /**
+             * Format: uuid
+             * @description The portal whose customers and visitor role the bot serves; unset until
+             *     an administrator saves the setting.
+             */
+            webportal_id?: string | null;
         };
         /** @description One customer flag. */
         CustomerFlag: {
@@ -48014,7 +48106,7 @@ export interface components {
         };
         /**
          * @description A grant as stored, with the G-3 label: `public` when no condition is bound
-         *     to the portal user, which only a read-only grant may be.
+         *     to the portal user: a read-only grant, or one of the visitor role's.
          */
         GrantView: {
             can_create: boolean;
@@ -52256,6 +52348,7 @@ export interface components {
             quantity: number;
             reference: string;
         };
+        /** @description A role's new name. */
         NewRole: {
             name: string;
         };
@@ -61420,6 +61513,8 @@ export interface components {
             items: {
                 /** Format: uuid */
                 id: string;
+                /** @description The role of people who are not signed in. */
+                is_visitor: boolean;
                 name: string;
                 /**
                  * Format: int64
@@ -68268,6 +68363,8 @@ export interface components {
         RoleDetail: {
             /** Format: uuid */
             id: string;
+            /** @description The role of people who are not signed in. */
+            is_visitor: boolean;
             name: string;
             /** Format: uuid */
             webportal_id: string;
@@ -68393,6 +68490,8 @@ export interface components {
         RoleSummary: {
             /** Format: uuid */
             id: string;
+            /** @description The role of people who are not signed in. */
+            is_visitor: boolean;
             name: string;
             /**
              * Format: int64
@@ -68432,6 +68531,8 @@ export interface components {
             grants: components["schemas"]["GrantView"][];
             /** Format: uuid */
             id: string;
+            /** @description The role of people who are not signed in. */
+            is_visitor: boolean;
             name: string;
             /** Format: int64 */
             user_count: number;
@@ -70303,6 +70404,11 @@ export interface components {
             payload: Record<string, never>;
         };
         SendMessageRequest: {
+            /**
+             * @description A code from `POST /{keyword}/api/v1/assistant/code`: signs the customer
+             *     in to this chat, so the assistant can act with their own permissions.
+             */
+            customer_code?: string | null;
             message: string;
             /**
              * @description Omit on the very first message of a new conversation. Present on
@@ -70642,6 +70748,23 @@ export interface components {
              * @description When the stored key was set.
              */
             updated_at: string;
+        };
+        /** @description A new setting. It replaces the stored one. */
+        SetCustomerAccess: {
+            blocked_actions?: string[];
+            blocked_entities?: string[];
+            /**
+             * Format: int64
+             * @description The `row_version` read; a stale one is refused with 409.
+             */
+            row_version?: number | null;
+            signed_in_level?: components["schemas"]["AccessLevel"];
+            visitor_level?: components["schemas"]["AccessLevel"];
+            /**
+             * Format: uuid
+             * @description A live web portal with accounts.
+             */
+            webportal_id: string;
         };
         SetCustomerFlag: {
             description?: string | null;
@@ -77594,6 +77717,110 @@ export interface operations {
             };
             /** @description Caller is not an administrator */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_agent_customer_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent definition the channel's bot uses */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The setting, or the defaults */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerAccess"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller is not an administrator */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    set_agent_customer_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent definition the channel's bot uses */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetCustomerAccess"];
+            };
+        };
+        responses: {
+            /** @description The stored setting */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerAccess"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller is not an administrator */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The setting changed since row_version */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such portal, or an unknown entity or action */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -120550,7 +120777,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NewRole"];
+                "application/json": components["schemas"]["CreatePortalRole"];
             };
         };
         responses: {
@@ -120590,7 +120817,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Name already used in this portal */
+            /** @description Name already used in this portal, or it already has a visitor role */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -149063,7 +149290,16 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Request failed validation */
+            /** @description The chat belongs to another signed-in customer */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request failed validation, or `customer_code` is not valid any more */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -174980,6 +175216,65 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    portal_assistant_code: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Web portal keyword */
+                keyword: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The code and when it expires */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantCode"];
+                };
+            };
+            /** @description No valid portal session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MFA enrollment required first, or cross-site request */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such portal */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many codes requested */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
