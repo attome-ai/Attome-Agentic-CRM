@@ -126,6 +126,16 @@ pub enum ConfirmRefusal {
     OutcomeUnrecorded,
 }
 
+/// `e` for the server log. These failures become a [`ConfirmRefusal`], so
+/// they never reach the HTTP boundary that logs a masked error's detail, and
+/// "internal error" alone would hide the cause.
+fn cause(e: &AppError) -> String {
+    match e {
+        AppError::Internal(detail) => format!("internal error: {detail}"),
+        other => other.to_string(),
+    }
+}
+
 /// Runs the confirm round-trip. See the module doc for the transaction map.
 ///
 /// `Err` is an infrastructure failure (the database), answered as retryable;
@@ -316,7 +326,7 @@ async fn admit_and_execute(
         ConfirmedExecution::Failed(e) => {
             let invalidated = !is_transient(&e);
             tracing::warn!(
-                error = %e,
+                error = %cause(&e),
                 action = %descriptor.id,
                 tool_call = %row.id,
                 "confirm: the confirmed action failed"
@@ -334,7 +344,7 @@ async fn admit_and_execute(
         }
         ConfirmedExecution::OutcomeUnrecorded(e) => {
             tracing::error!(
-                error = %e,
+                error = %cause(&e),
                 action = %descriptor.id,
                 tool_call = %row.id,
                 "confirm: the side effect may have committed but its completion was not \

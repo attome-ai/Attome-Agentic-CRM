@@ -4623,6 +4623,24 @@ async fn bot_world() -> Option<(World, BotModel)> {
         config.webchat.deployment_daily_token_cap = Some(100_000_000);
     })
     .await?;
+    // The server's boot applies these; the fixture does not. An agent action
+    // that changes something reads its agent's model for the audit event, and
+    // without the tables the write would commit but not be recorded.
+    for name in [
+        "attome-ai-personality",
+        "attome-ai-tone",
+        "xrm-core-authentication-type",
+        "attome-ai-provider",
+        "attome-ai-model-catalog",
+        "attome-ai-agent",
+        "attome-ai-agent-principal",
+    ] {
+        attome_api::changeset::boot::apply_platform_definition(&w.fx.xrm, name)
+            .await
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    }
+    let registry = attome_core::build_registry(&w.fx.base.db).await.unwrap();
+    w.fx.xrm.entities.swap(registry);
     Some((w, model))
 }
 
