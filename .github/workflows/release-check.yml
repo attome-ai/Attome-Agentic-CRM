@@ -267,6 +267,18 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
+      # Y10-T7: the JavaScript scaffolds are built by the real Javy and run by
+      # the extension runtime (new_extension.rs reads ATTOME_JAVY).
+      - name: install Javy
+        shell: bash
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/javy.gz" \
+            https://github.com/bytecodealliance/javy/releases/download/v9.1.0/javy-x86_64-linux-v9.1.0.gz
+          echo "a68b122d48eb3dfc1b801d4e14c39271fde3638243d3272d206e376ac9189e39  $RUNNER_TEMP/javy.gz" | sha256sum -c
+          gunzip "$RUNNER_TEMP/javy.gz"
+          chmod +x "$RUNNER_TEMP/javy"
+          "$RUNNER_TEMP/javy" --version
+          echo "ATTOME_JAVY=$RUNNER_TEMP/javy" >> "$GITHUB_ENV"
       # The object-store tests expect the `attomebase` and `attome-test` buckets.
       - name: create the object-store test bucket
         shell: bash

@@ -623,6 +623,82 @@ mod tests {
         assert!(ts.unwrap_err().contains("--lang js"));
     }
 
+    /// Y10-T7: each scaffold built by the real Javy and run by the server's
+    /// own runtime, with a deployment's default limits. `ATTOME_JAVY` names
+    /// the Javy command (CI installs a pinned one); without it this prints
+    /// SKIP.
+    #[test]
+    fn javy_builds_every_scaffold_and_the_runtime_runs_it() {
+        let Some(javy) = std::env::var_os("ATTOME_JAVY") else {
+            println!("SKIP: ATTOME_JAVY names no Javy command");
+            return;
+        };
+        let runtime = attome_extension::Runtime::shared().unwrap();
+        let limits = attome_extension::Limits::default();
+        let id = "0190a0b0-0000-7000-8000-000000000001";
+        for (kind, calls) in [
+            (
+                "hook",
+                vec![
+                    (
+                        json!({ "is_create": true, "values": {} }),
+                        json!({ "reject": "A new account needs a name." }),
+                    ),
+                    (
+                        json!({ "values": { "name": "  \u{0634}\u{0631}\u{0643}\u{0629} Acme " } }),
+                        json!({ "change": { "name": "\u{0634}\u{0631}\u{0643}\u{0629} Acme" } }),
+                    ),
+                    (json!({ "values": { "name": "Acme" } }), json!("continue")),
+                ],
+            ),
+            (
+                "job",
+                vec![(
+                    json!({ "kind": "job", "input": { "account_id": id, "website": "https://acme.example" } }),
+                    json!({ "records": [
+                        { "entity": "account", "id": id, "values": { "website": "https://acme.example" } }
+                    ] }),
+                )],
+            ),
+            (
+                "webhook",
+                vec![(
+                    json!({ "kind": "webhook", "hook": "crm_signup", "body": { "company": " Acme " } }),
+                    json!({ "records": [ { "entity": "account", "values": { "name": "Acme" } } ] }),
+                )],
+            ),
+        ] {
+            let folder = std::env::temp_dir().join(format!("attome-javy-{}", uuid::Uuid::now_v7()));
+            for (path, text) in js_extension_project("erp_sync", kind).unwrap() {
+                let path = folder.join(path);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, text).unwrap();
+            }
+            let built = crate::cmd::dev::javy_build(&javy, &folder, "erp_sync").unwrap();
+            assert!(
+                built.status.success(),
+                "{kind}: {}",
+                String::from_utf8_lossy(&built.stderr)
+            );
+            let wasm = std::fs::read(crate::cmd::dev::js_wasm_path(&folder, "erp_sync")).unwrap();
+            let module = runtime.compile(&wasm).unwrap();
+            let export = template(kind).unwrap().export;
+            for (input, expected) in calls {
+                let (answer, cost) = runtime.call_json_measured(
+                    &module,
+                    export,
+                    input.to_string().as_bytes(),
+                    &limits,
+                );
+                let answer = answer.unwrap_or_else(|e| panic!("{kind} {input}: {e} ({cost:?})"));
+                let answer: Value = serde_json::from_slice(&answer).unwrap();
+                assert_eq!(answer, expected, "{kind} {input}");
+                println!("{kind}: {cost:?}");
+            }
+            let _ = std::fs::remove_dir_all(&folder);
+        }
+    }
+
     #[test]
     fn every_kind_makes_a_javascript_project_javy_builds() {
         for kind in KINDS {

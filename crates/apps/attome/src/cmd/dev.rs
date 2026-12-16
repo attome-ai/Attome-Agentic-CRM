@@ -128,6 +128,23 @@ pub fn js_wasm_path(folder: &Path, name: &str) -> PathBuf {
     folder.join("target").join(format!("{name}.wasm"))
 }
 
+/// Y10-T7: builds the JavaScript extension in `folder` with the Javy
+/// command `javy`, into [`js_wasm_path`].
+pub fn javy_build(
+    javy: &std::ffi::OsStr,
+    folder: &Path,
+    name: &str,
+) -> std::io::Result<std::process::Output> {
+    std::fs::create_dir_all(folder.join("target"))?;
+    std::process::Command::new(javy)
+        .arg("build")
+        .arg(Path::new("src").join("index.js"))
+        .arg("-o")
+        .arg(js_wasm_path(Path::new("."), name))
+        .current_dir(folder)
+        .output()
+}
+
 /// The errors in cargo's output, each with the source lines cargo shows
 /// under it, in order; warnings are left out. Pure.
 pub fn build_errors(stderr: &str) -> Vec<String> {
@@ -336,19 +353,7 @@ impl Dev {
     /// Y10-T7: one Javy build and, when it succeeds, one upload.
     fn js_cycle(&self, runtime: &tokio::runtime::Runtime) {
         println!("building {} with javy", self.crate_name);
-        if let Err(error) = std::fs::create_dir_all(self.folder.join("target")) {
-            println!("create target/: {error}");
-            return;
-        }
-        let out = js_wasm_path(Path::new("."), &self.crate_name);
-        let built = std::process::Command::new("javy")
-            .arg("build")
-            .arg(Path::new("src").join("index.js"))
-            .arg("-o")
-            .arg(&out)
-            .current_dir(&self.folder)
-            .output();
-        let output = match built {
+        let output = match javy_build("javy".as_ref(), &self.folder, &self.crate_name) {
             Ok(output) => output,
             Err(error) => {
                 println!(
