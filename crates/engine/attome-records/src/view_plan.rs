@@ -255,7 +255,7 @@ pub(crate) async fn prepared(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use attome_field::FieldType;
+    use attome_core::FieldType;
     use serde_json::json;
 
     fn entity(attrs: &[(&str, FieldType, Value)]) -> EntityMeta {
