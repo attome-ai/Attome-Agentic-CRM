@@ -62,6 +62,7 @@ async fn delta_until(
     token: &str,
     done: impl Fn(&Value) -> bool,
 ) -> Value {
+    attome_testapp::feed_settled(app).await;
     let mut last = Value::Null;
     for _ in 0..50 {
         let (status, delta) = app
@@ -307,6 +308,7 @@ fn secret_attribute_never_in_payload() {
             .await;
         assert_eq!(status, StatusCode::OK, "{patched}");
 
+        attome_testapp::feed_settled(&app).await;
         let mut delta = Value::Null;
         for _ in 0..50 {
             delta = as_reader(format!("/api/v1/{entity}?delta_token={token}")).await;

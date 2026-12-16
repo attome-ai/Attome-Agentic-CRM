@@ -3682,7 +3682,13 @@ fn changes_since_add_update_delete() {
         let system = skip_if_no_db!(test_system().await);
         let (_, cookie) = seed_admin_with_id(&system).await;
         let app = system.app.clone();
+        let db = system.state().base.db.clone();
         let (logicalname, _, first) = etag_fixture(&system, &app, &cookie).await;
+        // The answer reads each record as it is now, so a title already
+        // edited does not mean its change event was read. Every group of
+        // writes settles first, or an event held back by another test's open
+        // transaction comes back in the next read.
+        attome_testkit::feed_settled(&db).await;
 
         let (status, start) = changes(&app, &cookie, &logicalname, None).await;
         assert_eq!(status, StatusCode::OK, "{start}");
@@ -3713,6 +3719,7 @@ fn changes_since_add_update_delete() {
             .unwrap();
         let res = app.clone().oneshot(req).await.expect("patch");
         assert_eq!(res.status(), StatusCode::OK);
+        attome_testkit::feed_settled(&db).await;
 
         let page = changes_until(&app, &cookie, &logicalname, &cursor, |page| {
             let ids = upserted_ids(page);
@@ -3746,12 +3753,13 @@ fn changes_since_add_update_delete() {
         )
         .await;
         assert!(status.is_success(), "{status}");
+        attome_testkit::feed_settled(&db).await;
         let page = changes_until(&app, &cookie, &logicalname, &cursor, |page| {
             removed_ids(page).contains(&second.to_string())
         })
         .await;
         assert_eq!(removed_ids(&page), vec![second.to_string()], "{page}");
-        assert!(upserted_ids(&page).is_empty());
+        assert!(upserted_ids(&page).is_empty(), "{page}");
 
         let (_, after) = changes(
             &app,
