@@ -107,6 +107,8 @@ pub mod rollup_heal;
 pub mod rule_engine;
 pub mod rw_pin;
 pub mod stage_move;
+/// AA4-T8: a view's query prepared once and reused.
+mod view_plan;
 /// L8-T1: virtual entities served by a provider.
 pub mod virtual_entity;
 

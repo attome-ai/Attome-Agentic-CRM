@@ -2764,6 +2764,115 @@ fn advanced_find_saved_view_replays_the_same_rows() {
     })
 }
 
+/// AA4-T8: a published view runs from its prepared plan and returns only the
+/// columns it shows: an attribute its query reads but the view does not show
+/// is left out, a `select` can still name it, an edited view shows its new
+/// columns at once, and the record filter still applies on top.
+#[test]
+fn published_view_runs_cooked_plan_with_view_columns_only() {
+    attome_testkit::run_shared(async {
+        let system = skip_if_no_db!(test_system().await);
+        let db = system.state().base.db.clone();
+        let security = system.state().base.security.clone();
+        let admin_cookie = seed_admin(&system).await;
+        let state = system.state().clone();
+        let app = full_app(system);
+        let (entity_id, logicalname) =
+            seed_advanced_find_entity(&app, &state, &admin_cookie, "viewplan").await;
+        let query_id = list_query(
+            &state,
+            entity_id,
+            &logicalname,
+            "id, row_version, status, title, upper(title) AS shouted",
+        )
+        .await;
+        let mut body = personal_view_body("Titles", &logicalname, query_id, serde_json::json!([]));
+        body["table_definition"] = serde_json::json!([{ "name": "title" }]);
+        let (status, created) =
+            send_json(&app, "POST", "/api/v1/views", &admin_cookie, body.clone()).await;
+        assert_eq!(status, StatusCode::CREATED, "save view: {created:?}");
+
+        let run = async |cookie: &str, extra: serde_json::Value| {
+            let mut request =
+                serde_json::json!({ "view_id": created["id"], "include_total": true });
+            for (key, value) in extra.as_object().expect("an object") {
+                request[key] = value.clone();
+            }
+            let (status, body) =
+                send_json(&app, "POST", "/api/v1/query/execute", cookie, request).await;
+            assert_eq!(status, StatusCode::OK, "{body:?}");
+            body["data"].clone()
+        };
+        let keys = |data: &serde_json::Value| -> Vec<String> {
+            data["records"][0]
+                .as_object()
+                .expect("a record")
+                .keys()
+                .cloned()
+                .collect()
+        };
+        let columns = |data: &serde_json::Value| -> Vec<String> {
+            data["columns"]
+                .as_array()
+                .expect("columns")
+                .iter()
+                .map(|c| c["name"].as_str().expect("name").to_owned())
+                .collect()
+        };
+
+        // The second run uses the plan the first prepared.
+        for _ in 0..2 {
+            let shown = run(&admin_cookie, serde_json::json!({})).await;
+            assert_eq!(shown["total"], 3);
+            assert_eq!(keys(&shown), ["id", "row_version", "shouted", "title"]);
+            assert!(!columns(&shown).contains(&"status".to_owned()), "{shown:?}");
+        }
+        // Cursor pages are narrowed too.
+        let page = run(
+            &admin_cookie,
+            serde_json::json!({ "include_total": false, "order_by": "title", "page_size": 2 }),
+        )
+        .await;
+        assert_eq!(keys(&page), ["id", "row_version", "shouted", "title"]);
+        assert_eq!(page["records"][0]["title"], "alpha");
+
+        let selected = run(&admin_cookie, serde_json::json!({ "select": ["status"] })).await;
+        assert_eq!(keys(&selected), ["id", "status"], "{selected:?}");
+
+        let (reader_id, reader_cookie, role_id) = seed_rls_reader(&db, &logicalname).await;
+        sqlx::query(
+            "INSERT INTO role_mm_entity_access \
+             (id, role_ref, entity_ref, read_access_level, write_access_level, delete_access_level, owner_layer) \
+             VALUES ($1, $2, $3, 0, 0, 0, 'project')",
+        )
+        .bind(Uuid::now_v7())
+        .bind(role_id)
+        .bind(entity_id)
+        .execute(&db)
+        .await
+        .expect("scope the reader role to None for this entity");
+        security.invalidate(reader_id).await;
+        let hidden = run(&reader_cookie, serde_json::json!({})).await;
+        assert_eq!(hidden["total"], 0, "{hidden:?}");
+
+        body["table_definition"] = serde_json::json!([{ "name": "title" }, { "name": "status" }]);
+        let (status, edited) = send_json(
+            &app,
+            "PATCH",
+            &format!("/api/v1/views/{}", created["id"].as_str().expect("id")),
+            &admin_cookie,
+            body,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "edit view: {edited:?}");
+        let shown = run(&admin_cookie, serde_json::json!({})).await;
+        assert_eq!(
+            keys(&shown),
+            ["id", "row_version", "shouted", "status", "title"]
+        );
+    })
+}
+
 /// B-R10 Phase A validation: more than 50 conditions, a field that is not an
 /// attribute of the view's entity, an operator the field's type does not
 /// take, an unknown operator and a non-array `filters` are each a 422;

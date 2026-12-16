@@ -161,6 +161,15 @@ const DECLARED_CACHES: &[Declared] = &[
         "empty; bounded at 64 MiB",
     ),
     (
+        "crates/engine/attome-records/src/view_plan.rs",
+        "view:{view_id}:{hash of the SQL, columns, settings and attributes}",
+        "the view and its stored query, read on every request, and the entity registry",
+        "24 h",
+        "an edit to any of them is a new key",
+        "process memory only; a miss prepares the plan again",
+        "empty; bounded at 5,000 plans",
+    ),
+    (
         "crates/engine/attome-records/src/entity_crud/row_version_cache.rs",
         "attome-records:rowver:{entity}:{id}",
         "each entity table's row_version column",

@@ -93,6 +93,7 @@ async fn deep_cursor_page_uses_index_cond() {
     let db = skip_if_no_db!(db().await);
     let (table, cursor) = fixture(&db).await;
     let sql = build_cursor_sql(
+        "t.*",
         &base_sql(&table),
         "\"due_date\"",
         "t.\"due_date\"",
@@ -125,6 +126,7 @@ async fn filtered_sorted_page_uses_index_scan() {
     let db = skip_if_no_db!(db().await);
     let (table, _) = fixture(&db).await;
     let sql = build_cursor_sql(
+        "t.*",
         &base_sql(&table),
         "\"due_date\"",
         "t.\"due_date\"",
@@ -142,6 +144,7 @@ async fn first_page_uses_limit_over_index() {
     let db = skip_if_no_db!(db().await);
     let (table, _) = fixture(&db).await;
     let sql = build_cursor_sql(
+        "t.*",
         &base_sql(&table),
         "\"due_date\"",
         "t.\"due_date\"",

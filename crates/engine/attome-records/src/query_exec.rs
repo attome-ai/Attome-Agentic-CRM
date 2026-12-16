@@ -124,6 +124,11 @@ pub struct ExecuteQueryRequest {
     /// client.
     #[serde(skip)]
     force_cursor: bool,
+    /// AA4-T8: return every column the view's query returns, not only the
+    /// ones the view shows (a widget being drafted may chart any of them, as
+    /// its published snapshot does). Never sent by a client.
+    #[serde(skip)]
+    whole_row: bool,
 }
 
 impl std::fmt::Debug for ExecuteQueryRequest {
@@ -164,6 +169,7 @@ impl ExecuteQueryRequest {
             select: None,
             delta_token: None,
             force_cursor: false,
+            whole_row: false,
         }
     }
 
@@ -272,6 +278,7 @@ impl ExecuteQueryRequest {
         let mut request = Self::for_published_widget(Uuid::nil(), None, page_size, filters);
         request.query_id = if view_id.is_some() { None } else { query_id };
         request.view_id = view_id;
+        request.whole_row = true;
         Some(request)
     }
 }
@@ -1153,7 +1160,7 @@ async fn attach_related_columns(
 /// output will surface as a SQL error if search/filter/order_by touches it,
 /// rather than being silently skipped the way a live-sample check would.
 /// Returns `None` when `table_definition` is absent/unparseable/empty.
-fn table_definition_names(td: &Value) -> Option<Vec<String>> {
+pub(crate) fn table_definition_names(td: &Value) -> Option<Vec<String>> {
     let arr = td
         .as_array()
         .or_else(|| td.get("columns").and_then(|c| c.as_array()))?;
@@ -1179,11 +1186,20 @@ async fn output_columns(
     conn: &mut sqlx::PgConnection,
     base_sql: &str,
 ) -> Result<Vec<String>, AppError> {
+    describe_columns(conn, base_sql)
+        .await
+        .map_err(AppError::internal)
+}
+
+/// [`output_columns`] with the database's own error.
+pub(crate) async fn describe_columns(
+    conn: &mut sqlx::PgConnection,
+    base_sql: &str,
+) -> Result<Vec<String>, sqlx::Error> {
     let discovery_sql = format!("SELECT * FROM ({base_sql}) AS t LIMIT 0");
     Ok(conn
         .describe(&discovery_sql)
-        .await
-        .map_err(AppError::internal)?
+        .await?
         .columns()
         .iter()
         .map(|column| column.name().to_owned())
@@ -2968,13 +2984,51 @@ pub async fn execute_stored_query_with_definition(
     let needs_validation =
         !body.search.is_empty() || !body.filters.is_empty() || !body.order_by.is_empty();
 
+    // AA4-T8: a view run as it stands (no pinned version, no published
+    // snapshot, not the generic list's own SQL) uses its prepared plan: the
+    // SQL's output columns and the row narrowed to what the view shows.
+    let view_plan = match qrow.view_id {
+        Some(view_id) if list_sql.is_none() && pinned.is_none() && definition.is_none() => {
+            let registry = state.entities.load();
+            let entity = qrow
+                .entity_logical_name
+                .and_then(|id| registry.get_by_id(id));
+            let plan = crate::view_plan::prepared(
+                &mut tx,
+                view_id,
+                base_sql,
+                td_json.as_ref(),
+                qrow.view_metadata.as_ref(),
+                entity,
+            )
+            .await
+            .map_err(|e| {
+                query_exec_error(
+                    e,
+                    qrow.id,
+                    linked_entity_logical_name.as_deref(),
+                    &body.filters,
+                )
+            })?;
+            Some(plan)
+        }
+        _ => None,
+    };
+    let narrow = view_plan.as_ref().filter(|_| !body.whole_row);
+    let row_sql = narrow.map_or(crate::view_plan::WHOLE_ROW, |plan| {
+        plan.row_sql(select_names.as_deref())
+    });
+
     // Identifier whitelist for anything interpolated into SQL below. Prefer
     // table_definition (validated metadata, no query needed). Default entity
     // queries have no table_definition, so ask PostgreSQL to describe a
     // zero-row wrapper. This works even when the entity has no records.
     let mut whitelist: Vec<String> = match &td_names {
         Some(names) => names.clone(),
-        None => output_columns(&mut tx, base_sql).await?,
+        None => match &view_plan {
+            Some(plan) => plan.output.clone(),
+            None => output_columns(&mut tx, base_sql).await?,
+        },
     };
 
     // V2-D1808: the record scope names the rows' own columns (`t.id`, and
@@ -2990,6 +3044,8 @@ pub async fn execute_stored_query_with_definition(
         if !needed.is_empty() {
             let output: Vec<String> = if td_names.is_none() {
                 whitelist.clone()
+            } else if let Some(plan) = &view_plan {
+                plan.output.clone()
             } else {
                 output_columns(&mut tx, base_sql).await?
             };
@@ -3048,7 +3104,11 @@ pub async fn execute_stored_query_with_definition(
             attome_core::ALL_SYSTEM_COLS.contains(&field) && !whitelist.iter().any(|w| w == field)
         });
     if td_names.is_some() && wants_system_column {
-        for name in output_columns(&mut tx, base_sql).await? {
+        let output = match &view_plan {
+            Some(plan) => plan.output.clone(),
+            None => output_columns(&mut tx, base_sql).await?,
+        };
+        for name in output {
             if attome_core::ALL_SYSTEM_COLS.contains(&name.as_str()) && !whitelist.contains(&name) {
                 whitelist.push(name);
             }
@@ -3521,6 +3581,7 @@ pub async fn execute_stored_query_with_definition(
         // shape with no anchor predicate at all — just the first
         // page in sort order.
         let main_sql = build_cursor_sql(
+            row_sql,
             base_sql,
             &sort_col,
             &sort_by,
@@ -3570,7 +3631,7 @@ pub async fn execute_stored_query_with_definition(
         let lp = params.len() + 1;
         let op = params.len() + 2;
         let main_sql = format!(
-            "SELECT row_to_json(t.*) AS __row, COUNT(*) OVER() AS __total_count
+            "SELECT row_to_json({row_sql}) AS __row, COUNT(*) OVER() AS __total_count
                  FROM ({base_sql}) AS t {where_sql} {order_sql} LIMIT ${lp} OFFSET ${op}"
         );
         let main_sql = attome_db::tag_dynamic("query.execute", &main_sql);
@@ -3604,7 +3665,7 @@ pub async fn execute_stored_query_with_definition(
         let lp = params.len() + 1;
         let op = params.len() + 2;
         let main_sql = format!(
-            "SELECT row_to_json(t.*) AS __row
+            "SELECT row_to_json({row_sql}) AS __row
              FROM ({base_sql}) AS t {where_sql} {order_sql} LIMIT ${lp} OFFSET ${op}"
         );
         let main_sql = attome_db::tag_dynamic("query.execute", &main_sql);
@@ -3667,9 +3728,15 @@ pub async fn execute_stored_query_with_definition(
                 .await;
         }
     }
+    // AA4-T8: what the view leaves out; the query already did unless a
+    // formula above had to read it.
+    let left_out = narrow.and_then(|plan| plan.dropped(select_names.as_deref()));
     for record in &mut records {
         if let Some(object) = record.as_object_mut() {
-            object.retain(|name, _| !sensitive.contains(name.as_str()));
+            object.retain(|name, _| {
+                !sensitive.contains(name.as_str())
+                    && !left_out.is_some_and(|names| names.contains(name.as_str()))
+            });
         }
     }
 
@@ -4238,7 +4305,6 @@ fn is_arabic_locale(tag: &str) -> bool {
     tag == "ar" || tag.starts_with("ar-") || tag.starts_with("ar_")
 }
 
-/// B21-T3: a sort key, under `collation` when one is given.
 /// AA4-T2: the keyset page query over `base_sql`: `conds`, then, with a
 /// cursor, the row comparison `(sort, id) > (cursor's sort, cursor id)`
 /// whose cursor value is one scalar subquery looked up by id (AA4-T1), so
@@ -4246,7 +4312,11 @@ fn is_arabic_locale(tag: &str) -> bool {
 /// page. `sort_col` is the quoted column, `sort_by` the sort expression
 /// (with any collation), `next_param` the first free bind number: the
 /// cursor id takes it when `has_cursor`, and the page size the one after.
+/// `row_sql` is what each row becomes: `t.*`, or the columns a view keeps
+/// (AA4-T8).
+#[allow(clippy::too_many_arguments)]
 pub fn build_cursor_sql(
+    row_sql: &str,
     base_sql: &str,
     sort_col: &str,
     sort_by: &str,
@@ -4265,7 +4335,7 @@ pub fn build_cursor_sql(
         let cursor_where = format!("WHERE {}", cursor_conds.join(" AND "));
         let limit_param = cursor_param + 1;
         format!(
-            "SELECT row_to_json(t.*) AS __row
+            "SELECT row_to_json({row_sql}) AS __row
                  FROM ({base_sql}) AS t
                  {cursor_where}
                  ORDER BY {sort_by} {dir}, t.id {dir}
@@ -4278,7 +4348,7 @@ pub fn build_cursor_sql(
             format!("WHERE {}", conds.join(" AND "))
         };
         format!(
-            "SELECT row_to_json(t.*) AS __row
+            "SELECT row_to_json({row_sql}) AS __row
              FROM ({base_sql}) AS t
              {where_sql}
              ORDER BY {sort_by} {dir}, t.id {dir}
@@ -4287,6 +4357,7 @@ pub fn build_cursor_sql(
     }
 }
 
+/// B21-T3: a sort key, under `collation` when one is given.
 fn sort_expr(column_sql: &str, collation: Option<&str>) -> String {
     match collation {
         Some(collation) => format!("{column_sql} COLLATE \"{collation}\""),
