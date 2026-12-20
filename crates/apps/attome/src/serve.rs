@@ -31,7 +31,14 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     std::thread::Builder::new()
         .stack_size(64 * 1024 * 1024)
         .spawn(|| {
+            // AK1-T1: request handlers run on the workers, not on this
+            // thread. In an unoptimized build the first-run region setup
+            // (`POST /admin/setup/region`, which applies the country's
+            // changesets) overflowed tokio's default 2 MiB and aborted the
+            // server. 16 MiB is address space reserved per worker; memory is
+            // used only as far as a stack actually grows.
             let runtime = tokio::runtime::Builder::new_multi_thread()
+                .thread_stack_size(16 * 1024 * 1024)
                 .enable_all()
                 .build()
                 .expect("failed to build tokio runtime");

@@ -404,6 +404,15 @@ type ScheduleRow = (Uuid, Uuid, Option<String>, NaiveDate, Option<Uuid>, i64);
 /// Copies each due schedule's template into a draft; returns the drafts
 /// made. One schedule failing is logged and the others still run.
 pub async fn run_schedules(state: &EngineState) -> Result<u64, AppError> {
+    // Its table comes from a pack: until that pack is installed there is
+    // nothing to do, and the query would fail on every tick.
+    let installed: bool = sqlx::query_scalar("SELECT to_regclass('invoice_schedule') IS NOT NULL")
+        .fetch_one(&state.base.db)
+        .await
+        .map_err(AppError::internal)?;
+    if !installed {
+        return Ok(0);
+    }
     let today = Utc::now().date_naive();
     let rows: Vec<ScheduleRow> = sqlx::query_as(
         "SELECT id, template_invoice_ref, frequency, next_run::date, created_by, row_version \

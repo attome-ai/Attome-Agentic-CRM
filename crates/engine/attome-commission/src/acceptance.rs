@@ -215,6 +215,15 @@ type Waiting = (Uuid, Option<Uuid>, Option<String>, Option<Uuid>);
 /// records the envelopes that finished. Answers the participants changed.
 pub async fn tick(state: &EngineState) -> Result<u64, AppError> {
     let db = &state.base.db;
+    // Its table comes from a pack: until that pack is installed there is
+    // nothing to do, and the query would fail on every tick.
+    let installed: bool = sqlx::query_scalar("SELECT to_regclass('plan_participant') IS NOT NULL")
+        .fetch_one(db)
+        .await
+        .map_err(AppError::internal)?;
+    if !installed {
+        return Ok(0);
+    }
     let mut changed = 0;
 
     // Rendered documents go out for signature.

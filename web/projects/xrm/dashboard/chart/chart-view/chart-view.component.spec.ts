@@ -4,6 +4,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LangService } from '@attome/base';
 import { AvailableView, QueryService } from '@attome/xrm/core/query/data';
 import { CHART_VIEW_MAX_ROWS, CHART_VIEW_PAGE_SIZE, ChartViewComponent } from './chart-view.component';
+import { ECHART_LOADER, type EChartInit } from '../registry/echart-surface.component';
+
+// No real ECharts chunk: one loaded after the test file ends fails the run
+// (EnvironmentTeardownError).
+const fakeEcharts: EChartInit = () => ({
+  setOption: () => undefined,
+  on: () => undefined,
+  resize: () => undefined,
+  dispose: () => undefined,
+});
 
 function view(metadata: Record<string, unknown>): AvailableView {
   return {
@@ -35,6 +45,7 @@ describe('ChartViewComponent', () => {
       imports: [ChartViewComponent],
       providers: [
         { provide: QueryService, useValue: { execute } },
+        { provide: ECHART_LOADER, useValue: () => Promise.resolve(fakeEcharts) },
         {
           provide: LangService,
           useValue: { translate: (key: string) => key, intlLocale: () => 'en-US', isRtl: () => false },

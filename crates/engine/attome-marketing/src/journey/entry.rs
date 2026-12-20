@@ -413,6 +413,15 @@ async fn record_json(
 
 /// One tick; see the module doc. Returns the people queued.
 pub async fn entry_tick(state: &EngineState) -> Result<usize, AppError> {
+    // Its table comes from a pack: until that pack is installed there is
+    // nothing to do, and the query would fail on every tick.
+    let installed: bool = sqlx::query_scalar("SELECT to_regclass('marketing_journey') IS NOT NULL")
+        .fetch_one(&state.base.db)
+        .await
+        .map_err(AppError::internal)?;
+    if !installed {
+        return Ok(0);
+    }
     let journeys = live_journeys(state).await?;
     let mut queued = fire_list_at(state, &journeys, Utc::now()).await?;
     let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;

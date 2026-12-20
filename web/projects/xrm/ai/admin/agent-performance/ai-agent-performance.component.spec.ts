@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { SdkService, LangService } from '@attome/base';
 import { of } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AiAgentPerformanceComponent, costAmount, defaultRange, trend } from './ai-agent-performance.component';
 import type { AgentPerformance, AgentPerformanceDay } from './ai-agent-performance.service';
@@ -36,6 +36,13 @@ const BEHAVIOUR = {
 };
 
 describe('AiAgentPerformanceComponent (AI8-T6)', () => {
+  // The component imports the chart entry point on demand. Load it before
+  // the tests, so that import resolves at once and never after a test file
+  // has been torn down (EnvironmentTeardownError).
+  beforeAll(async () => {
+    await import('@attome/xrm/dashboard/chart');
+  });
+
   function create() {
     const get = vi.fn((path: string) => {
       if (path.includes('/behaviour')) return of(BEHAVIOUR);
