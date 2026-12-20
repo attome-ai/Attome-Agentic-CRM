@@ -78,6 +78,9 @@ default) into the configured database, which must not exist yet, or into a new d
 archive, the target, the database's recovery time, the digest; no secret) into `--out` for part 2.
 v2 backs up with `pg_dump`, so the newest archive is the recovery point; there is no point-in-time
 target.
+Solo's recovery targets match that: a recovery point of 24 hours for every scenario (migration
+0410). A deployment that needs a shorter one archives WAL with pgBackRest (the Team and larger
+profiles) and sets its targets through `PATCH /api/v1/ops/recovery-targets/{id}`.
 
 `attome drill recover --continue <out dir> --key <signing key> [--api-key-file <file>] [--port 7999]`
 is part 2. The file store has no object versioning, so the files' recovery point is the manifest

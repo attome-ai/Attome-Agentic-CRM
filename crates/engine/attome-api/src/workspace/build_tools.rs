@@ -88,12 +88,14 @@ async fn entity_id(state: &EngineState, reference: &str) -> Result<Uuid, AppErro
 struct ApiSchemaBuilder;
 
 /// The production authoring lock (`attome_server::middleware::authoring_gate`)
-/// for the build tools. They create tables and fields through the admin
-/// core, as `/api/v1/admin/entities` does, but under `/api/v1/actions`,
-/// which the gate's prefixes do not cover: on the production profile they are
-/// refused unless an approved break-glass window is open, and a failed
-/// window lookup refuses (fail closed).
-async fn require_authoring_open(state: &EngineState) -> Result<(), AppError> {
+/// for metadata writes outside the gate's prefixes: the build tools, which
+/// create tables and fields through the admin core under `/api/v1/actions`,
+/// and the model API's writes (`/api/v1/admin/model`: commands, publish,
+/// blueprint apply and rollback, app retirement, import; owner decision
+/// 2026-12-20). On the production profile they are refused unless an
+/// approved break-glass window is open, and a failed window lookup refuses
+/// (fail closed). Production takes metadata through `/api/v1/admin/metadata`.
+pub(crate) async fn require_authoring_open(state: &EngineState) -> Result<(), AppError> {
     if state.base.config.app.deployment_profile != "production" {
         return Ok(());
     }

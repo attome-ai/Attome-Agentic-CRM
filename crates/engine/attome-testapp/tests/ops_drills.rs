@@ -588,6 +588,17 @@ fn seeded_targets_are_not_proven_without_evidence() {
         assert_eq!(ha["evidence_kind"], json!("failover"));
         assert_eq!(ha["rpo_seconds"], json!(0));
         assert_eq!(ha["proven"], json!(false));
+        // Migration 0410: Solo's recovery point is its daily backup.
+        for scenario in [
+            "node_loss",
+            "site_loss",
+            "corruption",
+            "ransomware",
+            "bad_change",
+        ] {
+            let solo = target(&app, "solo", scenario).await;
+            assert_eq!(solo["rpo_seconds"], json!(86400), "solo {scenario}: {solo}");
+        }
         let (status, _) = app
             .request(
                 Method::GET,
@@ -608,7 +619,7 @@ fn fresh_recovery_evidence_within_target_marks_proven_and_over_target_does_not()
         let Some(app) = app().await else {
             return;
         };
-        // RPO 60 s and RTO 120 s, within solo corruption's 300 s / 3600 s.
+        // RPO 60 s and RTO 120 s, within solo corruption's 86400 s / 3600 s.
         let (status, body) = app
             .request(
                 Method::POST,

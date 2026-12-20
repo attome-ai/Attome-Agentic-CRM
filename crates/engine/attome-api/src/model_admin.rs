@@ -917,6 +917,7 @@ async fn apply_commands(
     Path((kind_name, id)): Path<(String, Uuid)>,
     Json(request): Json<CommandsRequest>,
 ) -> Result<Json<CommandsResponse>, AppError> {
+    crate::workspace::build_tools::require_authoring_open(&state).await?;
     let kind = kind(&kind_name)?;
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
     let edited = attome_metadata::model_edit::edit(
@@ -1215,6 +1216,7 @@ async fn publish(
     ctx: Authorized<Privilege<area::DataModel>>,
     Path((kind_name, id)): Path<(String, Uuid)>,
 ) -> Result<Json<ModelPublishResponse>, AppError> {
+    crate::workspace::build_tools::require_authoring_open(&state).await?;
     let kind = kind(&kind_name)?;
     // N23-T2: an agent or prompt publishes only while its eval suites' newest
     // runs pass every safety case.
@@ -2034,6 +2036,7 @@ async fn blueprint_apply(
     ctx: Authorized<Privilege<area::DataModel>>,
     Json(request): Json<ModelFiles>,
 ) -> Result<Json<BlueprintApplied>, AppError> {
+    crate::workspace::build_tools::require_authoring_open(&state).await?;
     let objects = read_blueprint(&request)?;
     // Z15-T14: with the guard on, blocking customer tests pass first.
     attome_records::customer_tests::publish_guard(&state, &ctx).await?;
@@ -2143,6 +2146,7 @@ async fn blueprint_rollback(
     ctx: Authorized<Privilege<area::DataModel>>,
     Json(request): Json<BlueprintRollback>,
 ) -> Result<Json<BlueprintApplied>, AppError> {
+    crate::workspace::build_tools::require_authoring_open(&state).await?;
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
     let mut items = Vec::new();
     for item in &request.items {
@@ -2678,6 +2682,7 @@ async fn retire_app(
     ctx: Authorized<Privilege<area::DataModel>>,
     Path(app): Path<String>,
 ) -> Result<Json<RetireAppResponse>, AppError> {
+    crate::workspace::build_tools::require_authoring_open(&state).await?;
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
     let retired = store::retire_app(&mut tx, &app).await?;
     write_security_event(
@@ -2737,6 +2742,7 @@ async fn import_files(
     ctx: Authorized<Privilege<area::DataModel>>,
     Json(request): Json<ModelFiles>,
 ) -> Result<Json<ImportResponse>, AppError> {
+    crate::workspace::build_tools::require_authoring_open(&state).await?;
     if request.files.len() > MAX_IMPORT_FILES {
         return Err(AppError::Validation(format!(
             "an import takes at most {MAX_IMPORT_FILES} files"
