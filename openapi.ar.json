@@ -188956,6 +188956,7 @@
           "blocked_entities",
           "blocked_actions",
           "channel_sign_in",
+          "signed_in_idle_minutes",
           "row_version"
         ],
         "properties": {
@@ -188981,6 +188982,11 @@
             "type": "integer",
             "format": "int64",
             "description": "0 until the setting is first saved."
+          },
+          "signed_in_idle_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Minutes without a message after which a chat's sign-in ends (5 to\n1440; 30 by default). The person is then a visitor until they sign in\nagain."
           },
           "signed_in_level": {
             "$ref": "#/components/schemas/AccessLevel",
@@ -259744,6 +259750,11 @@
             "format": "int64",
             "description": "The `row_version` read; a stale one is refused with 409."
           },
+          "signed_in_idle_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Minutes without a message after which a chat's sign-in ends: 5 to\n1440, 30 when left out."
+          },
           "signed_in_level": {
             "$ref": "#/components/schemas/AccessLevel"
           },
@@ -273782,8 +273793,6 @@
       "description": "فحوص السلامة والجاهزية والإصدار"
     }
   ],
-  "x-api-version": "2026-10",
-  "x-version-adapters": [],
   "webhooks": {
     "entityChanged": {
       "post": {
@@ -273835,5 +273844,7 @@
         ]
       }
     }
-  }
+  },
+  "x-api-version": "2026-10",
+  "x-version-adapters": []
 }

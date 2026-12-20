@@ -43491,6 +43491,13 @@ export interface components {
              * @description 0 until the setting is first saved.
              */
             row_version: number;
+            /**
+             * Format: int32
+             * @description Minutes without a message after which a chat's sign-in ends (5 to
+             *     1440; 30 by default). The person is then a visitor until they sign in
+             *     again.
+             */
+            signed_in_idle_minutes: number;
             /** @description For a signed-in customer. */
             signed_in_level: components["schemas"]["AccessLevel"];
             /** @description For a person who is not signed in. */
@@ -70809,6 +70816,12 @@ export interface components {
              * @description The `row_version` read; a stale one is refused with 409.
              */
             row_version?: number | null;
+            /**
+             * Format: int32
+             * @description Minutes without a message after which a chat's sign-in ends: 5 to
+             *     1440, 30 when left out.
+             */
+            signed_in_idle_minutes?: number;
             signed_in_level?: components["schemas"]["AccessLevel"];
             visitor_level?: components["schemas"]["AccessLevel"];
             /**
