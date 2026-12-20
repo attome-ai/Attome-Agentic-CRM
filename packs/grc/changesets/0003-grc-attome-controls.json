@@ -1,0 +1,1166 @@
+{
+  "author": "packs",
+  "checksum": "sha256:6f28044a41d7b60c6475d4538c04103e3a9913e655bbbdd3ad314527d7ba7190",
+  "closed_at": "2026-12-20T00:00:00Z",
+  "description": "Links from the controls Attome itself enforces on a deployment to the NCA ECC-2:2024 requirements they help meet (AG5-T1): ten technical controls, each naming its evidence (an R11 collector or the platform feature), and a note per link saying what the platform covers and what stays the entity's. Only this system's part of a requirement is claimed; the entity's own policies, people and other systems are not. Declares the keys: a control by name, a link by control and requirement. A requirement is named by its clause alone, so a deployment holding another regulation that repeats an ECC clause number sees the plan blocked, not a wrong link.",
+  "format": "attome-changeset/v1",
+  "id": "01a1a0c0-7d10-7f11-9a11-11c011c011f3",
+  "layer": "product",
+  "name": "grc-attome-controls",
+  "opened_at": "2026-12-20T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "changed": [
+          "business_key"
+        ],
+        "definition": {
+          "business_key": [
+            "name"
+          ],
+          "display_name": "Control",
+          "is_append_only": false,
+          "logicalname": "grc_control",
+          "primary_name_attribute": "name"
+        }
+      },
+      "op": "update_entity",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "grc_control"
+      }
+    },
+    {
+      "args": {
+        "changed": [
+          "business_key"
+        ],
+        "definition": {
+          "business_key": [
+            "control_id",
+            "requirement_id"
+          ],
+          "display_name": "Control Requirement",
+          "is_append_only": false,
+          "logicalname": "grc_control_requirement"
+        }
+      },
+      "op": "update_entity",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "entity": "grc_control_requirement"
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "name"
+        ],
+        "values": {
+          "name": "Attome: administrators sign in with a second factor",
+          "control_type": "preventive",
+          "frequency": "daily",
+          "evidence_source": "collector:mfa_policy",
+          "implementation_kind": "technical",
+          "status": "active"
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "entity": "grc_control",
+        "key": {
+          "name": "Attome: administrators sign in with a second factor"
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "name"
+        ],
+        "values": {
+          "name": "Attome: few privileged accounts",
+          "control_type": "detective",
+          "frequency": "daily",
+          "evidence_source": "collector:admin_count",
+          "implementation_kind": "technical",
+          "status": "active"
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "entity": "grc_control",
+        "key": {
+          "name": "Attome: few privileged accounts"
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "name"
+        ],
+        "values": {
+          "name": "Attome: access reviews are completed",
+          "control_type": "detective",
+          "frequency": "daily",
+          "evidence_source": "collector:access_review_completion",
+          "implementation_kind": "technical",
+          "status": "active"
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 5,
+      "target": {
+        "entity": "grc_control",
+        "key": {
+          "name": "Attome: access reviews are completed"
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "name"
+        ],
+        "values": {
+          "name": "Attome: role-based and record-level access",
+          "control_type": "preventive",
+          "frequency": "continuous",
+          "evidence_source": "platform:security_roles",
+          "implementation_kind": "technical",
+          "status": "active"
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 6,
+      "target": {
+        "entity": "grc_control",
+        "key": {
+          "name": "Attome: role-based and record-level access"
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "name"
+        ],
+        "values": {
+          "name": "Attome: tamper-evident audit log",
+          "control_type": "detective",
+          "frequency": "daily",
+          "evidence_source": "collector:audit_verification",
+          "implementation_kind": "technical",
+          "status": "active"
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 7,
+      "target": {
+        "entity": "grc_control",
+        "key": {
+          "name": "Attome: tamper-evident audit log"
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "name"
+        ],
+        "values": {
+          "name": "Attome: backups proven by a restore drill",
+          "control_type": "corrective",
+          "frequency": "monthly",
+          "evidence_source": "collector:backup_drill",
+          "implementation_kind": "technical",
+          "status": "active"
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 8,
+      "target": {
+        "entity": "grc_control",
+        "key": {
+          "name": "Attome: backups proven by a restore drill"
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "name"
+        ],
+        "values": {
+          "name": "Attome: secrets and second factors encrypted at rest",
+          "control_type": "preventive",
+          "frequency": "continuous",
+          "evidence_source": "platform:key_rings",
+          "implementation_kind": "technical",
+          "status": "active"
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 9,
+      "target": {
+        "entity": "grc_control",
+        "key": {
+          "name": "Attome: secrets and second factors encrypted at rest"
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "name"
+        ],
+        "values": {
+          "name": "Attome: web application protections",
+          "control_type": "preventive",
+          "frequency": "continuous",
+          "evidence_source": "platform:http_middleware",
+          "implementation_kind": "technical",
+          "status": "active"
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 10,
+      "target": {
+        "entity": "grc_control",
+        "key": {
+          "name": "Attome: web application protections"
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "name"
+        ],
+        "values": {
+          "name": "Attome: dependencies audited before release",
+          "control_type": "preventive",
+          "frequency": "ad_hoc",
+          "evidence_source": "collector:release_version",
+          "implementation_kind": "technical",
+          "status": "active"
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 11,
+      "target": {
+        "entity": "grc_control",
+        "key": {
+          "name": "Attome: dependencies audited before release"
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "name"
+        ],
+        "values": {
+          "name": "Attome: upgrades rehearsed before they apply",
+          "control_type": "preventive",
+          "frequency": "ad_hoc",
+          "evidence_source": "platform:upgrade_rehearse",
+          "implementation_kind": "technical",
+          "status": "active"
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 12,
+      "target": {
+        "entity": "grc_control",
+        "key": {
+          "name": "Attome: upgrades rehearsed before they apply"
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "control_id",
+          "requirement_id"
+        ],
+        "values": {
+          "control_id": {
+            "key": {
+              "name": "Attome: administrators sign in with a second factor"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-2-3"
+            }
+          },
+          "notes": "Multi-factor authentication for privileged access to the platform (2.2.3.2, 2.2.3.3). The entity still sets the policy for other users (auth.mfa_policy)."
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 13,
+      "target": {
+        "entity": "grc_control_requirement",
+        "key": {
+          "control_id": {
+            "key": {
+              "name": "Attome: administrators sign in with a second factor"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-2-3"
+            }
+          }
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "control_id",
+          "requirement_id"
+        ],
+        "values": {
+          "control_id": {
+            "key": {
+              "name": "Attome: administrators sign in with a second factor"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-2-2"
+            }
+          },
+          "notes": "Part of implementing identity and access requirements on this system."
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 14,
+      "target": {
+        "entity": "grc_control_requirement",
+        "key": {
+          "control_id": {
+            "key": {
+              "name": "Attome: administrators sign in with a second factor"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-2-2"
+            }
+          }
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "control_id",
+          "requirement_id"
+        ],
+        "values": {
+          "control_id": {
+            "key": {
+              "name": "Attome: few privileged accounts"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-2-3"
+            }
+          },
+          "notes": "Least privilege for privileged accounts on this system (2.2.3.4, 2.2.3.5)."
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 15,
+      "target": {
+        "entity": "grc_control_requirement",
+        "key": {
+          "control_id": {
+            "key": {
+              "name": "Attome: few privileged accounts"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-2-3"
+            }
+          }
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "control_id",
+          "requirement_id"
+        ],
+        "values": {
+          "control_id": {
+            "key": {
+              "name": "Attome: few privileged accounts"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-2-2"
+            }
+          },
+          "notes": "Part of implementing identity and access requirements on this system."
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 16,
+      "target": {
+        "entity": "grc_control_requirement",
+        "key": {
+          "control_id": {
+            "key": {
+              "name": "Attome: few privileged accounts"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-2-2"
+            }
+          }
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "control_id",
+          "requirement_id"
+        ],
+        "values": {
+          "control_id": {
+            "key": {
+              "name": "Attome: access reviews are completed"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-2-4"
+            }
+          },
+          "notes": "Periodic review of user identities and access on this system."
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 17,
+      "target": {
+        "entity": "grc_control_requirement",
+        "key": {
+          "control_id": {
+            "key": {
+              "name": "Attome: access reviews are completed"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-2-4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "control_id",
+          "requirement_id"
+        ],
+        "values": {
+          "control_id": {
+            "key": {
+              "name": "Attome: access reviews are completed"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-2-3"
+            }
+          },
+          "notes": "Periodic review of access rights (2.2.3.6) on this system."
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 18,
+      "target": {
+        "entity": "grc_control_requirement",
+        "key": {
+          "control_id": {
+            "key": {
+              "name": "Attome: access reviews are completed"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-2-3"
+            }
+          }
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "control_id",
+          "requirement_id"
+        ],
+        "values": {
+          "control_id": {
+            "key": {
+              "name": "Attome: access reviews are completed"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "1-9-5"
+            }
+          },
+          "notes": "Evidence that access was reviewed; revoking access when employment ends stays the entity's own procedure."
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 19,
+      "target": {
+        "entity": "grc_control_requirement",
+        "key": {
+          "control_id": {
+            "key": {
+              "name": "Attome: access reviews are completed"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "1-9-5"
+            }
+          }
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "control_id",
+          "requirement_id"
+        ],
+        "values": {
+          "control_id": {
+            "key": {
+              "name": "Attome: role-based and record-level access"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-2-3"
+            }
+          },
+          "notes": "Need-to-know and least privilege on this system (2.2.3.4)."
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 20,
+      "target": {
+        "entity": "grc_control_requirement",
+        "key": {
+          "control_id": {
+            "key": {
+              "name": "Attome: role-based and record-level access"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-2-3"
+            }
+          }
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "control_id",
+          "requirement_id"
+        ],
+        "values": {
+          "control_id": {
+            "key": {
+              "name": "Attome: role-based and record-level access"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-7-2"
+            }
+          },
+          "notes": "Restricts who can read or change data according to how the entity classifies it (field security, record rules)."
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 21,
+      "target": {
+        "entity": "grc_control_requirement",
+        "key": {
+          "control_id": {
+            "key": {
+              "name": "Attome: role-based and record-level access"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-7-2"
+            }
+          }
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "control_id",
+          "requirement_id"
+        ],
+        "values": {
+          "control_id": {
+            "key": {
+              "name": "Attome: tamper-evident audit log"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-12-2"
+            }
+          },
+          "notes": "Cybersecurity event logs for this system."
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 22,
+      "target": {
+        "entity": "grc_control_requirement",
+        "key": {
+          "control_id": {
+            "key": {
+              "name": "Attome: tamper-evident audit log"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-12-2"
+            }
+          }
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "control_id",
+          "requirement_id"
+        ],
+        "values": {
+          "control_id": {
+            "key": {
+              "name": "Attome: tamper-evident audit log"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-12-3"
+            }
+          },
+          "notes": "Event logging on this system and protection of the logs from tampering. Central monitoring (SIEM) and retention periods are set by the entity."
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 23,
+      "target": {
+        "entity": "grc_control_requirement",
+        "key": {
+          "control_id": {
+            "key": {
+              "name": "Attome: tamper-evident audit log"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-12-3"
+            }
+          }
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "control_id",
+          "requirement_id"
+        ],
+        "values": {
+          "control_id": {
+            "key": {
+              "name": "Attome: tamper-evident audit log"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-12-4"
+            }
+          },
+          "notes": "Regular verification of the log chain."
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 24,
+      "target": {
+        "entity": "grc_control_requirement",
+        "key": {
+          "control_id": {
+            "key": {
+              "name": "Attome: tamper-evident audit log"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-12-4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "control_id",
+          "requirement_id"
+        ],
+        "values": {
+          "control_id": {
+            "key": {
+              "name": "Attome: backups proven by a restore drill"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-9-2"
+            }
+          },
+          "notes": "Backup and recovery for this system."
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 25,
+      "target": {
+        "entity": "grc_control_requirement",
+        "key": {
+          "control_id": {
+            "key": {
+              "name": "Attome: backups proven by a restore drill"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-9-2"
+            }
+          }
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "control_id",
+          "requirement_id"
+        ],
+        "values": {
+          "control_id": {
+            "key": {
+              "name": "Attome: backups proven by a restore drill"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-9-3"
+            }
+          },
+          "notes": "Periodic restore tests of this system's backups (2.9.3.3)."
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 26,
+      "target": {
+        "entity": "grc_control_requirement",
+        "key": {
+          "control_id": {
+            "key": {
+              "name": "Attome: backups proven by a restore drill"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-9-3"
+            }
+          }
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "control_id",
+          "requirement_id"
+        ],
+        "values": {
+          "control_id": {
+            "key": {
+              "name": "Attome: backups proven by a restore drill"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-9-4"
+            }
+          },
+          "notes": "Regular evidence that recovery still works."
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 27,
+      "target": {
+        "entity": "grc_control_requirement",
+        "key": {
+          "control_id": {
+            "key": {
+              "name": "Attome: backups proven by a restore drill"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-9-4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "control_id",
+          "requirement_id"
+        ],
+        "values": {
+          "control_id": {
+            "key": {
+              "name": "Attome: backups proven by a restore drill"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "3-1-2"
+            }
+          },
+          "notes": "Recovery of this system as part of business continuity; the entity's continuity plan covers the rest."
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 28,
+      "target": {
+        "entity": "grc_control_requirement",
+        "key": {
+          "control_id": {
+            "key": {
+              "name": "Attome: backups proven by a restore drill"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "3-1-2"
+            }
+          }
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "control_id",
+          "requirement_id"
+        ],
+        "values": {
+          "control_id": {
+            "key": {
+              "name": "Attome: secrets and second factors encrypted at rest"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-8-2"
+            }
+          },
+          "notes": "Cryptography for secrets held by this system. The entity confirms the algorithms and key lengths meet the National Cryptographic Standards (2-8-3) and runs TLS in front of the server."
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 29,
+      "target": {
+        "entity": "grc_control_requirement",
+        "key": {
+          "control_id": {
+            "key": {
+              "name": "Attome: secrets and second factors encrypted at rest"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-8-2"
+            }
+          }
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "control_id",
+          "requirement_id"
+        ],
+        "values": {
+          "control_id": {
+            "key": {
+              "name": "Attome: web application protections"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-15-2"
+            }
+          },
+          "notes": "Protection of this web application."
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 30,
+      "target": {
+        "entity": "grc_control_requirement",
+        "key": {
+          "control_id": {
+            "key": {
+              "name": "Attome: web application protections"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-15-2"
+            }
+          }
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "control_id",
+          "requirement_id"
+        ],
+        "values": {
+          "control_id": {
+            "key": {
+              "name": "Attome: web application protections"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-15-3"
+            }
+          },
+          "notes": "Secure session handling and protection against common web attacks for this application. A web application firewall in front of it (2.15.3.1) is the entity's."
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 31,
+      "target": {
+        "entity": "grc_control_requirement",
+        "key": {
+          "control_id": {
+            "key": {
+              "name": "Attome: web application protections"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-15-3"
+            }
+          }
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "control_id",
+          "requirement_id"
+        ],
+        "values": {
+          "control_id": {
+            "key": {
+              "name": "Attome: dependencies audited before release"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-10-2"
+            }
+          },
+          "notes": "Known vulnerabilities in this system's dependencies are checked at every release; applying releases promptly is the entity's patching process (2.10.3)."
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 32,
+      "target": {
+        "entity": "grc_control_requirement",
+        "key": {
+          "control_id": {
+            "key": {
+              "name": "Attome: dependencies audited before release"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "2-10-2"
+            }
+          }
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "control_id",
+          "requirement_id"
+        ],
+        "values": {
+          "control_id": {
+            "key": {
+              "name": "Attome: upgrades rehearsed before they apply"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "1-6-2"
+            }
+          },
+          "notes": "Change management with testing before changes reach production, for this system."
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 33,
+      "target": {
+        "entity": "grc_control_requirement",
+        "key": {
+          "control_id": {
+            "key": {
+              "name": "Attome: upgrades rehearsed before they apply"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "1-6-2"
+            }
+          }
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "control_id",
+          "requirement_id"
+        ],
+        "values": {
+          "control_id": {
+            "key": {
+              "name": "Attome: upgrades rehearsed before they apply"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "1-6-1"
+            }
+          },
+          "notes": "Part of including cybersecurity in the entity's technology change process."
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 34,
+      "target": {
+        "entity": "grc_control_requirement",
+        "key": {
+          "control_id": {
+            "key": {
+              "name": "Attome: upgrades rehearsed before they apply"
+            }
+          },
+          "requirement_id": {
+            "key": {
+              "clause": "1-6-1"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view",
+      "grc"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "grc",
+  "seq": 3,
+  "title": "Attome's own controls mapped to NCA ECC"
+}

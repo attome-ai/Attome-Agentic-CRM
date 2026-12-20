@@ -192,7 +192,18 @@ version by a date, and exceptions that are approved and expire. Needs the GRC mo
 in the English NCA publishes (TLP: White). It declares the keys the rows are matched by: a regulation by
 name and version, a requirement by regulation and clause; a deployment whose requirements already repeat a
 clause within one regulation must merge them before the pack installs. Not yet here: the Arabic text (the
-binding one), the SAMA framework, and links from platform controls to these requirements.
+binding one; NCA publishes it only as scanned images) and the SAMA framework.
+
+`0003` (AG5-T1): the controls Attome itself enforces on a deployment, as ten technical `grc_control`s
+named `Attome: ...`, linked by 22 `grc_control_requirement`s to the ECC requirements they help meet. Each
+control names its evidence in `evidence_source`: an R11 collector (`collector:mfa_policy`,
+`collector:admin_count`, `collector:access_review_completion`, `collector:audit_verification`,
+`collector:backup_drill`, `collector:release_version`) or the platform feature behind it
+(`platform:security_roles`, `platform:key_rings`, `platform:http_middleware`,
+`platform:upgrade_rehearse`). Each link's `notes` say which part of the requirement this system covers and
+what stays the entity's (its policies, people, other systems, a WAF or TLS in front of the server); only
+this system's part is claimed. A link names its requirement by clause alone, so a deployment holding
+another regulation that repeats an ECC clause number gets a blocked plan, not a wrong link.
 
 ## bcm
 

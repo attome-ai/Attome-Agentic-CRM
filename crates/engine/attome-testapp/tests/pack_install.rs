@@ -364,5 +364,31 @@ fn the_grc_pack_installs_the_nca_ecc_once() {
             mfa.contains("\n2.2.3.2 Multi-factor authentication"),
             "{mfa}"
         );
+
+        // AG5-T1, `0003`: Attome's own ten controls, linked once each to the
+        // ECC requirements they help meet, with what the platform covers.
+        let (controls, links): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT COUNT(*) FROM grc_control \
+                      WHERE name LIKE 'Attome: %' AND is_active IS NOT FALSE), \
+                    (SELECT COUNT(*) FROM grc_control_requirement l \
+                       JOIN grc_control c ON c.id = l.control_id \
+                      WHERE c.name LIKE 'Attome: %' AND l.is_active IS NOT FALSE)",
+        )
+        .fetch_one(app.db())
+        .await
+        .expect("count the platform controls");
+        assert_eq!((controls, links), (10, 22));
+        let (source, note): (String, String) = sqlx::query_as(
+            "SELECT c.evidence_source, l.notes FROM grc_control_requirement l \
+               JOIN grc_control c ON c.id = l.control_id \
+               JOIN grc_requirement q ON q.id = l.requirement_id \
+              WHERE c.name = 'Attome: administrators sign in with a second factor' \
+                AND q.clause = '2-2-3'",
+        )
+        .fetch_one(app.db())
+        .await
+        .expect("read the MFA link");
+        assert_eq!(source, "collector:mfa_policy");
+        assert!(note.contains("2.2.3.2"), "{note}");
     });
 }
