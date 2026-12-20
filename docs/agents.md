@@ -497,7 +497,8 @@ PUT /api/v1/admin/ai/agents/{id}/customer-access
   "visitor_level": "read",
   "signed_in_level": "full",
   "blocked_entities": ["contract"],
-  "blocked_actions": ["customer.record.delete"]
+  "blocked_actions": ["customer.record.delete"],
+  "channel_sign_in": true
 }
 ```
 
@@ -527,7 +528,20 @@ PUT /api/v1/admin/ai/agents/{id}/customer-access
   its autonomy level for the agent.
 - Special-category fields (health, religion and the like) are never given to the model. One chat makes
   at most 50 changes of each kind a day and 10 a minute.
-- WhatsApp and SMS chats have no sign-in yet, so the person there has the visitor's access.
+- **Signing in on WhatsApp and SMS.** With `"channel_sign_in": true` (off by default; on the Customers
+  tab, *Let customers sign in on WhatsApp and SMS*), a person who sends `sign in` (or `log in`,
+  `تسجيل الدخول`) gets a six-digit code on the same number, and replying with just the code signs the
+  chat in. The code goes only to the one portal account linked to the contact the number belongs to
+  (`webportal_user.contact_ref`, from the crm pack): the number is a hint for whom to ask, never proof.
+  The person is told the same whether or not an account was found. A code works once, for one minute
+  and five tries; a thread is sent three codes an hour at most. An account with two-step sign-in, or
+  on a portal that requires it, never signs in this way: the channel cannot ask for the second step,
+  so those customers sign in on the website. The code is read before the message is stored: the
+  timeline shows `[sign-in code, not stored]`, and the model, the job queue and the logs never see it.
+  A sign-in made this way lasts 24 hours at most and ends with `sign out` (`تسجيل الخروج`), a sign-out
+  of all portal sessions, a password change or a disabled account. Off, or with no linked account,
+  the person there has the visitor's access. Tell customers in the agent's instructions that they can
+  send `sign in`.
 
 ## Agent performance
 

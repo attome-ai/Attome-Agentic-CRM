@@ -10,7 +10,7 @@ import { sdkFromApi } from '../../testing/sdk-from-api';
 const SETTING = '/api/v1/admin/ai/agents/a1/customer-access';
 const UNSET: CustomerAccess = {
   webportal_id: null, visitor_level: 'knowledge', signed_in_level: 'knowledge',
-  blocked_entities: [], blocked_actions: [], row_version: 0,
+  blocked_entities: [], blocked_actions: [], channel_sign_in: false, row_version: 0,
 };
 const PORTALS: AccessPortal[] = [
   { id: 'p1', name: 'Customers', keyword: 'customers', portal_type: 'authenticated', is_enabled: true },
@@ -82,7 +82,8 @@ describe('AiAgentCustomerAccessComponent (N18)', () => {
     click('[data-save]');
     expect(api.put).toHaveBeenCalledWith(SETTING, {
       webportal_id: 'p1', visitor_level: 'read', signed_in_level: 'full',
-      blocked_entities: ['sales_order'], blocked_actions: ['customer.record.delete'], row_version: 0,
+      blocked_entities: ['sales_order'], blocked_actions: ['customer.record.delete'],
+      channel_sign_in: false, row_version: 0,
     });
     expect(el.querySelector('[role="status"]')?.textContent).toContain('aiCustomerAccess.saved');
     // The next save carries the version the first one returned.
@@ -131,5 +132,14 @@ describe('AiAgentCustomerAccessComponent (N18)', () => {
 
   it('a portal serves customers only when it is enabled and has accounts', () => {
     expect(PORTALS.map(servesCustomers)).toEqual([true, false, false]);
+  });
+
+  it('lets customers sign in on WhatsApp and SMS only when ticked', () => {
+    const { api, el, click } = setup({ ...UNSET, webportal_id: 'p1', row_version: 1 });
+    const box = el.querySelector<HTMLInputElement>('[data-channel-sign-in]')!;
+    expect(box.checked).toBe(false);
+    click('[data-channel-sign-in]');
+    click('[data-save]');
+    expect(api.put).toHaveBeenLastCalledWith(SETTING, expect.objectContaining({ channel_sign_in: true }));
   });
 });

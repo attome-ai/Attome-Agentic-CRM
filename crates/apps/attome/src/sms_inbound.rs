@@ -177,6 +177,23 @@ async fn inbound(
         .clone()
         .unwrap_or_else(|| ("integration_system".to_owned(), system.id));
     let thread = thread_of(&state, &entity, record).await?;
+    // N18-T5: a sign-in code is read here and never stored or queued.
+    let code = match &sender {
+        Some((entity, id)) => {
+            crate::bot_channels::read_sign_in_code(
+                &state,
+                system.id,
+                (entity.as_str(), *id),
+                &message.body,
+            )
+            .await
+        }
+        None => None,
+    };
+    let stored = match code {
+        Some(_) => crate::bot_channels::SIGN_IN_CODE_HIDDEN,
+        None => message.body.as_str(),
+    };
     attome_notification::communication::write_communication(
         &state,
         &ctx,
@@ -188,7 +205,7 @@ async fn inbound(
         std::slice::from_ref(&message.from),
         &[],
         "SMS",
-        &message.body,
+        stored,
         None,
         thread,
         None,
@@ -208,12 +225,17 @@ async fn inbound(
                 party_entity: entity.clone(),
                 party_id: *id,
                 from: message.from.clone(),
-                text: message.body.clone(),
+                text: if code.is_some() {
+                    String::new()
+                } else {
+                    message.body.clone()
+                },
                 message_id: message
                     .provider_message_id
                     .clone()
                     .unwrap_or_else(|| Uuid::now_v7().to_string()),
                 received_at: Utc::now(),
+                sign_in: code,
             },
         )
         .await

@@ -160,6 +160,11 @@ export class AiAgentCustomerAccessComponent {
     if (!blocked.includes(name)) this.edit({ blocked_entities: [...blocked, name] });
   }
 
+  /** Whether customers may sign in on WhatsApp and SMS with a one-time code. */
+  setChannelSignIn(on: boolean): void {
+    this.edit({ channel_sign_in: on });
+  }
+
   unblockEntity(name: string): void {
     this.edit({ blocked_entities: (this.draft()?.blocked_entities ?? []).filter(e => e !== name) });
   }
@@ -179,6 +184,7 @@ export class AiAgentCustomerAccessComponent {
       signed_in_level:  draft.signed_in_level,
       blocked_entities: draft.blocked_entities,
       blocked_actions:  draft.blocked_actions,
+      channel_sign_in:  draft.channel_sign_in,
       row_version:      draft.row_version,
     };
     this.busy.set(true);

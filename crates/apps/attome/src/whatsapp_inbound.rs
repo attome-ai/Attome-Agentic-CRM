@@ -273,6 +273,17 @@ async fn record_inbound(
     let (entity, record) = party_of(state, &ctx, principal, system, &phone).await?;
     let thread = thread_of(state, &entity, record).await?;
     let text = message_text(message);
+    // N18-T5: a sign-in code is read here and never stored or queued.
+    let code = if entity == "integration_system" {
+        None
+    } else {
+        crate::bot_channels::read_sign_in_code(state, system.id, (entity.as_str(), record), &text)
+            .await
+    };
+    let stored = match code {
+        Some(_) => crate::bot_channels::SIGN_IN_CODE_HIDDEN,
+        None => text.as_str(),
+    };
     attome_notification::communication::write_communication(
         state,
         &ctx,
@@ -284,7 +295,7 @@ async fn record_inbound(
         std::slice::from_ref(&phone),
         &[],
         "WhatsApp",
-        &text,
+        stored,
         None,
         thread,
         None,
@@ -305,9 +316,14 @@ async fn record_inbound(
                     party_entity: entity.clone(),
                     party_id: record,
                     from: phone.clone(),
-                    text: text.clone(),
+                    text: if code.is_some() {
+                        String::new()
+                    } else {
+                        text.clone()
+                    },
                     message_id: message.id.clone(),
                     received_at: message.at.unwrap_or_else(Utc::now),
+                    sign_in: code,
                 },
             )
             .await

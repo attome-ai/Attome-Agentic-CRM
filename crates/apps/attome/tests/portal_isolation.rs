@@ -4881,6 +4881,132 @@ async fn n18_a_sign_in_code_works_once_and_a_chat_keeps_its_customer() {
     assert!(sign_in(&chat, &again).await.is_ok());
 }
 
+/// Keeps the last sign-in code it was asked to send, as a phone would.
+#[derive(Default)]
+struct Codes(std::sync::Mutex<Option<String>>);
+
+impl Codes {
+    fn take(&self) -> Option<String> {
+        self.0.lock().unwrap().take()
+    }
+}
+
+impl attome_auth::otp::OtpSender for Codes {
+    fn send(
+        &self,
+        _user_id: Uuid,
+        _channel: attome_auth::otp::OtpChannel,
+        code: &str,
+    ) -> impl std::future::Future<Output = Result<(), attome_types::AppError>> + Send {
+        *self.0.lock().unwrap() = Some(code.to_owned());
+        std::future::ready(Ok(()))
+    }
+}
+
+async fn send_code(w: &World, chat: &BotChat, account: Uuid, codes: &Codes) -> Option<Uuid> {
+    attome_ai::customer_access::issue_sign_in_code(
+        &w.fx.xrm,
+        chat.session,
+        account,
+        attome_auth::otp::OtpChannel::Sms,
+        codes,
+    )
+    .await
+    .expect("issue a code")
+}
+
+async fn enter_code(w: &World, chat: &BotChat, account: Uuid, code: &str) -> bool {
+    attome_ai::customer_access::finish_sign_in_code(&w.fx.xrm, chat.session, account, code)
+        .await
+        .expect("check a code")
+}
+
+/// N18-T5: on WhatsApp and SMS a code sent to the customer signs them in, once.
+/// No code goes out while the setting is off, to another portal's account or
+/// to an account with two-step sign-in. Signing out ends the chat's own sign-in.
+#[tokio::test]
+async fn n18_a_code_on_the_channel_signs_in_once_and_signing_out_ends_it() {
+    let (w, model) = skip_if_no_db!(bot_world().await);
+    let agent = Uuid::now_v7();
+    let chat = bot_chat(&w, agent).await;
+    let codes = Codes::default();
+    let set = async |channel_sign_in: bool| {
+        admin(
+            &w.fx,
+            "PUT",
+            &format!("/api/v1/admin/ai/agents/{agent}/customer-access"),
+            Some(json!({
+                "webportal_id": w.a.id, "visitor_level": "knowledge", "signed_in_level": "read",
+                "channel_sign_in": channel_sign_in,
+            })),
+        )
+        .await
+    };
+
+    let stored = set(false).await;
+    assert_eq!(stored["channel_sign_in"], false, "{stored}");
+    assert_eq!(send_code(&w, &chat, w.a1.user, &codes).await, None);
+    assert!(codes.take().is_none(), "off: nothing is sent");
+
+    set(true).await;
+    assert_eq!(send_code(&w, &chat, w.b1.user, &codes).await, None);
+    assert!(codes.take().is_none(), "another portal's account");
+    sqlx::query("UPDATE webportal_credential SET mfa_enabled = TRUE WHERE webportal_user_id = $1")
+        .bind(w.a2.user)
+        .execute(&w.fx.base.db)
+        .await
+        .unwrap();
+    assert_eq!(send_code(&w, &chat, w.a2.user, &codes).await, None);
+    assert!(codes.take().is_none(), "two-step sign-in");
+
+    assert_eq!(
+        send_code(&w, &chat, w.a1.user, &codes).await,
+        Some(w.a1.user)
+    );
+    let code = codes.take().expect("a code went out");
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    assert!(!enter_code(&w, &chat, w.a1.user, wrong).await);
+    assert!(
+        !enter_code(&w, &chat, w.a2.user, &code).await,
+        "another account"
+    );
+    assert!(enter_code(&w, &chat, w.a1.user, &code).await);
+    assert!(!enter_code(&w, &chat, w.a1.user, &code).await, "used once");
+
+    bot_ask(&w, &chat, "what are my cases?").await;
+    assert_eq!(
+        model.offered(),
+        [
+            "customer.record.get",
+            "customer.record.list",
+            "customer.record.types"
+        ]
+    );
+
+    let family: Uuid = sqlx::query_scalar(
+        "SELECT family_id FROM agent_session_customer WHERE agent_session_id = $1 AND own_family",
+    )
+    .bind(chat.session)
+    .fetch_one(&w.fx.base.db)
+    .await
+    .expect("the chat's own sign-in");
+    assert!(
+        attome_ai::customer_access::sign_out(&w.fx.xrm, chat.session)
+            .await
+            .unwrap()
+    );
+    let revoked: bool = sqlx::query_scalar(
+        "SELECT bool_and(revoked_at IS NOT NULL) FROM webportal_refresh_token WHERE family_id = $1",
+    )
+    .bind(family)
+    .fetch_one(&w.fx.base.db)
+    .await
+    .unwrap();
+    assert!(revoked, "signing out ends the chat's own sign-in");
+    bot_ask(&w, &chat, "and now?").await;
+    assert!(model.offered().is_empty(), "{:?}", model.offered());
+}
+
 /// A person who is not signed in gets what the portal's visitor role grants:
 /// the rows its literal conditions name, never a change or a removal.
 #[tokio::test]

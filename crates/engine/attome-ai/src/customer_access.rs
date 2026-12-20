@@ -18,10 +18,20 @@
 //! sign-in and the role again for every step of a turn and for every action,
 //! so a change, a sign-out or a disabled account applies to the next one, in
 //! chats already open too.
+//!
+//! **Signing in.** Web chat redeems a code the signed-in portal page hands it
+//! ([`sign_in`]). WhatsApp and SMS have no page: when the setting allows it
+//! (`channel_sign_in`), the person asks to sign in, the account linked to the
+//! record their message came from is sent a one-time code on the same channel
+//! ([`send_sign_in_code`]), and the code they send back signs them in
+//! ([`finish_sign_in_code`]). The channel handler reads the code before
+//! anything is stored, so it never reaches the model, the transcript or a log.
 
 use attome_audit::AuditOperation;
 use attome_audit::security::{MandatoryCategory, SecurityEvent, write_security_event};
+use attome_auth::otp::{OtpChannel, OtpOutcome, OtpSender};
 use attome_core::EngineState;
+use attome_db::Tx;
 use attome_portal::assistant::{self, BotCaller, SignIn};
 use attome_server::authz::{Authorized, Privilege, area};
 use attome_types::{AppError, ErrorResponse};
@@ -92,6 +102,9 @@ pub struct CustomerAccess {
     pub blocked_entities: Vec<String>,
     /// Actions the bot never takes, e.g. `customer.record.delete`.
     pub blocked_actions: Vec<String>,
+    /// Whether a customer may sign in on WhatsApp or SMS with a one-time code
+    /// sent to the number their message came from. Off by default.
+    pub channel_sign_in: bool,
     /// 0 until the setting is first saved.
     pub row_version: i64,
 }
@@ -110,6 +123,9 @@ pub struct SetCustomerAccess {
     pub blocked_entities: Vec<String>,
     #[serde(default)]
     pub blocked_actions: Vec<String>,
+    /// Lets a customer sign in on WhatsApp or SMS with a one-time code.
+    #[serde(default)]
+    pub channel_sign_in: bool,
     /// The `row_version` read; a stale one is refused with 409.
     #[serde(default)]
     pub row_version: Option<i64>,
@@ -122,11 +138,12 @@ struct AccessRow {
     signed_in_level: String,
     blocked_entities: Vec<String>,
     blocked_actions: Vec<String>,
+    channel_sign_in: bool,
     row_version: i64,
 }
 
 const ACCESS_COLUMNS: &str = "webportal_id, visitor_level, signed_in_level, blocked_entities, \
-     blocked_actions, row_version";
+     blocked_actions, channel_sign_in, row_version";
 
 impl From<AccessRow> for CustomerAccess {
     fn from(row: AccessRow) -> Self {
@@ -136,6 +153,7 @@ impl From<AccessRow> for CustomerAccess {
             signed_in_level: AccessLevel::from_stored(&row.signed_in_level),
             blocked_entities: row.blocked_entities,
             blocked_actions: row.blocked_actions,
+            channel_sign_in: row.channel_sign_in,
             row_version: row.row_version,
         }
     }
@@ -198,7 +216,8 @@ pub(crate) async fn resolve(db: &PgPool, session_id: Uuid) -> Result<Option<Reso
     let mut conn = db.acquire().await.map_err(AppError::internal)?;
     let row: Option<SessionAccessRow> = sqlx::query_as(
         "SELECT a.webportal_id, a.visitor_level, a.signed_in_level, a.blocked_entities, \
-                a.blocked_actions, a.row_version, c.webportal_id AS customer_portal, \
+                a.blocked_actions, a.channel_sign_in, a.row_version, \
+                c.webportal_id AS customer_portal, \
                 c.webportal_user_id, c.auth_epoch, c.family_id \
            FROM agent_session s \
            JOIN customer_bot_access a ON a.agent_definition_ref = s.agent_definition_ref \
@@ -298,15 +317,51 @@ pub async fn sign_in(state: &EngineState, session_id: Uuid, code: &str) -> Resul
     .fetch_one(&mut *tx)
     .await
     .map_err(AppError::internal)?;
-    if !serves || assistant::signed_in(&mut tx, &sign_in).await?.is_none() {
+    if !serves {
         return Err(refused());
     }
+    bind(
+        state,
+        tx,
+        session_id,
+        sign_in,
+        false,
+        "portal customer signed in to the chat assistant",
+    )
+    .await
+}
+
+/// Binds `sign_in` to the chat `session_id` and commits `tx`. `own_family` is
+/// true for a sign-in the chat opened itself, which ends with the chat's
+/// sign-out; a sign-in handed over from the portal page belongs to the page.
+async fn bind(
+    state: &EngineState,
+    mut tx: Tx<'_>,
+    session_id: Uuid,
+    sign_in: SignIn,
+    own_family: bool,
+    how: &'static str,
+) -> Result<(), AppError> {
+    if assistant::signed_in(&mut tx, &sign_in).await?.is_none() {
+        return Err(AppError::Validation(
+            "the sign-in code is not valid or has expired".to_owned(),
+        ));
+    }
+    let before: Option<(Uuid, bool)> = sqlx::query_as(
+        "SELECT family_id, own_family FROM agent_session_customer \
+          WHERE agent_session_id = $1 FOR UPDATE",
+    )
+    .bind(session_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
     let bound = sqlx::query(
         "INSERT INTO agent_session_customer \
-           (agent_session_id, webportal_id, webportal_user_id, auth_epoch, family_id) \
-         VALUES ($1, $2, $3, $4, $5) \
+           (agent_session_id, webportal_id, webportal_user_id, auth_epoch, family_id, own_family) \
+         VALUES ($1, $2, $3, $4, $5, $6) \
          ON CONFLICT (agent_session_id) DO UPDATE SET \
-           auth_epoch = EXCLUDED.auth_epoch, family_id = EXCLUDED.family_id, verified_at = NOW() \
+           auth_epoch = EXCLUDED.auth_epoch, family_id = EXCLUDED.family_id, \
+           own_family = EXCLUDED.own_family, verified_at = NOW() \
          WHERE agent_session_customer.webportal_user_id = EXCLUDED.webportal_user_id \
            AND agent_session_customer.webportal_id = EXCLUDED.webportal_id",
     )
@@ -315,6 +370,7 @@ pub async fn sign_in(state: &EngineState, session_id: Uuid, code: &str) -> Resul
     .bind(sign_in.webportal_user_id)
     .bind(sign_in.auth_epoch)
     .bind(sign_in.family_id)
+    .bind(own_family)
     .execute(&mut *tx)
     .await
     .map_err(AppError::internal)?;
@@ -322,6 +378,12 @@ pub async fn sign_in(state: &EngineState, session_id: Uuid, code: &str) -> Resul
         return Err(AppError::Conflict(
             "this chat belongs to another signed-in customer; start a new chat",
         ));
+    }
+    // The chat's own earlier sign-in for the same customer is replaced: end it.
+    if let Some((family, true)) = before
+        && family != sign_in.family_id
+    {
+        assistant::close_chat_sign_in(&mut tx, family).await?;
     }
     write_security_event(
         &mut tx,
@@ -334,11 +396,232 @@ pub async fn sign_in(state: &EngineState, session_id: Uuid, code: &str) -> Resul
             Some(sign_in.webportal_user_id),
         )
         .portal_actor(sign_in.webportal_user_id)
-        .named("portal customer signed in to the chat assistant"),
+        .named(how),
     )
     .await?;
     attome_db::tx::commit(tx).await?;
     Ok(())
+}
+
+/// What a one-time code for the chat `session_id` is for: a code is good for
+/// one chat only.
+fn code_purpose(session_id: Uuid) -> String {
+    format!("chat_sign_in:{session_id}")
+}
+
+/// The portal of a channel session whose setting lets customers sign in with
+/// a code sent on the channel.
+async fn code_sign_in_portal(
+    conn: &mut sqlx::PgConnection,
+    session_id: Uuid,
+) -> Result<Option<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "SELECT a.webportal_id FROM agent_session s \
+           JOIN customer_bot_access a ON a.agent_definition_ref = s.agent_definition_ref \
+          WHERE s.id = $1 AND s.integration_system_id IS NOT NULL AND a.channel_sign_in",
+    )
+    .bind(session_id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(AppError::internal)
+}
+
+/// Whether customers may sign in to the chat `session_id` with a code sent on
+/// its channel.
+pub async fn code_sign_in_offered(state: &EngineState, session_id: Uuid) -> Result<bool, AppError> {
+    let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
+    Ok(code_sign_in_portal(&mut conn, session_id).await?.is_some())
+}
+
+/// Sends a sign-in code for the chat `session_id` to the person a WhatsApp or
+/// SMS message came from, when the setting allows it and exactly one account
+/// of its portal is linked to `party`, the sender's record. The account the
+/// code went to, or `None`. The person is told the same either way, so a
+/// number does not reveal whether it has an account.
+pub async fn send_sign_in_code<S: OtpSender>(
+    state: &EngineState,
+    session_id: Uuid,
+    party: (&str, Uuid),
+    channel: OtpChannel,
+    sender: &S,
+) -> Result<Option<Uuid>, AppError> {
+    let account = {
+        let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
+        let Some(portal) = code_sign_in_portal(&mut conn, session_id).await? else {
+            return Ok(None);
+        };
+        let registry = std::sync::Arc::clone(&state.entities.load());
+        assistant::account_for_party(&mut conn, &registry, portal, party).await?
+    };
+    match account {
+        Some(account) => issue_sign_in_code(state, session_id, account, channel, sender).await,
+        None => Ok(None),
+    }
+}
+
+/// Sends `account` a sign-in code for the chat `session_id`, when the setting
+/// allows it and the account may sign in this way (no two-step sign-in, which
+/// a channel cannot carry out). Earlier codes for the chat stop working.
+pub async fn issue_sign_in_code<S: OtpSender>(
+    state: &EngineState,
+    session_id: Uuid,
+    account: Uuid,
+    channel: OtpChannel,
+    sender: &S,
+) -> Result<Option<Uuid>, AppError> {
+    {
+        let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
+        let Some(portal) = code_sign_in_portal(&mut conn, session_id).await? else {
+            return Ok(None);
+        };
+        if !assistant::code_sign_in_allowed(&mut conn, portal, account).await? {
+            return Ok(None);
+        }
+    }
+    attome_auth::otp::issue(
+        &state.base.db,
+        &state.base.pepper_ring(),
+        sender,
+        account,
+        &code_purpose(session_id),
+        channel,
+    )
+    .await?;
+    Ok(Some(account))
+}
+
+/// Signs `account` in to the chat `session_id` when `presented` is the code
+/// [`issue_sign_in_code`] sent: once, in time and within its tries. Whether it
+/// did. A chat that already speaks for another customer stays with them
+/// (`Conflict`).
+pub async fn finish_sign_in_code(
+    state: &EngineState,
+    session_id: Uuid,
+    account: Uuid,
+    presented: &str,
+) -> Result<bool, AppError> {
+    let ring = state.base.pepper_ring();
+    let outcome = attome_auth::otp::verify(
+        &state.base.db,
+        &ring,
+        account,
+        &code_purpose(session_id),
+        presented,
+    )
+    .await?;
+    if outcome != OtpOutcome::Verified {
+        return Ok(false);
+    }
+    let mut tx = attome_db::tx::begin(&state.base.db).await?;
+    let Some(portal) = code_sign_in_portal(&mut tx, session_id).await? else {
+        return Ok(false);
+    };
+    let Some(sign_in) = assistant::open_chat_sign_in(&mut tx, &ring, portal, account).await? else {
+        return Ok(false);
+    };
+    match bind(
+        state,
+        tx,
+        session_id,
+        sign_in,
+        true,
+        "portal customer signed in to the chat assistant with a code sent on the channel",
+    )
+    .await
+    {
+        Ok(()) => Ok(true),
+        Err(AppError::Validation(_)) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// Ends the chat's sign-in; whether it had one. A sign-in the chat opened
+/// itself ends with it; one handed over from the portal page leaves the page
+/// signed in.
+pub async fn sign_out(state: &EngineState, session_id: Uuid) -> Result<bool, AppError> {
+    let mut tx = attome_db::tx::begin(&state.base.db).await?;
+    let ended: Option<(Uuid, Uuid, bool)> = sqlx::query_as(
+        "DELETE FROM agent_session_customer WHERE agent_session_id = $1 \
+         RETURNING webportal_user_id, family_id, own_family",
+    )
+    .bind(session_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
+    let Some((user, family, own)) = ended else {
+        return Ok(false);
+    };
+    if own {
+        assistant::close_chat_sign_in(&mut tx, family).await?;
+    }
+    write_security_event(
+        &mut tx,
+        &attome_audit::audit_service(state),
+        SecurityEvent::new(
+            MandatoryCategory::Security,
+            AuditOperation::Logout,
+            Uuid::nil(),
+            "webportal_user",
+            Some(user),
+        )
+        .portal_actor(user)
+        .named("portal customer signed out of the chat assistant"),
+    )
+    .await?;
+    attome_db::tx::commit(tx).await?;
+    Ok(true)
+}
+
+/// `text` without case, spaces at the ends or closing punctuation.
+fn plain(text: &str) -> String {
+    text.trim()
+        .trim_end_matches(['.', '!', '?', '\u{061F}'])
+        .trim()
+        .to_lowercase()
+}
+
+/// Whether a message asks to sign in, in English or Arabic. Pure.
+pub fn asks_to_sign_in(text: &str) -> bool {
+    matches!(
+        plain(text).as_str(),
+        "sign in"
+            | "signin"
+            | "sign me in"
+            | "log in"
+            | "login"
+            | "تسجيل الدخول"
+            | "تسجيل دخول"
+            | "سجل دخولي"
+            | "دخول"
+    )
+}
+
+/// Whether a message asks to sign out, in English or Arabic. Pure.
+pub fn asks_to_sign_out(text: &str) -> bool {
+    matches!(
+        plain(text).as_str(),
+        "sign out"
+            | "signout"
+            | "sign me out"
+            | "log out"
+            | "logout"
+            | "تسجيل الخروج"
+            | "تسجيل خروج"
+            | "سجل خروجي"
+            | "خروج"
+    )
+}
+
+/// Whether a message is only a six-digit code (Arabic digits too, spaces and
+/// dashes allowed). Pure.
+pub fn looks_like_code(text: &str) -> bool {
+    let text = text.trim();
+    text.chars().all(|c| {
+        c.is_whitespace()
+            || c == '-'
+            || c.is_ascii_digit()
+            || matches!(c, '\u{0660}'..='\u{0669}' | '\u{06F0}'..='\u{06F9}')
+    }) && attome_auth::otp::normalize_digits(text).len() == 6
 }
 
 /// Checks what can be checked without the database. Pure.
@@ -396,6 +679,7 @@ async fn get_access(
             signed_in_level: AccessLevel::Knowledge,
             blocked_entities: Vec::new(),
             blocked_actions: Vec::new(),
+            channel_sign_in: false,
             row_version: 0,
         },
         CustomerAccess::from,
@@ -405,8 +689,9 @@ async fn get_access(
 /// Set what a customer-facing agent may do
 ///
 /// Sets the web portal the agent serves and how far it goes for visitors and for signed-in customers
-/// (`knowledge`, `read` or `full`, within their portal role). Applies to the next message, in open
-/// chats too. AI administrators only. Audited.
+/// (`knowledge`, `read` or `full`, within their portal role), and whether customers may sign in on
+/// WhatsApp and SMS with a one-time code. Applies to the next message, in open chats too. AI
+/// administrators only. Audited.
 #[utoipa::path(
     put,
     path = "/api/v1/admin/ai/agents/{id}/customer-access",
@@ -467,13 +752,14 @@ async fn set_access(
     let row: AccessRow = sqlx::query_as(&format!(
         "INSERT INTO customer_bot_access \
            (agent_definition_ref, webportal_id, visitor_level, signed_in_level, \
-            blocked_entities, blocked_actions, updated_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7) \
+            blocked_entities, blocked_actions, channel_sign_in, updated_by) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
          ON CONFLICT (agent_definition_ref) DO UPDATE SET \
            webportal_id = EXCLUDED.webportal_id, visitor_level = EXCLUDED.visitor_level, \
            signed_in_level = EXCLUDED.signed_in_level, \
            blocked_entities = EXCLUDED.blocked_entities, \
-           blocked_actions = EXCLUDED.blocked_actions, updated_by = EXCLUDED.updated_by, \
+           blocked_actions = EXCLUDED.blocked_actions, \
+           channel_sign_in = EXCLUDED.channel_sign_in, updated_by = EXCLUDED.updated_by, \
            updated_at = now(), row_version = customer_bot_access.row_version + 1 \
          RETURNING {ACCESS_COLUMNS}"
     ))
@@ -483,6 +769,7 @@ async fn set_access(
     .bind(body.signed_in_level.as_str())
     .bind(&body.blocked_entities)
     .bind(&body.blocked_actions)
+    .bind(body.channel_sign_in)
     .bind(ctx.user_id)
     .fetch_one(&mut *tx)
     .await
@@ -500,12 +787,13 @@ async fn set_access(
         .named("ai.customer_access.set")
         .comment(format!(
             "agent {agent_id}: visitors {}, signed-in customers {}, portal {}; {} entities and \
-             {} actions blocked",
+             {} actions blocked; sign-in by code on WhatsApp and SMS {}",
             body.visitor_level.as_str(),
             body.signed_in_level.as_str(),
             body.webportal_id,
             body.blocked_entities.len(),
             body.blocked_actions.len(),
+            if body.channel_sign_in { "on" } else { "off" },
         )),
     )
     .await?;
@@ -577,9 +865,40 @@ mod tests {
             signed_in_level: AccessLevel::Full,
             blocked_entities: Vec::new(),
             blocked_actions: actions.iter().map(|a| (*a).to_owned()).collect(),
+            channel_sign_in: false,
             row_version: None,
         };
         assert!(validate(&body(&[CUSTOMER_RECORD_DELETE])).is_ok());
         assert!(validate(&body(&["record.delete"])).is_err());
+    }
+
+    #[test]
+    fn sign_in_and_out_are_asked_in_english_and_arabic() {
+        for asked in [
+            "sign in",
+            "Sign in!",
+            " LOGIN ",
+            "تسجيل الدخول",
+            "سجل دخولي؟",
+        ] {
+            assert!(asks_to_sign_in(asked), "{asked}");
+            assert!(!asks_to_sign_out(asked), "{asked}");
+        }
+        for asked in ["sign out", "Log out.", "تسجيل الخروج"] {
+            assert!(asks_to_sign_out(asked), "{asked}");
+            assert!(!asks_to_sign_in(asked), "{asked}");
+        }
+        // A sentence is a question for the bot, not a request to sign in.
+        assert!(!asks_to_sign_in("how do I sign in to the portal?"));
+    }
+
+    #[test]
+    fn only_a_bare_six_digit_message_is_a_code() {
+        for code in ["123456", " 123 456 ", "123-456", "١٢٣٤٥٦"] {
+            assert!(looks_like_code(code), "{code}");
+        }
+        for text in ["12345", "1234567", "my code is 123456", "order 123456", ""] {
+            assert!(!looks_like_code(text), "{text}");
+        }
     }
 }

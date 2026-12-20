@@ -82,9 +82,28 @@ pub async fn issue_family(
     webportal_id: Uuid,
     user_id: Uuid,
 ) -> Result<Issued, AppError> {
-    let family_id = Uuid::now_v7();
     let absolute = Utc::now() + Duration::seconds(REFRESH_ABSOLUTE_SECS);
-    let bearer = insert(conn, ring, family_id, webportal_id, user_id, absolute).await?;
+    issue_family_until(conn, ring, webportal_id, user_id, absolute).await
+}
+
+/// Starts a new family that ends at `family_expires_at` at the latest.
+pub async fn issue_family_until(
+    conn: &mut PgConnection,
+    ring: &PepperRing,
+    webportal_id: Uuid,
+    user_id: Uuid,
+    family_expires_at: DateTime<Utc>,
+) -> Result<Issued, AppError> {
+    let family_id = Uuid::now_v7();
+    let bearer = insert(
+        conn,
+        ring,
+        family_id,
+        webportal_id,
+        user_id,
+        family_expires_at,
+    )
+    .await?;
     Ok(Issued { family_id, bearer })
 }
 

@@ -31,6 +31,15 @@
     </div>
 
     <div class="au-field">
+      <label>
+        <input #channelSignIn type="checkbox" data-channel-sign-in aria-describedby="ca-channel-sign-in-hint"
+               [checked]="d.channel_sign_in" (change)="setChannelSignIn(channelSignIn.checked)" />
+        {{ 'aiCustomerAccess.channelSignIn' | translate }}
+      </label>
+      <span id="ca-channel-sign-in-hint" class="au-muted">{{ 'aiCustomerAccess.channelSignInHint' | translate }}</span>
+    </div>
+
+    <div class="au-field">
       <label for="ca-visitor">{{ 'aiCustomerAccess.visitor' | translate }}</label>
       <select #visitor id="ca-visitor" aria-describedby="ca-visitor-hint"
               (change)="setLevel('visitor_level', visitor.value)">

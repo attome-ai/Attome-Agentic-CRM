@@ -11,6 +11,14 @@
 //! ([`redeem_code`]). What is kept is the sign-in itself (its epoch and refresh
 //! family), checked again on every use ([`signed_in`]), so signing out of the
 //! portal ends the bot's access too.
+//!
+//! On WhatsApp and SMS there is no portal page. There the chat finds the one
+//! account linked to the sender's contact ([`account_for_party`]: a hint, never
+//! proof), sends that number a one-time code, and a right code opens a sign-in
+//! of its own ([`open_chat_sign_in`]), which ends after [`CHAT_SIGN_IN_SECS`]
+//! and with everything that ends a portal sign-in. An account with two-step
+//! sign-in, or on a portal that requires it, never signs in this way: the
+//! channel cannot ask for the second step.
 
 use std::sync::Arc;
 
@@ -28,6 +36,9 @@ use crate::{policy, secret, signup};
 
 /// How long a code lives: the page hands it straight to the chat.
 pub const CODE_TTL_SECS: i64 = 120;
+
+/// How long a sign-in by a code sent on WhatsApp or SMS lasts at most.
+pub const CHAT_SIGN_IN_SECS: i64 = 24 * 60 * 60;
 
 /// The name a visitor's changes carry in the audit trail.
 const VISITOR_LABEL: &str = "Visitor";
@@ -130,6 +141,104 @@ async fn live_portal(conn: &mut PgConnection, id: Uuid) -> Result<Option<PortalD
         Err(AppError::NotFound) => Ok(None),
         Err(e) => Err(e),
     }
+}
+
+/// The one live account of portal `portal_id` linked to the record a WhatsApp
+/// or SMS message came from (`webportal_user.contact_ref`, from the crm pack).
+/// `None` when there is none, more than one, or no such link in today's
+/// metadata. A hint for whom to send a code, never a sign-in by itself.
+pub async fn account_for_party(
+    conn: &mut PgConnection,
+    registry: &EntityMetaRegistry,
+    portal_id: Uuid,
+    party: (&str, Uuid),
+) -> Result<Option<Uuid>, AppError> {
+    let linked = registry
+        .get("webportal_user")
+        .is_some_and(|meta| meta.attrs.iter().any(|a| a.logicalname == "contact_ref"));
+    if party.0 != "contact" || !linked {
+        return Ok(None);
+    }
+    let found: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT u.id FROM webportal_user u \
+           JOIN webportal_credential c ON c.webportal_user_id = u.id \
+          WHERE u.webportal_ref = $1 AND u.contact_ref = $2 \
+            AND u.is_active IS NOT FALSE AND u.status = 'active' \
+          LIMIT 2",
+    )
+    .bind(portal_id)
+    .bind(party.1)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(match found.as_slice() {
+        [one] => Some(*one),
+        _ => None,
+    })
+}
+
+/// Whether `user_id` may sign in to a chat with a code sent on the channel:
+/// a live, active account of a live portal, with no two-step sign-in of its
+/// own and on a portal that does not require one.
+pub async fn code_sign_in_allowed(
+    conn: &mut PgConnection,
+    portal_id: Uuid,
+    user_id: Uuid,
+) -> Result<bool, AppError> {
+    let Some(portal) = live_portal(&mut *conn, portal_id).await? else {
+        return Ok(false);
+    };
+    if portal.mfa_policy == crate::provision::MfaPolicy::Required {
+        return Ok(false);
+    }
+    let allowed: Option<bool> = sqlx::query_scalar(
+        "SELECT NOT COALESCE(c.mfa_enabled, FALSE) FROM webportal_user u \
+           JOIN webportal_credential c ON c.webportal_user_id = u.id \
+          WHERE u.id = $1 AND u.webportal_ref = $2 \
+            AND u.is_active IS NOT FALSE AND u.status = 'active'",
+    )
+    .bind(user_id)
+    .bind(portal_id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(allowed == Some(true))
+}
+
+/// Opens a sign-in for `user_id` after a right code: a refresh family of its
+/// own that ends after [`CHAT_SIGN_IN_SECS`]. Its token is never handed to
+/// anyone; the family only lets [`signed_in`] admit the chat, and a sign-out
+/// of every session, a password change or a disabled account ends it as any
+/// other. `None` when the account may not sign in this way.
+pub async fn open_chat_sign_in(
+    conn: &mut PgConnection,
+    ring: &PepperRing,
+    portal_id: Uuid,
+    user_id: Uuid,
+) -> Result<Option<SignIn>, AppError> {
+    if !code_sign_in_allowed(&mut *conn, portal_id, user_id).await? {
+        return Ok(None);
+    }
+    let until = Utc::now() + Duration::seconds(CHAT_SIGN_IN_SECS);
+    let issued = crate::refresh::issue_family_until(conn, ring, portal_id, user_id, until).await?;
+    let auth_epoch: i32 = sqlx::query_scalar(
+        "SELECT auth_epoch FROM webportal_credential WHERE webportal_user_id = $1",
+    )
+    .bind(user_id)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(Some(SignIn {
+        webportal_id: portal_id,
+        webportal_user_id: user_id,
+        auth_epoch,
+        family_id: issued.family_id,
+    }))
+}
+
+/// Ends a sign-in [`open_chat_sign_in`] opened.
+pub async fn close_chat_sign_in(conn: &mut PgConnection, family_id: Uuid) -> Result<(), AppError> {
+    crate::refresh::revoke_family(conn, family_id).await
 }
 
 /// Whether `id` names a portal a bot can act on.
