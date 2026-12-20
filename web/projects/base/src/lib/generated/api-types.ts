@@ -6604,10 +6604,33 @@ export interface paths {
         };
         /**
          * An extension's runs
-         * @description Y10-T6: the latest 200 runs, newest first, with time, fuel, result and
-         *     masked log lines.
+         * @description Y10-T6: the latest 200 runs, newest first, with time, fuel, memory,
+         *     result, masked log lines and, for a failed run, where it stopped.
          */
         get: operations["list_extension_runs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/extensions/{name}/runs/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tail an extension's runs
+         * @description AE2-T4: a Server-Sent Events stream of the extension's runs as they are
+         *     logged: `hello` first, then one `run` event per new run (its data is the
+         *     run, as the run list answers it). It ends after 30 minutes; the browser
+         *     reconnects.
+         */
+        get: operations["tail_extension_runs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -46999,13 +47022,23 @@ export interface components {
             /** Format: int32 */
             duration_ms: number;
             error?: string | null;
+            error_at?: null | components["schemas"]["SourcePlace"];
             /** Format: int64 */
             fuel_used: number;
             /** Format: uuid */
             id: string;
             is_test: boolean;
-            /** @description `[{level, message}]`, secrets masked. */
+            /**
+             * @description `[{level, message}]`, secrets masked. A WASI module's standard error
+             *     (a Javy module's `console.log`) comes as level `output`.
+             */
             logs: Record<string, never>;
+            /**
+             * Format: int64
+             * @description AE2-T4: the most linear memory the run held, in bytes (0 for a run
+             *     logged before it was measured).
+             */
+            memory_peak_bytes: number;
             ok: boolean;
             /** Format: date-time */
             started_at: string;
@@ -57560,13 +57593,23 @@ export interface components {
                 /** Format: int32 */
                 duration_ms: number;
                 error?: string | null;
+                error_at?: null | components["schemas"]["SourcePlace"];
                 /** Format: int64 */
                 fuel_used: number;
                 /** Format: uuid */
                 id: string;
                 is_test: boolean;
-                /** @description `[{level, message}]`, secrets masked. */
+                /**
+                 * @description `[{level, message}]`, secrets masked. A WASI module's standard error
+                 *     (a Javy module's `console.log`) comes as level `output`.
+                 */
                 logs: Record<string, never>;
+                /**
+                 * Format: int64
+                 * @description AE2-T4: the most linear memory the run held, in bytes (0 for a run
+                 *     logged before it was measured).
+                 */
+                memory_peak_bytes: number;
                 ok: boolean;
                 /** Format: date-time */
                 started_at: string;
@@ -71803,6 +71846,14 @@ export interface components {
             entities: components["schemas"]["SourceEntity"][];
             /** @description A24-T3: the source's people, for the mapping's users part. */
             users?: components["schemas"]["SourceUser"][];
+        };
+        /** @description AE2-T4: a place in an extension's source. */
+        SourcePlace: {
+            /** Format: int32 */
+            column?: number | null;
+            file: string;
+            /** Format: int32 */
+            line: number;
         };
         /** @description A source document to post through its rule. */
         SourcePosting: {
@@ -96480,6 +96531,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PaginatedResponse_ExtensionRun"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks the required privilege */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    tail_extension_runs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The extension */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-Sent Events: `hello`, then a `run` event (an ExtensionRun) for each new run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
                 };
             };
             /** @description Missing or invalid credentials */

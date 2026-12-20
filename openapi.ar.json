@@ -33526,7 +33526,7 @@
           "admin"
         ],
         "summary": "An extension's runs",
-        "description": "Y10-T6: the latest 200 runs, newest first, with time, fuel, result and\nmasked log lines.",
+        "description": "Y10-T6: the latest 200 runs, newest first, with time, fuel, memory,\nresult, masked log lines and, for a failed run, where it stopped.",
         "operationId": "list_extension_runs",
         "parameters": [
           {
@@ -33548,6 +33548,69 @@
                   "$ref": "#/components/schemas/PaginatedResponse_ExtensionRun"
                 }
               }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller lacks the required privilege",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "x-cache": "private-revalidate",
+        "x-idempotent": "natural",
+        "x-module": "core",
+        "x-privilege": "admin",
+        "x-rate-class": "api",
+        "x-risk": "low"
+      }
+    },
+    "/api/v1/admin/extensions/{name}/runs/live": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Tail an extension's runs",
+        "description": "AE2-T4: a Server-Sent Events stream of the extension's runs as they are\nlogged: `hello` first, then one `run` event per new run (its data is the\nrun, as the run list answers it). It ends after 30 minutes; the browser\nreconnects.",
+        "operationId": "tail_extension_runs",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The extension",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Server-Sent Events: `hello`, then a `run` event (an ExtensionRun) for each new run",
+            "content": {
+              "text/event-stream": {}
             }
           },
           "401": {
@@ -197755,7 +197818,8 @@
           "fuel_used",
           "ok",
           "logs",
-          "is_test"
+          "is_test",
+          "memory_peak_bytes"
         ],
         "properties": {
           "duration_ms": {
@@ -197766,6 +197830,17 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "error_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SourcePlace",
+                "description": "AE2-T4: where in the extension's source a failed run stopped, when\nits error names a place of the extension's own."
+              }
             ]
           },
           "fuel_used": {
@@ -197781,7 +197856,12 @@
           },
           "logs": {
             "type": "object",
-            "description": "`[{level, message}]`, secrets masked."
+            "description": "`[{level, message}]`, secrets masked. A WASI module's standard error\n(a Javy module's `console.log`) comes as level `output`."
+          },
+          "memory_peak_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "AE2-T4: the most linear memory the run held, in bytes (0 for a run\nlogged before it was measured)."
           },
           "ok": {
             "type": "boolean"
@@ -225113,7 +225193,8 @@
                 "fuel_used",
                 "ok",
                 "logs",
-                "is_test"
+                "is_test",
+                "memory_peak_bytes"
               ],
               "properties": {
                 "duration_ms": {
@@ -225124,6 +225205,17 @@
                   "type": [
                     "string",
                     "null"
+                  ]
+                },
+                "error_at": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SourcePlace",
+                      "description": "AE2-T4: where in the extension's source a failed run stopped, when\nits error names a place of the extension's own."
+                    }
                   ]
                 },
                 "fuel_used": {
@@ -225139,7 +225231,12 @@
                 },
                 "logs": {
                   "type": "object",
-                  "description": "`[{level, message}]`, secrets masked."
+                  "description": "`[{level, message}]`, secrets masked. A WASI module's standard error\n(a Javy module's `console.log`) comes as level `output`."
+                },
+                "memory_peak_bytes": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "AE2-T4: the most linear memory the run held, in bytes (0 for a run\nlogged before it was measured)."
                 },
                 "ok": {
                   "type": "boolean"
@@ -262323,6 +262420,32 @@
           }
         }
       },
+      "SourcePlace": {
+        "type": "object",
+        "description": "AE2-T4: a place in an extension's source.",
+        "required": [
+          "file",
+          "line"
+        ],
+        "properties": {
+          "column": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "file": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "SourcePosting": {
         "type": "object",
         "description": "A source document to post through its rule.",
@@ -273650,6 +273773,8 @@
       "description": "فحوص السلامة والجاهزية والإصدار"
     }
   ],
+  "x-version-adapters": [],
+  "x-api-version": "2026-10",
   "webhooks": {
     "entityChanged": {
       "post": {
@@ -273701,7 +273826,5 @@
         ]
       }
     }
-  },
-  "x-version-adapters": [],
-  "x-api-version": "2026-10"
+  }
 }
