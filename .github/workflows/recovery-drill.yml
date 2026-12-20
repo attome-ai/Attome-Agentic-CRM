@@ -96,6 +96,12 @@ jobs:
         run: |
           CONFIG_FILE="$LIVE/config.json" nohup ./target/release/attome serve > "$RUNNER_TEMP/serve.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/serve.pid"
+          # The audit chainer is its own process (D-316), as in
+          # docker-compose.yml: without it the ingest backlog crosses
+          # audit.ingest_backlog_threshold and every write answers 503
+          # (run 50653566309 stopped at 100,000 rows).
+          CONFIG_FILE="$LIVE/config.json" nohup ./target/release/attome audit-chainer > "$RUNNER_TEMP/chainer.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/chainer.pid"
           for i in $(seq 1 300); do
             curl -fsS "$ATTOME_URL/health/ready" > /dev/null && exit 0
             sleep 1
@@ -153,6 +159,7 @@ jobs:
           # database (not created yet) and an empty file folder, and reads the
           # archives the backup wrote.
           kill "$(cat "$RUNNER_TEMP/serve.pid")" || true
+          kill "$(cat "$RUNNER_TEMP/chainer.pid")" || true
           mkdir -p "$NEW_HOST/files"
           jq --arg files "$NEW_HOST/files" --arg backups "$LIVE/backups" '
               .database.dbname = "attome_recovered"
@@ -184,6 +191,7 @@ jobs:
         shell: bash
         run: |
           tail -n 80 "$RUNNER_TEMP/serve.log" || true
+          tail -n 40 "$RUNNER_TEMP/chainer.log" || true
           ls -R "$OUT" | head -50 || true
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
