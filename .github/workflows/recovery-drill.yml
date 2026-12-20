@@ -1,0 +1,186 @@
+name: recovery-drill
+
+# AB3-T12: the disaster recovery drill at a production size, on a throwaway
+# Solo install built on the runner (owner approved synthetic data,
+# 2026-12-20): `attome init`, one million made-up records
+# (e2e/seed-synthetic.mjs, the Solo profile's records_per_entity), a backup
+# (`attome backup now`), then two recoveries from that archive:
+#
+# - a side copy (`--side-copy attome_side`) beside the live database;
+# - a full recovery onto a "new host": a database that does not exist yet
+#   (attome_recovered) and an empty file folder.
+#
+# Each is part 1 (`attome drill recover`) and part 2 (`--continue`), which
+# boots the recovered server and writes signed Recovery evidence; both are
+# verified with the run's drill key and uploaded for docs/evidence/.
+
+on:
+  workflow_dispatch:
+    inputs:
+      rows:
+        description: "Made-up records to load"
+        default: "1000000"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: recovery-drill
+  cancel-in-progress: false
+
+jobs:
+  recover:
+    name: side copy and full recovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: attome
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      ATTOME_URL: http://127.0.0.1:7865
+      LIVE: ${{ github.workspace }}/../drill/live
+      NEW_HOST: ${{ github.workspace }}/../drill/new-host
+      OUT: ${{ github.workspace }}/../drill/out
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - name: build attome (release)
+        run: cargo build --locked --release -p attome --bin attome
+      - name: PostgreSQL 18 client tools (pg_dump, pg_restore)
+        shell: bash
+        run: |
+          sudo apt-get install -y -q postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q postgresql-client-18
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: install (attome init)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$LIVE" "$OUT"
+          ./target/release/attome init \
+            --database-url postgres://postgres:postgres@localhost:5432/attome \
+            --out "$LIVE/config.json" --app all \
+            --admin recovery-drill@example.invalid > "$RUNNER_TEMP/init.log" 2>&1
+          password=$(grep -A1 'ONE-TIME PASSWORD' "$RUNNER_TEMP/init.log" | tail -n 1 | tr -d '[:space:]')
+          test -n "$password"
+          echo "::add-mask::$password"
+          rm -f "$RUNNER_TEMP/init.log"
+          echo "ATTOME_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+          jq --arg packs "$GITHUB_WORKSPACE/packs" '.app.packs_root = $packs' \
+            "$LIVE/config.json" > "$LIVE/next.json" && mv "$LIVE/next.json" "$LIVE/config.json"
+      - name: start attome
+        shell: bash
+        run: |
+          CONFIG_FILE="$LIVE/config.json" nohup ./target/release/attome serve > "$RUNNER_TEMP/serve.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/serve.pid"
+          for i in $(seq 1 300); do
+            curl -fsS "$ATTOME_URL/health/ready" > /dev/null && exit 0
+            sleep 1
+          done
+          tail -n 100 "$RUNNER_TEMP/serve.log"; exit 1
+      - name: sign in and make an API key
+        shell: bash
+        env:
+          ATTOME_ADMIN_EMAIL: recovery-drill@example.invalid
+        run: |
+          set -euo pipefail
+          auth=$(node e2e/first-admin-key.mjs)
+          echo "::add-mask::${auth#ApiKey }"
+          echo "::add-mask::${auth##*:}"
+          echo "ATTOME_E2E_AUTH=$auth" >> "$GITHUB_ENV"
+          umask 077
+          printf '%s' "${auth#ApiKey }" > "$OUT/api.key"
+      - name: load the made-up records
+        env:
+          ATTOME_E2E_URL: ${{ env.ATTOME_URL }}
+          ATTOME_SEED_ROWS: ${{ inputs.rows }}
+        run: node e2e/seed-synthetic.mjs
+      - name: back up
+        shell: bash
+        run: |
+          set -euo pipefail
+          CONFIG_FILE="$LIVE/config.json" ./target/release/attome backup now
+          ls -l "$LIVE/backups"
+          du -sh "$LIVE/backups"
+          psql postgres://postgres:postgres@localhost:5432/attome -tAc \
+            "SELECT pg_size_pretty(pg_database_size('attome')), (SELECT count(*) FROM drill_record)"
+
+      - name: the drill key and the pinned binary
+        shell: bash
+        run: |
+          ./target/release/attome drill keygen --out "$OUT/keys"
+          echo "BIN_DIGEST=$(sha256sum target/release/attome | cut -d' ' -f1)" >> "$GITHUB_ENV"
+
+      - name: recovery 1, a side copy beside live
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./target/release/attome drill recover --server-binary target/release/attome \
+            --expected-digest "$BIN_DIGEST" --out "$OUT/side" \
+            --offline-two-person "Drill Operator A,Drill Operator B" \
+            --side-copy attome_side --config "$LIVE/config.json"
+          ./target/release/attome drill recover --continue "$OUT/side" --key "$OUT/keys/drill-signing.key" \
+            --api-key-file "$OUT/api.key" --port 7999 --config "$LIVE/config.json"
+
+      - name: recovery 2, a full recovery onto a new host
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The live server is gone with its site; the new host has its own
+          # database (not created yet) and an empty file folder, and reads the
+          # archives the backup wrote.
+          kill "$(cat "$RUNNER_TEMP/serve.pid")" || true
+          mkdir -p "$NEW_HOST/files"
+          jq --arg files "$NEW_HOST/files" --arg backups "$LIVE/backups" '
+              .database.dbname = "attome_recovered"
+            | .storage.local.path = $files
+            | .backup.dir = $backups' "$LIVE/config.json" > "$NEW_HOST/config.json"
+          ./target/release/attome drill recover --server-binary target/release/attome \
+            --expected-digest "$BIN_DIGEST" --out "$OUT/full" \
+            --offline-two-person "Drill Operator A,Drill Operator B" \
+            --config "$NEW_HOST/config.json"
+          ./target/release/attome drill recover --continue "$OUT/full" --key "$OUT/keys/drill-signing.key" \
+            --api-key-file "$OUT/api.key" --port 7998 --config "$NEW_HOST/config.json"
+
+      - name: verify the evidence
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          mkdir -p evidence
+          for kind in side full; do
+            for f in "$OUT/$kind"/recovery-evidence-*.json; do
+              [ -f "$f" ] || continue
+              ./target/release/attome drill verify "$f" --public-key "$OUT/keys/drill-signing.pub"
+              cp "$f" "evidence/recovery-drill-evidence-$kind.json"
+              jq '.evidence | {overall_ok, rto_seconds, rpo_seconds, data_size_bytes, checks: [.checks[] | {name, result, detail}]}' "$f"
+            done
+          done
+          ls evidence/recovery-drill-evidence-side.json evidence/recovery-drill-evidence-full.json
+      - name: logs
+        if: failure()
+        shell: bash
+        run: |
+          tail -n 80 "$RUNNER_TEMP/serve.log" || true
+          ls -R "$OUT" | head -50 || true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: recovery-drill-evidence
+          path: evidence/
+          retention-days: 30
