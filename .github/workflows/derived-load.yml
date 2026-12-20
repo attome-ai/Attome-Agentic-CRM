@@ -1,0 +1,61 @@
+name: derived-load
+
+# A26-T6: stored derived entity membership under a busy change feed, at the
+# plan's size (2,000,000 anchors), on a GitHub runner: the loadtest stack
+# (loadtest/docker-compose.loadtest.yml), seed.ps1, then
+# loadtest/derived/run.ps1 at 10 changes a second. Passes when the
+# membership lag p95 is under 10 seconds and no change is missing; the
+# result (docs/perf-history/derived.json) is uploaded for a person to commit.
+
+on:
+  workflow_dispatch:
+    inputs:
+      rows:
+        description: "Anchor records to seed"
+        default: "2000000"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: derived-load
+  cancel-in-progress: false
+
+jobs:
+  derived:
+    name: derived membership lag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      LOADTEST_ACK: "yes"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - name: build attome (release)
+        run: cargo build --locked --release -p attome
+      - name: start the loadtest stack
+        run: docker compose -f loadtest/docker-compose.loadtest.yml up -d --wait
+      - name: seed
+        shell: pwsh
+        run: ./loadtest/scripts/seed.ps1 -RowCount ${{ inputs.rows }}
+      - name: derived membership under load
+        shell: pwsh
+        run: ./loadtest/derived/run.ps1
+      - name: result
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          cat docs/perf-history/derived.json || true
+          nproc; free -g
+      - name: node logs
+        if: failure()
+        shell: bash
+        run: tail -n 60 loadtest/logs/* 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: derived-load
+          path: |
+            docs/perf-history/derived.json
+            loadtest/logs/
+          retention-days: 30
