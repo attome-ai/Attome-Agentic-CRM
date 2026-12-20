@@ -963,6 +963,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- `attome init` keeps files on local disk (`storage.backend` `local`, a `files` folder beside the configuration) instead of pointing at an S3 endpoint Solo does not run, so uploads, the erasure ledger and the storage health check work on a fresh install (AK1-T1).
 - `attome init` writes `auth.mfa_encryption_key`. Without it a new deployment's first administrator, who must enrol a second factor, got a 500 from `mfa/pending-enroll` (found by the AK1-T1 time-to-CRM run).
 - The privacy pack installs again, and its transfer rules fire (AG5-T2, AG6-T1). Its PDPL changeset
   was refused on install (its rules' error policies had no severity, and one compared a yes/no

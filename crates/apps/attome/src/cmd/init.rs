@@ -240,14 +240,12 @@ fn solo_config(db: &PgConnectOptions, port: u16) -> Value {
             "backend": "memory",
             "metadata_registry_enabled": true
         },
+        // Files on this machine's disk: Solo runs no object store. Before
+        // AK1-T1 this pointed at an S3 endpoint nothing served, so uploads,
+        // the erasure ledger and the storage health probe all failed.
         "storage": {
-            "s3_endpoint": "http://127.0.0.1:9000",
-            "s3_public_endpoint": "",
-            "s3_region": "us-east-1",
-            "s3_access_key": "unset",
-            "s3_secret_key": "unset",
-            "s3_bucket": "attome",
-            "s3_verify_ssl": false
+            "backend": "local",
+            "local": { "path": "__FILES_DIR__", "url_signing_key": secret() }
         },
         "auth": {
             "jwt_secret": secret(),
@@ -286,9 +284,15 @@ fn solo_config(db: &PgConnectOptions, port: u16) -> Value {
 /// Renders the configuration with the bootstrap password filled in. The
 /// password comes from the URL the operator passed; it is written to the file
 /// the operator chose and nowhere else.
-fn render(db: &PgConnectOptions, port: u16, password: &str) -> Result<String, String> {
+fn render(
+    db: &PgConnectOptions,
+    port: u16,
+    password: &str,
+    files_dir: &str,
+) -> Result<String, String> {
     let mut config = solo_config(db, port);
     config["database"]["password"] = Value::String(password.to_owned());
+    config["storage"]["local"]["path"] = Value::String(files_dir.to_owned());
     serde_json::to_string_pretty(&config).map_err(|e| e.to_string())
 }
 
@@ -380,7 +384,10 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Err(format!("attome init: {}", refused.join("; ")).into());
     }
 
-    let mut text = render(&db, args.port, &password)?;
+    // The file store sits beside the configuration.
+    let files_dir = std::path::absolute(install_dir.join("files"))
+        .map_err(|e| format!("cannot resolve the files folder: {e}"))?;
+    let mut text = render(&db, args.port, &password, &files_dir.to_string_lossy())?;
     // N26-T2: a local AI pack, its weights checked before they are named.
     if let (Some(profile), Some(dir)) = (&args.ai, &args.ai_dir) {
         let profile = super::ai_pack::prepare(profile, dir)?;
@@ -517,9 +524,21 @@ mod tests {
 
     #[test]
     fn the_solo_configuration_is_valid_and_uses_no_redis() {
-        let text = render(&db(), 7865, "pw").unwrap();
+        let text = render(&db(), 7865, "pw", "/var/lib/attome/files").unwrap();
         let config: AppConfig = serde_json::from_str(&text).expect("deserialises");
         config.validate().expect("validates");
+        // AK1-T1: files go to this machine's disk, not to an object store
+        // Solo does not run.
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["storage"]["backend"], "local");
+        assert_eq!(value["storage"]["local"]["path"], "/var/lib/attome/files");
+        assert_eq!(
+            value["storage"]["local"]["url_signing_key"]
+                .as_str()
+                .unwrap()
+                .len(),
+            64
+        );
         assert_eq!(config.cache.backend, attome_config::CacheBackend::Memory);
         assert!(config.jobs.run_worker_inline);
         // Preflight refuses an unknown key, and the release gate runs it on

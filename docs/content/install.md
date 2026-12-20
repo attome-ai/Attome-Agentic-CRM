@@ -2,8 +2,9 @@
 
 Attome is one program, `attome` (`attome.exe` on Windows), plus its web app, and a PostgreSQL 18
 database with the `pgvector` extension. A single server (Solo) needs nothing else: its caches, rate
-limits and coordination live in process memory. Redis or Dragonfly, an object store and a virus
-scanner are optional and only needed for several servers or for file uploads.
+limits and coordination live in process memory, and `attome init` keeps uploaded files in a `files`
+folder beside the configuration (`storage.backend` `local`). Redis or Dragonfly and an object store
+are optional and only needed for several servers; a virus scanner only to scan uploads.
 
 Minimum for Solo: 2 CPUs, 4 GB of memory and 20 GB of free disk. `attome init` checks these and
 refuses to install with less than 5 GB of free disk.
