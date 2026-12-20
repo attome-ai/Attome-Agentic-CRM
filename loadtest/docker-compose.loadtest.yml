@@ -18,6 +18,9 @@ services:
     # (connection_number 50), plus the audit chainer: the default 100 runs
     # out at the handover (AB7-T10, docs/edge.md).
     command: ["postgres", "-c", "max_connections=300"]
+    # Docker's 64 MB /dev/shm is too small for parallel queries and index
+    # builds over millions of rows (the recovery drill's restore failed on it).
+    shm_size: 1gb
     image: pgvector/pgvector:pg18@sha256:2ba9ca5f2e7daa0f0e7723cba1ee9167bab54efd3640516a44ac1a928dd67e7a # pgvector/pgvector:pg18; migration 0006 creates the vector extension
     environment:
       POSTGRES_DB: attome_loadtest

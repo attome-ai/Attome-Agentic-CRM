@@ -47,6 +47,7 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+          --shm-size=1g
     env:
       ATTOME_URL: http://127.0.0.1:7865
       LIVE: ${{ github.workspace }}/../drill/live

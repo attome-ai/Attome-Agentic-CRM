@@ -126,6 +126,44 @@ async fn drill_into(config: &AppConfig, archive: &Path, temp: &str) -> Result<St
     outcome
 }
 
+/// What a failed `pg_dump`/`pg_restore` said, short: its `error:` lines
+/// (and the `Command was:` / `DETAIL:` lines after them), or its last three
+/// non-blank lines when none says error. Only the last line used to be kept,
+/// and a blank one left a restore failure with no reason (run 50679225815).
+fn tool_reason(stderr: &str) -> String {
+    const MAX: usize = 1000;
+    let lines: Vec<&str> = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let errors: Vec<&str> = lines
+        .iter()
+        .copied()
+        .filter(|l| {
+            l.contains("error:")
+                || l.starts_with("ERROR:")
+                || l.starts_with("DETAIL:")
+                || l.starts_with("Command was:")
+        })
+        .collect();
+    let picked = if errors.is_empty() {
+        lines[lines.len().saturating_sub(3)..].to_vec()
+    } else {
+        errors
+    };
+    let mut reason = picked.join(" | ");
+    if reason.len() > MAX {
+        let mut end = MAX;
+        while !reason.is_char_boundary(end) {
+            end -= 1;
+        }
+        reason.truncate(end);
+        reason.push('…');
+    }
+    reason
+}
+
 /// Creates the database `name` (letters, digits and underscores, checked by
 /// the caller; never request input) over `admin` and restores `archive`
 /// into it with `pg_restore`. T5-T1's sandbox copies use it too.
@@ -165,7 +203,7 @@ pub(crate) async fn restore_into(
         return Err(format!(
             "pg_restore failed ({}): {}",
             output.status,
-            reason.lines().last().unwrap_or_default()
+            tool_reason(&reason)
         ));
     }
     Ok(())
@@ -522,7 +560,7 @@ pub async fn run_once(config: &AppConfig) -> Result<PathBuf, String> {
         return Err(format!(
             "pg_dump failed ({}): {}",
             output.status,
-            reason.lines().last().unwrap_or_default()
+            tool_reason(&reason)
         ));
     }
     tokio::fs::rename(&partial, &file)
@@ -820,7 +858,7 @@ pub async fn run_restore(args: Vec<String>) -> std::process::ExitCode {
         eprintln!(
             "attome restore: pg_restore failed ({}); the database is unchanged: {}",
             output.status,
-            reason.lines().last().unwrap_or_default()
+            tool_reason(&reason)
         );
         return std::process::ExitCode::FAILURE;
     }
@@ -853,6 +891,17 @@ pub async fn run_restore(args: Vec<String>) -> std::process::ExitCode {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_tool_failure_keeps_its_error_lines_not_a_trailing_blank() {
+        let stderr = "pg_restore: connecting\npg_restore: error: could not execute query: \
+                      ERROR:  permission denied\nCommand was: CREATE EXTENSION vector;\n\n";
+        let reason = super::tool_reason(stderr);
+        assert!(reason.contains("permission denied"), "{reason}");
+        assert!(reason.contains("CREATE EXTENSION vector"), "{reason}");
+        assert_eq!(super::tool_reason("a\nb\nc\nd\n\n"), "b | c | d");
+        assert_eq!(super::tool_reason(""), "");
+    }
+
     use super::*;
     use chrono::TimeZone;
 
