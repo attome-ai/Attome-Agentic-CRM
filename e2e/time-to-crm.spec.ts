@@ -57,12 +57,16 @@ test('a new customer reaches a working CRM within an hour', async ({ playwright 
     const model_ms = await run();
     steps.push({ name, ms: Date.now() - start, model_ms });
   }
-  /** An action's answer, and how long the call took (the model's share). */
+  /** An action's answer, and how long the call took (the model's share).
+   *  `X-Confirm` is the person's confirmation the screen sends once they
+   *  accept the plan: without it a building step answers
+   *  `confirmation_required` and makes nothing (AE1-T4). */
   async function invoke(action: string, args: unknown): Promise<{ result: Record<string, unknown>; ms: number }> {
     const start = Date.now();
-    const res = await api.post(`/api/v1/actions/${action}/invoke`, { data: { args } });
+    const res = await api.post(`/api/v1/actions/${action}/invoke`, { data: { args }, headers: { 'x-confirm': 'true' } });
     expect(res.ok(), `${action}: ${res.status()} ${await res.text()}`).toBeTruthy();
-    const body = (await res.json()) as { result: Record<string, unknown> };
+    const body = (await res.json()) as { result: Record<string, unknown>; status?: string };
+    expect(body.status, `${action} was not carried out: ${JSON.stringify(body).slice(0, 300)}`).toBe('completed');
     return { result: body.result, ms: Date.now() - start };
   }
   async function until(path: string, done: (body: Record<string, unknown>) => boolean): Promise<Record<string, unknown>> {
