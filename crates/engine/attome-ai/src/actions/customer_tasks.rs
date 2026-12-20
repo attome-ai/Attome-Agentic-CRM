@@ -706,6 +706,10 @@ async fn caller(
             WRITES_PER_MINUTE,
         )
         .await?;
+        if !resolved.caller.signed_in {
+            crate::write_guard::enforce_visitor_portal_cap(state, resolved.caller.portal.id)
+                .await?;
+        }
     }
     Ok((session, resolved.caller))
 }

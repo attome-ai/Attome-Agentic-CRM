@@ -470,9 +470,31 @@
             </tbody>
           </table>
           <p class="hint">{{ 'portalAdmin.fieldProfileHint' | translate }}</p>
+          <div class="field">
+            <label for="g-lookup">{{ 'portalAdmin.lookupFields' | translate }}</label>
+            <input id="g-lookup" name="g-lookup" autocomplete="off" [(ngModel)]="grant.lookup_fields"
+                   aria-describedby="g-lookup-hint" data-lookup-fields>
+            <span id="g-lookup-hint" class="hint">{{ 'portalAdmin.lookupFieldsHint' | translate }}</span>
+          </div>
+          @if (r.is_visitor) {
+            @let exposure = visitorExposure();
+            <div class="visitor-exposure" role="note" data-visitor-exposure>
+              <p><strong>{{ 'portalAdmin.visitorExposureTitle' | translate: { entity: exposure.entity } }}</strong></p>
+              <p>{{ (exposure.listable ? 'portalAdmin.visitorExposureListable' : 'portalAdmin.visitorExposureLookupOnly') | translate }}</p>
+              <p>{{ 'portalAdmin.visitorExposureRows' | translate }}</p>
+              <ul>@for (row of exposure.rows; track $index) { <li><code>{{ row }}</code></li> }</ul>
+              <p>{{ 'portalAdmin.visitorExposureFields' | translate }}</p>
+              <ul>@for (f of exposure.fields; track f) { <li><code>{{ f }}</code></li> } @empty { <li>{{ 'portalAdmin.visitorExposureNoFields' | translate }}</li> }</ul>
+              @if (exposure.lookup.length) {
+                <p>{{ 'portalAdmin.visitorExposureLookup' | translate: { fields: exposure.lookup.join(', ') } }}</p>
+              }
+              <label><input type="checkbox" name="g-visitor-ack" data-visitor-ack [(ngModel)]="visitorAck">
+                {{ 'portalAdmin.visitorAck' | translate }}</label>
+            </div>
+          }
           <div class="row-actions">
             <button type="button" class="btn-ghost" (click)="addField()">{{ 'portalAdmin.addField' | translate }}</button>
-            <button type="submit" class="btn-primary" [disabled]="busy()">{{ 'portalAdmin.saveGrant' | translate }}</button>
+            <button type="submit" class="btn-primary" [disabled]="busy() || (r.is_visitor && !visitorAck)">{{ 'portalAdmin.saveGrant' | translate }}</button>
           </div>
         </form>
       </div>

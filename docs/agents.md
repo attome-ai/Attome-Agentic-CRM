@@ -531,7 +531,9 @@ PUT /api/v1/admin/ai/agents/{id}/customer-access
   a grant may allow the lookup without `can_read`, so nothing can be listed. Failed lookups are
   limited to 10 an hour per chat and 5 an hour per value of the first field. At the `full`
   level a visitor may also change or remove a record, but only one the same chat created, and still
-  only within the grant's conditions and writable fields; anything else is refused. A
+  only within the grant's conditions and writable fields; anything else is refused. Every chat is
+  held to 10 changes a minute and 50 a day, and all visitors together to 30 changes a minute per
+  portal, so opening more chats does not multiply what visitors can write. A
   portal with no visitor role, or one open only to listed addresses, gives visitors nothing. An
   account can never hold this role.
 - **Signing a chat in.** A signed-in portal page asks `POST /{keyword}/api/v1/assistant/code` for a

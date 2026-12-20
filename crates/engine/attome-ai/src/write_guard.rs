@@ -114,6 +114,35 @@ pub async fn enforce_write_caps(
     Ok(())
 }
 
+/// Changes all visitors together may make on one web portal in a minute,
+/// through every customer bot and chat.
+pub const VISITOR_WRITES_PER_MINUTE: i32 = 30;
+
+/// N18-T9: the per-chat caps bound one chat, but a visitor has no account and
+/// can open another chat. This caps every visitor change to `portal`
+/// together, so starting chats cannot multiply what visitors can write.
+/// Fails closed with the Redis check, like the per-chat cap.
+pub async fn enforce_visitor_portal_cap(state: &EngineState, portal: Uuid) -> Result<(), AppError> {
+    let key = format!("attome-ai:rl:visitor-writes:portal:{portal}");
+    let outcome = attome_cache::rate_limit::check(
+        &state.base.redis_coordination,
+        &key,
+        VISITOR_WRITES_PER_MINUTE,
+    )
+    .await?;
+    if !outcome.allowed {
+        tracing::warn!(
+            webportal_id = %portal,
+            limit = VISITOR_WRITES_PER_MINUTE,
+            "visitor write cap reached for this web portal"
+        );
+        return Err(AppError::TooManyRequests {
+            retry_after_secs: None,
+        });
+    }
+    Ok(())
+}
+
 /// Submits and immediately policy-decides an auto-approval record — module
 /// doc's "auto-approval is still an approval" (plan §5). Returns the decided
 /// request's id and row_version to pass to [`close_auto_approval`] once the

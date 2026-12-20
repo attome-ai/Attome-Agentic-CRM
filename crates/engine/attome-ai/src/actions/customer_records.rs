@@ -457,6 +457,9 @@ async fn write_plan(
         WRITES_PER_MINUTE,
     )
     .await?;
+    if plan.portal_user_id.is_nil() {
+        crate::write_guard::enforce_visitor_portal_cap(state, plan.webportal_id).await?;
+    }
     Ok(plan)
 }
 

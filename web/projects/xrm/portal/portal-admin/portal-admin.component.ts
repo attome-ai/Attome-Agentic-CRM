@@ -64,6 +64,21 @@ interface GrantDraft {
   /** ANDed; a row with no field is ignored. */
   conditions: ConditionDraft[];
   fields: FieldSpec[];
+  /** Comma-separated: 2 to 4 fields that must all match to look up one record (N18-T9). */
+  lookup_fields: string;
+}
+
+/** What anyone on the internet can see through a visitor grant, shown before it is saved. */
+export interface VisitorExposure {
+  entity: string;
+  /** The row conditions, in words such as `status eq "open"`. */
+  rows: string[];
+  /** Fields a visitor reads. */
+  fields: string[];
+  /** Fields a lookup must match; empty for none. */
+  lookup: string[];
+  /** Whether visitors can list every matching row, not only look one up. */
+  listable: boolean;
 }
 
 /** A visitor has no account to bind to, so their conditions start empty. */
@@ -76,7 +91,13 @@ function emptyGrant(visitor = false): GrantDraft {
     entity: '', can_read: true, can_create: false, can_update: false, can_delete: false,
     conditions: [emptyCondition(visitor)],
     fields: [{ field: '', can_read: true, can_write: false, can_filter: false }],
+    lookup_fields: '',
   };
+}
+
+/** The lookup fields a draft names, trimmed, without blanks. */
+function lookupList(text: string): string[] {
+  return text.split(',').map(f => f.trim()).filter(f => f.length > 0);
 }
 
 /** The editable portal settings (`PortalSettingsPatch` without the version). */
@@ -480,7 +501,9 @@ export class PortalAdminComponent {
       can_read: g.can_read, can_create: g.can_create, can_update: g.can_update, can_delete: g.can_delete,
       conditions: conditions.length ? conditions : [emptyCondition(this.isVisitorRole())],
       fields: g.fields.map(f => ({ ...f })),
+      lookup_fields: (g.lookup_fields ?? []).join(', '),
     };
+    this.visitorAck = false;
     this.onGrantEntityChange(g.entity);
   }
 
@@ -523,12 +546,32 @@ export class PortalAdminComponent {
       can_read: g.can_read, can_create: g.can_create, can_update: g.can_update, can_delete: g.can_delete,
       conditions,
       fields: g.fields.filter(f => f.field.trim()).map(f => ({ ...f, field: f.field.trim() })),
+      lookup_fields: lookupList(g.lookup_fields),
+    };
+  }
+
+  /** N18-T9: the administrator confirmed the visitor exposure shown above Save. */
+  visitorAck = false;
+
+  /** What anyone on the internet will see through the grant being edited. */
+  visitorExposure(): VisitorExposure {
+    const body = this.grantBody();
+    return {
+      entity: this.grant.entity.trim(),
+      rows: body.conditions.map(c => `${c.field} ${c.operator} ${JSON.stringify(c.value ?? '')}`),
+      fields: body.fields.filter(f => f.can_read).map(f => f.field),
+      lookup: body.lookup_fields ?? [],
+      listable: body.can_read,
     };
   }
 
   saveGrant(): void {
     const role = this.role();
     if (!role) return;
+    if (role.is_visitor && !this.visitorAck) {
+      this.error.set(this.lang.translate('portalAdmin.visitorAckNeeded'));
+      return;
+    }
     this.run(this.service.putGrant(this.portalId(), role.id, this.resolveEntity(this.grant.entity), this.grantBody()), () => {
       this.notice.set(this.lang.translate('portalAdmin.grantSaved'));
       this.openRole(role.id);

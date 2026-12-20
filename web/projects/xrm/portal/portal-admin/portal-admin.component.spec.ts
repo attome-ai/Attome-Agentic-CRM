@@ -145,6 +145,44 @@ describe('PortalAdminComponent', () => {
     expect(c.accountRoles().map(r => r.id)).toEqual(['r1']);
   });
 
+  it('shows what visitors will see and saves a visitor grant only once that is ticked', async () => {
+    const visitor = { id: 'rv', name: 'visitors', is_visitor: true, user_count: 0 };
+    const { fixture, service, host } = setup({
+      listRoles: vi.fn(() => of(page([visitor]))),
+      getRole: vi.fn(() => of({ ...visitor, webportal_id: 'p1', grants: [] })),
+    });
+    const c = fixture.componentInstance;
+    c.select(portal);
+    c.openRole('rv');
+    c.grant.entity = 'sales_order';
+    c.grant.can_read = false;
+    c.grant.conditions = [{ field: 'is_public', operator: 'eq', value: 'true' }];
+    c.grant.fields = [
+      { field: 'status', can_read: true, can_write: false, can_filter: false },
+      { field: 'note', can_read: false, can_write: true, can_filter: false },
+    ];
+    c.grant.lookup_fields = ' order_number, phone ,';
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(c.visitorExposure()).toEqual({
+      entity: 'sales_order', rows: ['is_public eq true'], fields: ['status'],
+      lookup: ['order_number', 'phone'], listable: false,
+    });
+    const warning = host.querySelector('[data-visitor-exposure]')?.textContent ?? '';
+    expect(warning).toContain('status');
+    expect(warning).toContain('is_public eq true');
+
+    c.saveGrant();
+    expect(service.putGrant).not.toHaveBeenCalled();
+    expect(c.error()).toContain('Tick the box');
+    c.visitorAck = true;
+    c.saveGrant();
+    expect(service.putGrant).toHaveBeenCalledWith('p1', 'rv', 'sales_order', expect.objectContaining({
+      lookup_fields: ['order_number', 'phone'],
+    }));
+  });
+
   it('parses a literal condition value as JSON when it can', () => {
     const { fixture } = setup();
     const c = fixture.componentInstance;
