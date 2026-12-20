@@ -148,10 +148,12 @@ test('a new customer reaches a working CRM within an hour', async ({ playwright 
   });
 
   await step('open the records', async () => {
-    const res = await api.get(`/api/v1/${entity}?page=1&page_size=50`);
+    // The generic list is keyset-paged (CursorPage): count one page of 100.
+    const res = await api.get(`/api/v1/${entity}?page_size=100`);
     expect(res.ok(), `${res.status()} ${await res.text()}`).toBeTruthy();
-    const page = (await res.json()) as { total: number };
-    expect(page.total).toBe(50);
+    const page = (await res.json()) as { items: unknown[]; next_cursor: string | null };
+    expect(page.items.length).toBe(50);
+    expect(page.next_cursor ?? null).toBeNull();
     return 0;
   });
 
