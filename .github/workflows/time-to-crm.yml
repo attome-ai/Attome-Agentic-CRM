@@ -4,7 +4,8 @@ name: time-to-crm
 # attome binary, installs a Solo deployment with `attome init` (the binary
 # and PostgreSQL), points its AI at the fake model (e2e/fake-model.mjs, fixed
 # answers, so the run measures Attome and not a model), signs in with the
-# one-time password `init --admin` prints, makes an API key, and runs
+# one-time password `init --admin` prints, enrols the authenticator an
+# administrator must have, makes an API key (e2e/first-admin-key.mjs), and runs
 # e2e/time-to-crm.spec.ts: the first-run country, describing an app,
 # a model from a spreadsheet, importing it and opening the records. Each
 # step's time goes to the log and the `time-to-crm` artifact; the run fails
@@ -75,14 +76,17 @@ jobs:
           set -euo pipefail
           echo "ATTOME_E2E_INSTALL_STARTED=$(date +%s%3N)" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/attome"
+          # The one-time password is masked before any of init's output is printed.
           ./target/debug/attome init \
             --database-url postgres://postgres:postgres@localhost:5432/attome \
             --out "$RUNNER_TEMP/attome/config.json" \
             --app all \
-            --admin time-to-crm@example.invalid | tee "$RUNNER_TEMP/init.log"
+            --admin time-to-crm@example.invalid > "$RUNNER_TEMP/init.log" 2>&1
           password=$(grep -A1 'ONE-TIME PASSWORD' "$RUNNER_TEMP/init.log" | tail -n 1 | tr -d '[:space:]')
           test -n "$password"
           echo "::add-mask::$password"
+          grep -v -F "$password" "$RUNNER_TEMP/init.log"
+          rm -f "$RUNNER_TEMP/init.log"
           echo "ATTOME_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
           # The deployment's AI on the fake model.
           jq '.inference.ai.enabled = true
@@ -106,22 +110,18 @@ jobs:
           echo "attome did not answer ready in 5 minutes"
           tail -n 100 "$RUNNER_TEMP/serve.log"
           exit 1
+      # Sign in, enrol the authenticator administrators must have, step up
+      # and make a key: e2e/first-admin-key.mjs.
       - name: sign in and make an API key
         shell: bash
+        env:
+          ATTOME_ADMIN_EMAIL: time-to-crm@example.invalid
         run: |
           set -euo pipefail
-          jar="$RUNNER_TEMP/cookies.txt"
-          body=$(jq -n --arg email time-to-crm@example.invalid --arg password "$ATTOME_ADMIN_PASSWORD" \
-            '{email: $email, password: $password}')
-          curl -fsS -c "$jar" -H 'content-type: application/json' -H 'sec-fetch-site: same-origin' \
-            -d "$body" "$ATTOME_URL/api/v1/auth/login" > "$RUNNER_TEMP/login.json"
-          jq 'del(.. | .token? , .access_token?, .refresh_token?)' "$RUNNER_TEMP/login.json"
-          curl -fsS -b "$jar" -H 'content-type: application/json' -H 'sec-fetch-site: same-origin' \
-            -d '{"name":"time-to-crm"}' "$ATTOME_URL/api/v1/auth/api-keys" > "$RUNNER_TEMP/key.json"
-          secret=$(jq -r .secret "$RUNNER_TEMP/key.json")
-          echo "::add-mask::$secret"
-          echo "ATTOME_E2E_AUTH=ApiKey $(jq -r .public_key "$RUNNER_TEMP/key.json"):$secret" >> "$GITHUB_ENV"
-          rm -f "$RUNNER_TEMP/key.json" "$RUNNER_TEMP/login.json" "$jar"
+          auth=$(node e2e/first-admin-key.mjs)
+          echo "::add-mask::${auth#ApiKey }"
+          echo "::add-mask::${auth##*:}"
+          echo "ATTOME_E2E_AUTH=$auth" >> "$GITHUB_ENV"
       - name: time to a working CRM
         working-directory: e2e
         env:
