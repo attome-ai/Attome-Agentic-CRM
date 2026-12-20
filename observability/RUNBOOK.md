@@ -108,6 +108,28 @@ One database server is the normal case; this applies to a Patroni cluster (`depl
   `attome drill chaos run --fault <name>` injects one catalogue fault and undoes it
   (`deploy/ha/README.md`).
 
+### Losing the site, and failing back
+
+When the site is gone (`site_loss`) or the data is damaged (`corruption`), rebuild on a new host from
+the newest backup with `attome drill recover` and `--continue` ([recovery drills](../docs/drills.md#recovering-after-a-disaster)):
+a second person approves, the database is restored into a database that does not exist yet, the files
+are put back from the backup's manifest, and the pinned binary boots against it. The targets are on
+**Ops → Recovery** (`GET /api/v1/ops/recovery-targets`): Solo promises the recovery within 4 hours for a
+lost site and 1 hour for corruption; the newest passing recovery drill proves them.
+
+Failing back to the main site once it is healthy is the same command the other way round:
+
+1. Take a backup on the recovery host (`attome backup now`) once users are off it, so nothing written
+   there is lost; that archive is the recovery point.
+2. On the main site, run `attome drill recover` with that archive (`--archive <name>`, the backup
+   folder reachable through `backup.dir`) into a database that does not exist yet, then `--continue`.
+   Keep the old database until the new one has served for a day; never restore over it.
+3. Point users (DNS or the load balancer) back to the main site, and stop the recovery host.
+
+Each recovery writes signed `Recovery` evidence with its recovery time, so a failback is a drill too.
+For damage to a few records rather than the whole database, recover a side copy
+(`--side-copy <database>`) and send back only those records with `compare` and `copy-back`.
+
 ## Jobs
 
 - [ApalisBacklogGrowing](runbooks/ApalisBacklogGrowing.md)
