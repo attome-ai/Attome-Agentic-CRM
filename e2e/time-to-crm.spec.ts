@@ -135,10 +135,14 @@ test('a new customer reaches a working CRM within an hour', async ({ playwright 
     });
     expect(res.status(), await res.text()).toBeLessThan(300);
     const { job_id } = (await res.json()) as { job_id: string };
-    await until(`/api/v1/${entity}/imports/${job_id}`, b => ['staged', 'validated', 'failed'].includes(String(b['status'])));
-    const apply = await api.post(`/api/v1/${entity}/imports/${job_id}/apply`);
-    expect(apply.status(), await apply.text()).toBe(202);
-    const job = await until(`/api/v1/${entity}/imports/${job_id}`, b => ['applied', 'failed'].includes(String(b['status'])));
+    // A small clean file may run straight through to applied.
+    let job = await until(`/api/v1/${entity}/imports/${job_id}`, b =>
+      ['staged', 'validated', 'applied', 'failed'].includes(String(b['status'])));
+    if (job['status'] === 'staged' || job['status'] === 'validated') {
+      const apply = await api.post(`/api/v1/${entity}/imports/${job_id}/apply`);
+      expect(apply.status(), await apply.text()).toBe(202);
+      job = await until(`/api/v1/${entity}/imports/${job_id}`, b => ['applied', 'failed'].includes(String(b['status'])));
+    }
     expect(job['status'], JSON.stringify(job['counts'])).toBe('applied');
     return 0;
   });
