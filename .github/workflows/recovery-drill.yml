@@ -87,7 +87,9 @@ jobs:
           # 50626818521 stopped on a 429), as in the load test's config.
           jq --arg packs "$GITHUB_WORKSPACE/packs" '.app.packs_root = $packs
             | .rate_limit.authenticated_rpm = 1000000
-            | .rate_limit.categories |= with_entries(.value.authenticated_rpm = 1000000)' \
+            | if .rate_limit.categories then
+                .rate_limit.categories |= with_entries(.value.authenticated_rpm = 1000000)
+              else . end' \
             "$LIVE/config.json" > "$LIVE/next.json" && mv "$LIVE/next.json" "$LIVE/config.json"
       - name: start attome
         shell: bash
