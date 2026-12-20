@@ -2544,6 +2544,9 @@ async fn t33_a_non_admin_staff_session_is_refused_every_portal_admin_route() {
             "{role_id}" => w.role_mine_a.to_string(),
             "{entity}" => w.case.clone(),
             "{request_id}" => Uuid::now_v7().to_string(),
+            // N18-T4: a role's flow; the gate refuses before the name is read.
+            "{kind}" => "flow".to_owned(),
+            "{name}" => "t33_flow".to_owned(),
             other if other.starts_with('{') => panic!("unmapped path parameter {other}"),
             other => other.to_owned(),
         }
