@@ -400,6 +400,16 @@ async fn snapshot_contract(
 /// the month holding `today`, written as it stands (no line changes status),
 /// in batches of [`BATCH`]; how many contracts were written.
 pub async fn refresh_snapshots(state: &EngineState, today: NaiveDate) -> Result<usize, AppError> {
+    // Its table comes from a pack: until that pack is installed there is
+    // nothing to do, and the query would fail on every run.
+    let installed: bool =
+        sqlx::query_scalar("SELECT to_regclass('performance_obligation') IS NOT NULL")
+            .fetch_one(&state.base.db)
+            .await
+            .map_err(AppError::internal)?;
+    if !installed {
+        return Ok(0);
+    }
     let period = format!("{:04}-{:02}", today.year(), today.month());
     let (_, last) = month_bounds(&period).ok_or_else(|| AppError::internal("bad period"))?;
     super::obligation_schedule::schedule_open_obligations(state).await?;

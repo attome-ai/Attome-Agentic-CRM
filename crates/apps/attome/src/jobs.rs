@@ -6829,6 +6829,16 @@ pub fn register_job_types() {
                 if !state.modules.load().has(attome_modules::MODULE_MARKETING) {
                     return Ok::<(), attome_jobs::registry::BoxError>(());
                 }
+                // Nor one without the marketing pack's deliverability tables.
+                let installed: bool = sqlx::query_scalar(
+                    "SELECT to_regclass('marketing_deliverability_policy') IS NOT NULL",
+                )
+                .fetch_one(&state.base.db)
+                .await
+                .map_err(|e| Box::new(e) as attome_jobs::registry::BoxError)?;
+                if !installed {
+                    return Ok::<(), attome_jobs::registry::BoxError>(());
+                }
                 let today = chrono::Utc::now().date_naive();
                 for day in [today.pred_opt().unwrap_or(today), today] {
                     attome_marketing::deliverability::rollup::rollup_day(&state.base.db, day)

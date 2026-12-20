@@ -558,6 +558,15 @@ fn date_attribute(state: &EngineState, entity: &str, attribute: &str) -> bool {
 /// Runs each due date source once for the deployment's day; see the module
 /// doc. Returns the people queued.
 pub async fn date_entry(state: &EngineState) -> Result<usize, AppError> {
+    // Its table comes from a pack: until that pack is installed there is
+    // nothing to do, and the query would fail on every run.
+    let installed: bool = sqlx::query_scalar("SELECT to_regclass('marketing_journey') IS NOT NULL")
+        .fetch_one(&state.base.db)
+        .await
+        .map_err(AppError::internal)?;
+    if !installed {
+        return Ok(0);
+    }
     let local = attome_core::calendar::deployment_now(state.base.config.app.time_zone.as_deref());
     let now_time =
         NaiveTime::from_hms_opt(local.hour(), local.minute(), 0).unwrap_or(NaiveTime::MIN);
