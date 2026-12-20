@@ -729,14 +729,25 @@ pub async fn run(args: &FailoverArgs) -> Result<Evidence, OpsError> {
                 }
             }
             let lost = writes_lost(&outcome.acknowledged, &found).len();
-            let primaries = redis_primaries(&args.redis_members, password.as_deref()).await;
+            // The sentinels tell the old master to follow the new one a
+            // moment after the switch: two masters during that hand-over are
+            // expected; still two once `max_wait` has passed is split brain.
+            let settle_from = Instant::now();
+            let mut primaries = redis_primaries(&args.redis_members, password.as_deref()).await;
+            while primaries > 1 && settle_from.elapsed() < args.max_wait {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                primaries = redis_primaries(&args.redis_members, password.as_deref()).await;
+            }
             Ok(evidence(
                 args.scenario,
                 started_at,
                 &outcome,
                 lost,
                 primaries,
-                Some(format!("master after the drill: {master}")),
+                Some(format!(
+                    "master after the drill: {master}; one master {} ms after the writes recovered",
+                    settle_from.elapsed().as_millis()
+                )),
             ))
         }
     }
