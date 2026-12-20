@@ -28,7 +28,8 @@
 //! (`read_sign_in_code`): the timeline gets [`SIGN_IN_CODE_HIDDEN`], the
 //! job carries only the outcome, and the model never sees it. "sign out" ends
 //! the chat's sign-in. A thread is sent [`MAX_CODES_PER_HOUR`] codes an hour
-//! at most.
+//! at most. The first reply of a new conversation ends with [`SIGN_IN_TIP`],
+//! so people learn they can.
 
 use attome_ai::bot::{BotConfig, BotReply, Channel};
 use attome_ai::customer_access;
@@ -69,6 +70,11 @@ pub const CODE_REFUSED: &str = "That code didn't work. Send SIGN IN for a new on
 
 /// What a person is told after signing out.
 pub const SIGNED_OUT: &str = "You're signed out. تم تسجيل خروجك.";
+
+/// What the first reply of a new conversation ends with when customers may
+/// sign in on the channel.
+pub const SIGN_IN_TIP: &str = "To see your own orders and requests, send SIGN IN. \
+     لعرض طلباتك أرسل «تسجيل الدخول».";
 
 /// What the timeline shows in place of a sign-in code.
 pub const SIGN_IN_CODE_HIDDEN: &str = "[sign-in code, not stored]";
@@ -193,6 +199,7 @@ pub async fn run(state: &EngineState, message: &BotMessage) -> Result<(), AppErr
         Some((session, _, _)) => attome_ai::session::load_live(db, *session).await?,
         None => None,
     };
+    let fresh = live.is_none();
     let session_id = match live {
         Some(session) => session.id,
         None => {
@@ -247,10 +254,7 @@ pub async fn run(state: &EngineState, message: &BotMessage) -> Result<(), AppErr
     if let Some(text) = answered {
         send(state, &ctx, principal, &system, channel, message, text).await?;
     } else {
-        answer(
-            state, &ctx, principal, &system, channel, message, session_id,
-        )
-        .await?;
+        answer(state, &ctx, &system, channel, message, session_id, fresh).await?;
     }
     sqlx::query(
         "UPDATE bot_thread SET last_message_id = $4, updated_at = now() \
@@ -267,20 +271,27 @@ pub async fn run(state: &EngineState, message: &BotMessage) -> Result<(), AppErr
 }
 
 /// The model's turn on `message`, and what follows from it: a reply, a
-/// hand-off to people, or routing when the bot cannot answer.
+/// hand-off to people, or routing when the bot cannot answer. `fresh` is
+/// true for a conversation's first reply.
 async fn answer(
     state: &EngineState,
     ctx: &std::sync::Arc<attome_server::security::SecurityContext>,
-    principal: Uuid,
     system: &IntegrationSystem,
     channel: Channel,
     message: &BotMessage,
     session_id: Uuid,
+    fresh: bool,
 ) -> Result<(), AppError> {
     let db = &state.base.db;
+    let principal = attome_integration::system::service_principal_id(system)?;
     let party = (message.party_entity.as_str(), message.party_id);
     match attome_ai::bot::reply(state, ctx.clone(), channel, session_id, &message.text).await {
         BotReply::Say(text, _) => {
+            let text = if fresh && customer_access::code_sign_in_offered(state, session_id).await? {
+                with_tip(channel, &text, SIGN_IN_TIP)
+            } else {
+                text
+            };
             send(state, ctx, principal, system, channel, message, &text).await?;
         }
         BotReply::Offline => {
@@ -307,6 +318,24 @@ async fn answer(
         }
     }
     Ok(())
+}
+
+/// `reply`, cut so that `tip` still fits after it on `channel`. Pure.
+fn with_tip(channel: Channel, reply: &str, tip: &str) -> String {
+    let reply = reply.trim();
+    let room = channel
+        .max_reply_chars()
+        .saturating_sub(tip.chars().count() + 2);
+    let mut out: String = if reply.chars().count() <= room {
+        reply.to_owned()
+    } else {
+        let mut cut: String = reply.chars().take(room.saturating_sub(1)).collect();
+        cut.push('…');
+        cut
+    };
+    out.push_str("\n\n");
+    out.push_str(tip);
+    out
 }
 
 /// Sends a code to the account linked to the sender, when there is one and
@@ -514,14 +543,37 @@ async fn send(
     let text = attome_ai::bot::fit(channel, text);
     let subject = match channel {
         Channel::WhatsApp => {
-            attome_integration::whatsapp_send::send_text(
-                state,
-                system,
-                &message.from,
-                &text,
-                Some(message.received_at),
-            )
-            .await?;
+            // N18-T6: a question waiting for a yes or a no carries both as buttons.
+            match attome_ai::customer_confirm::asks_consent(&text).filter(|_| {
+                text.chars().count() <= attome_integration::whatsapp_send::BUTTONS_BODY_CHARS
+            }) {
+                Some(arabic) => {
+                    let (yes, no) = if arabic {
+                        ("نعم", "لا")
+                    } else {
+                        ("Yes", "No")
+                    };
+                    attome_integration::whatsapp_send::send_buttons(
+                        state,
+                        system,
+                        &message.from,
+                        &text,
+                        &[("yes", yes), ("no", no)],
+                        Some(message.received_at),
+                    )
+                    .await?;
+                }
+                None => {
+                    attome_integration::whatsapp_send::send_text(
+                        state,
+                        system,
+                        &message.from,
+                        &text,
+                        Some(message.received_at),
+                    )
+                    .await?;
+                }
+            }
             "WhatsApp"
         }
         _ => {
@@ -610,6 +662,19 @@ mod tests {
         let stored = serde_json::to_string(&answer).expect("payload");
         assert!(stored.contains("\"signed_in\""), "{stored}");
         assert!(code_text("123456").contains("123456"));
+    }
+
+    #[test]
+    fn the_sign_in_tip_always_fits_after_the_reply() {
+        let long = "x".repeat(2_000);
+        let sms = with_tip(Channel::Sms, &long, SIGN_IN_TIP);
+        assert!(sms.ends_with(SIGN_IN_TIP), "{sms}");
+        assert!(sms.chars().count() <= Channel::Sms.max_reply_chars());
+        assert_eq!(attome_ai::bot::fit(Channel::Sms, &sms), sms);
+        assert_eq!(
+            with_tip(Channel::WhatsApp, " Hello ", SIGN_IN_TIP),
+            format!("Hello\n\n{SIGN_IN_TIP}")
+        );
     }
 
     #[test]

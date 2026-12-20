@@ -498,7 +498,8 @@ PUT /api/v1/admin/ai/agents/{id}/customer-access
   "signed_in_level": "full",
   "blocked_entities": ["contract"],
   "blocked_actions": ["customer.record.delete"],
-  "channel_sign_in": true
+  "channel_sign_in": true,
+  "signed_in_idle_minutes": 30
 }
 ```
 
@@ -512,7 +513,9 @@ PUT /api/v1/admin/ai/agents/{id}/customer-access
   fields, and changes recorded under the customer's name. Nothing the bot is told can widen it, and a
   level or a blocked entity or action only narrows it. The agent policy's allowed actions do not
   decide about these six; this setting alone does. Signing out, disabling the account or changing
-  its role applies to the next message.
+  its role applies to the next message. A chat's sign-in also ends after `signed_in_idle_minutes`
+  without a message from the customer (30 by default, 5 to 1440); they are then a visitor until they
+  sign in again.
 - **A visitor.** A person who is not signed in gets the portal's *visitor role*: create a role with
   `"is_visitor": true` (one per portal; on the portal screen, *For visitors who are not signed in*)
   and grant it entities as usual. Its row conditions must be
@@ -524,7 +527,8 @@ PUT /api/v1/admin/ai/agents/{id}/customer-access
   the embedded widget, call `AttomeWebchat.signIn(code)`, or give it a function that fetches one. A
   chat that belongs to one customer is never handed to another (409); start a new one.
 - **Confirmation.** Before a change the chat shows what will be saved and waits for a plain yes or no,
-  in English or Arabic. Any other message drops the change. To let one action run without asking, set
+  in English or Arabic; on WhatsApp the question carries Yes and No buttons. Any other message drops
+  the change, and so does waiting more than ten minutes. To let one action run without asking, set
   its autonomy level for the agent.
 - Special-category fields (health, religion and the like) are never given to the model. One chat makes
   at most 50 changes of each kind a day and 10 a minute.
@@ -540,8 +544,8 @@ PUT /api/v1/admin/ai/agents/{id}/customer-access
   timeline shows `[sign-in code, not stored]`, and the model, the job queue and the logs never see it.
   A sign-in made this way lasts 24 hours at most and ends with `sign out` (`تسجيل الخروج`), a sign-out
   of all portal sessions, a password change or a disabled account. Off, or with no linked account,
-  the person there has the visitor's access. Tell customers in the agent's instructions that they can
-  send `sign in`.
+  the person there has the visitor's access. The first reply of a new conversation ends with a
+  one-line tip in English and Arabic saying they can send `sign in`.
 
 ## Agent performance
 

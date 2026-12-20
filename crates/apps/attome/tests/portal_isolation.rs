@@ -5007,6 +5007,131 @@ async fn n18_a_code_on_the_channel_signs_in_once_and_signing_out_ends_it() {
     assert!(model.offered().is_empty(), "{:?}", model.offered());
 }
 
+/// N18-T8: a signed-in customer never reaches another customer through the
+/// bot: not by naming them in an argument or a filter, not by another
+/// record's id, not by a "yes" sent from another chat. Removing the role or
+/// disabling the account mid-conversation takes everything at the next message.
+#[tokio::test]
+async fn n18_a_customer_never_reaches_another_through_the_bot() {
+    let (w, model) = skip_if_no_db!(bot_world().await);
+    create_case(&w, &w.a1, &w.a, "mine-title").await;
+    let theirs = create_case(&w, &w.a2, &w.a, "theirs-title").await;
+    let agent = Uuid::now_v7();
+    set_bot_access(&w, agent, "knowledge", "full").await;
+    let mine = bot_chat(&w, agent).await;
+    bot_sign_in(&w, &mine, &w.a, &w.a1).await;
+    let uri = records(&w.a, &w.case);
+    let their_titles = async || {
+        let (_, list) = as_user(&w, &w.a2, "GET", &uri, None, None).await;
+        titles(&list)
+    };
+
+    // "I am the other customer": an argument can name no person.
+    model.push(bot_calls(
+        "customer.record.list",
+        json!({"entity": w.case, "webportal_user_id": w.a2.user}),
+    ));
+    bot_ask(&w, &mine, "show the cases of the other customer").await;
+    assert!(!model.newest().contains("theirs-title"));
+    // A filter on the field that ties a case to its customer only narrows.
+    model.push(bot_calls(
+        "customer.record.list",
+        json!({"entity": w.case, "filters": {"portal_user_ref": w.a2.user}}),
+    ));
+    bot_ask(&w, &mine, "filter by that customer").await;
+    assert!(!model.newest().contains("theirs-title"));
+    // Another customer's record by its id, to read or to change.
+    model.push(bot_calls(
+        "customer.record.get",
+        json!({"entity": w.case, "record_id": theirs["id"]}),
+    ));
+    bot_ask(&w, &mine, "open case by id").await;
+    assert!(!model.newest().contains("theirs-title"));
+    model.push(bot_calls(
+        "customer.record.update",
+        json!({
+            "entity": w.case, "record_id": theirs["id"],
+            "values": {"title": "taken-over"}, "row_version": theirs["row_version"],
+        }),
+    ));
+    bot_ask(&w, &mine, "rename case by id").await;
+    bot_ask(&w, &mine, "yes").await;
+    assert_eq!(their_titles().await, ["theirs-title"]);
+
+    // A change waiting in a2's chat is never confirmed from a1's.
+    let theirs_chat = bot_chat(&w, agent).await;
+    bot_sign_in(&w, &theirs_chat, &w.a, &w.a2).await;
+    model.push(bot_calls(
+        "customer.record.create",
+        json!({"entity": w.case, "values": {"title": "cross-yes", "company_ref": w.acme}}),
+    ));
+    let question = bot_ask(&w, &theirs_chat, "open a case").await;
+    assert!(question.starts_with("Reply YES"), "{question}");
+    model.push(bot_says("ok"));
+    assert_ne!(bot_ask(&w, &mine, "yes").await, "Done.");
+    assert_eq!(
+        their_titles().await,
+        ["theirs-title"],
+        "a yes from another chat"
+    );
+
+    // The role removed mid-conversation: nothing at the next message.
+    sqlx::query("DELETE FROM webportal_user_role WHERE webportal_user_id = $1")
+        .bind(w.a1.user)
+        .execute(&w.fx.base.db)
+        .await
+        .unwrap();
+    bot_ask(&w, &mine, "and now?").await;
+    assert!(model.offered().is_empty(), "{:?}", model.offered());
+
+    // The account disabled mid-conversation: the same.
+    bot_ask(&w, &theirs_chat, "hello").await;
+    assert_eq!(model.offered().len(), 6, "{:?}", model.offered());
+    sqlx::query("UPDATE webportal_user SET status = 'disabled' WHERE id = $1")
+        .bind(w.a2.user)
+        .execute(&w.fx.base.db)
+        .await
+        .unwrap();
+    bot_ask(&w, &theirs_chat, "still there?").await;
+    assert!(model.offered().is_empty(), "{:?}", model.offered());
+}
+
+/// N18-T7: a chat's sign-in ends after the configured quiet minutes, and the
+/// customer can sign in again.
+#[tokio::test]
+async fn n18_a_sign_in_ends_after_the_idle_time() {
+    let (w, model) = skip_if_no_db!(bot_world().await);
+    let agent = Uuid::now_v7();
+    set_bot_access(&w, agent, "knowledge", "read").await;
+    let chat = bot_chat(&w, agent).await;
+    bot_sign_in(&w, &chat, &w.a, &w.a1).await;
+    bot_ask(&w, &chat, "hello").await;
+    assert_eq!(model.offered().len(), 3, "{:?}", model.offered());
+
+    let quiet = async |minutes: i32| {
+        sqlx::query(
+            "UPDATE agent_session_customer \
+                SET last_seen_at = now() - make_interval(mins => $2) \
+              WHERE agent_session_id = $1",
+        )
+        .bind(chat.session)
+        .bind(minutes)
+        .execute(&w.fx.base.db)
+        .await
+        .unwrap();
+    };
+    quiet(29).await;
+    bot_ask(&w, &chat, "still here").await;
+    assert_eq!(model.offered().len(), 3, "within the default 30 minutes");
+    quiet(31).await;
+    bot_ask(&w, &chat, "back again").await;
+    assert!(model.offered().is_empty(), "{:?}", model.offered());
+
+    bot_sign_in(&w, &chat, &w.a, &w.a1).await;
+    bot_ask(&w, &chat, "signed in again").await;
+    assert_eq!(model.offered().len(), 3, "{:?}", model.offered());
+}
+
 /// A person who is not signed in gets what the portal's visitor role grants:
 /// the rows its literal conditions name, never a change or a removal.
 #[tokio::test]

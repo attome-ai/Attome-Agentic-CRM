@@ -1695,6 +1695,8 @@ export const xrmEnFirst = {
     portalUnusable: 'This portal is turned off, removed or has no accounts, so the bot answers from its knowledge only. Choose another one.',
     signedIn: 'Customers who are signed in',
     signedInHint: 'The bot sees and changes only what the customer can in the portal.',
+    idleMinutes: 'Sign a customer out after this many quiet minutes',
+    idleMinutesHint: 'From 5 to 1440. The chat then treats them as a visitor until they sign in again.',
     channelSignIn: 'Let customers sign in on WhatsApp and SMS',
     channelSignInHint: 'A customer sends "sign in" and gets a one-time code on the same number. It works only for the one account linked to the contact that number belongs to, and never for accounts with two-step sign-in. Off: people on WhatsApp and SMS are visitors.',
     visitor: 'Visitors who are not signed in',

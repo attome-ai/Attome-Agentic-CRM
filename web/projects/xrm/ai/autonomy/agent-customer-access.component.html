@@ -31,6 +31,14 @@
     </div>
 
     <div class="au-field">
+      <label for="ca-idle">{{ 'aiCustomerAccess.idleMinutes' | translate }}</label>
+      <input #idleMinutes id="ca-idle" type="number" inputmode="numeric" [min]="idle.min" [max]="idle.max" step="1"
+             [value]="d.signed_in_idle_minutes" aria-describedby="ca-idle-hint"
+             (change)="setIdleMinutes(idleMinutes.value)" />
+      <span id="ca-idle-hint" class="au-muted">{{ 'aiCustomerAccess.idleMinutesHint' | translate }}</span>
+    </div>
+
+    <div class="au-field">
       <label>
         <input #channelSignIn type="checkbox" data-channel-sign-in aria-describedby="ca-channel-sign-in-hint"
                [checked]="d.channel_sign_in" (change)="setChannelSignIn(channelSignIn.checked)" />

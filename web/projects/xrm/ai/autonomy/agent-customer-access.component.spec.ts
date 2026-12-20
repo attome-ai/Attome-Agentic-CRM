@@ -10,7 +10,8 @@ import { sdkFromApi } from '../../testing/sdk-from-api';
 const SETTING = '/api/v1/admin/ai/agents/a1/customer-access';
 const UNSET: CustomerAccess = {
   webportal_id: null, visitor_level: 'knowledge', signed_in_level: 'knowledge',
-  blocked_entities: [], blocked_actions: [], channel_sign_in: false, row_version: 0,
+  blocked_entities: [], blocked_actions: [], channel_sign_in: false, signed_in_idle_minutes: 30,
+  row_version: 0,
 };
 const PORTALS: AccessPortal[] = [
   { id: 'p1', name: 'Customers', keyword: 'customers', portal_type: 'authenticated', is_enabled: true },
@@ -83,7 +84,7 @@ describe('AiAgentCustomerAccessComponent (N18)', () => {
     expect(api.put).toHaveBeenCalledWith(SETTING, {
       webportal_id: 'p1', visitor_level: 'read', signed_in_level: 'full',
       blocked_entities: ['sales_order'], blocked_actions: ['customer.record.delete'],
-      channel_sign_in: false, row_version: 0,
+      channel_sign_in: false, signed_in_idle_minutes: 30, row_version: 0,
     });
     expect(el.querySelector('[role="status"]')?.textContent).toContain('aiCustomerAccess.saved');
     // The next save carries the version the first one returned.
@@ -132,6 +133,21 @@ describe('AiAgentCustomerAccessComponent (N18)', () => {
 
   it('a portal serves customers only when it is enabled and has accounts', () => {
     expect(PORTALS.map(servesCustomers)).toEqual([true, false, false]);
+  });
+
+  it('saves the idle minutes only within their range', () => {
+    const { api, el, fixture, click } = setup({ ...UNSET, webportal_id: 'p1', row_version: 1 });
+    const minutes = (value: string) => {
+      const input = el.querySelector<HTMLInputElement>('#ca-idle')!;
+      input.value = value;
+      input.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    minutes('2');
+    expect(fixture.componentInstance.draft()?.signed_in_idle_minutes).toBe(30);
+    minutes('90');
+    click('[data-save]');
+    expect(api.put).toHaveBeenLastCalledWith(SETTING, expect.objectContaining({ signed_in_idle_minutes: 90 }));
   });
 
   it('lets customers sign in on WhatsApp and SMS only when ticked', () => {

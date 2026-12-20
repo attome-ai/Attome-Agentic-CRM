@@ -54,6 +54,15 @@ use crate::session::AgentSession;
 /// The most entities one setting may block.
 const MAX_BLOCKED: usize = 200;
 
+/// Minutes without a message after which a chat's sign-in ends, by default,
+/// at least and at most.
+pub const DEFAULT_IDLE_MINUTES: i32 = 30;
+const IDLE_MINUTES: std::ops::RangeInclusive<i32> = 5..=1440;
+
+fn default_idle_minutes() -> i32 {
+    DEFAULT_IDLE_MINUTES
+}
+
 /// How far the bot goes for one kind of person.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize, ToSchema,
@@ -105,6 +114,10 @@ pub struct CustomerAccess {
     /// Whether a customer may sign in on WhatsApp or SMS with a one-time code
     /// sent to the number their message came from. Off by default.
     pub channel_sign_in: bool,
+    /// Minutes without a message after which a chat's sign-in ends (5 to
+    /// 1440; 30 by default). The person is then a visitor until they sign in
+    /// again.
+    pub signed_in_idle_minutes: i32,
     /// 0 until the setting is first saved.
     pub row_version: i64,
 }
@@ -126,6 +139,10 @@ pub struct SetCustomerAccess {
     /// Lets a customer sign in on WhatsApp or SMS with a one-time code.
     #[serde(default)]
     pub channel_sign_in: bool,
+    /// Minutes without a message after which a chat's sign-in ends: 5 to
+    /// 1440, 30 when left out.
+    #[serde(default = "default_idle_minutes")]
+    pub signed_in_idle_minutes: i32,
     /// The `row_version` read; a stale one is refused with 409.
     #[serde(default)]
     pub row_version: Option<i64>,
@@ -139,11 +156,12 @@ struct AccessRow {
     blocked_entities: Vec<String>,
     blocked_actions: Vec<String>,
     channel_sign_in: bool,
+    signed_in_idle_minutes: i32,
     row_version: i64,
 }
 
 const ACCESS_COLUMNS: &str = "webportal_id, visitor_level, signed_in_level, blocked_entities, \
-     blocked_actions, channel_sign_in, row_version";
+     blocked_actions, channel_sign_in, signed_in_idle_minutes, row_version";
 
 impl From<AccessRow> for CustomerAccess {
     fn from(row: AccessRow) -> Self {
@@ -154,6 +172,7 @@ impl From<AccessRow> for CustomerAccess {
             blocked_entities: row.blocked_entities,
             blocked_actions: row.blocked_actions,
             channel_sign_in: row.channel_sign_in,
+            signed_in_idle_minutes: row.signed_in_idle_minutes,
             row_version: row.row_version,
         }
     }
@@ -216,12 +235,13 @@ pub(crate) async fn resolve(db: &PgPool, session_id: Uuid) -> Result<Option<Reso
     let mut conn = db.acquire().await.map_err(AppError::internal)?;
     let row: Option<SessionAccessRow> = sqlx::query_as(
         "SELECT a.webportal_id, a.visitor_level, a.signed_in_level, a.blocked_entities, \
-                a.blocked_actions, a.channel_sign_in, a.row_version, \
+                a.blocked_actions, a.channel_sign_in, a.signed_in_idle_minutes, a.row_version, \
                 c.webportal_id AS customer_portal, \
                 c.webportal_user_id, c.auth_epoch, c.family_id \
            FROM agent_session s \
            JOIN customer_bot_access a ON a.agent_definition_ref = s.agent_definition_ref \
            LEFT JOIN agent_session_customer c ON c.agent_session_id = s.id \
+            AND c.last_seen_at > now() - make_interval(mins => a.signed_in_idle_minutes) \
           WHERE s.id = $1 AND s.integration_system_id IS NOT NULL",
     )
     .bind(session_id)
@@ -254,6 +274,18 @@ pub(crate) async fn resolve(db: &PgPool, session_id: Uuid) -> Result<Option<Reso
         Some(sign_in) => assistant::signed_in(&mut conn, sign_in).await?,
         None => None,
     };
+    // The customer is still here: their idle time starts again. At most once
+    // a minute, so the steps of one turn do not each write.
+    if signed_in.is_some() {
+        sqlx::query(
+            "UPDATE agent_session_customer SET last_seen_at = now() \
+              WHERE agent_session_id = $1 AND last_seen_at < now() - interval '1 minute'",
+        )
+        .bind(session_id)
+        .execute(&mut *conn)
+        .await
+        .map_err(AppError::internal)?;
+    }
     // A sign-in that ended leaves the person what any visitor has.
     let caller = match signed_in {
         Some(caller) => Some(caller),
@@ -361,7 +393,7 @@ async fn bind(
          VALUES ($1, $2, $3, $4, $5, $6) \
          ON CONFLICT (agent_session_id) DO UPDATE SET \
            auth_epoch = EXCLUDED.auth_epoch, family_id = EXCLUDED.family_id, \
-           own_family = EXCLUDED.own_family, verified_at = NOW() \
+           own_family = EXCLUDED.own_family, verified_at = NOW(), last_seen_at = NOW() \
          WHERE agent_session_customer.webportal_user_id = EXCLUDED.webportal_user_id \
            AND agent_session_customer.webportal_id = EXCLUDED.webportal_id",
     )
@@ -635,6 +667,13 @@ fn validate(body: &SetCustomerAccess) -> Result<(), AppError> {
             "blocked_actions names '{unknown}', which is not a customer action"
         )));
     }
+    if !IDLE_MINUTES.contains(&body.signed_in_idle_minutes) {
+        return Err(AppError::Validation(format!(
+            "signed_in_idle_minutes is {} to {} minutes",
+            IDLE_MINUTES.start(),
+            IDLE_MINUTES.end()
+        )));
+    }
     if body.blocked_entities.len() > MAX_BLOCKED {
         return Err(AppError::Validation(format!(
             "blocked_entities has at most {MAX_BLOCKED} names"
@@ -680,6 +719,7 @@ async fn get_access(
             blocked_entities: Vec::new(),
             blocked_actions: Vec::new(),
             channel_sign_in: false,
+            signed_in_idle_minutes: DEFAULT_IDLE_MINUTES,
             row_version: 0,
         },
         CustomerAccess::from,
@@ -752,14 +792,17 @@ async fn set_access(
     let row: AccessRow = sqlx::query_as(&format!(
         "INSERT INTO customer_bot_access \
            (agent_definition_ref, webportal_id, visitor_level, signed_in_level, \
-            blocked_entities, blocked_actions, channel_sign_in, updated_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+            blocked_entities, blocked_actions, channel_sign_in, signed_in_idle_minutes, \
+            updated_by) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
          ON CONFLICT (agent_definition_ref) DO UPDATE SET \
            webportal_id = EXCLUDED.webportal_id, visitor_level = EXCLUDED.visitor_level, \
            signed_in_level = EXCLUDED.signed_in_level, \
            blocked_entities = EXCLUDED.blocked_entities, \
            blocked_actions = EXCLUDED.blocked_actions, \
-           channel_sign_in = EXCLUDED.channel_sign_in, updated_by = EXCLUDED.updated_by, \
+           channel_sign_in = EXCLUDED.channel_sign_in, \
+           signed_in_idle_minutes = EXCLUDED.signed_in_idle_minutes, \
+           updated_by = EXCLUDED.updated_by, \
            updated_at = now(), row_version = customer_bot_access.row_version + 1 \
          RETURNING {ACCESS_COLUMNS}"
     ))
@@ -770,6 +813,7 @@ async fn set_access(
     .bind(&body.blocked_entities)
     .bind(&body.blocked_actions)
     .bind(body.channel_sign_in)
+    .bind(body.signed_in_idle_minutes)
     .bind(ctx.user_id)
     .fetch_one(&mut *tx)
     .await
@@ -787,13 +831,15 @@ async fn set_access(
         .named("ai.customer_access.set")
         .comment(format!(
             "agent {agent_id}: visitors {}, signed-in customers {}, portal {}; {} entities and \
-             {} actions blocked; sign-in by code on WhatsApp and SMS {}",
+             {} actions blocked; sign-in by code on WhatsApp and SMS {}; signed out after {} \
+             idle minutes",
             body.visitor_level.as_str(),
             body.signed_in_level.as_str(),
             body.webportal_id,
             body.blocked_entities.len(),
             body.blocked_actions.len(),
             if body.channel_sign_in { "on" } else { "off" },
+            body.signed_in_idle_minutes,
         )),
     )
     .await?;
@@ -866,10 +912,18 @@ mod tests {
             blocked_entities: Vec::new(),
             blocked_actions: actions.iter().map(|a| (*a).to_owned()).collect(),
             channel_sign_in: false,
+            signed_in_idle_minutes: DEFAULT_IDLE_MINUTES,
             row_version: None,
         };
         assert!(validate(&body(&[CUSTOMER_RECORD_DELETE])).is_ok());
         assert!(validate(&body(&["record.delete"])).is_err());
+        for (minutes, ok) in [(4, false), (5, true), (1440, true), (1441, false)] {
+            let set = SetCustomerAccess {
+                signed_in_idle_minutes: minutes,
+                ..body(&[])
+            };
+            assert_eq!(validate(&set).is_ok(), ok, "{minutes}");
+        }
     }
 
     #[test]

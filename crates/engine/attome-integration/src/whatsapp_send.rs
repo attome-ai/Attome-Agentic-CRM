@@ -63,6 +63,46 @@ pub async fn send_text(
         body: body.trim().chars().take(4096).collect(),
         preview_url: false,
     };
+    send(state, system, to, &message, last_inbound).await
+}
+
+/// The longest body a message with reply buttons carries.
+pub const BUTTONS_BODY_CHARS: usize = 1024;
+
+/// Sends `body` with up to three reply buttons, `(id, title)`. A tapped button
+/// comes back as an inbound message whose text is its title. A body longer
+/// than [`BUTTONS_BODY_CHARS`] is refused: send it as text.
+pub async fn send_buttons(
+    state: &EngineState,
+    system: &IntegrationSystem,
+    to: &str,
+    body: &str,
+    buttons: &[(&str, &str)],
+    last_inbound: Option<DateTime<Utc>>,
+) -> Result<String, AppError> {
+    let body = body.trim();
+    if body.chars().count() > BUTTONS_BODY_CHARS {
+        return Err(AppError::Validation(format!(
+            "whatsapp: a message with buttons carries at most {BUTTONS_BODY_CHARS} characters"
+        )));
+    }
+    let message = Outbound::Buttons {
+        body: body.to_owned(),
+        buttons: buttons
+            .iter()
+            .map(|(id, title)| ((*id).to_owned(), (*title).to_owned()))
+            .collect(),
+    };
+    send(state, system, to, &message, last_inbound).await
+}
+
+async fn send(
+    state: &EngineState,
+    system: &IntegrationSystem,
+    to: &str,
+    message: &Outbound,
+    last_inbound: Option<DateTime<Utc>>,
+) -> Result<String, AppError> {
     let refused = |r: Refusal| match r {
         Refusal::OutsideWindow => AppError::Validation(
             "whatsapp: more than 24 hours since the person last wrote; only a template may go"
@@ -70,8 +110,8 @@ pub async fn send_text(
         ),
         Refusal::Invalid(why) => AppError::Validation(format!("whatsapp: {why}")),
     };
-    whatsapp::check_window(&message, last_inbound, Utc::now()).map_err(refused)?;
-    let payload = whatsapp::message_body(to, &message).map_err(refused)?;
+    whatsapp::check_window(message, last_inbound, Utc::now()).map_err(refused)?;
+    let payload = whatsapp::message_body(to, message).map_err(refused)?;
     let url = endpoint(&social::config(system))?;
     let token = social::sealed_secret(state, system, "access_token").await?;
     let request = token.bearer(client().post(url).json(&payload));

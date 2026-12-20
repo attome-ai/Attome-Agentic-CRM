@@ -24,6 +24,8 @@ use crate::session::AgentSession;
 const VALUE_CHARS: usize = 200;
 /// Values of an existing record shown to say which one is meant.
 const TARGET_VALUES: usize = 3;
+/// How long a question waits for its answer. A later yes is a new message.
+pub const ANSWER_WITHIN_MINUTES: i32 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Consent {
@@ -91,6 +93,23 @@ pub fn consent_of(text: &str) -> Consent {
     }
 }
 
+/// The first line of every question, by language.
+pub const ASK: &str = "Reply YES to confirm or NO to cancel.";
+pub const ASK_ARABIC: &str = "اكتب نعم للتأكيد أو لا للإلغاء.";
+
+/// Whether `reply` is a question waiting for a yes or a no, and if so whether
+/// it is in Arabic. A channel that has buttons shows them with it. Pure.
+pub fn asks_consent(reply: &str) -> Option<bool> {
+    let reply = reply.trim_start();
+    if reply.starts_with(ASK) {
+        Some(false)
+    } else if reply.starts_with(ASK_ARABIC) {
+        Some(true)
+    } else {
+        None
+    }
+}
+
 /// Whether to answer in Arabic: the message has an Arabic letter. Pure.
 fn in_arabic(text: &str) -> bool {
     text.chars().any(|c| ('\u{0600}'..='\u{06FF}').contains(&c))
@@ -132,11 +151,7 @@ fn question(action: &str, args: &Value, target: &str, arabic: bool) -> String {
                 .collect()
         })
         .unwrap_or_default();
-    let ask = if arabic {
-        "اكتب نعم للتأكيد أو لا للإلغاء."
-    } else {
-        "Reply YES to confirm or NO to cancel."
-    };
+    let ask = if arabic { ASK_ARABIC } else { ASK };
     let what = match (arabic, action) {
         (false, CUSTOMER_RECORD_CREATE) => "Create",
         (false, CUSTOMER_RECORD_UPDATE) => "Change",
@@ -192,15 +207,18 @@ async fn target(state: &EngineState, session: Uuid, args: &Value) -> String {
 /// `(tool_call_id, arguments_hash, action_id, arguments)`.
 type Proposal = (String, String, String, Value);
 
-/// The conversation's newest customer write still waiting for an answer.
+/// The conversation's newest customer write still waiting for an answer, asked
+/// within [`ANSWER_WITHIN_MINUTES`].
 async fn waiting(state: &EngineState, conversation: Uuid) -> Result<Option<Proposal>, AppError> {
     sqlx::query_as(
         "SELECT tool_call_id, arguments_hash, action_id, arguments FROM ai_tool_call \
           WHERE conversation_id = $1 AND status = 'proposed' AND action_id = ANY($2) \
+            AND created_at > now() - make_interval(mins => $3) \
           ORDER BY created_at DESC LIMIT 1",
     )
     .bind(conversation)
     .bind(CUSTOMER_WRITES.map(str::to_owned).to_vec())
+    .bind(ANSWER_WITHIN_MINUTES)
     .fetch_optional(&state.base.db)
     .await
     .map_err(AppError::internal)
@@ -289,6 +307,30 @@ fn answer(outcome: &ConfirmOutcome, arabic: bool) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_question_is_known_by_its_first_line_in_either_language() {
+        let args = serde_json::json!({"entity": "case", "values": {"title": "x"}});
+        assert_eq!(
+            asks_consent(&question(CUSTOMER_RECORD_CREATE, &args, "", false)),
+            Some(false)
+        );
+        assert_eq!(
+            asks_consent(&question(CUSTOMER_RECORD_CREATE, &args, "", true)),
+            Some(true)
+        );
+        assert_eq!(asks_consent("Your case is open."), None);
+        // The titles the buttons carry read as the answers they stand for.
+        for (title, consent) in [
+            ("Yes", Consent::Yes),
+            ("No", Consent::No),
+            ("نعم", Consent::Yes),
+            ("لا", Consent::No),
+        ] {
+            assert_eq!(consent_of(title), consent, "{title}");
+        }
+    }
+
     use super::*;
     use serde_json::json;
 

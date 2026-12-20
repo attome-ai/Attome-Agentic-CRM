@@ -6,6 +6,9 @@ type Schemas = ApiComponents['schemas'];
 export type CustomerAccess = Schemas['CustomerAccess'];
 export type CustomerAccessLevel = Schemas['AccessLevel'];
 
+/** `customer_access::IDLE_MINUTES`: how long a signed-in chat may be quiet. */
+export const IDLE_MINUTES = { min: 5, max: 1440 } as const;
+
 /** `customer_access::AccessLevel`, narrowest first. */
 export const CUSTOMER_ACCESS_LEVELS: readonly CustomerAccessLevel[] = ['knowledge', 'read', 'full'];
 
@@ -56,6 +59,7 @@ export class AiAgentCustomerAccessComponent {
 
   readonly agentId = input.required<string>();
   readonly levels  = CUSTOMER_ACCESS_LEVELS;
+  readonly idle    = IDLE_MINUTES;
   readonly actions = CUSTOMER_ACTIONS;
 
   /** The setting being edited; `null` until it is read, so nothing is saved over an unread one. */
@@ -165,6 +169,14 @@ export class AiAgentCustomerAccessComponent {
     this.edit({ channel_sign_in: on });
   }
 
+  /** Minutes without a message before a chat's sign-in ends; a value out of range is kept out. */
+  setIdleMinutes(value: string): void {
+    const minutes = Number(value);
+    if (Number.isInteger(minutes) && minutes >= IDLE_MINUTES.min && minutes <= IDLE_MINUTES.max) {
+      this.edit({ signed_in_idle_minutes: minutes });
+    }
+  }
+
   unblockEntity(name: string): void {
     this.edit({ blocked_entities: (this.draft()?.blocked_entities ?? []).filter(e => e !== name) });
   }
@@ -185,6 +197,7 @@ export class AiAgentCustomerAccessComponent {
       blocked_entities: draft.blocked_entities,
       blocked_actions:  draft.blocked_actions,
       channel_sign_in:  draft.channel_sign_in,
+      signed_in_idle_minutes: draft.signed_in_idle_minutes,
       row_version:      draft.row_version,
     };
     this.busy.set(true);
