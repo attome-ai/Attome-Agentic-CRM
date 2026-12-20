@@ -47,8 +47,8 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::actions::customer_records::{
-    CUSTOMER_ACTIONS, CUSTOMER_RECORD_CREATE, CUSTOMER_RECORD_GET, CUSTOMER_RECORD_LIST,
-    CUSTOMER_RECORD_LOOKUP, CUSTOMER_RECORD_TYPES,
+    CUSTOMER_ACTIONS, CUSTOMER_RECORD_CREATE, CUSTOMER_RECORD_DELETE, CUSTOMER_RECORD_GET,
+    CUSTOMER_RECORD_LIST, CUSTOMER_RECORD_LOOKUP, CUSTOMER_RECORD_TYPES, CUSTOMER_RECORD_UPDATE,
 };
 use crate::session::AgentSession;
 
@@ -210,10 +210,14 @@ fn actions_for(level: AccessLevel, signed_in: bool, blocked: &[String]) -> Vec<&
             .chain([CUSTOMER_FLOW_LIST])
             .collect(),
         (AccessLevel::Read, true) => RECORD_READS.into_iter().chain(TASK_READS).collect(),
+        // A visitor changes or removes only what the same chat created
+        // (`customer_records::write_plan`).
         (AccessLevel::Full, false) => RECORD_READS
             .into_iter()
             .chain([
                 CUSTOMER_RECORD_CREATE,
+                CUSTOMER_RECORD_UPDATE,
+                CUSTOMER_RECORD_DELETE,
                 CUSTOMER_FLOW_LIST,
                 CUSTOMER_FLOW_RUN,
             ])
@@ -1012,7 +1016,6 @@ pub(crate) fn openapi_fragment() -> utoipa::openapi::OpenApi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::actions::customer_records::{CUSTOMER_RECORD_DELETE, CUSTOMER_RECORD_UPDATE};
     use crate::actions::customer_tasks::{
         CUSTOMER_FLOW_LIST, CUSTOMER_FLOW_RUN, CUSTOMER_INVOICE_OPEN, CUSTOMER_INVOICE_PAY,
         CUSTOMER_SHOP_CHECKOUT,
@@ -1055,11 +1058,14 @@ mod tests {
     }
 
     #[test]
-    fn a_visitor_creates_but_never_changes_or_deletes() {
+    fn a_visitor_creates_and_may_change_only_its_own() {
+        // Update and delete are offered; `write_plan` admits them only on a
+        // record the same chat created.
         let visitor = actions_for(AccessLevel::Full, false, &[]);
         assert!(visitor.contains(&CUSTOMER_RECORD_CREATE));
-        assert!(!visitor.contains(&CUSTOMER_RECORD_UPDATE));
-        assert!(!visitor.contains(&CUSTOMER_RECORD_DELETE));
+        assert!(visitor.contains(&CUSTOMER_RECORD_UPDATE));
+        assert!(visitor.contains(&CUSTOMER_RECORD_DELETE));
+        assert!(!visitor.contains(&crate::actions::customer_tasks::CUSTOMER_INVOICE_PAY));
         assert_eq!(
             actions_for(AccessLevel::Full, true, &[]).len(),
             CUSTOMER_ACTIONS.len()

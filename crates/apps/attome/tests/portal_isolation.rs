@@ -5439,11 +5439,81 @@ async fn n18_a_visitor_gets_what_the_visitor_role_grants() {
     let sent = model.newest();
     assert!(sent.contains("public-title"), "{sent}");
     assert!(!sent.contains("private-title"), "{sent}");
-    let offered = model.offered();
-    assert!(
-        !offered
-            .iter()
-            .any(|a| a.ends_with(".update") || a.ends_with(".delete")),
-        "{offered:?}"
+
+    // N18-T9: a visitor changes or removes only what this chat created. Two
+    // records the grant reaches; only `ours` is marked as made by this chat.
+    admin(
+        &w.fx,
+        "PUT",
+        &uri,
+        Some(json!({
+            "can_read": true, "can_create": true,
+            "conditions": [{"field": "title", "operator": "eq", "value": "public-title"}],
+            "fields": [{"field": "title", "can_read": true, "can_write": true}],
+        })),
+    )
+    .await;
+    let id = |v: &Value| Uuid::parse_str(v["id"].as_str().unwrap()).unwrap();
+    let ours = id(&create_case(&w, &w.a1, &w.a, "public-title").await);
+    let theirs = id(&create_case(&w, &w.a1, &w.a, "public-title").await);
+    sqlx::query(
+        "INSERT INTO agent_session_created_record (agent_session_id, entity, record_id) \
+         VALUES ($1, $2, $3)",
+    )
+    .bind(chat.session)
+    .bind(&w.case)
+    .bind(ours)
+    .execute(&w.fx.base.db)
+    .await
+    .unwrap();
+    let version = async |record: Uuid| -> Option<i64> {
+        sqlx::query_scalar(&format!(
+            "SELECT row_version FROM \"{}\" WHERE id = $1",
+            w.case
+        ))
+        .bind(record)
+        .fetch_optional(&w.fx.base.db)
+        .await
+        .unwrap()
+    };
+    let change = async |record: Uuid| {
+        let row_version = version(record).await.expect("the record");
+        model.push(bot_calls(
+            "customer.record.update",
+            json!({"entity": w.case, "record_id": record, "row_version": row_version,
+                   "values": {"title": "public-title"}}),
+        ));
+        bot_ask(&w, &chat, "change it").await;
+        bot_ask(&w, &chat, "yes").await;
+    };
+
+    let before = version(theirs).await;
+    change(theirs).await;
+    assert_eq!(
+        version(theirs).await,
+        before,
+        "not made by this chat: refused"
     );
+    let before = version(ours).await.unwrap();
+    change(ours).await;
+    assert!(
+        version(ours).await.unwrap() > before,
+        "made by this chat: changed"
+    );
+    model.push(bot_calls(
+        "customer.record.delete",
+        json!({"entity": w.case, "record_id": ours, "row_version": version(ours).await.unwrap()}),
+    ));
+    bot_ask(&w, &chat, "remove it").await;
+    bot_ask(&w, &chat, "yes").await;
+    let live: bool = sqlx::query_scalar(&format!(
+        "SELECT EXISTS (SELECT 1 FROM \"{}\" WHERE id = $1 AND is_active)",
+        w.case
+    ))
+    .bind(ours)
+    .fetch_one(&w.fx.base.db)
+    .await
+    .unwrap();
+    assert!(!live, "made by this chat: removed");
+    assert!(version(theirs).await.is_some(), "the other stays");
 }

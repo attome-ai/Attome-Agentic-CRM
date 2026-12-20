@@ -35,6 +35,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `attome_metric.certify`.
 
 ### Added
+- A visitor at the `full` level may change or remove, through the customer bot, a record the same chat created and no other (migration 0414, N18-T9).
 - A customer bot's setting may allow `trial_with_customers` (migration 0413, off by default): while its agent is in testing it answers on its chats, and every change is recorded for staff, not made, with the customer told nothing has changed yet (N18-T7).
 - `POST /api/v1/s2s/ai/chats/{session_id}/sign-in`: a portal's trusted server signs the customer it has signed in in to the web chat on its own website, so the bot acts for them without a code (N18-T5). Every `/api/v1/s2s/` route is now documented as S2S-signed only.
 - A portal grant may name 2 to 4 `lookup_fields` (migration 0412): `customer.record.lookup` then finds the one record whose fields all match, such as an order by its number and phone, even for a visitor and without `can_read`, answering the record or not found, with failed lookups limited per chat and per value (N18-T9).

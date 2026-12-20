@@ -412,19 +412,42 @@ pub(crate) async fn plan_for(
 
 /// The plan of a write the person's role grants (`granted`), inside the caps
 /// every chat's writes are under.
+///
+/// N18-T9: a visitor's role never grants a change or a removal, but a visitor
+/// may change or remove `own`, a record this same chat created
+/// ([`chat_created`]): the plan then allows exactly that, still inside the
+/// grant's conditions and writable fields.
 async fn write_plan(
     state: &EngineState,
     ctx: &ActionContext,
     action: &str,
     entity: &str,
     granted: fn(&AccessPlan) -> bool,
+    own: Option<Uuid>,
 ) -> Result<AccessPlan, AppError> {
     let session = session_of(ctx)?;
-    let plan = plan_for(state, session, action, entity, true).await?;
+    let mut plan = plan_for(state, session, action, entity, true).await?;
     if !granted(&plan) {
-        return Err(AppError::Validation(format!(
-            "this person may not do that with '{entity}'"
-        )));
+        let visitor = plan.portal_user_id.is_nil();
+        let ours = match own {
+            Some(id) if visitor => chat_created(state, session, entity, id).await?,
+            _ => false,
+        };
+        if !ours {
+            return Err(AppError::Validation(format!(
+                "this person may not do that with '{entity}'{}",
+                if visitor {
+                    "; a visitor changes or removes only what this chat created"
+                } else {
+                    ""
+                }
+            )));
+        }
+        match action {
+            CUSTOMER_RECORD_UPDATE => plan.can_update = true,
+            CUSTOMER_RECORD_DELETE => plan.can_delete = true,
+            _ => {}
+        }
     }
     crate::write_guard::enforce_write_caps(
         state,
@@ -435,6 +458,46 @@ async fn write_plan(
     )
     .await?;
     Ok(plan)
+}
+
+/// N18-T9: remembers that the chat `session` created `record`, so a visitor
+/// may change or remove it later in the same chat.
+async fn remember_created(
+    state: &EngineState,
+    session: Uuid,
+    entity: &str,
+    record: Uuid,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT INTO agent_session_created_record (agent_session_id, entity, record_id) \
+         VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+    )
+    .bind(session)
+    .bind(entity)
+    .bind(record)
+    .execute(&state.base.db)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(())
+}
+
+/// Whether the chat `session` created `record` of `entity`.
+async fn chat_created(
+    state: &EngineState,
+    session: Uuid,
+    entity: &str,
+    record: Uuid,
+) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM agent_session_created_record \
+                         WHERE agent_session_id = $1 AND entity = $2 AND record_id = $3)",
+    )
+    .bind(session)
+    .bind(entity)
+    .bind(record)
+    .fetch_one(&state.base.db)
+    .await
+    .map_err(AppError::internal)
 }
 
 /// A filter value as the portal's list query takes it.
@@ -735,11 +798,17 @@ impl Action for CustomerRecordCreate {
     ) -> ActionFuture<'a> {
         Box::pin(async move {
             let args: CreateArgs = parse(args)?;
-            let plan = write_plan(state, ctx, CUSTOMER_RECORD_CREATE, &args.entity, |p| {
-                p.can_create
-            })
+            let plan = write_plan(
+                state,
+                ctx,
+                CUSTOMER_RECORD_CREATE,
+                &args.entity,
+                |p| p.can_create,
+                None,
+            )
             .await?;
             let record = access_plan::plan_create(state, &plan, Value::Object(args.values)).await?;
+            remember_created(state, session_of(ctx)?, &args.entity, record.id).await?;
             Ok(ActionResult::plain(json!({
                 "entity": args.entity,
                 "record_id": record.id,
@@ -771,9 +840,14 @@ impl Action for CustomerRecordUpdate {
     ) -> ActionFuture<'a> {
         Box::pin(async move {
             let args: UpdateArgs = parse(args)?;
-            let plan = write_plan(state, ctx, CUSTOMER_RECORD_UPDATE, &args.entity, |p| {
-                p.can_update
-            })
+            let plan = write_plan(
+                state,
+                ctx,
+                CUSTOMER_RECORD_UPDATE,
+                &args.entity,
+                |p| p.can_update,
+                Some(args.record_id),
+            )
             .await?;
             let record = access_plan::plan_update(
                 state,
@@ -815,9 +889,14 @@ impl Action for CustomerRecordDelete {
     ) -> ActionFuture<'a> {
         Box::pin(async move {
             let args: DeleteArgs = parse(args)?;
-            let plan = write_plan(state, ctx, CUSTOMER_RECORD_DELETE, &args.entity, |p| {
-                p.can_delete
-            })
+            let plan = write_plan(
+                state,
+                ctx,
+                CUSTOMER_RECORD_DELETE,
+                &args.entity,
+                |p| p.can_delete,
+                Some(args.record_id),
+            )
             .await?;
             access_plan::plan_delete(state, &plan, args.record_id, Some(args.row_version)).await?;
             Ok(ActionResult::plain(json!({

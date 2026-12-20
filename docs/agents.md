@@ -511,7 +511,7 @@ PUT /api/v1/admin/ai/agents/{id}/customer-access
 |---|---|
 | `knowledge` (default) | answer from its knowledge scope only |
 | `read` | also read the records the person's portal role can read (`customer.record.types`, `.list`, `.get`, and `.lookup` where a grant names lookup fields); a signed-in customer's open invoices, subscriptions, saved payment methods, orders and their tracking, the shop and cart; and list the services their role was given |
-| `full` | also create, change and remove records as that role allows (`customer.record.create`, `.update`, `.delete`); for a signed-in customer pay an invoice by link, change or cancel a subscription, remove a saved payment method, change the cart, check out and review a product; and start the services their role was given |
+| `full` | also create, change and remove records as that role allows (`customer.record.create`, `.update`, `.delete`; a visitor changes or removes only what the same chat created); for a signed-in customer pay an invoice by link, change or cancel a subscription, remove a saved payment method, change the cart, check out and review a product; and start the services their role was given |
 
 - **A signed-in customer.** The bot has exactly that customer's portal role: the same rows, the same
   fields, and changes recorded under the customer's name. Nothing the bot is told can widen it, and a
@@ -529,7 +529,9 @@ PUT /api/v1/admin/ai/agents/{id}/customer-access
   sensitive or a file, and at least one readable field to answer with). `customer.record.lookup`
   then answers the one record whose fields all match, within the grant's conditions, or not found;
   a grant may allow the lookup without `can_read`, so nothing can be listed. Failed lookups are
-  limited to 10 an hour per chat and 5 an hour per value of the first field. A
+  limited to 10 an hour per chat and 5 an hour per value of the first field. At the `full`
+  level a visitor may also change or remove a record, but only one the same chat created, and still
+  only within the grant's conditions and writable fields; anything else is refused. A
   portal with no visitor role, or one open only to listed addresses, gives visitors nothing. An
   account can never hold this role.
 - **Signing a chat in.** A signed-in portal page asks `POST /{keyword}/api/v1/assistant/code` for a
