@@ -153,10 +153,33 @@ pub async fn load_config_from(
     let secrets = load().await?;
     let keys = crate::kms::load(secrets.as_ref()).await?;
     let lookup = |key: &str| lookup_in(keys.as_ref(), secrets.as_ref(), key);
-    let config = attome_config::AppConfig::from_path_with_lookup(path, &lookup)?;
+    let mut config = attome_config::AppConfig::from_path_with_lookup(path.clone(), &lookup)?;
     drop(keys);
     drop(secrets);
+    pin_backup_dir(&mut config, &path);
     Ok(config)
+}
+
+/// A configuration without `backup.dir` keeps its backups in a `backups`
+/// folder next to the file. `resolved_dir` finds that file through
+/// `CONFIG_FILE`, so a command given `--config <path>` would look beside some
+/// other file (the recovery drill looked in `./backups`, run 50662737875):
+/// the folder is pinned to the file actually loaded.
+fn pin_backup_dir(config: &mut attome_config::AppConfig, path: &str) {
+    if config
+        .backup
+        .dir
+        .as_deref()
+        .is_some_and(|d| !d.trim().is_empty())
+    {
+        return;
+    }
+    let dir = std::path::Path::new(path)
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."))
+        .join("backups");
+    config.backup.dir = Some(dir.to_string_lossy().into_owned());
 }
 
 async fn fetch(source: &Source) -> Result<Vec<(String, String)>, String> {
