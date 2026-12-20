@@ -298,24 +298,17 @@ impl PortalCache {
         let id = plan_id(portal_id, role_id, entity, version);
         let mut build = Some(build);
         let loaded = AtomicBool::new(false);
-        let fill = |build: &mut Option<F>| {
-            let build = build.take();
-            let loaded = &loaded;
-            async move {
-                loaded.store(true, Ordering::Relaxed);
-                match build {
-                    Some(build) => build.await.map(|template| Held(Arc::new(template))),
-                    None => Err(AppError::internal("portal plan template built twice")),
-                }
-            }
-        };
-        let hit = cache.get_or_load(&id, fill(&mut build)).await?;
+        let hit = cache
+            .get_or_load(&id, fill_plan(&mut build, &loaded))
+            .await?;
         record_lookup("portal_plan", &loaded);
         if hit.0.built_against(registry) {
             return Ok(hit.0);
         }
         cache.invalidate_local(&id).await;
-        let fresh = cache.get_or_load(&id, fill(&mut build)).await?;
+        let fresh = cache
+            .get_or_load(&id, fill_plan(&mut build, &loaded))
+            .await?;
         if fresh.0.built_against(registry) {
             return Ok(fresh.0);
         }
@@ -325,6 +318,24 @@ impl PortalCache {
             Some(build) => Ok(Arc::new(build.await?)),
             None => Ok(fresh.0),
         }
+    }
+}
+
+/// The loader [`PortalCache::plan`] hands the cache. It takes `build` only
+/// when the cache runs it: a hit, or another request's load, leaves `build`
+/// for the rebuild of a stale entry. (Taking it when the loader was made
+/// failed that rebuild with a 500 whenever the first lookup was a stale hit.)
+async fn fill_plan<F>(
+    build: &mut Option<F>,
+    loaded: &AtomicBool,
+) -> Result<Held<PlanTemplate>, AppError>
+where
+    F: Future<Output = Result<PlanTemplate, AppError>>,
+{
+    loaded.store(true, Ordering::Relaxed);
+    match build.take() {
+        Some(build) => build.await.map(|template| Held(Arc::new(template))),
+        None => Err(AppError::internal("portal plan template built twice")),
     }
 }
 
@@ -448,6 +459,41 @@ mod tests {
         assert!(k.contains(&p.to_string()) && k.contains(&r.to_string()));
         assert!(k.ends_with(":case:v2"));
         assert_ne!(plan_id(p, r, "case", "v1"), plan_id(p, r, "case", "v2"));
+    }
+
+    /// A template built against an older metadata snapshot is rebuilt
+    /// against today's on the next request, never answered as an error. The
+    /// first lookup is a hit, so it must leave the build for the rebuild.
+    #[tokio::test]
+    async fn a_template_from_an_older_snapshot_is_rebuilt() {
+        let cache = PortalCache::default();
+        let key = (Uuid::now_v7(), Uuid::now_v7(), "case");
+        let old = Arc::new(EntityMetaRegistry::default());
+        let today = Arc::new(EntityMetaRegistry::default());
+
+        let first = cache
+            .plan(key, Some("v1"), &old, async {
+                Ok(PlanTemplate::empty_for_test(&old))
+            })
+            .await
+            .expect("the first build is cached");
+        assert!(first.built_against(&old));
+
+        let rebuilt = cache
+            .plan(key, Some("v1"), &today, async {
+                Ok(PlanTemplate::empty_for_test(&today))
+            })
+            .await
+            .expect("a stale hit is rebuilt, not refused");
+        assert!(rebuilt.built_against(&today));
+
+        let cached = cache
+            .plan(key, Some("v1"), &today, async {
+                Err(AppError::internal("the rebuilt template is cached"))
+            })
+            .await
+            .expect("served from the cache");
+        assert!(cached.built_against(&today));
     }
 
     #[test]

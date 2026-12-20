@@ -122,6 +122,16 @@ impl PlanTemplate {
     pub(crate) fn built_against(&self, registry: &Arc<EntityMetaRegistry>) -> bool {
         std::ptr::eq(self.registry.as_ptr(), Arc::as_ptr(registry))
     }
+
+    /// A template with no grant, built against `registry`.
+    #[cfg(test)]
+    pub(crate) fn empty_for_test(registry: &Arc<EntityMetaRegistry>) -> Self {
+        Self {
+            registry: Arc::downgrade(registry),
+            role_id: Uuid::nil(),
+            grant: None,
+        }
+    }
 }
 
 /// The role's grant on `entity`, if the role belongs to `portal_id`.
