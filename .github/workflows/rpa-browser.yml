@@ -1,0 +1,54 @@
+name: rpa-browser
+
+# M16-T1: the optional isolated headless browser (deploy/rpa-browser). Runs
+# its unit tests, builds the image the compose file builds, starts it with
+# the compose file's own hardening (read-only, no new privileges) and checks
+# that /health answers once the browser is up and that a request without the
+# token is refused.
+
+on:
+  push:
+    paths:
+      - "deploy/rpa-browser/**"
+      - ".github/workflows/rpa-browser.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rpa-browser-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  service:
+    name: headless browser service
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: deploy/rpa-browser
+    env:
+      RPA_TOKEN: ci-rpa-token-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: unit tests
+        run: |
+          npm install --no-audit --no-fund --ignore-scripts
+          npm test
+      - name: build and start
+        run: docker compose up -d --build --wait --wait-timeout 180
+      - name: health and token
+        run: |
+          set -euo pipefail
+          curl -fsS http://127.0.0.1:8099/health | tee health.json
+          grep -q '"ok":true' health.json
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8099/run)
+          echo "without a token: $code"
+          test "$code" = 401
+      - name: logs
+        if: always()
+        run: docker compose logs --no-color | tail -n 100
