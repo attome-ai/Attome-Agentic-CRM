@@ -254,6 +254,10 @@ fn solo_config(db: &PgConnectOptions, port: u16) -> Value {
             "jwt_issuer": "attome",
             "apikey_hash_pepper": secret(),
             "apikey_hash_pepper_id": 0,
+            // AK1-T1: an administrator must enrol a second factor at first
+            // sign-in, and its secret is encrypted with this key; without it
+            // the enrolment answers 500.
+            "mfa_encryption_key": secret(),
             // Solo is reached over plain http on this machine until a TLS
             // front is configured; a Secure cookie would never be sent back.
             "secure_cookies": false,
@@ -557,6 +561,13 @@ mod tests {
             b["database"]["runtime"]["password"]
         );
         assert_eq!(a["auth"]["jwt_secret"].as_str().unwrap().len(), 64);
+        // The first administrator enrols a second factor (AK1-T1).
+        assert_eq!(a["auth"]["mfa_encryption_key"].as_str().unwrap().len(), 64);
+        assert_ne!(
+            a["auth"]["mfa_encryption_key"],
+            b["auth"]["mfa_encryption_key"]
+        );
+        assert_ne!(a["auth"]["mfa_encryption_key"], a["auth"]["jwt_secret"]);
     }
 
     #[test]
