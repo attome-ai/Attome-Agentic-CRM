@@ -69,14 +69,19 @@ test('a new customer reaches a working CRM within an hour', async ({ playwright 
     expect(body.status, `${action} was not carried out: ${JSON.stringify(body).slice(0, 300)}`).toBe('completed');
     return { result: body.result, ms: Date.now() - start };
   }
+  // A step that never finishes fails after ten minutes with what it last saw,
+  // rather than holding the run for its whole hour.
   async function until(path: string, done: (body: Record<string, unknown>) => boolean): Promise<Record<string, unknown>> {
-    for (;;) {
+    const deadline = Date.now() + 10 * 60 * 1000;
+    let last: Record<string, unknown> = {};
+    while (Date.now() < deadline) {
       const res = await api.get(path);
       expect(res.ok(), `${path}: ${res.status()}`).toBeTruthy();
-      const body = (await res.json()) as Record<string, unknown>;
-      if (done(body)) return body;
+      last = (await res.json()) as Record<string, unknown>;
+      if (done(last)) return last;
       await new Promise(r => setTimeout(r, 1000));
     }
+    throw new Error(`${path} did not finish in ten minutes: ${JSON.stringify(last)}`);
   }
 
   // Install: from the installer's start (or this run's) until the server answers ready.

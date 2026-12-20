@@ -262,7 +262,22 @@ pub async fn run(state: &EngineState, phase: Phase, job: &PhaseJob) -> Result<()
             tracing::info!(job_id = %job.job_id, phase = phase.as_str(), reason, "import phase skipped");
             Ok(())
         }
-        Err(AppError::NotFound) => Ok(()),
+        // Something the phase needs is gone: the file, the table, a field.
+        // The import fails with that said, instead of the job ending quietly
+        // and the import waiting at its last status for good. A job row that
+        // is itself gone matches nothing in `fail`.
+        Err(AppError::NotFound) => {
+            tracing::warn!(job_id = %job.job_id, phase = phase.as_str(), "import failed: not found");
+            fail(
+                state,
+                job.job_id,
+                &format!(
+                    "the {} step could not find the file, table or field it needs",
+                    phase.as_str()
+                ),
+            )
+            .await
+        }
         Err(AppError::Validation(reason)) => {
             tracing::warn!(job_id = %job.job_id, phase = phase.as_str(), %reason, "import failed");
             fail(state, job.job_id, &reason).await
