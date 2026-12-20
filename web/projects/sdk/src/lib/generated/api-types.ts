@@ -14581,6 +14581,56 @@ export interface paths {
         patch: operations["portal_admin_rename_role"];
         trace?: never;
     };
+    "/api/v1/admin/webportals/{id}/roles/{role_id}/flows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what a portal role may run through the customer bot
+         * @description N18-T4/T9: the published flows and custom actions given to the role, one by one; none by
+         *     default. A signed-in customer's bot runs those of their role, a visitor's those of the
+         *     portal's visitor role. Role administrators only.
+         */
+        get: operations["portal_admin_list_role_flows"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/webportals/{id}/roles/{role_id}/flows/{kind}/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Let a portal role run a flow or custom action through the customer bot
+         * @description N18-T4/T9: gives the role one published flow (`kind` = `flow`, its logical name) or custom
+         *     action (`custom_action`, its `custom.<name>` id). The bot runs it as the portal's service
+         *     user after the customer confirms, with who they are filled in by the server. Giving it again
+         *     changes nothing. Role administrators only. Audited.
+         */
+        put: operations["portal_admin_give_role_flow"];
+        post?: never;
+        /**
+         * Stop a portal role running a flow or custom action through the customer bot
+         * @description N18-T4/T9: the role's bot can no longer run it, from the next call. Role administrators only.
+         *     Audited.
+         */
+        delete: operations["portal_admin_take_role_flow"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/webportals/{id}/roles/{role_id}/grants/{entity}": {
         parameters: {
             query?: never;
@@ -27954,6 +28004,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/s2s/ai/chats/{session_id}/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign a customer in to a chat from the website hosting it
+         * @description For a portal's own trusted server, over S2S, with the portal's trusted server login on: the
+         *     chat `session_id` speaks for the portal account the server has signed in, until the chat's
+         *     sign-in ends.
+         */
+        post: operations["ai_chat_host_sign_in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/s2s/webportals/{keyword}/accounts/changes": {
         parameters: {
             query?: never;
@@ -35010,7 +35082,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Change a subscription line's quantity
+         * The account, the portal user to name and the service user's context.
+         *     Change a subscription line's quantity
          * @description F3-T13: sets one line of the signed-in person's own account's subscription to a quantity within
          *     the line's portal bounds, from today, prorated, at the price in force.
          */
@@ -43493,8 +43566,6 @@ export interface components {
              *     sent to the number their message came from. Off by default.
              */
             channel_sign_in: boolean;
-            /** @description N18-T7: answer customers in trial mode while the agent is in testing. Off by default. */
-            trial_with_customers: boolean;
             /**
              * Format: int64
              * @description 0 until the setting is first saved.
@@ -43509,6 +43580,13 @@ export interface components {
             signed_in_idle_minutes: number;
             /** @description For a signed-in customer. */
             signed_in_level: components["schemas"]["AccessLevel"];
+            /**
+             * @description N18-T7: while the agent is in testing (AH6), it answers real customers
+             *     on its chats in trial mode: reads run, every change is recorded for
+             *     staff and not made, and the person is told nothing has changed yet.
+             *     Off by default: an agent in testing then answers nobody.
+             */
+            trial_with_customers: boolean;
             /** @description For a person who is not signed in. */
             visitor_level: components["schemas"]["AccessLevel"];
             /**
@@ -47680,6 +47758,12 @@ export interface components {
             /** @description The nodes no test reached, in graph order: the paths still untested. */
             uncovered: string[];
         };
+        /**
+         * @description What a portal role may run through the customer bot: a published flow or a
+         *     custom action.
+         * @enum {string}
+         */
+        FlowKind: "flow" | "custom_action";
         FolderGroup: {
             /**
              * Format: date-time
@@ -48158,6 +48242,14 @@ export interface components {
             /** @description 1 to 3, ANDed. Never empty. */
             conditions: components["schemas"]["ConditionSpec"][];
             fields?: components["schemas"]["FieldSpec"][];
+            /**
+             * @description N18-T9: 2 to 4 fields that, given together and all matching, look up
+             *     one record (an order by its number and the phone it was placed with)
+             *     within the conditions above, even without `can_read`. The answer is
+             *     one record's readable fields or not found; attempts are limited per
+             *     chat and per value. Empty (the default) allows no lookup.
+             */
+            lookup_fields?: string[];
         };
         /**
          * @description A grant as stored, with the G-3 label: `public` when no condition is bound
@@ -48171,6 +48263,8 @@ export interface components {
             conditions: components["schemas"]["ConditionSpec"][];
             entity: string;
             fields: components["schemas"]["FieldSpec"][];
+            /** @description The fields a lookup must match, all of them; empty for none. */
+            lookup_fields: string[];
             public: boolean;
         };
         /** @description A walk's result. */
@@ -48614,6 +48708,14 @@ export interface components {
              * @description The inbox event the call was written to.
              */
             event_id: string;
+        };
+        HostSignInBody: {
+            /**
+             * Format: uuid
+             * @description The portal account the host website has signed in, as its trusted
+             *     login answered it (`user_id`).
+             */
+            webportal_user_id: string;
         };
         /** @description One hour of activity. */
         HourView: {
@@ -61500,6 +61602,26 @@ export interface components {
             warnings?: components["schemas"]["Warning"][];
         };
         /** @description The platform's canonical list envelope (guidelines §12). `total` is the size of the whole set, not of `items`. `page` echoes the page served; every offset list is one-based (D-793): page 1 is the first page. `warnings` is sent only when there is one (Z14-T6). */
+        PaginatedResponse_RoleFlow: {
+            items: {
+                /** Format: date-time */
+                created_at: string;
+                kind: components["schemas"]["FlowKind"];
+                name: string;
+            }[];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            page_size: number;
+            /** Format: int64 */
+            total: number;
+            /**
+             * @description Z14-T6: what the caller should know though the list succeeded;
+             *     omitted when empty.
+             */
+            warnings?: components["schemas"]["Warning"][];
+        };
+        /** @description The platform's canonical list envelope (guidelines §12). `total` is the size of the whole set, not of `items`. `page` echoes the page served; every offset list is one-based (D-793): page 1 is the first page. `warnings` is sent only when there is one (Z14-T6). */
         PaginatedResponse_RoleGrantItem: {
             items: {
                 /**
@@ -68490,6 +68612,13 @@ export interface components {
             write_access_level: number;
             write_owner_visible: boolean;
         };
+        /** @description One flow or custom action a role was given. */
+        RoleFlow: {
+            /** Format: date-time */
+            created_at: string;
+            kind: components["schemas"]["FlowKind"];
+            name: string;
+        };
         /**
          * @description One role ⟷ privilege grant and its bounded record conditions
          *     (`role_privilege_condition`, D-369).
@@ -70837,8 +70966,6 @@ export interface components {
             blocked_entities?: string[];
             /** @description Lets a customer sign in on WhatsApp or SMS with a one-time code. */
             channel_sign_in?: boolean;
-            /** @description Lets the agent answer customers in trial mode while it is in testing. */
-            trial_with_customers?: boolean;
             /**
              * Format: int64
              * @description The `row_version` read; a stale one is refused with 409.
@@ -70851,6 +70978,8 @@ export interface components {
              */
             signed_in_idle_minutes?: number;
             signed_in_level?: components["schemas"]["AccessLevel"];
+            /** @description Lets the agent answer customers in trial mode while it is in testing. */
+            trial_with_customers?: boolean;
             visitor_level?: components["schemas"]["AccessLevel"];
             /**
              * Format: uuid
@@ -121168,6 +121297,184 @@ export interface operations {
             };
         };
     };
+    portal_admin_list_role_flows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Web portal id */
+                id: string;
+                /** @description Portal role id */
+                role_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the role was given (one page) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedResponse_RoleFlow"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks the required privilege */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such role in this portal */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    portal_admin_give_role_flow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Web portal id */
+                id: string;
+                /** @description Portal role id */
+                role_id: string;
+                /** @description `flow` or `custom_action` */
+                kind: string;
+                /** @description The flow's logical name or the custom action's id */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Given */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks the required privilege */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such role in this portal */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a kind, or not a name of that kind */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    portal_admin_take_role_flow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Web portal id */
+                id: string;
+                /** @description Portal role id */
+                role_id: string;
+                /** @description `flow` or `custom_action` */
+                kind: string;
+                /** @description The flow's logical name or the custom action's id */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Taken away */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks the required privilege */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The role did not have it, or no such role in this portal */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a kind */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     portal_admin_put_grant: {
         parameters: {
             query?: never;
@@ -156531,6 +156838,76 @@ export interface operations {
                 };
             };
             /** @description from is after to, or paging is out of range */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    ai_chat_host_sign_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The web chat's session id */
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostSignInBody"];
+            };
+        };
+        responses: {
+            /** @description The chat speaks for the account */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not an S2S request */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The client lacks webportal.trusted_login, or the portal does not allow trusted login */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such web chat */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The chat speaks for another customer */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The account cannot sign in this way */
             422: {
                 headers: {
                     [name: string]: unknown;

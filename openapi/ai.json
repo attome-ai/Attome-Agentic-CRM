@@ -8804,6 +8804,113 @@
         "x-risk": "medium"
       }
     },
+    "/api/v1/s2s/ai/chats/{session_id}/sign-in": {
+      "post": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "Sign a customer in to a chat from the website hosting it",
+        "description": "For a portal's own trusted server, over S2S, with the portal's trusted server login on: the\nchat `session_id` speaks for the portal account the server has signed in, until the chat's\nsign-in ends.",
+        "operationId": "ai_chat_host_sign_in",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "description": "The web chat's session id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HostSignInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The chat speaks for the account"
+          },
+          "401": {
+            "description": "Not an S2S request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The client lacks webportal.trusted_login, or the portal does not allow trusted login",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such web chat",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The chat speaks for another customer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The account cannot sign in this way",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "s2s_hmac": []
+          }
+        ],
+        "x-audit": {
+          "events": [
+            {
+              "category": "security",
+              "operation": "login"
+            }
+          ],
+          "policy": "mandatory"
+        },
+        "x-cache": "no-store",
+        "x-idempotent": "key",
+        "x-module": "ai",
+        "x-privilege": "authenticated",
+        "x-rate-class": "api",
+        "x-risk": "medium"
+      }
+    },
     "/api/v1/{entity}/{id}/actions/{name}": {
       "post": {
         "tags": [
@@ -10523,6 +10630,7 @@
           "blocked_entities",
           "blocked_actions",
           "channel_sign_in",
+          "trial_with_customers",
           "signed_in_idle_minutes",
           "row_version"
         ],
@@ -10558,6 +10666,10 @@
           "signed_in_level": {
             "$ref": "#/components/schemas/AccessLevel",
             "description": "For a signed-in customer."
+          },
+          "trial_with_customers": {
+            "type": "boolean",
+            "description": "N18-T7: while the agent is in testing (AH6), it answers real customers\non its chats in trial mode: reads run, every change is recorded for\nstaff and not made, and the person is told nothing has changed yet.\nOff by default: an agent in testing then answers nobody."
           },
           "visitor_level": {
             "$ref": "#/components/schemas/AccessLevel",
@@ -11431,6 +11543,20 @@
             "format": "int64"
           }
         }
+      },
+      "HostSignInBody": {
+        "type": "object",
+        "required": [
+          "webportal_user_id"
+        ],
+        "properties": {
+          "webportal_user_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The portal account the host website has signed in, as its trusted\nlogin answered it (`user_id`)."
+          }
+        },
+        "additionalProperties": false
       },
       "HourView": {
         "type": "object",
@@ -15052,6 +15178,10 @@
           },
           "signed_in_level": {
             "$ref": "#/components/schemas/AccessLevel"
+          },
+          "trial_with_customers": {
+            "type": "boolean",
+            "description": "Lets the agent answer customers in trial mode while it is in testing."
           },
           "visitor_level": {
             "$ref": "#/components/schemas/AccessLevel"
