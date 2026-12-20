@@ -203,23 +203,29 @@ Remove-Item $adminCookieJar -ErrorAction SilentlyContinue
 # later runs answer the challenge from it. `docker compose ... down -v` wipes
 # the database, and with it the enrolment.
 $adminTotpPath = Join-Path $script:GenDir "admin-totp.txt"
-$login = Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/auth/login" -CookieJar $adminCookieJar `
-    -Body @{ email = $AdminEmail; password = $AdminPassword }
-if ($login.mfa -eq "enrollment_required") {
-    $enrol = Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/auth/mfa/pending-enroll" `
-        -Body @{ pending_token = $login.pending_token }
-    [System.IO.File]::WriteAllText($adminTotpPath, $enrol.secret_base32, (New-Object System.Text.UTF8Encoding($false)))
-    Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/auth/mfa/pending-confirm" -CookieJar $adminCookieJar `
-        -Body @{ pending_token = $login.pending_token; code = (Get-LoadtestTotp -SecretBase32 $enrol.secret_base32) } | Out-Null
-    Write-Host "  enrolled TOTP for $AdminEmail."
-} elseif ($login.mfa -eq "required") {
-    if (-not (Test-Path $adminTotpPath)) {
-        throw "$AdminEmail has a second factor but loadtest/.generated/admin-totp.txt is gone; wipe the stack (docker compose -f docker-compose.loadtest.yml down -v) and seed again."
+# Signs the admin in, answering the second factor. Called again after the
+# bulk wait: 2M rows outlast the session (run 50673542812 then got 401).
+function Connect-LoadtestAdmin {
+    Remove-Item $adminCookieJar -ErrorAction SilentlyContinue
+    $login = Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/auth/login" -CookieJar $adminCookieJar `
+        -Body @{ email = $AdminEmail; password = $AdminPassword }
+    if ($login.mfa -eq "enrollment_required") {
+        $enrol = Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/auth/mfa/pending-enroll" `
+            -Body @{ pending_token = $login.pending_token }
+        [System.IO.File]::WriteAllText($adminTotpPath, $enrol.secret_base32, (New-Object System.Text.UTF8Encoding($false)))
+        Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/auth/mfa/pending-confirm" -CookieJar $adminCookieJar `
+            -Body @{ pending_token = $login.pending_token; code = (Get-LoadtestTotp -SecretBase32 $enrol.secret_base32) } | Out-Null
+        Write-Host "  enrolled TOTP for $AdminEmail."
+    } elseif ($login.mfa -eq "required") {
+        if (-not (Test-Path $adminTotpPath)) {
+            throw "$AdminEmail has a second factor but loadtest/.generated/admin-totp.txt is gone; wipe the stack (docker compose -f docker-compose.loadtest.yml down -v) and seed again."
+        }
+        $secret = (Get-Content -Raw -Path $adminTotpPath).Trim()
+        Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/auth/mfa/verify" -CookieJar $adminCookieJar `
+            -Body @{ pending_token = $login.pending_token; code = (Get-LoadtestTotp -SecretBase32 $secret) } | Out-Null
     }
-    $secret = (Get-Content -Raw -Path $adminTotpPath).Trim()
-    Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/auth/mfa/verify" -CookieJar $adminCookieJar `
-        -Body @{ pending_token = $login.pending_token; code = (Get-LoadtestTotp -SecretBase32 $secret) } | Out-Null
 }
+Connect-LoadtestAdmin
 
 # AA1-T2: the rows already there, by the previous run's stored query.
 function Get-BulkRowCount {
@@ -407,6 +413,7 @@ foreach ($job in $jobIds) {
     }
 }
 Write-Host "  loadtest_bulk seeding done."
+Connect-LoadtestAdmin
 
 Write-Host "=== Provisioning loadtest_mut (title, counter) + $MutRecordCount rows ==="
 $mut = Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/admin/entities" -CookieJar $adminCookieJar -AllowConflict `
