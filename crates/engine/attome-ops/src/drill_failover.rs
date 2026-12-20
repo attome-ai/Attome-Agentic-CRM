@@ -298,6 +298,17 @@ where
     outcome
 }
 
+/// Whether lost writes fail the scenario. Pure.
+///
+/// Postgres holds the records, so it must lose none. Redis holds only cache
+/// and coordination state rebuilt from Postgres: a Sentinel failover loses
+/// the writes the old master took in the second before it was told to follow
+/// (no setting removes that window), so a Redis run records them and does
+/// not fail on them (owner decision, 2026-12-20).
+pub fn lost_writes_fail(scenario: Scenario) -> bool {
+    scenario != Scenario::Redis
+}
+
 /// The evidence of one run. Pure apart from the clock and the id.
 pub fn evidence(
     scenario: Scenario,
@@ -329,11 +340,18 @@ pub fn evidence(
         check("rto", rto_ok, rto_text),
         check(
             "writes_lost",
-            lost == 0,
-            format!(
-                "{lost} of {} acknowledged writes missing",
-                outcome.acknowledged.len()
-            ),
+            lost == 0 || !lost_writes_fail(scenario),
+            if lost_writes_fail(scenario) {
+                format!(
+                    "{lost} of {} acknowledged writes missing",
+                    outcome.acknowledged.len()
+                )
+            } else {
+                format!(
+                    "{lost} of {} acknowledged writes missing (recorded: Redis holds no records)",
+                    outcome.acknowledged.len()
+                )
+            },
         ),
         check(
             "split_brain",
@@ -819,6 +837,14 @@ mod tests {
         assert!(good.overall_ok);
         assert_eq!(good.extra["rto_ms"], json!(4_200));
         assert!(!evidence(Scenario::Leader, Utc::now(), &quick, 1, 1, None).overall_ok);
+        assert!(!evidence(Scenario::Router, Utc::now(), &quick, 1, 1, None).overall_ok);
+        let redis = evidence(Scenario::Redis, Utc::now(), &quick, 3, 1, None);
+        assert!(
+            redis.overall_ok,
+            "Redis records its lost writes, it does not fail on them"
+        );
+        assert_eq!(redis.extra["writes_lost"], json!(3));
+        assert!(!evidence(Scenario::Redis, Utc::now(), &quick, 3, 2, None).overall_ok);
         assert!(!evidence(Scenario::Leader, Utc::now(), &quick, 0, 2, None).overall_ok);
         let stuck = LoopOutcome { rto: None, ..quick };
         assert!(!evidence(Scenario::Leader, Utc::now(), &stuck, 0, 1, None).overall_ok);

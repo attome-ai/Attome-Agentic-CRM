@@ -27,6 +27,11 @@ Patroni with etcd in synchronous mode, two HAProxy services sharing the write po
 master, replica and three sentinels. It runs the leader, router and redis scenarios, verifies each
 signed report with the run's own key and uploads them; commit them to `docs/evidence/`.
 
+A failover passes when writes recover within 30 seconds and one member answers as primary once it
+settles. Postgres must lose no acknowledged write. Redis records the writes it lost but does not
+fail on them: a Sentinel failover drops what the old master took in the second before it was told
+to follow, and Redis holds only cache and coordination state that Postgres rebuilds.
+
 ## The restore drill
 
 `attome drill restore` runs on the deployment's own machine (it needs the backup folder and the
