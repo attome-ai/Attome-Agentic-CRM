@@ -30,6 +30,12 @@
 //! the chat's sign-in. A thread is sent [`MAX_CODES_PER_HOUR`] codes an hour
 //! at most. The first reply of a new conversation ends with [`SIGN_IN_TIP`],
 //! so people learn they can.
+//!
+//! **Staff decisions (N18-T6).** A thread keeps the number the person last
+//! wrote from and when, so [`tell_staff_decision`] can tell them later what
+//! staff decided about a change they confirmed. On WhatsApp that works within
+//! 24 hours of their last message; after that the notice is dropped and
+//! logged, and they see the outcome when they next ask.
 
 use attome_ai::bot::{BotConfig, BotReply, Channel};
 use attome_ai::customer_access;
@@ -257,17 +263,93 @@ pub async fn run(state: &EngineState, message: &BotMessage) -> Result<(), AppErr
         answer(state, &ctx, &system, channel, message, session_id, fresh).await?;
     }
     sqlx::query(
-        "UPDATE bot_thread SET last_message_id = $4, updated_at = now() \
+        "UPDATE bot_thread SET last_message_id = $4, last_from = $5, last_inbound_at = $6, \
+                updated_at = now() \
           WHERE integration_system_id = $1 AND party_entity = $2 AND party_id = $3",
     )
     .bind(system.id)
     .bind(party.0)
     .bind(party.1)
     .bind(&message.message_id)
+    .bind(&message.from)
+    .bind(message.received_at)
     .execute(db)
     .await
     .map_err(AppError::internal)?;
     Ok(())
+}
+
+/// `(system, party entity, party id, channel, last from, last inbound at,
+/// handed off at)` of the thread an agent session answers.
+type NoticeThread = (
+    Uuid,
+    String,
+    Uuid,
+    String,
+    Option<String>,
+    Option<DateTime<Utc>>,
+    Option<DateTime<Utc>>,
+);
+
+/// Tells the person on a thread what staff decided about a change they
+/// confirmed. Nothing when the session answers no thread, the thread was
+/// handed to a person, or it has no number yet; on WhatsApp a notice more
+/// than 24 hours after their last message is refused by the provider, logged
+/// and dropped.
+pub async fn tell_staff_decision(
+    state: &EngineState,
+    notice: &attome_ai::customer_confirm::StaffDecisionNotice,
+) -> Result<(), AppError> {
+    let db = &state.base.db;
+    let row: Option<NoticeThread> = sqlx::query_as(
+        "SELECT integration_system_id, party_entity, party_id, channel, last_from, \
+                last_inbound_at, handed_off_at \
+           FROM bot_thread WHERE agent_session_id = $1 LIMIT 1",
+    )
+    .bind(notice.agent_session_id)
+    .fetch_optional(db)
+    .await
+    .map_err(AppError::internal)?;
+    let Some((system_id, party_entity, party_id, channel, Some(from), Some(at), None)) = row else {
+        return Ok(());
+    };
+    let Some(system) = attome_integration::system::load(db, system_id).await? else {
+        return Ok(());
+    };
+    let Some(channel_kind @ (Channel::WhatsApp | Channel::Sms)) = Channel::parse(&channel) else {
+        return Ok(());
+    };
+    let principal = attome_integration::system::service_principal_id(&system)?;
+    let ctx = state.base.security.resolve(principal).await?;
+    let message = BotMessage {
+        system_id,
+        channel,
+        party_entity,
+        party_id,
+        from,
+        text: String::new(),
+        message_id: String::new(),
+        received_at: at,
+        sign_in: None,
+    };
+    let text = notice.decision.text();
+    match send(
+        state,
+        &ctx,
+        principal,
+        &system,
+        channel_kind,
+        &message,
+        text,
+    )
+    .await
+    {
+        Err(AppError::Validation(why)) => {
+            tracing::info!(system = %system_id, %why, "bot: a staff decision could not be sent");
+            Ok(())
+        }
+        other => other,
+    }
 }
 
 /// The model's turn on `message`, and what follows from it: a reply, a

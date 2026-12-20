@@ -141,6 +141,7 @@
     'form{display:flex;flex-direction:column;gap:.5rem;padding:.5rem}.row{flex-direction:row}' +
     'input,textarea,select{font:inherit;padding:.375rem .5rem;border:1px solid GrayText;border-radius:.375rem}' +
     '.row input{flex:1}button{font:inherit;cursor:pointer}.e{font-weight:600;padding-inline:.5rem}' +
+    '.ch{align-self:flex-start;display:flex;gap:.375rem}.ch button{border:1px solid Highlight;border-radius:1rem;padding-block:.25rem;padding-inline:.875rem;background:Canvas;color:CanvasText}' +
     '[hidden]{display:none!important}' +
     '</style>' +
     '<div class="w" dir="' + (isRtl(lang) ? 'rtl' : 'ltr') + '" lang="' + lang + '">' +
@@ -200,7 +201,26 @@
       var div = document.createElement('div');
       div.className = 'm ' + (m.direction === 'inbound' ? 'in' : 'out');
       div.textContent = m.body;
+      // N18-T6: only the newest message's buttons stay; a choice is sent as
+      // the visitor's own message.
+      var old = list.querySelector('.ch');
+      if (old) old.remove();
       list.appendChild(div);
+      if (m.choices && m.choices.length) {
+        var row = document.createElement('div');
+        row.className = 'ch';
+        m.choices.forEach(function (choice) {
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = choice;
+          button.addEventListener('click', function () {
+            row.remove();
+            post(choice);
+          });
+          row.appendChild(button);
+        });
+        list.appendChild(row);
+      }
     });
     since = newest(since, messages);
     list.scrollTop = list.scrollHeight;

@@ -118,7 +118,11 @@ agent's tools as one more allow-list and its `limits.daily` as per-day caps.
   asks for approval instead.
 - **Per-write approval (off by default).** `POST /api/v1/admin/ai/write-policies`
   (`{ "action_id": "record.update", "entity": "invoice" }`) makes that agent write wait for a second
-  person after it is confirmed; `DELETE .../{id}` turns it off.
+  person after it is confirmed; `DELETE .../{id}` turns it off. Adding `"field": "total", "above":
+  1000` limits it to writes that set that field above the amount: a customer's order of 500 runs once
+  they confirm it, one of 5000 waits for staff, and the customer is told so. A value that is not a
+  number waits too. On WhatsApp and SMS the customer is messaged again once staff approve or decline
+  it (on WhatsApp only within 24 hours of their last message).
 - **Daily limits** count an agent's steps by class (record changes, deletes, messages, outside
   calls) across all its sessions; at the cap the step is refused.
   `GET /api/v1/admin/ai/agents/{agent}/usage` shows today's use.
@@ -527,8 +531,10 @@ PUT /api/v1/admin/ai/agents/{id}/customer-access
   the embedded widget, call `AttomeWebchat.signIn(code)`, or give it a function that fetches one. A
   chat that belongs to one customer is never handed to another (409); start a new one.
 - **Confirmation.** Before a change the chat shows what will be saved and waits for a plain yes or no,
-  in English or Arabic; on WhatsApp the question carries Yes and No buttons. Any other message drops
-  the change, and so does waiting more than ten minutes. To let one action run without asking, set
+  in English or Arabic; in web chat and on WhatsApp the question carries Yes and No buttons. Any other message drops
+  the change, and so does waiting more than ten minutes. A yes counts only while the sign-in the
+  change was proposed under lasts: after an idle sign-out or a portal sign-out it is refused, and
+  signing out of the chat drops whatever was waiting. To let one action run without asking, set
   its autonomy level for the agent.
 - Special-category fields (health, religion and the like) are never given to the model. One chat makes
   at most 50 changes of each kind a day and 10 a minute.

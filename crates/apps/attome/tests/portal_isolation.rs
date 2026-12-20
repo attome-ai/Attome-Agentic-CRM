@@ -5102,11 +5102,11 @@ async fn n18_a_customer_never_reaches_another_through_the_bot() {
 async fn n18_a_sign_in_ends_after_the_idle_time() {
     let (w, model) = skip_if_no_db!(bot_world().await);
     let agent = Uuid::now_v7();
-    set_bot_access(&w, agent, "knowledge", "read").await;
+    set_bot_access(&w, agent, "knowledge", "full").await;
     let chat = bot_chat(&w, agent).await;
     bot_sign_in(&w, &chat, &w.a, &w.a1).await;
     bot_ask(&w, &chat, "hello").await;
-    assert_eq!(model.offered().len(), 3, "{:?}", model.offered());
+    assert!(!model.offered().is_empty(), "signed in");
 
     let quiet = async |minutes: i32| {
         sqlx::query(
@@ -5122,14 +5122,69 @@ async fn n18_a_sign_in_ends_after_the_idle_time() {
     };
     quiet(29).await;
     bot_ask(&w, &chat, "still here").await;
-    assert_eq!(model.offered().len(), 3, "within the default 30 minutes");
+    assert!(!model.offered().is_empty(), "within the default 30 minutes");
     quiet(31).await;
     bot_ask(&w, &chat, "back again").await;
     assert!(model.offered().is_empty(), "{:?}", model.offered());
 
     bot_sign_in(&w, &chat, &w.a, &w.a1).await;
     bot_ask(&w, &chat, "signed in again").await;
-    assert_eq!(model.offered().len(), 3, "{:?}", model.offered());
+    assert!(!model.offered().is_empty(), "signed in");
+
+    // A change proposed while signed in is not confirmed once the sign-in
+    // has ended.
+    model.push(bot_calls(
+        "customer.record.create",
+        json!({"entity": w.case, "values": {"title": "after-idle", "company_ref": w.acme}}),
+    ));
+    let question = bot_ask(&w, &chat, "open a case").await;
+    assert!(question.starts_with("Reply YES"), "{question}");
+    quiet(31).await;
+    let reply = bot_ask(&w, &chat, "yes").await;
+    assert!(reply.contains("sign-in ended"), "{reply}");
+    let (_, list) = as_user(&w, &w.a1, "GET", &records(&w.a, &w.case), None, None).await;
+    assert!(titles(&list).is_empty(), "{list}");
+}
+
+/// N18-T6: a write over an amount limit waits for staff after the customer's
+/// yes; one under it runs.
+#[tokio::test]
+async fn n18_a_change_over_the_limit_waits_for_staff() {
+    let (w, model) = skip_if_no_db!(bot_world().await);
+    let agent = Uuid::now_v7();
+    set_bot_access(&w, agent, "knowledge", "full").await;
+    admin(
+        &w.fx,
+        "POST",
+        "/api/v1/admin/ai/write-policies",
+        Some(json!({
+            "action_id": "customer.record.create", "entity": w.case,
+            "field": "title", "above": 100,
+        })),
+    )
+    .await;
+    let chat = bot_chat(&w, agent).await;
+    bot_sign_in(&w, &chat, &w.a, &w.a1).await;
+    let uri = records(&w.a, &w.case);
+    let create = |title: &str| {
+        bot_calls(
+            "customer.record.create",
+            json!({"entity": w.case, "values": {"title": title, "company_ref": w.acme}}),
+        )
+    };
+
+    model.push(create("250"));
+    bot_ask(&w, &chat, "open a case").await;
+    let reply = bot_ask(&w, &chat, "yes").await;
+    assert!(reply.contains("our team"), "{reply}");
+    let (_, list) = as_user(&w, &w.a1, "GET", &uri, None, None).await;
+    assert!(titles(&list).is_empty(), "waits for staff: {list}");
+
+    model.push(create("50"));
+    bot_ask(&w, &chat, "open a small case").await;
+    assert_eq!(bot_ask(&w, &chat, "yes").await, "Done.");
+    let (_, list) = as_user(&w, &w.a1, "GET", &uri, None, None).await;
+    assert_eq!(titles(&list), ["50"]);
 }
 
 /// A person who is not signed in gets what the portal's visitor role grants:

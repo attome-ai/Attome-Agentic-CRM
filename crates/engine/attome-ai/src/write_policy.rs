@@ -11,6 +11,11 @@
 //! expires, and an approved write is re-checked against its record
 //! (N30-T2) before it runs.
 //!
+//! A policy may also name a `field` and an amount `above` (N18-T6/T7): it then
+//! applies only to a write that sets that field to more than the amount, such
+//! as a customer's order over 1000. A value that is not a number is taken as
+//! over the limit.
+//!
 //! A policy table that cannot be read refuses the write (fails closed).
 
 use attome_audit::AuditOperation;
@@ -36,22 +41,44 @@ const MAX_POLICIES: i64 = 500;
 
 /// Whether an active policy makes this agent write wait for approval: one
 /// naming the action with no entity, or naming the action and the entity
-/// the arguments name.
+/// the arguments name, and with an amount limit only when the write goes
+/// over it.
 pub async fn requires_approval(
     db: &DbPool,
     action_id: &str,
     args: &Value,
 ) -> Result<bool, AppError> {
     let entity = args.get("entity").and_then(Value::as_str).map(str::trim);
-    sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM ai_write_approval_policy \
-         WHERE is_active AND action_id = $1 AND (entity IS NULL OR entity = $2))",
+    let limits: Vec<(Option<String>, Option<f64>)> = sqlx::query_as(
+        "SELECT field, above::float8 FROM ai_write_approval_policy \
+         WHERE is_active AND action_id = $1 AND (entity IS NULL OR entity = $2) \
+         LIMIT $3",
     )
     .bind(action_id)
     .bind(entity)
-    .fetch_one(db)
+    .bind(MAX_POLICIES)
+    .fetch_all(db)
     .await
-    .map_err(AppError::internal)
+    .map_err(AppError::internal)?;
+    Ok(limits.iter().any(|(field, above)| match (field, above) {
+        (Some(field), Some(above)) => over_limit(args, field, *above),
+        _ => true,
+    }))
+}
+
+/// Whether the write `args` sets `field` to more than `above`. A field it
+/// does not set is not over; a value that is not a number is. Pure.
+fn over_limit(args: &Value, field: &str, above: f64) -> bool {
+    let Some(value) = args.get("values").and_then(|v| v.get(field)) else {
+        return false;
+    };
+    let amount = match value {
+        Value::Null => return false,
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().parse::<f64>().ok(),
+        _ => None,
+    };
+    amount.is_none_or(|amount| !amount.is_finite() || amount > above)
 }
 
 #[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
@@ -60,6 +87,10 @@ pub struct WritePolicy {
     pub action_id: String,
     /// `null`: every entity.
     pub entity: Option<String>,
+    /// With `above`: the policy applies only when the write sets this field
+    /// to more than `above`. `null`: every write.
+    pub field: Option<String>,
+    pub above: Option<f64>,
     pub reason: Option<String>,
     pub created_by: Uuid,
     pub created_at: DateTime<Utc>,
@@ -73,8 +104,46 @@ pub struct NewWritePolicy {
     /// One entity's logical name; omit for every entity.
     #[serde(default)]
     pub entity: Option<String>,
+    /// A number field of `entity`: with `above`, only a write that sets it to
+    /// more than `above` waits. Both or neither; `entity` is then required.
+    #[serde(default)]
+    pub field: Option<String>,
+    /// The amount, 0 or more.
+    #[serde(default)]
+    pub above: Option<f64>,
     #[serde(default)]
     pub reason: Option<String>,
+}
+
+/// The policy's `(field, above)` once checked. Pure.
+fn limit_of(
+    body: &NewWritePolicy,
+    entity: Option<&str>,
+) -> Result<Option<(String, f64)>, AppError> {
+    let field = body
+        .field
+        .as_deref()
+        .map(str::trim)
+        .filter(|f| !f.is_empty());
+    match (field, body.above) {
+        (None, None) => Ok(None),
+        (Some(field), Some(above)) => {
+            if entity.is_none() {
+                return Err(AppError::Validation(
+                    "an amount limit needs the entity it applies to".into(),
+                ));
+            }
+            if field.chars().count() > 100 || !above.is_finite() || above < 0.0 {
+                return Err(AppError::Validation(
+                    "field is at most 100 characters and above is a number of 0 or more".into(),
+                ));
+            }
+            Ok(Some((field.to_owned(), above)))
+        }
+        _ => Err(AppError::Validation(
+            "field and above go together: give both or neither".into(),
+        )),
+    }
 }
 
 /// List AI write approval policies
@@ -98,7 +167,8 @@ async fn list_policies(
     _ctx: Authorized<Privilege<area::Ai>>,
 ) -> Result<Json<PaginatedResponse<WritePolicy>>, AppError> {
     let items: Vec<WritePolicy> = sqlx::query_as(
-        "SELECT id, action_id, entity, reason, created_by, created_at \
+        "SELECT id, action_id, entity, field, above::float8 AS above, reason, created_by, \
+                created_at \
          FROM ai_write_approval_policy WHERE is_active \
          ORDER BY action_id, entity NULLS FIRST LIMIT $1",
     )
@@ -165,14 +235,19 @@ async fn create_policy(
             "entity is at most 100 characters and reason at most 500".into(),
         ));
     }
+    let limit = limit_of(&body, entity.as_deref())?;
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
     let policy: WritePolicy = sqlx::query_as(
-        "INSERT INTO ai_write_approval_policy (action_id, entity, reason, created_by) \
-         VALUES ($1, $2, $3, $4) \
-         RETURNING id, action_id, entity, reason, created_by, created_at",
+        "INSERT INTO ai_write_approval_policy \
+            (action_id, entity, field, above, reason, created_by) \
+         VALUES ($1, $2, $3, $4::float8::numeric, $5, $6) \
+         RETURNING id, action_id, entity, field, above::float8 AS above, reason, created_by, \
+                   created_at",
     )
     .bind(&action_id)
     .bind(&entity)
+    .bind(limit.as_ref().map(|(field, _)| field.as_str()))
+    .bind(limit.as_ref().map(|(_, above)| *above))
     .bind(&body.reason)
     .bind(ctx.user_id)
     .fetch_one(&mut *tx)
@@ -189,10 +264,17 @@ async fn create_policy(
             Some(policy.id),
         )
         .named("ai.write_policy.create")
-        .comment(format!(
-            "agent writes of {action_id} on {} now need approval",
-            entity.as_deref().unwrap_or("any entity")
-        )),
+        .comment(match &limit {
+            Some((field, above)) => format!(
+                "agent writes of {action_id} on {} that set {field} above {above} now need \
+                 approval",
+                entity.as_deref().unwrap_or("any entity")
+            ),
+            None => format!(
+                "agent writes of {action_id} on {} now need approval",
+                entity.as_deref().unwrap_or("any entity")
+            ),
+        }),
     )
     .await?;
     attome_db::tx::commit(tx).await?;
@@ -274,4 +356,51 @@ struct ApiDocFragment;
 
 pub(crate) fn openapi_fragment() -> utoipa::openapi::OpenApi {
     <ApiDocFragment as utoipa::OpenApi>::openapi()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_a_write_over_the_amount_is_over_the_limit() {
+        let write = |amount: Value| json!({"entity": "order", "values": {"total": amount}});
+        assert!(!over_limit(&write(json!(1000)), "total", 1000.0));
+        assert!(over_limit(&write(json!(1000.01)), "total", 1000.0));
+        assert!(over_limit(&write(json!("1500")), "total", 1000.0));
+        assert!(!over_limit(&write(json!(" 20 ")), "total", 1000.0));
+        assert!(!over_limit(&write(Value::Null), "total", 1000.0));
+        // Not a number: taken as over, so it waits.
+        assert!(over_limit(&write(json!("a lot")), "total", 1000.0));
+        assert!(over_limit(&write(json!({"x": 1})), "total", 1000.0));
+        // A write that does not set the field is not over.
+        assert!(!over_limit(
+            &json!({"entity": "order", "values": {"note": "x"}}),
+            "total",
+            1.0
+        ));
+        assert!(!over_limit(&json!({"entity": "order"}), "total", 1.0));
+    }
+
+    #[test]
+    fn a_limit_needs_its_field_its_amount_and_an_entity() {
+        let body = |field: Option<&str>, above: Option<f64>| NewWritePolicy {
+            action_id: "customer.record.create".into(),
+            entity: Some("order".into()),
+            field: field.map(str::to_owned),
+            above,
+            reason: None,
+        };
+        assert_eq!(limit_of(&body(None, None), Some("order")).unwrap(), None);
+        assert_eq!(
+            limit_of(&body(Some("total"), Some(1000.0)), Some("order")).unwrap(),
+            Some(("total".to_owned(), 1000.0))
+        );
+        assert!(limit_of(&body(Some("total"), None), Some("order")).is_err());
+        assert!(limit_of(&body(None, Some(1.0)), Some("order")).is_err());
+        assert!(limit_of(&body(Some("total"), Some(-1.0)), Some("order")).is_err());
+        assert!(limit_of(&body(Some("total"), Some(f64::NAN)), Some("order")).is_err());
+        assert!(limit_of(&body(Some("total"), Some(1.0)), None).is_err());
+    }
 }

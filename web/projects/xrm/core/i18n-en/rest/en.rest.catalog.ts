@@ -629,6 +629,7 @@ export const xrmEnRest = {
   aiGovernance: {
     title: 'AI governance', policies: 'Writes that need a second person',
     policiesIntro: 'Off by default. Name an action (and optionally an entity) and an agent’s confirmed write of it waits for another person’s approval.',
+    field: 'Only when this field is above (optional)', above: 'Amount',
     action: 'Action', entity: 'Entity (optional)', add: 'Add', remove: 'Turn off', anyEntity: 'any entity',
     noPolicies: 'No policies: confirmed reversible writes run once the person confirms them.',
     approvals: 'Approvals', days: 'days', median: 'median', rubberStamp: 'Approves nearly everything within seconds: check these are read',

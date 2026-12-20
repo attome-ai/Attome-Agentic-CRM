@@ -601,6 +601,7 @@ pub async fn sign_out(state: &EngineState, session_id: Uuid) -> Result<bool, App
     )
     .await?;
     attome_db::tx::commit(tx).await?;
+    crate::customer_confirm::drop_waiting(state, session_id).await?;
     Ok(true)
 }
 

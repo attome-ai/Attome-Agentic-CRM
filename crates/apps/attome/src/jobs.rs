@@ -3700,6 +3700,10 @@ pub const AI_HANDBACK: attome_jobs::JobType =
 pub const BOT_REPLY: attome_jobs::JobType =
     attome_jobs::JobType::new(crate::bot_channels::BOT_REPLY_JOB, 1);
 
+/// N18-T6: a channel customer told what staff decided about their change.
+pub const BOT_STAFF_DECISION: attome_jobs::JobType =
+    attome_jobs::JobType::new(attome_ai::customer_confirm::STAFF_DECISION_JOB, 1);
+
 /// AI8-T3: yesterday's per-agent rollup, and a backfill of a range.
 pub const AGENT_STATS_ROLLUP: attome_jobs::JobType =
     attome_jobs::JobType::new(attome_ai::agent_stats::NIGHTLY_JOB, 1);
@@ -4919,6 +4923,25 @@ pub fn register_job_types() {
                 drop(modules);
                 let message: crate::bot_channels::BotMessage = job.payload()?;
                 crate::bot_channels::run(&state, &message)
+                    .await
+                    .map_err(|e| Box::new(e) as attome_jobs::registry::BoxError)?;
+                Ok::<(), attome_jobs::registry::BoxError>(())
+            },
+        ) {
+            tracing::error!(%error, "job type registration failed");
+        }
+        if let Err(error) = attome_core::jobs::JOB_TYPES.register(
+            BOT_STAFF_DECISION,
+            |state: EngineState, job: attome_jobs::RegisteredJob| async move {
+                let modules = state.modules.load();
+                if !modules.has(attome_modules::MODULE_AI)
+                    || !modules.has(attome_modules::MODULE_OMNICHANNEL)
+                {
+                    return Ok::<(), attome_jobs::registry::BoxError>(());
+                }
+                drop(modules);
+                let notice: attome_ai::customer_confirm::StaffDecisionNotice = job.payload()?;
+                crate::bot_channels::tell_staff_decision(&state, &notice)
                     .await
                     .map_err(|e| Box::new(e) as attome_jobs::registry::BoxError)?;
                 Ok::<(), attome_jobs::registry::BoxError>(())

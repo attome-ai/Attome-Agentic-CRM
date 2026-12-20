@@ -1327,7 +1327,16 @@ async fn dispatch_approved(
             )
             .await?
             {
-                attome_ai::execute::ApprovedExecution::Executed(result) => result,
+                attome_ai::execute::ApprovedExecution::Executed(result) => {
+                    // N18-T6: a customer on a channel is told it is done.
+                    attome_ai::customer_confirm::staff_decided(
+                        state,
+                        payload.agent_session_id,
+                        attome_ai::customer_confirm::StaffDecision::Done,
+                    )
+                    .await;
+                    result
+                }
                 // Execution-time revalidation refused it (the requester lost a
                 // privilege, the session was killed, the licence or kill-switch
                 // changed). Terminal, not retryable: `execute_approved` marks it
@@ -1336,6 +1345,12 @@ async fn dispatch_approved(
                 // approved the action under the old state, not whatever state
                 // comes next.
                 attome_ai::execute::ApprovedExecution::Invalidated { reason } => {
+                    attome_ai::customer_confirm::staff_decided(
+                        state,
+                        payload.agent_session_id,
+                        attome_ai::customer_confirm::StaffDecision::NotDone,
+                    )
+                    .await;
                     return Ok(Dispatched::Invalidated { reason });
                 }
                 // D-502: "not now", not "never" — the requesting agent session
@@ -2666,6 +2681,27 @@ async fn do_decide(
             .await;
         // W6-T2: a rejected leave request becomes rejected.
         attome_hr::leave::settle_rejected(state, &request, decider_id).await;
+        // N18-T6: a customer on a channel is told their change was declined.
+        if request
+            .action_type
+            .starts_with(attome_ai::approval::ACTION_TYPE_PREFIX)
+        {
+            match serde_json::from_value::<attome_ai::approval::AgentActionRequest>(
+                request.payload.clone(),
+            ) {
+                Ok(payload) => {
+                    attome_ai::customer_confirm::staff_decided(
+                        state,
+                        payload.agent_session_id,
+                        attome_ai::customer_confirm::StaffDecision::Declined,
+                    )
+                    .await;
+                }
+                Err(error) => {
+                    tracing::warn!(%error, request = %request.id, "agent approval payload unreadable");
+                }
+            }
+        }
     }
 
     // D-518: the action runs only under this call's claim. A concurrent

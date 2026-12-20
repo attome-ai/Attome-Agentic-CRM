@@ -44,6 +44,16 @@ describe('AiGovernanceComponent (N30-T5, T9)', () => {
     fixture.componentInstance.newAction.set('record.delete');
     fixture.componentInstance.addPolicy();
     expect(api.post).toHaveBeenCalledWith('/api/v1/admin/ai/write-policies', { action_id: 'record.delete' });
+
+    // N18-T6: an amount limit goes with its entity.
+    fixture.componentInstance.newAction.set('customer.record.create');
+    fixture.componentInstance.newEntity.set('order');
+    fixture.componentInstance.newField.set('total');
+    fixture.componentInstance.newAbove.set('1000');
+    fixture.componentInstance.addPolicy();
+    expect(api.post).toHaveBeenLastCalledWith('/api/v1/admin/ai/write-policies', {
+      action_id: 'customer.record.create', entity: 'order', field: 'total', above: 1000,
+    });
   });
 
   it('exports every page of evidence as one file (N29-T2)', () => {

@@ -233,6 +233,21 @@ pub struct ChatMessageOut {
     /// without them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub citations: Vec<attome_ai::webchat::WidgetCitation>,
+    /// N18-T6: answers the widget offers as buttons, each sent as the
+    /// visitor's message when chosen: "Yes" and "No" (or "نعم" and "لا") on a
+    /// question asking to confirm a change. Omitted when there are none. The
+    /// widget shows them on the newest message only.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<String>,
+}
+
+/// The buttons an outbound message offers (`ChatMessageOut::choices`). Pure.
+fn choices_for(direction: &str, body: &str) -> Vec<String> {
+    match (direction, attome_ai::customer_confirm::asks_consent(body)) {
+        ("outbound", Some(false)) => vec!["Yes".into(), "No".into()],
+        ("outbound", Some(true)) => vec!["نعم".into(), "لا".into()],
+        _ => Vec::new(),
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -413,11 +428,15 @@ async fn fetch_messages(
     .map_err(AppError::internal)?;
     Ok(rows
         .into_iter()
-        .map(|r| ChatMessageOut {
-            direction: r.direction,
-            body: r.body.unwrap_or_default(),
-            created_at: r.created_at,
-            citations: Vec::new(),
+        .map(|r| {
+            let body = r.body.unwrap_or_default();
+            ChatMessageOut {
+                choices: choices_for(&r.direction, &body),
+                direction: r.direction,
+                body,
+                created_at: r.created_at,
+                citations: Vec::new(),
+            }
         })
         .collect())
 }
@@ -876,6 +895,7 @@ async fn send_message(
             body: offline_message,
             created_at: Utc::now(),
             citations: Vec::new(),
+            choices: Vec::new(),
         });
 
         if attome_ai::session::claim_handoff(&state.base.db, agent_session_id).await? {
@@ -939,6 +959,7 @@ async fn send_message(
                     body: offline_message,
                     created_at: Utc::now(),
                     citations: Vec::new(),
+                    choices: Vec::new(),
                 });
             }
             BotReply::Handoff(reason) => {
@@ -980,6 +1001,7 @@ async fn send_message(
                     body: HANDOFF_ACK.to_string(),
                     created_at: Utc::now(),
                     citations: Vec::new(),
+                    choices: Vec::new(),
                 });
                 handed_off = true;
             }
@@ -996,6 +1018,7 @@ async fn send_message(
                 .await?;
                 replies.push(ChatMessageOut {
                     direction: "outbound".to_string(),
+                    choices: choices_for("outbound", &body),
                     body,
                     created_at: Utc::now(),
                     citations,
@@ -1314,7 +1337,25 @@ mod webchat_stream_tests {
             body: "hello".into(),
             created_at: at,
             citations: Vec::new(),
+            choices: Vec::new(),
         }
+    }
+
+    #[test]
+    fn only_a_question_to_confirm_offers_buttons_in_its_language() {
+        assert_eq!(
+            choices_for(
+                "outbound",
+                "Reply YES to confirm or NO to cancel.\n\nCreate: case"
+            ),
+            ["Yes", "No"]
+        );
+        assert_eq!(
+            choices_for("outbound", "اكتب نعم للتأكيد أو لا للإلغاء.\n\nإنشاء: case"),
+            ["نعم", "لا"]
+        );
+        assert!(choices_for("outbound", "Your case is open.").is_empty());
+        assert!(choices_for("inbound", "Reply YES to confirm or NO to cancel.").is_empty());
     }
 
     #[test]

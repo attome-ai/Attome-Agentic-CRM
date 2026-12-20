@@ -6,6 +6,9 @@ export interface WritePolicy {
   id:         string;
   action_id:  string;
   entity:     string | null;
+  /** With `above`: only a write setting this field over the amount waits. */
+  field?:     string | null;
+  above?:     number | null;
   reason:     string | null;
   created_at: string;
 }
@@ -57,6 +60,9 @@ export class AiGovernanceComponent implements OnInit {
   readonly error    = signal<string | null>(null);
   readonly newAction = signal('');
   readonly newEntity = signal('');
+  /** An optional amount limit: a field of the entity and the amount above which a write waits. */
+  readonly newField = signal('');
+  readonly newAbove = signal('');
   readonly approvedShare = approvedShare;
   /** Evidence export (N29-T2): what to export and how far it got. */
   readonly evidenceKind = signal<'actions' | 'generations'>('actions');
@@ -88,13 +94,19 @@ export class AiGovernanceComponent implements OnInit {
     const action = this.newAction().trim();
     if (!action) return;
     const entity = this.newEntity().trim();
+    const field = this.newField().trim();
+    const above = this.newAbove().trim();
+    const limit = field && above !== '' ? { field, above: Number(above) } : {};
     this.sdk.post<WritePolicy>(
       '/api/v1/admin/ai/write-policies',
       { body: {
-      action_id: action, ...(entity ? { entity } : {}),
+      action_id: action, ...(entity ? { entity } : {}), ...limit,
     } },
     ).subscribe({
-      next: () => { this.newAction.set(''); this.newEntity.set(''); this.loadPolicies(); },
+      next: () => {
+        this.newAction.set(''); this.newEntity.set(''); this.newField.set(''); this.newAbove.set('');
+        this.loadPolicies();
+      },
       error: (e: ApiError) => this.error.set(e.message),
     });
   }
