@@ -1709,7 +1709,7 @@ export const xrmEnFirst = {
     blockedActions: 'Never let the bot',
     actions: {
       types: 'see which kinds of records there are (it needs this for all the others)',
-      list: 'list records', get: 'open a record', create: 'create a record',
+      list: 'list records', get: 'open a record', lookup: 'find one record by matching fields', create: 'create a record',
       update: 'change a record', delete: 'remove a record',
       invoiceOpen: 'list unpaid invoices', invoicePay: 'send a payment link for an invoice',
       subscriptionList: 'list subscriptions', subscriptionQuantity: 'change a subscription’s quantity',

@@ -130,6 +130,13 @@ pub struct GrantSpec {
     pub conditions: Vec<ConditionSpec>,
     #[serde(default)]
     pub fields: Vec<FieldSpec>,
+    /// N18-T9: 2 to 4 fields that, given together and all matching, look up
+    /// one record (an order by its number and the phone it was placed with)
+    /// within the conditions above, even without `can_read`. The answer is
+    /// one record's readable fields or not found; attempts are limited per
+    /// chat and per value. Empty (the default) allows no lookup.
+    #[serde(default)]
+    pub lookup_fields: Vec<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -203,6 +210,61 @@ pub fn lookup_target_allowed(target: &str) -> bool {
 /// role sees the same rows. Only a read-only grant may be public (G-3).
 pub fn is_public(spec: &GrantSpec) -> bool {
     !spec.conditions.iter().any(|c| c.value_ref.is_some())
+}
+
+/// The fewest and most fields a lookup names.
+pub const LOOKUP_FIELDS: std::ops::RangeInclusive<usize> = 2..=4;
+
+/// N18-T9: a lookup names 2 to 4 distinct plain fields of the entity, none
+/// sensitive or a file, and the grant lists a readable field to answer with.
+fn validate_lookup(attrs: &[AttrInfo], entity: &str, spec: &GrantSpec) -> Result<(), AppError> {
+    if spec.lookup_fields.is_empty() {
+        return Ok(());
+    }
+    if !LOOKUP_FIELDS.contains(&spec.lookup_fields.len()) {
+        return Err(invalid(
+            "a lookup names 2 to 4 fields that must all match: one alone could be guessed",
+        ));
+    }
+    let mut seen = HashSet::new();
+    for field in &spec.lookup_fields {
+        if !seen.insert(field.as_str()) {
+            return Err(invalid(format!("lookup field '{field}' is listed twice")));
+        }
+        let attr = attrs
+            .iter()
+            .find(|a| &a.logicalname == field)
+            .ok_or_else(|| invalid(format!("'{field}' is not a field of '{entity}'")))?;
+        if attr.is_read_gated() || attr.is_file_backed() {
+            return Err(invalid(format!(
+                "'{field}' is sensitive or a file, and cannot be a lookup field"
+            )));
+        }
+    }
+    if !spec.fields.iter().any(|f| f.can_read) {
+        return Err(invalid(
+            "a lookup answers with the record's readable fields: list at least one",
+        ));
+    }
+    Ok(())
+}
+
+/// N18-T9: the fields role `role_id`'s grant on `entity` looks a record up
+/// by; empty when it has no such grant or allows no lookup.
+pub async fn lookup_fields(
+    conn: &mut PgConnection,
+    role_id: Uuid,
+    entity: &str,
+) -> Result<Vec<String>, AppError> {
+    let found: Option<Vec<String>> = sqlx::query_scalar(
+        "SELECT lookup_fields FROM webportal_grant WHERE role_id = $1 AND entity_logicalname = $2",
+    )
+    .bind(role_id)
+    .bind(entity)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(found.unwrap_or_default())
 }
 
 /// Validates a grant against live metadata. `portal_user_field` is the
@@ -302,6 +364,8 @@ pub fn validate_grant(
                 .map_err(|e| invalid(format!("condition on '{}': {e}", c.field)))?;
         }
     }
+
+    validate_lookup(attrs, entity, spec)?;
 
     let mut seen = HashSet::new();
     for f in &spec.fields {
@@ -503,8 +567,9 @@ pub async fn put_grant(
         .map_err(AppError::internal)?;
     let grant_id: Uuid = sqlx::query_scalar(
         "INSERT INTO webportal_grant \
-           (role_id, entity_logicalname, can_read, can_create, can_update, can_delete) \
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+           (role_id, entity_logicalname, can_read, can_create, can_update, can_delete, \
+            lookup_fields) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
     )
     .bind(role_id)
     .bind(entity)
@@ -512,6 +577,7 @@ pub async fn put_grant(
     .bind(spec.can_create)
     .bind(spec.can_update)
     .bind(spec.can_delete)
+    .bind(&spec.lookup_fields)
     .fetch_one(&mut *conn)
     .await
     .map_err(AppError::internal)?;
@@ -764,6 +830,8 @@ pub struct GrantView {
     pub public: bool,
     pub conditions: Vec<ConditionSpec>,
     pub fields: Vec<FieldSpec>,
+    /// The fields a lookup must match, all of them; empty for none.
+    pub lookup_fields: Vec<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -810,7 +878,7 @@ pub async fn list_roles(
         .collect())
 }
 
-type GrantRowView = (Uuid, String, bool, bool, bool, bool);
+type GrantRowView = (Uuid, String, bool, bool, bool, bool, Vec<String>);
 type ConditionRowView = (String, i16, Option<Value>, Option<String>);
 type FieldRowView = (String, bool, bool, bool, bool);
 
@@ -853,7 +921,8 @@ pub async fn get_role(
         return Err(AppError::NotFound);
     };
     let grants: Vec<GrantRowView> = sqlx::query_as(
-        "SELECT id, entity_logicalname, can_read, can_create, can_update, can_delete \
+        "SELECT id, entity_logicalname, can_read, can_create, can_update, can_delete, \
+                lookup_fields \
          FROM webportal_grant WHERE role_id = $1 ORDER BY entity_logicalname",
     )
     .bind(role_id)
@@ -861,7 +930,7 @@ pub async fn get_role(
     .await
     .map_err(AppError::internal)?;
     let mut views = Vec::with_capacity(grants.len());
-    for (grant_id, entity, can_read, can_create, can_update, can_delete) in grants {
+    for (grant_id, entity, can_read, can_create, can_update, can_delete, lookup_fields) in grants {
         let condition_rows: Vec<ConditionRowView> = sqlx::query_as(
             "SELECT field_logicalname, operator, value, value_ref \
              FROM webportal_grant_condition WHERE grant_id = $1 ORDER BY ordinal",
@@ -911,6 +980,7 @@ pub async fn get_role(
             public,
             conditions,
             fields,
+            lookup_fields,
         });
     }
     Ok(RoleView {
@@ -1193,6 +1263,41 @@ pub async fn list_flows(
 #[cfg(test)]
 mod flow_tests {
     use super::*;
+
+    fn spec(lookup: &[&str]) -> GrantSpec {
+        GrantSpec {
+            can_read: false,
+            can_create: false,
+            can_update: false,
+            can_delete: false,
+            conditions: Vec::new(),
+            fields: vec![FieldSpec {
+                field: "order_number".to_owned(),
+                can_read: true,
+                can_write: false,
+                can_filter: false,
+                allow_sensitive: false,
+            }],
+            lookup_fields: lookup.iter().map(|f| (*f).to_owned()).collect(),
+        }
+    }
+
+    // N18-T9: no lookup is fine; one field alone, or five, is refused before
+    // any field is looked at.
+    #[test]
+    fn a_lookup_names_two_to_four_fields() {
+        assert!(validate_lookup(&[], "sales_order", &spec(&[])).is_ok());
+        for fields in [&["a"][..], &["a", "b", "c", "d", "e"][..]] {
+            let refused = validate_lookup(&[], "sales_order", &spec(fields)).unwrap_err();
+            assert!(format!("{refused:?}").contains("2 to 4"), "{refused:?}");
+        }
+        // Two fields that are not the entity's are refused by name.
+        let refused = validate_lookup(&[], "sales_order", &spec(&["a", "b"])).unwrap_err();
+        assert!(
+            format!("{refused:?}").contains("not a field"),
+            "{refused:?}"
+        );
+    }
 
     #[test]
     fn a_role_is_given_a_plain_flow_or_custom_action_name() {

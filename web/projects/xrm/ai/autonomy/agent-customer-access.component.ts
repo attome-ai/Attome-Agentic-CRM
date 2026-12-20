@@ -17,6 +17,7 @@ export const CUSTOMER_ACTIONS = [
   { id: 'customer.record.types', text: 'types' },
   { id: 'customer.record.list', text: 'list' },
   { id: 'customer.record.get', text: 'get' },
+  { id: 'customer.record.lookup', text: 'lookup' },
   { id: 'customer.record.create', text: 'create' },
   { id: 'customer.record.update', text: 'update' },
   { id: 'customer.record.delete', text: 'delete' },

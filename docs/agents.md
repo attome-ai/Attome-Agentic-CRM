@@ -510,7 +510,7 @@ PUT /api/v1/admin/ai/agents/{id}/customer-access
 | Level | The bot may |
 |---|---|
 | `knowledge` (default) | answer from its knowledge scope only |
-| `read` | also read the records the person's portal role can read (`customer.record.types`, `.list`, `.get`); a signed-in customer's open invoices, subscriptions, saved payment methods, orders and their tracking, the shop and cart; and list the services their role was given |
+| `read` | also read the records the person's portal role can read (`customer.record.types`, `.list`, `.get`, and `.lookup` where a grant names lookup fields); a signed-in customer's open invoices, subscriptions, saved payment methods, orders and their tracking, the shop and cart; and list the services their role was given |
 | `full` | also create, change and remove records as that role allows (`customer.record.create`, `.update`, `.delete`); for a signed-in customer pay an invoice by link, change or cancel a subscription, remove a saved payment method, change the cart, check out and review a product; and start the services their role was given |
 
 - **A signed-in customer.** The bot has exactly that customer's portal role: the same rows, the same
@@ -523,7 +523,13 @@ PUT /api/v1/admin/ai/agents/{id}/customer-access
 - **A visitor.** A person who is not signed in gets the portal's *visitor role*: create a role with
   `"is_visitor": true` (one per portal; on the portal screen, *For visitors who are not signed in*)
   and grant it entities as usual. Its row conditions must be
-  fixed values, such as "published is true", and it can read and create, never change or remove. A
+  fixed values, such as "published is true", and it can read and create, never change or remove.
+  To let a visitor find one record they know, such as an order by its number and the phone it was
+  placed with, give the grant `"lookup_fields": ["order_number", "phone"]` (2 to 4 fields, none
+  sensitive or a file, and at least one readable field to answer with). `customer.record.lookup`
+  then answers the one record whose fields all match, within the grant's conditions, or not found;
+  a grant may allow the lookup without `can_read`, so nothing can be listed. Failed lookups are
+  limited to 10 an hour per chat and 5 an hour per value of the first field. A
   portal with no visitor role, or one open only to listed addresses, gives visitors nothing. An
   account can never hold this role.
 - **Signing a chat in.** A signed-in portal page asks `POST /{keyword}/api/v1/assistant/code` for a

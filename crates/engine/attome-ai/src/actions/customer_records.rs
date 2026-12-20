@@ -51,12 +51,14 @@ pub const CUSTOMER_RECORD_GET: &str = "customer.record.get";
 pub const CUSTOMER_RECORD_CREATE: &str = "customer.record.create";
 pub const CUSTOMER_RECORD_UPDATE: &str = "customer.record.update";
 pub const CUSTOMER_RECORD_DELETE: &str = "customer.record.delete";
+pub const CUSTOMER_RECORD_LOOKUP: &str = "customer.record.lookup";
 
 /// The record actions here.
-pub const RECORD_ACTIONS: [&str; 6] = [
+pub const RECORD_ACTIONS: [&str; 7] = [
     CUSTOMER_RECORD_TYPES,
     CUSTOMER_RECORD_LIST,
     CUSTOMER_RECORD_GET,
+    CUSTOMER_RECORD_LOOKUP,
     CUSTOMER_RECORD_CREATE,
     CUSTOMER_RECORD_UPDATE,
     CUSTOMER_RECORD_DELETE,
@@ -71,10 +73,11 @@ pub const RECORD_WRITES: [&str; 3] = [
 
 /// Every action a customer-facing bot can be given: the record actions here
 /// and the portal operations of `customer_tasks` (N18-T4).
-pub const CUSTOMER_ACTIONS: [&str; 22] = [
+pub const CUSTOMER_ACTIONS: [&str; 23] = [
     CUSTOMER_RECORD_TYPES,
     CUSTOMER_RECORD_LIST,
     CUSTOMER_RECORD_GET,
+    CUSTOMER_RECORD_LOOKUP,
     CUSTOMER_RECORD_CREATE,
     CUSTOMER_RECORD_UPDATE,
     CUSTOMER_RECORD_DELETE,
@@ -183,6 +186,19 @@ const UPDATE_SCHEMA: &str = r#"{
   "additionalProperties": false
 }"#;
 
+const LOOKUP_SCHEMA: &str = r#"{
+  "type": "object",
+  "properties": {
+    "entity": { "type": "string", "description": "Entity name, from customer.record.types." },
+    "match": {
+      "type": "object",
+      "description": "Every lookup field customer.record.types lists for the entity, each with the exact value the person gave, such as the order number and the phone it was placed with."
+    }
+  },
+  "required": ["entity", "match"],
+  "additionalProperties": false
+}"#;
+
 const DELETE_SCHEMA: &str = r#"{
   "type": "object",
   "properties": {
@@ -244,6 +260,14 @@ pub fn descriptors() -> Vec<ActionDescriptor> {
              first.",
             GET_SCHEMA,
         ),
+        read(
+            CUSTOMER_RECORD_LOOKUP,
+            "Find one record by the values the person gives for every lookup field of the \
+             entity (customer.record.types lists them), such as an order by its number and \
+             phone. It answers the one record or found: false. Do NOT guess values or try \
+             variations: failed lookups are limited.",
+            LOOKUP_SCHEMA,
+        ),
         write(
             CUSTOMER_RECORD_CREATE,
             "Create a record for the person in this chat, such as a request or a booking, with \
@@ -273,6 +297,7 @@ pub(crate) fn executors() -> Vec<Box<dyn Action>> {
         Box::new(CustomerRecordTypes),
         Box::new(CustomerRecordList),
         Box::new(CustomerRecordGet),
+        Box::new(CustomerRecordLookup),
         Box::new(CustomerRecordCreate),
         Box::new(CustomerRecordUpdate),
         Box::new(CustomerRecordDelete),
@@ -299,6 +324,19 @@ struct GetArgs {
     entity: String,
     record_id: Uuid,
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LookupArgs {
+    entity: String,
+    #[serde(rename = "match")]
+    matching: Map<String, Value>,
+}
+
+/// Failed lookups a chat may make in an hour, and failed lookups of one
+/// value (the first lookup field's) from anywhere.
+const LOOKUP_MISSES_PER_CHAT: i64 = 10;
+const LOOKUP_MISSES_PER_VALUE: i64 = 5;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -459,15 +497,26 @@ impl Action for CustomerRecordTypes {
                 plan.can_create &= may(CUSTOMER_RECORD_CREATE);
                 plan.can_update &= may(CUSTOMER_RECORD_UPDATE);
                 plan.can_delete &= may(CUSTOMER_RECORD_DELETE);
-                if !(plan.can_read || plan.can_create) {
+                // N18-T9: the fields a lookup of one record must match.
+                let lookup = match resolved.caller.principal.role_id {
+                    Some(role) if may(CUSTOMER_RECORD_LOOKUP) => {
+                        attome_portal::roles::lookup_fields(&mut conn, role, &entity).await?
+                    }
+                    _ => Vec::new(),
+                };
+                if !(plan.can_read || plan.can_create || !lookup.is_empty()) {
                     continue;
                 }
-                types.push(to_value(access_plan::describe(
+                let mut described = to_value(access_plan::describe(
                     &plan,
                     &registry,
                     None,
                     &BTreeMap::new(),
-                ))?);
+                ))?;
+                if let Value::Object(members) = &mut described {
+                    members.insert("lookup_fields".to_owned(), json!(lookup));
+                }
+                types.push(described);
             }
             Ok(ActionResult::plain(json!({
                 "signed_in": resolved.caller.signed_in,
@@ -544,6 +593,130 @@ impl Action for CustomerRecordGet {
                 Err(e) => Err(e),
             }
         })
+    }
+}
+
+pub(crate) struct CustomerRecordLookup;
+
+impl CustomerRecordLookup {
+    async fn run(
+        state: &EngineState,
+        ctx: &ActionContext,
+        args: &Value,
+    ) -> Result<Value, AppError> {
+        let args: LookupArgs = parse(args)?;
+        let session = session_of(ctx)?;
+        let resolved = crate::customer_access::resolve(&state.base.db, session)
+            .await?
+            .filter(|r| r.actions.contains(&CUSTOMER_RECORD_LOOKUP))
+            .ok_or_else(|| {
+                AppError::Validation("this is not available to this person in this chat".to_owned())
+            })?;
+        if resolved.blocked_entities.iter().any(|e| e == &args.entity) {
+            return Err(out_of_reach(&args.entity));
+        }
+        let role = resolved
+            .caller
+            .principal
+            .role_id
+            .ok_or_else(|| out_of_reach(&args.entity))?;
+        let registry = Arc::clone(&state.entities.load());
+        let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
+        let fields = attome_portal::roles::lookup_fields(&mut conn, role, &args.entity).await?;
+        if fields.is_empty() {
+            return Err(out_of_reach(&args.entity));
+        }
+        // Every lookup field, and nothing else: fewer would make guessing easy.
+        let given: std::collections::BTreeSet<&String> = args.matching.keys().collect();
+        let wanted: std::collections::BTreeSet<&String> = fields.iter().collect();
+        if given != wanted {
+            return Err(AppError::Validation(format!(
+                "a lookup of '{}' needs exactly these fields: {}",
+                args.entity,
+                fields.join(", ")
+            )));
+        }
+        let mut filters = Vec::with_capacity(fields.len());
+        for field in &fields {
+            let value = filter_text(field, &args.matching[field])?;
+            if value.trim().is_empty() {
+                return Err(AppError::Validation(format!("'{field}' needs a value")));
+            }
+            filters.push((field.clone(), value.trim().to_owned()));
+        }
+        let key = format!("{}:{}", args.entity, filters[0].1.to_lowercase());
+        let (by_chat, by_value): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM portal_lookup_miss \
+                      WHERE agent_session_id = $1 AND missed_at > now() - interval '1 hour'), \
+                    (SELECT count(*) FROM portal_lookup_miss \
+                      WHERE entity = $2 AND key_hash = md5($3) \
+                        AND missed_at > now() - interval '1 hour')",
+        )
+        .bind(session)
+        .bind(&args.entity)
+        .bind(&key)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(AppError::internal)?;
+        if by_chat >= LOOKUP_MISSES_PER_CHAT || by_value >= LOOKUP_MISSES_PER_VALUE {
+            return Err(AppError::Validation(
+                "too many lookups found nothing; try again in an hour, or ask for a person"
+                    .to_owned(),
+            ));
+        }
+        let plan = assistant::plan(&mut conn, &registry, &resolved.caller, &args.entity, false)
+            .await?
+            .ok_or_else(|| out_of_reach(&args.entity))?;
+        // The grant's conditions and readable fields stand; the lookup may
+        // filter on exactly its fields, and reads at most one record.
+        let plan = AccessPlan {
+            can_read: true,
+            filterable: fields.iter().cloned().collect(),
+            ..plan
+        };
+        let page = access_plan::plan_list(
+            state,
+            &plan,
+            PortalListQuery {
+                page: 1,
+                page_size: 2,
+                filters,
+                order_by: None,
+            },
+        )
+        .await?;
+        if let [record] = page.items.as_slice() {
+            return Ok(json!({ "found": true, "record": to_value(record)? }));
+        }
+        // None, or more than one (the fields do not single a record out):
+        // both are a miss, and say the same.
+        sqlx::query(
+            "WITH old AS (DELETE FROM portal_lookup_miss WHERE missed_at < now() - interval '1 day') \
+             INSERT INTO portal_lookup_miss (agent_session_id, entity, key_hash) \
+             VALUES ($1, $2, md5($3))",
+        )
+        .bind(session)
+        .bind(&args.entity)
+        .bind(&key)
+        .execute(&mut *conn)
+        .await
+        .map_err(AppError::internal)?;
+        Ok(json!({ "found": false }))
+    }
+}
+
+impl Action for CustomerRecordLookup {
+    fn id(&self) -> ActionId {
+        ActionId(CUSTOMER_RECORD_LOOKUP)
+    }
+
+    fn execute<'a>(
+        &'a self,
+        state: &'a EngineState,
+        ctx: &'a ActionContext,
+        args: &'a Value,
+    ) -> ActionFuture<'a> {
+        Box::pin(async move { Self::run(state, ctx, args).await.map(ActionResult::plain) })
     }
 }
 

@@ -1219,7 +1219,7 @@ export const xrmAr = {
     blockedActions: 'لا تسمح للمساعد أبدًا بما يلي',
     actions: {
       types: 'معرفة أنواع السجلات الموجودة (يحتاجها لكل ما يلي)',
-      list: 'عرض قائمة السجلات', get: 'فتح سجل', create: 'إنشاء سجل',
+      list: 'عرض قائمة السجلات', get: 'فتح سجل', lookup: 'البحث عن سجل واحد بحقول مطابقة', create: 'إنشاء سجل',
       update: 'تعديل سجل', delete: 'حذف سجل',
       invoiceOpen: 'عرض الفواتير غير المدفوعة', invoicePay: 'إرسال رابط دفع لفاتورة',
       subscriptionList: 'عرض الاشتراكات', subscriptionQuantity: 'تغيير كمية اشتراك',

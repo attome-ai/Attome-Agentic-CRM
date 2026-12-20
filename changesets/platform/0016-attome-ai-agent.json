@@ -1,6 +1,6 @@
 {
   "author": "platform-bundles (converted by scripts/changesets/from-bundle.mjs)",
-  "checksum": "sha256:37be61ace5c7107f8416bd6b388cc09d88120d4dd911c56ba0bd67641f65dec0",
+  "checksum": "sha256:0ace4e0e3f8811cddae12b533e3d3b0aefea0ba47b9bac145abdd1cdb6839365",
   "closed_at": "2026-09-29T00:00:00Z",
   "description": "Converted from platform-bundles/attome-ai-agent.json (Solution 7 Phase 1.5, D-785).",
   "format": "attome-changeset/v1",
@@ -357,6 +357,7 @@
               "customer.record.delete",
               "customer.record.get",
               "customer.record.list",
+              "customer.record.lookup",
               "customer.record.types",
               "customer.record.update",
               "customer.shop.cart",

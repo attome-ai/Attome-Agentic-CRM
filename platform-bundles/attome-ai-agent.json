@@ -40,7 +40,7 @@
               "customer.flow.list", "customer.flow.run", "customer.invoice.open", "customer.invoice.pay",
               "customer.order.list", "customer.order.track", "customer.payment_method.list",
               "customer.payment_method.remove",
-              "customer.record.create", "customer.record.delete", "customer.record.get", "customer.record.list",
+              "customer.record.create", "customer.record.delete", "customer.record.get", "customer.record.list", "customer.record.lookup",
               "customer.record.types", "customer.record.update",
               "customer.shop.cart", "customer.shop.catalogue", "customer.shop.checkout",
               "customer.shop.review", "customer.shop.set_cart_line", "customer.subscription.cancel",

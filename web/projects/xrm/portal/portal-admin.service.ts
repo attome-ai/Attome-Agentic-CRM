@@ -73,6 +73,8 @@ export interface GrantSpec {
   can_delete: boolean;
   conditions: ConditionSpec[];
   fields: FieldSpec[];
+  /** N18-T9: 2 to 4 fields that must all match to look up one record; empty for none. */
+  lookup_fields?: string[];
 }
 
 export interface GrantView extends GrantSpec {

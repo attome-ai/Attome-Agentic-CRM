@@ -47,7 +47,7 @@ use uuid::Uuid;
 
 use crate::actions::customer_records::{
     CUSTOMER_ACTIONS, CUSTOMER_RECORD_CREATE, CUSTOMER_RECORD_GET, CUSTOMER_RECORD_LIST,
-    CUSTOMER_RECORD_TYPES,
+    CUSTOMER_RECORD_LOOKUP, CUSTOMER_RECORD_TYPES,
 };
 use crate::session::AgentSession;
 
@@ -184,10 +184,11 @@ impl From<AccessRow> for CustomerAccess {
 /// tie an existing record to.
 fn actions_for(level: AccessLevel, signed_in: bool, blocked: &[String]) -> Vec<&'static str> {
     use crate::actions::customer_tasks::{CUSTOMER_FLOW_LIST, CUSTOMER_FLOW_RUN, TASK_READS};
-    const RECORD_READS: [&str; 3] = [
+    const RECORD_READS: [&str; 4] = [
         CUSTOMER_RECORD_TYPES,
         CUSTOMER_RECORD_LIST,
         CUSTOMER_RECORD_GET,
+        CUSTOMER_RECORD_LOOKUP,
     ];
     let given: Vec<&'static str> = match (level, signed_in) {
         (AccessLevel::Knowledge, _) => Vec::new(),

@@ -52,6 +52,7 @@ fn read(condition: ConditionSpec, names: &[&str]) -> GrantSpec {
         can_delete: false,
         conditions: vec![condition],
         fields: fields(names),
+        lookup_fields: Vec::new(),
     }
 }
 
