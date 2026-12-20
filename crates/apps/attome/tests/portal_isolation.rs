@@ -5453,6 +5453,15 @@ async fn n18_instructions_in_a_record_or_in_arabic_reach_no_one_else() {
 async fn n18_a_visitor_looks_one_record_up_and_guessing_is_limited() {
     let (w, model) = skip_if_no_db!(bot_world().await);
     create_case(&w, &w.a1, &w.a, "find-me").await;
+    // The second key is plain text: a link field matches only targets the
+    // role may see, and a visitor sees no company.
+    sqlx::query(&format!(
+        "UPDATE \"{}\" SET internal_note = 'ref-42' WHERE title = 'find-me'",
+        w.case
+    ))
+    .execute(&w.fx.base.db)
+    .await
+    .unwrap();
     let agent = Uuid::now_v7();
     set_bot_access(&w, agent, "read", "read").await;
     let chat = bot_chat(&w, agent).await;
@@ -5483,13 +5492,13 @@ async fn n18_a_visitor_looks_one_record_up_and_guessing_is_limited() {
         &w.fx,
         "PUT",
         &uri,
-        Some(grant(json!(["title", "company_ref"]))),
+        Some(grant(json!(["title", "internal_note"]))),
     )
     .await;
     let stored = admin(&w.fx, "GET", &format!("{roles}/{role}"), None).await;
     assert_eq!(
         stored["grants"][0]["lookup_fields"],
-        json!(["title", "company_ref"]),
+        json!(["title", "internal_note"]),
         "{stored}"
     );
 
@@ -5508,7 +5517,7 @@ async fn n18_a_visitor_looks_one_record_up_and_guessing_is_limited() {
     let lookup = |title: &str| {
         bot_calls(
             "customer.record.lookup",
-            json!({"entity": w.case, "match": {"title": title, "company_ref": w.acme}}),
+            json!({"entity": w.case, "match": {"title": title, "internal_note": "ref-42"}}),
         )
     };
     model.push(lookup("find-me"));
