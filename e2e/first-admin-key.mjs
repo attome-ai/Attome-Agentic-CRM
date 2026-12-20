@@ -8,7 +8,10 @@
 //    gives the session;
 // 3. making a key needs a fresh step-up: answer it with the authenticator's
 //    next code (a code is accepted once);
-// 4. make the key.
+// 4. make the key;
+// 5. with `ATTOME_MODEL_ID`, point the platform's placeholder "Example Model"
+//    at that model and approve it, as an administrator does before the
+//    first AI action (a model that is not approved is refused, D-435).
 //
 //   ATTOME_URL=... ATTOME_ADMIN_EMAIL=... ATTOME_ADMIN_PASSWORD=... node first-admin-key.mjs
 //
@@ -28,8 +31,8 @@ if (!email || !password) {
 const cookies = new Map();
 
 /** One JSON call with the session's cookies; fails loudly on a non-2xx. */
-async function call(method, path, body) {
-  const headers = { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin', origin: base };
+async function call(method, path, body, extra = {}) {
+  const headers = { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin', origin: base, ...extra };
   if (cookies.size) headers.cookie = [...cookies].map(([k, v]) => `${k}=${v}`).join('; ');
   const res = await fetch(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   for (const line of res.headers.getSetCookie?.() ?? []) {
@@ -97,4 +100,15 @@ if (login.mfa === 'enrollment_required') {
   });
 }
 const key = await call('POST', '/api/v1/auth/api-keys', { name: 'time-to-crm' });
+const modelId = process.env.ATTOME_MODEL_ID ?? '';
+if (modelId) {
+  const list = await call('GET', `/api/v1/ai_model?filter[name][eq]=${encodeURIComponent('Example Model')}`);
+  const model = (list.items ?? [])[0];
+  if (!model) {
+    console.error('no Example Model to point at the configured model');
+    process.exit(1);
+  }
+  await call('PATCH', `/api/v1/ai_model/${model.id}`, { provider_model_id: modelId, approval_status: 'approved' },
+    { 'if-match': `"${model.row_version}"` });
+}
 process.stdout.write(`ApiKey ${key.public_key}:${key.secret}\n`);

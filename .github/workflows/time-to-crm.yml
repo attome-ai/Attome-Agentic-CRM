@@ -112,12 +112,13 @@ jobs:
           echo "attome did not answer ready in 5 minutes"
           tail -n 100 "$RUNNER_TEMP/serve.log"
           exit 1
-      # Sign in, enrol the authenticator administrators must have, step up
-      # and make a key: e2e/first-admin-key.mjs.
+      # Sign in, enrol the authenticator administrators must have, step up,
+      # make a key and approve the model: e2e/first-admin-key.mjs.
       - name: sign in and make an API key
         shell: bash
         env:
           ATTOME_ADMIN_EMAIL: time-to-crm@example.invalid
+          ATTOME_MODEL_ID: fake-ad4
         run: |
           set -euo pipefail
           auth=$(node e2e/first-admin-key.mjs)
