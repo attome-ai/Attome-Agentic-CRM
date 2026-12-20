@@ -1,0 +1,145 @@
+name: time-to-crm
+
+# AK1-T1: time to a working CRM, end to end, on a real install. Builds the
+# attome binary, installs a Solo deployment with `attome init` (the binary
+# and PostgreSQL), points its AI at the fake model (e2e/fake-model.mjs, fixed
+# answers, so the run measures Attome and not a model), signs in with the
+# one-time password `init --admin` prints, makes an API key, and runs
+# e2e/time-to-crm.spec.ts: the first-run country, describing an app,
+# a model from a spreadsheet, importing it and opening the records. Each
+# step's time goes to the log and the `time-to-crm` artifact; the run fails
+# above 60 minutes, model latency excluded.
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Mondays, after the nightly release-check.
+    - cron: "30 9 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: time-to-crm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  run:
+    name: time to a working CRM
+    # ubuntu-latest is 26.04, which Playwright 1.56 does not support.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: attome
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_PROFILE_DEV_DEBUG: 0
+      ATTOME_URL: http://127.0.0.1:7865
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - name: build attome
+        run: cargo build --locked -p attome --bin attome
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - name: install the test runner
+        working-directory: e2e
+        run: npm ci
+      - name: start the fake model
+        run: |
+          nohup node e2e/fake-model.mjs 8099 > "$RUNNER_TEMP/fake-model.log" 2>&1 &
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8099/v1/models && break
+            sleep 1
+          done
+      # The install a new customer runs; the spec's install step counts from
+      # here until the server answers ready.
+      - name: install (attome init)
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ATTOME_E2E_INSTALL_STARTED=$(date +%s%3N)" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/attome"
+          ./target/debug/attome init \
+            --database-url postgres://postgres:postgres@localhost:5432/attome \
+            --out "$RUNNER_TEMP/attome/config.json" \
+            --app all \
+            --admin time-to-crm@example.invalid | tee "$RUNNER_TEMP/init.log"
+          password=$(grep -A1 'ONE-TIME PASSWORD' "$RUNNER_TEMP/init.log" | tail -n 1 | tr -d '[:space:]')
+          test -n "$password"
+          echo "::add-mask::$password"
+          echo "ATTOME_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+          # The deployment's AI on the fake model.
+          jq '.inference.ai.enabled = true
+              | .inference.ai.chat = true
+              | .inference.ai.fields = true
+              | .inference.generation = {
+                  "base_url": "http://127.0.0.1:8099/v1",
+                  "model": "fake-ad4",
+                  "request_timeout_secs": 60
+                }' "$RUNNER_TEMP/attome/config.json" > "$RUNNER_TEMP/attome/config.next.json"
+          mv "$RUNNER_TEMP/attome/config.next.json" "$RUNNER_TEMP/attome/config.json"
+      - name: start attome
+        shell: bash
+        run: |
+          CONFIG_FILE="$RUNNER_TEMP/attome/config.json" nohup ./target/debug/attome serve \
+            > "$RUNNER_TEMP/serve.log" 2>&1 &
+          for i in $(seq 1 300); do
+            curl -fsS "$ATTOME_URL/health/ready" > /dev/null && exit 0
+            sleep 1
+          done
+          echo "attome did not answer ready in 5 minutes"
+          tail -n 100 "$RUNNER_TEMP/serve.log"
+          exit 1
+      - name: sign in and make an API key
+        shell: bash
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/cookies.txt"
+          body=$(jq -n --arg email time-to-crm@example.invalid --arg password "$ATTOME_ADMIN_PASSWORD" \
+            '{email: $email, password: $password}')
+          curl -fsS -c "$jar" -H 'content-type: application/json' -H 'sec-fetch-site: same-origin' \
+            -d "$body" "$ATTOME_URL/api/v1/auth/login" > "$RUNNER_TEMP/login.json"
+          jq 'del(.. | .token? , .access_token?, .refresh_token?)' "$RUNNER_TEMP/login.json"
+          curl -fsS -b "$jar" -H 'content-type: application/json' -H 'sec-fetch-site: same-origin' \
+            -d '{"name":"time-to-crm"}' "$ATTOME_URL/api/v1/auth/api-keys" > "$RUNNER_TEMP/key.json"
+          secret=$(jq -r .secret "$RUNNER_TEMP/key.json")
+          echo "::add-mask::$secret"
+          echo "ATTOME_E2E_AUTH=ApiKey $(jq -r .public_key "$RUNNER_TEMP/key.json"):$secret" >> "$GITHUB_ENV"
+          rm -f "$RUNNER_TEMP/key.json" "$RUNNER_TEMP/login.json" "$jar"
+      - name: time to a working CRM
+        working-directory: e2e
+        env:
+          ATTOME_E2E_URL: ${{ env.ATTOME_URL }}
+        run: npx playwright test -c time-to-crm.config.ts
+      - name: results
+        if: always()
+        shell: bash
+        run: |
+          cat e2e/results/time-to-crm.json || echo "no results file"
+          echo "== fake model"
+          cat "$RUNNER_TEMP/fake-model.log" || true
+          echo "== attome serve (last 200 lines)"
+          tail -n 200 "$RUNNER_TEMP/serve.log" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: time-to-crm
+          path: e2e/results/time-to-crm.json
+          if-no-files-found: ignore
+          retention-days: 90
