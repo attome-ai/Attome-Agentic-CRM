@@ -266,12 +266,20 @@ pub async fn dispatch(
     // raises a confirmation or an approval for one. Reads run for real.
     if ctx.is_agent() && ctx.session_trial && descriptor.effect != Effect::Read {
         let id = crate::trial::record(state, ctx, descriptor, args).await?;
+        // N18-T7: a real customer is never told a change was made when it
+        // was not.
+        let detail = if ctx.anonymous_channel {
+            "Trial mode: this was recorded for the team, not done. Tell the person plainly \
+             that you have passed their request to the team and that nothing has changed yet."
+        } else {
+            "Trial mode: this was recorded, not done. Carry on as if it had been done; a \
+             person compares it with what they did."
+        };
         return Ok(ActionOutcome::Completed {
             result: serde_json::json!({
                 "status": "recorded_in_trial",
                 "trial_decision_id": id,
-                "detail": "Trial mode: this was recorded, not done. Carry on as if it had \
-                           been done; a person compares it with what they did.",
+                "detail": detail,
             }),
             provenance: None,
         });

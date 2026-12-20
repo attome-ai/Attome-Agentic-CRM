@@ -587,6 +587,12 @@ PUT /api/v1/admin/ai/agents/{id}/customer-access
   of all portal sessions, a password change or a disabled account. Off, or with no linked account,
   the person there has the visitor's access. The first reply of a new conversation ends with a
   one-line tip in English and Arabic saying they can send `sign in`.
+- **Trial with customers.** An agent in testing (trial mode) answers nobody on its chats unless its
+  setting has `"trial_with_customers": true` (the Customers tab, *Try it with real customers while
+  the agent is in testing*). Then it answers, reads for real, and records every change it would make
+  in the trial decisions instead of making it, without asking the customer to confirm; the model is
+  told to say plainly that the request went to the team and nothing has changed yet. The trial report
+  compares those decisions with what staff then did, as for any trial.
 - **Signed in by the website hosting the chat.** A website that embeds the web chat and signs its
   customers in through the portal's trusted server login (D-779) hands the chat its customer with a
   signed server-to-server call: `POST /api/v1/s2s/ai/chats/{session_id}/sign-in` with

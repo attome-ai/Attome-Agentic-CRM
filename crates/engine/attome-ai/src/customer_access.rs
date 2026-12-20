@@ -115,6 +115,11 @@ pub struct CustomerAccess {
     /// Whether a customer may sign in on WhatsApp or SMS with a one-time code
     /// sent to the number their message came from. Off by default.
     pub channel_sign_in: bool,
+    /// N18-T7: while the agent is in testing (AH6), it answers real customers
+    /// on its chats in trial mode: reads run, every change is recorded for
+    /// staff and not made, and the person is told nothing has changed yet.
+    /// Off by default: an agent in testing then answers nobody.
+    pub trial_with_customers: bool,
     /// Minutes without a message after which a chat's sign-in ends (5 to
     /// 1440; 30 by default). The person is then a visitor until they sign in
     /// again.
@@ -140,6 +145,9 @@ pub struct SetCustomerAccess {
     /// Lets a customer sign in on WhatsApp or SMS with a one-time code.
     #[serde(default)]
     pub channel_sign_in: bool,
+    /// Lets the agent answer customers in trial mode while it is in testing.
+    #[serde(default)]
+    pub trial_with_customers: bool,
     /// Minutes without a message after which a chat's sign-in ends: 5 to
     /// 1440, 30 when left out.
     #[serde(default = "default_idle_minutes")]
@@ -157,12 +165,13 @@ struct AccessRow {
     blocked_entities: Vec<String>,
     blocked_actions: Vec<String>,
     channel_sign_in: bool,
+    trial_with_customers: bool,
     signed_in_idle_minutes: i32,
     row_version: i64,
 }
 
 const ACCESS_COLUMNS: &str = "webportal_id, visitor_level, signed_in_level, blocked_entities, \
-     blocked_actions, channel_sign_in, signed_in_idle_minutes, row_version";
+     blocked_actions, channel_sign_in, trial_with_customers, signed_in_idle_minutes, row_version";
 
 impl From<AccessRow> for CustomerAccess {
     fn from(row: AccessRow) -> Self {
@@ -173,6 +182,7 @@ impl From<AccessRow> for CustomerAccess {
             blocked_entities: row.blocked_entities,
             blocked_actions: row.blocked_actions,
             channel_sign_in: row.channel_sign_in,
+            trial_with_customers: row.trial_with_customers,
             signed_in_idle_minutes: row.signed_in_idle_minutes,
             row_version: row.row_version,
         }
@@ -239,7 +249,8 @@ pub(crate) async fn resolve(db: &PgPool, session_id: Uuid) -> Result<Option<Reso
     let mut conn = db.acquire().await.map_err(AppError::internal)?;
     let row: Option<SessionAccessRow> = sqlx::query_as(
         "SELECT a.webportal_id, a.visitor_level, a.signed_in_level, a.blocked_entities, \
-                a.blocked_actions, a.channel_sign_in, a.signed_in_idle_minutes, a.row_version, \
+                a.blocked_actions, a.channel_sign_in, a.trial_with_customers, \
+                a.signed_in_idle_minutes, a.row_version, \
                 c.webportal_id AS customer_portal, \
                 c.webportal_user_id, c.auth_epoch, c.family_id \
            FROM agent_session s \
@@ -673,6 +684,19 @@ async fn host_sign_in_route(
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
+/// N18-T7: whether the agent `definition` may answer customers in trial mode
+/// while it is in testing.
+pub async fn trial_with_customers(db: &PgPool, definition: Uuid) -> Result<bool, AppError> {
+    let on: Option<bool> = sqlx::query_scalar(
+        "SELECT trial_with_customers FROM customer_bot_access WHERE agent_definition_ref = $1",
+    )
+    .bind(definition)
+    .fetch_optional(db)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(on == Some(true))
+}
+
 /// Ends the chat's sign-in; whether it had one. A sign-in the chat opened
 /// itself ends with it; one handed over from the portal page leaves the page
 /// signed in.
@@ -826,6 +850,7 @@ async fn get_access(
             blocked_entities: Vec::new(),
             blocked_actions: Vec::new(),
             channel_sign_in: false,
+            trial_with_customers: false,
             signed_in_idle_minutes: DEFAULT_IDLE_MINUTES,
             row_version: 0,
         },
@@ -900,14 +925,15 @@ async fn set_access(
         "INSERT INTO customer_bot_access \
            (agent_definition_ref, webportal_id, visitor_level, signed_in_level, \
             blocked_entities, blocked_actions, channel_sign_in, signed_in_idle_minutes, \
-            updated_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+            updated_by, trial_with_customers) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
          ON CONFLICT (agent_definition_ref) DO UPDATE SET \
            webportal_id = EXCLUDED.webportal_id, visitor_level = EXCLUDED.visitor_level, \
            signed_in_level = EXCLUDED.signed_in_level, \
            blocked_entities = EXCLUDED.blocked_entities, \
            blocked_actions = EXCLUDED.blocked_actions, \
            channel_sign_in = EXCLUDED.channel_sign_in, \
+           trial_with_customers = EXCLUDED.trial_with_customers, \
            signed_in_idle_minutes = EXCLUDED.signed_in_idle_minutes, \
            updated_by = EXCLUDED.updated_by, \
            updated_at = now(), row_version = customer_bot_access.row_version + 1 \
@@ -922,6 +948,7 @@ async fn set_access(
     .bind(body.channel_sign_in)
     .bind(body.signed_in_idle_minutes)
     .bind(ctx.user_id)
+    .bind(body.trial_with_customers)
     .fetch_one(&mut *tx)
     .await
     .map_err(AppError::internal)?;
@@ -939,7 +966,7 @@ async fn set_access(
         .comment(format!(
             "agent {agent_id}: visitors {}, signed-in customers {}, portal {}; {} entities and \
              {} actions blocked; sign-in by code on WhatsApp and SMS {}; signed out after {} \
-             idle minutes",
+             idle minutes; trial with customers {}",
             body.visitor_level.as_str(),
             body.signed_in_level.as_str(),
             body.webportal_id,
@@ -947,6 +974,11 @@ async fn set_access(
             body.blocked_actions.len(),
             if body.channel_sign_in { "on" } else { "off" },
             body.signed_in_idle_minutes,
+            if body.trial_with_customers {
+                "on"
+            } else {
+                "off"
+            },
         )),
     )
     .await?;
@@ -1053,6 +1085,7 @@ mod tests {
             blocked_entities: Vec::new(),
             blocked_actions: actions.iter().map(|a| (*a).to_owned()).collect(),
             channel_sign_in: false,
+            trial_with_customers: false,
             signed_in_idle_minutes: DEFAULT_IDLE_MINUTES,
             row_version: None,
         };

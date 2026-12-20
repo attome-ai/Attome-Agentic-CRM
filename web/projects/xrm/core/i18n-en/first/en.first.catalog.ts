@@ -1698,6 +1698,8 @@ export const xrmEnFirst = {
     idleMinutes: 'Sign a customer out after this many quiet minutes',
     idleMinutesHint: 'From 5 to 1440. The chat then treats them as a visitor until they sign in again.',
     channelSignIn: 'Let customers sign in on WhatsApp and SMS',
+    trialWithCustomers: 'Try it with real customers while the agent is in testing',
+    trialWithCustomersHint: 'While the agent is in testing it answers on its chats, reads for real, and records every change for your team instead of making it; the customer is told nothing has changed yet. Off: an agent in testing answers nobody.',
     channelSignInHint: 'A customer sends "sign in" and gets a one-time code on the same number. It works only for the one account linked to the contact that number belongs to, and never for accounts with two-step sign-in. Off: people on WhatsApp and SMS are visitors.',
     visitor: 'Visitors who are not signed in',
     visitorHint: 'The portal’s visitor role says which records they may read or create. A visitor can never change or remove a record.',

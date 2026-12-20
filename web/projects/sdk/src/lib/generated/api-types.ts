@@ -43493,6 +43493,8 @@ export interface components {
              *     sent to the number their message came from. Off by default.
              */
             channel_sign_in: boolean;
+            /** @description N18-T7: answer customers in trial mode while the agent is in testing. Off by default. */
+            trial_with_customers: boolean;
             /**
              * Format: int64
              * @description 0 until the setting is first saved.
@@ -70835,6 +70837,8 @@ export interface components {
             blocked_entities?: string[];
             /** @description Lets a customer sign in on WhatsApp or SMS with a one-time code. */
             channel_sign_in?: boolean;
+            /** @description Lets the agent answer customers in trial mode while it is in testing. */
+            trial_with_customers?: boolean;
             /**
              * Format: int64
              * @description The `row_version` read; a stale one is refused with 409.

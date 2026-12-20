@@ -10,7 +10,7 @@ import { sdkFromApi } from '../../testing/sdk-from-api';
 const SETTING = '/api/v1/admin/ai/agents/a1/customer-access';
 const UNSET: CustomerAccess = {
   webportal_id: null, visitor_level: 'knowledge', signed_in_level: 'knowledge',
-  blocked_entities: [], blocked_actions: [], channel_sign_in: false, signed_in_idle_minutes: 30,
+  blocked_entities: [], blocked_actions: [], channel_sign_in: false, trial_with_customers: false, signed_in_idle_minutes: 30,
   row_version: 0,
 };
 const PORTALS: AccessPortal[] = [
@@ -84,7 +84,7 @@ describe('AiAgentCustomerAccessComponent (N18)', () => {
     expect(api.put).toHaveBeenCalledWith(SETTING, {
       webportal_id: 'p1', visitor_level: 'read', signed_in_level: 'full',
       blocked_entities: ['sales_order'], blocked_actions: ['customer.record.delete'],
-      channel_sign_in: false, signed_in_idle_minutes: 30, row_version: 0,
+      channel_sign_in: false, trial_with_customers: false, signed_in_idle_minutes: 30, row_version: 0,
     });
     expect(el.querySelector('[role="status"]')?.textContent).toContain('aiCustomerAccess.saved');
     // The next save carries the version the first one returned.

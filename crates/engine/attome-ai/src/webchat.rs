@@ -95,7 +95,8 @@ pub fn clamp(
     resolved: ResolvedStart,
     session_token_cap: Option<u64>,
 ) -> Result<WidgetGovernance, AppError> {
-    // A trial definition never reaches here: `start_session` refuses it.
+    // A trial definition reaches here only with a trial with customers
+    // allowed; `bot::start_session` marks the session a trial.
     let ResolvedStart {
         effective,
         policy,

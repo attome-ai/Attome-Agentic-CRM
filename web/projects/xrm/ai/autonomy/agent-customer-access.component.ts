@@ -187,6 +187,11 @@ export class AiAgentCustomerAccessComponent {
     this.edit({ channel_sign_in: on });
   }
 
+  /** Whether the agent answers customers in trial mode while it is in testing. */
+  setTrialWithCustomers(on: boolean): void {
+    this.edit({ trial_with_customers: on });
+  }
+
   /** Minutes without a message before a chat's sign-in ends; a value out of range is kept out. */
   setIdleMinutes(value: string): void {
     const minutes = Number(value);
@@ -215,6 +220,7 @@ export class AiAgentCustomerAccessComponent {
       blocked_entities: draft.blocked_entities,
       blocked_actions:  draft.blocked_actions,
       channel_sign_in:  draft.channel_sign_in,
+      trial_with_customers: draft.trial_with_customers,
       signed_in_idle_minutes: draft.signed_in_idle_minutes,
       row_version:      draft.row_version,
     };

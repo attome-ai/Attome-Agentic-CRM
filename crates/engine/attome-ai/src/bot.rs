@@ -137,15 +137,18 @@ pub async fn start_session(
         },
     )
     .await?;
-    // AH6: a definition still in testing never answers the public.
-    if resolved.trial {
+    // AH6: a definition still in testing answers the public only when its
+    // customer access setting allows a trial with customers (N18-T7), and
+    // then every change is recorded, not made (`execute::dispatch`).
+    let trial = resolved.trial;
+    if trial && !crate::customer_access::trial_with_customers(&state.base.db, definition).await? {
         return Err(AppError::Validation(format!(
             "the {} bot's agent is in testing; set it active to answer the public",
             channel.as_str()
         )));
     }
     let governance = crate::webchat::clamp(resolved, bot.session_token_cap)?;
-    let session = crate::session::start(
+    let mut session = crate::session::start(
         &state.base.db,
         &attome_audit::audit_service(state),
         SessionStart {
@@ -160,6 +163,14 @@ pub async fn start_session(
         },
     )
     .await?;
+    if trial {
+        crate::session::mark_trial(
+            &state.base.db,
+            &attome_audit::audit_service(state),
+            &mut session,
+        )
+        .await?;
+    }
     // The session's one conversation ledger, created with it, so every later
     // message finds exactly one. Read back only by this session
     // (`Access::Session`, I-20): its owner is the shared principal.

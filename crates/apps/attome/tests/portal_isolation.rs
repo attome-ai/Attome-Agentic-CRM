@@ -4852,6 +4852,78 @@ async fn n18_a_change_runs_only_after_the_customer_says_yes() {
     assert_eq!(titles(&list), ["from-the-bot"]);
 }
 
+/// N18-T7: an agent in testing answers customers only with the trial switch
+/// on, and then a change is recorded for staff, not made and not asked
+/// about, and the model is told to say nothing has changed yet.
+#[tokio::test]
+async fn n18_a_trial_records_a_customers_change_and_makes_none() {
+    let (w, model) = skip_if_no_db!(bot_world().await);
+    let agent = Uuid::now_v7();
+    set_bot_access(&w, agent, "knowledge", "full").await;
+    assert!(
+        !attome_ai::customer_access::trial_with_customers(&w.fx.base.db, agent)
+            .await
+            .unwrap(),
+        "off by default"
+    );
+    let stored = admin(
+        &w.fx,
+        "PUT",
+        &format!("/api/v1/admin/ai/agents/{agent}/customer-access"),
+        Some(json!({
+            "webportal_id": w.a.id, "visitor_level": "knowledge", "signed_in_level": "full",
+            "trial_with_customers": true,
+        })),
+    )
+    .await;
+    assert_eq!(stored["trial_with_customers"], true, "{stored}");
+    assert!(
+        attome_ai::customer_access::trial_with_customers(&w.fx.base.db, agent)
+            .await
+            .unwrap()
+    );
+
+    let chat = bot_chat(&w, agent).await;
+    let state = &w.fx.xrm;
+    let mut session = attome_ai::session::load_live(&state.base.db, chat.session)
+        .await
+        .unwrap()
+        .expect("the chat's session");
+    attome_ai::session::mark_trial(
+        &state.base.db,
+        &attome_audit::audit_service(state),
+        &mut session,
+    )
+    .await
+    .expect("mark the chat a trial");
+    bot_sign_in(&w, &chat, &w.a, &w.a1).await;
+
+    model.push(bot_calls(
+        "customer.record.create",
+        json!({"entity": w.case, "values": {"title": "trial-title", "company_ref": w.acme}}),
+    ));
+    let reply = bot_ask(&w, &chat, "open a case").await;
+    assert!(
+        !reply.starts_with("Reply YES"),
+        "a trial never asks: {reply}"
+    );
+    assert!(
+        model.newest().contains("nothing has changed yet"),
+        "the model is told to say so"
+    );
+    let (_, list) = as_user(&w, &w.a1, "GET", &records(&w.a, &w.case), None, None).await;
+    assert!(titles(&list).is_empty(), "nothing was made: {list}");
+    let recorded: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ai_trial_decision \
+          WHERE agent_session_id = $1 AND action_id = 'customer.record.create'",
+    )
+    .bind(chat.session)
+    .fetch_one(&state.base.db)
+    .await
+    .unwrap();
+    assert_eq!(recorded, 1, "recorded for staff");
+}
+
 /// A code signs in once, only to an agent of its own portal, and never hands a
 /// customer's chat to another customer.
 #[tokio::test]
