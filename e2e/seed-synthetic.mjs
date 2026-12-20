@@ -28,8 +28,16 @@ async function call(method, path, body, okConflict = false) {
     });
     if (res.ok) return res.status === 204 ? null : res.json();
     if (okConflict && res.status === 409) return null;
-    // A busy node (429, 503) or a registry not caught up yet: back off.
-    if ([429, 503, 404].includes(res.status) && attempt < 30) {
+    // Rate limited: wait as long as the server says (capped at 15 minutes).
+    if (res.status === 429 && attempt < 30) {
+      const body = await res.json().catch(() => ({}));
+      const secs = Math.min(Number(body.retry_after_sec ?? 5), 900);
+      console.log(`rate limited on ${method} ${path}; waiting ${secs} s`);
+      await new Promise(r => setTimeout(r, secs * 1000));
+      continue;
+    }
+    // A busy node or a registry not caught up yet: back off.
+    if ([503, 404].includes(res.status) && attempt < 30) {
       await new Promise(r => setTimeout(r, 500 * (attempt + 1)));
       continue;
     }
@@ -63,7 +71,9 @@ async function waitJob(id) {
       if (s.status === 'failed' || s.failed > 0) throw new Error(`bulk job ${id}: ${JSON.stringify(s)}`);
       return;
     }
-    await new Promise(r => setTimeout(r, 300));
+    // Six jobs in flight: every two seconds each is ample, and keeps the
+    // load on the API, not on status polls.
+    await new Promise(r => setTimeout(r, 2000));
   }
 }
 const running = new Set();

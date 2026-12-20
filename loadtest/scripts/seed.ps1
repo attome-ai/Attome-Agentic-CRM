@@ -333,7 +333,8 @@ foreach ($email in $profileEmails) {
 # One cookie jar per profile user, logged in on first use.
 $userJars = @{}
 function Get-UserJar {
-    param($Email)
+    param($Email, [switch]$Fresh)
+    if ($Fresh) { $userJars.Remove($Email) }
     if (-not $userJars.ContainsKey($Email)) {
         $jar = Join-Path $script:GenDir ("user-cookies-{0}.txt" -f ($Email -replace '[^A-Za-z0-9]', '_'))
         Remove-Item $jar -ErrorAction SilentlyContinue
@@ -361,7 +362,8 @@ while ($remaining -gt 0) {
     $jar = if ($profileEmails.Count -gt 0) { Get-UserJar -Email $profileEmails[$chunk % $profileEmails.Count] } else { $adminCookieJar }
     $resp = Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/loadtest_bulk/bulk" -CookieJar $jar `
         -Body @{ operation = "create"; records = $records }
-    $jobIds += [pscustomobject]@{ id = $resp.id; jar = $jar }
+    $email = if ($profileEmails.Count -gt 0) { $profileEmails[$chunk % $profileEmails.Count] } else { $null }
+    $jobIds += [pscustomobject]@{ id = $resp.id; jar = $jar; email = $email }
     $remaining -= $n
     $chunk++
     Write-Host "  enqueued chunk of $n (seq up to $seq), $remaining remaining"
@@ -371,7 +373,20 @@ foreach ($job in $jobIds) {
     $jobId = $job.id
     do {
         Start-Sleep -Milliseconds 500
-        $status = Invoke-Api -Method Get -BaseUrl $baseUrl -Path "/api/v1/loadtest_bulk/bulk/$jobId" -CookieJar $job.jar
+        try {
+            $status = Invoke-Api -Method Get -BaseUrl $baseUrl -Path "/api/v1/loadtest_bulk/bulk/$jobId" -CookieJar $job.jar
+        } catch {
+            # 2M rows take longer than a session lives: sign the job's user
+            # in again (run 50626307700 ended on a 401 after 56 minutes).
+            if ($job.email -and "$_" -match "HTTP 401") {
+                Write-Host "  session expired; signing $($job.email) in again"
+                $fresh = Get-UserJar -Email $job.email -Fresh
+                foreach ($other in $jobIds) { if ($other.email -eq $job.email) { $other.jar = $fresh } }
+                $status = @{ status = "pending" }
+            } else {
+                throw
+            }
+        }
     } while ($status.status -notin @("completed", "failed"))
     if ($status.status -eq "failed" -or $status.failed -gt 0) {
         Write-Warning "  bulk job ${jobId}: status=$($status.status) succeeded=$($status.succeeded) failed=$($status.failed)"

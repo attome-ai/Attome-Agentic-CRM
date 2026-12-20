@@ -82,7 +82,12 @@ jobs:
           echo "::add-mask::$password"
           rm -f "$RUNNER_TEMP/init.log"
           echo "ATTOME_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
-          jq --arg packs "$GITHUB_WORKSPACE/packs" '.app.packs_root = $packs' \
+          # A throwaway deployment loading a million rows: a rate limiter that
+          # engages mid-load measures the limiter, not recovery (run
+          # 50626818521 stopped on a 429), as in the load test's config.
+          jq --arg packs "$GITHUB_WORKSPACE/packs" '.app.packs_root = $packs
+            | .rate_limit.authenticated_rpm = 1000000
+            | .rate_limit.categories |= with_entries(.value.authenticated_rpm = 1000000)' \
             "$LIVE/config.json" > "$LIVE/next.json" && mv "$LIVE/next.json" "$LIVE/config.json"
       - name: start attome
         shell: bash
