@@ -88,8 +88,10 @@ jobs:
           grep -v -F "$password" "$RUNNER_TEMP/init.log"
           rm -f "$RUNNER_TEMP/init.log"
           echo "ATTOME_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
-          # The deployment's AI on the fake model.
-          jq '.inference.ai.enabled = true
+          # The deployment's AI on the fake model, and the packs from this
+          # checkout (an install ships them beside the program).
+          jq --arg packs "$GITHUB_WORKSPACE/packs" '.app.packs_root = $packs
+              | .inference.ai.enabled = true
               | .inference.ai.chat = true
               | .inference.ai.fields = true
               | .inference.generation = {

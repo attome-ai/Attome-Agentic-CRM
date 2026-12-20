@@ -362,6 +362,15 @@ pub async fn run(state: &EngineState, job: ShopSyncJob) -> Result<(), AppError> 
 /// connection with one already waiting is not queued again. Returns how many
 /// were queued.
 pub async fn tick(state: &EngineState) -> Result<usize, AppError> {
+    // Its table comes from a pack: until that pack is installed there is
+    // nothing to do, and the query would fail on every run.
+    let installed: bool = sqlx::query_scalar("SELECT to_regclass('shop_connection') IS NOT NULL")
+        .fetch_one(&state.base.db)
+        .await
+        .map_err(AppError::internal)?;
+    if !installed {
+        return Ok(0);
+    }
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM shop_connection \
           WHERE status::text = 'active' AND (is_active IS NULL OR is_active = true) \

@@ -88,6 +88,16 @@ type PushRow = (Uuid, Option<String>, String, String, String, Option<Uuid>);
 
 /// Pushes registrations not yet at their platform. Returns how many were.
 pub async fn push_due(state: &EngineState) -> Result<u32, AppError> {
+    // Its table comes from a pack: until that pack is installed there is
+    // nothing to do, and the query would fail on every run.
+    let installed: bool =
+        sqlx::query_scalar("SELECT to_regclass('marketing_event_registration') IS NOT NULL")
+            .fetch_one(&state.base.db)
+            .await
+            .map_err(AppError::internal)?;
+    if !installed {
+        return Ok(0);
+    }
     let rows: Vec<PushRow> = sqlx::query_as(
         "SELECT r.id, r.attendee_name, r.attendee_email, e.webinar_provider, e.webinar_id, \
                 e.webinar_organizer_ref \
@@ -142,6 +152,15 @@ type PullRow = (Uuid, String, String, Option<Uuid>);
 
 /// Reads the attendance of webinars that ended. Returns how many were read.
 pub async fn pull_due(state: &EngineState, now: DateTime<Utc>) -> Result<u32, AppError> {
+    // Its table comes from a pack: until that pack is installed there is
+    // nothing to do, and the query would fail on every run.
+    let installed: bool = sqlx::query_scalar("SELECT to_regclass('marketing_event') IS NOT NULL")
+        .fetch_one(&state.base.db)
+        .await
+        .map_err(AppError::internal)?;
+    if !installed {
+        return Ok(0);
+    }
     let events: Vec<PullRow> = sqlx::query_as(
         "SELECT id, webinar_provider, webinar_id, webinar_organizer_ref FROM marketing_event \
           WHERE webinar_provider IS NOT NULL AND webinar_id IS NOT NULL \

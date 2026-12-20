@@ -113,8 +113,10 @@ pub fn propose(
 /// Reads the uses and tables, records the advice; the pairs to build.
 pub async fn advise(db: &DbPool) -> Result<Vec<(String, String)>, AppError> {
     let views: Vec<(Option<String>, Option<Value>, Option<Value>)> = sqlx::query_as(
-        "SELECT entity_logical_name, table_definition, view_metadata FROM view \
-          WHERE is_active IS NULL OR is_active",
+        // `view.entity_logical_name` holds the entity's id, not its name.
+        "SELECT e.logicalname::text, v.table_definition, v.view_metadata FROM view v \
+           LEFT JOIN entity_info e ON e.id = v.entity_logical_name \
+          WHERE v.is_active IS NULL OR v.is_active",
     )
     .fetch_all(db)
     .await

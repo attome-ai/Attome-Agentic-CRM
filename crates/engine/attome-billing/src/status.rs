@@ -171,6 +171,15 @@ pub async fn refresh_in_tx(
 /// Marks issued invoices past due with something open as overdue; returns
 /// how many.
 pub async fn overdue_sweep(state: &EngineState) -> Result<u64, AppError> {
+    // Its table comes from a pack: until that pack is installed there is
+    // nothing to do, and the query would fail on every run.
+    let installed: bool = sqlx::query_scalar("SELECT to_regclass('invoice') IS NOT NULL")
+        .fetch_one(&state.base.db)
+        .await
+        .map_err(AppError::internal)?;
+    if !installed {
+        return Ok(0);
+    }
     let today = Utc::now().date_naive();
     let mut marked = 0;
     loop {

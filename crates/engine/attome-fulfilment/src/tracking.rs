@@ -274,6 +274,15 @@ async fn apply_pushed(state: &EngineState, event_id: Uuid) -> Result<usize, AppE
 /// One poll: pushed events first, then every booked shipment not in a
 /// final status, by carrier. Answers how many moved.
 pub async fn poll(state: &EngineState) -> Result<usize, AppError> {
+    // Its table comes from a pack: until that pack is installed there is
+    // nothing to do, and the query would fail on every run.
+    let installed: bool = sqlx::query_scalar("SELECT to_regclass('shipment') IS NOT NULL")
+        .fetch_one(&state.base.db)
+        .await
+        .map_err(AppError::internal)?;
+    if !installed {
+        return Ok(0);
+    }
     let pushed = drain_pushed(state).await?;
     Ok(pushed + poll_carriers(state).await?)
 }
