@@ -44,6 +44,8 @@ jobs:
           # Exit 2 (missed mutants) and 3 (timeouts) are results, not
           # failures: the last job judges them. A shard without
           # outcomes.json is a failed run.
+          # cargo mutants creates only the last folder of --output.
+          mkdir -p target/mutants
           cargo mutants --shard ${{ matrix.shard }}/16 --output target/mutants || true
           test -f target/mutants/mutants.out/outcomes.json
           cp target/mutants/mutants.out/outcomes.json outcomes-${{ matrix.shard }}.json

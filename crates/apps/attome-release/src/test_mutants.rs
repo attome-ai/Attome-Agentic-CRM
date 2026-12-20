@@ -212,6 +212,9 @@ fn produce(root: &Path, package: Option<&str>, shards: &[PathBuf]) -> Result<Vec
             })
             .collect();
     }
+    // cargo mutants creates only the last folder of `--output`.
+    std::fs::create_dir_all(root.join(OUTPUT_DIR))
+        .map_err(|e| format!("cannot create {OUTPUT_DIR}: {e}"))?;
     let mut command = Command::new("cargo");
     command.args(["mutants", "--output", OUTPUT_DIR]);
     if let Some(package) = package {
