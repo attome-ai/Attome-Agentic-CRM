@@ -55,6 +55,9 @@ const CHAIN_POLL_INTERVAL_MS: u64 = 500;
 /// Y6-T1: the lease name the chainers share.
 const CHAINER_LEASE: &str = "attome-audit/chainer";
 const CHAIN_BATCH_SIZE: i64 = 500;
+/// How often the lag is logged. It scans `audit_ingest`, so logging it after
+/// every batch halved how fast a backlog drained (run 50658539512).
+const LAG_LOG_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
 /// Retention-pruning tick — much coarser than the poll cadence above; a bulk
 /// `DELETE` has no business running every poll. Never varied per-deployment.
 const PRUNE_INTERVAL_SECS: u64 = 3600;
@@ -163,6 +166,10 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut prune_ticker = (config.audit.ingest_retention_days > 0)
         .then(|| tokio::time::interval(std::time::Duration::from_secs(PRUNE_INTERVAL_SECS)));
 
+    // A full batch means more is waiting: the next poll starts at once
+    // instead of after `poll_interval`.
+    let mut wait = poll_interval;
+    let mut lag_logged: Option<std::time::Instant> = None;
     loop {
         tokio::select! {
             _ = &mut shutdown => {
@@ -172,7 +179,8 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 break;
             }
-            _ = tokio::time::sleep(poll_interval) => {
+            _ = tokio::time::sleep(wait) => {
+                wait = poll_interval;
                 match attome_jobs::lease::try_acquire(&db, CHAINER_LEASE, &holder, lease_ttl).await {
                     Ok(true) => {}
                     Ok(false) => continue,
@@ -190,11 +198,22 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .await
                 {
                     Ok(batches) if batches.is_empty() => {}
-                    Ok(batches) => tracing::info!(count = batches.len(), "chain batches written"),
+                    Ok(batches) => {
+                        tracing::info!(count = batches.len(), "chain batches written");
+                        if batches
+                            .iter()
+                            .any(|b| b.event_count as i64 >= CHAIN_BATCH_SIZE)
+                        {
+                            wait = std::time::Duration::ZERO;
+                        }
+                    }
                     Err(e) => tracing::error!(error = %e, "audit chainer poll failed"),
                 }
 
-                log_lag(&db).await;
+                if lag_logged.is_none_or(|at| at.elapsed() >= LAG_LOG_INTERVAL) {
+                    log_lag(&db).await;
+                    lag_logged = Some(std::time::Instant::now());
+                }
             }
             _ = tick_optional(&mut prune_ticker) => {
                 // Audit plan item 2.8: only signed batches whose root is

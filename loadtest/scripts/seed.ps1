@@ -61,6 +61,9 @@ param(
     [string]$ProfileUserPassword = "Loadtest-Profile-Pw1"
 )
 . "$PSScriptRoot/common.ps1"
+# Millions of rows outrun the audit chainer (run 50658539512: 429,000
+# undrained after an hour); the gate would then refuse every sign-in.
+$script:IngestBacklogThreshold = 100000000
 
 # AA1-T2: the profile.
 $profiles = Get-Content -Raw -Path (Join-Path $script:LoadtestDir "profiles.json") | ConvertFrom-Json

@@ -975,6 +975,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- The audit chainer drains a backlog faster: after a full batch it starts the next at once instead of waiting half a second, and it logs the chain lag (which scans `audit_ingest`) at most every 10 seconds instead of after every batch. A 2-million-row bulk load had left 429,000 audit events undrained after an hour, enough to trip `audit.ingest_backlog_threshold` and refuse every write.
 - On the production profile, the AI build tools `model.entity.create` and `model.attribute.create` are refused unless a break-glass window is open, as the admin entity routes are; they wrote tables and fields past the authoring lock.
 - A client that adds a field and uses it at once (an agent's build plan, then an import) now sees the field on a single server too: the read-your-own-metadata pin (Y8-T6) works on the in-process store, and the AI build tools and the model API set it.
 - `attome init` keeps files on local disk (`storage.backend` `local`, a `files` folder beside the configuration) instead of pointing at an S3 endpoint Solo does not run, so uploads, the erasure ledger and the storage health check work on a fresh install (AK1-T1).

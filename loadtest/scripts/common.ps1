@@ -12,6 +12,11 @@ $script:LoadtestDbPort = if ($env:LOADTEST_PG_PORT) { [int]$env:LOADTEST_PG_PORT
 $script:LoadtestCacheHost = "127.0.0.1"
 $script:LoadtestCachePort = if ($env:LOADTEST_CACHE_PORT) { [int]$env:LOADTEST_CACHE_PORT } else { 6380 }
 $script:LoadtestBasePort = 7900
+# audit.ingest_backlog_threshold for every config this harness writes: the
+# server's default (100,000). A script that loads millions of rows at once
+# (seed.ps1, derived/run.ps1) raises it: the chainer drains far slower than
+# bulk jobs write, and the benchmark measures queries, not that gate.
+$script:IngestBacklogThreshold = 100000
 $script:LoadtestJwtSecret = "loadtest-throwaway-jwt-secret-do-not-reuse-anywhere-else-32chars-min"
 $script:LoadtestApikeyHashPepper = "loadtest-throwaway-api_key-pepper-do-not-reuse-anywhere-else-32chars-min"
 # Encrypts the admin's TOTP secret at rest (auth.mfa_encryption_key). A system.admin holder always
@@ -199,7 +204,8 @@ function New-LoadtestConfig {
     "signing_key_id": "loadtest-key",
     "signing_private_key": "",
     "ingest_capture_enabled": false,
-    "chainer_enabled": $chainerEnabledLine
+    "chainer_enabled": $chainerEnabledLine,
+    "ingest_backlog_threshold": $($script:IngestBacklogThreshold)
   },
   "jobs": { "worker_concurrency": 10 },
   "oidc": { "providers": {} }

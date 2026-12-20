@@ -47,6 +47,8 @@ if ($Plan) {
 }
 
 . "$PSScriptRoot/../scripts/common.ps1"
+# The seed leaves a large audit backlog; see seed.ps1.
+$script:IngestBacklogThreshold = 100000000
 Assert-LoadtestSafety
 
 $seedInfoPath = Join-Path $script:GenDir "seed-info.json"
