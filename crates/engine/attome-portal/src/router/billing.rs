@@ -64,20 +64,30 @@ async fn my_subscriptions(
     Path(keyword): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<attome_types::PaginatedResponse<PortalSubscription>>, AppError> {
-    let principal = principal(&state, &keyword, &headers).await?;
+    let principal = principal(
+        &state,
+        &keyword,
+        &headers,
+        crate::customer_tasks::subscriptions_on,
+    )
+    .await?;
     Ok(Json(whole_list(
         crate::customer_tasks::subscriptions(&state, &principal).await?,
         None,
     )))
 }
 
-/// The signed-in person. What they may do is each `customer_tasks`
-/// function's own check (N18-T4), shared with the customer bot.
+/// The signed-in person, once the route's module is on: a switched-off
+/// route is the same 404 to everyone, signed in or not. What they may do is
+/// each `customer_tasks` function's own check (N18-T4), shared with the
+/// customer bot.
 async fn principal(
     state: &EngineState,
     keyword: &str,
     headers: &HeaderMap,
+    on: fn(&EngineState) -> Result<(), AppError>,
 ) -> Result<crate::auth::PortalPrincipal, AppError> {
+    on(state)?;
     let portal = portal_for(state, keyword).await?;
     authenticate(state, &portal, headers, false).await
 }
@@ -103,7 +113,13 @@ async fn my_open_invoices(
     Path(keyword): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<attome_types::PaginatedResponse<PortalInvoice>>, AppError> {
-    let principal = principal(&state, &keyword, &headers).await?;
+    let principal = principal(
+        &state,
+        &keyword,
+        &headers,
+        crate::customer_tasks::payments_on,
+    )
+    .await?;
     Ok(Json(whole_list(
         crate::customer_tasks::open_invoices(&state, &principal).await?,
         None,
@@ -131,7 +147,13 @@ async fn my_payment_methods(
     Path(keyword): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<attome_types::PaginatedResponse<PortalPaymentMethod>>, AppError> {
-    let principal = principal(&state, &keyword, &headers).await?;
+    let principal = principal(
+        &state,
+        &keyword,
+        &headers,
+        crate::customer_tasks::payments_on,
+    )
+    .await?;
     Ok(Json(whole_list(
         crate::customer_tasks::payment_methods(&state, &principal).await?,
         None,
@@ -198,7 +220,13 @@ async fn change_quantity(
     headers: HeaderMap,
     Json(body): Json<QuantityChange>,
 ) -> Result<Json<QuantityChanged>, AppError> {
-    let principal = principal(&state, &keyword, &headers).await?;
+    let principal = principal(
+        &state,
+        &keyword,
+        &headers,
+        crate::customer_tasks::subscriptions_on,
+    )
+    .await?;
     let done = crate::customer_tasks::change_quantity(
         &state,
         &principal,
@@ -242,7 +270,13 @@ async fn cancel(
     headers: HeaderMap,
     Json(body): Json<PortalCancel>,
 ) -> Result<Json<PortalCancelled>, AppError> {
-    let principal = principal(&state, &keyword, &headers).await?;
+    let principal = principal(
+        &state,
+        &keyword,
+        &headers,
+        crate::customer_tasks::subscriptions_on,
+    )
+    .await?;
     let ends_on =
         crate::customer_tasks::cancel_subscription(&state, &principal, id, &body.reason).await?;
     Ok(Json(PortalCancelled { ends_on }))
@@ -273,7 +307,13 @@ async fn pay_invoice(
     Path((keyword, id)): Path<(String, Uuid)>,
     headers: HeaderMap,
 ) -> Result<Json<attome_billing::payment::link::LinkCreated>, AppError> {
-    let principal = principal(&state, &keyword, &headers).await?;
+    let principal = principal(
+        &state,
+        &keyword,
+        &headers,
+        crate::customer_tasks::payments_on,
+    )
+    .await?;
     Ok(Json(
         crate::customer_tasks::pay_invoice(&state, &principal, id).await?,
     ))
@@ -303,7 +343,13 @@ async fn remove_method(
     Path((keyword, id)): Path<(String, Uuid)>,
     headers: HeaderMap,
 ) -> Result<axum::http::StatusCode, AppError> {
-    let principal = principal(&state, &keyword, &headers).await?;
+    let principal = principal(
+        &state,
+        &keyword,
+        &headers,
+        crate::customer_tasks::payments_on,
+    )
+    .await?;
     crate::customer_tasks::remove_payment_method(&state, &principal, id).await?;
     Ok(axum::http::StatusCode::NO_CONTENT)
 }

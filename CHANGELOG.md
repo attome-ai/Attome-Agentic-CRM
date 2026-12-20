@@ -1112,7 +1112,6 @@ that makes it; the release gate's contract step refuses a release that breaks th
   node's memory and was lost at the next restart or hourly reload, and never reached other nodes.
 
 ### Changed
-- A portal route that is switched off now answers 401 before 404 to a caller who is not signed in: the module check moved into the code the bot shares (N18-T4).
 - Solo's recovery point is 24 hours for every scenario, matching its daily backup (migration 0410; targets an operator changed are kept). The model API's writes (`/api/v1/admin/model`: commands, publish, blueprint apply and rollback, app retirement, import) are refused on the production profile unless a break-glass window is open, as the admin entity routes are.
 - Notes, note replies, activities, communications, follows, tags and reminders point at their record through a polymorphic lookup (A8-T4, platform changeset 0080): a write naming a record that does not exist, is not live or cannot be read is refused, and `entity_name` and `record_id` are set together.
 - The web money control and list cells show an amount in its own currency with its decimals, a picker for `<field>_currency` and the base amount as a hint (A19-T5); `GET /api/v1/currencies` is new, and the static `currency-rates.json` and browser-side conversion are gone.

@@ -45,6 +45,7 @@ async fn portal_order(
     Path((keyword, order_id)): Path<(String, Uuid)>,
     headers: HeaderMap,
 ) -> Result<Json<OrderFulfilment>, AppError> {
+    crate::customer_tasks::fulfilment_on(&state)?;
     let portal = portal_for(&state, &keyword).await?;
     let principal = authenticate(&state, &portal, &headers, false).await?;
     crate::customer_tasks::order(&state, &principal, order_id)

@@ -570,6 +570,11 @@ const CALLER_SCOPED_ROUTES: &[(&str, &str, &str)] = &[
     ),
     (
         "GET",
+        "/{keyword}/api/v1/billing/subscriptions",
+        "O1: a portal route: `principal` answers 404 while subscriptions are off, then `authenticate` resolves the signed-in portal user from the portal's own session cookie (same-origin checked, epoch and MFA enrolment enforced), not a staff context `Authorized<P>` could carry; lists only the subscriptions of the signed-in user's own account (N18-T4 shares it with the customer bot).",
+    ),
+    (
+        "GET",
         "/{keyword}/api/v1/billing/invoices/open",
         "O1: a portal route: `authenticate` resolves the signed-in portal user from the portal's own session cookie (same-origin checked, epoch and MFA enrolment enforced), not a staff context `Authorized<P>` could carry; lists only the open invoices of the signed-in user's own account.",
     ),

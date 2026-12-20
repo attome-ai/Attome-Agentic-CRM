@@ -90,17 +90,27 @@ fn billing_on(state: &EngineState, open: fn(&EngineState) -> bool) -> Result<(),
     }
 }
 
-fn subscriptions_on(state: &EngineState) -> Result<(), AppError> {
+pub(crate) fn subscriptions_on(state: &EngineState) -> Result<(), AppError> {
     billing_on(state, attome_billing::subscription::portal::portal_on)
 }
 
-fn payments_on(state: &EngineState) -> Result<(), AppError> {
+pub(crate) fn payments_on(state: &EngineState) -> Result<(), AppError> {
     billing_on(state, attome_billing::payment::portal::portal_on)
 }
 
-fn shop_on(state: &EngineState) -> Result<(), AppError> {
+pub(crate) fn shop_on(state: &EngineState) -> Result<(), AppError> {
     if state.modules.load().has(attome_modules::MODULE_SALES)
         && attome_sales::commerce::enabled(state)
+    {
+        Ok(())
+    } else {
+        Err(AppError::NotFound)
+    }
+}
+
+pub(crate) fn fulfilment_on(state: &EngineState) -> Result<(), AppError> {
+    if state.modules.load().has(attome_modules::MODULE_FULFILMENT)
+        && attome_fulfilment::customer_updates::portal_on(state)
     {
         Ok(())
     } else {
@@ -220,11 +230,7 @@ pub async fn order(
     principal: &PortalPrincipal,
     order_id: Uuid,
 ) -> Result<OrderFulfilment, AppError> {
-    if !state.modules.load().has(attome_modules::MODULE_FULFILMENT)
-        || !attome_fulfilment::customer_updates::portal_on(state)
-    {
-        return Err(AppError::NotFound);
-    }
+    fulfilment_on(state)?;
     let account = account(state, principal).await?;
     attome_fulfilment::customer_updates::portal_order(state, account, order_id)
         .await?

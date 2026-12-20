@@ -57,6 +57,8 @@ async fn shopper(
     keyword: &str,
     headers: &HeaderMap,
 ) -> Result<crate::auth::PortalPrincipal, AppError> {
+    // A switched-off shop is the same 404 to everyone, signed in or not.
+    crate::customer_tasks::shop_on(state)?;
     let portal = portal_for(state, keyword).await?;
     authenticate(state, &portal, headers, false).await
 }

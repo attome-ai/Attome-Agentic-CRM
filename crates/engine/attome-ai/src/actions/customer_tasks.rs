@@ -562,7 +562,7 @@ pub fn descriptors() -> Vec<ActionDescriptor> {
 pub(crate) fn executors() -> Vec<Box<dyn Action>> {
     TASK_ACTIONS
         .iter()
-        .map(|id| Box::new(CustomerTask(*id)) as Box<dyn Action>)
+        .map(|id| Box::new(CustomerTask(id)) as Box<dyn Action>)
         .collect()
 }
 
