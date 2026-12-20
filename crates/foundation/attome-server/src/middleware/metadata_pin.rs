@@ -7,12 +7,21 @@
 //! two seconds; still behind, it answers 503 so the client retries, and the
 //! next node it reaches has usually caught up.
 //!
+//! One server is one node, but its registry still catches up in the
+//! background a moment after the write (a debounced pass), so on the
+//! in-process store the pin is held in memory and works the same way: a
+//! script or agent that adds a field and imports into it at once reads the
+//! field (seen in the AK1-T1 time-to-CRM run).
+//!
+//! The AI build tools that create tables and fields
+//! ([`BUILD_TOOL_PATHS`]) and the model API (`/api/v1/admin/model`) write
+//! metadata outside the authoring prefixes, and pin too.
+//!
 //! Runs after `authz`, where `SessionClaims` names the user. The engine
 //! supplies the two things this layer cannot know ([`MetadataHooks`]): how to
-//! read the change-log watermark, and how to start a catch-up. Without them,
-//! or on the in-process store (one server is one node), it does nothing. A
-//! Redis error or timeout skips the pin: this is a freshness aid, and
-//! failing open serves what the node has, as before.
+//! read the change-log watermark, and how to start a catch-up. Without them
+//! it does nothing. A Redis error or timeout skips the pin: this is a
+//! freshness aid, and failing open serves what the node has, as before.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -51,6 +60,20 @@ impl std::fmt::Debug for MetadataHooks {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MetadataHooks").finish_non_exhaustive()
     }
+}
+
+/// The AI build tools that create tables and fields (N12-T1).
+pub const BUILD_TOOL_PATHS: &[&str] = &[
+    "/api/v1/actions/model.entity.create/invoke",
+    "/api/v1/actions/model.attribute.create/invoke",
+];
+
+/// Whether a successful mutation of `path` writes metadata. Pure.
+pub fn writes_metadata(path: &str) -> bool {
+    crate::middleware::authoring_gate::is_metadata_authoring_path(path)
+        || BUILD_TOOL_PATHS.contains(&path)
+        || path == "/api/v1/admin/model"
+        || path.starts_with("/api/v1/admin/model/")
 }
 
 fn pin_key(user_id: Uuid) -> String {
@@ -103,9 +126,6 @@ pub async fn metadata_pin(State(state): State<AppState>, req: Request, next: Nex
     let Some(hooks) = state.metadata_hooks.get() else {
         return next.run(req).await;
     };
-    if !matches!(state.redis, Store::Redis(_)) {
-        return next.run(req).await;
-    }
     let Some(user_id) = req.extensions().get::<SessionClaims>().map(|c| c.sub) else {
         return next.run(req).await;
     };
@@ -124,8 +144,7 @@ pub async fn metadata_pin(State(state): State<AppState>, req: Request, next: Nex
         }
     }
 
-    let writes_metadata = is_mutation(req.method())
-        && crate::middleware::authoring_gate::is_metadata_authoring_path(req.uri().path());
+    let writes_metadata = is_mutation(req.method()) && writes_metadata(req.uri().path());
     let response = next.run(req).await;
     if writes_metadata && response.status().is_success() {
         write_pin(&state, hooks, user_id).await;
@@ -152,5 +171,22 @@ mod tests {
         assert!(is_mutation(&axum::http::Method::POST));
         assert!(is_mutation(&axum::http::Method::PATCH));
         assert!(!is_mutation(&axum::http::Method::GET));
+    }
+
+    #[test]
+    fn build_tools_and_the_model_api_pin() {
+        assert!(writes_metadata("/api/v1/admin/entities"));
+        assert!(writes_metadata(
+            "/api/v1/actions/model.attribute.create/invoke"
+        ));
+        assert!(writes_metadata(
+            "/api/v1/actions/model.entity.create/invoke"
+        ));
+        assert!(writes_metadata("/api/v1/admin/model/entity/x/commands"));
+        assert!(!writes_metadata(
+            "/api/v1/actions/record.update_field/invoke"
+        ));
+        assert!(!writes_metadata("/api/v1/admin/modeling"));
+        assert!(!writes_metadata("/api/v1/visit/imports"));
     }
 }

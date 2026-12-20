@@ -969,6 +969,8 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- On the production profile, the AI build tools `model.entity.create` and `model.attribute.create` are refused unless a break-glass window is open, as the admin entity routes are; they wrote tables and fields past the authoring lock.
+- A client that adds a field and uses it at once (an agent's build plan, then an import) now sees the field on a single server too: the read-your-own-metadata pin (Y8-T6) works on the in-process store, and the AI build tools and the model API set it.
 - `attome init` keeps files on local disk (`storage.backend` `local`, a `files` folder beside the configuration) instead of pointing at an S3 endpoint Solo does not run, so uploads, the erasure ledger and the storage health check work on a fresh install (AK1-T1).
 - `attome init` writes `auth.mfa_encryption_key`. Without it a new deployment's first administrator, who must enrol a second factor, got a 500 from `mfa/pending-enroll` (found by the AK1-T1 time-to-CRM run).
 - The privacy pack installs again, and its transfer rules fire (AG5-T2, AG6-T1). Its PDPL changeset

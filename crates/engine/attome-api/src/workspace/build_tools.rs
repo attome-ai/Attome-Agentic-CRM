@@ -87,6 +87,22 @@ async fn entity_id(state: &EngineState, reference: &str) -> Result<Uuid, AppErro
 #[derive(Debug)]
 struct ApiSchemaBuilder;
 
+/// The production authoring lock (`attome_server::middleware::authoring_gate`)
+/// for the build tools. They create tables and fields through the admin
+/// core, as `/api/v1/admin/entities` does, but under `/api/v1/actions`,
+/// which the gate's prefixes do not cover: on the production profile they are
+/// refused unless an approved break-glass window is open, and a failed
+/// window lookup refuses (fail closed).
+async fn require_authoring_open(state: &EngineState) -> Result<(), AppError> {
+    if state.base.config.app.deployment_profile != "production" {
+        return Ok(());
+    }
+    match attome_server::middleware::authoring_gate::break_glass_window_open(&state.base).await {
+        Some(true) => Ok(()),
+        _ => Err(AppError::AuthoringLocked),
+    }
+}
+
 impl SchemaBuilder for ApiSchemaBuilder {
     fn create_entity<'a>(
         &'a self,
@@ -95,6 +111,7 @@ impl SchemaBuilder for ApiSchemaBuilder {
         args: &'a Value,
     ) -> Pin<Box<dyn Future<Output = Result<Value, AppError>> + Send + 'a>> {
         Box::pin(async move {
+            require_authoring_open(state).await?;
             let body: CreateEntityBody = serde_json::from_value(args.clone())
                 .map_err(|e| AppError::Validation(format!("invalid entity: {e}")))?;
             let recording = recording(state, user, schema_build::ENTITY_CREATE).await?;
@@ -111,6 +128,7 @@ impl SchemaBuilder for ApiSchemaBuilder {
         args: &'a Value,
     ) -> Pin<Box<dyn Future<Output = Result<Value, AppError>> + Send + 'a>> {
         Box::pin(async move {
+            require_authoring_open(state).await?;
             let reference = args["entity"]
                 .as_str()
                 .ok_or_else(|| AppError::Validation("entity: the entity's name or id".into()))?;
