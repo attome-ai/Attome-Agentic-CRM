@@ -623,8 +623,9 @@ export interface paths {
         /**
          * Set what a customer-facing agent may do
          * @description Sets the web portal the agent serves and how far it goes for visitors and for signed-in customers
-         *     (`knowledge`, `read` or `full`, within their portal role). Applies to the next message, in open
-         *     chats too. AI administrators only. Audited.
+         *     (`knowledge`, `read` or `full`, within their portal role), and whether customers may sign in on
+         *     WhatsApp and SMS with a one-time code. Applies to the next message, in open chats too. AI
+         *     administrators only. Audited.
          */
         put: operations["set_agent_customer_access"];
         post?: never;
@@ -43481,6 +43482,11 @@ export interface components {
             /** @description Entities the bot never reaches, whatever the role grants. */
             blocked_entities: string[];
             /**
+             * @description Whether a customer may sign in on WhatsApp or SMS with a one-time code
+             *     sent to the number their message came from. Off by default.
+             */
+            channel_sign_in: boolean;
+            /**
              * Format: int64
              * @description 0 until the setting is first saved.
              */
@@ -70796,6 +70802,8 @@ export interface components {
         SetCustomerAccess: {
             blocked_actions?: string[];
             blocked_entities?: string[];
+            /** @description Lets a customer sign in on WhatsApp or SMS with a one-time code. */
+            channel_sign_in?: boolean;
             /**
              * Format: int64
              * @description The `row_version` read; a stale one is refused with 409.

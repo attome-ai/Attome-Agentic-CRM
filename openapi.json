@@ -2754,7 +2754,7 @@
           "action"
         ],
         "summary": "Set what a customer-facing agent may do",
-        "description": "Sets the web portal the agent serves and how far it goes for visitors and for signed-in customers\n(`knowledge`, `read` or `full`, within their portal role). Applies to the next message, in open\nchats too. AI administrators only. Audited.",
+        "description": "Sets the web portal the agent serves and how far it goes for visitors and for signed-in customers\n(`knowledge`, `read` or `full`, within their portal role), and whether customers may sign in on\nWhatsApp and SMS with a one-time code. Applies to the next message, in open chats too. AI\nadministrators only. Audited.",
         "operationId": "set_agent_customer_access",
         "parameters": [
           {
@@ -188955,6 +188955,7 @@
           "signed_in_level",
           "blocked_entities",
           "blocked_actions",
+          "channel_sign_in",
           "row_version"
         ],
         "properties": {
@@ -188971,6 +188972,10 @@
               "type": "string"
             },
             "description": "Entities the bot never reaches, whatever the role grants."
+          },
+          "channel_sign_in": {
+            "type": "boolean",
+            "description": "Whether a customer may sign in on WhatsApp or SMS with a one-time code\nsent to the number their message came from. Off by default."
           },
           "row_version": {
             "type": "integer",
@@ -259727,6 +259732,10 @@
               "type": "string"
             }
           },
+          "channel_sign_in": {
+            "type": "boolean",
+            "description": "Lets a customer sign in on WhatsApp or SMS with a one-time code."
+          },
           "row_version": {
             "type": [
               "integer",
@@ -273773,6 +273782,8 @@
       "description": "Health, readiness, and version probes"
     }
   ],
+  "x-api-version": "2026-10",
+  "x-version-adapters": [],
   "webhooks": {
     "entityChanged": {
       "post": {
@@ -273824,7 +273835,5 @@
         ]
       }
     }
-  },
-  "x-api-version": "2026-10",
-  "x-version-adapters": []
+  }
 }
