@@ -338,8 +338,19 @@ function Get-UserJar {
     if (-not $userJars.ContainsKey($Email)) {
         $jar = Join-Path $script:GenDir ("user-cookies-{0}.txt" -f ($Email -replace '[^A-Za-z0-9]', '_'))
         Remove-Item $jar -ErrorAction SilentlyContinue
-        Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/auth/login" -CookieJar $jar `
-            -Body @{ email = $Email; password = $ProfileUserPassword } | Out-Null
+        # A server busy with 2M queued rows can answer a sign-in 503 or 429
+        # for a while (run 50645561939 stopped on a 503): wait and try again.
+        for ($try = 1; ; $try++) {
+            try {
+                Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/auth/login" -CookieJar $jar `
+                    -Body @{ email = $Email; password = $ProfileUserPassword } | Out-Null
+                break
+            } catch {
+                if ($try -ge 30 -or "$_" -notmatch "HTTP (503|429)") { throw }
+                Write-Host "  sign-in for $Email answered busy; retry $try in 20s"
+                Start-Sleep -Seconds 20
+            }
+        }
         $userJars[$Email] = $jar
     }
     return $userJars[$Email]
