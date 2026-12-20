@@ -4748,16 +4748,18 @@ async fn n18_the_setting_applies_to_the_next_message_of_an_open_chat() {
     bot_ask(&w, &chat, "hello again").await;
     assert_eq!(
         model.offered(),
-        [
-            "customer.record.get",
-            "customer.record.list",
-            "customer.record.types"
-        ]
+        signed_in_reads(),
+        "a signed-in reader: the record reads and the portal reads"
     );
 
     set_bot_access(&w, agent, "knowledge", "full").await;
     bot_ask(&w, &chat, "and now").await;
-    assert_eq!(model.offered().len(), 6, "{:?}", model.offered());
+    assert_eq!(
+        model.offered().len(),
+        attome_ai::actions::customer_records::CUSTOMER_ACTIONS.len(),
+        "{:?}",
+        model.offered()
+    );
 
     set_bot_access(&w, agent, "knowledge", "knowledge").await;
     bot_ask(&w, &chat, "and now?").await;
@@ -4903,6 +4905,124 @@ impl attome_auth::otp::OtpSender for Codes {
     }
 }
 
+/// What a signed-in customer is offered at the `read` level, sorted: the
+/// record reads (lookup included) and the portal's own reads (N18-T4).
+fn signed_in_reads() -> Vec<String> {
+    let mut reads: Vec<String> = [
+        "customer.record.types",
+        "customer.record.list",
+        "customer.record.get",
+        "customer.record.lookup",
+    ]
+    .into_iter()
+    .chain(attome_ai::actions::customer_tasks::TASK_READS)
+    .map(str::to_owned)
+    .collect();
+    reads.sort();
+    reads
+}
+
+/// N18-T5: the website hosting the chat signs its customer in, only with the
+/// portal's trusted server login on, never another portal's account or one
+/// with two-step sign-in, and never through a staff session. The chat then
+/// speaks for the customer until it signs out.
+#[tokio::test]
+async fn n18_a_host_website_signs_a_customer_in_to_its_chat() {
+    let (w, model) = skip_if_no_db!(bot_world().await);
+    let agent = Uuid::now_v7();
+    set_bot_access(&w, agent, "knowledge", "read").await;
+    let chat = bot_chat(&w, agent).await;
+    let host = async |account: Uuid| {
+        attome_ai::customer_access::host_sign_in(&w.fx.xrm, chat.session, account).await
+    };
+    let trusted = async |on: bool| {
+        sqlx::query(
+            "INSERT INTO webportal_auth_policy (webportal_id, trusted_server_login) VALUES ($1, $2) \
+             ON CONFLICT (webportal_id) DO UPDATE SET trusted_server_login = EXCLUDED.trusted_server_login",
+        )
+        .bind(w.a.id)
+        .bind(on)
+        .execute(&w.fx.base.db)
+        .await
+        .unwrap();
+    };
+
+    trusted(false).await;
+    assert!(
+        matches!(
+            host(w.a1.user).await,
+            Err(attome_types::AppError::Forbidden)
+        ),
+        "the portal's trusted server login is off"
+    );
+    trusted(true).await;
+    assert!(
+        matches!(
+            host(w.b1.user).await,
+            Err(attome_types::AppError::Validation(_))
+        ),
+        "another portal's account"
+    );
+    sqlx::query("UPDATE webportal_credential SET mfa_enabled = TRUE WHERE webportal_user_id = $1")
+        .bind(w.a2.user)
+        .execute(&w.fx.base.db)
+        .await
+        .unwrap();
+    assert!(
+        matches!(
+            host(w.a2.user).await,
+            Err(attome_types::AppError::Validation(_))
+        ),
+        "two-step sign-in"
+    );
+    assert!(
+        matches!(
+            attome_ai::customer_access::host_sign_in(&w.fx.xrm, Uuid::now_v7(), w.a1.user).await,
+            Err(attome_types::AppError::NotFound)
+        ),
+        "no such chat"
+    );
+
+    // A staff session passes the privilege check and is still refused.
+    let (status, body) = admin_status(
+        &w.fx,
+        "POST",
+        &format!("/api/v1/s2s/ai/chats/{}/sign-in", chat.session),
+        Some(json!({"webportal_user_id": w.a1.user})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+
+    let events = async || -> i64 {
+        sqlx::query_scalar(
+            "SELECT (SELECT count(*) FROM audit_header WHERE record_id = $1) \
+                  + (SELECT count(*) FROM audit_ingest WHERE payload->>'record_id' = $1::text)",
+        )
+        .bind(w.a1.user)
+        .fetch_one(&w.fx.base.db)
+        .await
+        .unwrap()
+    };
+    let before = events().await;
+    host(w.a1.user)
+        .await
+        .expect("the host signs its customer in");
+    assert!(events().await > before, "the sign-in is a security event");
+    bot_ask(&w, &chat, "what are my cases?").await;
+    assert_eq!(model.offered(), signed_in_reads());
+    assert!(
+        host(w.a3.user).await.is_err(),
+        "a chat that speaks for one customer is never handed to another"
+    );
+    assert!(
+        attome_ai::customer_access::sign_out(&w.fx.xrm, chat.session)
+            .await
+            .unwrap()
+    );
+    bot_ask(&w, &chat, "and now?").await;
+    assert!(model.offered().is_empty(), "{:?}", model.offered());
+}
+
 async fn send_code(w: &World, chat: &BotChat, account: Uuid, codes: &Codes) -> Option<Uuid> {
     attome_ai::customer_access::issue_sign_in_code(
         &w.fx.xrm,
@@ -4976,11 +5096,8 @@ async fn n18_a_code_on_the_channel_signs_in_once_and_signing_out_ends_it() {
     bot_ask(&w, &chat, "what are my cases?").await;
     assert_eq!(
         model.offered(),
-        [
-            "customer.record.get",
-            "customer.record.list",
-            "customer.record.types"
-        ]
+        signed_in_reads(),
+        "a signed-in reader: the record reads and the portal reads"
     );
 
     let family: Uuid = sqlx::query_scalar(
@@ -5086,7 +5203,12 @@ async fn n18_a_customer_never_reaches_another_through_the_bot() {
 
     // The account disabled mid-conversation: the same.
     bot_ask(&w, &theirs_chat, "hello").await;
-    assert_eq!(model.offered().len(), 6, "{:?}", model.offered());
+    assert_eq!(
+        model.offered().len(),
+        attome_ai::actions::customer_records::CUSTOMER_ACTIONS.len(),
+        "{:?}",
+        model.offered()
+    );
     sqlx::query("UPDATE webportal_user SET status = 'disabled' WHERE id = $1")
         .bind(w.a2.user)
         .execute(&w.fx.base.db)

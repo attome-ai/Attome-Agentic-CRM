@@ -587,6 +587,15 @@ PUT /api/v1/admin/ai/agents/{id}/customer-access
   of all portal sessions, a password change or a disabled account. Off, or with no linked account,
   the person there has the visitor's access. The first reply of a new conversation ends with a
   one-line tip in English and Arabic saying they can send `sign in`.
+- **Signed in by the website hosting the chat.** A website that embeds the web chat and signs its
+  customers in through the portal's trusted server login (D-779) hands the chat its customer with a
+  signed server-to-server call: `POST /api/v1/s2s/ai/chats/{session_id}/sign-in` with
+  `{"webportal_user_id": "..."}`, the `user_id` its trusted login answered. The browser passes the
+  chat's session id to its own server; only that server, an S2S client holding
+  `webportal.trusted_login` on a portal with `trusted_server_login` on, can make the call, and a staff
+  session is refused. The account must belong to the portal the chat's agent serves and have no
+  two-step sign-in. The sign-in is the chat's own: it lasts 24 hours at most and ends as a code
+  sign-in does, and a chat that already speaks for one customer is never handed to another (`409`).
 
 ## Agent performance
 

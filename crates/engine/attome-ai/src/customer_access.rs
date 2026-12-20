@@ -33,12 +33,13 @@ use attome_auth::otp::{OtpChannel, OtpOutcome, OtpSender};
 use attome_core::EngineState;
 use attome_db::Tx;
 use attome_portal::assistant::{self, BotCaller, SignIn};
-use attome_server::authz::{Authorized, Privilege, area};
+use attome_s2s::S2SClaims;
+use attome_server::authz::{Authorized, Privilege, PrivilegeKey, area};
 use attome_types::{AppError, ErrorResponse};
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, State},
-    routing::get,
+    routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -570,6 +571,108 @@ pub async fn finish_sign_in_code(
     }
 }
 
+/// The portal's own trusted servers (D-779) hold this privilege; the same
+/// grant lets them hand a chat the customer they have signed in.
+#[derive(Debug)]
+pub struct TrustedLogin;
+impl PrivilegeKey for TrustedLogin {
+    const KEY: &'static str = "webportal.trusted_login";
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HostSignInBody {
+    /// The portal account the host website has signed in, as its trusted
+    /// login answered it (`user_id`).
+    pub webportal_user_id: Uuid,
+}
+
+/// N18-T5: the website hosting the chat signs `account` in to the chat
+/// `session_id`. Only a signed server of the portal the chat's agent serves,
+/// with that portal's trusted server login on, may: the person's browser
+/// never can. The sign-in is the chat's own and ends with it, as a code
+/// sign-in does; an account with two-step sign-in, or not of that portal, is
+/// refused, and a chat already speaking for another customer stays with them.
+pub async fn host_sign_in(
+    state: &EngineState,
+    session_id: Uuid,
+    account: Uuid,
+) -> Result<(), AppError> {
+    let refused =
+        || AppError::Validation("this chat cannot be signed in to this account".to_owned());
+    let mut tx = attome_db::tx::begin(&state.base.db).await?;
+    let portal: Option<Uuid> = sqlx::query_scalar(
+        "SELECT a.webportal_id FROM agent_session s \
+           JOIN customer_bot_access a ON a.agent_definition_ref = s.agent_definition_ref \
+          WHERE s.id = $1 AND s.integration_system_id IS NOT NULL",
+    )
+    .bind(session_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
+    let Some(portal) = portal else {
+        return Err(AppError::NotFound);
+    };
+    if !attome_portal::policy::load(&mut tx, portal)
+        .await?
+        .trusted_server_login
+    {
+        return Err(AppError::Forbidden);
+    }
+    let ring = state.base.pepper_ring();
+    let sign_in = assistant::open_chat_sign_in(&mut tx, &ring, portal, account)
+        .await?
+        .ok_or_else(refused)?;
+    bind(
+        state,
+        tx,
+        session_id,
+        sign_in,
+        true,
+        "portal customer signed in to the chat assistant by the website hosting it",
+    )
+    .await
+}
+
+/// Sign a customer in to a chat from the website hosting it
+///
+/// For a portal's own trusted server, over S2S, with the portal's trusted server login on: the
+/// chat `session_id` speaks for the portal account the server has signed in, until the chat's
+/// sign-in ends.
+#[utoipa::path(
+    post,
+    path = "/api/v1/s2s/ai/chats/{session_id}/sign-in",
+    operation_id = "ai_chat_host_sign_in",
+    tag = "ai",
+    params(("session_id" = Uuid, Path, description = "The web chat's session id")),
+    request_body = HostSignInBody,
+    extensions(("x-audit" = json!(attome_audit::security::x_audit(&[
+        (attome_audit::AuditCategory::Security, AuditOperation::Login),
+    ])))),
+    responses(
+        (status = 204, description = "The chat speaks for the account"),
+        (status = 401, description = "Not an S2S request", body = ErrorResponse),
+        (status = 403, description = "The client lacks webportal.trusted_login, or the portal does not allow trusted login", body = ErrorResponse),
+        (status = 404, description = "No such web chat", body = ErrorResponse),
+        (status = 409, description = "The chat speaks for another customer", body = ErrorResponse),
+        (status = 422, description = "The account cannot sign in this way", body = ErrorResponse),
+    ),
+)]
+async fn host_sign_in_route(
+    State(state): State<EngineState>,
+    _ctx: Authorized<Privilege<TrustedLogin>>,
+    s2s: Option<Extension<S2SClaims>>,
+    Path(session_id): Path<Uuid>,
+    Json(body): Json<HostSignInBody>,
+) -> Result<axum::http::StatusCode, AppError> {
+    // A staff admin passes the privilege check; only a signed server may.
+    if s2s.is_none() {
+        return Err(AppError::Forbidden);
+    }
+    host_sign_in(&state, session_id, body.webportal_user_id).await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
 /// Ends the chat's sign-in; whether it had one. A sign-in the chat opened
 /// itself ends with it; one handed over from the portal page leaves the page
 /// signed in.
@@ -852,16 +955,21 @@ async fn set_access(
 }
 
 pub fn routes() -> Router<EngineState> {
-    Router::new().route(
-        "/api/v1/admin/ai/agents/{id}/customer-access",
-        get(get_access).put(set_access),
-    )
+    Router::new()
+        .route(
+            "/api/v1/admin/ai/agents/{id}/customer-access",
+            get(get_access).put(set_access),
+        )
+        .route(
+            "/api/v1/s2s/ai/chats/{session_id}/sign-in",
+            post(host_sign_in_route),
+        )
 }
 
 #[derive(utoipa::OpenApi)]
 #[openapi(
-    paths(get_access, set_access),
-    components(schemas(AccessLevel, CustomerAccess, SetCustomerAccess))
+    paths(get_access, set_access, host_sign_in_route),
+    components(schemas(AccessLevel, CustomerAccess, SetCustomerAccess, HostSignInBody))
 )]
 struct ApiDocFragment;
 

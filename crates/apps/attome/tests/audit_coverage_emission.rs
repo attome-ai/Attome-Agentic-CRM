@@ -263,6 +263,12 @@ const UNDRIVABLE: &[(&str, &str)] = &[
          with a real signed request and checks its security events",
     ),
     (
+        "POST /api/v1/s2s/ai/chats/{session_id}/sign-in",
+        "S2S-only like the trusted login (N18-T5); portal_isolation.rs \
+         n18_a_host_website_signs_a_customer_in_to_its_chat checks the staff refusal and \
+         the security event of the sign-in it makes",
+    ),
+    (
         "POST /api/v1/s2s/webportals/{keyword}/accounts/{user_id}/email",
         "S2S-only like the trusted login (D-780); portal_auth.rs \
          d780_an_email_is_added_only_once_its_link_is_opened drives it with real signed requests",

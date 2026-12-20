@@ -690,6 +690,7 @@ dependencies = [
  "attome-project",
  "attome-records",
  "attome-rules",
+ "attome-s2s",
  "attome-sales",
  "attome-search",
  "attome-security",

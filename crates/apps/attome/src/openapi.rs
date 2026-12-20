@@ -222,7 +222,7 @@ fn build() -> utoipa::openapi::OpenApi {
 /// none, from the same rules the router enforces: a bypass-listed path
 /// (`attome_server::middleware::bypass::is_bypass`) and a web portal's
 /// sign-in flows are public (an empty requirement); the portal's account
-/// and second-factor routes need its session; the S2S web-portal API needs
+/// and second-factor routes need its session; the S2S API (`/api/v1/s2s/`) needs
 /// S2S signing; any other route takes a session, an API key or S2S signing,
 /// since `s2s_authn` runs before `authn` on every non-bypass route.
 fn security_for(path: &str) -> Vec<utoipa::openapi::security::SecurityRequirement> {
@@ -237,7 +237,7 @@ fn security_for(path: &str) -> Vec<utoipa::openapi::security::SecurityRequiremen
         }
         return vec![scheme("portal_session")];
     }
-    if path.starts_with("/api/v1/s2s/webportals/") {
+    if path.starts_with("/api/v1/s2s/") {
         return vec![scheme("s2s_hmac")];
     }
     vec![
@@ -623,6 +623,10 @@ mod tests {
         );
         assert_eq!(
             names("/api/v1/s2s/webportals/{keyword}/login"),
+            ["s2s_hmac"]
+        );
+        assert_eq!(
+            names("/api/v1/s2s/ai/chats/{session_id}/sign-in"),
             ["s2s_hmac"]
         );
         assert_eq!(
