@@ -1,0 +1,49 @@
+{
+  "evidence": {
+    "schema": "attome-evidence/v1",
+    "kind": "failover",
+    "drill_id": "01a29361-edea-7103-af7e-0d72fe3ba845",
+    "started_at": "2026-12-20T12:16:24.773797046Z",
+    "finished_at": "2026-12-20T12:16:38.378589188Z",
+    "platform_version": "0.1.0",
+    "image_digest": null,
+    "deployment_id": null,
+    "checks": [
+      {
+        "name": "rto",
+        "result": "pass",
+        "detail": "writes recovered after 0 ms"
+      },
+      {
+        "name": "writes_lost",
+        "result": "pass",
+        "detail": "17 of 99 acknowledged writes missing (recorded: Redis holds no records)"
+      },
+      {
+        "name": "split_brain",
+        "result": "pass",
+        "detail": "1 member(s) answered as primary"
+      },
+      {
+        "name": "note",
+        "result": "pass",
+        "detail": "master after the drill: 127.0.0.1:6392; one master 8529 ms after the writes recovered"
+      }
+    ],
+    "rpo_seconds": null,
+    "rto_seconds": 0.0,
+    "data_size_bytes": null,
+    "restore_ok": false,
+    "provenance_ok": false,
+    "overall_ok": true,
+    "extra": {
+      "acknowledged": 99,
+      "rto_ms": 0,
+      "scenario": "redis",
+      "split_brain": false,
+      "writes_lost": 17
+    }
+  },
+  "key_id": "da8adc5c8245dd62",
+  "signature": "kF0Sa7OqsG0QQlw+8Yy1+YVyS7yLPyeZO7rNtpiiB5q2jPPMz/3ZrYyV5je2Dn4oEL1tgqWQyXg4gnHmHTfQCQ=="
+}

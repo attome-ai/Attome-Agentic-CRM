@@ -1,0 +1,44 @@
+{
+  "evidence": {
+    "schema": "attome-evidence/v1",
+    "kind": "failover",
+    "drill_id": "01a29361-b89e-7244-9a44-9cc78939b9ad",
+    "started_at": "2026-12-20T12:16:19.594722808Z",
+    "finished_at": "2026-12-20T12:16:24.734263522Z",
+    "platform_version": "0.1.0",
+    "image_digest": null,
+    "deployment_id": null,
+    "checks": [
+      {
+        "name": "rto",
+        "result": "pass",
+        "detail": "writes recovered after 0 ms"
+      },
+      {
+        "name": "writes_lost",
+        "result": "pass",
+        "detail": "0 of 98 acknowledged writes missing"
+      },
+      {
+        "name": "split_brain",
+        "result": "pass",
+        "detail": "1 member(s) answered as primary"
+      }
+    ],
+    "rpo_seconds": null,
+    "rto_seconds": 0.0,
+    "data_size_bytes": null,
+    "restore_ok": false,
+    "provenance_ok": false,
+    "overall_ok": true,
+    "extra": {
+      "acknowledged": 98,
+      "rto_ms": 0,
+      "scenario": "router",
+      "split_brain": false,
+      "writes_lost": 0
+    }
+  },
+  "key_id": "da8adc5c8245dd62",
+  "signature": "UPjx567swGmSVTCEUWLMODdr2bXjx7Z8X8ODU4LPSBzxtrPTbiNibiJtQSvCEA6DrjsxMxzJRYgYab0+WPAtAQ=="
+}
