@@ -162,7 +162,7 @@ pub async fn run_kind(
         &state.base.db,
         name,
         version,
-        cost,
+        &cost,
         error.as_deref(),
         &[],
         &[],

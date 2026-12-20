@@ -3268,7 +3268,7 @@ export const xrmEnRest = {
   },
   extensionsAdmin: {
     title: 'Extensions',
-    intro: 'Each extension with its newest version, and an extension\'s latest runs: when it ran, how long it took, the fuel it used, and its result and log lines. Secrets in a log line are masked.',
+    intro: 'Each extension with its newest version, and an extension\'s latest runs: when it ran, how long it took, the fuel and memory it used, and its result and log lines, with where a failed run stopped. Secrets in a log line are masked.',
     loading: 'Loading extensions…',
     empty: 'No extension has been uploaded.',
     name: 'Extension',
@@ -3289,6 +3289,12 @@ export const xrmEnRest = {
     test: 'test run',
     logs: 'Logs',
     noLogs: 'No log lines.',
+    memory: 'Memory',
+    followLive: 'Follow live',
+    stopFollowing: 'Stop following',
+    following: 'New runs appear at the top as they happen.',
+    stoppedAt: 'Stopped at {file}, line {line}, column {column}.',
+    stoppedAtLine: 'Stopped at {file}, line {line}.',
   },
   adminConsole: {
     title: 'Administration',

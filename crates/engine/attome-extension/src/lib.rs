@@ -25,4 +25,7 @@ pub use host::{FakeHost, HostApi, Level, Response};
 pub use record::{HostCall, Recorder, Replayer};
 pub use wasmtime::Module;
 
-pub use runtime::{CallCost, ExtensionError, Limits, MAX_OUTPUT_BYTES, Runtime, mask_secrets};
+pub use runtime::{
+    CallCost, ExtensionError, Limits, MAX_OUTPUT_BYTES, Runtime, SourceLocation, mask_secrets,
+    source_location,
+};

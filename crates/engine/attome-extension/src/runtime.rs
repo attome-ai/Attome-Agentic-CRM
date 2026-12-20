@@ -18,12 +18,24 @@
 //! of JavaScript) is called the WASI way instead: its input on stdin, its
 //! answer on stdout, `_start` as its entry. It gets no files, environment,
 //! network or clock beyond what WASI always gives, and the same limits.
+//!
+//! AE2-T4: a call also reports the most linear memory it held, and a WASI
+//! module's standard error, line by line (a Javy module's `console.log`,
+//! built with `-J redirect-stdout-to-stderr`). A failed call's error names
+//! where it stopped: the module's own frames with their source file, line
+//! and column when the module carries line tables (a Rust build with
+//! `debug = "line-tables-only"`), and a WASI module's standard error (a
+//! JavaScript exception's stack). [`source_location`] reads the first of
+//! the extension's own places back out of it.
 
 use std::sync::OnceLock;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use wasmtime::{Config, Engine, Instance, Linker, Module, ResourceLimiter, Store, Trap};
+use wasmtime::{
+    Config, Engine, Instance, Linker, Module, ResourceLimiter, Store, Trap, WasmBacktrace,
+    WasmBacktraceDetails,
+};
 use wasmtime_wasi::p2::pipe::{MemoryInputPipe, MemoryOutputPipe};
 use wasmtime_wasi::preview1::WasiP1Ctx;
 use wasmtime_wasi::{I32Exit, WasiCtxBuilder};
@@ -37,6 +49,15 @@ const JAVY_PROVIDER: &str = "javy_quickjs_provider";
 
 /// The largest answer a JSON call may return, in bytes.
 pub const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
+
+/// AE2-T4: the most a WASI module's standard error keeps, in bytes.
+pub const MAX_STDERR_BYTES: usize = 64 * 1024;
+
+/// AE2-T4: the most standard error lines one run keeps.
+pub const MAX_OUTPUT_LINES: usize = 200;
+
+/// AE2-T4: the most of the module's own frames a failed call's error names.
+const MAX_FRAMES: usize = 8;
 
 /// How often the epoch advances.
 pub const TICK: Duration = Duration::from_millis(10);
@@ -92,10 +113,74 @@ mod millis {
 }
 
 /// Y10-T6: what one call cost.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CallCost {
     pub fuel_used: u64,
     pub elapsed: Duration,
+    /// AE2-T4: the most linear memory the call's store held, in bytes.
+    pub memory_peak_bytes: usize,
+    /// AE2-T4: what a WASI module wrote to standard error, one entry per
+    /// line, at most [`MAX_OUTPUT_LINES`]; empty for any other module.
+    pub output: Vec<String>,
+}
+
+/// AE2-T4: a place in an extension's source.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceLocation {
+    pub file: String,
+    pub line: u32,
+    pub column: Option<u32>,
+}
+
+/// Whether `file` is the toolchain's or a dependency's, not the extension's.
+fn is_foreign(file: &str) -> bool {
+    let file = file.replace('\\', "/");
+    file.starts_with("/rustc/")
+        || file.contains("/.cargo/registry/")
+        || file.contains("/.cargo/git/")
+        || file.contains("/rustlib/")
+        || file.starts_with("library/")
+}
+
+/// AE2-T4: the first place of the extension's own source that `text` (a
+/// run's error) names, written `file:line` or `file:line:column`, alone or
+/// in parentheses after `at`: the frames this runtime writes and the stack
+/// a JavaScript exception prints. Places in the Rust toolchain or a
+/// dependency are passed over. Pure.
+pub fn source_location(text: &str) -> Option<SourceLocation> {
+    text.lines().find_map(|line| {
+        let at = line.trim_start().strip_prefix("at ")?;
+        let place = match (at.rfind('('), at.ends_with(')')) {
+            (Some(open), true) => &at[open + 1..at.len() - 1],
+            _ => at.trim(),
+        };
+        let (rest, last) = place.rsplit_once(':')?;
+        let last: u32 = last.trim().parse().ok()?;
+        let (file, line, column) = match rest.rsplit_once(':') {
+            Some((file, line)) if line.trim().parse::<u32>().is_ok() => {
+                (file, line.trim().parse().ok()?, Some(last))
+            }
+            _ => (rest, last, None),
+        };
+        let file = file.trim();
+        (!file.is_empty() && !is_foreign(file)).then(|| SourceLocation {
+            file: file.to_owned(),
+            line,
+            column,
+        })
+    })
+}
+
+/// The lines of a WASI module's standard error, at most
+/// [`MAX_OUTPUT_LINES`], blank ones left out. Pure.
+fn output_lines(stderr: &[u8]) -> Vec<String> {
+    String::from_utf8_lossy(stderr)
+        .lines()
+        .map(str::trim_end)
+        .filter(|line| !line.is_empty())
+        .take(MAX_OUTPUT_LINES)
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Y10-T6: `line` with every non-empty secret value replaced by `***`, for
@@ -132,6 +217,8 @@ pub enum ExtensionError {
 struct Guard {
     memory_bytes: usize,
     refused: bool,
+    /// AE2-T4: the most linear memory granted so far.
+    peak: usize,
 }
 
 impl Guard {
@@ -139,6 +226,7 @@ impl Guard {
         Self {
             memory_bytes: limits.memory_bytes,
             refused: false,
+            peak: 0,
         }
     }
 }
@@ -186,6 +274,7 @@ impl ResourceLimiter for Guard {
             self.refused = true;
             return Err(wasmtime::Error::msg("memory limit reached"));
         }
+        self.peak = self.peak.max(desired);
         Ok(true)
     }
 
@@ -230,6 +319,9 @@ impl Runtime {
         config.consume_fuel(true);
         config.epoch_interruption(true);
         config.wasm_component_model(true);
+        // AE2-T4: a trap's frames name their source line when the module
+        // carries line tables.
+        config.wasm_backtrace_details(WasmBacktraceDetails::Enable);
         let engine = Engine::new(&config).map_err(|e| ExtensionError::Load(e.to_string()))?;
         let ticker = engine.clone();
         std::thread::Builder::new()
@@ -377,16 +469,18 @@ impl Runtime {
             );
         }
         let stdout = MemoryOutputPipe::new(MAX_OUTPUT_BYTES);
+        let stderr = MemoryOutputPipe::new(MAX_STDERR_BYTES);
         let wasi = WasiCtxBuilder::new()
             .stdin(MemoryInputPipe::new(input.to_vec()))
             .stdout(stdout.clone())
+            .stderr(stderr.clone())
             .args(&["extension", name])
             .build_p1();
         let state = WasiState {
             guard: Guard::new(limits),
             wasi,
         };
-        self.measured(
+        let (result, mut cost) = self.measured(
             state,
             limits,
             |store| self.wasi.instantiate(store, module),
@@ -407,7 +501,17 @@ impl Runtime {
                 }
                 Ok(stdout.contents().to_vec())
             },
-        )
+        );
+        cost.output = output_lines(&stderr.contents());
+        // AE2-T4: a failed run's standard error says why (a JavaScript
+        // exception and its stack), so the error carries it.
+        let result = result.map_err(|error| match error {
+            ExtensionError::Trap(text) if !cost.output.is_empty() => {
+                ExtensionError::Trap(format!("{text}\n{}", cost.output.join("\n")))
+            }
+            other => other,
+        });
+        (result, cost)
     }
 
     /// Runs `body` against a fresh instance of `module` in a fresh store
@@ -456,6 +560,8 @@ impl Runtime {
         let cost = CallCost {
             fuel_used: limits.fuel.saturating_sub(left),
             elapsed: started.elapsed(),
+            memory_peak_bytes: store.data().guard_ref().peak,
+            output: Vec::new(),
         };
         (result, cost)
     }
@@ -478,8 +584,44 @@ fn classify(error: wasmtime::Error, guard: &Guard, limits: &Limits) -> Extension
     match error.downcast_ref::<Trap>() {
         Some(Trap::OutOfFuel) => ExtensionError::OutOfFuel,
         Some(Trap::Interrupt) => ExtensionError::Timeout(limits.timeout),
-        Some(other) => ExtensionError::Trap(other.to_string()),
-        None => ExtensionError::Trap(error.to_string()),
+        Some(other) => ExtensionError::Trap(with_frames(other.to_string(), &error)),
+        None => ExtensionError::Trap(with_frames(error.to_string(), &error)),
+    }
+}
+
+/// AE2-T4: `text` and then, one per line, the module's own frames where it
+/// stopped: `at function (file:line:column)` when the module carries line
+/// tables, else `at function`, innermost first, at most [`MAX_FRAMES`].
+fn with_frames(text: String, error: &wasmtime::Error) -> String {
+    let Some(trace) = error.downcast_ref::<WasmBacktrace>() else {
+        return text;
+    };
+    let mut frames = Vec::new();
+    for frame in trace.frames() {
+        let name = frame.func_name().unwrap_or("?");
+        let place = frame.symbols().iter().find_map(|symbol| {
+            let file = symbol.file()?;
+            let line = symbol.line()?;
+            Some(match symbol.column() {
+                Some(column) => format!("{file}:{line}:{column}"),
+                None => format!("{file}:{line}"),
+            })
+        });
+        let foreign = place.as_deref().is_some_and(is_foreign);
+        if !foreign {
+            frames.push(match place {
+                Some(place) => format!("  at {name} ({place})"),
+                None => format!("  at {name}"),
+            });
+        }
+        if frames.len() == MAX_FRAMES {
+            break;
+        }
+    }
+    if frames.is_empty() {
+        text
+    } else {
+        format!("{text}\n{}", frames.join("\n"))
     }
 }
 
@@ -727,6 +869,94 @@ mod tests {
             panic!("{out:?}");
         };
         assert!(message.contains("static mode"), "{message}");
+    }
+
+    /// Traps in `inner`, called from `outer`.
+    const TRAPS: &str = r#"(module
+        (func $inner (unreachable))
+        (func $outer (export "outer") (param i32) (result i32) (call $inner) (i32.const 0)))"#;
+
+    #[test]
+    fn a_trap_names_the_frames_it_stopped_in() {
+        let rt = Runtime::shared().unwrap();
+        let module = rt.compile(TRAPS).unwrap();
+        let Err(ExtensionError::Trap(text)) = rt.call_i32(&module, "outer", 0, &Limits::default())
+        else {
+            panic!("the call traps");
+        };
+        let inner = text.find("  at inner").expect("the inner frame");
+        assert!(text[inner..].contains("  at outer"), "{text}");
+        // No line tables in this module, so no place in its source.
+        assert_eq!(source_location(&text), None);
+    }
+
+    #[test]
+    fn a_call_reports_the_most_memory_it_held() {
+        let rt = Runtime::shared().unwrap();
+        let module = rt
+            .compile(r#"(module (memory 3) (func (export "run") (param i32) (result i32) (i32.const 0)))"#)
+            .unwrap();
+        let (_, cost) = rt.call_i32_measured(&module, "run", 0, &Limits::default());
+        assert_eq!(cost.memory_peak_bytes, 3 * 65_536);
+    }
+
+    /// Writes two lines to standard error, then exits with status 1.
+    const WASI_STDERR: &str = r#"(module
+        (import "wasi_snapshot_preview1" "fd_write"
+            (func $write (param i32 i32 i32 i32) (result i32)))
+        (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
+        (memory (export "memory") 1)
+        (data (i32.const 64) "hello\nboom at decide (index.js:3:9)\n")
+        (func (export "_start")
+            (i32.store (i32.const 0) (i32.const 64))
+            (i32.store (i32.const 4) (i32.const 36))
+            (drop (call $write (i32.const 2) (i32.const 0) (i32.const 1) (i32.const 16)))
+            (call $exit (i32.const 1))))"#;
+
+    #[test]
+    fn a_wasi_module_standard_error_is_kept_and_its_failure_names_the_place() {
+        let rt = Runtime::shared().unwrap();
+        let module = rt.compile(WASI_STDERR).unwrap();
+        let (result, cost) = rt.call_json_measured(&module, "on_record", b"{}", &Limits::default());
+        assert_eq!(cost.output, ["hello", "boom at decide (index.js:3:9)"]);
+        let Err(ExtensionError::Trap(text)) = result else {
+            panic!("status 1 fails the run");
+        };
+        assert!(
+            text.starts_with("the extension exited with status 1\n"),
+            "{text}"
+        );
+        assert_eq!(output_lines(b"a\n\n  \nb\r\n"), ["a", "b"]);
+    }
+
+    #[test]
+    fn the_source_location_is_the_extension_own_first_place() {
+        let rust = "the extension stopped: wasm trap\n  at core::panicking::panic (/rustc/abc/library/core/src/panicking.rs:75:14)\n  at erp_sync::decide (src/lib.rs:12:9)\n  at on_record (src/lib.rs:40:5)";
+        assert_eq!(
+            source_location(rust),
+            Some(SourceLocation {
+                file: "src/lib.rs".into(),
+                line: 12,
+                column: Some(9)
+            })
+        );
+        let js = "Error while running JS: Uncaught TypeError: not a function\n    at decide (function.mjs:7)\n    at <anonymous> (function.mjs:40)";
+        assert_eq!(
+            source_location(js),
+            Some(SourceLocation {
+                file: "function.mjs".into(),
+                line: 7,
+                column: None
+            })
+        );
+        let windows = "  at decide (C:\\work\\ext\\src\\lib.rs:4:2)";
+        assert_eq!(source_location(windows).map(|l| l.line), Some(4));
+        assert_eq!(source_location("  at decide"), None);
+        assert_eq!(source_location("no frames: 1:2"), None);
+        assert_eq!(
+            source_location("  at x (/home/u/.cargo/registry/src/serde/de.rs:1:1)"),
+            None
+        );
     }
 
     #[test]

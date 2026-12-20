@@ -156,6 +156,23 @@ made before the failure are kept. A webhook run that fails is retried with its e
 attempts (see [webhooks](webhooks.md#duplicates-and-retries)), so its earlier writes may be made
 again.
 
+## Watching runs
+
+Every run is logged: when it ran, the version, how long it took, the fuel and the most memory it
+used, its result, and its log lines, with secret values masked. The extensions screen (Admin >
+Extensions) lists an extension's latest runs; **Follow live** adds each new run at the top as it
+happens (`GET /api/v1/admin/extensions/{name}/runs/live`, Server-Sent Events). The run list is
+`GET /api/v1/admin/extensions/{name}/runs`.
+
+- **Log lines.** A JavaScript extension's `console.log` and `console.error` lines show as `output`
+  lines (the scaffold sends `console.log` to standard error, because standard output carries the
+  answer). A Rust extension has no log lines until the host API is linked (see below).
+- **Where a run stopped.** A failed run's error lists the frames it stopped in, and the screen
+  shows the first place in your own source: `Stopped at src/lib.rs, line 12, column 9`. A Rust
+  extension needs line tables for that; `attome new extension` sets `debug = "line-tables-only"`
+  in the release profile. A JavaScript exception prints its stack, and the screen shows its line;
+  Javy names the file `function.mjs`, which is your `src/index.js`.
+
 ## Testing
 
 From the fastest test to the closest to production:

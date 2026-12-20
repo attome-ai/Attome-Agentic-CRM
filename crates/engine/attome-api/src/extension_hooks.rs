@@ -128,7 +128,7 @@ pub(crate) async fn run_point(
             &state.base.db,
             &target.name,
             target.version,
-            cost,
+            &cost,
             error.as_deref(),
             &[],
             &[],

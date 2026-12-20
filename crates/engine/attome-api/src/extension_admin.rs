@@ -17,6 +17,12 @@
 //! - `GET` lists the versions.
 //!
 //! All need the automation administration area; the writes are audited.
+//!
+//! AE2-T4: each run's answer carries the memory it held and, when it
+//! failed, the place in the extension's source it stopped at (read from its
+//! error by `attome_extension::source_location`). `GET .../{name}/runs/live`
+//! streams the extension's new runs as Server-Sent Events while the
+//! extensions screen tails it.
 
 use attome_audit::security::{MandatoryCategory, SecurityEvent, write_security_event};
 use attome_audit::{AuditOperation, audit_service};
@@ -28,6 +34,7 @@ use axum::{
     Json, Router,
     extract::{Path, State},
     http::StatusCode,
+    response::sse::{Event, KeepAlive, Sse},
     routing::{get, post},
 };
 use base64::Engine;
@@ -387,21 +394,58 @@ pub struct ExtensionRun {
     pub fuel_used: i64,
     pub ok: bool,
     pub error: Option<String>,
-    /// `[{level, message}]`, secrets masked.
+    /// `[{level, message}]`, secrets masked. A WASI module's standard error
+    /// (a Javy module's `console.log`) comes as level `output`.
     #[schema(value_type = Object)]
     pub logs: Value,
     pub is_test: bool,
+    /// AE2-T4: the most linear memory the run held, in bytes (0 for a run
+    /// logged before it was measured).
+    pub memory_peak_bytes: i64,
+    /// AE2-T4: where in the extension's source a failed run stopped, when
+    /// its error names a place of the extension's own.
+    #[sqlx(skip)]
+    pub error_at: Option<SourcePlace>,
 }
+
+/// AE2-T4: a place in an extension's source.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct SourcePlace {
+    pub file: String,
+    pub line: u32,
+    pub column: Option<u32>,
+}
+
+impl ExtensionRun {
+    /// The run with `error_at` read from its error.
+    fn placed(mut self) -> Self {
+        self.error_at = self
+            .error
+            .as_deref()
+            .and_then(attome_extension::source_location)
+            .map(|place| SourcePlace {
+                file: place.file,
+                line: place.line,
+                column: place.column,
+            });
+        self
+    }
+}
+
+/// The columns of an [`ExtensionRun`].
+const RUN_COLUMNS: &str =
+    "id, version, started_at, duration_ms, fuel_used, ok, error, logs, is_test, memory_peak_bytes";
 
 /// Y10-T6: logs one run of `name`'s `version`: its cost, result and log
 /// lines, each line with every value of `secrets` masked before it is
-/// written.
+/// written. AE2-T4: the cost's standard error lines follow `logs` as level
+/// `output`, masked the same way, and its peak memory is kept.
 #[allow(clippy::too_many_arguments)]
 pub async fn record_run(
     db: &attome_db::DbPool,
     name: &str,
     version: i32,
-    cost: attome_extension::CallCost,
+    cost: &attome_extension::CallCost,
     error: Option<&str>,
     logs: &[(attome_extension::Level, String)],
     secrets: &[&str],
@@ -409,17 +453,20 @@ pub async fn record_run(
 ) -> Result<Uuid, AppError> {
     let lines: Vec<Value> = logs
         .iter()
+        .map(|(level, line)| (format!("{level:?}").to_lowercase(), line))
+        .chain(cost.output.iter().map(|line| ("output".to_owned(), line)))
         .map(|(level, line)| {
             json!({
-                "level": format!("{level:?}").to_lowercase(),
+                "level": level,
                 "message": attome_extension::mask_secrets(line, secrets),
             })
         })
         .collect();
     let error = error.map(|e| attome_extension::mask_secrets(e, secrets));
     sqlx::query_scalar(
-        "INSERT INTO extension_run (extension_name, version, duration_ms, fuel_used, ok, error, logs, is_test) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
+        "INSERT INTO extension_run \
+         (extension_name, version, duration_ms, fuel_used, ok, error, logs, is_test, memory_peak_bytes) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
     )
     .bind(name)
     .bind(version)
@@ -429,6 +476,7 @@ pub async fn record_run(
     .bind(&error)
     .bind(Value::Array(lines))
     .bind(is_test)
+    .bind(i64::try_from(cost.memory_peak_bytes).unwrap_or(i64::MAX))
     .fetch_one(db)
     .await
     .map_err(AppError::internal)
@@ -436,8 +484,8 @@ pub async fn record_run(
 
 /// An extension's runs
 ///
-/// Y10-T6: the latest 200 runs, newest first, with time, fuel, result and
-/// masked log lines.
+/// Y10-T6: the latest 200 runs, newest first, with time, fuel, memory,
+/// result, masked log lines and, for a failed run, where it stopped.
 #[utoipa::path(
     get,
     path = "/api/v1/admin/extensions/{name}/runs",
@@ -456,16 +504,156 @@ async fn runs(
     _ctx: Authorized<Privilege<area::Automation>>,
     Path(name): Path<String>,
 ) -> Result<Json<PaginatedResponse<ExtensionRun>>, AppError> {
-    let items: Vec<ExtensionRun> = sqlx::query_as(
-        "SELECT id, version, started_at, duration_ms, fuel_used, ok, error, logs, is_test \
-           FROM extension_run WHERE extension_name = $1 ORDER BY started_at DESC LIMIT 200",
-    )
-    .bind(&name)
-    .fetch_all(&state.base.db)
-    .await
-    .map_err(AppError::internal)?;
+    let sql = format!(
+        "SELECT {RUN_COLUMNS} FROM extension_run \
+          WHERE extension_name = $1 ORDER BY started_at DESC LIMIT 200"
+    );
+    let items: Vec<ExtensionRun> = sqlx::query_as(&sql)
+        .bind(&name)
+        .fetch_all(&state.base.db)
+        .await
+        .map_err(AppError::internal)?;
+    let items: Vec<ExtensionRun> = items.into_iter().map(ExtensionRun::placed).collect();
     let total = items.len() as i64;
     Ok(Json(PaginatedResponse::new(items, total, 1, total.max(1))))
+}
+
+/// How often a live tail looks for new runs.
+pub const TAIL_POLL: std::time::Duration = std::time::Duration::from_secs(2);
+/// How long one live tail stays open before the browser reconnects.
+pub const TAIL_LIFETIME: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+/// How far back each look reads, for a run whose row committed after a
+/// later one's: a run is one statement, so its start and commit are close.
+const TAIL_SLACK_SECS: i64 = 10;
+/// The most runs one look sends.
+const TAIL_BATCH: i64 = 100;
+
+/// What one live tail has sent.
+struct Tail {
+    db: attome_db::DbPool,
+    name: String,
+    /// The newest start time sent so far.
+    since: chrono::DateTime<chrono::Utc>,
+    /// The runs sent that started within the slack of `since`.
+    sent: Vec<(Uuid, chrono::DateTime<chrono::Utc>)>,
+    deadline: tokio::time::Instant,
+    hello: bool,
+}
+
+impl Tail {
+    /// The runs not yet sent, oldest first.
+    async fn next_runs(&mut self) -> Result<Vec<ExtensionRun>, AppError> {
+        let from = self.since - chrono::Duration::seconds(TAIL_SLACK_SECS);
+        let sql = format!(
+            "SELECT {RUN_COLUMNS} FROM extension_run \
+              WHERE extension_name = $1 AND started_at >= $2 \
+              ORDER BY started_at, id LIMIT $3"
+        );
+        let rows: Vec<ExtensionRun> = sqlx::query_as(&sql)
+            .bind(&self.name)
+            .bind(from)
+            .bind(TAIL_BATCH)
+            .fetch_all(&self.db)
+            .await
+            .map_err(AppError::internal)?;
+        let fresh: Vec<ExtensionRun> = rows
+            .into_iter()
+            .filter(|run| !self.sent.iter().any(|(id, _)| *id == run.id))
+            .map(ExtensionRun::placed)
+            .collect();
+        for run in &fresh {
+            self.since = self.since.max(run.started_at);
+            self.sent.push((run.id, run.started_at));
+        }
+        let keep_from = self.since - chrono::Duration::seconds(TAIL_SLACK_SECS);
+        self.sent.retain(|(_, started)| *started >= keep_from);
+        Ok(fresh)
+    }
+}
+
+/// Tail an extension's runs
+///
+/// AE2-T4: a Server-Sent Events stream of the extension's runs as they are
+/// logged: `hello` first, then one `run` event per new run (its data is the
+/// run, as the run list answers it). It ends after 30 minutes; the browser
+/// reconnects.
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/extensions/{name}/runs/live",
+    operation_id = "tail_extension_runs",
+    tag = "admin",
+    params(("name" = String, Path, description = "The extension")),
+    responses(
+        (status = 200, description = "Server-Sent Events: `hello`, then a `run` event (an ExtensionRun) for each new run", content_type = "text/event-stream"),
+        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
+        (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
+    ),
+    security(("session_cookie" = []), ("api_key" = [])),
+)]
+async fn tail_runs(
+    State(state): State<EngineState>,
+    _ctx: Authorized<Privilege<area::Automation>>,
+    Path(name): Path<String>,
+) -> Result<Sse<impl futures_util::Stream<Item = Result<Event, std::convert::Infallible>>>, AppError>
+{
+    let now: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT now()")
+        .fetch_one(&state.base.db)
+        .await
+        .map_err(AppError::internal)?;
+    let start = Tail {
+        db: state.base.db.clone(),
+        name,
+        since: now,
+        sent: Vec::new(),
+        deadline: tokio::time::Instant::now() + TAIL_LIFETIME,
+        hello: true,
+    };
+    let stream = futures_util::stream::unfold(
+        (start, std::collections::VecDeque::<Event>::new()),
+        |(mut tail, mut queued)| async move {
+            if tail.hello {
+                tail.hello = false;
+                return Some((
+                    Ok(Event::default().event("hello").data("{}")),
+                    (tail, queued),
+                ));
+            }
+            loop {
+                if let Some(event) = queued.pop_front() {
+                    return Some((Ok(event), (tail, queued)));
+                }
+                let wake = (tokio::time::Instant::now() + TAIL_POLL).min(tail.deadline);
+                tokio::time::sleep_until(wake).await;
+                if tokio::time::Instant::now() >= tail.deadline {
+                    return None;
+                }
+                match tail.next_runs().await {
+                    Ok(runs) => {
+                        for run in runs {
+                            match serde_json::to_string(&run) {
+                                Ok(data) => {
+                                    queued.push_back(Event::default().event("run").data(data))
+                                }
+                                Err(error) => {
+                                    tracing::warn!(%error, "extension tail: a run did not serialize");
+                                }
+                            }
+                        }
+                    }
+                    // Ends the stream; the browser reconnects.
+                    Err(error) => {
+                        tracing::warn!(extension = %tail.name, %error, "extension tail: the run read failed");
+                        return None;
+                    }
+                }
+            }
+        },
+    );
+    Ok(Sse::new(stream).keep_alive(
+        KeepAlive::new()
+            .interval(std::time::Duration::from_secs(25))
+            .text("keep-alive"),
+    ))
 }
 
 /// The most sample records one test run takes.
@@ -566,7 +754,7 @@ async fn test_version(
             &state.base.db,
             &name,
             version,
-            cost,
+            &cost,
             error.as_deref(),
             &[],
             &[],
@@ -652,6 +840,7 @@ pub fn routes() -> Router<EngineState> {
         )
         .route("/api/v1/admin/extensions/{name}/off", post(switch_off))
         .route("/api/v1/admin/extensions/{name}/runs", get(runs))
+        .route("/api/v1/admin/extensions/{name}/runs/live", get(tail_runs))
         .route("/api/v1/admin/extensions/{name}/jobs", post(queue_job))
         .route(
             "/api/v1/admin/extensions/{name}/versions/{version}/test",
@@ -660,7 +849,16 @@ pub fn routes() -> Router<EngineState> {
 }
 
 #[derive(utoipa::OpenApi)]
-#[openapi(paths(list, upload, publish, switch_off, runs, test_version, queue_job))]
+#[openapi(paths(
+    list,
+    upload,
+    publish,
+    switch_off,
+    runs,
+    tail_runs,
+    test_version,
+    queue_job
+))]
 struct ApiDocFragment;
 
 pub(crate) fn openapi_fragment() -> utoipa::openapi::OpenApi {

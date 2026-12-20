@@ -124,9 +124,11 @@ fn extensions_version_publish_roll_back_and_switch_off() {
             app.db(),
             &name,
             1,
-            attome_extension::CallCost {
+            &attome_extension::CallCost {
                 fuel_used: 1234,
                 elapsed: std::time::Duration::from_millis(7),
+                memory_peak_bytes: 131_072,
+                output: vec!["console says s3cr3t-value".to_owned()],
             },
             None,
             &[(
@@ -150,6 +152,12 @@ fn extensions_version_publish_roll_back_and_switch_off() {
         assert_eq!(run["fuel_used"], 1234);
         assert_eq!(run["ok"], true);
         assert_eq!(run["logs"][0]["message"], "called ERP with key ***");
+        // AE2-T4: standard error lines follow as `output`, masked too, and
+        // the memory the run held is kept.
+        assert_eq!(run["logs"][1]["level"], "output");
+        assert_eq!(run["logs"][1]["message"], "console says ***");
+        assert_eq!(run["memory_peak_bytes"], 131_072);
+        assert!(run["error_at"].is_null(), "{run}");
     });
 }
 
@@ -166,6 +174,133 @@ const REJECTS: &str = r#"(module
     (data (i32.const 0) "{\"reject\":\"wasm says no\"}")
     (func (export "alloc") (param i32) (result i32) (i32.const 1024))
     (func (export "on_record") (param i32 i32) (result i64) (i64.const 25)))"#;
+
+/// AE2-T4: reads the SSE body of `response` until `want` frames that are
+/// not keep-alives have come, or `wait` passes; each is `(event, data)`.
+async fn sse_frames(
+    response: axum::response::Response,
+    want: usize,
+    wait: std::time::Duration,
+) -> Vec<(String, serde_json::Value)> {
+    use axum::body::HttpBody;
+    let mut body = response.into_body();
+    let deadline = tokio::time::Instant::now() + wait;
+    let mut buffer = String::new();
+    let mut frames = Vec::new();
+    while frames.len() < want {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let next = std::future::poll_fn(|cx| std::pin::Pin::new(&mut body).poll_frame(cx));
+        let Ok(Some(frame)) = tokio::time::timeout(remaining, next).await else {
+            break;
+        };
+        if let Ok(data) = frame.expect("a stream frame").into_data() {
+            buffer.push_str(&String::from_utf8_lossy(&data));
+        }
+        while let Some(end) = buffer.find("\n\n") {
+            let raw: String = buffer.drain(..end + 2).collect();
+            let event = raw
+                .lines()
+                .find_map(|l| l.strip_prefix("event:"))
+                .map(str::trim);
+            let data = raw
+                .lines()
+                .find_map(|l| l.strip_prefix("data:"))
+                .map(str::trim);
+            if let (Some(event), Some(data)) = (event, data) {
+                frames.push((
+                    event.to_owned(),
+                    serde_json::from_str(data).expect("frame data is JSON"),
+                ));
+            }
+        }
+    }
+    frames
+}
+
+// feature: AE2
+// op: tail_extension_runs
+// op: list_extension_runs
+#[test]
+fn a_run_is_tailed_live_with_its_memory_and_the_place_it_failed() {
+    use tower::ServiceExt;
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        let name = format!("tail_{}", &Uuid::now_v7().simple().to_string()[24..]);
+        let tail = format!("/api/v1/admin/extensions/{name}/runs/live");
+
+        // Automation administrators only.
+        let nobody = attome_testapp::seed_user(app.db(), "tail-nobody").await;
+        let (status, _) = app
+            .request_as(&nobody.cookie, Method::GET, &tail, None)
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+
+        let request = axum::http::Request::builder()
+            .method("GET")
+            .uri(&tail)
+            .header("cookie", &app.admin.cookie)
+            .header("sec-fetch-site", "same-origin")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = app.router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(
+            response.headers()["content-type"]
+                .to_str()
+                .unwrap()
+                .starts_with("text/event-stream")
+        );
+        let db = app.db().clone();
+        let logged = name.clone();
+        let writer = tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            attome_api::extension_admin::record_run(
+                &db,
+                &logged,
+                1,
+                &attome_extension::CallCost {
+                    fuel_used: 77,
+                    elapsed: std::time::Duration::from_millis(3),
+                    memory_peak_bytes: 65_536,
+                    output: vec!["about to fail".to_owned()],
+                },
+                Some("the extension stopped: wasm trap: unreachable\n  at erp_sync::decide (src/lib.rs:12:9)"),
+                &[],
+                &[],
+                false,
+            )
+            .await
+            .unwrap()
+        });
+        let frames = sse_frames(response, 2, std::time::Duration::from_secs(30)).await;
+        let id = writer.await.unwrap();
+        assert_eq!(frames.len(), 2, "{frames:?}");
+        assert_eq!(frames[0].0, "hello");
+        let (event, run) = &frames[1];
+        assert_eq!(event, "run");
+        assert_eq!(run["id"], id.to_string());
+        assert_eq!(run["ok"], false);
+        assert_eq!(run["memory_peak_bytes"], 65_536);
+        assert_eq!(run["logs"][0]["message"], "about to fail");
+        assert_eq!(
+            run["error_at"],
+            json!({ "file": "src/lib.rs", "line": 12, "column": 9 })
+        );
+
+        // The list answers the same place.
+        let (status, body) = app
+            .request(
+                Method::GET,
+                &format!("/api/v1/admin/extensions/{name}/runs"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["items"][0]["error_at"]["line"], 12);
+    });
+}
 
 async fn create_account(
     state: &attome_core::EngineState,

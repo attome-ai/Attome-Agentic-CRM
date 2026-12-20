@@ -362,6 +362,9 @@ function readInput() {
 
 // Only under Javy: `node --test` loads this file for `decide` alone.
 if (typeof Javy !== "undefined") {
+  // Standard output carries the answer, so `console.log` writes to
+  // standard error, which the extension's run log shows.
+  console.log = console.error;
   let input;
   let answer;
   try {
@@ -428,6 +431,8 @@ pub fn js_extension_project(name: &str, kind: &str) -> Result<Vec<(String, Strin
          `attome dev` runs `javy build src/index.js` (install Javy from\n\
          https://github.com/bytecodealliance/javy/releases and put `javy` on the PATH); the server\n\
          runs the WebAssembly it makes. Keep the extension in one file: Javy does not bundle imports.\n\
+         `console.log` lines show in the run's log on the extensions screen; a thrown error shows\n\
+         with its line (Javy names the file `function.mjs`: it is `src/index.js`).\n\
          `attome dev .` without `--once` rebuilds and uploads on every change. Test a draft with\n\
          `POST /api/v1/admin/extensions/{name}/versions/<v>/test`, then publish it.\n",
         what = t.what,
@@ -463,7 +468,9 @@ pub fn extension_project(name: &str, kind: &str) -> Result<Vec<(String, String)>
          [lib]\n# cdylib: the WebAssembly module; rlib: so `cargo test` runs natively.\n\
          crate-type = [\"cdylib\", \"rlib\"]\n\n\
          [dependencies]\nserde_json = \"1\"\n\n\
-         [profile.release]\nopt-level = \"s\"\nlto = true\nstrip = true\n\n\
+         [profile.release]\nopt-level = \"s\"\nlto = true\n\
+         # Line tables only, so a failed run names its line in src/.\n\
+         debug = \"line-tables-only\"\nstrip = \"none\"\n\n\
          # Its own workspace, so it builds wherever it is checked out.\n[workspace]\n"
     );
     let lib_rs = LIB_RS
@@ -697,6 +704,60 @@ mod tests {
             }
             let _ = std::fs::remove_dir_all(&folder);
         }
+
+        // AE2-T4: `console.log` reaches the run's output, and a thrown error
+        // names its line in `src/index.js`.
+        let folder = std::env::temp_dir().join(format!("attome-javy-{}", uuid::Uuid::now_v7()));
+        for (path, text) in js_extension_project("erp_sync", "hook").unwrap() {
+            let path = folder.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let index = folder.join("src").join("index.js");
+        let text = std::fs::read_to_string(&index).unwrap().replace(
+            "function decide(input) {",
+            "function decide(input) {\n  console.log(\"deciding\");\n  if (input.boom) {\n    null.boom();\n  }",
+        );
+        let boom_line = text
+            .lines()
+            .position(|l| l.contains("null.boom()"))
+            .unwrap()
+            + 1;
+        std::fs::write(&index, &text).unwrap();
+        let built = crate::cmd::dev::javy_build(&javy, &folder, "erp_sync").unwrap();
+        assert!(
+            built.status.success(),
+            "{}",
+            String::from_utf8_lossy(&built.stderr)
+        );
+        let wasm = std::fs::read(crate::cmd::dev::js_wasm_path(&folder, "erp_sync")).unwrap();
+        let module = runtime.compile(&wasm).unwrap();
+        let (answer, cost) = runtime.call_json_measured(
+            &module,
+            "on_record",
+            json!({ "values": { "name": "Acme" } })
+                .to_string()
+                .as_bytes(),
+            &limits,
+        );
+        assert_eq!(
+            serde_json::from_slice::<Value>(&answer.unwrap()).unwrap(),
+            json!("continue")
+        );
+        assert_eq!(cost.output, ["deciding"]);
+        assert!(cost.memory_peak_bytes > 0);
+        let (answer, cost) = runtime.call_json_measured(
+            &module,
+            "on_record",
+            json!({ "boom": true, "values": {} }).to_string().as_bytes(),
+            &limits,
+        );
+        let error = answer.expect_err("the throw fails the run").to_string();
+        let place = attome_extension::source_location(&error)
+            .unwrap_or_else(|| panic!("no place in: {error} ({:?})", cost.output));
+        assert_eq!(place.line as usize, boom_line, "{error}");
+        println!("thrown: {error}");
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]
