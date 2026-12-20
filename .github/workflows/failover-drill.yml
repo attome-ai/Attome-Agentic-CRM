@@ -1,0 +1,232 @@
+name: failover-drill
+
+# AB2-T10: the three failover drills on a throwaway high-availability rig
+# built on the runner, never a deployment:
+#
+# - Postgres: three members under Patroni (etcd, synchronous mode), the
+#   leader moved with `attome drill failover --scenario leader`;
+# - routers: two HAProxy services (haproxy-a, haproxy-b) bound to the same
+#   write port (SO_REUSEPORT), haproxy-a stopped by the router scenario;
+# - Redis: a master, a replica and three sentinels, failed over by the
+#   redis scenario.
+#
+# Each drill writes signed evidence (attome-evidence/v1, kind failover),
+# verified here with the run's own public key and uploaded; a person commits
+# them to docs/evidence/. A drill whose checks fail fails the job.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: failover-drill
+  cancel-in-progress: false
+
+env:
+  RIG: /tmp/rig
+  PGBIN: /usr/lib/postgresql/16/bin
+
+jobs:
+  drill:
+    name: leader, router and redis failover
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - name: build attome
+        run: cargo build --locked -p attome --bin attome
+
+      - name: install the rig's parts
+        shell: bash
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q postgresql-16 etcd-server haproxy redis-server
+          # The packages start their own services; the rig runs its own.
+          sudo systemctl disable --now postgresql haproxy redis-server || true
+          sudo systemctl enable --now etcd
+          python3 -m venv "$RIG/venv"
+          "$RIG/venv/bin/pip" install -q 'patroni[etcd3]==3.3.*' psycopg2-binary
+          for i in 1 2 3; do curl -fsS http://127.0.0.1:2379/version && break; sleep 2; done
+
+      - name: start three Postgres members under Patroni
+        shell: bash
+        run: |
+          mkdir -p "$RIG"
+          for n in 1 2 3; do
+            cat > "$RIG/patroni$n.yml" <<EOF
+          scope: attome-rig
+          name: pg$n
+          restapi:
+            listen: 127.0.0.1:800$n
+            connect_address: 127.0.0.1:800$n
+          etcd3:
+            hosts: 127.0.0.1:2379
+          bootstrap:
+            dcs:
+              ttl: 10
+              loop_wait: 2
+              retry_timeout: 5
+              synchronous_mode: true
+              postgresql:
+                use_pg_rewind: true
+                parameters:
+                  wal_level: replica
+                  hot_standby: "on"
+                  max_wal_senders: 10
+                  max_replication_slots: 10
+                  wal_log_hints: "on"
+            initdb:
+              - encoding: UTF8
+            pg_hba:
+              - local all all trust
+              - host replication replicator 127.0.0.1/32 md5
+              - host all all 127.0.0.1/32 md5
+          postgresql:
+            listen: 127.0.0.1:544$n
+            connect_address: 127.0.0.1:544$n
+            data_dir: $RIG/pg$n
+            bin_dir: $PGBIN
+            pgpass: $RIG/pgpass$n
+            authentication:
+              replication: {username: replicator, password: rep}
+              superuser: {username: postgres, password: postgres}
+              rewind: {username: rewinder, password: rewind}
+            parameters:
+              unix_socket_directories: $RIG
+          EOF
+            nohup "$RIG/venv/bin/patroni" "$RIG/patroni$n.yml" > "$RIG/patroni$n.log" 2>&1 &
+            sleep 3
+          done
+          # Ready when there is a leader and two streaming replicas.
+          for i in $(seq 1 90); do
+            roles=$(curl -fsS http://127.0.0.1:8001/cluster 2>/dev/null \
+              | jq -r '[.members[] | select(.state == "running" or .state == "streaming") | .role] | sort | join(",")' || true)
+            echo "members: $roles"
+            case "$roles" in leader,replica,sync_standby|leader,sync_standby,sync_standby) break ;; esac
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8001/cluster | jq .
+
+      - name: start two routers on one write port
+        shell: bash
+        run: |
+          sudo tee /etc/haproxy/rig.cfg > /dev/null <<'EOF'
+          global
+            maxconn 200
+          defaults
+            mode tcp
+            timeout connect 3s
+            timeout client 30m
+            timeout server 30m
+          listen primary
+            bind 127.0.0.1:5000
+            option httpchk OPTIONS /primary
+            http-check expect status 200
+            default-server inter 1s fall 2 rise 2 on-marked-down shutdown-sessions
+            server pg1 127.0.0.1:5441 check port 8001
+            server pg2 127.0.0.1:5442 check port 8002
+            server pg3 127.0.0.1:5443 check port 8003
+          EOF
+          for r in a b; do
+            sudo tee /etc/systemd/system/haproxy-$r.service > /dev/null <<EOF
+          [Unit]
+          Description=rig router $r
+          [Service]
+          Type=notify
+          ExecStart=/usr/sbin/haproxy -Ws -f /etc/haproxy/rig.cfg -p /run/haproxy-$r.pid
+          ExecReload=/bin/kill -USR2 \$MAINPID
+          KillMode=mixed
+          EOF
+          done
+          sudo systemctl daemon-reload
+          sudo systemctl start haproxy-a haproxy-b
+          systemctl is-active haproxy-a haproxy-b
+          for i in $(seq 1 30); do
+            PGPASSWORD=postgres psql -h 127.0.0.1 -p 5000 -U postgres -tAc 'SELECT NOT pg_is_in_recovery()' && break
+            sleep 1
+          done
+
+      - name: start Redis with three sentinels
+        shell: bash
+        run: |
+          redis-server --port 6391 --daemonize yes --dir "$RIG" --logfile "$RIG/redis1.log"
+          redis-server --port 6392 --daemonize yes --dir "$RIG" --logfile "$RIG/redis2.log" --replicaof 127.0.0.1 6391
+          for s in 1 2 3; do
+            cat > "$RIG/sentinel$s.conf" <<EOF
+          port 2639$s
+          dir $RIG
+          logfile $RIG/sentinel$s.log
+          daemonize yes
+          sentinel monitor attome 127.0.0.1 6391 2
+          sentinel down-after-milliseconds attome 2000
+          sentinel failover-timeout attome 10000
+          EOF
+            redis-server "$RIG/sentinel$s.conf" --sentinel
+          done
+          sleep 5
+          redis-cli -p 26391 sentinel replicas attome | head -20
+
+      - name: the drill key
+        run: ./target/debug/attome drill keygen --out "$RIG/keys"
+
+      - name: leader failover
+        shell: bash
+        run: |
+          ./target/debug/attome drill failover --scenario leader --confirm leader \
+            --database-url postgres://postgres:postgres@127.0.0.1:5000/postgres \
+            --member-url postgres://postgres:postgres@127.0.0.1:5441/postgres \
+            --member-url postgres://postgres:postgres@127.0.0.1:5442/postgres \
+            --member-url postgres://postgres:postgres@127.0.0.1:5443/postgres \
+            --patroni http://127.0.0.1:8001 --patroni http://127.0.0.1:8002 --patroni http://127.0.0.1:8003 \
+            --key "$RIG/keys/drill-signing.key" --out evidence
+
+      - name: router failover
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          # The service manager stops haproxy-a: that takes root.
+          sudo ./target/debug/attome drill failover --scenario router --confirm router \
+            --database-url postgres://postgres:postgres@127.0.0.1:5000/postgres \
+            --member-url postgres://postgres:postgres@127.0.0.1:5441/postgres \
+            --member-url postgres://postgres:postgres@127.0.0.1:5442/postgres \
+            --member-url postgres://postgres:postgres@127.0.0.1:5443/postgres \
+            --service haproxy-a \
+            --key "$RIG/keys/drill-signing.key" --out evidence
+          sudo chown -R "$USER" evidence
+
+      - name: redis failover
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          ./target/debug/attome drill failover --scenario redis --confirm redis \
+            --sentinel 127.0.0.1:26391 --sentinel-service attome \
+            --redis-member 127.0.0.1:6391 --redis-member 127.0.0.1:6392 \
+            --key "$RIG/keys/drill-signing.key" --out evidence
+
+      - name: verify the evidence
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          ls -l evidence
+          for f in evidence/failover-drill-evidence-*.json; do
+            ./target/debug/attome drill verify "$f" --public-key "$RIG/keys/drill-signing.pub"
+            jq '{scenario: .extra.scenario, overall_ok, checks}' "$f"
+          done
+
+      - name: rig logs
+        if: failure()
+        shell: bash
+        run: |
+          curl -fsS http://127.0.0.1:8001/cluster | jq . || true
+          tail -n 40 "$RIG"/patroni*.log "$RIG"/sentinel*.log || true
+          sudo journalctl -u haproxy-a -u haproxy-b --no-pager -n 40 || true
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: failover-drill-evidence
+          path: evidence/
+          retention-days: 30

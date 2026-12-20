@@ -21,6 +21,12 @@ A chaos run refuses a production deployment unless it is an approved game day
 (`ops.chaos.production_game_days`, a second person's approval of `POST /api/v1/ops/chaos/requests`);
 the suite never runs against production.
 
+The failover drill needs a high-availability rig. The `failover-drill` workflow (run it by hand
+from the Actions tab) builds a throwaway one on a GitHub runner: three Postgres members under
+Patroni with etcd in synchronous mode, two HAProxy services sharing the write port, and a Redis
+master, replica and three sentinels. It runs the leader, router and redis scenarios, verifies each
+signed report with the run's own key and uploads them; commit them to `docs/evidence/`.
+
 ## The restore drill
 
 `attome drill restore` runs on the deployment's own machine (it needs the backup folder and the
