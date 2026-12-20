@@ -181455,6 +181455,13 @@
           "body": {
             "type": "string"
           },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "N18-T6: answers the widget offers as buttons, each sent as the\nvisitor's message when chosen: \"Yes\" and \"No\" (or \"نعم\" and \"لا\") on a\nquestion asking to confirm a change. Omitted when there are none. The\nwidget shows them on the newest message only."
+          },
           "citations": {
             "type": "array",
             "items": {
@@ -211847,6 +211854,14 @@
           "action_id"
         ],
         "properties": {
+          "above": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The amount, 0 or more."
+          },
           "action_id": {
             "type": "string",
             "description": "A write action id, such as `record.update`."
@@ -211857,6 +211872,13 @@
               "null"
             ],
             "description": "One entity's logical name; omit for every entity."
+          },
+          "field": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A number field of `entity`: with `above`, only a write that sets it to\nmore than `above` waits. Both or neither; `entity` is then required."
           },
           "reason": {
             "type": [
@@ -241820,6 +241842,13 @@
                 "created_at"
               ],
               "properties": {
+                "above": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
                 "action_id": {
                   "type": "string"
                 },
@@ -241837,6 +241866,13 @@
                     "null"
                   ],
                   "description": "`null`: every entity."
+                },
+                "field": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "With `above`: the policy applies only when the write sets this field\nto more than `above`. `null`: every write."
                 },
                 "id": {
                   "type": "string",
@@ -273657,6 +273693,13 @@
           "created_at"
         ],
         "properties": {
+          "above": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
           "action_id": {
             "type": "string"
           },
@@ -273674,6 +273717,13 @@
               "null"
             ],
             "description": "`null`: every entity."
+          },
+          "field": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `above`: the policy applies only when the write sets this field\nto more than `above`. `null`: every write."
           },
           "id": {
             "type": "string",
@@ -273793,6 +273843,7 @@
       "description": "Health, readiness, and version probes"
     }
   ],
+  "x-version-adapters": [],
   "webhooks": {
     "entityChanged": {
       "post": {
@@ -273845,6 +273896,5 @@
       }
     }
   },
-  "x-api-version": "2026-10",
-  "x-version-adapters": []
+  "x-api-version": "2026-10"
 }

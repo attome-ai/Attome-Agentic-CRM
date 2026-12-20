@@ -40491,6 +40491,13 @@ export interface components {
         ChatMessageOut: {
             body: string;
             /**
+             * @description N18-T6: answers the widget offers as buttons, each sent as the
+             *     visitor's message when chosen: "Yes" and "No" (or "نعم" and "لا") on a
+             *     question asking to confirm a change. Omitted when there are none. The
+             *     widget shows them on the newest message only.
+             */
+            choices?: string[];
+            /**
              * @description C11 B6 (row A-86): on an assistant answer grounded in the widget's
              *     knowledge, the sources it drew on — title and section only. Omitted
              *     when there are none, so a widget that predates it receives exactly the
@@ -52484,10 +52491,20 @@ export interface components {
             team?: string | null;
         };
         NewWritePolicy: {
+            /**
+             * Format: double
+             * @description The amount, 0 or more.
+             */
+            above?: number | null;
             /** @description A write action id, such as `record.update`. */
             action_id: string;
             /** @description One entity's logical name; omit for every entity. */
             entity?: string | null;
+            /**
+             * @description A number field of `entity`: with `above`, only a write that sets it to
+             *     more than `above` waits. Both or neither; `entity` is then required.
+             */
+            field?: string | null;
             reason?: string | null;
         };
         /** @description A node as a walk reports it. */
@@ -63847,6 +63864,8 @@ export interface components {
         /** @description The platform's canonical list envelope (guidelines §12). `total` is the size of the whole set, not of `items`. `page` echoes the page served; every offset list is one-based (D-793): page 1 is the first page. `warnings` is sent only when there is one (Z14-T6). */
         PaginatedResponse_WritePolicy: {
             items: {
+                /** Format: double */
+                above?: number | null;
                 action_id: string;
                 /** Format: date-time */
                 created_at: string;
@@ -63854,6 +63873,11 @@ export interface components {
                 created_by: string;
                 /** @description `null`: every entity. */
                 entity?: string | null;
+                /**
+                 * @description With `above`: the policy applies only when the write sets this field
+                 *     to more than `above`. `null`: every write.
+                 */
+                field?: string | null;
                 /** Format: uuid */
                 id: string;
                 reason?: string | null;
@@ -76158,6 +76182,8 @@ export interface components {
             reason: string;
         };
         WritePolicy: {
+            /** Format: double */
+            above?: number | null;
             action_id: string;
             /** Format: date-time */
             created_at: string;
@@ -76165,6 +76191,11 @@ export interface components {
             created_by: string;
             /** @description `null`: every entity. */
             entity?: string | null;
+            /**
+             * @description With `above`: the policy applies only when the write sets this field
+             *     to more than `above`. `null`: every write.
+             */
+            field?: string | null;
             /** Format: uuid */
             id: string;
             reason?: string | null;

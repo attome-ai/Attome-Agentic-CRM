@@ -11914,6 +11914,14 @@
           "action_id"
         ],
         "properties": {
+          "above": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The amount, 0 or more."
+          },
           "action_id": {
             "type": "string",
             "description": "A write action id, such as `record.update`."
@@ -11924,6 +11932,13 @@
               "null"
             ],
             "description": "One entity's logical name; omit for every entity."
+          },
+          "field": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A number field of `entity`: with `above`, only a write that sets it to\nmore than `above` waits. Both or neither; `entity` is then required."
           },
           "reason": {
             "type": [
@@ -14127,6 +14142,13 @@
                 "created_at"
               ],
               "properties": {
+                "above": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
                 "action_id": {
                   "type": "string"
                 },
@@ -14144,6 +14166,13 @@
                     "null"
                   ],
                   "description": "`null`: every entity."
+                },
+                "field": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "With `above`: the policy applies only when the write sets this field\nto more than `above`. `null`: every write."
                 },
                 "id": {
                   "type": "string",
@@ -15918,6 +15947,13 @@
           "created_at"
         ],
         "properties": {
+          "above": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
           "action_id": {
             "type": "string"
           },
@@ -15935,6 +15971,13 @@
               "null"
             ],
             "description": "`null`: every entity."
+          },
+          "field": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `above`: the policy applies only when the write sets this field\nto more than `above`. `null`: every write."
           },
           "id": {
             "type": "string",

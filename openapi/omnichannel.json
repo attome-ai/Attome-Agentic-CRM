@@ -1832,6 +1832,13 @@
           "body": {
             "type": "string"
           },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "N18-T6: answers the widget offers as buttons, each sent as the\nvisitor's message when chosen: \"Yes\" and \"No\" (or \"نعم\" and \"لا\") on a\nquestion asking to confirm a change. Omitted when there are none. The\nwidget shows them on the newest message only."
+          },
           "citations": {
             "type": "array",
             "items": {
