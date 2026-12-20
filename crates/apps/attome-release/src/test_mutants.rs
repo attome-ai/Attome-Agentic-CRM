@@ -16,6 +16,11 @@
 //! that crate's mutants are judged, and `--write-baseline` replaces only its
 //! part of the baseline (its score and the accepted mutants under its
 //! directory), keeping the others.
+//!
+//! `--outcomes <file>` (repeatable) judges outcomes already produced instead
+//! of running: the mutants CI workflow splits the run into `cargo mutants
+//! --shard k/n` jobs, each under the six-hour job limit, and the last job
+//! reads every shard's `outcomes.json` this way.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -186,9 +191,49 @@ fn outcomes_path(root: &Path) -> PathBuf {
         .join("outcomes.json")
 }
 
-/// `attome test mutants [--crate <package>] [--write-baseline]`: 0 when no
-/// new mutant survives, 2 when one does, 1 when the run itself fails.
-pub fn run(root: &Path, write_baseline: bool, package: Option<&str>) -> ExitCode {
+/// The outcomes of several shard runs, one after another. Pure.
+pub fn parse_shards(texts: &[String]) -> Result<Vec<Outcome>, String> {
+    let mut out = Vec::new();
+    for text in texts {
+        out.extend(parse_outcomes(text)?);
+    }
+    Ok(out)
+}
+
+/// Runs `cargo mutants` (or, with `shards`, reads their `outcomes.json`
+/// files) and answers the run's outcomes text.
+fn produce(root: &Path, package: Option<&str>, shards: &[PathBuf]) -> Result<Vec<String>, String> {
+    if !shards.is_empty() {
+        return shards
+            .iter()
+            .map(|path| {
+                std::fs::read_to_string(path)
+                    .map_err(|e| format!("cannot read {}: {e}", path.display()))
+            })
+            .collect();
+    }
+    let mut command = Command::new("cargo");
+    command.args(["mutants", "--output", OUTPUT_DIR]);
+    if let Some(package) = package {
+        command.args(["--package", package]);
+    }
+    command.current_dir(root).status().map_err(|e| {
+        format!("cannot run cargo mutants (cargo install cargo-mutants --locked): {e}")
+    })?;
+    std::fs::read_to_string(outcomes_path(root))
+        .map(|text| vec![text])
+        .map_err(|e| format!("no outcomes.json: {e}"))
+}
+
+/// `attome test mutants [--crate <package>] [--outcomes <file>]...
+/// [--write-baseline]`: 0 when no new mutant survives, 2 when one does, 1
+/// when the run itself fails.
+pub fn run(
+    root: &Path,
+    write_baseline: bool,
+    package: Option<&str>,
+    shards: &[PathBuf],
+) -> ExitCode {
     if let Some(package) = package
         && crate_dir(package).is_none()
     {
@@ -198,29 +243,14 @@ pub fn run(root: &Path, write_baseline: bool, package: Option<&str>) -> ExitCode
         );
         return ExitCode::from(2);
     }
-    let mut command = Command::new("cargo");
-    command.args(["mutants", "--output", OUTPUT_DIR]);
-    if let Some(package) = package {
-        command.args(["--package", package]);
-    }
-    let status = command.current_dir(root).status();
-    match status {
-        Ok(_) => {}
+    let texts = match produce(root, package, shards) {
+        Ok(texts) => texts,
         Err(e) => {
-            eprintln!(
-                "attome test mutants: cannot run cargo mutants (cargo install cargo-mutants --locked): {e}"
-            );
-            return ExitCode::FAILURE;
-        }
-    }
-    let text = match std::fs::read_to_string(outcomes_path(root)) {
-        Ok(text) => text,
-        Err(e) => {
-            eprintln!("attome test mutants: no outcomes.json: {e}");
+            eprintln!("attome test mutants: {e}");
             return ExitCode::FAILURE;
         }
     };
-    let outcomes = match parse_outcomes(&text) {
+    let outcomes = match parse_shards(&texts) {
         Ok(outcomes) => outcomes
             .into_iter()
             .filter(|o| package.is_none_or(|p| o.package == p))
@@ -327,6 +357,17 @@ mod tests {
             "replacement": "1", "genre": "FnValue" } }, "summary": "Timeout" }
       ]
     }"#;
+
+    #[test]
+    fn shards_add_up() {
+        let one = parse_shards(&[OUTCOMES.to_owned()]).unwrap_or_default();
+        let two = parse_shards(&[OUTCOMES.to_owned(), OUTCOMES.to_owned()]).unwrap_or_default();
+        assert_eq!((one.len(), two.len()), (4, 8));
+        assert!(
+            parse_shards(&["{}".to_owned()]).is_err(),
+            "a shard without outcomes fails"
+        );
+    }
 
     #[test]
     fn score_ignores_unviable() {

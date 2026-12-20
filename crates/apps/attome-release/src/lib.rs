@@ -453,16 +453,18 @@ pub fn dispatch(args: &[String]) -> Option<ExitCode> {
         Some("test") if args.get(1).map(String::as_str) == Some("mutants") => {
             let mut write_baseline = false;
             let mut package: Option<&str> = None;
+            let mut shards: Vec<std::path::PathBuf> = Vec::new();
             let mut rest = args.get(2..).unwrap_or_default().iter();
             while let Some(arg) = rest.next() {
                 match arg.as_str() {
                     "--write-baseline" => write_baseline = true,
                     "--crate" => package = Some(rest.next()?.as_str()),
+                    "--outcomes" => shards.push(rest.next()?.into()),
                     _ => return None,
                 }
             }
             Some(match workspace_root() {
-                Ok(root) => test_mutants::run(&root, write_baseline, package),
+                Ok(root) => test_mutants::run(&root, write_baseline, package, &shards),
                 Err(error) => {
                     eprintln!("attome test mutants: {error}");
                     ExitCode::FAILURE

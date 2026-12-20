@@ -203,6 +203,12 @@ rules engine and the record engine's access plan and query execution. It prints 
 time: `attome test mutants --crate attome-security` (or `attome-rules`, `attome-records`).
 `--write-baseline` records the run; with `--crate` it replaces only that crate's part.
 
+The full run happens in CI: the `mutants` workflow (run it by hand from the Actions tab) splits
+it into 16 `cargo mutants --shard k/16` jobs, each under GitHub's six-hour limit, and a last job
+reads every shard's results with `attome test mutants --outcomes <file>`. Run with
+`write_baseline` ticked, it uploads `mutants-baseline.json` to commit; otherwise it fails on a
+missed mutant the baseline does not accept.
+
 ## Fuzzing
 
 The parsers that read text or JSON from outside are fuzzed with cargo-fuzz. Each fuzz crate sits

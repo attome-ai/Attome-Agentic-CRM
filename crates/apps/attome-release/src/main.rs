@@ -12,7 +12,8 @@ usage:
   attome-release slo generate [--check]
   attome-release slo report <matrix-summary.json>
   attome-release test [--tier unit|db|contract|security|browser|all] [--changed] [--release] [--dry-run] [--no-stack] [--coverage]
-  attome-release test map [--scan-only]";
+  attome-release test map [--scan-only]
+  attome-release test mutants [--crate <package>] [--outcomes <outcomes.json>]... [--write-baseline]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();

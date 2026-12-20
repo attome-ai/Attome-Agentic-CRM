@@ -1,0 +1,82 @@
+name: mutants
+
+# AC5-T9: mutation testing of the core engines' decision code, as
+# .cargo/mutants.toml scopes it. The whole scope is about 35 hours, so it
+# runs as `cargo mutants --shard k/16` jobs, each under the six-hour job
+# limit; the last job reads every shard's outcomes.json through
+# `attome test mutants --outcomes` and either writes the baseline
+# (docs/testing/mutants-baseline.json, uploaded for a person to commit) or
+# fails on a missed mutant the baseline does not accept.
+
+on:
+  workflow_dispatch:
+    inputs:
+      write_baseline:
+        description: "Write the baseline from this run instead of checking against it"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutants-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  shard:
+    name: shard ${{ matrix.shard }}/16
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants
+      - name: cargo mutants
+        shell: bash
+        run: |
+          # Exit 2 (missed mutants) and 3 (timeouts) are results, not
+          # failures: the last job judges them. A shard without
+          # outcomes.json is a failed run.
+          cargo mutants --shard ${{ matrix.shard }}/16 --output target/mutants || true
+          test -f target/mutants/mutants.out/outcomes.json
+          cp target/mutants/mutants.out/outcomes.json outcomes-${{ matrix.shard }}.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mutants-shard-${{ matrix.shard }}
+          path: outcomes-${{ matrix.shard }}.json
+          retention-days: 14
+
+  judge:
+    name: score and baseline
+    needs: shard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mutants-shard-*
+          path: shards
+          merge-multiple: true
+      - name: attome test mutants
+        shell: bash
+        run: |
+          args=()
+          for f in shards/outcomes-*.json; do args+=(--outcomes "$f"); done
+          if [ "${{ inputs.write_baseline }}" = "true" ]; then args+=(--write-baseline); fi
+          cargo run -p attome-release -- test mutants "${args[@]}"
+      - name: the baseline
+        if: inputs.write_baseline
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutants-baseline
+          path: docs/testing/mutants-baseline.json
+          retention-days: 30
