@@ -510,8 +510,8 @@ PUT /api/v1/admin/ai/agents/{id}/customer-access
 | Level | The bot may |
 |---|---|
 | `knowledge` (default) | answer from its knowledge scope only |
-| `read` | also read the records the person's portal role can read (`customer.record.types`, `.list`, `.get`) |
-| `full` | also create, change and remove records as that role allows (`customer.record.create`, `.update`, `.delete`) |
+| `read` | also read the records the person's portal role can read (`customer.record.types`, `.list`, `.get`); a signed-in customer's open invoices, subscriptions, saved payment methods, orders and their tracking, the shop and cart; and list the services their role was given |
+| `full` | also create, change and remove records as that role allows (`customer.record.create`, `.update`, `.delete`); for a signed-in customer pay an invoice by link, change or cancel a subscription, remove a saved payment method, change the cart, check out and review a product; and start the services their role was given |
 
 - **A signed-in customer.** The bot has exactly that customer's portal role: the same rows, the same
   fields, and changes recorded under the customer's name. Nothing the bot is told can widen it, and a
@@ -536,6 +536,35 @@ PUT /api/v1/admin/ai/agents/{id}/customer-access
   change was proposed under lasts: after an idle sign-out or a portal sign-out it is refused, and
   signing out of the chat drops whatever was waiting. To let one action run without asking, set
   its autonomy level for the agent.
+- **What else a customer can do (N18-T4).** The bot does what the customer can do on the portal
+  with the same code the portal's routes run (`attome_portal::customer_tasks`):
+  `customer.invoice.open` and `.pay`, `customer.subscription.list`, `.change_quantity` and `.cancel`,
+  `customer.payment_method.list` and `.remove`, `customer.order.list` and `.track`, and
+  `customer.shop.catalogue`, `.cart`, `.set_cart_line`, `.checkout` and `.review`. The account is
+  always the signed-in customer's own; an argument names an invoice, order or product, never a
+  person, and another customer's item answers as if it did not exist. Each is off while its module
+  or portal setting is off. A payment is a payment link the customer opens: the chat never takes a
+  card detail. A visitor has no account, so none of these. Which portal routes have no bot action,
+  and why (sign-in and passwords, sessions, profile and consents, privacy requests, a partner's back
+  office, guest checkout, files, public pages), is listed in
+  `attome_ai::actions::customer_tasks::PORTAL_PARITY`; a test fails when a new portal route is in
+  neither list.
+- **Services a role may start.** An administrator gives a portal role published flows and custom
+  actions one by one; none by default:
+
+  ```http
+  PUT    /api/v1/admin/webportals/{id}/roles/{role_id}/flows/flow/book_visit
+  PUT    /api/v1/admin/webportals/{id}/roles/{role_id}/flows/custom_action/custom.request_quote
+  DELETE /api/v1/admin/webportals/{id}/roles/{role_id}/flows/flow/book_visit
+  GET    /api/v1/admin/webportals/{id}/roles/{role_id}/flows
+  ```
+
+  `customer.flow.list` shows the person what their role was given (a custom action with its
+  description and input schema), and `customer.flow.run` starts one after they confirm. It runs as
+  the portal's service user, and the server writes who is asking into the flow's context under
+  `_portal` (`webportal_id`, `signed_in`, `portal_user_id`, `account_id`, `agent_session_id`),
+  replacing anything the model put there. Give the visitor role a service to let people who are not
+  signed in start it.
 - Special-category fields (health, religion and the like) are never given to the model. One chat makes
   at most 50 changes of each kind a day and 10 a minute.
 - **Signing in on WhatsApp and SMS.** With `"channel_sign_in": true` (off by default; on the Customers

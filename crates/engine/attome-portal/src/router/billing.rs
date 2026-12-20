@@ -41,7 +41,6 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::fulfilment::account_of;
 use super::{authenticate, portal_for, whole_list};
 
 /// My subscriptions
@@ -65,38 +64,22 @@ async fn my_subscriptions(
     Path(keyword): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<attome_types::PaginatedResponse<PortalSubscription>>, AppError> {
-    if !state.modules.load().has(attome_modules::MODULE_BILLING)
-        || !attome_billing::subscription::portal::portal_on(&state)
-    {
-        return Err(AppError::NotFound);
-    }
-    let portal = portal_for(&state, &keyword).await?;
-    let principal = authenticate(&state, &portal, &headers, false).await?;
-    let account = account_of(&state, principal.user_id)
-        .await?
-        .ok_or(AppError::NotFound)?;
+    let principal = principal(&state, &keyword, &headers).await?;
     Ok(Json(whole_list(
-        attome_billing::subscription::portal::for_account(&state, account).await?,
+        crate::customer_tasks::subscriptions(&state, &principal).await?,
         None,
     )))
 }
 
-/// The signed-in person's account, while the payments routes are open.
-async fn payments_account(
+/// The signed-in person. What they may do is each `customer_tasks`
+/// function's own check (N18-T4), shared with the customer bot.
+async fn principal(
     state: &EngineState,
     keyword: &str,
     headers: &HeaderMap,
-) -> Result<uuid::Uuid, AppError> {
-    if !state.modules.load().has(attome_modules::MODULE_BILLING)
-        || !attome_billing::payment::portal::portal_on(state)
-    {
-        return Err(AppError::NotFound);
-    }
+) -> Result<crate::auth::PortalPrincipal, AppError> {
     let portal = portal_for(state, keyword).await?;
-    let principal = authenticate(state, &portal, headers, false).await?;
-    account_of(state, principal.user_id)
-        .await?
-        .ok_or(AppError::NotFound)
+    authenticate(state, &portal, headers, false).await
 }
 
 /// My open invoices
@@ -120,9 +103,9 @@ async fn my_open_invoices(
     Path(keyword): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<attome_types::PaginatedResponse<PortalInvoice>>, AppError> {
-    let account = payments_account(&state, &keyword, &headers).await?;
+    let principal = principal(&state, &keyword, &headers).await?;
     Ok(Json(whole_list(
-        attome_billing::payment::portal::open_invoices(&state, account).await?,
+        crate::customer_tasks::open_invoices(&state, &principal).await?,
         None,
     )))
 }
@@ -148,9 +131,9 @@ async fn my_payment_methods(
     Path(keyword): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<attome_types::PaginatedResponse<PortalPaymentMethod>>, AppError> {
-    let account = payments_account(&state, &keyword, &headers).await?;
+    let principal = principal(&state, &keyword, &headers).await?;
     Ok(Json(whole_list(
-        attome_billing::payment::portal::payment_methods(&state, account).await?,
+        crate::customer_tasks::payment_methods(&state, &principal).await?,
         None,
     )))
 }
@@ -186,35 +169,6 @@ pub struct PortalCancelled {
 }
 
 /// The account, the portal user to name and the service user's context.
-type Acting = (
-    Uuid,
-    String,
-    std::sync::Arc<attome_server::security::SecurityContext>,
-);
-
-/// The signed-in person's account, the portal user to name, and the
-/// portal's service user resolved, while the subscription routes are open.
-async fn acting(
-    state: &EngineState,
-    keyword: &str,
-    headers: &HeaderMap,
-    open: fn(&EngineState) -> bool,
-) -> Result<Acting, AppError> {
-    if !state.modules.load().has(attome_modules::MODULE_BILLING) || !open(state) {
-        return Err(AppError::NotFound);
-    }
-    let portal = portal_for(state, keyword).await?;
-    let principal = authenticate(state, &portal, headers, false).await?;
-    let account = account_of(state, principal.user_id)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    let service_user = crate::provision::service_user(&state.base.db, portal.id)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    let ctx = state.base.security.resolve_strict(service_user).await?;
-    Ok((account, format!("portal user {}", principal.user_id), ctx))
-}
-
 /// Change a subscription line's quantity
 ///
 /// F3-T13: sets one line of the signed-in person's own account's subscription to a quantity within
@@ -244,22 +198,13 @@ async fn change_quantity(
     headers: HeaderMap,
     Json(body): Json<QuantityChange>,
 ) -> Result<Json<QuantityChanged>, AppError> {
-    let (account, behalf, ctx) = acting(
+    let principal = principal(&state, &keyword, &headers).await?;
+    let done = crate::customer_tasks::change_quantity(
         &state,
-        &keyword,
-        &headers,
-        attome_billing::subscription::portal::portal_on,
-    )
-    .await?;
-    let quantity = attome_billing::subscription::portal::parse_quantity(&body.quantity)?;
-    let done = attome_billing::subscription::portal::change_quantity(
-        &state,
-        &ctx,
-        &behalf,
-        account,
+        &principal,
         id,
         body.line_id,
-        quantity,
+        &body.quantity,
     )
     .await?;
     Ok(Json(QuantityChanged {
@@ -297,22 +242,9 @@ async fn cancel(
     headers: HeaderMap,
     Json(body): Json<PortalCancel>,
 ) -> Result<Json<PortalCancelled>, AppError> {
-    let (account, behalf, ctx) = acting(
-        &state,
-        &keyword,
-        &headers,
-        attome_billing::subscription::portal::portal_on,
-    )
-    .await?;
-    let ends_on = attome_billing::subscription::portal::cancel_at_term_end(
-        &state,
-        &ctx,
-        &behalf,
-        account,
-        id,
-        body.reason.trim(),
-    )
-    .await?;
+    let principal = principal(&state, &keyword, &headers).await?;
+    let ends_on =
+        crate::customer_tasks::cancel_subscription(&state, &principal, id, &body.reason).await?;
     Ok(Json(PortalCancelled { ends_on }))
 }
 
@@ -341,15 +273,9 @@ async fn pay_invoice(
     Path((keyword, id)): Path<(String, Uuid)>,
     headers: HeaderMap,
 ) -> Result<Json<attome_billing::payment::link::LinkCreated>, AppError> {
-    let (account, behalf, ctx) = acting(
-        &state,
-        &keyword,
-        &headers,
-        attome_billing::payment::portal::portal_on,
-    )
-    .await?;
+    let principal = principal(&state, &keyword, &headers).await?;
     Ok(Json(
-        attome_billing::payment::portal::pay_invoice(&state, &ctx, &behalf, account, id).await?,
+        crate::customer_tasks::pay_invoice(&state, &principal, id).await?,
     ))
 }
 
@@ -377,14 +303,8 @@ async fn remove_method(
     Path((keyword, id)): Path<(String, Uuid)>,
     headers: HeaderMap,
 ) -> Result<axum::http::StatusCode, AppError> {
-    let (account, behalf, ctx) = acting(
-        &state,
-        &keyword,
-        &headers,
-        attome_billing::payment::portal::portal_on,
-    )
-    .await?;
-    attome_billing::payment::portal::remove_method(&state, &ctx, &behalf, account, id).await?;
+    let principal = principal(&state, &keyword, &headers).await?;
+    crate::customer_tasks::remove_payment_method(&state, &principal, id).await?;
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
 

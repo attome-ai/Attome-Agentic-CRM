@@ -20,6 +20,23 @@ export const CUSTOMER_ACTIONS = [
   { id: 'customer.record.create', text: 'create' },
   { id: 'customer.record.update', text: 'update' },
   { id: 'customer.record.delete', text: 'delete' },
+  // N18-T4: the portal operations.
+  { id: 'customer.invoice.open', text: 'invoiceOpen' },
+  { id: 'customer.invoice.pay', text: 'invoicePay' },
+  { id: 'customer.subscription.list', text: 'subscriptionList' },
+  { id: 'customer.subscription.change_quantity', text: 'subscriptionQuantity' },
+  { id: 'customer.subscription.cancel', text: 'subscriptionCancel' },
+  { id: 'customer.payment_method.list', text: 'paymentMethodList' },
+  { id: 'customer.payment_method.remove', text: 'paymentMethodRemove' },
+  { id: 'customer.order.list', text: 'orderList' },
+  { id: 'customer.order.track', text: 'orderTrack' },
+  { id: 'customer.shop.catalogue', text: 'shopCatalogue' },
+  { id: 'customer.shop.cart', text: 'shopCart' },
+  { id: 'customer.shop.set_cart_line', text: 'shopSetLine' },
+  { id: 'customer.shop.checkout', text: 'shopCheckout' },
+  { id: 'customer.shop.review', text: 'shopReview' },
+  { id: 'customer.flow.list', text: 'flowList' },
+  { id: 'customer.flow.run', text: 'flowRun' },
 ] as const;
 
 /** The part of a web portal this screen shows (`provision::PortalDetail`). */

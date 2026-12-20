@@ -34,6 +34,13 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
+use super::customer_tasks::{
+    CUSTOMER_FLOW_LIST, CUSTOMER_FLOW_RUN, CUSTOMER_INVOICE_OPEN, CUSTOMER_INVOICE_PAY,
+    CUSTOMER_ORDER_LIST, CUSTOMER_ORDER_TRACK, CUSTOMER_PAYMENT_METHOD_LIST,
+    CUSTOMER_PAYMENT_METHOD_REMOVE, CUSTOMER_SHOP_CART, CUSTOMER_SHOP_CATALOGUE,
+    CUSTOMER_SHOP_CHECKOUT, CUSTOMER_SHOP_REVIEW, CUSTOMER_SHOP_SET_LINE,
+    CUSTOMER_SUBSCRIPTION_CANCEL, CUSTOMER_SUBSCRIPTION_LIST, CUSTOMER_SUBSCRIPTION_QUANTITY,
+};
 use crate::context::ActionContext;
 use crate::descriptor::{ActionDescriptor, ActionId, Effect, RetryClass, RiskTier};
 use crate::execute::{Action, ActionResult};
@@ -45,8 +52,8 @@ pub const CUSTOMER_RECORD_CREATE: &str = "customer.record.create";
 pub const CUSTOMER_RECORD_UPDATE: &str = "customer.record.update";
 pub const CUSTOMER_RECORD_DELETE: &str = "customer.record.delete";
 
-/// Every action a customer-facing bot can be given here.
-pub const CUSTOMER_ACTIONS: [&str; 6] = [
+/// The record actions here.
+pub const RECORD_ACTIONS: [&str; 6] = [
     CUSTOMER_RECORD_TYPES,
     CUSTOMER_RECORD_LIST,
     CUSTOMER_RECORD_GET,
@@ -55,16 +62,63 @@ pub const CUSTOMER_ACTIONS: [&str; 6] = [
     CUSTOMER_RECORD_DELETE,
 ];
 
-/// The ones that change something, which the customer confirms.
-pub const CUSTOMER_WRITES: [&str; 3] = [
+/// The record writes, which the customer confirms.
+pub const RECORD_WRITES: [&str; 3] = [
     CUSTOMER_RECORD_CREATE,
     CUSTOMER_RECORD_UPDATE,
     CUSTOMER_RECORD_DELETE,
 ];
 
+/// Every action a customer-facing bot can be given: the record actions here
+/// and the portal operations of `customer_tasks` (N18-T4).
+pub const CUSTOMER_ACTIONS: [&str; 22] = [
+    CUSTOMER_RECORD_TYPES,
+    CUSTOMER_RECORD_LIST,
+    CUSTOMER_RECORD_GET,
+    CUSTOMER_RECORD_CREATE,
+    CUSTOMER_RECORD_UPDATE,
+    CUSTOMER_RECORD_DELETE,
+    CUSTOMER_INVOICE_OPEN,
+    CUSTOMER_INVOICE_PAY,
+    CUSTOMER_SUBSCRIPTION_LIST,
+    CUSTOMER_SUBSCRIPTION_QUANTITY,
+    CUSTOMER_SUBSCRIPTION_CANCEL,
+    CUSTOMER_PAYMENT_METHOD_LIST,
+    CUSTOMER_PAYMENT_METHOD_REMOVE,
+    CUSTOMER_ORDER_LIST,
+    CUSTOMER_ORDER_TRACK,
+    CUSTOMER_SHOP_CATALOGUE,
+    CUSTOMER_SHOP_CART,
+    CUSTOMER_SHOP_SET_LINE,
+    CUSTOMER_SHOP_CHECKOUT,
+    CUSTOMER_SHOP_REVIEW,
+    CUSTOMER_FLOW_LIST,
+    CUSTOMER_FLOW_RUN,
+];
+
+/// Every customer write the customer confirms in the chat first.
+pub const CUSTOMER_WRITES: [&str; 11] = [
+    CUSTOMER_RECORD_CREATE,
+    CUSTOMER_RECORD_UPDATE,
+    CUSTOMER_RECORD_DELETE,
+    CUSTOMER_INVOICE_PAY,
+    CUSTOMER_SHOP_SET_LINE,
+    CUSTOMER_SUBSCRIPTION_QUANTITY,
+    CUSTOMER_SUBSCRIPTION_CANCEL,
+    CUSTOMER_PAYMENT_METHOD_REMOVE,
+    CUSTOMER_SHOP_CHECKOUT,
+    CUSTOMER_SHOP_REVIEW,
+    CUSTOMER_FLOW_RUN,
+];
+
 /// Whether `id` acts for a portal customer or visitor.
 pub fn is_customer_action(id: &str) -> bool {
     CUSTOMER_ACTIONS.contains(&id)
+}
+
+/// Whether `id` is one of the record actions here.
+pub fn is_record_action(id: &str) -> bool {
+    RECORD_ACTIONS.contains(&id)
 }
 
 /// Writes of one kind a chat may make in a day and in a minute.
@@ -614,15 +668,26 @@ mod tests {
     #[test]
     fn every_customer_action_is_registered_and_every_write_asks() {
         let descriptors = descriptors();
-        assert_eq!(descriptors.len(), CUSTOMER_ACTIONS.len());
+        assert_eq!(descriptors.len(), RECORD_ACTIONS.len());
         for d in &descriptors {
             let id = d.id.as_str();
-            assert!(is_customer_action(id), "{id}");
-            let writes = CUSTOMER_WRITES.contains(&id);
+            assert!(is_record_action(id) && is_customer_action(id), "{id}");
+            let writes = RECORD_WRITES.contains(&id);
             assert_eq!(d.effect == Effect::Write, writes, "{id}");
             assert_eq!(d.agent_must_confirm, writes, "{id}");
         }
         assert!(!is_customer_action("record.delete"));
+        // The two lists are the records' and the tasks', nothing else.
+        assert_eq!(
+            CUSTOMER_ACTIONS.len(),
+            RECORD_ACTIONS.len() + super::super::customer_tasks::TASK_ACTIONS.len()
+        );
+        for id in super::super::customer_tasks::TASK_ACTIONS {
+            assert!(is_customer_action(id), "{id}");
+        }
+        for id in super::super::customer_tasks::TASK_CONFIRMED {
+            assert!(CUSTOMER_WRITES.contains(&id), "{id}");
+        }
     }
 
     #[test]

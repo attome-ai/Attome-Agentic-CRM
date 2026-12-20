@@ -1043,3 +1043,168 @@ pub async fn list_entity_configs(
         })
         .collect())
 }
+
+// ── Flows a role may run through the customer bot (N18-T4, N18-T9) ───────────
+
+/// What a portal role may run through the customer bot: a published flow or a
+/// custom action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FlowKind {
+    /// A published workflow definition, by logical name.
+    Flow,
+    /// A published custom action, by id (`custom.<name>`).
+    CustomAction,
+}
+
+impl FlowKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Flow => "flow",
+            Self::CustomAction => "custom_action",
+        }
+    }
+
+    pub fn parse(text: &str) -> Result<Self, AppError> {
+        match text {
+            "flow" => Ok(Self::Flow),
+            "custom_action" => Ok(Self::CustomAction),
+            _ => Err(AppError::Validation(
+                "kind: `flow` or `custom_action`".into(),
+            )),
+        }
+    }
+}
+
+/// One flow or custom action a role was given.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct RoleFlow {
+    pub kind: FlowKind,
+    pub name: String,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Checks a name a role may be given. Pure.
+pub fn check_flow_name(kind: FlowKind, name: &str) -> Result<(), AppError> {
+    let plain = !name.is_empty()
+        && name.len() <= 200
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.');
+    let shaped = match kind {
+        FlowKind::Flow => !name.contains('.'),
+        FlowKind::CustomAction => name.starts_with("custom.") && name.len() > "custom.".len(),
+    };
+    if plain && shaped {
+        Ok(())
+    } else {
+        Err(AppError::Validation(match kind {
+            FlowKind::Flow => "name: a flow's logical name (lower case, digits and _)".into(),
+            FlowKind::CustomAction => {
+                "name: a custom action's id, such as custom.book_visit".into()
+            }
+        }))
+    }
+}
+
+/// Gives role `role_id` of portal `portal_id` one flow or custom action.
+/// Giving it again changes nothing.
+pub async fn give_flow(
+    conn: &mut PgConnection,
+    portal_id: Uuid,
+    role_id: Uuid,
+    kind: FlowKind,
+    name: &str,
+    by: Uuid,
+) -> Result<(), AppError> {
+    check_flow_name(kind, name)?;
+    ensure_role_in_portal(conn, portal_id, role_id).await?;
+    sqlx::query(
+        "INSERT INTO webportal_role_flow (role_id, kind, name, created_by) \
+         VALUES ($1, $2, $3, $4) ON CONFLICT (role_id, kind, name) DO NOTHING",
+    )
+    .bind(role_id)
+    .bind(kind.as_str())
+    .bind(name)
+    .bind(by)
+    .execute(&mut *conn)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(())
+}
+
+/// Takes one flow or custom action away from a role; `NotFound` when it did
+/// not have it.
+pub async fn take_flow(
+    conn: &mut PgConnection,
+    portal_id: Uuid,
+    role_id: Uuid,
+    kind: FlowKind,
+    name: &str,
+) -> Result<(), AppError> {
+    ensure_role_in_portal(conn, portal_id, role_id).await?;
+    let taken = sqlx::query(
+        "DELETE FROM webportal_role_flow WHERE role_id = $1 AND kind = $2 AND name = $3",
+    )
+    .bind(role_id)
+    .bind(kind.as_str())
+    .bind(name)
+    .execute(&mut *conn)
+    .await
+    .map_err(AppError::internal)?;
+    if taken.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
+}
+
+/// What role `role_id` was given, by kind and name. The caller has checked
+/// the role belongs to the portal it serves.
+pub async fn role_flows(conn: &mut PgConnection, role_id: Uuid) -> Result<Vec<RoleFlow>, AppError> {
+    let rows: Vec<(String, String, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
+        "SELECT kind, name, created_at FROM webportal_role_flow \
+          WHERE role_id = $1 ORDER BY kind, name LIMIT 500",
+    )
+    .bind(role_id)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(AppError::internal)?;
+    rows.into_iter()
+        .map(|(kind, name, created_at)| {
+            Ok(RoleFlow {
+                kind: FlowKind::parse(&kind)?,
+                name,
+                created_at,
+            })
+        })
+        .collect()
+}
+
+/// What role `role_id` of portal `portal_id` was given, for the admin API.
+pub async fn list_flows(
+    conn: &mut PgConnection,
+    portal_id: Uuid,
+    role_id: Uuid,
+) -> Result<Vec<RoleFlow>, AppError> {
+    ensure_role_in_portal(conn, portal_id, role_id).await?;
+    role_flows(conn, role_id).await
+}
+
+#[cfg(test)]
+mod flow_tests {
+    use super::*;
+
+    #[test]
+    fn a_role_is_given_a_plain_flow_or_custom_action_name() {
+        assert!(check_flow_name(FlowKind::Flow, "book_visit").is_ok());
+        assert!(check_flow_name(FlowKind::CustomAction, "custom.book_visit").is_ok());
+        assert!(check_flow_name(FlowKind::Flow, "custom.book_visit").is_err());
+        assert!(check_flow_name(FlowKind::CustomAction, "book_visit").is_err());
+        assert!(check_flow_name(FlowKind::CustomAction, "custom.").is_err());
+        assert!(check_flow_name(FlowKind::Flow, "").is_err());
+        assert!(check_flow_name(FlowKind::Flow, "Book Visit").is_err());
+        assert!(check_flow_name(FlowKind::Flow, "x'; drop").is_err());
+        assert_eq!(FlowKind::parse("flow").unwrap(), FlowKind::Flow);
+        assert!(FlowKind::parse("record").is_err());
+    }
+}

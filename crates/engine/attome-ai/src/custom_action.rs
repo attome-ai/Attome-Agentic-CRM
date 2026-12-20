@@ -358,6 +358,22 @@ pub fn validate_args(schema_text: &str, args: &Value) -> Vec<attome_types::Field
     errors
 }
 
+impl CustomAction {
+    /// What the action is, as the registry offers it.
+    pub(crate) fn descriptor(&self) -> &'static ActionDescriptor {
+        self.descriptor
+    }
+
+    /// The published flow it starts; `None` for an extension, which cannot
+    /// run yet.
+    pub(crate) fn flow(&self) -> Option<&str> {
+        match &self.implementation {
+            Implementation::Flow(flow) => Some(flow),
+            Implementation::Extension(_) => None,
+        }
+    }
+}
+
 /// The loaded custom action named `id`.
 pub fn get(id: &str) -> Option<&'static CustomAction> {
     CURRENT.load().by_id.get(id).copied()

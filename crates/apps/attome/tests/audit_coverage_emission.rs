@@ -4185,6 +4185,28 @@ async fn drive(fx: &Fx, key: &str) -> Option<(Request<Body>, Option<StatusCode>)
             assert!(res.status().is_success(), "grant: {}", res.status());
             request("DELETE", &uri, t, None)
         }
+        "PUT /api/v1/admin/webportals/{id}/roles/{role_id}/flows/{kind}/{name}" => {
+            let (portal, role) = portal_role(fx).await;
+            request(
+                "PUT",
+                &format!("/api/v1/admin/webportals/{portal}/roles/{role}/flows/flow/book_visit"),
+                t,
+                None,
+            )
+        }
+        "DELETE /api/v1/admin/webportals/{id}/roles/{role_id}/flows/{kind}/{name}" => {
+            let (portal, role) = portal_role(fx).await;
+            let uri =
+                format!("/api/v1/admin/webportals/{portal}/roles/{role}/flows/flow/book_visit");
+            let res = fx
+                .app
+                .clone()
+                .oneshot(request("PUT", &uri, t, None))
+                .await
+                .expect("give");
+            assert!(res.status().is_success(), "give: {}", res.status());
+            request("DELETE", &uri, t, None)
+        }
         "PUT /api/v1/admin/webportals/{id}/users/{user_id}/role" => {
             let (portal, role) = portal_role(fx).await;
             let user = admin(

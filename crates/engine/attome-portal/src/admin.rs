@@ -1392,6 +1392,147 @@ async fn reject_erasure_request(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// List what a portal role may run through the customer bot
+///
+/// N18-T4/T9: the published flows and custom actions given to the role, one by one; none by
+/// default. A signed-in customer's bot runs those of their role, a visitor's those of the
+/// portal's visitor role. Role administrators only.
+#[utoipa::path(
+    get,
+    operation_id = "portal_admin_list_role_flows",
+    path = "/api/v1/admin/webportals/{id}/roles/{role_id}/flows",
+    tag = "admin-security",
+    params(
+        ("id" = Uuid, Path, description = "Web portal id"),
+        ("role_id" = Uuid, Path, description = "Portal role id"),
+    ),
+    responses(
+        (status = 200, description = "What the role was given (one page)", body = PaginatedResponse<crate::roles::RoleFlow>),
+        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
+        (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
+        (status = 404, description = "No such role in this portal", body = ErrorResponse),
+    ),
+    security(("session_cookie" = []), ("api_key" = [])),
+)]
+async fn list_role_flows(
+    State(state): State<EngineState>,
+    _ctx: Authorized<Privilege<area::Roles>>,
+    Path((id, role_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<PaginatedResponse<crate::roles::RoleFlow>>, AppError> {
+    let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
+    let items = crate::roles::list_flows(&mut conn, id, role_id).await?;
+    let total = i64::try_from(items.len()).map_err(AppError::internal)?;
+    Ok(Json(PaginatedResponse {
+        page_size: total.max(1),
+        items,
+        total,
+        page: 1,
+        warnings: Vec::new(),
+    }))
+}
+
+/// Let a portal role run a flow or custom action through the customer bot
+///
+/// N18-T4/T9: gives the role one published flow (`kind` = `flow`, its logical name) or custom
+/// action (`custom_action`, its `custom.<name>` id). The bot runs it as the portal's service
+/// user after the customer confirms, with who they are filled in by the server. Giving it again
+/// changes nothing. Role administrators only. Audited.
+#[utoipa::path(
+    put,
+    operation_id = "portal_admin_give_role_flow",
+    path = "/api/v1/admin/webportals/{id}/roles/{role_id}/flows/{kind}/{name}",
+    tag = "admin-security",
+    params(
+        ("id" = Uuid, Path, description = "Web portal id"),
+        ("role_id" = Uuid, Path, description = "Portal role id"),
+        ("kind" = String, Path, description = "`flow` or `custom_action`"),
+        ("name" = String, Path, description = "The flow's logical name or the custom action's id"),
+    ),
+    extensions(("x-audit" = json!(x_audit(&[(AuditCategory::Access, AuditOperation::Grant)])))),
+    responses(
+        (status = 204, description = "Given"),
+        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
+        (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
+        (status = 404, description = "No such role in this portal", body = ErrorResponse),
+        (status = 422, description = "Not a kind, or not a name of that kind", body = ErrorResponse),
+    ),
+    security(("session_cookie" = []), ("api_key" = [])),
+)]
+async fn give_role_flow(
+    State(state): State<EngineState>,
+    ctx: Authorized<Privilege<area::Roles>>,
+    Path((id, role_id, kind, name)): Path<(Uuid, Uuid, String, String)>,
+) -> Result<StatusCode, AppError> {
+    let kind = crate::roles::FlowKind::parse(&kind)?;
+    crate::roles::check_flow_name(kind, &name)?;
+    let mut tx = SecurityTx::begin(
+        &state,
+        event(
+            MandatoryCategory::Access,
+            AuditOperation::Grant,
+            ctx.user_id,
+            "webportal_role",
+            Some(role_id),
+        )
+        .named(format!("portal bot may run {} {name}", kind.as_str())),
+    )
+    .await?;
+    crate::roles::give_flow(&mut tx, id, role_id, kind, &name, ctx.user_id).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Stop a portal role running a flow or custom action through the customer bot
+///
+/// N18-T4/T9: the role's bot can no longer run it, from the next call. Role administrators only.
+/// Audited.
+#[utoipa::path(
+    delete,
+    operation_id = "portal_admin_take_role_flow",
+    path = "/api/v1/admin/webportals/{id}/roles/{role_id}/flows/{kind}/{name}",
+    tag = "admin-security",
+    params(
+        ("id" = Uuid, Path, description = "Web portal id"),
+        ("role_id" = Uuid, Path, description = "Portal role id"),
+        ("kind" = String, Path, description = "`flow` or `custom_action`"),
+        ("name" = String, Path, description = "The flow's logical name or the custom action's id"),
+    ),
+    extensions(("x-audit" = json!(x_audit(&[(AuditCategory::Access, AuditOperation::Revoke)])))),
+    responses(
+        (status = 204, description = "Taken away"),
+        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
+        (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
+        (status = 404, description = "The role did not have it, or no such role in this portal", body = ErrorResponse),
+        (status = 422, description = "Not a kind", body = ErrorResponse),
+    ),
+    security(("session_cookie" = []), ("api_key" = [])),
+)]
+async fn take_role_flow(
+    State(state): State<EngineState>,
+    ctx: Authorized<Privilege<area::Roles>>,
+    Path((id, role_id, kind, name)): Path<(Uuid, Uuid, String, String)>,
+) -> Result<StatusCode, AppError> {
+    let kind = crate::roles::FlowKind::parse(&kind)?;
+    let mut tx = SecurityTx::begin(
+        &state,
+        event(
+            MandatoryCategory::Access,
+            AuditOperation::Revoke,
+            ctx.user_id,
+            "webportal_role",
+            Some(role_id),
+        )
+        .named(format!(
+            "portal bot may no longer run {} {name}",
+            kind.as_str()
+        )),
+    )
+    .await?;
+    crate::roles::take_flow(&mut tx, id, role_id, kind, &name).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub fn routes() -> Router<EngineState> {
     Router::new()
         .route(
@@ -1460,6 +1601,14 @@ pub fn routes() -> Router<EngineState> {
             axum::routing::put(put_grant).delete(delete_grant),
         )
         .route(
+            "/api/v1/admin/webportals/{id}/roles/{role_id}/flows",
+            get(list_role_flows),
+        )
+        .route(
+            "/api/v1/admin/webportals/{id}/roles/{role_id}/flows/{kind}/{name}",
+            axum::routing::put(give_role_flow).delete(take_role_flow),
+        )
+        .route(
             "/api/v1/admin/webportals/{id}/users/{user_id}/role",
             axum::routing::put(assign_role).delete(unassign_role),
         )
@@ -1483,6 +1632,9 @@ pub fn routes() -> Router<EngineState> {
     create_role,
     put_grant,
     delete_grant,
+    list_role_flows,
+    give_role_flow,
+    take_role_flow,
     assign_role,
     put_entity_config,
     list_portals,

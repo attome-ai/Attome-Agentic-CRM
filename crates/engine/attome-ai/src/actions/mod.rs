@@ -50,6 +50,7 @@ pub mod contract;
 /// P7-T10: a dashboard number explained in words.
 /// N18-T3/T9: customer.record.*, what a bot does for a portal customer or visitor.
 pub mod customer_records;
+pub mod customer_tasks;
 pub mod dashboard_explain;
 /// E6-T12: deliverability explanation and a cleaner segment draft.
 pub mod deliverability;
@@ -226,6 +227,7 @@ pub fn all() -> Vec<ActionDescriptor> {
     all.push(crate::builder::explain::descriptor());
     all.extend(record_write::descriptors());
     all.extend(customer_records::descriptors());
+    all.extend(customer_tasks::descriptors());
     all.extend(bulk::descriptors());
     all.extend(mass_operation::descriptors());
     all.extend(transition::descriptors());
@@ -357,6 +359,7 @@ pub(crate) fn all_executors() -> Vec<Box<dyn crate::execute::Action>> {
     all.push(Box::new(crate::builder::explain::BuilderExplain));
     all.extend(record_write::executors());
     all.extend(customer_records::executors());
+    all.extend(customer_tasks::executors());
     all.extend(bulk::executors());
     all.extend(mass_operation::executors());
     all.push(Box::new(transition::RecordTransitions));

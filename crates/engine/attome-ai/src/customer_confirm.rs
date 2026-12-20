@@ -148,6 +148,11 @@ fn shown(value: &Value) -> String {
 /// meant. How to answer comes first, so a channel that cuts long messages
 /// cannot cut it off. Pure.
 fn question(action: &str, args: &Value, target: &str, arabic: bool) -> String {
+    let ask = if arabic { ASK_ARABIC } else { ASK };
+    // N18-T4: a portal operation's line, from its stored arguments.
+    if let Some(line) = crate::actions::customer_tasks::confirm_line(action, args, arabic) {
+        return format!("{ask}\n\n{line}");
+    }
     let entity = args
         .get("entity")
         .and_then(Value::as_str)
@@ -163,7 +168,6 @@ fn question(action: &str, args: &Value, target: &str, arabic: bool) -> String {
                 .collect()
         })
         .unwrap_or_default();
-    let ask = if arabic { ASK_ARABIC } else { ASK };
     let what = match (arabic, action) {
         (false, CUSTOMER_RECORD_CREATE) => "Create",
         (false, CUSTOMER_RECORD_UPDATE) => "Change",

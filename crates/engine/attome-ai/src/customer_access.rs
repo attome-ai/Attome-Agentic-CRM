@@ -46,8 +46,8 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::actions::customer_records::{
-    CUSTOMER_ACTIONS, CUSTOMER_RECORD_CREATE, CUSTOMER_RECORD_DELETE, CUSTOMER_RECORD_GET,
-    CUSTOMER_RECORD_LIST, CUSTOMER_RECORD_TYPES, CUSTOMER_RECORD_UPDATE,
+    CUSTOMER_ACTIONS, CUSTOMER_RECORD_CREATE, CUSTOMER_RECORD_GET, CUSTOMER_RECORD_LIST,
+    CUSTOMER_RECORD_TYPES,
 };
 use crate::session::AgentSession;
 
@@ -183,31 +183,33 @@ impl From<AccessRow> for CustomerAccess {
 /// A visitor never changes or deletes: without an account there is nobody to
 /// tie an existing record to.
 fn actions_for(level: AccessLevel, signed_in: bool, blocked: &[String]) -> Vec<&'static str> {
-    let given: &[&'static str] = match (level, signed_in) {
-        (AccessLevel::Knowledge, _) => &[],
-        (AccessLevel::Read, _) => &[
-            CUSTOMER_RECORD_TYPES,
-            CUSTOMER_RECORD_LIST,
-            CUSTOMER_RECORD_GET,
-        ],
-        (AccessLevel::Full, false) => &[
-            CUSTOMER_RECORD_TYPES,
-            CUSTOMER_RECORD_LIST,
-            CUSTOMER_RECORD_GET,
-            CUSTOMER_RECORD_CREATE,
-        ],
-        (AccessLevel::Full, true) => &[
-            CUSTOMER_RECORD_TYPES,
-            CUSTOMER_RECORD_LIST,
-            CUSTOMER_RECORD_GET,
-            CUSTOMER_RECORD_CREATE,
-            CUSTOMER_RECORD_UPDATE,
-            CUSTOMER_RECORD_DELETE,
-        ],
+    use crate::actions::customer_tasks::{CUSTOMER_FLOW_LIST, CUSTOMER_FLOW_RUN, TASK_READS};
+    const RECORD_READS: [&str; 3] = [
+        CUSTOMER_RECORD_TYPES,
+        CUSTOMER_RECORD_LIST,
+        CUSTOMER_RECORD_GET,
+    ];
+    let given: Vec<&'static str> = match (level, signed_in) {
+        (AccessLevel::Knowledge, _) => Vec::new(),
+        // A visitor has no account: no bill, order or cart, only the flows
+        // the portal's visitor role was given (N18-T9).
+        (AccessLevel::Read, false) => RECORD_READS
+            .into_iter()
+            .chain([CUSTOMER_FLOW_LIST])
+            .collect(),
+        (AccessLevel::Read, true) => RECORD_READS.into_iter().chain(TASK_READS).collect(),
+        (AccessLevel::Full, false) => RECORD_READS
+            .into_iter()
+            .chain([
+                CUSTOMER_RECORD_CREATE,
+                CUSTOMER_FLOW_LIST,
+                CUSTOMER_FLOW_RUN,
+            ])
+            .collect(),
+        (AccessLevel::Full, true) => CUSTOMER_ACTIONS.to_vec(),
     };
     given
-        .iter()
-        .copied()
+        .into_iter()
         .filter(|action| !blocked.iter().any(|b| b == action))
         .collect()
 }
@@ -869,6 +871,35 @@ pub(crate) fn openapi_fragment() -> utoipa::openapi::OpenApi {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::actions::customer_records::{CUSTOMER_RECORD_DELETE, CUSTOMER_RECORD_UPDATE};
+    use crate::actions::customer_tasks::{
+        CUSTOMER_FLOW_LIST, CUSTOMER_FLOW_RUN, CUSTOMER_INVOICE_OPEN, CUSTOMER_INVOICE_PAY,
+        CUSTOMER_SHOP_CHECKOUT,
+    };
+
+    // N18-T4: read gives the portal reads, full everything; a visitor has no
+    // account, so only the flows of the visitor role.
+    #[test]
+    fn the_portal_operations_follow_the_level() {
+        let read = actions_for(AccessLevel::Read, true, &[]);
+        assert!(read.contains(&CUSTOMER_INVOICE_OPEN));
+        assert!(!read.contains(&CUSTOMER_INVOICE_PAY));
+        assert!(!read.contains(&CUSTOMER_SHOP_CHECKOUT));
+        let full = actions_for(
+            AccessLevel::Full,
+            true,
+            &[CUSTOMER_SHOP_CHECKOUT.to_owned()],
+        );
+        assert!(full.contains(&CUSTOMER_INVOICE_PAY));
+        assert!(!full.contains(&CUSTOMER_SHOP_CHECKOUT));
+        let visitor = actions_for(AccessLevel::Full, false, &[]);
+        assert!(visitor.contains(&CUSTOMER_FLOW_RUN));
+        assert!(!visitor.contains(&CUSTOMER_INVOICE_OPEN));
+        let browsing = actions_for(AccessLevel::Read, false, &[]);
+        assert!(browsing.contains(&CUSTOMER_FLOW_LIST));
+        assert!(!browsing.contains(&CUSTOMER_FLOW_RUN));
+        assert!(actions_for(AccessLevel::Knowledge, true, &[]).is_empty());
+    }
 
     #[test]
     fn knowledge_gives_no_record_action_to_anyone() {

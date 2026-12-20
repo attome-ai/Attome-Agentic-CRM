@@ -42,7 +42,6 @@ use std::net::SocketAddr;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::fulfilment::account_of;
 use super::{
     authenticate, budget, check_same_origin, portal_browse_budget, portal_budget, portal_for,
 };
@@ -50,23 +49,16 @@ use super::{
 /// Guest checkout starts and confirms per address and minute.
 const GUEST_IP_RPM: i32 = 10;
 
-/// The signed-in portal user and their account, while the shop is open.
+/// The signed-in portal user, for the shop routes. Whether the shop is open
+/// and the person has an account is each `customer_tasks` function's own
+/// check (N18-T4), shared with the customer bot.
 async fn shopper(
     state: &EngineState,
     keyword: &str,
     headers: &HeaderMap,
-) -> Result<(crate::provision::PortalDetail, Uuid, Uuid), AppError> {
-    if !state.modules.load().has(attome_modules::MODULE_SALES)
-        || !attome_sales::commerce::enabled(state)
-    {
-        return Err(AppError::NotFound);
-    }
+) -> Result<crate::auth::PortalPrincipal, AppError> {
     let portal = portal_for(state, keyword).await?;
-    let principal = authenticate(state, &portal, headers, false).await?;
-    let account = account_of(state, principal.user_id)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    Ok((portal, principal.user_id, account))
+    authenticate(state, &portal, headers, false).await
 }
 
 /// F8-T6: a coupon to apply at checkout.
@@ -105,9 +97,9 @@ async fn catalogue(
     Query(q): Query<CatalogueQuery>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<CatalogueItem>>, AppError> {
-    let (_, _, account) = shopper(&state, &keyword, &headers).await?;
+    let principal = shopper(&state, &keyword, &headers).await?;
     Ok(Json(
-        attome_sales::commerce::catalogue(&state, account, q.search.as_deref()).await?,
+        crate::customer_tasks::catalogue(&state, &principal, q.search.as_deref()).await?,
     ))
 }
 
@@ -131,10 +123,8 @@ async fn my_cart(
     Path(keyword): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Cart>, AppError> {
-    let (_, user, account) = shopper(&state, &keyword, &headers).await?;
-    Ok(Json(
-        attome_sales::commerce::cart(&state, user, account).await?,
-    ))
+    let principal = shopper(&state, &keyword, &headers).await?;
+    Ok(Json(crate::customer_tasks::cart(&state, &principal).await?))
 }
 
 /// A cart line's quantity.
@@ -176,10 +166,9 @@ async fn set_line(
     headers: HeaderMap,
     Json(body): Json<CartQuantity>,
 ) -> Result<Json<Cart>, AppError> {
-    let (_, user, account) = shopper(&state, &keyword, &headers).await?;
-    let quantity = attome_billing::subscription::portal::parse_quantity(&body.quantity)?;
+    let principal = shopper(&state, &keyword, &headers).await?;
     Ok(Json(
-        attome_sales::commerce::set_line(&state, user, account, product, quantity).await?,
+        crate::customer_tasks::set_cart_line(&state, &principal, product, &body.quantity).await?,
     ))
 }
 
@@ -208,31 +197,9 @@ async fn checkout(
     Query(query): Query<CheckoutQuery>,
     headers: HeaderMap,
 ) -> Result<Json<CheckedOut>, AppError> {
-    let (portal, user, account) = shopper(&state, &keyword, &headers).await?;
-    // `shopper` found the account through the person's contact, so the
-    // column is there.
-    let contact: Option<Uuid> =
-        sqlx::query_scalar("SELECT contact_ref FROM webportal_user WHERE id = $1")
-            .bind(user)
-            .fetch_optional(&state.base.db)
-            .await
-            .map_err(AppError::internal)?
-            .flatten();
-    let service_user = crate::provision::service_user(&state.base.db, portal.id)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    let ctx = state.base.security.resolve_strict(service_user).await?;
+    let principal = shopper(&state, &keyword, &headers).await?;
     Ok(Json(
-        attome_sales::commerce::checkout(
-            &state,
-            &ctx,
-            &format!("portal user {user}"),
-            user,
-            account,
-            contact,
-            query.coupon.as_deref(),
-        )
-        .await?,
+        crate::customer_tasks::checkout(&state, &principal, query.coupon.as_deref()).await?,
     ))
 }
 
@@ -256,8 +223,10 @@ async fn my_orders(
     Path(keyword): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<ShopOrder>>, AppError> {
-    let (_, _, account) = shopper(&state, &keyword, &headers).await?;
-    Ok(Json(attome_sales::commerce::orders(&state, account).await?))
+    let principal = shopper(&state, &keyword, &headers).await?;
+    Ok(Json(
+        crate::customer_tasks::orders(&state, &principal).await?,
+    ))
 }
 
 pub(super) fn routes() -> Router<EngineState> {
@@ -327,23 +296,10 @@ async fn submit_review(
     headers: HeaderMap,
     Json(body): Json<ReviewBody>,
 ) -> Result<Json<ReviewTaken>, AppError> {
-    let (portal, user, _) = shopper(&state, &keyword, &headers).await?;
-    let contact: Uuid = sqlx::query_scalar("SELECT contact_ref FROM webportal_user WHERE id = $1")
-        .bind(user)
-        .fetch_optional(&state.base.db)
-        .await
-        .map_err(AppError::internal)?
-        .flatten()
-        .ok_or(AppError::Forbidden)?;
-    let service_user = crate::provision::service_user(&state.base.db, portal.id)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    let ctx = state.base.security.resolve_strict(service_user).await?;
-    let review_id = attome_sales::review::submit(
+    let principal = shopper(&state, &keyword, &headers).await?;
+    let review_id = crate::customer_tasks::review(
         &state,
-        &ctx,
-        &format!("portal user {user}"),
-        contact,
+        &principal,
         body.product_id,
         body.rating,
         body.body.as_deref(),

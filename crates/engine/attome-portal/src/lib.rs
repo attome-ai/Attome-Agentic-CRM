@@ -35,6 +35,8 @@ pub mod cache;
 /// D1-T3: a verified sign-up linked to its contact.
 pub mod contact_link;
 pub mod context;
+/// N18-T4: a signed-in customer's portal operations, for the routes and the bot.
+pub mod customer_tasks;
 /// G12-T3: a portal on its own domain.
 pub mod domain;
 pub mod email;

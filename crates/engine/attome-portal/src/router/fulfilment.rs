@@ -21,31 +21,6 @@ use uuid::Uuid;
 
 use super::{authenticate, portal_for};
 
-/// The account of the portal user's contact (also the subscriptions route's).
-pub(super) async fn account_of(state: &EngineState, user: Uuid) -> Result<Option<Uuid>, AppError> {
-    let installed: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM information_schema.columns \
-                         WHERE table_schema = current_schema() \
-                           AND table_name = 'webportal_user' AND column_name = 'contact_ref')",
-    )
-    .fetch_one(&state.base.db)
-    .await
-    .map_err(AppError::internal)?;
-    if !installed {
-        return Ok(None);
-    }
-    sqlx::query_scalar(
-        "SELECT c.account_ref FROM webportal_user u \
-           JOIN contact c ON c.id = u.contact_ref \
-          WHERE u.id = $1 AND (c.is_active IS NULL OR c.is_active = true)",
-    )
-    .bind(user)
-    .fetch_optional(&state.base.db)
-    .await
-    .map(Option::flatten)
-    .map_err(AppError::internal)
-}
-
 /// Where is my order
 ///
 /// F6-T15: one of the signed-in person's own account's orders, line by line, with the shipments
@@ -70,20 +45,11 @@ async fn portal_order(
     Path((keyword, order_id)): Path<(String, Uuid)>,
     headers: HeaderMap,
 ) -> Result<Json<OrderFulfilment>, AppError> {
-    if !state.modules.load().has(attome_modules::MODULE_FULFILMENT)
-        || !attome_fulfilment::customer_updates::portal_on(&state)
-    {
-        return Err(AppError::NotFound);
-    }
     let portal = portal_for(&state, &keyword).await?;
     let principal = authenticate(&state, &portal, &headers, false).await?;
-    let account = account_of(&state, principal.user_id)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    attome_fulfilment::customer_updates::portal_order(&state, account, order_id)
-        .await?
+    crate::customer_tasks::order(&state, &principal, order_id)
+        .await
         .map(Json)
-        .ok_or(AppError::NotFound)
 }
 
 pub(super) fn routes() -> Router<EngineState> {
