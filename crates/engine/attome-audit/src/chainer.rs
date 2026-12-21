@@ -194,8 +194,18 @@ pub async fn run_until_caught_up_with(
 /// `pub(crate)`) since the `audit_chainer` bin also uses it to know which
 /// organizations to lag-check each poll — see `crate::verify::lag`.
 pub async fn pending_organizations(db: &DbPool) -> Result<Vec<Uuid>, AppError> {
+    // AA2-T1: a skip scan over `audit_ingest_org_id_idx` (migration 0416),
+    // one index probe per organization. `SELECT DISTINCT` read the whole
+    // table every poll: 1.5 s in scale run 50782913359.
     sqlx::query_scalar::<_, Uuid>(
-        "SELECT DISTINCT organization_ref FROM audit_ingest ORDER BY organization_ref",
+        "WITH RECURSIVE o(org) AS ( \
+             SELECT min(organization_ref) FROM audit_ingest \
+             UNION ALL \
+             SELECT (SELECT min(i.organization_ref) FROM audit_ingest i \
+                      WHERE i.organization_ref > o.org) \
+               FROM o WHERE o.org IS NOT NULL \
+         ) \
+         SELECT org FROM o WHERE org IS NOT NULL ORDER BY org",
     )
     .fetch_all(db)
     .await
