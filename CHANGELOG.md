@@ -976,6 +976,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- The audit chainer could chain past an audit event whose transaction was still open, losing it: a transaction that took its transaction id earlier but wrote its audit row later passed the xmin watermark. It now drains only ids below the start of the oldest open writing transaction (five seconds back while a session it cannot see is connected), and an audit write takes its transaction id before its row id. Found by the recovery drill's audit-chain check ("contains 313 rows, expected 312").
 - `attome verify-audit-chain` (and the recovery drill's audit-chain check) reads the chain 5,000 headers at a time instead of the whole `audit_header` table in one statement, which passed the statement timeout at a million audit events and held every header in memory.
 - A failed `pg_dump` or `pg_restore` (`attome backup now`, `attome restore`, the recovery drill) now reports its error lines; only the last line was kept, and a blank one gave no reason at all.
 - A command given `--config <path>` (`attome drill recover`, `drill restore` and the others that take it) looks for backups in the `backups` folder next to that file when `backup.dir` is not set, as `attome backup now` does; it used to look beside the file `CONFIG_FILE` names, or in `./backups`.

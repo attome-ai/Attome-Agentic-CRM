@@ -97,7 +97,10 @@ where
 {
     let payload = serde_json::to_value(event).expect("serialize AuditEvent");
     sqlx::query_scalar::<_, Uuid>(
-        "INSERT INTO audit_ingest (organization_ref, payload) VALUES ($1, $2) RETURNING id",
+        "WITH x AS MATERIALIZED (SELECT pg_current_xact_id() AS xact)
+         INSERT INTO audit_ingest (organization_ref, payload, xact_id)
+         SELECT $1, $2, xact FROM x
+         RETURNING id",
     )
     .bind(event.organization_ref)
     .bind(payload)
@@ -212,6 +215,92 @@ async fn chainer_withholds_a_committed_row_while_an_older_transaction_is_still_o
         report.errors
     );
     assert_eq!(report.pending_ingest, 0);
+}
+
+/// Id order is not transaction order (recovery drill 50726539333: a batch
+/// whose range held 313 rows, 312 chained). U takes its transaction id first
+/// (a business write), T takes the next one and writes its audit row first;
+/// U then writes its audit row (the higher id) and commits while T stays
+/// open. U is below the xmin watermark, T's row is invisible, so the
+/// watermark alone chained U and moved the checkpoint past T's id for good.
+/// The id horizon (T's start) must withhold U until T resolves.
+#[tokio::test]
+async fn chainer_withholds_a_later_id_whose_transaction_id_is_older_than_an_open_writer() {
+    let db = skip_if_no_db!(test_db().await);
+    attome_audit::seed(&db)
+        .await
+        .expect("seed audit entities (idempotent)");
+
+    let signer = AuditSigner::from_config("test-key", &"78".repeat(32)).expect("signer");
+    let org = Uuid::now_v7();
+
+    let mut conn_u = skip_if_no_db!(raw_conn().await);
+    let mut conn_t = skip_if_no_db!(raw_conn().await);
+
+    sqlx::query("BEGIN")
+        .execute(&mut conn_u)
+        .await
+        .expect("begin U");
+    let xid_u: i64 = sqlx::query_scalar("SELECT pg_current_xact_id()::text::bigint")
+        .fetch_one(&mut conn_u)
+        .await
+        .expect("U's transaction id");
+    sqlx::query("BEGIN")
+        .execute(&mut conn_t)
+        .await
+        .expect("begin T");
+    let id_t = insert_ingest_row_on(&mut conn_t, &make_event(org, 0)).await;
+    let id_u = insert_ingest_row_on(&mut conn_u, &make_event(org, 1)).await;
+    sqlx::query("COMMIT")
+        .execute(&mut conn_u)
+        .await
+        .expect("commit U");
+
+    let xid_t: i64 =
+        sqlx::query_scalar("SELECT xact_id::text::bigint FROM audit_ingest WHERE id = $1")
+            .bind(id_t)
+            .fetch_optional(&mut conn_t)
+            .await
+            .expect("T's transaction id")
+            .expect("T sees its own row");
+    assert!(
+        xid_u < xid_t && id_t < id_u,
+        "setup: U holds the older transaction id and the later ingest id \
+         (xid U={xid_u} T={xid_t}, id T={id_t} U={id_u})"
+    );
+
+    // U is committed and older than every open transaction id, but T may
+    // still commit a row below it.
+    let while_t_open = attome_audit::chainer::run_once(&db, Some(&signer), 100, None)
+        .await
+        .expect("run_once while T is open");
+    assert!(
+        while_t_open.iter().all(|b| b.organization_ref != org),
+        "U must wait while T, which began before U's row was written, is open: \
+         {while_t_open:?}"
+    );
+
+    sqlx::query("COMMIT")
+        .execute(&mut conn_t)
+        .await
+        .expect("commit T");
+    wait_resolved(&db, org).await;
+    let batches = attome_audit::chainer::run_once(&db, Some(&signer), 100, None)
+        .await
+        .expect("run_once after T commits");
+    let mine: Vec<_> = batches
+        .iter()
+        .filter(|b| b.organization_ref == org)
+        .collect();
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine[0].event_count, 2);
+    assert_eq!(mine[0].first_ingest_id, id_t, "T's row chains first, by id");
+    assert_eq!(mine[0].last_ingest_id, id_u);
+
+    let report = attome_audit::verify::verify_chain(&db, Some(&signer), org)
+        .await
+        .expect("verify_chain");
+    assert!(report.is_ok(), "chain must verify: {:?}", report.errors);
 }
 
 /// Gap 2a — deterministic leader-election proof: hold the exact lock

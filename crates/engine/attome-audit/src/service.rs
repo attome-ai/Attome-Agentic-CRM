@@ -583,8 +583,14 @@ impl<'a> AuditService<'a> {
         };
         let payload = serde_json::to_value(&envelope).map_err(AppError::internal)?;
 
+        // The transaction id is taken (the CTE runs first) before the row's
+        // uuidv7 id is: a writer is then never between the two, unseen by
+        // the chainer's id horizon (chainer module doc).
         let id: Uuid = sqlx::query_scalar(
-            "INSERT INTO audit_ingest (organization_ref, payload) VALUES ($1, $2) RETURNING id",
+            "WITH x AS MATERIALIZED (SELECT pg_current_xact_id() AS xact)
+             INSERT INTO audit_ingest (organization_ref, payload, xact_id)
+             SELECT $1, $2, xact FROM x
+             RETURNING id",
         )
         .bind(event.organization_ref)
         .bind(payload)
