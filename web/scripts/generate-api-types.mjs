@@ -76,10 +76,20 @@ function run(cmd, argv, opts = {}) {
 /**
  * utoipa stores an operation's `x-*` extensions in a HashMap, so an operation
  * with more than one (a deprecated route: x-audit, x-sunset, x-replacement)
- * serialises them in a different order on each run. Re-append them sorted so
- * the committed document only changes when its content does.
+ * serialises them in a different order on each run, and so does the
+ * document's top level. Re-append them sorted so the committed document only
+ * changes when its content does.
  */
 function sortOperationExtensions(doc) {
+  // The document's own top-level extensions (`webhooks`, `x-api-version`,
+  // `x-version-adapters`) are a HashMap too: the last two swapped places
+  // between regenerations with no change in content.
+  const top = Object.keys(doc).filter((k) => k === 'webhooks' || k.startsWith('x-')).sort();
+  for (const k of top) {
+    const v = doc[k];
+    delete doc[k];
+    doc[k] = v;
+  }
   for (const item of Object.values(doc.paths ?? {})) {
     for (const op of Object.values(item)) {
       if (!op || typeof op !== 'object' || Array.isArray(op)) continue;
