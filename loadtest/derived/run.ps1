@@ -124,8 +124,20 @@ $jar = Join-Path $script:GenDir "derived-admin-cookies.txt"
 Remove-Item $jar -ErrorAction SilentlyContinue
 
 try {
-    Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/auth/login" -CookieJar $jar `
-        -Body @{ email = $seed.admin_email; password = $seed.admin_password } | Out-Null
+    # The seed enrolled TOTP for the admin (auth.mfa_policy), so the password
+    # alone only opens a pending sign-in: run 50720302970 got 401 on its first
+    # admin call. Finish it with the seed's secret, as seed.ps1 does.
+    $login = Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/auth/login" -CookieJar $jar `
+        -Body @{ email = $seed.admin_email; password = $seed.admin_password }
+    if ($login.mfa -eq "required") {
+        $totpPath = Join-Path $script:GenDir "admin-totp.txt"
+        if (-not (Test-Path $totpPath)) { throw "the admin has a second factor but $totpPath is gone; seed again" }
+        $secret = (Get-Content -Raw -Path $totpPath).Trim()
+        Invoke-Api -Method Post -BaseUrl $baseUrl -Path "/api/v1/auth/mfa/verify" -CookieJar $jar `
+            -Body @{ pending_token = $login.pending_token; code = (Get-LoadtestTotp -SecretBase32 $secret) } | Out-Null
+    } elseif ($login.mfa) {
+        throw "the admin sign-in answered mfa=$($login.mfa); seed first"
+    }
 
     # The records to change: never "hot" now, chosen at random.
     $rows = @(Invoke-Psql "SELECT id, row_version FROM loadtest_bulk WHERE title IS DISTINCT FROM 'hot' AND (is_active IS NULL OR is_active) ORDER BY random() LIMIT $records")
