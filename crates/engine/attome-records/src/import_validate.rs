@@ -1140,14 +1140,23 @@ mod tests {
     #[test]
     fn an_unmapped_lookup_matches_its_primary_name_then_name_then_code_then_id() {
         assert_eq!(
-            implicit_match_field(["code", "name"].into_iter()),
+            implicit_match_field(Some("title_en"), ["code", "name", "title_en"].into_iter()),
+            Some("title_en")
+        );
+        assert_eq!(
+            implicit_match_field(Some("missing"), ["code", "name"].into_iter()),
+            Some("name"),
+            "a primary name the entity lacks is skipped"
+        );
+        assert_eq!(
+            implicit_match_field(None, ["code", "name"].into_iter()),
             Some("name")
         );
         assert_eq!(
-            implicit_match_field(["code", "title_en"].into_iter()),
+            implicit_match_field(None, ["code", "title_en"].into_iter()),
             Some("code")
         );
-        assert_eq!(implicit_match_field(["title_en"].into_iter()), None);
+        assert_eq!(implicit_match_field(None, ["title_en"].into_iter()), None);
     }
 
     fn obj(v: Value) -> Map<String, Value> {
