@@ -274394,6 +274394,7 @@
       "description": "فحوص السلامة والجاهزية والإصدار"
     }
   ],
+  "x-api-version": "2026-10",
   "webhooks": {
     "entityChanged": {
       "post": {
@@ -274446,6 +274447,5 @@
       }
     }
   },
-  "x-api-version": "2026-10",
   "x-version-adapters": []
 }
