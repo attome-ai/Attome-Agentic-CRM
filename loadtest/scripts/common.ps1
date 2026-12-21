@@ -518,6 +518,49 @@ function Get-PgLoadtestBlockedSessionCount {
         "SELECT count(*) FROM pg_stat_activity WHERE datname = 'attome_loadtest' AND wait_event_type = 'Lock'"
 }
 
+function Wait-LoadtestSearchIndexCaughtUp {
+    # AA2-T1: the search index is filled from the change feed by the running
+    # node, so right after a seed most rows are not searchable yet. A search
+    # for one of them finds nothing and falls through to the typo leg, which
+    # is not what a deployment at rest does: scale run 50751008852 measured
+    # search at p95 6.4 s and 93% 503s that way. A run that measures search
+    # starts only once at most -MaxBehind of the entity's rows are unindexed.
+    param(
+        [Parameter(Mandatory)][string]$Entity,
+        [int64]$MaxBehind = 1000,
+        [int]$TimeoutSecs = 7200
+    )
+    if ($Entity -notmatch '^[a-z][a-z0-9_]*$') { throw "not an entity name: $Entity" }
+    $sql = "SELECT (SELECT count(*) FROM attome_loadtest.$Entity) - " +
+           "(SELECT count(*) FROM attome_loadtest.search_index WHERE entity_logicalname = '$Entity')"
+    $start = Get-Date
+    $deadline = $start.AddSeconds($TimeoutSecs)
+    $lastReport = Get-Date
+    $best = [int64]::MaxValue
+    $bestAt = Get-Date
+    while ($true) {
+        $out = docker exec loadtest-postgres-loadtest-1 psql -v ON_ERROR_STOP=1 -U postgres -d attome_loadtest -t -A -c $sql 2>&1
+        if ($LASTEXITCODE -ne 0) { throw "psql failed: $out" }
+        $behind = [int64]("$out".Trim())
+        if ($behind -le $MaxBehind) {
+            Write-Host ("search index caught up: {0} rows unindexed after {1:N0} s" -f $behind, ((Get-Date) - $start).TotalSeconds)
+            return [ordered]@{ unindexed = $behind; waited_seconds = [Math]::Round(((Get-Date) - $start).TotalSeconds) }
+        }
+        if ($behind -lt $best) { $best = $behind; $bestAt = Get-Date }
+        if (((Get-Date) - $bestAt).TotalSeconds -gt 600) {
+            throw "the search index made no progress on $Entity in 10 minutes ($behind rows unindexed): is the entity searchable?"
+        }
+        if ((Get-Date) -gt $deadline) {
+            throw "the search index is still $behind rows behind $Entity after $TimeoutSecs s"
+        }
+        if (((Get-Date) - $lastReport).TotalSeconds -ge 60) {
+            Write-Host "waiting for the search index: $behind rows of $Entity unindexed"
+            $lastReport = Get-Date
+        }
+        Start-Sleep -Seconds 10
+    }
+}
+
 function Get-AuditIngestBacklog {
     # Pending (captured-but-not-yet-chained) audit_ingest rows across every
     # organization — the PowerShell equivalent of attome_audit::verify::lag's

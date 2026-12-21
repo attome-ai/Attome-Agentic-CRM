@@ -100,6 +100,10 @@ if (-not $PSBoundParameters.ContainsKey('Scenarios')) {
                       "the production-shaped run needs it true (New-LoadtestConfig -ChainerEnabled)."
             }
         }
+        # The mix searches the seeded rows: measure once they are searchable.
+        if ($Mix -eq "production_mix") {
+            $null = Wait-LoadtestSearchIndexCaughtUp -Entity $seed.bulk_entity
+        }
         $baseUrls = if ($script:IsWindowsHost) {
             ($ports | ForEach-Object { "http://host.docker.internal:$_" }) -join ','
         } else {

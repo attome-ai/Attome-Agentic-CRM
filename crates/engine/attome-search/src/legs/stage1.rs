@@ -247,6 +247,9 @@ impl SqlLeg for SynonymLeg {
     }
 }
 
+/// AA2-T1: the most trigram matches the fuzzy leg scores.
+pub const FUZZY_CANDIDATE_CAP: i64 = 2_000;
+
 /// R5 — fuzzy / typo tolerance.
 ///
 /// **`title_norm` only, never the body.** Trigram similarity over a long body
@@ -297,14 +300,27 @@ impl SqlLeg for FuzzyLeg {
         // answers (at the session's `pg_trgm.similarity_threshold`, 0.3
         // unless the caller set it); the explicit `similarity > threshold`
         // keeps the bar this leg names whatever the session says.
+        //
+        // AA2-T1: the `%` matches are capped at [`FUZZY_CANDIDATE_CAP`]
+        // before anything is scored. Titles that share a pattern (a million
+        // `INV-2026-000123`s, or the load test's `bulk-row-<n>`) all clear
+        // 0.3 against such a query, and scoring and sorting every one took
+        // seconds a search (scale run 50751008852). Past the cap the query
+        // is too common for typo tolerance to rank anything useful. The
+        // outer row keeps the alias `t` the visibility filter names.
         qb.push(
             "SELECT t.record_id, t.entity_logicalname, \
              similarity(t.title_norm, ",
         );
         qb.push_bind(self.normalized_query.clone());
-        qb.push(")::real AS score FROM search_index t WHERE t.title_norm % ");
+        qb.push(
+            ")::real AS score FROM (SELECT s.record_id, s.entity_logicalname, s.title_norm \
+             FROM search_index s WHERE s.title_norm % ",
+        );
         qb.push_bind(self.normalized_query.clone());
-        qb.push(" AND similarity(t.title_norm, ");
+        qb.push(" LIMIT ");
+        qb.push_bind(FUZZY_CANDIDATE_CAP);
+        qb.push(") t WHERE similarity(t.title_norm, ");
         qb.push_bind(self.normalized_query.clone());
         qb.push(") > ");
         qb.push_bind(self.threshold);
@@ -425,7 +441,11 @@ mod tests {
     fn the_fuzzy_leg_uses_the_trigram_index_and_can_wait() {
         let mut qb: QueryBuilder<Postgres> = QueryBuilder::new("");
         FuzzyLeg::default().push_candidates(&mut qb);
-        assert!(qb.into_sql().contains("t.title_norm % "));
+        let sql = qb.into_sql();
+        assert!(sql.contains("s.title_norm % "), "{sql}");
+        // AA2-T1: the matches are capped before they are scored.
+        assert!(sql.contains(" LIMIT "), "{sql}");
+        assert!(sql.contains(") t WHERE similarity(t.title_norm"), "{sql}");
         assert_eq!(FuzzyLeg::default().phase(), LegPhase::Immediate);
         let deferred = FuzzyLeg {
             deferred: true,

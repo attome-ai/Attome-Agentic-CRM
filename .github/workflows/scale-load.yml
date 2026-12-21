@@ -29,7 +29,7 @@ jobs:
   scale:
     name: scale report (${{ inputs.profile }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 340
+    timeout-minutes: 360
     env:
       LOADTEST_ACK: "yes"
     steps:
