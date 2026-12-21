@@ -353,7 +353,16 @@ const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 const SEARCH_DRAIN_CONSUMER: &str = "attome-search/index-drain";
 
 /// The search drain counts as down once its oldest unread event is this old.
-const SEARCH_LAG_DOWN_SECS: f64 = 600.0;
+/// An hour, not ten minutes: a drain that is reading but behind still
+/// answers from the index, slightly stale and fast, while the table fallback
+/// scans every entity's titles. At ten minutes an hour of mixed load turned
+/// search over to the fallback, which loaded the database further and
+/// failed 1.5% of searches with 503 (scale run 50826958024).
+const SEARCH_LAG_DOWN_SECS: f64 = 3600.0;
+
+/// The search drain counts as down once it has read nothing for this long:
+/// it has stopped, however small its backlog.
+const SEARCH_STALL_SECS: i64 = 120;
 
 /// clamd answers, or scanning is switched off (`storage.clamd_address`
 /// empty).
@@ -369,8 +378,9 @@ async fn probe_virus_scanner(state: &EngineState) -> ProbeOutcome {
     }
 }
 
-/// The search index drain is keeping up: its change-feed cursor is less than
-/// [`SEARCH_LAG_DOWN_SECS`] behind. Not registered yet says nothing.
+/// The search index drain is working: active, less than
+/// [`SEARCH_LAG_DOWN_SECS`] behind, and not stalled ([`drain_stalled`]).
+/// Not registered yet says nothing.
 async fn probe_search_index(state: &EngineState) -> ProbeOutcome {
     match attome_core::change_feed::consumer_health(&state.base.db).await {
         Ok(consumers) => search_outcome(&consumers),
@@ -383,12 +393,26 @@ fn search_outcome(consumers: &[attome_core::change_feed::ConsumerHealth]) -> Pro
         .iter()
         .find(|c| c.consumer == SEARCH_DRAIN_CONSUMER)
     {
-        Some(c) if c.status == "active" && c.lag_seconds < SEARCH_LAG_DOWN_SECS => {
+        Some(c)
+            if c.status == "active"
+                && c.lag_seconds < SEARCH_LAG_DOWN_SECS
+                && !drain_stalled(c, chrono::Utc::now()) =>
+        {
             ProbeOutcome::Reachable
         }
         Some(_) => ProbeOutcome::Unreachable,
         None => ProbeOutcome::Indeterminate,
     }
+}
+
+/// Whether the drain has stopped reading: it has unread events and its
+/// cursor has not moved for [`SEARCH_STALL_SECS`]. A drain with nothing to
+/// read is idle, not stalled. Pure.
+fn drain_stalled(
+    c: &attome_core::change_feed::ConsumerHealth,
+    now: chrono::DateTime<chrono::Utc>,
+) -> bool {
+    c.lag_events > 0 && (now - c.last_read_at).num_seconds() > SEARCH_STALL_SECS
 }
 
 /// The generation endpoint accepts a connection, or AI is switched off or
@@ -614,6 +638,11 @@ mod tests {
         );
         assert_eq!(
             search_outcome(&[consumer("active", 900.0)]),
+            ProbeOutcome::Reachable,
+            "behind but reading: the index still answers"
+        );
+        assert_eq!(
+            search_outcome(&[consumer("active", 4000.0)]),
             ProbeOutcome::Unreachable
         );
         assert_eq!(
@@ -621,6 +650,20 @@ mod tests {
             ProbeOutcome::Unreachable
         );
         assert_eq!(search_outcome(&[]), ProbeOutcome::Indeterminate);
+        let mut stalled = consumer("active", 30.0);
+        stalled.lag_events = 10;
+        stalled.last_read_at = chrono::Utc::now() - chrono::Duration::seconds(600);
+        assert_eq!(
+            search_outcome(&[stalled.clone()]),
+            ProbeOutcome::Unreachable,
+            "unread events and no read for 10 minutes: stopped"
+        );
+        stalled.lag_events = 0;
+        assert_eq!(
+            search_outcome(&[stalled]),
+            ProbeOutcome::Reachable,
+            "nothing to read: idle, not stopped"
+        );
         assert_eq!(SEARCH_DRAIN_CONSUMER, attome_search::drain::CONSUMER);
     }
 

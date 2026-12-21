@@ -811,6 +811,10 @@ type HealthRow = (
 );
 
 /// L7-T7: every registered consumer's lag, by name.
+// The lag is the age of the next event to read, in commit order: one probe
+// of the (commit_xid, id) index. `min(created_at)` over every unread event
+// scanned the whole backlog, 8 to 14 s a call under load (scale run
+// 50826958024), and this runs every 15 s and in the capability probe.
 pub async fn consumer_health<'e, E>(db: E) -> Result<Vec<ConsumerHealth>, AppError>
 where
     E: sqlx::PgExecutor<'e>,
@@ -819,9 +823,10 @@ where
         "SELECT c.consumer, c.status, \
                 (SELECT count(*) FROM (SELECT 1 FROM entity_change_event e \
                    WHERE e.commit_xid > c.last_commit_xid LIMIT $1) unread)::bigint, \
-                COALESCE((SELECT EXTRACT(EPOCH FROM now() - min(e.created_at))::float8 \
+                COALESCE((SELECT EXTRACT(EPOCH FROM now() - e.created_at)::float8 \
                             FROM entity_change_event e \
-                           WHERE e.commit_xid > c.last_commit_xid), 0)::float8, \
+                           WHERE e.commit_xid > c.last_commit_xid \
+                           ORDER BY e.commit_xid, e.id LIMIT 1), 0)::float8, \
                 c.updated_at, c.last_created_at, c.max_lag_hours \
            FROM change_consumer_cursor c ORDER BY c.consumer",
     )
