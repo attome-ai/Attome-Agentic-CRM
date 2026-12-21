@@ -152,23 +152,26 @@ try {
     do {
         Start-Sleep -Seconds 2
         $members = [long](Invoke-Psql "SELECT count(*) FROM xrm_dm_$name")
+        # The first fill is the queued derived_refresh job: with no hot row
+        # yet, 0 of 0 matches before it has run, so wait for the job too.
+        $refreshOpen = [long](Invoke-Psql "SELECT count(*) FILTER (WHERE status NOT IN ('Done', 'Failed', 'Killed')) + CASE WHEN count(*) = 0 THEN 1 ELSE 0 END FROM apalis.jobs WHERE job::text LIKE '%derived_refresh%'")
         $waited = ([DateTimeOffset]::UtcNow - $refreshStart).TotalSeconds
-    } while ($members -ne $hot -and $waited -lt $RefreshTimeoutSeconds)
+    } while (($members -ne $hot -or $refreshOpen -gt 0) -and $waited -lt $RefreshTimeoutSeconds)
     $refreshSeconds = [Math]::Round($waited, 1)
     Write-Host "  refresh: $members of $hot members after ${refreshSeconds}s"
 
     Write-Host "=== Phase 2: $changes changes at $ChangesPerSecond/s ==="
     $cpuBefore = Get-NodeCpuSeconds
-    $plan = [System.Collections.Generic.List[object]]::new()
-    foreach ($t in $targets) { $plan.Add([pscustomobject]@{ target = $t; title = "hot"; change = "enter" }) }
-    foreach ($t in $targets) { $plan.Add([pscustomobject]@{ target = $t; title = "cold"; change = "leave" }) }
+    $changePlan = [System.Collections.Generic.List[object]]::new()
+    foreach ($t in $targets) { $changePlan.Add([pscustomobject]@{ target = $t; title = "hot"; change = "enter" }) }
+    foreach ($t in $targets) { $changePlan.Add([pscustomobject]@{ target = $t; title = "cold"; change = "leave" }) }
     $sent = [System.Collections.Generic.List[object]]::new()
     $loadStart = [DateTimeOffset]::UtcNow
-    for ($i = 0; $i -lt $plan.Count -and $i -lt $changes; $i++) {
+    for ($i = 0; $i -lt $changePlan.Count -and $i -lt $changes; $i++) {
         $due = $loadStart.AddSeconds($i / $ChangesPerSecond)
         $wait = ($due - [DateTimeOffset]::UtcNow).TotalMilliseconds
         if ($wait -gt 0) { Start-Sleep -Milliseconds ([int]$wait) }
-        $step = $plan[$i]
+        $step = $changePlan[$i]
         Invoke-Api -Method Patch -BaseUrl $baseUrl -Path "/api/v1/loadtest_bulk/$($step.target.id)" -CookieJar $jar `
             -Body @{ title = $step.title } -IfMatch $step.target.version | Out-Null
         $step.target.version += 1
