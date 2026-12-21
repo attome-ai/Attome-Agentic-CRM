@@ -411,18 +411,16 @@ struct LookupTarget {
     column: Option<AttrInfo>,
 }
 
-/// The field a lookup with no mapping rule matches on: `name`, else
-/// `code`; `None` matches by id. Pure.
+/// The field a lookup with no mapping rule matches on: the target's
+/// primary name field, else `name`, else `code`; `None` matches by id. Pure.
 fn implicit_match_field<'a>(
-    mut fields: impl Iterator<Item = &'a str> + Clone,
-) -> Option<&'static str> {
-    if fields.clone().any(|f| f == "name") {
-        Some("name")
-    } else if fields.any(|f| f == "code") {
-        Some("code")
-    } else {
-        None
-    }
+    primary_name: Option<&'a str>,
+    fields: impl Iterator<Item = &'a str> + Clone,
+) -> Option<&'a str> {
+    let has = |name: &str| fields.clone().any(|f| f == name);
+    primary_name
+        .filter(|p| has(*p))
+        .or_else(|| ["name", "code"].into_iter().find(|c| has(*c)))
 }
 
 /// The job, as validation reads it.
@@ -452,8 +450,8 @@ async fn lookup_target(
             attr.logicalname
         ))
     })?;
-    let target: String = sqlx::query_scalar(
-        "SELECT logicalname FROM entity_info \
+    let (target, primary_name): (String, Option<String>) = sqlx::query_as(
+        "SELECT logicalname, primary_name_attribute FROM entity_info \
           WHERE id = $1 AND (is_active IS NULL OR is_active = true)",
     )
     .bind(target_ref)
@@ -468,8 +466,11 @@ async fn lookup_target(
     })?;
     let (_, table, target_attrs, _) = crate::entity_crud::resolve_entity(state, &target).await?;
     let Some(rule) = rule else {
-        let column = implicit_match_field(target_attrs.iter().map(|a| a.logicalname.as_str()))
-            .and_then(|field| target_attrs.into_iter().find(|a| a.logicalname == field));
+        let column = implicit_match_field(
+            primary_name.as_deref(),
+            target_attrs.iter().map(|a| a.logicalname.as_str()),
+        )
+        .and_then(|field| target_attrs.into_iter().find(|a| a.logicalname == field));
         return Ok(LookupTarget {
             field: attr.logicalname.clone(),
             table,
@@ -1055,7 +1056,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_unmapped_lookup_matches_name_then_code_then_id() {
+    fn an_unmapped_lookup_matches_its_primary_name_then_name_then_code_then_id() {
         assert_eq!(
             implicit_match_field(["code", "name"].into_iter()),
             Some("name")
