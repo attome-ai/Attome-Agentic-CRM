@@ -83,6 +83,10 @@ pub fn advice(check: &str) -> &'static str {
         ("secret_file", _) => {
             "Mount the secret file at the path its _FILE variable names, readable by the service account."
         }
+        (_, "backup.pg_dump") => {
+            "Install the PostgreSQL client tools of the server's major version or newer (on Windows, \
+             the PostgreSQL installer's Command Line Tools), or set backup.pg_dump to pg_dump's full path."
+        }
         ("clamav", _) => {
             "Start ClamAV, or clear storage.clamd_address to turn upload scanning off."
         }
@@ -96,6 +100,78 @@ pub struct CheckResult {
     pub name: String,
     pub ok: bool,
     pub detail: String,
+}
+
+/// Whether the nightly backup can run: `pg_dump` and `pg_restore` start,
+/// and `pg_dump` is not older than the server (an older one refuses to
+/// dump it). Without this, `attome doctor` passed a Windows install whose
+/// database runs in Docker and every backup failed for want of `pg_dump`
+/// (found installing v0.1.0).
+async fn backup_tools_check(
+    config: &attome_config::AppConfig,
+    server_major: Option<u32>,
+) -> CheckResult {
+    if !config.backup.enabled {
+        return pass("backup.pg_dump", "backup.enabled = false, skipped");
+    }
+    let dump = config
+        .backup
+        .pg_dump
+        .clone()
+        .unwrap_or_else(|| "pg_dump".to_owned());
+    let restore = attome::backup::pg_restore_program(config);
+    let dump_version = match tool_version(&dump).await {
+        Ok(v) => v,
+        Err(e) => return fail("backup.pg_dump", format!("cannot run {dump}: {e}")),
+    };
+    if let Err(e) = tool_version(&restore).await {
+        return fail("backup.pg_dump", format!("cannot run {restore}: {e}"));
+    }
+    match (major_of(&dump_version), server_major) {
+        (Some(tool), Some(server)) if tool < server => fail(
+            "backup.pg_dump",
+            format!(
+                "{dump_version} is older than the server (PostgreSQL {server}): it cannot dump it"
+            ),
+        ),
+        _ => pass("backup.pg_dump", dump_version),
+    }
+}
+
+/// The first line `<program> --version` prints, within ten seconds.
+async fn tool_version(program: &str) -> Result<String, String> {
+    let output = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        tokio::process::Command::new(program)
+            .arg("--version")
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .map_err(|_| "it did not answer --version in 10 s".to_owned())?
+    .map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return Err(format!("--version exited with {}", output.status));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_owned())
+}
+
+/// The major version in `pg_dump (PostgreSQL) 18.6`, or in a packager's
+/// `pg_dump (PostgreSQL) 17.2 (Debian 17.2-1)`: the first word that starts
+/// with a digit. Pure.
+fn major_of(version_line: &str) -> Option<u32> {
+    let word = version_line
+        .split_whitespace()
+        .find(|w| w.starts_with(|c: char| c.is_ascii_digit()))?;
+    word.split(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()
 }
 
 fn pass(name: impl Into<String>, detail: impl Into<String>) -> CheckResult {
@@ -236,6 +312,8 @@ pub async fn collect(config_path: String) -> Vec<CheckResult> {
     }
 
     // ── Live dependency reachability ──────────────────────────────────────
+    // The server's major version, for the backup tools check below.
+    let mut server_major: Option<u32> = None;
     match attome_db::create_direct_pool(&config).await {
         Ok(pool) => {
             match sqlx::query("SELECT 1").execute(&pool).await {
@@ -257,6 +335,12 @@ pub async fn collect(config_path: String) -> Vec<CheckResult> {
                         Err(e) => results.push(fail("database.identity", e.to_string())),
                     }
                     check_metadata_natural_keys(&mut results, &pool).await;
+                    server_major = sqlx::query_scalar::<_, String>("SHOW server_version_num")
+                        .fetch_one(&pool)
+                        .await
+                        .ok()
+                        .and_then(|v| v.trim().parse::<u32>().ok())
+                        .map(|n| n / 10_000);
                 }
                 Err(e) => results.push(fail("postgres", e.to_string())),
             }
@@ -415,6 +499,8 @@ pub async fn collect(config_path: String) -> Vec<CheckResult> {
             email_health.error.unwrap_or_else(|| "unreachable".into()),
         ));
     }
+
+    results.push(backup_tools_check(&config, server_major).await);
 
     let clamd_address = config.storage.clamd_address.trim();
     if clamd_address.is_empty() {
@@ -747,10 +833,22 @@ mod tests {
             "audit.anchor_store",
             "smtp",
             "clamav",
+            "backup.pg_dump",
         ] {
             assert_ne!(advice(check), "See the detail above.", "{check}");
         }
         assert_eq!(advice("something.new"), "See the detail above.");
+    }
+
+    #[test]
+    fn the_pg_dump_major_version_is_read_from_its_version_line() {
+        assert_eq!(major_of("pg_dump (PostgreSQL) 18.6"), Some(18));
+        assert_eq!(
+            major_of("pg_dump (PostgreSQL) 17.2 (Debian 17.2-1)"),
+            Some(17)
+        );
+        assert_eq!(major_of("pg_dump (PostgreSQL) 16"), Some(16));
+        assert_eq!(major_of(""), None);
     }
 
     /// Every temp path is UUID-suffixed: these run in the same process, in

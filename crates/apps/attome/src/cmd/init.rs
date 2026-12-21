@@ -276,7 +276,12 @@ fn solo_config(db: &PgConnectOptions, port: u16) -> Value {
         "google_ai": { "api_key": "" },
         "s2s": { "enabled": false },
         "security": {},
-        "cors": { "allowed_origins": [format!("http://localhost:{port}")] },
+        // Both names of this machine: a browser at 127.0.0.1 was refused
+        // every change as cross-site (found installing v0.1.0).
+        "cors": { "allowed_origins": [
+            format!("http://localhost:{port}"),
+            format!("http://127.0.0.1:{port}"),
+        ] },
         "jobs": { "run_worker_inline": true }
     })
 }
