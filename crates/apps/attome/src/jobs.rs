@@ -318,17 +318,20 @@ fn send_email_disposition(
         SendError::Permanent { .. } | SendError::Config { .. } | SendError::InvalidAddress(_) => {
             SendEmailDisposition::Settle(DeliveryStatus::Failed)
         }
+        // `email.enabled = false` holds until a restart, so a retry can only
+        // fail again: the row closes now. Retried, a fresh install logged an
+        // ERROR per attempt for mail it was told not to send (found
+        // installing v0.1.0).
+        SendError::Disabled => SendEmailDisposition::Settle(DeliveryStatus::Failed),
         // BEM-17: the relay may have taken it; never blind-retried.
         SendError::Unknown { .. } => SendEmailDisposition::Settle(DeliveryStatus::Unknown),
         // BEM-17/F16: the last attempt closes the row instead of leaving it
         // `queued` behind a dead-lettered job.
-        SendError::Transient { .. } | SendError::Internal(_) | SendError::Disabled
-            if final_attempt =>
-        {
+        SendError::Transient { .. } | SendError::Internal(_) if final_attempt => {
             SendEmailDisposition::Settle(DeliveryStatus::Failed)
         }
         SendError::Transient { .. } => SendEmailDisposition::RetryCountingAttempt,
-        SendError::Internal(_) | SendError::Disabled => SendEmailDisposition::Retry,
+        SendError::Internal(_) => SendEmailDisposition::Retry,
     }
 }
 
@@ -429,22 +432,20 @@ pub async fn run_send_email_job(
     let to = msg.to.clone();
     let result = attome_email::send(&config.email, db, msg).await;
     let final_attempt = match &result {
-        Err(
-            attome_email::SendError::Transient { .. }
-            | attome_email::SendError::Internal(_)
-            | attome_email::SendError::Disabled,
-        ) => attome_jobs::is_final_attempt(db, task_id, attempt)
-            .await
-            .unwrap_or_else(|e| {
-                // Retrying is the safe side: apalis still dead-letters
-                // the row at its budget.
-                tracing::warn!(
-                    task_id = %task_id,
-                    error = %e,
-                    "email: could not read the job's attempt budget; retrying"
-                );
-                false
-            }),
+        Err(attome_email::SendError::Transient { .. } | attome_email::SendError::Internal(_)) => {
+            attome_jobs::is_final_attempt(db, task_id, attempt)
+                .await
+                .unwrap_or_else(|e| {
+                    // Retrying is the safe side: apalis still dead-letters
+                    // the row at its budget.
+                    tracing::warn!(
+                        task_id = %task_id,
+                        error = %e,
+                        "email: could not read the job's attempt budget; retrying"
+                    );
+                    false
+                })
+        }
         _ => false,
     };
     match send_email_disposition(&result, final_attempt) {
@@ -11313,7 +11314,11 @@ mod tests {
                 true,
                 settle(DeliveryStatus::Failed),
             ),
-            (Err(SendError::Disabled), false, SendEmailDisposition::Retry),
+            (
+                Err(SendError::Disabled),
+                false,
+                settle(DeliveryStatus::Failed),
+            ),
             (
                 Err(SendError::Disabled),
                 true,

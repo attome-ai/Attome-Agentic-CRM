@@ -932,7 +932,7 @@ pub fn spawn_worker_schedulers(config: &AppConfig, base_state: &AppState) {
         base_state.redis_coordination.clone(),
         flush_interval,
     );
-    if config.s2s.access_log_enabled {
+    if config.s2s.access_log_active(&config.cache.backend) {
         // batch_size/reclaim_idle_ms: never varied per-deployment, not
         // config knobs — see the flush_interval comment above.
         attome_s2s::telemetry::spawn_access_log_consumer(

@@ -827,7 +827,11 @@ async fn init_inner(config: &AppConfig) -> Result<Boot, Box<dyn std::error::Erro
     // could call it) that both the HTTP tier and a split-out worker keep a
     // correct cached watermark rather than only the process that happens to
     // serve HTTP today.
-    if config.database.readonly.is_some() {
+    // Only a real standby has a replay position to watch: `readonly` with no
+    // `host` is the read-only role on the primary itself, where the poll
+    // answered NULL and warned every 2 s forever (543 warnings in an hour on
+    // a v0.1.0 install). Reads then stay on the primary, as they would anyway.
+    if config.database.has_read_replica() {
         // P-read-your-writes-lsn Phase 2 — deliberately tighter than
         // `spawn_replica_lag_refresh`'s 15s dashboard gauge since this cache
         // gates correctness, not just observability. Never varied

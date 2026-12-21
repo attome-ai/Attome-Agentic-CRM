@@ -53,8 +53,8 @@ impl ReplicaWatermark {
 }
 
 /// Detached polling loop, same shape as `metrics::spawn_pool_gauge_refresh`.
-/// Caller (`main.rs`) spawns this whenever `database.readonly` is
-/// configured — NOT gated on `observability.metrics_port` (contrast with
+/// Caller (`boot.rs`) spawns this whenever a read replica is configured
+/// (`DatabaseSection::has_read_replica`) — NOT gated on `observability.metrics_port` (contrast with
 /// `metrics::spawn_replica_lag_refresh`): this cache feeds a correctness
 /// decision (`read_pool`'s routing), not only a dashboard.
 pub fn spawn_watermark_refresh(state: AppState, interval: Duration) {

@@ -494,6 +494,17 @@ pub struct S2SSection {
     pub mtls: S2sMtlsSection,
 }
 
+impl S2SSection {
+    /// Whether the S2S access log is written and read: S2S is on, the log
+    /// is on, and the cache is Redis, whose stream carries it. Off, the
+    /// consumer and its lag gauge are not started; on a Solo install (no
+    /// S2S, the memory cache) they failed every tick (found installing
+    /// v0.1.0).
+    pub fn access_log_active(&self, cache: &crate::config::CacheBackend) -> bool {
+        self.enabled && self.access_log_enabled && *cache != crate::config::CacheBackend::Memory
+    }
+}
+
 /// S11-T3: `s2s.mtls`. With `enabled`, a client that presents a verified
 /// TLS client certificate at `POST /api/v1/oauth/token` gets an access
 /// token bound to it (`cnf.x5t#S256`), and that token is refused on a

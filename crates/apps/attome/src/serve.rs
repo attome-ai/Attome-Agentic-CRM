@@ -459,7 +459,7 @@ async fn async_main() -> Result<(), Box<dyn std::error::Error>> {
         );
         // P-job-system-hardening (b): access-log stream consumer-lag gauge —
         // only meaningful when the access log is actually being written.
-        if config.s2s.access_log_enabled {
+        if config.s2s.access_log_active(&config.cache.backend) {
             attome_api::spawn_s2s_telemetry_lag_refresh(
                 base_state.clone(),
                 std::time::Duration::from_secs(15),
