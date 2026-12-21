@@ -4944,6 +4944,23 @@ async fn drive(fx: &Fx, key: &str) -> Option<(Request<Body>, Option<StatusCode>)
                 &cookies,
             )
         }
+        "POST /api/v1/auth/password" => {
+            // Q7-T3: the signed-in person changes their own password.
+            let (_, email) = seed_user(&fx.base, "change-password").await;
+            let cookies = login_cookies(fx, &email).await;
+            with_cookies(
+                request(
+                    "POST",
+                    "/api/v1/auth/password",
+                    None,
+                    Some(json!({
+                        "current_password": PASSWORD,
+                        "new_password": "a-brand-new-password-9",
+                    })),
+                ),
+                &cookies,
+            )
+        }
         "POST /api/v1/auth/refresh" => {
             // Rotation writes nothing; presenting the rotated-away refresh
             // token again is reuse, which revokes the family.

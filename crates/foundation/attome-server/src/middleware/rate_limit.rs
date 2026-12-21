@@ -58,6 +58,9 @@ pub const RATE_LIMIT_CATEGORIES: &[(&str, &str, &str)] = &[
     // factor, step-up or registration shares the MFA budget.
     // Q4-T1: a directory password is a credential attempt.
     ("POST", "/api/v1/auth/ldap/login", "credential"),
+    // Q7-T3: changing a password checks the current one, a guess like any
+    // sign-in.
+    ("POST", "/api/v1/auth/password", "credential"),
     ("POST", "/api/v1/auth/passkey/start", "credential"),
     ("POST", "/api/v1/auth/passkey/verify", "credential"),
     ("POST", "/api/v1/auth/mfa/passkey/start", "mfa"),

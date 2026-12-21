@@ -74,6 +74,19 @@ impl std::fmt::Debug for ResetRequestBody {
     }
 }
 
+/// Q7-T3: the body of `POST /api/v1/auth/password`.
+#[derive(Deserialize, ToSchema)]
+pub struct ChangePasswordBody {
+    pub current_password: String,
+    pub new_password: String,
+}
+
+impl std::fmt::Debug for ChangePasswordBody {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChangePasswordBody").finish_non_exhaustive()
+    }
+}
+
 #[derive(Deserialize, ToSchema)]
 pub struct ResetConfirmBody {
     pub token: String,

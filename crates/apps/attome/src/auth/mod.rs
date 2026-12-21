@@ -229,6 +229,8 @@ pub fn protected_routes(auditor: attome_audit::security::SecurityAuditor) -> Rou
             "/api/v1/auth/sessions/end-others",
             post(session::end_other_sessions),
         )
+        // Q7-T3: the caller changes their own password.
+        .route("/api/v1/auth/password", post(session::change_password))
         .route(
             "/api/v1/auth/sessions/{id}",
             axum::routing::delete(session::end_session),

@@ -356,6 +356,115 @@ async fn confirm_inner(
     Ok(user_id)
 }
 
+/// Q7-T3: a signed-in person changes their own password, proving the
+/// current one. The same rules and the same aftermath as a reset (D-509),
+/// in one transaction: the new password meets the policy and is not a
+/// recent one, the old one joins the history, every unused reset link
+/// expires, every refresh token is revoked and the epoch is bumped, so
+/// every session, this one included, signs in again. `hook` writes the
+/// audit event inside the same transaction.
+///
+/// Without it a person had no way to replace a password but the emailed
+/// reset link, which a fresh Solo install (email off) cannot send: the
+/// one-time administrator password `attome init` prints stayed valid
+/// (found installing v0.1.0).
+///
+/// A wrong current password is a validation error, not 401, so a client
+/// does not read it as "signed out". A machine account, or one that signs
+/// in without a password, is refused.
+pub async fn change_own(
+    db: &DbPool,
+    redis: &Store,
+    user_id: Uuid,
+    current_password: &str,
+    new_password: &str,
+    hook: &dyn attome_db::BeforeCommit<Uuid>,
+) -> Result<(), AppError> {
+    // The policy first, before any database or KDF work (contract I2).
+    let plain_password = new_password;
+    let new_password = crate::password::NewPassword::validate(new_password)?;
+    crate::password_policy::check_online(plain_password).await?;
+
+    let stored: Option<(Option<String>, bool, i16)> = sqlx::query_as(
+        "SELECT password_hash, is_active, principal_kind FROM user_account WHERE id = $1",
+    )
+    .bind(user_id)
+    .fetch_optional(db)
+    .await
+    .map_err(AppError::internal)?;
+    let Some((stored_hash, active, kind)) = stored else {
+        return Err(AppError::Unauthorized);
+    };
+    if !active {
+        return Err(AppError::Unauthorized);
+    }
+    if kind != crate::principal::PERSON {
+        return Err(crate::principal::refuse_machine(user_id, "change"));
+    }
+    let Some(stored_hash) = stored_hash else {
+        return Err(AppError::Validation(
+            "this account signs in without a password".to_string(),
+        ));
+    };
+    if !crate::password::verify_password_async(current_password, &stored_hash).await? {
+        return Err(AppError::Validation(
+            "the current password is not right".to_string(),
+        ));
+    }
+    // Q7-T1: not the current password nor one of the last five.
+    if crate::password_policy::reused(db, user_id, plain_password).await? {
+        return Err(AppError::Validation(
+            "choose a password you have not used recently".to_string(),
+        ));
+    }
+    let new_hash = crate::password::hash_password_async(new_password).await?;
+
+    let mut tx = attome_db::tx::begin(db).await?;
+    // The account row first (D-509 rules 3.1 and 6); the hash read above
+    // must still be the current one, or another change won the race.
+    let locked: Option<(Option<String>, bool)> = sqlx::query_as(
+        "SELECT password_hash, is_active FROM user_account WHERE id = $1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
+    match locked {
+        Some((Some(hash), true)) if hash == stored_hash => {}
+        Some((_, true)) => {
+            tx.rollback().await.map_err(AppError::internal)?;
+            return Err(AppError::Conflict(
+                "the password changed meanwhile; try again",
+            ));
+        }
+        _ => {
+            tx.rollback().await.map_err(AppError::internal)?;
+            return Err(AppError::Unauthorized);
+        }
+    }
+    crate::password_policy::remember(&mut tx, user_id, &stored_hash).await?;
+    sqlx::query("UPDATE user_account SET password_hash = $1 WHERE id = $2")
+        .bind(&new_hash)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::internal)?;
+    sqlx::query(
+        "UPDATE password_reset_token SET expires_at = NOW()
+         WHERE user_ref = $1 AND used_at IS NULL AND expires_at > NOW()",
+    )
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
+    crate::refresh::revoke_all_for_user_in_tx(&mut tx, user_id).await?;
+    crate::epoch::bump_in_tx(&mut tx, user_id).await?;
+    hook.before_commit(&mut tx, &user_id).await?;
+    tx.commit().await.map_err(AppError::internal)?;
+    crate::epoch::invalidate_cache(redis, user_id).await;
+    Ok(())
+}
+
 /// BAU-13b (F15): deletes up to `max_rows` password-reset tokens whose `expires_at` passed
 /// more than `retention_secs` ago, used or not, returning how many went. An
 /// unexpired row is never touched.

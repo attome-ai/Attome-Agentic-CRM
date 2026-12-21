@@ -480,3 +480,74 @@ async fn refresh_from_same_browser_rotates() {
         "the refresh cookie rotated"
     );
 }
+
+/// Q7-T3: a signed-in person changes their own password. A wrong current
+/// password changes nothing; the right one replaces it and ends every
+/// session, so only the new password signs in.
+#[tokio::test]
+async fn changing_my_password_needs_the_current_one_and_ends_every_session() {
+    let (app, state) = skip_if_no_db!(test_app().await);
+    let email = seed_user(&state).await;
+    let other = sign_in(&app, &email).await;
+    let current = sign_in(&app, &email).await;
+    let change = |current_password: &str| {
+        serde_json::json!({
+            "current_password": current_password,
+            "new_password": "a-brand-new-password-9",
+        })
+    };
+
+    let wrong = send(
+        &app,
+        "POST",
+        "/api/v1/auth/password",
+        Some(current.session_cookie()),
+        Some(change("not-the-password")),
+    )
+    .await;
+    assert_eq!(wrong.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(sessions(&app, &current).await.len(), 2, "nothing ended");
+
+    let res = send(
+        &app,
+        "POST",
+        "/api/v1/auth/password",
+        Some(current.session_cookie()),
+        Some(change(PASSWORD)),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    assert_ne!(
+        refresh_status(&app, &other).await,
+        StatusCode::OK,
+        "other session ended"
+    );
+    assert_ne!(
+        refresh_status(&app, &current).await,
+        StatusCode::OK,
+        "this one too"
+    );
+
+    let old = send(
+        &app,
+        "POST",
+        "/api/v1/auth/login",
+        None,
+        Some(serde_json::json!({ "email": email, "password": PASSWORD })),
+    )
+    .await;
+    assert_eq!(
+        old.status(),
+        StatusCode::UNAUTHORIZED,
+        "the old password is gone"
+    );
+    let new = send(
+        &app,
+        "POST",
+        "/api/v1/auth/login",
+        None,
+        Some(serde_json::json!({ "email": email, "password": "a-brand-new-password-9" })),
+    )
+    .await;
+    assert_eq!(new.status(), StatusCode::OK, "the new password signs in");
+}

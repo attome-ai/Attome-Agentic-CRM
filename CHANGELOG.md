@@ -978,6 +978,9 @@ that makes it; the release gate's contract step refuses a release that breaks th
   or an HSM over PKCS#11 (`hsm` build feature) is given as `NAME_KMS` and unwrapped once at start
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
+### Added
+- `POST /api/v1/auth/password`: a signed-in person changes their own password with the current one (Q7-T3). The same rules as a reset (policy, no recent reuse), and every session ends. Until now the only way was the emailed reset link, which a fresh install (email off) cannot send, so the one-time administrator password `attome init` prints stayed valid.
+
 ### Fixed
 - `attome init` ends with a start command the platform's shell runs (`$env:CONFIG_FILE = "..."; attome serve` in PowerShell, or plain `attome serve` for `./config.json`), and the Windows release's `.sha256` files end in LF, so `sha256sum -c` reads them. Both found installing v0.1.0 on Windows.
 - The Windows installer holds the program again: the release job passed WiX a relative `SourceDir`, which WiX resolves against the `.wxs` file's folder, so v0.1.0's `attome-windows-x86_64.msi` was 32 KB with nothing in it. The job now passes an absolute path and fails when the MSI is under 10 MB. On v0.1.0, use `attome-windows-x86_64.zip`.

@@ -796,6 +796,55 @@ pub(super) async fn end_other_sessions(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Change my password
+///
+/// Q7-T3: the caller replaces their own password, giving the current one.
+/// Every session of theirs ends, this one included, so they sign in again
+/// with the new password. A wrong current password, a new one the policy
+/// refuses or a recent one answers 422.
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/password",
+    operation_id = "change_my_password",
+    tag = "auth",
+    request_body = super::dto::ChangePasswordBody,
+    extensions(("x-audit" = json!(x_audit(&[(AuditCategory::Credential, AuditOperation::PasswordReset)])))),
+    responses(
+        (status = 204, description = "Changed; every session ended"),
+        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
+        (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
+        (status = 409, description = "The password changed meanwhile", body = ErrorResponse),
+        (status = 422, description = "Wrong current password, or the new one is refused", body = ErrorResponse),
+    ),
+    security(("session_cookie" = []), ("api_key" = [])),
+)]
+pub(super) async fn change_password(
+    State(state): State<AppState>,
+    Extension(auditor): Extension<SecurityAuditor>,
+    Extension(claims): Extension<SessionClaims>,
+    // Self-scoped: only `claims.sub`'s password changes.
+    _ctx: Authorized<SelfService>,
+    Json(body): Json<super::dto::ChangePasswordBody>,
+) -> Result<StatusCode, AppError> {
+    let hook = account_event_hook(
+        auditor.service(),
+        MandatoryCategory::Credential,
+        AuditOperation::PasswordReset,
+        "user_account",
+        "password changed by its user",
+    );
+    attome_auth::reset::change_own(
+        &state.db,
+        &state.redis,
+        claims.sub,
+        &body.current_password,
+        &body.new_password,
+        &hook,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// P-api-contract Phase 1 — this file's slice of the workspace OpenAPI document. Separate per file
 /// because `#[utoipa::path]` generates a `__path_*` type with the handler's
 /// own visibility, and these handlers are module-private — the crate's
@@ -808,7 +857,8 @@ pub(super) async fn end_other_sessions(
     identity_links,
     list_sessions,
     end_session,
-    end_other_sessions
+    end_other_sessions,
+    change_password
 ))]
 struct ApiDocFragment;
 

@@ -23,10 +23,14 @@ the ones that protect the customer's data.
 - [ ] Machine: at least 2 CPUs, 4 GB of memory and 20 GB of free disk (the Solo minimum), and a
       second disk (or a network share) for backups. How many users that serves is measured in
       `docs/perf-history/`; size up from those numbers, not a guess.
-- [ ] Install with only the packs the pilot needs, for example `--packs crm,sales`. More can be
+- [ ] Install with only the packs the pilot needs, for example `--pack crm --pack sales`. More can be
       added later; removing one is harder.
 - [ ] HTTPS: give the server a certificate ([install guide](install.md#https-without-a-proxy)) or
       put it behind your reverse proxy. Turn on `auth.secure_cookies`.
+- [ ] Sign in as the administrator with the one-time password `attome init --admin` printed, set
+      up the authenticator app it asks for, keep the recovery codes somewhere safe, then replace
+      the password (`POST /api/v1/auth/password` with `current_password` and `new_password`;
+      every session ends and you sign in again).
 - [ ] Run the first-run wizard (`/xrm/admin/first-run`): region (Saudi Arabia, UAE or Egypt),
       currency, VAT, language, time zone, calendar.
 - [ ] `attome doctor` reports no failures; `attome status` shows the node ready.
