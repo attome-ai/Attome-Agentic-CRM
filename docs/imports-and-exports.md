@@ -23,7 +23,14 @@ many rows per second either path handles until the AA5 load measurement runs.
 3. **Validate (the dry run).** Each row is mapped, its cells converted to the fields' types
    and checked with the same validator the record API uses; lookups are resolved, existing
    records matched, duplicate rules run. Nothing is written to the entity. The job gets
-   `counts {create, update, skip, invalid, duplicates}` and becomes `validated`.
+   `counts {create, update, skip, invalid, duplicates, ignored_columns}` and becomes
+   `validated`. `ignored_columns` lists the file's columns whose values go nowhere: with no
+   column rules, those that name no field (a `telephone1` column when the field is `phone`);
+   with rules, those no rule reads or skips. Check it is empty, or holds only what you meant
+   to leave out, before you apply.
+   A row repeated in the file is noted only when `match_columns` is set, and a duplicate of a
+   stored record only when the entity has a match rule (`POST /api/v1/admin/data/match-rules`,
+   [duplicates](duplicates.md)); a new install has none.
 4. **Apply.** Valid rows are written 500 per transaction through the same create and update
    the bulk API uses. A stopped run resumes and applies every row once.
 5. **Undo.** Created records are soft-deleted and updated ones restored, each only when it is

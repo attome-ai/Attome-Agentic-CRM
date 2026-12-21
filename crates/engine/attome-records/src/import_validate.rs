@@ -58,7 +58,8 @@ pub struct ImportMapping {
     #[serde(default)]
     pub columns: Vec<ColumnMap>,
     /// How each lookup field's cell names its record; a lookup without an
-    /// entry is matched by the target's `name`.
+    /// entry matches the target's primary name field, else `name`, else
+    /// `code`, else its id.
     #[serde(default)]
     pub lookups: HashMap<String, LookupMap>,
     /// A lookup value no record holds is marked for creation instead of
@@ -428,6 +429,8 @@ fn implicit_match_field<'a>(
 struct JobRow {
     entity_logicalname: String,
     mapping: Value,
+    /// The stage step's counts; `columns` is the file's header.
+    counts: Value,
     match_mode: String,
     match_columns: Vec<String>,
     status: String,
@@ -766,7 +769,7 @@ async fn read_counts(state: &EngineState, job_id: Uuid) -> Result<ValidateCounts
 /// already `validated`; it ends `validated` with its counts.
 pub async fn validate(state: &EngineState, job_id: Uuid) -> Result<ValidateCounts, AppError> {
     let job: JobRow = sqlx::query_as(
-        "SELECT entity_logicalname, mapping, match_mode, match_columns, status, created_by \
+        "SELECT entity_logicalname, mapping, counts, match_mode, match_columns, status, created_by \
            FROM import_job WHERE id = $1",
     )
     .bind(job_id)
@@ -1036,17 +1039,57 @@ pub async fn validate(state: &EngineState, job_id: Uuid) -> Result<ValidateCount
     }
 
     let counts = read_counts(state, job_id).await?;
+    let file_columns: Vec<String> = job
+        .counts
+        .get("columns")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut merged = serde_json::to_value(counts).map_err(AppError::internal)?;
+    merged["ignored_columns"] = serde_json::json!(ignored_columns(&mapping, &file_columns, &attrs));
     sqlx::query(
         "UPDATE import_job SET status = 'validated', \
                 counts = counts || $2::jsonb, row_version = row_version + 1 \
           WHERE id = $1",
     )
     .bind(job_id)
-    .bind(serde_json::to_value(counts).map_err(AppError::internal)?)
+    .bind(merged)
     .execute(&state.base.db)
     .await
     .map_err(AppError::internal)?;
     Ok(counts)
+}
+
+/// The file's columns whose values go nowhere: with no column rules, those
+/// that name no field of the entity; with rules, those no rule reads and
+/// none skips. A dry run lists them, so a misnamed column (`telephone1` for
+/// `phone`) is seen before the import, not found missing after it (found
+/// installing v0.1.0). Pure.
+fn ignored_columns(
+    mapping: &ImportMapping,
+    file_columns: &[String],
+    attrs: &[AttrInfo],
+) -> Vec<String> {
+    file_columns
+        .iter()
+        .filter(|c| {
+            if mapping.columns.is_empty() {
+                c.as_str() != "id"
+                    && c.as_str() != "row_version"
+                    && !attrs.iter().any(|a| a.logicalname == c.as_str())
+            } else {
+                !mapping
+                    .columns
+                    .iter()
+                    .any(|rule| rule.source.as_deref() == Some(c.as_str()))
+            }
+        })
+        .cloned()
+        .collect()
 }
 
 #[cfg(test)]
@@ -1054,6 +1097,44 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    fn field(logicalname: &str) -> AttrInfo {
+        AttrInfo {
+            logicalname: logicalname.to_owned(),
+            field_type_int: 0,
+            is_required: false,
+            max_length: None,
+            is_sensitive: false,
+            is_write_restricted: false,
+            is_sortable: true,
+            is_filterable: true,
+            lookup_entity_ref: None,
+            on_target_delete: Default::default(),
+            data_classification: Default::default(),
+            sensitivity: Default::default(),
+            sensitivity_confirmed: false,
+            options: None,
+        }
+    }
+
+    #[test]
+    fn a_dry_run_names_the_columns_that_go_nowhere() {
+        let attrs = [field("name"), field("phone")];
+        let file: Vec<String> = ["id", "name", "telephone1", "notes"]
+            .map(str::to_owned)
+            .to_vec();
+        assert_eq!(
+            ignored_columns(&ImportMapping::default(), &file, &attrs),
+            ["telephone1", "notes"]
+        );
+        let mapping: ImportMapping = serde_json::from_value(json!({"columns": [
+            {"source": "name"},
+            {"source": "telephone1", "target": "phone"},
+            {"source": "notes", "skip": true},
+        ]}))
+        .unwrap();
+        assert_eq!(ignored_columns(&mapping, &file, &attrs), ["id"]);
+    }
 
     #[test]
     fn an_unmapped_lookup_matches_its_primary_name_then_name_then_code_then_id() {
