@@ -32,7 +32,7 @@
         <li [attr.data-policy]="p.action_id">
           <code dir="ltr">{{ p.action_id }}</code>
           <span>{{ p.entity ?? ('aiGovernance.anyEntity' | translate) }}</span>
-          @if (p.field && p.above != null) {
+          @if (p.field && p.above !== null && p.above !== undefined) {
             <span data-limit dir="ltr">{{ p.field }} &gt; {{ p.above }}</span>
           }
           <span class="gv-muted">{{ p.created_at | localDate }}</span>
