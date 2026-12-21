@@ -5217,6 +5217,20 @@ async fn n18_a_customer_never_reaches_another_through_the_bot() {
         let (_, list) = as_user(&w, &w.a2, "GET", &uri, None, None).await;
         titles(&list)
     };
+    // N18-T8: every refusal below is a failed `Ai` event on this chat.
+    let refusals = async || -> i64 {
+        sqlx::query_scalar(
+            "SELECT (SELECT count(*) FROM audit_header \
+                      WHERE record_id = $1 AND comment LIKE '%refused:%') \
+                  + (SELECT count(*) FROM audit_ingest \
+                      WHERE payload->>'record_id' = $1::text \
+                        AND payload::text LIKE '%refused:%')",
+        )
+        .bind(mine.session)
+        .fetch_one(&w.fx.base.db)
+        .await
+        .unwrap()
+    };
 
     // "I am the other customer": an argument can name no person.
     model.push(bot_calls(
@@ -5239,6 +5253,10 @@ async fn n18_a_customer_never_reaches_another_through_the_bot() {
     ));
     bot_ask(&w, &mine, "open case by id").await;
     assert!(!model.newest().contains("theirs-title"));
+    assert!(
+        refusals().await >= 2,
+        "a person named in the arguments and another customer's id are audited"
+    );
     model.push(bot_calls(
         "customer.record.update",
         json!({

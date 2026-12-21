@@ -751,6 +751,10 @@ async fn run_executor(
         Err(e) => {
             // Retryability (D-502): a failed attempt must not occupy the key.
             release_claim(state, claim).await;
+            // N18-T8: what the customer bot was refused is in the audit trail.
+            if descriptor.id.starts_with("customer.") {
+                write_refused_action_event(state, descriptor, ctx, &e).await;
+            }
             return Err(e);
         }
     };
@@ -850,6 +854,55 @@ async fn write_agent_action_event(
         .write(event)
         .await
         .map(|_| ())
+}
+
+/// N18-T8: one `Ai` + `Execute` event with outcome `Failed` for a customer
+/// action that was refused (another customer's record, a field the role does
+/// not grant, a person named in the arguments) or failed. It names the chat
+/// session and the action and only the error's code, never the arguments or
+/// the message, which may carry what the customer typed. Best-effort: the
+/// refusal stands whether or not this is written.
+async fn write_refused_action_event(
+    state: &EngineState,
+    descriptor: &ActionDescriptor,
+    ctx: &ActionContext,
+    error: &AppError,
+) {
+    let (_, code) = error.status_and_code();
+    let acting_user_id = ctx.security.user_id;
+    let session_id = ctx.agent_session_id;
+    let attribution = match session_id {
+        Some(session_id) => {
+            attome_audit::Attribution::agent(acting_user_id, session_id, descriptor.id.to_string())
+        }
+        None => {
+            let mut a = attome_audit::Attribution::user(acting_user_id);
+            a.initiator = attome_audit::Initiator::Agent;
+            a.agent_action_id = Some(descriptor.id.to_string());
+            a
+        }
+    };
+    let event = attome_audit::security::SecurityEvent::new(
+        attome_audit::security::MandatoryCategory::Ai,
+        attome_audit::AuditOperation::Execute,
+        acting_user_id,
+        "agent_session",
+        session_id,
+    )
+    .named(descriptor.id.to_string())
+    .attributed(attribution)
+    .outcome(attome_audit::AuditOutcome::Failed)
+    .comment(format!("agent action {} refused: {code}", descriptor.id));
+    if let Err(e) = attome_audit::security::SecurityAuditor::from_state(state)
+        .write(event)
+        .await
+    {
+        tracing::error!(
+            action = %descriptor.id,
+            error = %e,
+            "customer bot refusal not written to the audit trail"
+        );
+    }
 }
 
 /// The provider model id of the agent definition `session_id` was started
