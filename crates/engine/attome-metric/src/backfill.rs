@@ -180,7 +180,7 @@ pub async fn backfill(
     };
     for (start, end) in todo {
         if let Some(existing) = crate::metric::latest_snapshot(db, metric_id, start).await?
-            && existing.status != SnapshotStatus::Failed.as_str()
+            && SnapshotStatus::settles(&existing.status)
         {
             run.skipped += 1;
             continue;

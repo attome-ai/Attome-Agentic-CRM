@@ -37,6 +37,7 @@ fn words(band: SnapshotStatus) -> &'static str {
         SnapshotStatus::AtRisk => "at risk",
         SnapshotStatus::OnTrack => "on track",
         SnapshotStatus::Failed => "failed",
+        SnapshotStatus::NoData => "no data",
     }
 }
 

@@ -165,6 +165,12 @@ pub enum SnapshotStatus {
     /// (see `run_scheduled_snapshot_sweep`'s idempotency check, which treats
     /// `failed` as "not yet successfully computed for this period").
     Failed,
+    /// Not a band either: the query ran and had nothing to measure (a rate
+    /// over zero turns answers NULL). Like `failed`, the period is computed
+    /// again on the next sweep; unlike it, nothing went wrong. A new install
+    /// recorded the AI assistant's rates as failed (found installing
+    /// v0.1.0).
+    NoData,
 }
 
 impl SnapshotStatus {
@@ -174,6 +180,7 @@ impl SnapshotStatus {
             Self::AtRisk => "at_risk",
             Self::OffTrack => "off_track",
             Self::Failed => "failed",
+            Self::NoData => "no_data",
         }
     }
 
@@ -184,18 +191,25 @@ impl SnapshotStatus {
             "at_risk" | "warn" => Some(Self::AtRisk),
             "off_track" | "crit" => Some(Self::OffTrack),
             "failed" => Some(Self::Failed),
+            "no_data" => Some(Self::NoData),
             _ => None,
         }
     }
 
-    /// How bad a band is (`None` for failed).
+    /// How bad a band is (`None` for failed and no data).
     pub fn rank(self) -> Option<u8> {
         match self {
             Self::OnTrack => Some(0),
             Self::AtRisk => Some(1),
             Self::OffTrack => Some(2),
-            Self::Failed => None,
+            Self::Failed | Self::NoData => None,
         }
+    }
+
+    /// Whether a stored snapshot settles its period: a band does; `failed`
+    /// and `no_data` are computed again. Pure.
+    pub fn settles(stored: &str) -> bool {
+        Self::parse(stored).is_some_and(|s| s.rank().is_some())
     }
 
     fn worst(self, other: Self) -> Self {
@@ -846,7 +860,7 @@ async fn insert_snapshot(
     if is_backfill
         && previous
             .as_ref()
-            .is_some_and(|(_, status)| status != SnapshotStatus::Failed.as_str())
+            .is_some_and(|(_, status)| SnapshotStatus::settles(status))
     {
         return Err(AppError::Conflict("the period already has a snapshot"));
     }
@@ -939,7 +953,7 @@ async fn run_query_metric(
     state: &EngineState,
     query_ref: &str,
     trigger: crate::principal::Trigger,
-) -> Result<(f64, String), AppError> {
+) -> Result<(Option<f64>, String), AppError> {
     let (response, version) = execute_metric_query(state, query_ref, trigger, 1, 1).await?;
     let obj = response
         .pointer("/data/records/0")
@@ -948,13 +962,22 @@ async fn run_query_metric(
     let value = obj
         .iter()
         .find(|(k, _)| k.eq_ignore_ascii_case("value"))
-        .and_then(|(_, v)| v.as_f64())
+        .map(|(_, v)| v)
         .ok_or_else(|| {
             AppError::Validation(
                 "metric query result must contain a numeric column named `value`".into(),
             )
         })?;
-    Ok((value, version))
+    // NULL: nothing to measure this period (`no_data`), not a failure.
+    if value.is_null() {
+        return Ok((None, version));
+    }
+    let value = value.as_f64().ok_or_else(|| {
+        AppError::Validation(
+            "metric query result must contain a numeric column named `value`".into(),
+        )
+    })?;
+    Ok((Some(value), version))
 }
 
 /// P9-T5: a dimensioned query metric's rows, each with its dimension
@@ -1293,7 +1316,7 @@ pub async fn compute_and_record(
 
     if !force
         && let Some(existing) = latest_snapshot(db, metric_id, period_start).await?
-        && existing.status != SnapshotStatus::Failed.as_str()
+        && SnapshotStatus::settles(&existing.status)
     {
         return Ok(ComputeOutcome {
             snapshot: existing,
@@ -1347,11 +1370,12 @@ pub async fn compute_and_record(
                     .and_then(|(rows, version)| {
                         let (total, found) = dimension_total(&rows, aggregate.as_deref())?;
                         members = found;
-                        Ok((total, version))
+                        Ok((Some(total), version))
                     })
             };
             match ran {
-                Ok((actual, version)) => {
+                Ok((None, version)) => (None, Some(version), SnapshotStatus::NoData, None),
+                Ok((Some(actual), version)) => {
                     let targets = fetch_targets(db, metric_id, period_start).await?;
                     let status =
                         evaluate_status(actual, &metric.direction, pick_target(&targets, None));
@@ -1456,7 +1480,7 @@ pub async fn compute_and_record(
     )
     .await?;
     // P11-T1: a worse status than the last one notifies the owner, once.
-    if status != SnapshotStatus::Failed {
+    if status.rank().is_some() {
         crate::alerts::after_snapshot(state, metric_id).await;
     }
     Ok(ComputeOutcome {
@@ -2096,6 +2120,7 @@ async fn compute_tree(
             match compute_and_record(&state, id, None, None, false, Some(ctx.user_id)).await {
                 Ok(o) if o.skipped => ("skipped", None),
                 Ok(o) if o.snapshot.status == "failed" => ("failed", o.snapshot.error_message),
+                Ok(o) if o.snapshot.status == "no_data" => ("no_data", None),
                 Ok(_) => ("computed", None),
                 Err(e) => ("failed", Some(e.to_string())),
             };
@@ -2560,6 +2585,23 @@ mod tests {
         assert_eq!(band(104.0), SnapshotStatus::OnTrack);
         assert_eq!(band(92.0), SnapshotStatus::AtRisk);
         assert_eq!(band(111.0), SnapshotStatus::OffTrack);
+    }
+
+    #[test]
+    fn only_a_band_settles_its_period() {
+        assert_eq!(
+            SnapshotStatus::parse("no_data"),
+            Some(SnapshotStatus::NoData)
+        );
+        assert_eq!(SnapshotStatus::NoData.as_str(), "no_data");
+        let json: SnapshotStatus = serde_json::from_str("\"no_data\"").unwrap();
+        assert_eq!(json, SnapshotStatus::NoData);
+        for band in ["on_track", "at_risk", "off_track", "ok", "warn", "crit"] {
+            assert!(SnapshotStatus::settles(band), "{band}");
+        }
+        for open in ["failed", "no_data", "nonsense"] {
+            assert!(!SnapshotStatus::settles(open), "{open}");
+        }
     }
 
     #[test]
