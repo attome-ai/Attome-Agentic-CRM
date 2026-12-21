@@ -752,7 +752,7 @@ async fn run_executor(
             // Retryability (D-502): a failed attempt must not occupy the key.
             release_claim(state, claim).await;
             // N18-T8: what the customer bot was refused is in the audit trail.
-            if descriptor.id.starts_with("customer.") {
+            if descriptor.id.as_str().starts_with("customer.") {
                 write_refused_action_event(state, descriptor, ctx, &e).await;
             }
             return Err(e);
