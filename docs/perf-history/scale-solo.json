@@ -1,0 +1,268 @@
+{
+  "task": "AA2-T1",
+  "profile": "solo",
+  "date": "2026-12-21",
+  "ok": true,
+  "machine": {
+    "cpu": "AMD EPYC 9V45 96-Core Processor",
+    "logical_cpus": 4,
+    "memory_gb": 15.6,
+    "os": "Ubuntu 24.04.5 LTS",
+    "kernel": "7.0.0-1020-azure",
+    "runner": "GitHub Actions Linux runner (ubuntu24 20261129.29.1)",
+    "postgres": "18.6 (Debian 18.6-1.pgdg12+2)",
+    "commit": "3a382d45f35fb42d78a7420512c042675c4b5061",
+    "binary_sha256": "f484d6129940d7f1662c90dffd86a8243774dcabc37b23c2fe176ff2241525c5"
+  },
+  "profile_spec": {
+    "reference_machine": "4 vCPU, 16 GB RAM, NVMe",
+    "records_per_entity": 1000000,
+    "users": 50,
+    "roles": 10
+  },
+  "seeded": {
+    "profile": "solo",
+    "machine": "4 vCPU, 16 GB RAM, NVMe",
+    "counts": {
+      "loadtest_wide": 0,
+      "loadtest_bulk": 1000610,
+      "loadtest_mut": 300,
+      "loadtest_ddl": 500
+    },
+    "users": 50,
+    "user_emails": [
+      "loadtest-p00001@attome.local",
+      "loadtest-p00002@attome.local",
+      "loadtest-p00003@attome.local",
+      "loadtest-p00004@attome.local",
+      "loadtest-p00005@attome.local",
+      "loadtest-p00006@attome.local",
+      "loadtest-p00007@attome.local",
+      "loadtest-p00008@attome.local",
+      "loadtest-p00009@attome.local",
+      "loadtest-p00010@attome.local",
+      "loadtest-p00011@attome.local",
+      "loadtest-p00012@attome.local",
+      "loadtest-p00013@attome.local",
+      "loadtest-p00014@attome.local",
+      "loadtest-p00015@attome.local",
+      "loadtest-p00016@attome.local",
+      "loadtest-p00017@attome.local",
+      "loadtest-p00018@attome.local",
+      "loadtest-p00019@attome.local",
+      "loadtest-p00020@attome.local",
+      "loadtest-p00021@attome.local",
+      "loadtest-p00022@attome.local",
+      "loadtest-p00023@attome.local",
+      "loadtest-p00024@attome.local",
+      "loadtest-p00025@attome.local",
+      "loadtest-p00026@attome.local",
+      "loadtest-p00027@attome.local",
+      "loadtest-p00028@attome.local",
+      "loadtest-p00029@attome.local",
+      "loadtest-p00030@attome.local",
+      "loadtest-p00031@attome.local",
+      "loadtest-p00032@attome.local",
+      "loadtest-p00033@attome.local",
+      "loadtest-p00034@attome.local",
+      "loadtest-p00035@attome.local",
+      "loadtest-p00036@attome.local",
+      "loadtest-p00037@attome.local",
+      "loadtest-p00038@attome.local",
+      "loadtest-p00039@attome.local",
+      "loadtest-p00040@attome.local",
+      "loadtest-p00041@attome.local",
+      "loadtest-p00042@attome.local",
+      "loadtest-p00043@attome.local",
+      "loadtest-p00044@attome.local",
+      "loadtest-p00045@attome.local",
+      "loadtest-p00046@attome.local",
+      "loadtest-p00047@attome.local",
+      "loadtest-p00048@attome.local",
+      "loadtest-p00049@attome.local",
+      "loadtest-p00050@attome.local"
+    ],
+    "roles": 10,
+    "bulk_query_id": "01a29965-bdda-72ce-872d-91f43ac5e60e",
+    "elapsed_seconds": 1980.8,
+    "finished_at": "2026-12-21T16:18:31.9184388Z"
+  },
+  "load": {
+    "mix": "production_mix",
+    "rate_rps": 100,
+    "max_vus": 50,
+    "duration": "60m",
+    "requests": 363014,
+    "achieved_rps": 100.0,
+    "failed_rate": 0.00089
+  },
+  "classes": [
+    {
+      "id": "S1",
+      "name": "Authenticated read, no DB work",
+      "target": {
+        "p50_ms": 10,
+        "p95_ms": 30,
+        "p99_ms": 60
+      },
+      "measured": null,
+      "met_p95": null,
+      "note": null
+    },
+    {
+      "id": "S2",
+      "name": "Login (password KDF)",
+      "target": {
+        "p50_ms": 150,
+        "p95_ms": 300,
+        "p99_ms": 500
+      },
+      "measured": null,
+      "met_p95": null,
+      "note": null
+    },
+    {
+      "id": "S3",
+      "name": "Metadata read",
+      "target": {
+        "p50_ms": 10,
+        "p95_ms": 20,
+        "p99_ms": 40
+      },
+      "measured": null,
+      "met_p95": null,
+      "note": null
+    },
+    {
+      "id": "S4",
+      "name": "Record read",
+      "target": {
+        "p50_ms": 15,
+        "p95_ms": 40,
+        "p99_ms": 100
+      },
+      "measured": {
+        "p50_ms": 11.2,
+        "p95_ms": 22.0,
+        "p99_ms": 28.0,
+        "max_ms": 90.2
+      },
+      "met_p95": true,
+      "note": null
+    },
+    {
+      "id": "S5",
+      "name": "List page, cursor, up to 100 rows",
+      "target": {
+        "p50_ms": 40,
+        "p95_ms": 120,
+        "p99_ms": 300
+      },
+      "measured": {
+        "p50_ms": 39.3,
+        "p95_ms": 84.6,
+        "p99_ms": 105.1,
+        "max_ms": 201.7
+      },
+      "met_p95": true,
+      "note": null
+    },
+    {
+      "id": "S6",
+      "name": "Mutating write",
+      "target": {
+        "p50_ms": 30,
+        "p95_ms": 100,
+        "p99_ms": 200
+      },
+      "measured": {
+        "p50_ms": 16.1,
+        "p95_ms": 28.3,
+        "p99_ms": 35.1,
+        "max_ms": 292.9
+      },
+      "met_p95": true,
+      "note": "measured with record creates (POST); the catalogue matches PATCH"
+    },
+    {
+      "id": "S7",
+      "name": "Notification poll",
+      "target": {
+        "p50_ms": 15,
+        "p95_ms": 40,
+        "p99_ms": 100
+      },
+      "measured": null,
+      "met_p95": null,
+      "note": null
+    },
+    {
+      "id": "S8",
+      "name": "Search (lexical)",
+      "target": {
+        "p50_ms": 60,
+        "p95_ms": 150,
+        "p99_ms": null
+      },
+      "measured": {
+        "p50_ms": 15.6,
+        "p95_ms": 27.9,
+        "p99_ms": 2007.5,
+        "max_ms": 3815.6
+      },
+      "met_p95": true,
+      "note": null
+    },
+    {
+      "id": "S9",
+      "name": "MCP tool call",
+      "target": {
+        "p50_ms": 100,
+        "p95_ms": 300,
+        "p99_ms": 1000
+      },
+      "measured": null,
+      "met_p95": null,
+      "note": null
+    }
+  ],
+  "operations": {
+    "read": {
+      "p50_ms": 11.2,
+      "p95_ms": 22.0,
+      "p99_ms": 28.0,
+      "max_ms": 90.2
+    },
+    "list": {
+      "p50_ms": 36.5,
+      "p95_ms": 82.6,
+      "p99_ms": 102.5,
+      "max_ms": 201.7
+    },
+    "query": {
+      "p50_ms": 45.6,
+      "p95_ms": 87.9,
+      "p99_ms": 109.1,
+      "max_ms": 201.1
+    },
+    "write": {
+      "p50_ms": 16.1,
+      "p95_ms": 28.3,
+      "p99_ms": 35.1,
+      "max_ms": 292.9
+    },
+    "search": {
+      "p50_ms": 15.6,
+      "p95_ms": 27.9,
+      "p99_ms": 2007.5,
+      "max_ms": 3815.6
+    },
+    "bulk": {
+      "p50_ms": 19.0,
+      "p95_ms": 29.4,
+      "p99_ms": 37.3,
+      "max_ms": 133.0
+    }
+  },
+  "missed_p95": []
+}
