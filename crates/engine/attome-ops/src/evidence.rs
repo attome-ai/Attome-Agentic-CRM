@@ -317,4 +317,27 @@ mod tests {
         let back: SignedEvidence = serde_json::from_slice(&bytes).unwrap();
         assert!(verify(&back, &[key().verifying_key()]).is_ok());
     }
+
+    /// Recovery drill run 50748551693: measured times are long decimals, and
+    /// without serde_json's `float_roundtrip` one read back a bit apart, so
+    /// the stored evidence no longer matched its signature.
+    #[test]
+    fn measured_decimals_verify_after_a_round_trip() {
+        let mut e = evidence(EvidenceKind::Recovery, &[CheckResult::Pass]);
+        let mut checked = 0;
+        for i in 1..2000u32 {
+            let t = f64::from(i) * 0.1234567 + std::f64::consts::PI / f64::from(i);
+            e.rto_seconds = Some(t);
+            e.rpo_seconds = Some(t / 7.0);
+            e.extra
+                .insert("restore_seconds".into(), serde_json::json!(t * 3.3));
+            let signed = sign(&e, &key()).unwrap();
+            let text = serde_json::to_string_pretty(&signed).unwrap();
+            let back: SignedEvidence = serde_json::from_str(&text).unwrap();
+            assert_eq!(back.evidence.rto_seconds, Some(t), "{text}");
+            assert!(verify(&back, &[key().verifying_key()]).is_ok(), "{t}");
+            checked += 1;
+        }
+        assert_eq!(checked, 1999);
+    }
 }

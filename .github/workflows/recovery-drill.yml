@@ -154,8 +154,23 @@ jobs:
             --expected-digest "$BIN_DIGEST" --out "$OUT/side" \
             --offline-two-person "Drill Operator A,Drill Operator B" \
             --side-copy attome_side --config "$LIVE/config.json"
+          # A side copy never touches the live file store, so it reports
+          # files_reconciled as skipped and its overall_ok is false (exit 3);
+          # the full recovery below checks the files. Anything else fails.
+          set +e
           ./target/release/attome drill recover --continue "$OUT/side" --key "$OUT/keys/drill-signing.key" \
-            --api-key-file "$OUT/api.key" --port 7999 --config "$LIVE/config.json"
+            --api-key-file "$OUT/api.key" --port 7999 --config "$LIVE/config.json" 2>&1 | tee "$OUT/side.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            [ "$rc" -eq 3 ] || exit "$rc"
+            if grep -q "evidence was not stored" "$OUT/side.log"; then exit "$rc"; fi
+            f=$(ls "$OUT"/side/recovery-evidence-*.json | head -n 1)
+            jq -e '[.evidence.checks[] | select(.result != "pass")]
+                   | length == 1 and .[0].name == "files_reconciled" and .[0].result == "skipped"' "$f" \
+              || exit "$rc"
+            echo "side copy: every check passed but files_reconciled, which the full recovery checks"
+          fi
 
       - name: recovery 2, a full recovery onto a new host
         shell: bash
