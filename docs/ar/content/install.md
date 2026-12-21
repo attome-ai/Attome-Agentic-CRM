@@ -95,13 +95,16 @@ attome service install --dir /var/lib/attome                                 # �
 ## التحقق من الملف المُنزَّل
 
 كل ملف في الإصدار موقَّع بمفتاح إصدارات أتوم: بجانبه في صفحة الإصدار الملف `<file>.sig`، ومعه المفتاح العام
-`cosign.pub`. للتحقق من ملف قبل تثبيته دون إرسال أي شيء إلى الإنترنت:
+`cosign.pub`. يتطلب التحقق تثبيت [cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
+(برنامج واحد؛ على ويندوز أعد تسمية `cosign-windows-amd64.exe` إلى `cosign.exe` وضعه في `PATH`)، ولا يُرسَل
+أي شيء إلى الإنترنت. إذا كان `attome` متاحًا:
 
 ```sh
 attome verify file attome-linux-x86_64.tar.gz --key cosign.pub
 ```
 
-أو باستخدام [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) قبل تثبيت `attome`:
+يشغّل `attome verify` برنامج cosign نيابةً عنك؛ وبدونه يجيب "cannot run cosign" برمز الخروج 5.
+وقبل أن يتوفر `attome`، شغّل cosign مباشرةً:
 
 ```sh
 cosign verify-blob --insecure-ignore-tlog=true --key cosign.pub \

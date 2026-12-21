@@ -142,14 +142,17 @@ Each file has a `.sha256` beside it on the release page, and a signature; check 
 ## Checking a download
 
 Every release file is signed with Attome's release key: `<file>.sig` sits beside it on the release
-page, with `cosign.pub`, the public key. To check a file before installing it, with nothing sent
-anywhere:
+page, with `cosign.pub`, the public key. Checking one needs
+[cosign](https://docs.sigstore.dev/cosign/system_config/installation/) installed (one program, on
+Windows `cosign-windows-amd64.exe` renamed to `cosign.exe` on the `PATH`); nothing is sent anywhere.
+With `attome` at hand:
 
 ```sh
 attome verify file attome-linux-x86_64.tar.gz --key cosign.pub
 ```
 
-Or, without `attome` yet, with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
+`attome verify` runs cosign for you; without cosign it answers "cannot run cosign" and exit code 5.
+Before you have `attome`, run cosign directly:
 
 ```sh
 cosign verify-blob --insecure-ignore-tlog=true --key cosign.pub \
