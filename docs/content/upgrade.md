@@ -8,6 +8,9 @@ against an upgraded database: rolling back is replacing the program again.
 major, minor or patch release may change. Read the release's `CHANGELOG.md` section first, above all
 its **Breaking** list.
 
+`attome upgrade` does the same with a check first, a rehearsal on a copy, a restore point, verification
+after the restart and signed evidence: see [Upgrading the platform with `attome upgrade`](../../deploy/UPGRADE-platform.md).
+
 ## Steps
 
 1. **Back up.** `attome backup now` writes a database backup and the stored files. Check that the

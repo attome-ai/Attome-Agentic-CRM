@@ -1,0 +1,284 @@
+name: upgrade-drill
+
+# AB8-T10: an N-1 to N upgrade drill on a throwaway install on the runner.
+# N-1 is a published release (its linux tarball, as a customer installs it);
+# N is this commit, built with the next minor version so the upgrade path is
+# real. The release manifest of N is signed with the release key
+# (RELEASE_MANIFEST_KEY) and N's binary with the cosign release key, as a
+# release would ship them. Then, with the N-1 binary installed and serving:
+#
+#   upgrade check -> upgrade rehearse -> upgrade apply -> upgrade rollback
+#   -> upgrade apply
+#
+# and every Upgrade evidence file is checked with `drill verify`. The
+# evidence is uploaded for docs/evidence/.
+
+on:
+  workflow_dispatch:
+    inputs:
+      from_tag:
+        description: "The installed release (N-1)"
+        default: "v0.1.0"
+      to_version:
+        description: "The version this commit is built as (N)"
+        default: "0.2.0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upgrade-drill
+  cancel-in-progress: false
+
+jobs:
+  upgrade:
+    name: N-1 to N upgrade, rollback, upgrade
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: attome
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+          --shm-size=1g
+    env:
+      ATTOME_URL: http://127.0.0.1:7865
+      LIVE: ${{ github.workspace }}/../drill/live
+      OLD: ${{ github.workspace }}/../drill/old
+      NEW: ${{ github.workspace }}/../drill/new
+      OUT: ${{ github.workspace }}/../drill/out
+      FROM_TAG: ${{ inputs.from_tag }}
+      TO_VERSION: ${{ inputs.to_version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - name: build N (this commit as the next version)
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The workspace version is the binary's; the lockfile follows it.
+          sed -i -E "0,/^version( *)= \"[0-9.]+\"/s//version\1= \"$TO_VERSION\"/" Cargo.toml
+          grep -n "^version" Cargo.toml | head -1
+          cargo build --release -p attome --bin attome
+          mkdir -p "$NEW" && cp target/release/attome "$NEW/attome"
+          "$NEW/attome" --version
+          git checkout -- Cargo.toml Cargo.lock
+      - name: install N-1 (the published release)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$OLD" "$LIVE" "$OUT"
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$FROM_TAG"
+          curl -sSfL -o "$RUNNER_TEMP/old.tgz" "$url/attome-linux-x86_64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/old.tgz.sha256" "$url/attome-linux-x86_64.tar.gz.sha256"
+          want=$(cut -d' ' -f1 "$RUNNER_TEMP/old.tgz.sha256")
+          echo "$want  $RUNNER_TEMP/old.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/old.tgz" -C "$OLD"
+          "$OLD/attome" --version
+      - name: cosign, and N signed with the release key
+        shell: bash
+        env:
+          COSIGN_KEY_PEM: ${{ secrets.COSIGN_KEY_PEM }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          sudo curl -sSfL -o /usr/local/bin/cosign https://github.com/sigstore/cosign/releases/download/v2.4.1/cosign-linux-amd64
+          sudo chmod +x /usr/local/bin/cosign
+          key="$RUNNER_TEMP/cosign.key"
+          umask 077
+          printf '%s' "$COSIGN_KEY_PEM" > "$key"
+          cosign sign-blob --yes --tlog-upload=false --key "$key" --output-signature "$NEW/attome.sig" "$NEW/attome"
+          rm -f "$key"
+          cp deploy/cosign.pub "$OLD/cosign.pub"
+          cp deploy/cosign.pub "$NEW/cosign.pub"
+          cosign verify-blob --insecure-ignore-tlog=true --key deploy/cosign.pub --signature "$NEW/attome.sig" "$NEW/attome"
+      - name: PostgreSQL 18 client tools (pg_dump, pg_restore)
+        shell: bash
+        run: |
+          sudo apt-get install -y -q postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q postgresql-client-18
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: install N-1 (attome init) and the drill key
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$OLD/attome" init \
+            --database-url postgres://postgres:postgres@localhost:5432/attome \
+            --out "$LIVE/config.json" --app all \
+            --admin upgrade-drill@example.invalid > "$RUNNER_TEMP/init.log" 2>&1
+          password=$(grep -A1 'ONE-TIME PASSWORD' "$RUNNER_TEMP/init.log" | tail -n 1 | tr -d '[:space:]')
+          test -n "$password"
+          echo "::add-mask::$password"
+          rm -f "$RUNNER_TEMP/init.log"
+          echo "ATTOME_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+          "$OLD/attome" drill keygen --out "$OUT/keys"
+          # The drill key signs the evidence and the deployment trusts it;
+          # self-registration makes the no-role user apply's check needs.
+          jq --arg packs "$OLD/packs" \
+             --arg key "$OUT/keys/drill-signing.key" \
+             --arg pub "$(tr -d '[:space:]' < "$OUT/keys/drill-signing.pub")" \
+             '.app.packs_root = $packs
+              | .auth.registration_mode = "public"
+              | .ops.drill_signing_key_path = $key
+              | .ops.drill_public_keys = [$pub]' \
+            "$LIVE/config.json" > "$LIVE/next.json" && mv "$LIVE/next.json" "$LIVE/config.json"
+          cat > "$RUNNER_TEMP/restart.sh" <<'SH'
+          #!/usr/bin/env bash
+          # The service restart `upgrade apply` and `rollback` run: stops the
+          # server and the audit chainer and starts $ATTOME_BINARY's.
+          set -euo pipefail
+          for name in serve chainer; do
+            if [ -f "$RUNNER_TEMP/$name.pid" ]; then
+              kill "$(cat "$RUNNER_TEMP/$name.pid")" 2>/dev/null || true
+            fi
+          done
+          sleep 3
+          CONFIG_FILE="$LIVE/config.json" nohup "$ATTOME_BINARY" serve >> "$RUNNER_TEMP/serve.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/serve.pid"
+          CONFIG_FILE="$LIVE/config.json" nohup "$ATTOME_BINARY" audit-chainer >> "$RUNNER_TEMP/chainer.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/chainer.pid"
+          echo "restarted with $ATTOME_BINARY"
+          SH
+          chmod +x "$RUNNER_TEMP/restart.sh"
+      - name: start N-1
+        shell: bash
+        run: |
+          ATTOME_BINARY="$OLD/attome" bash "$RUNNER_TEMP/restart.sh"
+          for i in $(seq 1 300); do
+            curl -fsS "$ATTOME_URL/health/ready" > /dev/null && exit 0
+            sleep 1
+          done
+          tail -n 100 "$RUNNER_TEMP/serve.log"; exit 1
+      - name: the administrator's key and a key with no roles
+        shell: bash
+        env:
+          ATTOME_ADMIN_EMAIL: upgrade-drill@example.invalid
+        run: |
+          set -euo pipefail
+          umask 077
+          auth=$(node e2e/first-admin-key.mjs)
+          echo "::add-mask::${auth#ApiKey }"
+          echo "::add-mask::${auth##*:}"
+          echo "ATTOME_E2E_AUTH=$auth" >> "$GITHUB_ENV"
+          printf '%s' "${auth#ApiKey }" > "$OUT/admin.key"
+          email=no-roles@example.invalid
+          pw="Nr1!$(openssl rand -hex 16)"
+          echo "::add-mask::$pw"
+          curl -fsS -X POST "$ATTOME_URL/api/v1/auth/register" \
+            -H 'content-type: application/json' -H 'sec-fetch-site: same-origin' -H "origin: $ATTOME_URL" \
+            -d "{\"email\":\"$email\",\"password\":\"$pw\"}" > /dev/null
+          noroles=$(ATTOME_ADMIN_EMAIL=$email ATTOME_ADMIN_PASSWORD=$pw node e2e/first-admin-key.mjs)
+          echo "::add-mask::${noroles#ApiKey }"
+          echo "::add-mask::${noroles##*:}"
+          printf '%s' "${noroles#ApiKey }" > "$OUT/no-role.key"
+      - name: some records, and a backup
+        shell: bash
+        env:
+          ATTOME_E2E_URL: ${{ env.ATTOME_URL }}
+          ATTOME_SEED_ROWS: "5000"
+        run: |
+          set -euo pipefail
+          node e2e/seed-synthetic.mjs
+          CONFIG_FILE="$LIVE/config.json" "$OLD/attome" backup now
+      - name: the release manifest of N, signed with the release key
+        shell: bash
+        env:
+          RELEASE_MANIFEST_KEY: ${{ secrets.RELEASE_MANIFEST_KEY }}
+        run: |
+          set -euo pipefail
+          from="${FROM_TAG#v}"
+          jq -n --arg v "$TO_VERSION" --arg from "$from" \
+            '{schema: "attome-release-manifest/v1", version: $v, min_from_version: $from,
+              max_skip_minor: 1, requires_pause: false, deprecated: [], contract_sql: [],
+              artifacts: [], impact: []}' > "$OUT/manifest.json"
+          umask 077
+          printf '%s' "$RELEASE_MANIFEST_KEY" > "$RUNNER_TEMP/release.key"
+          "$NEW/attome" upgrade sign-manifest --in "$OUT/manifest.json" --key "$RUNNER_TEMP/release.key" \
+            --out "$OUT/manifest.signed.json"
+          rm -f "$RUNNER_TEMP/release.key"
+
+      - name: upgrade check (N-1)
+        shell: bash
+        run: |
+          "$OLD/attome" upgrade check --manifest "$OUT/manifest.signed.json" --config "$LIVE/config.json"
+      - name: upgrade rehearse (on a copy from the backup)
+        shell: bash
+        run: |
+          "$OLD/attome" upgrade rehearse --manifest "$OUT/manifest.signed.json" \
+            --old-binary "$OLD/attome" --new-binary "$NEW/attome" \
+            --admin-key-file "$OUT/admin.key" --key "$OUT/keys/drill-signing.key" \
+            --out "$OUT" --base-url "$ATTOME_URL" --config "$LIVE/config.json"
+          ls -l "$OUT"
+      - name: upgrade apply (N-1 to N)
+        shell: bash
+        run: |
+          "$OLD/attome" upgrade apply --manifest "$OUT/manifest.signed.json" --new-binary "$NEW/attome" \
+            --restart "bash $RUNNER_TEMP/restart.sh" --ready-url "$ATTOME_URL/health/ready" \
+            --base-url "$ATTOME_URL" --admin-key-file "$OUT/admin.key" --no-role-key-file "$OUT/no-role.key" \
+            --evidence-dir "$OUT/apply-1" --config "$LIVE/config.json" --key deploy/cosign.pub \
+            --rehearsal "$OUT/rehearsal-$TO_VERSION.json" --yes
+      - name: upgrade rollback (inside the hold period)
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$NEW/attome" upgrade rollback --to "${FROM_TAG#v}" --restart "bash $RUNNER_TEMP/restart.sh" \
+            --config "$LIVE/config.json" --yes
+          for i in $(seq 1 120); do
+            curl -fsS "$ATTOME_URL/health/ready" > /dev/null && break
+            sleep 1
+          done
+          curl -fsS "$ATTOME_URL/health/ready" > /dev/null
+      - name: upgrade apply again
+        shell: bash
+        run: |
+          "$OLD/attome" upgrade apply --manifest "$OUT/manifest.signed.json" --new-binary "$NEW/attome" \
+            --restart "bash $RUNNER_TEMP/restart.sh" --ready-url "$ATTOME_URL/health/ready" \
+            --base-url "$ATTOME_URL" --admin-key-file "$OUT/admin.key" --no-role-key-file "$OUT/no-role.key" \
+            --evidence-dir "$OUT/apply-2" --config "$LIVE/config.json" --key deploy/cosign.pub \
+            --rehearsal "$OUT/rehearsal-$TO_VERSION.json" --yes
+      - name: drill verify every Upgrade evidence file
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cp "$OUT"/manifest*.json "$OUT"/rehearsal-*.json evidence/ 2>/dev/null || true
+          found=0
+          while IFS= read -r f; do
+            found=$((found + 1))
+            echo "== $f"
+            "$NEW/attome" drill verify "$f" --public-key "$OUT/keys/drill-signing.pub"
+            jq '.evidence | {kind, overall_ok, checks: [.checks[] | {name, result, detail}]}' "$f"
+            cp "$f" "evidence/$(basename "$(dirname "$f")")-$(basename "$f")"
+          done < <(find "$OUT" -name '*.json' ! -path '*/keys/*' ! -name 'manifest*' ! -name 'rehearsal-*' \
+                     -exec grep -l '"signature"' {} +)
+          ls -l evidence
+          test "$found" -gt 0
+
+      - name: logs
+        if: failure()
+        shell: bash
+        run: |
+          tail -n 80 "$RUNNER_TEMP/serve.log" || true
+          tail -n 40 "$RUNNER_TEMP/chainer.log" || true
+          ls -R "$OUT" | grep -v keys | head -60 || true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: upgrade-drill-evidence
+          path: evidence/
+          if-no-files-found: ignore
+          retention-days: 30
