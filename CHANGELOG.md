@@ -981,6 +981,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- The audit chainer has its own two-connection pool with a 60 s statement limit, instead of the runtime role's 500 ms: on a busy database every poll over a large backlog was cancelled and nothing was sealed (recovery drill 50844484507). A failed poll now logs its cause instead of "internal error".
 - A query metric with nothing to measure (its `value` is NULL, such as a rate over zero turns) records a `no_data` snapshot instead of `failed`, raises no alert, and is computed again on the next sweep. A new install recorded the AI assistant's rates as failed. Found installing v0.1.0.
 - A Solo install seals its audit events: `attome serve` runs the audit chainer itself on `ops.profile = "solo"` (with `audit.chainer_enabled`, the default), since nothing else starts one there. On v0.1.0 the audit queue only grew (511 events in the first hour), the tamper-evident chain stayed empty and the critical AuditChainerLag alert fired. A separate `attome audit-chainer` can still run beside it; the lease picks one.
 - The duplicate-match sweep (`mdm/match-sweep`) runs every minute and reads on while its batches come back full (up to 30 s a run), instead of 200 events every 5 minutes. After a pack install it stayed over an hour behind and raised ChangeFeedConsumerLagging on a fresh install.

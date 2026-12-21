@@ -110,7 +110,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
 
-    let db = attome_db::create_pool(&config).await?;
+    let db = chainer_pool(&config).await?;
     // BDB-F10 / OD-6: this process builds a pool without `boot::init`, so the
     // identity check `init` runs is not implied here. A chainer pointed at the
     // wrong database or role would otherwise report success against data it
@@ -231,7 +231,11 @@ pub async fn chain_forever(
                             wait = std::time::Duration::ZERO;
                         }
                     }
-                    Err(e) => tracing::error!(error = %e, "audit chainer poll failed"),
+                    // Debug, not Display: `AppError::Internal` displays as
+                    // "internal error", which hid why every poll of drill
+                    // 50844484507 failed. This log is the operator's, never a
+                    // client's.
+                    Err(e) => tracing::error!(error = ?e, "audit chainer poll failed"),
                 }
 
                 if lag_logged.is_none_or(|at| at.elapsed() >= LAG_LOG_INTERVAL) {
@@ -260,6 +264,18 @@ pub async fn chain_forever(
 
     Ok(())
 }
+
+/// The chainer's own small pool: the runtime identity on the direct
+/// endpoint, with a 60 s statement limit instead of the role's 500 ms. A
+/// poll over a large backlog on a busy database outlasted 500 ms, every
+/// poll was cancelled and nothing was sealed (recovery drill 50844484507).
+pub async fn chainer_pool(config: &AppConfig) -> Result<attome_db::DbPool, sqlx::Error> {
+    attome_db::create_runtime_session_pool_with_timeout(config, 2, CHAINER_STATEMENT_TIMEOUT_MS)
+        .await
+}
+
+/// See [`chainer_pool`].
+const CHAINER_STATEMENT_TIMEOUT_MS: u64 = 60_000;
 
 /// Whether `attome serve` runs the chainer itself: on the Solo profile,
 /// where nothing else starts one, and only when the chainer owns new events

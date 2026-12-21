@@ -646,6 +646,20 @@ pub async fn create_runtime_session_pool(
     config: &AppConfig,
     max_connections: u32,
 ) -> Result<PgPool, sqlx::Error> {
+    create_runtime_session_pool_with_timeout(config, max_connections, 0).await
+}
+
+/// [`create_runtime_session_pool`] with `statement_timeout` set to
+/// `statement_timeout_ms` (0: none) instead of the role's 500 ms. For a
+/// long-running loop whose queries scan a backlog, such as the audit chainer:
+/// on the runtime pool its polls were all cancelled while a seeded drill
+/// database was busy, and the chain stayed empty (recovery drill
+/// 50844484507), yet a hung query must still end.
+pub async fn create_runtime_session_pool_with_timeout(
+    config: &AppConfig,
+    max_connections: u32,
+    statement_timeout_ms: u64,
+) -> Result<PgPool, sqlx::Error> {
     let options = runtime_session_options(
         config,
         attome_config::app_env().as_deref(),
@@ -656,9 +670,10 @@ pub async fn create_runtime_session_pool(
         .acquire_timeout(database_timeout(config)?)
         .min_connections(0)
         .test_before_acquire(true)
-        .after_connect(|conn, _meta| {
+        .after_connect(move |conn, _meta| {
             Box::pin(async move {
-                sqlx::query("SET statement_timeout = 0")
+                sqlx::query("SELECT set_config('statement_timeout', $1, false)")
+                    .bind(statement_timeout_ms.to_string())
                     .execute(&mut *conn)
                     .await?;
                 sqlx::query(&format!(

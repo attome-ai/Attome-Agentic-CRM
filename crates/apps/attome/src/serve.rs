@@ -447,8 +447,14 @@ async fn async_main() -> Result<(), Box<dyn std::error::Error>> {
         // `attome audit-chainer` someone also starts, take over safely.
         if crate::cmd::audit_chainer::runs_in_serve(&config) {
             let chain_config = config.clone();
-            let chain_db = base_state.db.clone();
             tokio::spawn(async move {
+                let chain_db = match crate::cmd::audit_chainer::chainer_pool(&chain_config).await {
+                    Ok(pool) => pool,
+                    Err(error) => {
+                        tracing::error!(%error, "audit chainer: no database pool; audit events stay unsealed");
+                        return;
+                    }
+                };
                 if let Err(error) = crate::cmd::audit_chainer::chain_forever(
                     &chain_config,
                     chain_db,
