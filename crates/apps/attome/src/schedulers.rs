@@ -702,11 +702,10 @@ pub fn spawn_worker_schedulers(config: &AppConfig, base_state: &AppState) {
     );
 
     // D-432 / M13: sweeps the entity-change outbox for match-rule
-    // scoring. 5-minute interval — see that function's doc comment.
-    crate::jobs::spawn_data_match_sweep_scheduler(
-        db.clone(),
-        std::time::Duration::from_secs(5 * 60),
-    );
+    // scoring. Every minute: at 5 minutes an event that arrived just after a
+    // run was already at ChangeFeedConsumerLagging's 300 s line by the next
+    // one. A run with nothing new is one cursor read.
+    crate::jobs::spawn_data_match_sweep_scheduler(db.clone(), std::time::Duration::from_secs(60));
 
     // M61 Phase 1 (API Management, D-438): drains the per-route/per-key
     // usage-counter buffer into api_usage. Once/day — see that

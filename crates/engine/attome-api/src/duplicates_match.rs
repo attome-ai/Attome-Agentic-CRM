@@ -259,10 +259,39 @@ pub async fn run_match_sweep(state: &EngineState) -> Result<MatchSweepStats, App
         tracing::warn!(error = %e, "mdm match sweep: could not start the due scans");
     }
     let mut stats = MatchSweepStats::default();
+    // A full batch means more is waiting: read on within this run, up to
+    // SWEEP_RUN_BUDGET, instead of 200 events per scheduled run. A pack
+    // install writes thousands of change events; at one batch a run the
+    // sweep stayed behind for over an hour and raised
+    // ChangeFeedConsumerLagging on a fresh v0.1.0 install.
+    let started = std::time::Instant::now();
+    loop {
+        let read = sweep_one_batch(state, &mut stats).await?;
+        if !keep_sweeping(read, started.elapsed()) {
+            return Ok(stats);
+        }
+    }
+}
+
+/// How long one sweep run reads on while batches come back full.
+const SWEEP_RUN_BUDGET: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Whether a sweep run reads another batch: the last one was full and the
+/// run is within its budget. Pure.
+fn keep_sweeping(read: usize, elapsed: std::time::Duration) -> bool {
+    i64::try_from(read).unwrap_or(i64::MAX) >= OUTBOX_BATCH_LIMIT && elapsed < SWEEP_RUN_BUDGET
+}
+
+/// One batch of the change feed: evaluates its records and advances the
+/// cursor past it. Returns how many events it read.
+async fn sweep_one_batch(
+    state: &EngineState,
+    stats: &mut MatchSweepStats,
+) -> Result<usize, AppError> {
     let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
     let events = change_feed::read_batch(&mut conn, CONSUMER, OUTBOX_BATCH_LIMIT).await?;
     if events.is_empty() {
-        return Ok(stats);
+        return Ok(0);
     }
 
     // Dedup within the batch — a record touched by several events in one
@@ -289,13 +318,8 @@ pub async fn run_match_sweep(state: &EngineState) -> Result<MatchSweepStats, App
         if !seen.insert((event.entity_logicalname.clone(), event.record_id)) {
             continue;
         }
-        if let Err(e) = evaluate_record(
-            state,
-            &event.entity_logicalname,
-            event.record_id,
-            &mut stats,
-        )
-        .await
+        if let Err(e) =
+            evaluate_record(state, &event.entity_logicalname, event.record_id, stats).await
         {
             // One record's evaluation failing (a rule referencing a field
             // that was since removed, a transient DB error) must not stall
@@ -314,7 +338,7 @@ pub async fn run_match_sweep(state: &EngineState) -> Result<MatchSweepStats, App
     if let Some(last) = events.last() {
         change_feed::advance(&mut conn, CONSUMER, last).await?;
     }
-    Ok(stats)
+    Ok(events.len())
 }
 
 async fn load_active_match_rules(
@@ -900,4 +924,19 @@ async fn submit_auto_merge_request(
     .await
     .map_err(AppError::internal)?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sweep_reads_on_only_after_a_full_batch_within_its_budget() {
+        let full = usize::try_from(OUTBOX_BATCH_LIMIT).unwrap();
+        let early = std::time::Duration::from_secs(1);
+        assert!(keep_sweeping(full, early));
+        assert!(!keep_sweeping(full - 1, early));
+        assert!(!keep_sweeping(0, early));
+        assert!(!keep_sweeping(full, SWEEP_RUN_BUDGET));
+    }
 }

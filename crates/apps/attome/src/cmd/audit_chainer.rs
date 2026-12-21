@@ -119,6 +119,23 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     attome_db::verify_pool_identity(&db, expected_user, expected_dbname).await?;
     tracing::info!("postgres pool connected");
 
+    chain_forever(&config, db, shutdown_signal()).await?;
+    Ok(())
+}
+
+/// The chainer loop: seals `audit_ingest` rows into the hash chain until
+/// `shutdown` resolves. `attome audit-chainer` runs it as its own process;
+/// `attome serve` runs it in-process on a Solo install
+/// ([`runs_in_serve`]), where no separate chainer is started and the
+/// queue otherwise only grew (511 rows and a critical AuditChainerLag alert
+/// within the first hour of a v0.1.0 install). Several chainers are safe: the
+/// lease picks one, and the per-batch advisory locks stay the correctness
+/// guard.
+pub async fn chain_forever(
+    config: &AppConfig,
+    db: attome_db::DbPool,
+    shutdown: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>,
+) -> Result<(), String> {
     // P-audit-chain-hardening item (b) — external anchoring. `None` (the
     // default) skips this entirely: `chainer::run_batch_for_org` never
     // calls out to any store when `storage` is `None`, so a deployment that
@@ -134,7 +151,11 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // append-only `audit.anchor_store` when configured (required in
     // production), the general storage bucket otherwise.
     let storage = if config.audit.external_anchoring_enabled {
-        Some(attome_audit::anchor::create_anchor_store(&config).await?)
+        Some(
+            attome_audit::anchor::create_anchor_store(config)
+                .await
+                .map_err(|e| e.to_string())?,
+        )
     } else {
         None
     };
@@ -143,16 +164,19 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // duplicated rather than shared because this process never builds an
     // EngineState (no metadata registry, no license, no HTTP routes to serve).
     let signer = if config.audit.signing_enabled {
-        Some(AuditSigner::from_config(
-            &config.audit.signing_key_id,
-            config.audit.signing_private_key.expose(),
-        )?)
+        Some(
+            AuditSigner::from_config(
+                &config.audit.signing_key_id,
+                config.audit.signing_private_key.expose(),
+            )
+            .map_err(|e| e.to_string())?,
+        )
     } else {
         None
     };
 
     let poll_interval = std::time::Duration::from_millis(CHAIN_POLL_INTERVAL_MS);
-    let mut shutdown = shutdown_signal();
+    let mut shutdown = shutdown;
     // Y6-T1: with several chainers running (one per node), the one holding
     // the lease polls and the others wait; the per-batch advisory locks stay
     // the correctness guard. The lease outlives a few missed polls.
@@ -235,6 +259,13 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     Ok(())
+}
+
+/// Whether `attome serve` runs the chainer itself: on the Solo profile,
+/// where nothing else starts one, and only when the chainer owns new events
+/// (`audit.chainer_enabled`, the default). Pure.
+pub fn runs_in_serve(config: &AppConfig) -> bool {
+    config.ops.profile == "solo" && config.audit.chainer_enabled
 }
 
 /// Awaits the next tick of `ticker` if present, or never resolves if `None`

@@ -442,6 +442,24 @@ async fn async_main() -> Result<(), Box<dyn std::error::Error>> {
             base_state.clone(),
             std::time::Duration::from_secs(15),
         );
+        // On Solo nothing else seals the audit queue: run the chainer here.
+        // It ends with the process; the lease lets a later restart, or an
+        // `attome audit-chainer` someone also starts, take over safely.
+        if crate::cmd::audit_chainer::runs_in_serve(&config) {
+            let chain_config = config.clone();
+            let chain_db = base_state.db.clone();
+            tokio::spawn(async move {
+                if let Err(error) = crate::cmd::audit_chainer::chain_forever(
+                    &chain_config,
+                    chain_db,
+                    Box::pin(std::future::pending::<()>()),
+                )
+                .await
+                {
+                    tracing::error!(%error, "audit chainer did not start; audit events stay unsealed");
+                }
+            });
+        }
         // P-file-upload-pipeline §8 (D-144): scan-queue backlog gauge, same
         // tier/interval as the chainer lag gauge above — unconditional like
         // it, since the upload-session pipeline is always mounted (unlike
