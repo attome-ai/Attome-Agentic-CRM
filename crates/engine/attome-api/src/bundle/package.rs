@@ -1009,11 +1009,12 @@ pub const PLATFORM_PUBLISHER: &str = "Attome";
 pub const PLATFORM_ID_PREFIX: &str = "com.attome.";
 
 /// The base64 Ed25519 key the platform's packages are signed with, carried
-/// by the binary. `None` until the owner publishes it under the release-key
-/// custody (`docs/release-signing.md`): until then no package that claims
-/// the platform publisher or a reserved id is accepted, whoever a
-/// deployment trusts.
-pub const PLATFORM_RELEASE_KEY: Option<&str> = None;
+/// by the binary: the current release key (the first of
+/// `attome`'s `RELEASE_PUBLIC_KEYS`), whose seed is only the
+/// `RELEASE_MANIFEST_KEY` GitHub Actions secret (`docs/release-signing.md`).
+/// A package that claims the platform publisher or a reserved id verifies
+/// only against it, whoever a deployment trusts.
+pub const PLATFORM_RELEASE_KEY: Option<&str> = Some("uvGXQiDajnS1q2Qn+qgKwsf03gnxrbGfR1e9HA/qMdE=");
 
 /// Whether `manifest` claims the platform publisher or a reserved id.
 pub fn claims_platform(manifest: &Manifest) -> bool {

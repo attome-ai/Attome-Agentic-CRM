@@ -7,20 +7,26 @@ the repository, a failed signature or a failed verification refuses the tag
 with exit 3. Signing uses cosign 2.x and never contacts a transparency log, so
 signing and verifying work offline.
 
-## The key pair
+## The keys
 
-The release key is made once, on the release machine, outside the repository:
+The release keys were generated on 2026-12-21 with the owner's approval (V2-D1984). Their private
+halves exist only as GitHub Actions secrets of the Attome repository, so only a workflow there can
+sign; none is in the repository, an image or a backup of the working tree.
 
-```sh
-mkdir ~/attome-release-key && cd ~/attome-release-key
-cosign generate-key-pair          # asks for a password; writes cosign.key and cosign.pub
-```
+| Key | Private half (secret) | Public half | Signs |
+|---|---|---|---|
+| cosign release key | `COSIGN_KEY_PEM` (encrypted), `COSIGN_PASSWORD` | `deploy/cosign.pub` | the release files (`release.yml`), gate reports |
+| release manifest key, current | `RELEASE_MANIFEST_KEY` (base64 Ed25519 seed) | first of `RELEASE_PUBLIC_KEYS` (`crates/apps/attome/src/release_keys.rs`); `PLATFORM_RELEASE_KEY` | release manifests (`attome upgrade sign-manifest`), the platform's packages (`attome package build --key`) |
+| release manifest key, next | `RELEASE_MANIFEST_NEXT_KEY` | second of `RELEASE_PUBLIC_KEYS` | nothing yet: the rotation slot |
 
-- `cosign.key` is the private key. It never enters the repository, an image or
-  a backup of the working tree. Keep it offline, with two custodians, and write
-  down the recovery procedure (who holds the copies, where the password is).
-- `cosign.pub` is committed as `deploy/cosign.pub` and printed in each
-  release's notes.
+Whoever can change the repository's secrets or its workflows can sign a release, so keep that access
+to the owner. To rotate the manifest key: sign with the next key, generate a new next key into the
+second slot and its secret, and retire the first. To rotate cosign: `cosign generate-key-pair`, replace
+`deploy/cosign.pub` and both secrets in the same change; releases signed before keep their own
+`cosign.pub` on their release page.
+
+A signer outside GitHub (`attome-release tag` on a release machine, below) exports the key to a file
+for the run only:
 
 ## Tagging
 
