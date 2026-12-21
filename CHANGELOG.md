@@ -979,6 +979,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- A bulk job's once-only BulkCompleted audit check no longer reads every `audit_ingest` payload: migration 0417 adds a partial index over the BulkCompleted rows by `batch_id` (AA2-T1).
 - The audit chainer no longer reads all of `audit_ingest` each poll to find the organizations with rows waiting: migration 0416 indexes it by organization, and the lookup probes that index once per organization (AA2-T1).
 - Stored derived entities catch up after a bulk import: each 5-second run of the maintainer now reads full change-feed batches for up to 4 seconds instead of one batch of 1,000, so after a 2,000,000-row import membership was hours behind. The derived load run waits for the change feed before measuring and records the catch-up time (A26-T6).
 - `attome verify-audit-chain` reads with no statement timeout, on a small pool of direct runtime sessions (`attome_db::create_runtime_session_pool`): on the runtime pool the role's 500 ms default cut off its walk of a busy restored database, and a recovery drill reported a good restore's audit chain as failed (AB3-T12).
