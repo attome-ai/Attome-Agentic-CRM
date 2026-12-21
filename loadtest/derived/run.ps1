@@ -58,8 +58,14 @@ if (-not (Test-Path $seedInfoPath)) {
 $seed = Get-Content $seedInfoPath -Raw | ConvertFrom-Json
 
 function Invoke-Psql {
+    # The tables live in the attome_loadtest schema, which a bare psql does
+    # not search: run 50695888246 read 0 of 2,000,000 rows. A failed query
+    # stops the run with psql's own error.
     param([string]$Sql)
-    docker exec loadtest-postgres-loadtest-1 psql -U postgres -d attome_loadtest -t -A -F "," -c $Sql
+    $out = docker exec -e PGOPTIONS="-c search_path=attome_loadtest" loadtest-postgres-loadtest-1 `
+        psql -v ON_ERROR_STOP=1 -U postgres -d attome_loadtest -t -A -F "," -c $Sql 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "psql failed: $out" }
+    return $out
 }
 
 function Invoke-Api {
