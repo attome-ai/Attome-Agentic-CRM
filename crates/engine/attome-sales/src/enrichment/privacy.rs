@@ -12,10 +12,10 @@
 //!   the company's website) are on by default; [`FREE_SOURCES_SETTING`]
 //!   switches them off.
 //!
-//! No contact provider ships yet ([`CONTACT_PROVIDERS`] is empty): every
-//! provider today returns company data. The gates stand ready for the first
-//! one, and the setting already refuses being switched on without its
-//! lawful basis.
+//! The contact providers ([`CONTACT_PROVIDERS`]) are D24-T6's people
+//! provider and the email and phone verifiers: each sends a person's email
+//! or number to the provider, so each runs only under these gates, and a
+//! run queued before contact data was switched off does not start.
 
 use attome_core::EngineState;
 use attome_security::SecurityContextExt;
@@ -31,8 +31,8 @@ pub const CONTACT_DATA_SETTING: &str = "enrichment.contact_data";
 pub const FREE_SOURCES_SETTING: &str = "enrichment.free_sources";
 /// The privilege a person needs to run a contact provider.
 pub const CONTACT_RUN_PRIVILEGE: &str = "enrichment.contact.run";
-/// The providers that return data about people. None ships yet.
-pub const CONTACT_PROVIDERS: &[&str] = &[];
+/// The providers that send or return data about people (D24-T6).
+pub const CONTACT_PROVIDERS: &[&str] = &["apollo_people", "email_verifier", "phone_verifier"];
 /// The providers that need no paid account.
 pub const FREE_PROVIDERS: [&str; 3] = ["registry", "national_address", "website"];
 

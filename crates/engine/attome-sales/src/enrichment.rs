@@ -2,6 +2,9 @@
 
 /// D24-T8: Arabic forms of Latin names as suggestions, ranked below the registry.
 pub mod arabic_names;
+/// D24-T6: the provider catalogue (what each is sent, where, its terms) and
+/// the paid providers' source, with the industry and country code maps.
+pub mod catalogue;
 /// D24-T4: a lead or account matched to an existing account by its work
 /// email's domain, before any provider is called.
 pub mod domain;

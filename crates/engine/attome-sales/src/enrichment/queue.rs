@@ -4,7 +4,7 @@
 //! [`enqueue`] checks the provider, the entity and the caller's read access,
 //! answers a cost estimate against the provider's daily budget, and queues
 //! [`ENRICH_RECORDS`] in one transaction; the job ([`run_job`]) builds the
-//! provider (one of D24-T5's free sources), reads the records as they are
+//! provider (one of D24-T5's free sources or D24-T6's paid catalogue), reads the records as they are
 //! then, skips those D24-T4 already matched by domain, and hands them to the
 //! L9 runner, which proposes values and spends the budget. Nothing writes a
 //! record: every result is a proposal a person accepts.
@@ -13,11 +13,14 @@
 //! [`DAILY_LIMITS_SETTING`] (`{"registry": 100, ...}`); a provider it does
 //! not name gets [`DEFAULT_DAILY_LIMIT`]. The registry reads the API key of
 //! the integration connection named `wathq`, the National Address that of
-//! `national_address`; the website needs none.
+//! `national_address`; the website needs none. A paid provider reads the
+//! connection named as the provider (`apollo`, `dun_bradstreet`, ...), whose
+//! base URL may be left empty for the provider's own.
 
 use std::collections::HashSet;
 
 use attome_core::EngineState;
+use attome_integration::connector::adapters::enrichment_providers::ProviderClient;
 use attome_integration::connector::adapters::national_address::{
     self, Language, NationalAddressClient,
 };
@@ -45,7 +48,17 @@ pub const ENRICH_RECORDS: attome_jobs::JobType = attome_jobs::JobType {
 pub const MAX_RECORDS: usize = 500;
 
 /// The providers a job may name.
-pub const PROVIDERS: [&str; 3] = ["registry", "national_address", "website"];
+pub const PROVIDERS: &[&str] = &[
+    "registry",
+    "national_address",
+    "website",
+    "dun_bradstreet",
+    "apollo",
+    "zoominfo",
+    "apollo_people",
+    "email_verifier",
+    "phone_verifier",
+];
 
 /// The setting holding each provider's daily call budget.
 pub const DAILY_LIMITS_SETTING: &str = "enrichment.daily_limits";
@@ -252,6 +265,25 @@ pub async fn run_job(state: &EngineState, payload: &EnrichPayload) -> Result<Run
             super::privacy::FREE_SOURCES_SETTING
         )));
     }
+    // A contact provider switched off after the run was queued does not run.
+    if super::privacy::CONTACT_PROVIDERS.contains(&payload.provider.as_str())
+        && !super::privacy::contact_data_on(state)
+    {
+        return Err(AppError::Validation(format!(
+            "contact enrichment is switched off ({})",
+            super::privacy::CONTACT_DATA_SETTING
+        )));
+    }
+    if let Some(entry) = super::catalogue::provider(&payload.provider)
+        && !entry.entities.contains(&payload.entity.as_str())
+    {
+        return Err(AppError::Validation(format!(
+            "{} enriches {}, not {}",
+            entry.name,
+            entry.entities.join(" and "),
+            payload.entity
+        )));
+    }
     let records = read_records(state, &payload.entity, &payload.ids).await?;
     let mut known = HashSet::new();
     for (id, record) in &records {
@@ -297,12 +329,36 @@ pub async fn run_job(state: &EngineState, payload: &EnrichPayload) -> Result<Run
             };
             job.run(&source).await
         }
-        _ => {
+        "website" => {
             let source = WebsiteSource::new()?;
+            job.run(&source).await
+        }
+        // D24-T6: a paid catalogue provider, with the customer's credential
+        // in the integration connection named as the provider.
+        name => {
+            let entry = super::catalogue::provider(name)
+                .ok_or_else(|| AppError::Validation(format!("unknown provider {name}")))?;
+            let (base, key) = connection_key(state, entry.name).await?;
+            let base = if base.is_empty() {
+                super::catalogue::default_base_url(entry.name)
+                    .unwrap_or_default()
+                    .to_owned()
+            } else {
+                base
+            };
+            let source = super::catalogue::CatalogueSource {
+                provider: entry,
+                client: ProviderClient::new(&base, key, &transport),
+                db: Some(&state.base.db),
+                default_country: DEFAULT_MATCH_COUNTRY.to_owned(),
+            };
             job.run(&source).await
         }
     }
 }
+
+/// The country a D&B match assumes for an account that names none.
+pub const DEFAULT_MATCH_COUNTRY: &str = "SA";
 
 #[cfg(test)]
 mod tests {

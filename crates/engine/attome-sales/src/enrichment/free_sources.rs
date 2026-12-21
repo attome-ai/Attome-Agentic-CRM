@@ -97,6 +97,15 @@ async fn isic_ref(
     let Some(class) = found.activities.iter().find_map(|a| isic_class(&a.code)) else {
         return Ok(None);
     };
+    isic_record(db, &class).await
+}
+
+/// The `isic_code` record holding `code` (a section, division, group or
+/// class), when the ISIC list is installed.
+pub(crate) async fn isic_record(
+    db: &attome_db::DbPool,
+    code: &str,
+) -> Result<Option<uuid::Uuid>, AppError> {
     let installed: Option<String> = sqlx::query_scalar("SELECT to_regclass('isic_code')::text")
         .fetch_one(db)
         .await
@@ -108,7 +117,7 @@ async fn isic_ref(
         "SELECT id FROM isic_code WHERE code = $1 AND (is_active IS NULL OR is_active = true) \
           ORDER BY id LIMIT 1",
     )
-    .bind(class)
+    .bind(code)
     .fetch_optional(db)
     .await
     .map_err(AppError::internal)

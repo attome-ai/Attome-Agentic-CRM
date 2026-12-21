@@ -15,10 +15,11 @@ that deployment's records only.
 What is on by default is the free sources, and only through a connection the administrator adds:
 with no `wathq` or `national_address` integration connection the registry and the National Address
 are never called, and the website source reads only a company's own public home page. Contact data
-(people's names, emails and phones) is never fetched by anything that ships today. A paid company,
-contact or verification provider runs under the customer's own contract with that provider, through
-an integration connection holding the customer's key. The provider catalogue (D24-T6) is not built
-yet, so no paid provider ships.
+(people's emails and phones, and what a provider knows about a person) is fetched only by the
+contact providers below, and only while `enrichment.contact_data` is on. A paid company, contact or
+verification provider runs under the customer's own contract with that provider, through an
+integration connection holding the customer's key: no paid provider is ever called until that
+connection exists.
 
 ## Privacy gates
 
@@ -31,7 +32,8 @@ Two deployment settings decide what may run (D24-T10):
   `{"enabled": true, "processing_activity": "<id>"}`; the setting is refused unless that record
   (the privacy pack's `processing_activity`) is live and states its lawful basis. While it is on,
   only people holding the privilege `enrichment.contact.run` (sales pack) run a contact provider.
-  No contact provider ships yet, so today the gate guards the first one to be added.
+  The contact providers are `apollo_people`, `email_verifier` and `phone_verifier`; a run of one
+  already queued does not start once the setting is switched off.
 
 ## What each source is sent
 
@@ -40,6 +42,12 @@ Two deployment settings decide what may run (D24-T10):
 | `registry` | the account's commercial registration number | Wathq, the Saudi commercial register API, at the connection's base URL | Saudi Arabia |
 | `national_address` | the account's short address, or its address text | SPL's National Address API, at the connection's base URL | Saudi Arabia |
 | `website` | an anonymous `GET` of `/robots.txt` and the home page, as `AttomeEnrichment/1.0` | the company's own web server | wherever the company hosts its site |
+| `dun_bradstreet` | the account's legal name (else its name), its country (else Saudi Arabia) and its website | D&B Direct+ | United States |
+| `apollo` | the account's website domain | Apollo.io | United States |
+| `zoominfo` | the account's website | ZoomInfo | United States |
+| `apollo_people` | the contact's or lead's email | Apollo.io | United States |
+| `email_verifier` | the contact's or lead's email | ZeroBounce | United States |
+| `phone_verifier` | the contact's or lead's mobile number (else its phone) | Twilio Lookup | United States |
 | `model` (Arabic names) | the Latin legal names of up to 20 accounts a call | the deployment's approved AI model | the model provider's region, as configured under AI settings |
 
 Nothing else about the account, its contacts or the deployment is sent, and each provider's calls
@@ -60,6 +68,34 @@ The website is fetched through the crawler's SSRF-safe client, so a private or i
 is never read, and no AI model is called. The register's status is not proposed: the account
 has no field for it.
 
+## Paid providers (the catalogue)
+
+`attome_sales::enrichment::catalogue` lists every provider with what it is sent, where it
+processes it and its licence terms. A paid provider is turned on by adding an integration
+connection named as the provider whose key is the customer's own credential; its base URL may be
+left empty for the provider's public API. Each call is bounded to thirty seconds.
+
+| Provider | Key of the connection | Licence terms | Proposes |
+|---|---|---|---|
+| `dun_bradstreet` | `<consumer key>:<consumer secret>` | <https://www.dnb.com/utility-pages/terms-of-use.html> | from the company profile (`companyinfo_L2_v1`) of the best match, taken only at confidence 7 of 10 or above: `legal_name_en`, `website`, `phone`, `hq_address`, `employee_band`, `founded_year`, `revenue_band` (a US-dollar revenue only) and `isic_code_ref` |
+| `apollo` | the API key | <https://www.apollo.io/terms> | `website`, `phone`, `founded_year`, `employee_band`, `revenue_band`, `logo_url`, `social_links`, `technologies`, `hq_address` and `isic_code_ref` |
+| `zoominfo` | `<username>:<password>` | <https://www.zoominfo.com/legal> | `website`, `phone`, `founded_year`, `employee_band`, `logo_url`, `social_links`, `hq_address` and `isic_code_ref` |
+| `apollo_people` | the API key | <https://www.apollo.io/terms> | `department`, `seniority`, `linkedin_url`, `city` and `country_code`; never an email or phone it would reveal |
+| `email_verifier` (ZeroBounce) | the API key | <https://www.zerobounce.net/terms-of-use> | `email_verification_status`: `valid`, `risky` (catch-all), `invalid` (invalid, spam trap, abuse, do not mail) or `unknown` |
+| `phone_verifier` (Twilio Lookup) | `<account SID>:<auth token>` | <https://www.twilio.com/en-us/legal/tos> | a valid number as `mobile_phone` in E.164 and `country_code`; an invalid number proposes nothing |
+
+Company sizes and revenues become the crm pack's bands, and a country name its ISO 3166 code.
+An industry code (NAICS, else US SIC) is placed in its ISIC Rev.4 **section** (`isic_code_ref` to
+the section's row of the ISIC list), by the standard sector correspondence: a finer class needs the
+official concordance tables, which are not shipped, so a provider never proposes a class it cannot
+state. The registry still gives the exact class for Saudi companies. Each mapping is tested against
+the provider's documented answer; none was run against a live account when written, so the first
+deployment to turn one on checks its proposals before accepting them in bulk.
+
+Agents run only the free sources: `sales.enrich.record` and `sales.enrich.list` name `registry`,
+`national_address` or `website`, so a model never spends a paid provider's quota or sends a
+person's data. A paid provider runs when a person queues it.
+
 ## Queueing a run, budgets and agent tools
 
 A run enriches up to 500 records of one entity with one provider in the background (the
@@ -69,7 +105,7 @@ records the budget would not reach. Each provider's daily budget is the deployme
 `enrichment.daily_limits` (`{"registry": 100, "website": 500}`; a provider not named gets 100).
 Records already matched to an account by their work-email domain are skipped before any call.
 The registry uses the API key of the integration connection named `wathq`, the National Address
-that of `national_address`; the website needs none.
+that of `national_address`; the website needs none; a paid provider the connection named as it.
 
 Agents have three tools: `sales.enrich.record` (one record), `sales.enrich.list` (up to 500
 records; an agent always asks a person first, and the answer carries the estimate) and

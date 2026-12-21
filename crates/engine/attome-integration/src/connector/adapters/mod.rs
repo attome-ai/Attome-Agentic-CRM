@@ -14,6 +14,9 @@ pub mod docusign;
 pub mod dynamics;
 /// S12-T2: what the ERP connectors exchange with Attome.
 pub mod erp;
+/// D24-T6: the paid enrichment providers of the catalogue (D&B, Apollo,
+/// ZoomInfo, ZeroBounce, Twilio Lookup), mapped to the CRM pack's attributes.
+pub mod enrichment_providers;
 /// B15-T1: addresses geocoded in the background, cached by address.
 pub mod geocode;
 /// A24-T2: HubSpot as a migration source.
