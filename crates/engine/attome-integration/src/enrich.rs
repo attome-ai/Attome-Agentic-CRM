@@ -230,6 +230,20 @@ pub async fn run(
                 continue;
             }
         };
+        // D24-T7: the record was asked, whatever the answer; the refresh
+        // rules re-ask it once this is older than their interval.
+        sqlx::query(
+            "INSERT INTO enrichment_lookup (entity_logicalname, provider, record_id, looked_up_at) \
+             VALUES ($1, $2, $3, now()) \
+             ON CONFLICT (entity_logicalname, provider, record_id) \
+             DO UPDATE SET looked_up_at = EXCLUDED.looked_up_at",
+        )
+        .bind(entity)
+        .bind(&provider)
+        .bind(id)
+        .execute(db)
+        .await
+        .map_err(AppError::internal)?;
         for p in propose(record, &found, &provider, Utc::now()) {
             sqlx::query(
                 "INSERT INTO enrichment_proposal \

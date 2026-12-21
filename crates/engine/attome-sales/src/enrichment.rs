@@ -16,3 +16,5 @@ pub mod free_sources;
 pub mod privacy;
 /// L9's queue: a set of records enriched by one provider in the background.
 pub mod queue;
+/// D24-T7: enrichment on create and the yearly and six-monthly refresh.
+pub mod rules;

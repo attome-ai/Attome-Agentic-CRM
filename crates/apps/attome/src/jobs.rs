@@ -3471,6 +3471,7 @@ const DEDUP_KEY_HEAVY_OP_UNDO_RETENTION: &str = "heavy-op-undo-retention";
 const DEDUP_KEY_AGENT_SPONSOR_RECONCILE: &str = "agent-sponsor-reconcile";
 const DEDUP_KEY_DIGITAL_WORKER_TICK: &str = "digital-worker-tick";
 const DEDUP_KEY_RECORD_HOOK_OUTBOX: &str = "record-hook-outbox";
+const DEDUP_KEY_ENRICH_REFRESH: &str = "enrich-refresh";
 const DEDUP_KEY_TIME_FORMULA_RECOMPUTE: &str = "time-formula-recompute";
 
 /// Z1-T8: reminds administrators of secrets older than
@@ -4213,6 +4214,21 @@ pub fn register_job_types() {
             },
         ) {
             tracing::error!(%error, "after-commit hook job type was not registered");
+        }
+        // D24-T7: the refresh runs that are due, queued once a day.
+        if let Err(error) = attome_core::jobs::JOB_TYPES.register(
+            attome_sales::enrichment::rules::ENRICH_REFRESH,
+            |state: EngineState, _job: attome_jobs::RegisteredJob| async move {
+                let queued = attome_sales::enrichment::rules::run_refresh(&state)
+                    .await
+                    .map_err(|e| Box::new(e) as attome_jobs::registry::BoxError)?;
+                if queued > 0 {
+                    tracing::info!(queued, "enrichment refresh queued");
+                }
+                Ok(())
+            },
+        ) {
+            tracing::error!(%error, "enrichment refresh job type was not registered");
         }
         // L9, D24-T9: a set of records enriched by one provider.
         if let Err(error) = attome_core::jobs::JOB_TYPES.register(
@@ -7142,6 +7158,11 @@ fn schedule_name_for(job: &EngineJob) -> Option<&'static str> {
         {
             DEDUP_KEY_RECORD_HOOK_OUTBOX
         }
+        EngineJob::Registered(job)
+            if job.name == attome_sales::enrichment::rules::ENRICH_REFRESH.name =>
+        {
+            DEDUP_KEY_ENRICH_REFRESH
+        }
         EngineJob::Registered(job) if job.name == TIME_FORMULA_RECOMPUTE.name => {
             DEDUP_KEY_TIME_FORMULA_RECOMPUTE
         }
@@ -7978,6 +7999,27 @@ pub fn spawn_record_hook_outbox_scheduler(db: DbPool, interval: std::time::Durat
         job,
         DEDUP_KEY_RECORD_HOOK_OUTBOX,
         "record hook outbox drain",
+    );
+}
+
+/// D24-T7: once a day, the enrichment refresh runs that are due.
+pub fn spawn_enrich_refresh_scheduler(db: DbPool, interval: std::time::Duration) {
+    register_job_types();
+    let job = match attome_core::jobs::JOB_TYPES
+        .job(attome_sales::enrichment::rules::ENRICH_REFRESH.name, &())
+    {
+        Ok(job) => EngineJob::Registered(job),
+        Err(error) => {
+            tracing::error!(%error, "enrichment refresh: not scheduled");
+            return;
+        }
+    };
+    spawn_dedup_scheduler(
+        db,
+        interval,
+        job,
+        DEDUP_KEY_ENRICH_REFRESH,
+        "enrichment refresh",
     );
 }
 

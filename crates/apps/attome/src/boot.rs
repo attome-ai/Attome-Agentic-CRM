@@ -1979,6 +1979,8 @@ pub fn register_engines(
         .register_workflow_step_handler(attome_marketing::journey::action_step::Unavailable {
             key: attome_marketing::journey::action_step::UNAVAILABLE[1],
         });
+    // D24-T7: a new account or lead queues its enrichment rules.
+    let builder = builder.register_record_hook(attome_sales::enrichment::rules::EnrichOnCreate);
     // Y10-T2: published extensions, at each record write hook stage.
     attome_api::extension_hooks::ExtensionHooks::all()
         .into_iter()

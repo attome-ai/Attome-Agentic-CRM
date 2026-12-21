@@ -1085,6 +1085,48 @@ fn records_settings() -> Vec<SettingDescriptor> {
             false,
             || json!(true),
         ),
+        // D24-T7: when enrichment runs on its own.
+        SettingDescriptor::new(
+            "enrichment.rules",
+            "When enrichment runs on its own (D24-T7): `account_on_create` and `lead_on_create` queue \
+             their providers for a new record; `refresh_company` (accounts) and `refresh_contact` \
+             (contacts and leads) re-ask a record whose last lookup is older than `every_days`, only \
+             while it has an open opportunity or an activity in the last `active_within_days` days. \
+             A provider runs only once its connection exists, and a contact provider only while \
+             `enrichment.contact_data` is on. A record never looked up is a backfill: a person \
+             queues it and sees the cost estimate first.",
+            || {
+                let providers = json!({"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": 20});
+                let on_create = json!({"type": "object", "additionalProperties": false, "properties": {
+                    "enabled": {"type": "boolean"}, "providers": providers.clone()}});
+                let refresh = json!({"type": "object", "additionalProperties": false, "properties": {
+                    "enabled": {"type": "boolean"},
+                    "every_days": {"type": "integer", "minimum": 1, "maximum": 3650},
+                    "providers": providers}});
+                json!({
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "account_on_create": on_create.clone(),
+                        "lead_on_create": on_create,
+                        "refresh_company": refresh.clone(),
+                        "refresh_contact": refresh,
+                        "active_within_days": {"type": "integer", "minimum": 1, "maximum": 3650}
+                    }
+                })
+            },
+            &[SettingScope::Deployment],
+            false,
+            || {
+                json!({
+                    "account_on_create": {"enabled": true, "providers": ["registry", "national_address", "website"]},
+                    "lead_on_create": {"enabled": true, "providers": ["apollo_people", "email_verifier"]},
+                    "refresh_company": {"enabled": true, "every_days": 365, "providers": ["registry", "national_address", "website"]},
+                    "refresh_contact": {"enabled": true, "every_days": 182, "providers": ["apollo_people", "email_verifier"]},
+                    "active_within_days": 90
+                })
+            },
+        ),
         // T8-T2: the publishers whose signed packages may be installed.
         SettingDescriptor::new(
             "packages.trusted_publishers",

@@ -94,7 +94,33 @@ deployment to turn one on checks its proposals before accepting them in bulk.
 
 Agents run only the free sources: `sales.enrich.record` and `sales.enrich.list` name `registry`,
 `national_address` or `website`, so a model never spends a paid provider's quota or sends a
-person's data. A paid provider runs when a person queues it.
+person's data. A paid provider runs through the rules below, or a run queued in code
+(`attome_sales::enrichment::queue::enqueue`).
+
+## Automatic runs (rules)
+
+The deployment setting `enrichment.rules` decides when enrichment runs on its own (D24-T7). A
+fresh deployment has four rules:
+
+| Rule | Default | Does |
+|---|---|---|
+| `account_on_create` | on: `registry`, `national_address`, `website` | a new account is queued with each provider |
+| `lead_on_create` | on: `apollo_people`, `email_verifier` | a new lead is queued with each; these are contact providers, so nothing runs while `enrichment.contact_data` is off |
+| `refresh_company` | on, every 365 days, the account providers | an account is asked again once its last lookup by that provider is older than that |
+| `refresh_contact` | on, every 182 days, the lead providers | the same for contacts and leads |
+
+A refresh covers only active records: an account with an open opportunity, a contact on an open
+opportunity's contact roles, or any of them with an activity in the last `active_within_days`
+(90) days. A provider runs only once it is ready: its integration connection exists (the website
+needs none), the free sources are on for a free one, and contact data is on for a contact one.
+The refresh is a daily job (`enrich_refresh`) that queues at most what is left of each provider's
+budget that day, oldest lookup first; each lookup is recorded in `enrichment_lookup`, whatever the
+answer.
+
+No rule does a backfill: a record never looked up is queued by a person, who sees the cost
+estimate first (`sales.enrich.list`). Automatic runs name no person, so no Arabic name
+suggestion, and no AI budget, follows them. A bulk create or an import queues one run per
+provider for its new records.
 
 ## Queueing a run, budgets and agent tools
 
