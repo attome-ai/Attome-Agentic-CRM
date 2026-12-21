@@ -979,6 +979,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- A bulk request's enqueue transaction runs with a 15-second statement timeout instead of the role's 500 ms: on a busy database the insert of one request's items was cut off and the request failed. The derived maintainer reads only one batch a run while no stored derived entity exists (AB3-T12, A26-T6).
 - A bulk job's once-only BulkCompleted audit check no longer reads every `audit_ingest` payload: migration 0417 adds a partial index over the BulkCompleted rows by `batch_id` (AA2-T1).
 - The audit chainer no longer reads all of `audit_ingest` each poll to find the organizations with rows waiting: migration 0416 indexes it by organization, and the lookup probes that index once per organization (AA2-T1).
 - Stored derived entities catch up after a bulk import: each 5-second run of the maintainer now reads full change-feed batches for up to 4 seconds instead of one batch of 1,000, so after a 2,000,000-row import membership was hours behind. The derived load run waits for the change feed before measuring and records the catch-up time (A26-T6).

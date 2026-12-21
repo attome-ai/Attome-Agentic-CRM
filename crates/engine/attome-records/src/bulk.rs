@@ -53,6 +53,9 @@ use utoipa::{IntoParams, ToSchema};
 // until that measurement lands; raise it only alongside the measurement,
 // not ahead of it.
 const MAX_BULK_RECORDS: usize = 500;
+
+/// AB3-T12: the statement timeout of a bulk request's enqueue transaction.
+const ENQUEUE_TIMEOUT: &str = "SET LOCAL statement_timeout = '15s'";
 const DEFAULT_ITEM_PAGE_SIZE: i64 = 100;
 
 /// The resolved entity a bulk/staged-import item mutates against, grouped so
@@ -891,6 +894,15 @@ async fn enqueue_inner(
     let records_json = Value::Array(records_as_values(&body.records)?);
     let batch_mode = effective_batch_mode(&body).to_owned();
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
+    // AB3-T12: the enqueue writes one item row per record (up to the
+    // request cap) and the preflight reads them all; on a busy database that
+    // passed the role's 500 ms default and the whole request failed (recovery
+    // drill 50826950464, at 300,000 seeded records). The work is bounded by
+    // the cap, so a longer, still finite limit for this transaction only.
+    sqlx::query(ENQUEUE_TIMEOUT)
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::internal)?;
 
     // P-bulk-batch-integrity Gaps A/C: whole-batch preflight runs inside this
     // same transaction, before any row is written — an "atomic" rejection

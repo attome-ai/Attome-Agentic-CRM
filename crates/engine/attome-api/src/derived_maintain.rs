@@ -118,6 +118,15 @@ pub const RUN_BUDGET: std::time::Duration = std::time::Duration::from_secs(4);
 /// One scheduled run: [`tick`]s while each batch comes back full and
 /// [`RUN_BUDGET`] lasts. How many events were read in all.
 pub async fn run(state: &EngineState) -> Result<usize, AppError> {
+    // With no stored definition a tick only moves the cursor: one is
+    // enough, and a deployment that never defines one pays nothing more.
+    let any_stored = derived_entity::list(&state.base.db)
+        .await?
+        .iter()
+        .any(|d| d.mode == DerivedMode::Stored);
+    if !any_stored {
+        return tick(state).await;
+    }
     let started = std::time::Instant::now();
     let mut total = 0;
     loop {

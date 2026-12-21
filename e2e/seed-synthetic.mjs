@@ -41,7 +41,18 @@ async function call(method, path, body, okConflict = false) {
       await new Promise(r => setTimeout(r, 500 * (attempt + 1)));
       continue;
     }
-    throw new Error(`${method} ${path} -> ${res.status} ${await res.text()}`);
+    const text = await res.text();
+    // A failure the server marks retryable (a statement cut off on a busy
+    // database) wrote nothing: a bulk request is one transaction. Try again
+    // a few times (recovery drill 50826950464 stopped at 300,000 records).
+    let retryable = false;
+    try { retryable = JSON.parse(text).retryable === true; } catch { /* not JSON */ }
+    if (res.status >= 500 && retryable && attempt < 5) {
+      console.log(`${method} ${path} -> ${res.status}, retryable; trying again`);
+      await new Promise(r => setTimeout(r, 2000 * (attempt + 1)));
+      continue;
+    }
+    throw new Error(`${method} ${path} -> ${res.status} ${text}`);
   }
 }
 
