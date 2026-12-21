@@ -1,0 +1,20 @@
+{
+  "schema": "attome-derived-bench/v1",
+  "runs": [
+    {
+      "measured_at": "2026-12-21T17:37:41Z",
+      "commit": "c0b1c7c",
+      "cores": 4,
+      "anchor_rows": 2000000,
+      "changes_per_second": 10,
+      "changes": 1200,
+      "lag_p50_seconds": 3.0,
+      "lag_p95_seconds": 5.0,
+      "lag_max_seconds": 5.0,
+      "missing": 0,
+      "refresh_seconds": 5.4,
+      "feed_catch_up_seconds": 0.2,
+      "node_cpu_percent": 10.0
+    }
+  ]
+}
