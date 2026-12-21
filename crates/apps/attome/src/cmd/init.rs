@@ -475,17 +475,32 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    let path = args.out.display();
+    let path = args.out.display().to_string();
+    let serve = serve_command(&path, cfg!(windows));
     let admin_step = if args.admin.is_some() {
         String::new()
     } else {
-        format!("CONFIG_FILE={path} attome serve --bootstrap-admin you@example.com\n  ")
+        format!("{serve} --bootstrap-admin you@example.com\n  ")
     };
     say(&format!(
-        "\nNext:\n  {admin_step}CONFIG_FILE={path} attome serve\n\nThen open http://localhost:{}/",
+        "\nNext:\n  {admin_step}{serve}\n\nThen open http://localhost:{}/",
         args.port
     ));
     Ok(())
+}
+
+/// The command that starts the server on `path`, in the shell of the
+/// platform: `CONFIG_FILE=... attome serve` is not PowerShell, and the
+/// v0.1.0 install rehearsal on Windows hit that. `config.json` in the
+/// current folder is the default, so then no variable is needed. Pure.
+fn serve_command(path: &str, windows: bool) -> String {
+    if path == "config.json" {
+        "attome serve".to_owned()
+    } else if windows {
+        format!("$env:CONFIG_FILE = \"{path}\"; attome serve")
+    } else {
+        format!("CONFIG_FILE={path} attome serve")
+    }
 }
 
 /// Polls `/health/ready` on this machine until the service answers, for at
@@ -517,6 +532,19 @@ async fn wait_until_ready(port: u16) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_next_step_is_a_command_the_platform_shell_runs() {
+        assert_eq!(serve_command("config.json", true), "attome serve");
+        assert_eq!(
+            serve_command(r"C:\attome\config.json", true),
+            r#"$env:CONFIG_FILE = "C:\attome\config.json"; attome serve"#
+        );
+        assert_eq!(
+            serve_command("/etc/attome/config.json", false),
+            "CONFIG_FILE=/etc/attome/config.json attome serve"
+        );
+    }
 
     fn db() -> PgConnectOptions {
         PgConnectOptions::from_str("postgres://postgres:pw@localhost:5432/attome").unwrap()

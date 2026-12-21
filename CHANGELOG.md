@@ -979,6 +979,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- `attome init` ends with a start command the platform's shell runs (`$env:CONFIG_FILE = "..."; attome serve` in PowerShell, or plain `attome serve` for `./config.json`), and the Windows release's `.sha256` files end in LF, so `sha256sum -c` reads them. Both found installing v0.1.0 on Windows.
 - The Windows installer holds the program again: the release job passed WiX a relative `SourceDir`, which WiX resolves against the `.wxs` file's folder, so v0.1.0's `attome-windows-x86_64.msi` was 32 KB with nothing in it. The job now passes an absolute path and fails when the MSI is under 10 MB. On v0.1.0, use `attome-windows-x86_64.zip`.
 - A bulk request's enqueue transaction runs with a 15-second statement timeout instead of the role's 500 ms: on a busy database the insert of one request's items was cut off and the request failed. The derived maintainer reads only one batch a run while no stored derived entity exists (AB3-T12, A26-T6).
 - A bulk job's once-only BulkCompleted audit check no longer reads every `audit_ingest` payload: migration 0417 adds a partial index over the BulkCompleted rows by `batch_id` (AA2-T1).

@@ -98,7 +98,9 @@ jobs:
           Copy-Item -Recurse packs package/packs
           Compress-Archive -Path package/* -DestinationPath attome-windows-x86_64.zip
           $hash = (Get-FileHash attome-windows-x86_64.zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  attome-windows-x86_64.zip" | Out-File -Encoding ascii attome-windows-x86_64.zip.sha256
+          # LF, not Out-File's CRLF: `sha256sum -c` reads the CR as part of the
+          # file name (found checking the v0.1.0 zip).
+          [IO.File]::WriteAllText("$PWD/attome-windows-x86_64.zip.sha256", "$hash  attome-windows-x86_64.zip`n")
       - name: installer and winget manifests (Windows)
         if: matrix.os == 'windows'
         shell: pwsh
@@ -129,7 +131,7 @@ jobs:
             Write-Host '::warning::AUTHENTICODE_PFX is not set: the MSI is not signed (AC7-T5).'
           }
           $msiHash = (Get-FileHash attome-windows-x86_64.msi -Algorithm SHA256).Hash.ToLower()
-          "$msiHash  attome-windows-x86_64.msi" | Out-File -Encoding ascii attome-windows-x86_64.msi.sha256
+          [IO.File]::WriteAllText("$PWD/attome-windows-x86_64.msi.sha256", "$msiHash  attome-windows-x86_64.msi`n")
           $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/attome-windows-x86_64.msi"
           node packaging/winget/generate.mjs $version $url $msiHash winget
           Compress-Archive -Path winget/* -DestinationPath attome-winget-manifests.zip
