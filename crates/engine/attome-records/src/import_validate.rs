@@ -473,6 +473,7 @@ async fn lookup_target(
             primary_name.as_deref(),
             target_attrs.iter().map(|a| a.logicalname.as_str()),
         )
+        .map(str::to_owned)
         .and_then(|field| target_attrs.into_iter().find(|a| a.logicalname == field));
         return Ok(LookupTarget {
             field: attr.logicalname.clone(),
