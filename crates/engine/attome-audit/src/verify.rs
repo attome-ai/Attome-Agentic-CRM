@@ -423,18 +423,6 @@ async fn verify_row_chain(
     org: Uuid,
     report: &mut VerificationReport,
 ) -> Result<(), AppError> {
-    let rows: Vec<HeaderRow> = sqlx::query_as(
-        "SELECT id, operation, entity_name, record_id, user_id, changed_on, prev_hash, event_hash,
-                signature, signing_key_id, chain_batch_ref, hash_version, content_digest
-         FROM audit_header
-         WHERE organization_ref = $1
-         ORDER BY id",
-    )
-    .bind(org)
-    .fetch_all(db)
-    .await
-    .map_err(AppError::internal)?;
-
     if attachment_table_exists(db).await? {
         report.errors.push(
             "audit_attachment exists, but this verifier predates attachment references \
@@ -446,65 +434,101 @@ async fn verify_row_chain(
 
     let mut expected_prev = String::new();
     let mut conn = db.acquire().await.map_err(AppError::internal)?;
+    let mut after = Uuid::nil();
+    let mut checked = 0usize;
 
-    for chunk in rows.chunks(V2_LOAD_CHUNK) {
-        // D-539 ruling 4: v2 content comes from the stored header, detail and
-        // snapshot rows, loaded in three statements per chunk.
-        let v2_ids: Vec<Uuid> = chunk
-            .iter()
-            .filter(|r| r.hash_version == canonical::HASH_VERSION_V2)
-            .map(|r| r.id)
-            .collect();
-        let stored = canonical::load_stored_events(&mut conn, &v2_ids)
-            .await
-            .map_err(AppError::internal)?;
+    // One page of the chain at a time, in id order: the whole table in one
+    // statement passed the statement timeout at a million rows (recovery
+    // drill 50711902319) and would hold every header in memory at once.
+    loop {
+        let rows: Vec<HeaderRow> = sqlx::query_as(
+            "SELECT id, operation, entity_name, record_id, user_id, changed_on, prev_hash,
+                    event_hash, signature, signing_key_id, chain_batch_ref, hash_version,
+                    content_digest
+             FROM audit_header
+             WHERE organization_ref = $1 AND id > $2
+             ORDER BY id
+             LIMIT $3",
+        )
+        .bind(org)
+        .bind(after)
+        .bind(ROW_CHAIN_PAGE)
+        .fetch_all(db)
+        .await
+        .map_err(AppError::internal)?;
+        let Some(last) = rows.last() else { break };
+        after = last.id;
+        checked += rows.len();
+        let full = rows.len() as i64 == ROW_CHAIN_PAGE;
 
-        for row in chunk {
-            let stored_prev = row.prev_hash.clone().unwrap_or_default();
-            if stored_prev != expected_prev {
-                report.errors.push(format!(
+        for chunk in rows.chunks(V2_LOAD_CHUNK) {
+            // D-539 ruling 4: v2 content comes from the stored header, detail and
+            // snapshot rows, loaded in three statements per chunk.
+            let v2_ids: Vec<Uuid> = chunk
+                .iter()
+                .filter(|r| r.hash_version == canonical::HASH_VERSION_V2)
+                .map(|r| r.id)
+                .collect();
+            let stored = canonical::load_stored_events(&mut conn, &v2_ids)
+                .await
+                .map_err(AppError::internal)?;
+
+            for row in chunk {
+                let stored_prev = row.prev_hash.clone().unwrap_or_default();
+                if stored_prev != expected_prev {
+                    report.errors.push(format!(
                     "header {}: prev_hash mismatch (stored {stored_prev:?}, expected {expected_prev:?})",
                     row.id
                 ));
-            }
-
-            verify_row_signature(db, signer, signing_configured, row, &stored_prev, report).await?;
-
-            match row.hash_version {
-                canonical::HASH_VERSION_V1 => report.v1_headers += 1,
-                canonical::HASH_VERSION_V2 => report.v2_headers += 1,
-                _ => {}
-            }
-
-            match recompute_row_hash(row, &expected_prev, stored.get(&row.id)) {
-                Ok(recomputed) => {
-                    if let Some(digest) = &recomputed.content_digest
-                        && row.content_digest.as_deref() != Some(digest.as_str())
-                    {
-                        report.errors.push(format!(
-                            "header {}: content_digest mismatch — the stored header, detail or \
-                             snapshot content changed (stored {:?}, recomputed {digest})",
-                            row.id, row.content_digest
-                        ));
-                    }
-                    if recomputed.event_hash != row.event_hash {
-                        report.errors.push(format!(
-                            "header {}: event_hash mismatch — tamper detected \
-                             (stored {}, recomputed {})",
-                            row.id, row.event_hash, recomputed.event_hash
-                        ));
-                    }
                 }
-                Err(reason) => report.errors.push(format!("header {}: {reason}", row.id)),
-            }
 
-            expected_prev = row.event_hash.clone();
+                verify_row_signature(db, signer, signing_configured, row, &stored_prev, report)
+                    .await?;
+
+                match row.hash_version {
+                    canonical::HASH_VERSION_V1 => report.v1_headers += 1,
+                    canonical::HASH_VERSION_V2 => report.v2_headers += 1,
+                    _ => {}
+                }
+
+                match recompute_row_hash(row, &expected_prev, stored.get(&row.id)) {
+                    Ok(recomputed) => {
+                        if let Some(digest) = &recomputed.content_digest
+                            && row.content_digest.as_deref() != Some(digest.as_str())
+                        {
+                            report.errors.push(format!(
+                                "header {}: content_digest mismatch — the stored header, detail or \
+                             snapshot content changed (stored {:?}, recomputed {digest})",
+                                row.id, row.content_digest
+                            ));
+                        }
+                        if recomputed.event_hash != row.event_hash {
+                            report.errors.push(format!(
+                                "header {}: event_hash mismatch — tamper detected \
+                             (stored {}, recomputed {})",
+                                row.id, row.event_hash, recomputed.event_hash
+                            ));
+                        }
+                    }
+                    Err(reason) => report.errors.push(format!("header {}: {reason}", row.id)),
+                }
+
+                expected_prev = row.event_hash.clone();
+            }
+        }
+
+        if !full {
+            break;
         }
     }
 
-    report.headers_checked = rows.len();
+    report.headers_checked = checked;
     Ok(())
 }
+
+/// Headers per page of the row walk: bounded memory and statement time
+/// however long the chain is.
+const ROW_CHAIN_PAGE: i64 = 5_000;
 
 /// Rows per `canonical::load_stored_events` call — bounds both the `= ANY($1)`
 /// array and the detail/snapshot rows held in memory at once.

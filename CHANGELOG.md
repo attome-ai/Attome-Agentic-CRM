@@ -976,6 +976,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- `attome verify-audit-chain` (and the recovery drill's audit-chain check) reads the chain 5,000 headers at a time instead of the whole `audit_header` table in one statement, which passed the statement timeout at a million audit events and held every header in memory.
 - A failed `pg_dump` or `pg_restore` (`attome backup now`, `attome restore`, the recovery drill) now reports its error lines; only the last line was kept, and a blank one gave no reason at all.
 - A command given `--config <path>` (`attome drill recover`, `drill restore` and the others that take it) looks for backups in the `backups` folder next to that file when `backup.dir` is not set, as `attome backup now` does; it used to look beside the file `CONFIG_FILE` names, or in `./backups`.
 - The audit chainer drains a backlog faster: after a full batch it starts the next at once instead of waiting half a second, and it logs the chain lag (which scans `audit_ingest`) at most every 10 seconds instead of after every batch. A 2-million-row bulk load had left 429,000 audit events undrained after an hour, enough to trip `audit.ingest_backlog_threshold` and refuse every write.
