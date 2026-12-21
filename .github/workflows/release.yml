@@ -57,7 +57,9 @@ jobs:
             runner: windows-latest
             exe: attome.exe
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    # A release build (thin LTO, one codegen unit) took 70-75 min on the
+    # standard runners (dry run 50620583152); 90 left too little room.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
