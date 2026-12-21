@@ -35,6 +35,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `attome_metric.certify`.
 
 ### Added
+- `POST /api/v1/auth/password`: a signed-in person changes their own password with the current one (Q7-T3). The same rules as a reset (policy, no recent reuse), and every session ends. Until now the only way was the emailed reset link, which a fresh install (email off) cannot send, so the one-time administrator password `attome init` prints stayed valid.
 - Enrichment runs on its own (D24-T7): the setting `enrichment.rules` queues a new account's free sources and a new lead's contact providers (only while contact data is on), and a daily `enrich_refresh` job asks active records again, accounts after 365 days and people after 182. Each lookup is recorded in `enrichment_lookup` (migration 0415); a record never looked up is a backfill a person queues with its estimate.
 - The enrichment provider catalogue (D24-T6): `dun_bradstreet`, `apollo`, `zoominfo` (company), `apollo_people` (contact) and `email_verifier` / `phone_verifier` (ZeroBounce, Twilio Lookup) run with the customer's own key through an integration connection named as the provider, each mapped to the crm pack's attributes (bands, ISO country, NAICS/SIC to the ISIC section). The people providers run only under `enrichment.contact_data`; agents still run only the free sources. `docs/enrichment.md` lists what each is sent and where.
 - The release signing keys exist: the binary trusts two real Ed25519 release-manifest keys (current and next, `release_keys.rs`) and `deploy/cosign.pub` is the cosign release key, so `release.yml` signs the files of a tagged release. The private halves are only GitHub Actions secrets (`RELEASE_MANIFEST_KEY`, `RELEASE_MANIFEST_NEXT_KEY`, `COSIGN_KEY_PEM`, `COSIGN_PASSWORD`).
@@ -977,9 +978,6 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - Customer-held master keys (Q19-T2): a key wrapped by AWS KMS, Azure Key Vault, Google Cloud KMS
   or an HSM over PKCS#11 (`hsm` build feature) is given as `NAME_KMS` and unwrapped once at start
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
-
-### Added
-- `POST /api/v1/auth/password`: a signed-in person changes their own password with the current one (Q7-T3). The same rules as a reset (policy, no recent reuse), and every session ends. Until now the only way was the emailed reset link, which a fresh install (email off) cannot send, so the one-time administrator password `attome init` prints stayed valid.
 
 ### Fixed
 - `attome init` ends with a start command the platform's shell runs (`$env:CONFIG_FILE = "..."; attome serve` in PowerShell, or plain `attome serve` for `./config.json`), and the Windows release's `.sha256` files end in LF, so `sha256sum -c` reads them. Both found installing v0.1.0 on Windows.
