@@ -54,7 +54,7 @@ CREATE EXTENSION pgcrypto;
 ```sh
 docker run -d --name attome-db -p 5432:5432 \
   -e POSTGRES_USER=attome_owner -e POSTGRES_PASSWORD=secret -e POSTGRES_DB=attome \
-  -v attome-db:/var/lib/postgresql/data pgvector/pgvector:pg18
+  -v attome-db:/var/lib/postgresql pgvector/pgvector:pg18
 docker exec attome-db psql -U attome_owner -d attome \
   -c "CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pg_trgm; CREATE EXTENSION IF NOT EXISTS pgcrypto;"
 ```

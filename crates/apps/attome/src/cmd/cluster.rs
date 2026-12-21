@@ -282,7 +282,7 @@ pub fn compose(profile: &Profile) -> Vec<(String, String)> {
                 "pgvector/pgvector:pg18",
                 None,
                 s,
-                "    environment:\n      POSTGRES_PASSWORD: ${DB_PASSWORD}\n    volumes:\n      - pgdata:/var/lib/postgresql/data\n",
+                "    environment:\n      POSTGRES_PASSWORD: ${DB_PASSWORD}\n    volumes:\n      - pgdata:/var/lib/postgresql\n",
             ),
             "pgbouncer" => compose_service(&s.name, "edoburu/pgbouncer:latest", None, s, ""),
             _ => compose_service(
