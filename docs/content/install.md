@@ -76,6 +76,7 @@ email and the one-time password the install printed, then:
 3. Plan backups: see the [backup guide](../backup.md); `attome backup now` writes one,
    `attome backup drill` proves one restores.
 4. Read the [admin guide](admin.md).
+5. Running it for a customer? Work through the [first project checklist](first-project.md).
 
 ## HTTPS without a proxy
 
