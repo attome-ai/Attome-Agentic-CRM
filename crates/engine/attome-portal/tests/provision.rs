@@ -297,7 +297,9 @@ async fn portal_keywords_are_normalized_unique_and_never_reserved() {
     )
     .await;
     assert!(matches!(dup, Err(AppError::Conflict(_))), "{dup:?}");
-    drop(tx);
+    // Rolled back now, not on drop: a dropped transaction only queues its
+    // rollback, so its advisory lock could still be held for the next one.
+    tx.rollback().await.unwrap();
 
     // The staff app's prefix can never be claimed.
     let mut tx = db.begin().await.unwrap();
@@ -661,7 +663,9 @@ async fn portal_settings_check_row_version_and_revoke_sessions_when_access_ends(
     )
     .await;
     assert!(matches!(stale, Err(AppError::VersionConflict)), "{stale:?}");
-    drop(tx);
+    // Rolled back now, not on drop: a dropped transaction only queues its
+    // rollback, so its advisory lock could still be held for the next one.
+    tx.rollback().await.unwrap();
 
     // Disabling the portal revokes its users' sessions, and only theirs.
     let mut tx = db.begin().await.unwrap();
@@ -1135,11 +1139,15 @@ async fn a_portal_is_served_on_its_own_domain() {
     let mut tx = db.begin().await.unwrap();
     let taken = set_domain(&mut tx, Uuid::now_v7(), second.id, Some(&stored)).await;
     assert!(matches!(taken, Err(AppError::Conflict(_))), "{taken:?}");
-    drop(tx);
+    // Rolled back now, not on drop: a dropped transaction only queues its
+    // rollback, so its advisory lock could still be held for the next one.
+    tx.rollback().await.unwrap();
     let mut tx = db.begin().await.unwrap();
     let bad = set_domain(&mut tx, Uuid::now_v7(), second.id, Some("not a host")).await;
     assert!(matches!(bad, Err(AppError::Validation(_))), "{bad:?}");
-    drop(tx);
+    // Rolled back now, not on drop: a dropped transaction only queues its
+    // rollback, so its advisory lock could still be held for the next one.
+    tx.rollback().await.unwrap();
 
     // A disabled portal is not served on its domain.
     sqlx::query("UPDATE webportal SET is_enabled = FALSE WHERE id = $1")
