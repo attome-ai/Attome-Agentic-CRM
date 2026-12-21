@@ -6,9 +6,11 @@
   installs the service when the operator asks for it.
 
   Built by .github/workflows/release.yml:
-    wix build packaging/windows/attome.wxs -arch x64 -d Version=1.2.3 -d SourceDir=package -o attome-windows-x86_64.msi
-  `SourceDir` is the folder the release job assembles (attome.exe, web\,
-  packs\, LICENSE, NOTICE, README.md, config.example.json).
+    wix build packaging/windows/attome.wxs -arch x64 -d Version=1.2.3 -d SourceDir=C:\path\to\package -o attome-windows-x86_64.msi
+  `SourceDir` is the absolute path of the folder the release job assembles
+  (a relative one is resolved against this file's folder and matches
+  nothing): attome.exe, web\, packs\, LICENSE, NOTICE, README.md,
+  config.example.json.
 
   The UpgradeCode never changes: a newer MSI replaces an older one.
 -->

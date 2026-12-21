@@ -109,7 +109,14 @@ jobs:
           dotnet tool install --global wix --version 5.0.2
           $version = "$env:GITHUB_REF_NAME".TrimStart('v')
           if ($version -notmatch '^\d+\.\d+\.\d+$') { $version = '0.0.0' }
-          wix build packaging/windows/attome.wxs -arch x64 -d Version=$version -d SourceDir=package -o attome-windows-x86_64.msi
+          # SourceDir must be absolute: WiX resolves <Files Include> against the
+          # .wxs file's folder, so a relative "package" matched nothing there
+          # and v0.1.0 shipped a 32 KB MSI with no program in it.
+          $source = (Resolve-Path package).Path
+          wix build packaging/windows/attome.wxs -arch x64 -d Version=$version -d "SourceDir=$source" -o attome-windows-x86_64.msi
+          if ($LASTEXITCODE -ne 0) { throw 'wix build failed' }
+          $msiSize = (Get-Item attome-windows-x86_64.msi).Length
+          if ($msiSize -lt 10MB) { throw "the MSI is $msiSize bytes: it does not hold attome.exe" }
           if ($env:AUTHENTICODE_PFX) {
             $pfx = Join-Path $env:RUNNER_TEMP 'authenticode.pfx'
             [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:AUTHENTICODE_PFX))
