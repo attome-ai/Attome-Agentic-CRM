@@ -171,7 +171,8 @@ pub struct AuditSection {
     /// true, `write()` only durably captures the event into
     /// `xrm_audit_ingest` (no lock, no chain read) and the `audit_chainer`
     /// process becomes solely responsible for producing header rows —
-    /// requires `audit_chainer` to actually be running, or events accumulate
+    /// requires a chainer to be running (`attome serve` runs one itself on
+    /// `ops.profile = "solo"`; other profiles run `attome audit-chainer`), or events accumulate
     /// in `xrm_audit_ingest` unchained (the lag gauge, the
     /// `AuditChainerLagHigh` alert, and finally `ingest_backlog_threshold`'s
     /// mutation gate are what make that visible rather than silent).
