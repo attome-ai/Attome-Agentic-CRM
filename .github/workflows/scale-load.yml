@@ -1,0 +1,73 @@
+name: scale-load
+
+# AA2-T1: the scale report for one profile on a GitHub runner, which the
+# owner approved as the Solo reference machine (4 vCPU, 16 GB). Brings up the
+# loadtest stack, seeds the profile's records and users (seed.ps1 -Profile),
+# runs the production mix at the profile's rated rate for 60 minutes
+# (loadtest/scale/run.ps1), and uploads docs/perf-history/scale-<profile>.*
+# for a person to commit. Fails when a measured SLO class misses its p95
+# target or 1% of requests failed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "Profile in loadtest/profiles.json (solo fits this runner)"
+        default: "solo"
+      duration:
+        description: "Steady-load window"
+        default: "60m"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scale-load
+  cancel-in-progress: false
+
+jobs:
+  scale:
+    name: scale report (${{ inputs.profile }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    env:
+      LOADTEST_ACK: "yes"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - name: build attome (release)
+        run: cargo build --locked --release -p attome
+      - name: install k6
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sSfL -o "$RUNNER_TEMP/k6.tgz" https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz
+          tar -xzf "$RUNNER_TEMP/k6.tgz" -C "$RUNNER_TEMP"
+          sudo install "$RUNNER_TEMP/k6-v0.54.0-linux-amd64/k6" /usr/local/bin/k6
+          k6 version
+      - name: start the loadtest stack
+        run: docker compose -f loadtest/docker-compose.loadtest.yml up -d --wait
+      - name: seed
+        shell: pwsh
+        run: ./loadtest/scripts/seed.ps1 -Profile ${{ inputs.profile }}
+      - name: production mix at the rated rate
+        shell: pwsh
+        run: ./loadtest/scale/run.ps1 -Profile ${{ inputs.profile }} -Duration ${{ inputs.duration }}
+      - name: result
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: cat docs/perf-history/scale-${{ inputs.profile }}.md || true
+      - name: node logs
+        if: failure()
+        shell: bash
+        run: tail -n 60 loadtest/logs/* 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: scale-${{ inputs.profile }}
+          path: |
+            docs/perf-history/scale-${{ inputs.profile }}.json
+            docs/perf-history/scale-${{ inputs.profile }}.md
+            loadtest/results/
+            loadtest/logs/
+          retention-days: 30

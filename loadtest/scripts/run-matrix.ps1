@@ -46,7 +46,10 @@ param(
     [switch]$Replica,
     # AA1-T4: print each planned level and its result file, then exit 0
     # without starting nodes or k6.
-    [switch]$Plan
+    [switch]$Plan,
+    # AA2-T1: run only these concurrency levels of the profile instead of all
+    # of them (the scale run uses the profile's highest, for 60 minutes).
+    [int[]]$Levels = @()
 )
 . "$PSScriptRoot/common.ps1"
 
@@ -61,7 +64,7 @@ if (-not $PSBoundParameters.ContainsKey('Scenarios')) {
         throw "No k6 mix loadtest/k6/$Mix.js"
     }
     $target = if ($Replica) { "replica" } else { "primary" }
-    $levels = @($profileInfo.concurrency_levels)
+    $levels = if ($Levels.Count -gt 0) { $Levels } else { @($profileInfo.concurrency_levels) }
     $planned = foreach ($level in $levels) {
         [PSCustomObject]@{ level = [int]$level; file = "$Mix-$Profile-c$level-$target.json" }
     }

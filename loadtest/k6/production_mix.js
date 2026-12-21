@@ -14,9 +14,23 @@
 //     -e SEED_FILE=results/seed-solo.json k6/production_mix.js
 import http from 'k6/http';
 import { check } from 'k6';
+import exec from 'k6/execution';
 import { API_KEY, authHeaders, baseUrls, pickBaseUrl, login, jsonHeaders } from './lib/http.js';
 
 export const WEIGHTS = { read: 50, list: 20, query: 10, write: 12, search: 6, bulk: 2 };
+// AA2-T1: the SLO class (observability/slo-catalogue.json) each operation is
+// measured against. write is a record create (POST); the catalogue's S6
+// match is PATCH, and the report says so. bulk has no class.
+export const SLO_CLASS = { read: 'S4', list: 'S5', query: 'S5', write: 'S6', search: 'S8' };
+const CLASSES = [...new Set(Object.values(SLO_CLASS))];
+
+// The request tags for `op`: its SLO class only outside the warm-up, so the
+// class submetrics hold measured requests alone.
+function tagsFor(op) {
+  const tags = { name: `mix_${op}`, op };
+  if (SLO_CLASS[op] && exec.scenario.name !== 'warmup') tags.slo_class = SLO_CLASS[op];
+  return tags;
+}
 const OPS = Object.keys(WEIGHTS);
 
 const RATE = Number(__ENV.RATE || 50);
@@ -69,9 +83,10 @@ export const options = {
   // A threshold per class is what makes k6 report the class's own trend in
   // the summary; the limits themselves come from the SLO catalogue, not
   // from here.
-  thresholds: Object.fromEntries(
-    OPS.map((op) => [`http_req_duration{op:${op},phase:measure}`, ['max>=0']])
-  ),
+  thresholds: Object.fromEntries([
+    ...OPS.map((op) => [`http_req_duration{op:${op},phase:measure}`, ['max>=0']]),
+    ...CLASSES.map((c) => [`http_req_duration{slo_class:${c}}`, ['max>=0']]),
+  ]),
 };
 
 export function setup() {
@@ -111,7 +126,7 @@ export function read(data) {
   const id = data.ids[(__VU + __ITER) % data.ids.length];
   const res = http.get(`${pickBaseUrl()}/api/v1/${BULK_ENTITY}/${id}`, {
     headers: authHeaders(cookieFor(data)),
-    tags: { name: 'mix_read', op: 'read' },
+    tags: tagsFor('read'),
   });
   check(res, { 'read 200': (r) => r.status === 200 });
 }
@@ -127,7 +142,7 @@ export function list(data) {
       order_dir: 'asc',
       filters: [{ field: 'seq', op: 'gt', value: String(someSeq()) }],
     }),
-    { headers: jsonHeaders(cookieFor(data)), tags: { name: 'mix_list', op: 'list' } }
+    { headers: jsonHeaders(cookieFor(data)), tags: tagsFor('list') }
   );
   check(res, { 'list 200': (r) => r.status === 200 });
 }
@@ -147,7 +162,7 @@ export function query(data) {
         { field: 'seq', op: 'lt', value: String(from + 1000) },
       ],
     }),
-    { headers: jsonHeaders(cookieFor(data)), tags: { name: 'mix_query', op: 'query' } }
+    { headers: jsonHeaders(cookieFor(data)), tags: tagsFor('query') }
   );
   check(res, { 'query 200': (r) => r.status === 200 });
 }
@@ -157,7 +172,7 @@ export function write(data) {
   const res = http.post(
     `${pickBaseUrl()}/api/v1/${BULK_ENTITY}`,
     JSON.stringify({ title: `mix-write-${seq}`, seq }),
-    { headers: jsonHeaders(cookieFor(data)), tags: { name: 'mix_write', op: 'write' } }
+    { headers: jsonHeaders(cookieFor(data)), tags: tagsFor('write') }
   );
   check(res, { 'write 201': (r) => r.status === 201 });
 }
@@ -166,7 +181,7 @@ export function search(data) {
   const q = `bulk-row-${someSeq()}`;
   const res = http.get(
     `${pickBaseUrl()}/api/v1/search?q=${encodeURIComponent(q)}&page_size=10`,
-    { headers: authHeaders(cookieFor(data)), tags: { name: 'mix_search', op: 'search' } }
+    { headers: authHeaders(cookieFor(data)), tags: tagsFor('search') }
   );
   check(res, { 'search 200': (r) => r.status === 200 });
 }
@@ -179,7 +194,7 @@ export function bulk(data) {
   const res = http.post(
     `${pickBaseUrl()}/api/v1/${BULK_ENTITY}/bulk`,
     JSON.stringify({ operation: 'create', records }),
-    { headers: jsonHeaders(cookieFor(data)), tags: { name: 'mix_bulk', op: 'bulk' } }
+    { headers: jsonHeaders(cookieFor(data)), tags: tagsFor('bulk') }
   );
   check(res, { 'bulk accepted': (r) => r.status === 201 || r.status === 202 });
 }
