@@ -139,6 +139,11 @@ jobs:
         shell: bash
         run: |
           ./target/release/attome drill keygen --out "$OUT/keys"
+          # The recovered deployment stores the signed evidence only under a
+          # key it trusts (run 50695854437 got 422: no ops.drill_public_keys).
+          jq --arg key "$(tr -d '[:space:]' < "$OUT/keys/drill-signing.pub")" \
+            '.ops.drill_public_keys = [$key]' "$LIVE/config.json" > "$LIVE/next.json" \
+            && mv "$LIVE/next.json" "$LIVE/config.json"
           echo "BIN_DIGEST=$(sha256sum target/release/attome | cut -d' ' -f1)" >> "$GITHUB_ENV"
 
       - name: recovery 1, a side copy beside live

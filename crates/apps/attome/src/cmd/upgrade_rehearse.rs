@@ -687,7 +687,14 @@ pub(crate) async fn store_evidence(
     if status == 200 || status == 201 {
         Ok(())
     } else {
-        Err(format!("storing the evidence answered {status}"))
+        // The error envelope's message says why (a 422 names the missing
+        // drill key or the bad signature).
+        let body = response.text().await.unwrap_or_default();
+        let message = serde_json::from_str::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|v| v["message"].as_str().map(str::to_owned))
+            .unwrap_or_default();
+        Err(format!("storing the evidence answered {status}: {message}"))
     }
 }
 

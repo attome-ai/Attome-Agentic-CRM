@@ -367,7 +367,16 @@ pub(crate) async fn run_audit_chain(binary: &Path, config: &Path) -> Result<(), 
     if output.status.success() {
         Ok(())
     } else {
-        Err(format!("verify-audit-chain exited with {}", output.status))
+        // Its reason is on stderr (or stdout); without it the evidence said
+        // only the exit status (run 50695854437).
+        let mut said = String::from_utf8_lossy(&output.stderr).into_owned();
+        said.push('\n');
+        said.push_str(&String::from_utf8_lossy(&output.stdout));
+        Err(format!(
+            "verify-audit-chain exited with {}: {}",
+            output.status,
+            crate::backup::tool_reason(&said)
+        ))
     }
 }
 

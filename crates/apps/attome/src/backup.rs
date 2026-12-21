@@ -130,7 +130,7 @@ async fn drill_into(config: &AppConfig, archive: &Path, temp: &str) -> Result<St
 /// (and the `Command was:` / `DETAIL:` lines after them), or its last three
 /// non-blank lines when none says error. Only the last line used to be kept,
 /// and a blank one left a restore failure with no reason (run 50679225815).
-fn tool_reason(stderr: &str) -> String {
+pub(crate) fn tool_reason(stderr: &str) -> String {
     const MAX: usize = 1000;
     let lines: Vec<&str> = stderr
         .lines()
