@@ -12,7 +12,8 @@
 //! Deliberately a separate bin from `audit_chainer` (which is a long-running
 //! daemon) and from `server` itself (which never runs ad hoc CLI checks) —
 //! same "one process, one job" reasoning as every other bin in this crate.
-//! Connects directly with `attome_db::create_pool`, same as `audit_chainer`;
+//! Connects with `attome_db::create_runtime_session_pool` (no statement
+//! timeout: the walk reads every audit row);
 //! never touches `EngineState` (no metadata registry, no license, no HTTP).
 //!
 //! ```powershell
@@ -110,7 +111,15 @@ async fn verify() -> i32 {
         return 1;
     }
 
-    let db = match attome_db::create_pool(&config).await {
+    // AB3-T12: a session pool with no statement timeout. The walk reads every
+    // audit row; the runtime role's 500 ms default cut it off on a busy
+    // restored server (recovery drill 50775684154).
+    let db = match attome_db::create_runtime_session_pool(
+        &config,
+        config.database.connection_number.max(1),
+    )
+    .await
+    {
         Ok(p) => p,
         Err(e) => {
             eprintln!("verify_audit_chain: could not connect to Postgres: {e}");

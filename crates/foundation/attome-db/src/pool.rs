@@ -632,6 +632,48 @@ pub async fn create_runtime_session(config: &AppConfig) -> Result<PgConnection, 
     connect_unpooled(&options, config, Some(crate::MIGRATION_LOCK_TIMEOUT)).await
 }
 
+/// AB3-T12 — a small pool of [`create_runtime_session`]'s connections: the
+/// runtime identity on the direct endpoint, `statement_timeout = 0` and
+/// `lock_timeout = MIGRATION_LOCK_TIMEOUT` on every connection. For a
+/// one-shot command that must read a whole table, such as
+/// `verify-audit-chain` walking every audit row of a restored database: on
+/// the runtime pool the role's 500 ms default cut its reads off while the
+/// restored server was busy (recovery drill 50775684154, "verify_chain call
+/// failed: internal error"). The hook is safe for the same reason
+/// [`create_direct_pool`]'s is: the direct endpoint is never behind a
+/// transaction-mode pgbouncer, so the session settings cannot leak.
+pub async fn create_runtime_session_pool(
+    config: &AppConfig,
+    max_connections: u32,
+) -> Result<PgPool, sqlx::Error> {
+    let options = runtime_session_options(
+        config,
+        attome_config::app_env().as_deref(),
+        std::env::var("DATABASE_URL").ok().as_deref(),
+    )?;
+    PgPoolOptions::new()
+        .max_connections(max_connections.max(1))
+        .acquire_timeout(database_timeout(config)?)
+        .min_connections(0)
+        .test_before_acquire(true)
+        .after_connect(|conn, _meta| {
+            Box::pin(async move {
+                sqlx::query("SET statement_timeout = 0")
+                    .execute(&mut *conn)
+                    .await?;
+                sqlx::query(&format!(
+                    "SET lock_timeout = '{}'",
+                    crate::MIGRATION_LOCK_TIMEOUT
+                ))
+                .execute(&mut *conn)
+                .await?;
+                Ok(())
+            })
+        })
+        .connect_with(options)
+        .await
+}
+
 /// The `application_name` a session-pinned runtime connection reports. Kept
 /// apart from [`PoolRole::Runtime`]'s `attome-runtime` on purpose: this is
 /// not a pool, so it is not a [`PoolRole`] variant (no pool size, no

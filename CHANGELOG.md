@@ -979,6 +979,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- `attome verify-audit-chain` reads with no statement timeout, on a small pool of direct runtime sessions (`attome_db::create_runtime_session_pool`): on the runtime pool the role's 500 ms default cut off its walk of a busy restored database, and a recovery drill reported a good restore's audit chain as failed (AB3-T12).
 - Search's typo leg scores at most 2,000 trigram matches: on titles that share a pattern (a million `INV-2026-...` numbers) every one cleared the similarity bar and a search that found no exact match took seconds. The scale load run now waits for the search index to catch up with the seeded rows before it measures (AA2-T1).
 - The install guide's Docker database and `attome cluster`'s generated compose file mount PostgreSQL 18's volume at `/var/lib/postgresql`; the old `/var/lib/postgresql/data` mount stops the pg18 image at its first start.
 - Signed drill evidence (and any signed JSON) verifies after a round trip: serde_json now reads numbers back exactly (`float_roundtrip`), where a measured time such as `rto_seconds` could come back a bit apart and the stored evidence was refused as not matching its signature.
