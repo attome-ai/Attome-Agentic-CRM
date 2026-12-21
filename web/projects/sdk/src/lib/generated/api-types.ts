@@ -17460,6 +17460,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change my password
+         * @description Q7-T3: the caller replaces their own password, giving the current one.
+         *     Every session of theirs ends, this one included, so they sign in again
+         *     with the new password. A wrong current password, a new one the policy
+         *     refuses or a recent one answers 422.
+         */
+        post: operations["change_my_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/refresh": {
         parameters: {
             query?: never;
@@ -40256,6 +40279,11 @@ export interface components {
          * @enum {string}
          */
         ChangeKind: "metadata" | "bundle" | "query" | "workflow" | "dashboard" | "content" | "license" | "security" | "ai" | "settings";
+        /** @description Q7-T3: the body of `POST /api/v1/auth/password`. */
+        ChangePasswordBody: {
+            current_password: string;
+            new_password: string;
+        };
         /** @description The plan. */
         ChangePlan: {
             changes: components["schemas"]["ChangePlanEntry"][];
@@ -128761,6 +128789,64 @@ export interface operations {
             };
             /** @description The caller has no such passkey */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    change_my_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePasswordBody"];
+            };
+        };
+        responses: {
+            /** @description Changed; every session ended */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks the required privilege */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The password changed meanwhile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Wrong current password, or the new one is refused */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
