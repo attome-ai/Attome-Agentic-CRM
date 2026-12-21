@@ -615,15 +615,24 @@ pub fn dnb_company_values(answer: &Value) -> Option<Found> {
         );
     }
     if let Some(codes) = org.get("industryCodes").and_then(Value::as_array) {
-        let of_type = |needle: &str| {
+        // D&B names the scheme in full ("North American Industry
+        // Classification System 2022", "US Standard Industry Code 1987 -
+        // 4 digit"); an abbreviation is accepted too.
+        let of_type = |needles: &[&str]| {
             codes.iter().find_map(|c| {
-                let kind = text_at(c, "/typeDescription").unwrap_or_default();
-                kind.contains(needle).then(|| text_at(c, "/code")).flatten()
+                let kind = text_at(c, "/typeDescription")
+                    .unwrap_or_default()
+                    .to_lowercase();
+                needles
+                    .iter()
+                    .any(|n| kind.contains(n))
+                    .then(|| text_at(c, "/code"))
+                    .flatten()
             })
         };
-        found.industry = of_type("NAICS")
+        found.industry = of_type(&["north american industry", "naics"])
             .map(IndustryCode::Naics)
-            .or_else(|| of_type("Standard Industr").map(IndustryCode::Sic));
+            .or_else(|| of_type(&["standard industr", "sic "]).map(IndustryCode::Sic));
     }
     found.country = text_at(org, "/primaryAddress/addressCountry/isoAlpha2Code");
     Some(found)

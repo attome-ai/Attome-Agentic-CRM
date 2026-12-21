@@ -306,43 +306,50 @@ pub fn due_sql(
     contact_role: bool,
     activity: bool,
 ) -> Option<String> {
-    let live = |alias: &str| format!("({alias}.is_active IS NULL OR {alias}.is_active = true)");
-    let open = "COALESCE(o.stage, '') NOT IN ('closed_won', 'closed_lost')";
-    let mut active: Vec<String> = Vec::new();
+    let mut active: Vec<&str> = Vec::new();
     if entity == "account" && opportunity {
-        active.push(format!(
-            "EXISTS (SELECT 1 FROM opportunity o WHERE o.account_ref = r.id AND {} AND {open})",
-            live("o")
-        ));
+        active.push(ACCOUNT_HAS_OPEN_DEAL);
     }
     if entity == "contact" && opportunity && contact_role {
-        active.push(format!(
-            "EXISTS (SELECT 1 FROM opportunity_contact_role c JOIN opportunity o ON o.id = c.opportunity_ref \
-             WHERE c.contact_ref = r.id AND {} AND {} AND {open})",
-            live("c"),
-            live("o")
-        ));
+        active.push(CONTACT_ON_OPEN_DEAL);
     }
     if activity {
-        active.push(format!(
-            "EXISTS (SELECT 1 FROM activity a WHERE a.entity_name = $1 AND a.record_id = r.id::text \
-             AND {} AND COALESCE(a.completed_at, a.created_at) > now() - make_interval(days => $4))",
-            live("a")
-        ));
+        active.push(RECENT_ACTIVITY);
     }
     if active.is_empty() {
         return None;
     }
-    Some(format!(
-        "SELECT l.record_id FROM enrichment_lookup l JOIN {table} r ON r.id = l.record_id \
+    // Z2-T11: only the quoted table name is formatted in; the conditions
+    // are constants, chosen by which tables are installed.
+    let mut sql = format!(
+        "SELECT l.record_id FROM enrichment_lookup l JOIN {} r ON r.id = l.record_id \
          WHERE l.entity_logicalname = $1 AND l.provider = $2 \
-           AND l.looked_up_at < now() - make_interval(days => $3) AND {live} AND ({active}) \
-         ORDER BY l.looked_up_at LIMIT $5",
-        table = attome_db::ident::quote_ident(entity),
-        live = live("r"),
-        active = active.join(" OR "),
-    ))
+           AND l.looked_up_at < now() - make_interval(days => $3) \
+           AND (r.is_active IS NULL OR r.is_active = true) AND (",
+        attome_db::ident::quote_ident(entity),
+    );
+    sql.push_str(&active.join(" OR "));
+    sql.push_str(") ORDER BY l.looked_up_at LIMIT $5");
+    Some(sql)
 }
+
+/// An account is active while it has an open opportunity.
+const ACCOUNT_HAS_OPEN_DEAL: &str = "EXISTS (SELECT 1 FROM opportunity o \
+     WHERE o.account_ref = r.id AND (o.is_active IS NULL OR o.is_active = true) \
+       AND COALESCE(o.stage, '') NOT IN ('closed_won', 'closed_lost'))";
+
+/// A contact is active while it has a role on an open opportunity.
+const CONTACT_ON_OPEN_DEAL: &str = "EXISTS (SELECT 1 FROM opportunity_contact_role c \
+     JOIN opportunity o ON o.id = c.opportunity_ref \
+     WHERE c.contact_ref = r.id AND (c.is_active IS NULL OR c.is_active = true) \
+       AND (o.is_active IS NULL OR o.is_active = true) \
+       AND COALESCE(o.stage, '') NOT IN ('closed_won', 'closed_lost'))";
+
+/// Any record is active with an activity in the last `$4` days.
+const RECENT_ACTIVITY: &str = "EXISTS (SELECT 1 FROM activity a \
+     WHERE a.entity_name = $1 AND a.record_id = r.id::text \
+       AND (a.is_active IS NULL OR a.is_active = true) \
+       AND COALESCE(a.completed_at, a.created_at) > now() - make_interval(days => $4))";
 
 async fn installed(db: &attome_db::DbPool, table: &str) -> Result<bool, AppError> {
     sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")

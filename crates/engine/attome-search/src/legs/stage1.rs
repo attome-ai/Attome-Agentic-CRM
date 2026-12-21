@@ -307,14 +307,15 @@ impl SqlLeg for FuzzyLeg {
         // 0.3 against such a query, and scoring and sorting every one took
         // seconds a search (scale run 50751008852). Past the cap the query
         // is too common for typo tolerance to rank anything useful. The
-        // outer row keeps the alias `t` the visibility filter names.
+        // outer row keeps the alias `t` and every column the visibility
+        // filter names: entity, record and the fast tier's organization.
         qb.push(
             "SELECT t.record_id, t.entity_logicalname, \
              similarity(t.title_norm, ",
         );
         qb.push_bind(self.normalized_query.clone());
         qb.push(
-            ")::real AS score FROM (SELECT s.record_id, s.entity_logicalname, s.title_norm \
+            ")::real AS score FROM (SELECT s.record_id, s.entity_logicalname, s.organization_ref, s.title_norm \
              FROM search_index s WHERE s.title_norm % ",
         );
         qb.push_bind(self.normalized_query.clone());
@@ -446,6 +447,10 @@ mod tests {
         // AA2-T1: the matches are capped before they are scored.
         assert!(sql.contains(" LIMIT "), "{sql}");
         assert!(sql.contains(") t WHERE similarity(t.title_norm"), "{sql}");
+        // The visibility filter appended after the leg reads these off `t`
+        // (release-check 50813927033: "column t.organization_ref does not
+        // exist").
+        assert!(sql.contains("s.organization_ref"), "{sql}");
         assert_eq!(FuzzyLeg::default().phase(), LegPhase::Immediate);
         let deferred = FuzzyLeg {
             deferred: true,
