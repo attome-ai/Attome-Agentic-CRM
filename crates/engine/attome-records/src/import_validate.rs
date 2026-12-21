@@ -411,6 +411,20 @@ struct LookupTarget {
     column: Option<AttrInfo>,
 }
 
+/// The field a lookup with no mapping rule matches on: `name`, else
+/// `code`; `None` matches by id. Pure.
+fn implicit_match_field<'a>(
+    mut fields: impl Iterator<Item = &'a str> + Clone,
+) -> Option<&'static str> {
+    if fields.clone().any(|f| f == "name") {
+        Some("name")
+    } else if fields.any(|f| f == "code") {
+        Some("code")
+    } else {
+        None
+    }
+}
+
 /// The job, as validation reads it.
 #[derive(sqlx::FromRow)]
 struct JobRow {
@@ -423,11 +437,14 @@ struct JobRow {
 }
 
 /// Prepares one lookup field: its target table and the column its cells
-/// match.
+/// match. `rule` is the mapping's own rule for the field; without one the
+/// cells match the target's `name`, else its `code`, else its id, so a
+/// lookup to an entity with neither field (`isic_code_ref`) does not fail
+/// every import of its entity, mapped or not (found installing v0.1.0).
 async fn lookup_target(
     state: &EngineState,
     attr: &AttrInfo,
-    rule: &LookupMap,
+    rule: Option<&LookupMap>,
 ) -> Result<LookupTarget, AppError> {
     let target_ref = attr.lookup_entity_ref.ok_or_else(|| {
         AppError::Validation(format!(
@@ -450,6 +467,15 @@ async fn lookup_target(
         ))
     })?;
     let (_, table, target_attrs, _) = crate::entity_crud::resolve_entity(state, &target).await?;
+    let Some(rule) = rule else {
+        let column = implicit_match_field(target_attrs.iter().map(|a| a.logicalname.as_str()))
+            .and_then(|field| target_attrs.into_iter().find(|a| a.logicalname == field));
+        return Ok(LookupTarget {
+            field: attr.logicalname.clone(),
+            table,
+            column,
+        });
+    };
     let column = match rule.match_field() {
         None => None,
         Some(field) => {
@@ -784,12 +810,7 @@ pub async fn validate(state: &EngineState, job_id: Uuid) -> Result<ValidateCount
 
     let mut targets = Vec::new();
     for attr in attrs.iter().filter(|a| a.field_type() == FieldType::Lookup) {
-        let rule = mapping
-            .lookups
-            .get(&attr.logicalname)
-            .cloned()
-            .unwrap_or_default();
-        targets.push(lookup_target(state, attr, &rule).await?);
+        targets.push(lookup_target(state, attr, mapping.lookups.get(&attr.logicalname)).await?);
     }
 
     let ctx: SecurityContext =
@@ -1032,6 +1053,19 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn an_unmapped_lookup_matches_name_then_code_then_id() {
+        assert_eq!(
+            implicit_match_field(["code", "name"].into_iter()),
+            Some("name")
+        );
+        assert_eq!(
+            implicit_match_field(["code", "title_en"].into_iter()),
+            Some("code")
+        );
+        assert_eq!(implicit_match_field(["title_en"].into_iter()), None);
+    }
 
     fn obj(v: Value) -> Map<String, Value> {
         v.as_object().cloned().unwrap()
