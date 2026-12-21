@@ -3,14 +3,16 @@
 //! and next, so the release key can rotate: a release signed with the next
 //! key is accepted by binaries that already carry it.
 //!
-//! These are placeholders whose private halves were never kept, so nothing
-//! verifies against them until the release process (`/release-and-deploy`)
-//! puts the real release keys here.
+//! The private halves exist only as the GitHub Actions secrets
+//! `RELEASE_MANIFEST_KEY` (current) and `RELEASE_MANIFEST_NEXT_KEY` (next),
+//! generated 2026-12-21 with the owner's approval; a release workflow signs
+//! with them (`attome upgrade sign-manifest`). To rotate: sign with the next
+//! key, put a new next key in the second slot, retire the first.
 
 /// Base64 Ed25519 public keys: the current release key, then the next.
 pub const RELEASE_PUBLIC_KEYS: &[&str] = &[
-    "UfxiT6hhASd3Ndn1TfCUBtBGNsiaFU2qFssf2DtWKd8=",
-    "kD57wAmaqFXQxvFGpRsGlUOSQ+rGCHHZcfKjncsgRlk=",
+    "uvGXQiDajnS1q2Qn+qgKwsf03gnxrbGfR1e9HA/qMdE=",
+    "YgqtJcYDkPbjW4p1oMxdAscfUbiManpKggfSXzK3FWE=",
 ];
 
 #[cfg(test)]
