@@ -196,13 +196,18 @@ pub async fn run_until_caught_up_with(
 pub async fn pending_organizations(db: &DbPool) -> Result<Vec<Uuid>, AppError> {
     // AA2-T1: a skip scan over `audit_ingest_org_id_idx` (migration 0416),
     // one index probe per organization. `SELECT DISTINCT` read the whole
-    // table every poll: 1.5 s in scale run 50782913359.
+    // table every poll: 1.5 s in scale run 50782913359. Each probe is
+    // `ORDER BY … LIMIT 1`, not `min()`: PostgreSQL has no `min(uuid)`, and
+    // the first version of this query failed every poll, so nothing was
+    // sealed (scale run 50826958024, recovery drill 50844484507).
     sqlx::query_scalar::<_, Uuid>(
         "WITH RECURSIVE o(org) AS ( \
-             SELECT min(organization_ref) FROM audit_ingest \
+             (SELECT organization_ref FROM audit_ingest \
+               ORDER BY organization_ref LIMIT 1) \
              UNION ALL \
-             SELECT (SELECT min(i.organization_ref) FROM audit_ingest i \
-                      WHERE i.organization_ref > o.org) \
+             SELECT (SELECT i.organization_ref FROM audit_ingest i \
+                      WHERE i.organization_ref > o.org \
+                      ORDER BY i.organization_ref LIMIT 1) \
                FROM o WHERE o.org IS NOT NULL \
          ) \
          SELECT org FROM o WHERE org IS NOT NULL ORDER BY org",
