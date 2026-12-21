@@ -97,7 +97,7 @@ async fn isic_ref(
     let Some(class) = found.activities.iter().find_map(|a| isic_class(&a.code)) else {
         return Ok(None);
     };
-    isic_record(db, &class).await
+    isic_record(db, class).await
 }
 
 /// The `isic_code` record holding `code` (a section, division, group or
