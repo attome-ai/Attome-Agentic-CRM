@@ -160,6 +160,19 @@ try {
     $refreshSeconds = [Math]::Round($waited, 1)
     Write-Host "  refresh: $members of $hot members after ${refreshSeconds}s"
 
+    # The change feed still holds the seed's events; the maintainer reads
+    # them in order, so a change sent now would wait behind all of them
+    # (run 50781679218: 1,198 of 1,200 missing). Measure from steady state.
+    $feedStart = [DateTimeOffset]::UtcNow
+    do {
+        $backlog = [long](Invoke-Psql "SELECT count(*) FROM (SELECT 1 FROM entity_change_event e, change_consumer_cursor c WHERE c.consumer = 'attome-metadata/derived-maintain' AND e.commit_xid > c.last_commit_xid LIMIT 1001) b")
+        if ($backlog -gt 1000) { Start-Sleep -Seconds 10 }
+        $feedWaited = ([DateTimeOffset]::UtcNow - $feedStart).TotalSeconds
+    } while ($backlog -gt 1000 -and $feedWaited -lt $RefreshTimeoutSeconds)
+    if ($backlog -gt 1000) { throw "the derived maintainer did not catch up with the change feed in ${RefreshTimeoutSeconds}s" }
+    $feedSeconds = [Math]::Round($feedWaited, 1)
+    Write-Host "  change feed caught up after ${feedSeconds}s"
+
     Write-Host "=== Phase 2: $changes changes at $ChangesPerSecond/s ==="
     $cpuBefore = Get-NodeCpuSeconds
     $changePlan = [System.Collections.Generic.List[object]]::new()
@@ -227,6 +240,7 @@ $record = [ordered]@{
     lag_max_seconds     = $max
     missing             = $missing
     refresh_seconds     = $refreshSeconds
+    feed_catch_up_seconds = $feedSeconds
     node_cpu_percent    = $cpuPercent
 }
 $file.runs = @($file.runs) + @([pscustomobject]$record)

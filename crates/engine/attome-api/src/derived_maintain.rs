@@ -108,6 +108,33 @@ pub fn changed_by_entity<'a>(
     out
 }
 
+/// A26-T6: how long one scheduled run keeps reading full batches. The
+/// scheduler starts a run every 5 s; one batch a run kept up with 200
+/// changes a second, so after a 2,000,000-row import a stored derived entity
+/// was hours behind (derived load run 50781679218: 1,198 of 1,200 changes
+/// not applied after a minute). Under the 5 s period, so runs never queue.
+pub const RUN_BUDGET: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// One scheduled run: [`tick`]s while each batch comes back full and
+/// [`RUN_BUDGET`] lasts. How many events were read in all.
+pub async fn run(state: &EngineState) -> Result<usize, AppError> {
+    let started = std::time::Instant::now();
+    let mut total = 0;
+    loop {
+        let read = tick(state).await?;
+        total += read;
+        if !keep_reading(read, started.elapsed()) {
+            return Ok(total);
+        }
+    }
+}
+
+/// Whether a run reads another batch: the last one was full (more are
+/// waiting) and the budget is not spent. Pure.
+pub fn keep_reading(read: usize, elapsed: std::time::Duration) -> bool {
+    read as i64 >= BATCH && elapsed < RUN_BUDGET
+}
+
 /// One tick: reads a batch of events, keeps every stored derived entity's
 /// membership right and advances the cursor. How many events were read.
 pub async fn tick(state: &EngineState) -> Result<usize, AppError> {
@@ -229,5 +256,18 @@ mod tests {
         let grouped = changed_by_entity([("deal", a), ("deal", a), ("account", b), ("deal", b)]);
         assert_eq!(grouped["deal"], vec![a, b]);
         assert_eq!(grouped["account"], vec![b]);
+    }
+
+    #[test]
+    fn a_run_reads_on_while_batches_are_full_and_time_is_left() {
+        use std::time::Duration;
+        let full = BATCH as usize;
+        assert!(keep_reading(full, Duration::ZERO));
+        assert!(
+            !keep_reading(full - 1, Duration::ZERO),
+            "a short batch means caught up"
+        );
+        assert!(!keep_reading(0, Duration::ZERO));
+        assert!(!keep_reading(full, RUN_BUDGET), "the budget ends the run");
     }
 }

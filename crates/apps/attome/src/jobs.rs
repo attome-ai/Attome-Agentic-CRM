@@ -5940,7 +5940,7 @@ pub fn register_job_types() {
         if let Err(error) = attome_core::jobs::JOB_TYPES.register(
             DERIVED_MAINTAIN,
             |state: EngineState, _job: attome_jobs::RegisteredJob| async move {
-                let read = attome_api::derived_maintain::tick(&state)
+                let read = attome_api::derived_maintain::run(&state)
                     .await
                     .map_err(|e| Box::new(e) as attome_jobs::registry::BoxError)?;
                 if read > 0 {
