@@ -5221,7 +5221,7 @@ async fn n18_a_customer_never_reaches_another_through_the_bot() {
     let refusals = async || -> i64 {
         sqlx::query_scalar(
             "SELECT (SELECT count(*) FROM audit_header \
-                      WHERE record_id = $1 AND comment LIKE '%refused:%') \
+                      WHERE record_id = $1 AND event_comment LIKE '%refused:%') \
                   + (SELECT count(*) FROM audit_ingest \
                       WHERE payload->>'record_id' = $1::text \
                         AND payload::text LIKE '%refused:%')",

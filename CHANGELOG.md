@@ -35,6 +35,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `attome_metric.certify`.
 
 ### Added
+- What the customer bot is refused is in the audit trail (N18-T8): a `customer.*` action that is refused or fails writes an `Ai` / `Execute` event with outcome `Failed` on the chat session, naming the action and the error code (never the arguments or the message).
 - Visitor writes through customer bots are capped at 30 a minute per portal across all chats, on top of each chat's own caps; the portal admin grant form takes lookup fields and, for the visitor role, lists the rows and fields anyone will see and needs a tick before it saves (N18-T9).
 - A visitor at the `full` level may change or remove, through the customer bot, a record the same chat created and no other (migration 0414, N18-T9).
 - A customer bot's setting may allow `trial_with_customers` (migration 0413, off by default): while its agent is in testing it answers on its chats, and every change is recorded for staff, not made, with the customer told nothing has changed yet (N18-T7).
