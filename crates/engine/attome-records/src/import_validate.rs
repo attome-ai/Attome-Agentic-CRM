@@ -420,8 +420,8 @@ fn implicit_match_field<'a>(
 ) -> Option<&'a str> {
     let has = |name: &str| fields.clone().any(|f| f == name);
     primary_name
-        .filter(|p| has(*p))
-        .or_else(|| ["name", "code"].into_iter().find(|c| has(*c)))
+        .filter(|p| has(p))
+        .or_else(|| ["name", "code"].into_iter().find(|c| has(c)))
 }
 
 /// The job, as validation reads it.
