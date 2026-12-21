@@ -201,7 +201,17 @@ jobs:
           for kind in side full; do
             for f in "$OUT/$kind"/recovery-evidence-*.json; do
               [ -f "$f" ] || continue
-              ./target/release/attome drill verify "$f" --public-key "$OUT/keys/drill-signing.pub"
+              # The side copy's overall_ok is false by design (files_reconciled is
+            # skipped), which drill verify reports as exit 3 after the signature
+            # checks out (run 50797771719); anything else still fails.
+            rc=0; ./target/release/attome drill verify "$f" --public-key "$OUT/keys/drill-signing.pub" || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              if [ "$kind" = side ] && [ "$rc" -eq 3 ] && jq -e '[.evidence.checks[] | select(.result != "pass")] | length == 1 and .[0].name == "files_reconciled" and .[0].result == "skipped"' "$f" >/dev/null; then
+                echo "side copy: verified; files_reconciled skipped as expected"
+              else
+                exit "$rc"
+              fi
+            fi
               cp "$f" "evidence/recovery-drill-evidence-$kind.json"
               jq '.evidence | {overall_ok, rto_seconds, rpo_seconds, data_size_bytes, checks: [.checks[] | {name, result, detail}]}' "$f"
             done
