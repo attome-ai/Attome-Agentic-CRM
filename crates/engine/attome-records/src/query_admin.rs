@@ -768,6 +768,23 @@ async fn lint_and_plan(
     collect_relation_names(&plan, &mut relations);
 
     if !relations.is_empty() {
+        // A partitioned table's plan names its partitions
+        // (`audit_detail_pre_partition`); each counts as its root table, the
+        // one `entity_info` registers. Unmapped, the platform's own
+        // "Audit Detail List" failed every revalidation (found installing
+        // v0.1.0).
+        let raw: Vec<String> = relations.iter().cloned().collect();
+        let roots: Vec<(String, String)> = sqlx::query_as(
+            "SELECT n.name, COALESCE(p.relname::text, n.name) \
+               FROM unnest($1::text[]) AS n(name) \
+               LEFT JOIN pg_class p \
+                 ON p.oid = pg_partition_root(to_regclass(quote_ident(n.name)))",
+        )
+        .bind(raw.as_slice())
+        .fetch_all(db_readonly)
+        .await
+        .map_err(AppError::internal)?;
+        let relations: HashSet<String> = roots.into_iter().map(|(_, root)| root).collect();
         let names: Vec<String> = relations.iter().cloned().collect();
         let known: Vec<String> = sqlx::query_scalar(
             "SELECT logicalname FROM entity_info \
