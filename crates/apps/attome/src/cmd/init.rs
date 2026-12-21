@@ -256,6 +256,11 @@ fn solo_config(db: &PgConnectOptions, port: u16) -> Value {
             // sign-in, and its secret is encrypted with this key; without it
             // the enrolment answers 500.
             "mfa_encryption_key": secret(),
+            // People join by an administrator's invitation link. The
+            // built-in default, "disabled", refused every sign-up, so an
+            // invitation could never be used and nobody but the first
+            // administrator could get in (found installing v0.1.0).
+            "registration_mode": "invite",
             // Solo is reached over plain http on this machine until a TLS
             // front is configured; a Secure cookie would never be sent back.
             "secure_cookies": false,

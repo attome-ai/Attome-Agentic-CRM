@@ -181,6 +181,15 @@ pub(super) async fn create_invitation(
     // D-786 follow-up L2: an invitation to a reserved service-principal
     // address would let its accepter squat the address.
     crate::accounts::refuse_reserved_service_email(email)?;
+    // A link nobody can use helps nobody: with sign-up disabled the
+    // register route refuses every invitation (found installing v0.1.0).
+    if state.base.config.auth.registration_mode == "disabled" {
+        return Err(AppError::Validation(
+            "sign-up is disabled (auth.registration_mode = \"disabled\"), so the invited \
+             person could not register: set it to \"invite\" first"
+                .into(),
+        ));
+    }
 
     // P-email-hardening: transactional so the invitation token, its
     // email_delivery tracking row, and the durable job enqueue all
