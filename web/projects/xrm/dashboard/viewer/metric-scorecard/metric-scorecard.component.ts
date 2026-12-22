@@ -4,6 +4,7 @@ import { catchError, map } from 'rxjs/operators';
 import { LangService, TranslatePipe, hijriMonthName, toHijri } from '@attome/base';
 import { DashboardService, ScorecardItem, ScorecardRead } from '@attome/xrm/dashboard/data';
 import { TargetSpreadDialogComponent } from '../target-spread-dialog/target-spread-dialog.component';
+import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
 
 /** The band a snapshot status draws in. Pure. */
 export function statusBand(status: string | null): 'good' | 'warn' | 'bad' | 'none' {
@@ -43,7 +44,7 @@ export function freshnessBadge(item: ScorecardItem): 'failed' | 'stale' | null {
   selector: 'attome-metric-scorecard',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, TargetSpreadDialogComponent],
+  imports: [ShippedNamePipe, TranslatePipe, TargetSpreadDialogComponent],
   templateUrl: './metric-scorecard.component.html',
   styleUrls: ['./metric-scorecard.component.css'],
 })

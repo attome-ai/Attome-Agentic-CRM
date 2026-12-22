@@ -4,7 +4,7 @@
       <div class="xf-section-header">
         <div class="xf-section-icon"><i class="las la-list-alt"></i></div>
         <div class="xf-section-meta">
-          <h2 class="xf-section-title">Details</h2>
+          <h2 class="xf-section-title">{{ 'formPages.details' | translate }}</h2>
         </div>
       </div>
       <div class="xf-section-body">
@@ -24,7 +24,7 @@
         [pageSize]="10"
       />
     } @else {
-      <p class="xf-hint">Save the record before viewing knowledge items.</p>
+      <p class="xf-hint">{{ 'formPages.saveTheRecordBeforeViewingKnowledge' | translate }}</p>
     }
   </ng-template>
 </xrm-base-form>

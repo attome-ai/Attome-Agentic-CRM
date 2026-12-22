@@ -5,7 +5,7 @@ import {
   AbstractControl, ControlContainer, FormGroup, FormGroupDirective,
 } from '@angular/forms';
 import { Subscription } from 'rxjs';
-import { TranslatePipe } from '@attome/base';
+import { LangService, TranslatePipe } from '@attome/base';
 
 import { FileUploadService, RestoreVersionResponse } from '@attome/xrm/core/entity/kit';
 import { UploadPipeline } from '@attome/xrm/core/entity/fields';
@@ -54,11 +54,11 @@ export class AttachmentComponent implements OnInit, OnDestroy {
   /** Optional caption above the row; omit it when the host already renders one. */
   readonly label       = input<string | null>(null);
   readonly required    = input(false);
-  readonly placeholder = input('Drag document or click to browse');
-  readonly browseLabel = input('Browse');
+  readonly placeholder = input<string | null>(null);
+  readonly browseLabel = input<string | null>(null);
   /** Sub-line under the row, shown only while there is no status message. */
   readonly hint        = input<string | null>(null);
-  readonly gateHint    = input('Save the record before attaching a file.');
+  readonly gateHint    = input<string | null>(null);
 
   /**
    * `accept` attribute and the client-side type guard. Defaults to the server's
@@ -81,6 +81,7 @@ export class AttachmentComponent implements OnInit, OnDestroy {
   /** Client-side guard; the server enforces `storage.max_upload_size_bytes` too. */
   readonly maxSizeBytes = input(10 * 1024 * 1024);
 
+  private readonly lang = inject(LangService);
   private readonly cc      = inject(ControlContainer);
   private readonly fileSvc = inject(FileUploadService);
 
@@ -167,12 +168,12 @@ export class AttachmentComponent implements OnInit, OnDestroy {
     const accepted = this.accept().split(',').map(t => t.trim()).filter(Boolean);
     if (file.type && accepted.length && !accepted.includes(file.type)) {
       this.state.set('error');
-      this.message.set('That file type is not accepted for this attachment.');
+      this.message.set(this.lang.translate('recordTools.fileType'));
       return;
     }
     if (file.size > this.maxSizeBytes()) {
       this.state.set('error');
-      this.message.set(`That file is too large (limit ${this.formatSize(this.maxSizeBytes())}).`);
+      this.message.set(this.lang.translate('recordTools.fileTooLarge', { limit: this.formatSize(this.maxSizeBytes()) }));
       return;
     }
 

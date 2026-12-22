@@ -1,13 +1,13 @@
 <div class="page-header">
   <div>
-    <h2>Workflow Instances</h2>
-    <p class="subtitle">{{ instances().length }} instances</p>
+    <h2>{{ 'pages.workflowInstances' | translate }}</h2>
+    <p class="subtitle">{{ 'pages.instances2' | translate: { instances: instances().length } }}</p>
   </div>
 </div>
 
 <div class="filter-bar">
   <div class="prefix-tabs">
-    <button [class.active]="statusFilter() === ''" (click)="setStatus('')">All</button>
+    <button [class.active]="statusFilter() === ''" (click)="setStatus('')">{{ 'pages.all2' | translate }}</button>
     @for (s of statuses; track s) {
       <button [class.active]="statusFilter() === s" (click)="setStatus(s)">{{ s }}</button>
     }
@@ -15,21 +15,21 @@
 </div>
 
 @if (loading()) {
-  <p class="state-msg">Loading instances…</p>
+  <p class="state-msg">{{ 'pages.loadingInstances' | translate }}</p>
 } @else if (error()) {
   <p class="error-msg">{{ error() }}</p>
 } @else if (instances().length === 0) {
-  <div class="empty-state"><p>No instances match.</p></div>
+  <div class="empty-state"><p>{{ 'pages.noInstancesMatch' | translate }}</p></div>
 } @else {
   <div class="table-wrap">
     <table>
       <thead>
         <tr>
-          <th>Instance</th>
-          <th>Status</th>
-          <th>Correlated Record</th>
-          <th>Started</th>
-          <th>Completed</th>
+          <th>{{ 'pages.instance' | translate }}</th>
+          <th>{{ 'formPages.status' | translate }}</th>
+          <th>{{ 'pages.correlatedRecord' | translate }}</th>
+          <th>{{ 'pages.started2' | translate }}</th>
+          <th>{{ 'pages.completed' | translate }}</th>
           <th></th>
         </tr>
       </thead>
@@ -43,7 +43,7 @@
             <td class="cell-muted">{{ i.completed_at ? (i.completed_at | date:'medium') : '—' }}</td>
             <td class="actions">
               <a [routerLink]="['/xrm/admin/workflow/instances', i.id]" class="btn-sm">
-                <i class="las la-eye"></i> View
+                <i class="las la-eye"></i> {{ 'pages.view' | translate }}
               </a>
             </td>
           </tr>

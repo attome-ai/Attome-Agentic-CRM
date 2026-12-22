@@ -15,7 +15,7 @@
       @for (item of card.items; track item.metric_id) {
         <li class="xms-row" [attr.data-band]="band(item.status)" data-testid="scorecard-row">
           <div class="xms-name">
-            <strong>{{ item.name }}</strong>
+            <strong>{{ item.name | shippedName }}</strong>
             @if (badge(item); as b) {
               <span class="xms-badge" [class.xms-badge-bad]="b === 'failed'" [attr.data-testid]="'badge-' + b">
                 {{ ('metricViews.scorecard.' + b) | translate }}

@@ -232,8 +232,11 @@ export class AdminService {
     return source => source.pipe(tap(() => this.metadataChanged.notify()));
   }
 
-  listEntities(): Observable<EntityMeta[]> {
-    return this.sdk.getAllPages<EntityMeta>('/api/v1/admin/entities');
+  /** Every record type, `name` being its name in the interface language and
+   * `stored_name` the name it was defined with, when the two differ. */
+  listEntities(): Observable<(EntityMeta & { stored_name?: string })[]> {
+    return this.sdk.getAllPages<EntityMeta & { label?: string | null }>('/api/v1/admin/entities', { locale: this.lang.intlLocale() })
+      .pipe(map(all => all.map(e => (e.label ? { ...e, name: e.label, stored_name: e.name } : e))));
   }
 
   /** M05/D-426: `?locale=` threads `LangService.intlLocale()` (e.g. `"ar-SA"`)

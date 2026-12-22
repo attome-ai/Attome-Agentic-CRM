@@ -1,13 +1,14 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { ApiError } from '@attome/base';
+import { LangService, TranslatePipe, ApiError } from '@attome/base';
 import {
   Block, BlockKind, ContentAdminService, PageDetail, PageStats, PageSummary,
 } from '../../../services/content-admin.service';
 import { ContentBlockViewComponent } from '@attome/xrm/content/view';
 import { ContentPageTreeComponent } from '../../tree/content-page-tree/content-page-tree.component';
 import { SeoPanelComponent } from '../seo-panel/seo-panel.component';
+import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
 
 interface BlockTypeInfo { kind: BlockKind; label: string; icon: string; description: string; category: string; }
 
@@ -47,12 +48,13 @@ type LibraryTarget = 'canvas' | { columnsBlockId: string; columnIndex: number };
 @Component({
   selector: 'attome-content-page-editor',
   standalone: true,
-  imports: [FormsModule, RouterLink, ContentPageTreeComponent, ContentBlockViewComponent, SeoPanelComponent],
+  imports: [ShippedNamePipe, TranslatePipe, FormsModule, RouterLink, ContentPageTreeComponent, ContentBlockViewComponent, SeoPanelComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['../../../../styles/admin-page.css', './content-page-editor.component.css'],
   templateUrl: './content-page-editor.component.html',
 })
 export class ContentPageEditorComponent {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(ContentAdminService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -273,7 +275,7 @@ export class ContentPageEditorComponent {
       next: updated => {
         this.page.set(updated);
         this.saving.set(false);
-        this.statusMessage.set('Draft saved.');
+        this.statusMessage.set(this.lang.translate('recordTools.draftSaved'));
       },
       error: (e: ApiError) => {
         this.saving.set(false);

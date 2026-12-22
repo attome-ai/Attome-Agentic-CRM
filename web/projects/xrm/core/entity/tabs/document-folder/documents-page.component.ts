@@ -1,3 +1,4 @@
+import { TranslatePipe } from '@attome/base';
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { DocumentFolderBrowserComponent } from './document-folder-browser.component';
 
@@ -13,10 +14,10 @@ import { DocumentFolderBrowserComponent } from './document-folder-browser.compon
   selector: 'xrm-documents-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DocumentFolderBrowserComponent],
+  imports: [TranslatePipe, DocumentFolderBrowserComponent],
   template: `
     <div class="xdp-page">
-      <h1 class="xdp-title">Documents</h1>
+      <h1 class="xdp-title">{{ 'formPages.documents' | translate }}</h1>
       <attome-document-folder-browser [entityName]="null" [recordId]="null" [folder]="null" />
     </div>
   `,

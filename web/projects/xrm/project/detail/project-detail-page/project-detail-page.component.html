@@ -1,23 +1,21 @@
 @if (loading()) {
-  <p class="pm-state-msg">Loading project…</p>
+  <p class="pm-state-msg">{{ 'pages.loadingProject' | translate }}</p>
 } @else if (error()) {
   <p class="pm-state-msg pm-state-error">{{ error() }}</p>
 } @else if (record(); as r) {
   <div class="pm-header">
-    <div class="pm-header-crumb">PROJECTS / {{ display(r, 'project_code') }}</div>
+    <div class="pm-header-crumb">{{ 'pages.projects' | translate: { r: display(r, 'project_code') } }}</div>
     <div class="pm-header-row">
       <div>
         <h2 class="pm-header-title">{{ display(r, 'name') }}</h2>
         <p class="pm-header-subtitle">
-          {{ lookupName(r, 'organization_id') ?? '—' }} &middot;
-          {{ deliveryTypeLabel(r) }} &middot;
-          Owner: {{ lookupName(r, 'owner_id') ?? '—' }}
+          {{ 'pages.owner2' | translate: { r: (lookupName(r, 'organization_id') ?? '—'), r2: deliveryTypeLabel(r), r3: (lookupName(r, 'owner_id') ?? '—') } }}
         </p>
       </div>
       <div class="pm-header-actions">
-        <button type="button" class="pm-btn" (click)="goBack()">Back</button>
+        <button type="button" class="pm-btn" (click)="goBack()">{{ 'pages.back' | translate }}</button>
         <button type="button" class="pm-btn pm-btn-primary" (click)="selectTab('settings')">
-          <i class="las la-check"></i> Update
+          <i class="las la-check"></i> {{ 'pages.update' | translate }}
         </button>
       </div>
     </div>
@@ -25,7 +23,7 @@
       @for (tab of tabs; track tab.key) {
         <button type="button" role="tab" class="pm-tab" [class.pm-tab-active]="selectedTab() === tab.key"
                 [attr.aria-selected]="selectedTab() === tab.key" (click)="selectTab(tab.key)">
-          <i class="las" [class]="tab.icon"></i> {{ tab.label }}
+          <i class="las" [class]="tab.icon"></i> {{ tab.label | shippedName }}
         </button>
       }
     </nav>

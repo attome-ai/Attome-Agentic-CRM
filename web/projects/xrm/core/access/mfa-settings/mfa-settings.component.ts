@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { Observable } from 'rxjs';
 import { QrImageComponent, RecoveryCodesComponent } from '@attome/base/scan';
-import { Ack, ApiError, AuthService, MfaRecoveryCodes } from '@attome/base';
+import { TranslatePipe, Ack, ApiError, AuthService, MfaRecoveryCodes } from '@attome/base';
 
 type PendingAction = 'disable' | 'regenerate' | null;
 
@@ -9,7 +9,7 @@ type PendingAction = 'disable' | 'regenerate' | null;
   selector:   'xrm-mfa-settings',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [QrImageComponent, RecoveryCodesComponent],
+  imports: [TranslatePipe, QrImageComponent, RecoveryCodesComponent],
   styleUrls:  ['../../../styles/admin-page.css', './mfa-settings.component.css'],
   templateUrl: './mfa-settings.component.html',
 })

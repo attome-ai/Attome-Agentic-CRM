@@ -4,7 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AuthService } from './auth.service';
+import { AuthService, SESSION_RETRY_MS } from './auth.service';
 import { ATTOME_CONFIG } from './config';
 import type { ApiError } from './types';
 
@@ -60,6 +60,28 @@ describe('AuthService', () => {
     expect(late).toEqual({ userId: 'user-boot', loggedIn: true });
   });
 
+  it('a busy server is asked again, never taken for signed out', async () => {
+    vi.useFakeTimers();
+    try {
+      const auth = setUp();
+      let emitted: unknown = 'not-set';
+      auth.sessionReady().subscribe(res => { emitted = res; });
+      const url = 'http://localhost:7865/api/v1/auth/session';
+      for (const [status, wait] of [[429, SESSION_RETRY_MS[0]], [503, SESSION_RETRY_MS[1]]] as const) {
+        await vi.advanceTimersByTimeAsync(0);
+        httpMock.expectOne(url).flush({ error: 'busy' }, { status, statusText: 'busy' });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(emitted).toBe('not-set');
+        await vi.advanceTimersByTimeAsync(wait);
+      }
+      httpMock.expectOne(url).flush({ user_id: 'user-boot', email: 'boot@example.com' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(auth.isLoggedIn()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('sessionReady() does not emit until the server has answered', async () => {
     const auth = setUp();
     let emitted = false;
@@ -80,6 +102,7 @@ describe('AuthService', () => {
   });
 
   it('sessionReady() emits (logged out) rather than erroring when the backend is unreachable', async () => {
+    vi.useFakeTimers();
     const auth = setUp();
     let resolved: unknown = 'not-set';
     let errored = false;
@@ -88,11 +111,12 @@ describe('AuthService', () => {
       error: () => { errored = true; },
     });
     // status 0 — connection refused, i.e. the backend is not running at all.
-    await tick();
-    httpMock
-      .expectOne('http://localhost:7865/api/v1/auth/session')
-      .error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
-    await tick();
+    await vi.advanceTimersByTimeAsync(0);
+    for (const wait of [...SESSION_RETRY_MS, 0]) {
+      httpMock.expectOne('http://localhost:7865/api/v1/auth/session').error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+      await vi.advanceTimersByTimeAsync(wait);
+    }
+    vi.useRealTimers();
 
     expect(errored).toBe(false);
     expect(resolved).toBeNull();

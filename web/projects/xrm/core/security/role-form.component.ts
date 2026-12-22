@@ -172,12 +172,12 @@ export class RoleFormComponent implements OnInit {
   }
 
   readonly tabs = [
-    { id: 'general',     label: 'General',          icon: 'las la-info-circle' },
-    { id: 'grants',      label: 'Privilege Grants',  icon: 'las la-key' },
-    { id: 'access',      label: 'Record Access',     icon: 'las la-shield-alt' },
-    { id: 'assignments', label: 'Assignments',       icon: 'las la-user-friends' },
-    { id: 'signin',      label: 'Sign-in',           icon: 'las la-user-shield' },
-    { id: 'notes',       label: 'Notes',             icon: 'las la-edit' },
+    { id: 'general',     label: 'xrmForm.sectionTabs.general',          icon: 'las la-info-circle' },
+    { id: 'grants',      label: 'xrmForm.sectionTabs.grants',  icon: 'las la-key' },
+    { id: 'access',      label: 'xrmForm.sectionTabs.access',     icon: 'las la-shield-alt' },
+    { id: 'assignments', label: 'xrmForm.sectionTabs.assignments',       icon: 'las la-user-friends' },
+    { id: 'signin',      label: 'xrmForm.sectionTabs.signIn',           icon: 'las la-user-shield' },
+    { id: 'notes',       label: 'xrmForm.sectionTabs.notes',             icon: 'las la-edit' },
   ] as const;
   readonly activeTab = signal<(typeof this.tabs)[number]['id']>('general');
 

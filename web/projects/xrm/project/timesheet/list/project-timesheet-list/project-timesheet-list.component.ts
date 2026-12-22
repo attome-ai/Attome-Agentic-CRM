@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DatePipe } from '@angular/common';
-import { ApiError } from '@attome/base';
+import { TranslatePipe, ApiError } from '@attome/base';
 import { EntityRecord } from '@attome/xrm';
 import { EntityService } from '@attome/xrm/core/entity';
 import { ProjectService, TimesheetDecisionResponse } from '../../../services/project.service';
@@ -23,7 +23,7 @@ type StatusFilter = (typeof STATUS_FILTERS)[number];
   selector: 'attome-project-timesheet-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, DatePipe],
+  imports: [TranslatePipe, FormsModule, DatePipe],
   styleUrls: ['./project-timesheet-list.component.css'],
   templateUrl: './project-timesheet-list.component.html',
 })

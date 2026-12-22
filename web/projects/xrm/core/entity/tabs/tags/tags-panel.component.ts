@@ -1,3 +1,4 @@
+import { LangService, TranslatePipe } from '@attome/base';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -35,7 +36,7 @@ interface TagItemRow {
   selector: 'xrm-tags-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, FormsModule, ChoicePillComponent],
+  imports: [TranslatePipe, CommonModule, FormsModule, ChoicePillComponent],
   styleUrls: ['./tags-panel.component.css'],
   templateUrl: './tags-panel.component.html',
 })
@@ -43,6 +44,7 @@ export class TagsPanelComponent {
   readonly entityName = input.required<string>();
   readonly recordId = input.required<string>();
 
+  private readonly lang = inject(LangService);
   private readonly entityService = inject(EntityService);
 
   readonly loading = signal(true);
@@ -115,13 +117,13 @@ export class TagsPanelComponent {
       error: err => {
         this.appliedTags.set([]);
         this.loading.set(false);
-        this.errorMessage.set(err?.message || 'Failed to load tags.');
+        this.errorMessage.set(err?.message || this.lang.translate('recordTools.tagsLoadFailed'));
       },
     });
   }
 
   categoryName(categoryId: string): string {
-    return this.categoryById().get(categoryId)?.name ?? 'Unknown category';
+    return this.categoryById().get(categoryId)?.name ?? this.lang.translate('recordTools.unknownCategory');
   }
 
   categoryColor(categoryId: string): string | null {
@@ -146,7 +148,7 @@ export class TagsPanelComponent {
       },
       error: err => {
         this.saving.set(false);
-        this.errorMessage.set(err?.message || 'Failed to add tag.');
+        this.errorMessage.set(err?.message || this.lang.translate('recordTools.tagAddFailed'));
       },
     });
   }
@@ -156,7 +158,7 @@ export class TagsPanelComponent {
     this.appliedTags.set(previous.filter(t => t.id !== tag.id));
     this.entityService.delete('tag_item', tag.id).subscribe({
       error: () => {
-        this.errorMessage.set('Failed to remove tag.');
+        this.errorMessage.set(this.lang.translate('recordTools.tagRemoveFailed'));
         this.appliedTags.set(previous);
       },
     });

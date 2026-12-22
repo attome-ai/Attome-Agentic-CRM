@@ -1,9 +1,9 @@
 <section class="option-card">
   <header class="option-header">
-    <h3>{{ title() }} <span class="count">{{ activeCount() }} / {{ options().length }}</span></h3>
+    <h3>{{ title() ?? ('recordTools.options' | translate) }} <span class="count">{{ activeCount() }} / {{ options().length }}</span></h3>
     <div class="actions">
-      <button class="action" type="button" [disabled]="disabled()" (click)="setAll.emit(true)">{{ enableAllLabel() }}</button>
-      <button class="action" type="button" [disabled]="disabled()" (click)="setAll.emit(false)">{{ disableAllLabel() }}</button>
+      <button class="action" type="button" [disabled]="disabled()" (click)="setAll.emit(true)">{{ enableAllLabel() ?? ('recordTools.enableAll' | translate) }}</button>
+      <button class="action" type="button" [disabled]="disabled()" (click)="setAll.emit(false)">{{ disableAllLabel() ?? ('recordTools.disableAll' | translate) }}</button>
     </div>
   </header>
 

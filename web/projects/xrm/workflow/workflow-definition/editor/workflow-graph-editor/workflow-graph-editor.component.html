@@ -1,13 +1,13 @@
 @if (loading()) {
-  <p class="state-msg">Loading graph…</p>
+  <p class="state-msg">{{ 'pages.loadingGraph' | translate }}</p>
 } @else if (error()) {
   <p class="error-msg">{{ error() }}</p>
 } @else if (version()) {
 
   <div class="breadcrumb">
     <a [routerLink]="workflowFormRoute"
-       [queryParams]="{ id: definitionId() }">&larr; Workflow</a>
-    &rsaquo; v{{ version()!.version_number }} graph
+       [queryParams]="{ id: definitionId() }">{{ 'pages.workflow' | translate }}</a>
+    {{ 'pages.vGraph' | translate: { version_number: version()!.version_number } }}
     <a class="designer-link" data-testid="wf-open-designer"
        [routerLink]="['/xrm/workflow/definitions', definitionId(), 'versions', versionId(), 'design']">{{ 'workflowDesigner.open' | translate }}</a>
   </div>
@@ -15,22 +15,22 @@
   <div class="toolbar">
     <div class="status-row">
       <span class="badge">{{ version()!.status }}</span>
-      @if (dirty()) { <span class="warn-msg">unsaved changes</span> }
+      @if (dirty()) { <span class="warn-msg">{{ 'pages.unsavedChanges' | translate }}</span> }
     </div>
     <div class="btn-row-inline">
       @if (readonly()) {
-        <span class="hint">Published/deprecated versions are read-only — create a new draft to edit.</span>
+        <span class="hint">{{ 'pages.publishedDeprecatedVersionsAreReadOnly' | translate }}</span>
       } @else {
-        <button class="btn-ghost" (click)="addNodeAt('trigger')" [disabled]="saving()">Add Trigger</button>
+        <button class="btn-ghost" (click)="addNodeAt('trigger')" [disabled]="saving()">{{ 'pages.addTrigger' | translate }}</button>
         <button class="btn-primary" (click)="save()" [disabled]="saving() || !dirty()">
-          {{ saving() ? 'Saving…' : 'Save Draft' }}
+          {{ saving() ? ('formPages.saving' | translate) : ('pages.saveDraft2' | translate) }}
         </button>
         <button class="btn-primary" (click)="publish()" [disabled]="publishing() || dirty()">
-          {{ publishing() ? 'Publishing…' : 'Publish' }}
+          {{ publishing() ? ('formPages.publishing' | translate) : ('formPages.publish' | translate) }}
         </button>
         <button class="btn-ghost" (click)="simulate()" [disabled]="simulating() || dirty()"
-                title="Dry-run the saved graph — no record is written, no notification/webhook/approval is real">
-          {{ simulating() ? 'Testing…' : 'Test' }}
+                [title]="'pages.dryRunTheSavedGraphNo' | translate">
+          {{ simulating() ? ('pages.testing' | translate) : ('pages.test' | translate) }}
         </button>
       }
       <button class="btn-ghost" data-testid="wf-coverage" (click)="loadCoverage()" [disabled]="coverageBusy() || dirty()">
@@ -89,14 +89,14 @@
   @if (simulateResult(); as result) {
     <div class="simulate-panel">
       <div class="simulate-panel-header">
-        <h4>Test run: <span class="badge">{{ result.status }}</span></h4>
-        <button type="button" class="btn-ghost" (click)="closeSimulateResult()">Close</button>
+        <h4>{{ 'pages.testRun' | translate }} <span class="badge">{{ result.status }}</span></h4>
+        <button type="button" class="btn-ghost" (click)="closeSimulateResult()">{{ 'pages.close' | translate }}</button>
       </div>
-      <p class="hint">Dry run only — no record was written, no webhook was sent, no notification was queued, and no approval was filed.</p>
+      <p class="hint">{{ 'pages.dryRunOnlyNoRecordWas' | translate }}</p>
       <table class="simulate-trace">
         <thead>
           <tr>
-            <th>Node</th><th>Type</th><th>Status</th><th>Port</th><th>Would have</th><th>Error</th>
+            <th>{{ 'pages.node' | translate }}</th><th>{{ 'pages.type' | translate }}</th><th>{{ 'formPages.status' | translate }}</th><th>{{ 'pages.port' | translate }}</th><th>{{ 'pages.wouldHave' | translate }}</th><th>{{ 'pages.error' | translate }}</th>
           </tr>
         </thead>
         <tbody>
@@ -231,8 +231,8 @@
         @for (f of visibleConfigFields(); track f.key) {
           <div class="cfg-field">
             <label [for]="'cfg-' + f.key">
-              {{ f.label }}
-              @if (f.required) { <span class="cfg-required">required</span> }
+              {{ f.label | shippedName }}
+              @if (f.required) { <span class="cfg-required">{{ 'pages.required' | translate }}</span> }
             </label>
 
             @switch (f.kind) {
@@ -241,7 +241,7 @@
                         [ngModel]="stringValue(f)" [ngModelOptions]="{ standalone: true }"
                         (ngModelChange)="setConfig(f.key, $event)">
                   @for (o of f.options ?? []; track o.value) {
-                    <option [value]="o.value">{{ o.label }}</option>
+                    <option [value]="o.value">{{ o.label | shippedName }}</option>
                   }
                 </select>
               }
@@ -279,12 +279,12 @@
               }
             }
 
-            @if (f.hint) { <p class="cfg-hint">{{ f.hint }}</p> }
+            @if (f.hint) { <p class="cfg-hint">{{ f.hint | shippedName }}</p> }
             @if (hijriOf(f); as hijri) {
               <p class="cfg-hint" data-testid="cfg-hijri">{{ 'workflowGraph.hijri' | translate }} <bdi>{{ hijri }}</bdi></p>
             }
             @if (isMissingRequired(f)) {
-              <p class="error-msg">Required — the node fails at run time without it.</p>
+              <p class="error-msg">{{ 'pages.requiredTheNodeFailsAtRun' | translate }}</p>
             }
           </div>
         }
@@ -294,7 +294,7 @@
           @for (f of stepFields(); track f.key) {
             <div class="cfg-field" data-testid="step-field">
               <label [for]="'step-' + f.key">
-                {{ f.label }}
+                {{ f.label | shippedName }}
                 @if (f.required) { <span class="cfg-required">{{ 'workflowGraph.required' | translate }}</span> }
               </label>
               @switch (f.kind) {
@@ -303,7 +303,7 @@
                           [ngModel]="stepString(f)" [ngModelOptions]="{ standalone: true }"
                           (ngModelChange)="setStepConfig(f.key, $event)">
                     @for (o of f.options ?? []; track o.value) {
-                      <option [value]="o.value">{{ o.label }}</option>
+                      <option [value]="o.value">{{ o.label | shippedName }}</option>
                     }
                   </select>
                 }
@@ -342,7 +342,7 @@
         }
 
         @if (visibleConfigFields().length === 0 && stepFields().length === 0) {
-          <p class="cfg-hint">This node type takes no configuration.</p>
+          <p class="cfg-hint">{{ 'pages.thisNodeTypeTakesNoConfiguration' | translate }}</p>
         }
 
         @if (extraConfigKeys().length > 0) {

@@ -1,7 +1,7 @@
 @if (loading()) {
   <div class="ee-state-wrap">
     <i class="las la-circle-notch ee-state-icon ee-spinning"></i>
-    <p>Loading item details…</p>
+    <p>{{ 'pages.loadingItemDetails' | translate }}</p>
   </div>
 
 } @else if (error()) {
@@ -15,7 +15,7 @@
   <!-- ── Breadcrumb ──────────────────────────────────────────────────── -->
   <div class="ee-breadcrumb">
     <a routerLink="/xrm/admin/entities" class="ee-breadcrumb-link">
-      <i class="las la-arrow-left"></i> Items
+      <i class="las la-arrow-left"></i> {{ 'pages.items' | translate }}
     </a>
     <span class="ee-breadcrumb-sep">›</span>
     <span class="ee-breadcrumb-current">{{ entity()!.name }}</span>
@@ -25,17 +25,17 @@
   <div class="ee-info-card">
     <h2 class="ee-card-title">
       <i class="las la-info-circle"></i>
-      Main Information
+      {{ 'pages.mainInformation' | translate }}
     </h2>
     <xrm-owner-layer-badge [layer]="entity()!.owner_layer" variant="full" />
 
     <div class="form-row-2">
       <div class="field">
-        <span class="field-caption">Item Name</span>
+        <span class="field-caption">{{ 'pages.itemName' | translate }}</span>
         <p class="ee-readonly-value">{{ entity()!.name }}</p>
       </div>
       <div class="field">
-        <span class="field-caption">Category</span>
+        <span class="field-caption">{{ 'formPages.category' | translate }}</span>
         <p class="ee-readonly-value">{{ entity()!.category || '—' }}</p>
       </div>
     </div>
@@ -44,16 +44,16 @@
     <details class="ee-advanced">
       <summary>
         <i class="las la-cog"></i>
-        Advanced — System Settings
+        {{ 'pages.advancedSystemSettings' | translate }}
       </summary>
       <div class="ee-advanced-body">
         <div class="form-row-2">
           <div class="field">
-            <span class="field-caption">Primary Field</span>
+            <span class="field-caption">{{ 'pages.primaryField' | translate }}</span>
             <p class="ee-readonly-value mono-input">{{ entity()!.primary_name_attribute || '—' }}</p>
           </div>
           <div class="field">
-            <span class="field-caption">System Name</span>
+            <span class="field-caption">{{ 'pages.systemName' | translate }}</span>
             <p class="ee-readonly-value mono-input">{{ entity()!.logicalname }}</p>
           </div>
         </div>
@@ -67,7 +67,7 @@
       <div>
         <h2 class="ee-card-title">
           <i class="las la-th-list"></i>
-          Fields
+          {{ 'pages.fields' | translate }}
           <span class="ee-count-badge">{{ entity()!.attributes.length }}</span>
         </h2>
         <p class="ee-section-sub">{{ 'fieldChange.editor.fieldsHint' | translate }}</p>
@@ -86,7 +86,7 @@
     @if (entity()!.attributes.length === 0) {
       <div class="ee-empty">
         <i class="las la-layer-group ee-empty-icon"></i>
-        <p>This item has no fields.</p>
+        <p>{{ 'pages.thisItemHasNoFields' | translate }}</p>
       </div>
     }
 
@@ -108,10 +108,10 @@
 
             <!-- Middle: detail lines -->
             <div class="ee-field-details">
-              <p>Must fill out: <strong>{{ a.is_required ? 'Yes' : 'No' }}</strong></p>
-              <p>Maximum letters: <strong>{{ a.max_length ?? 'None' }}</strong></p>
+              <p>{{ 'pages.mustFillOut' | translate }} <strong>{{ a.is_required ? ('pages.yes' | translate) : 'No' }}</strong></p>
+              <p>{{ 'pages.maximumLetters' | translate }} <strong>{{ a.max_length ?? ('pages.none' | translate) }}</strong></p>
               @if (a.lookup_entity_name) {
-                <p>Links to: <strong>{{ a.lookup_entity_name }}</strong></p>
+                <p>{{ 'pages.linksTo' | translate }} <strong>{{ a.lookup_entity_name }}</strong></p>
               }
               @if (a.field_type === 'formula') {
                 <p data-testid="formula-expression">{{ typeLabel('formula') }}: <code>{{ formulaExpression(a.options) }}</code></p>
@@ -159,26 +159,26 @@
     <!-- System fields — present on every item, not editable -->
     <div class="ee-system-fields-header">
       <i class="las la-lock"></i>
-      <span>System Fields</span>
+      <span>{{ 'pages.systemFields' | translate }}</span>
       <span class="ee-count-badge ee-count-badge-muted">{{ systemFields.length }}</span>
     </div>
     <p class="ee-section-sub" style="margin-bottom:14px">
-      Every item has these built in automatically. They can't be edited or removed.
+      {{ 'pages.everyItemHasTheseBuiltIn' | translate }}
     </p>
     <div class="ee-field-list">
       @for (f of systemFields; track f.name) {
         <div class="ee-field-card ee-field-card-system">
           <div class="ee-field-left">
-            <span class="ee-field-name">{{ f.name }}</span>
-            <span [class]="'ee-type-badge ' + f.badge_class">{{ f.type_label }}</span>
+            <span class="ee-field-name">{{ f.name | shippedName }}</span>
+            <span [class]="'ee-type-badge ' + f.badge_class">{{ f.type_label | shippedName }}</span>
           </div>
           <div class="ee-field-details">
-            <p>{{ f.description }}</p>
+            <p>{{ f.description | shippedName }}</p>
           </div>
           <div class="ee-field-actions">
-            <span class="ee-system-lock" title="Built-in field — not editable">
+            <span class="ee-system-lock" [title]="'pages.builtInFieldNotEditable' | translate">
               <i class="las la-lock"></i>
-              <span>Locked</span>
+              <span>{{ 'pages.locked' | translate }}</span>
             </span>
           </div>
         </div>
@@ -242,20 +242,18 @@
       <div>
         <h2 class="ee-card-title">
           <i class="las la-magic"></i>
-          Auto Value
+          {{ 'pages.autoValue' | translate }}
           @if (autoValuesLoaded()) {
             <span class="ee-count-badge">{{ autoValues().length }}</span>
           }
         </h2>
         <p class="ee-section-sub">
-          Fills a field automatically when a record is created — invoice numbers,
-          case references, employee IDs. Rules are defined at development time and
-          shown here read-only.
+          {{ 'pages.fillsAFieldAutomaticallyWhenA' | translate }}
         </p>
       </div>
       <button class="ee-add-btn" (click)="toggleAutoValues()">
         <i [class]="showAutoValues() ? 'las la-chevron-up' : 'las la-chevron-down'"></i>
-        {{ showAutoValues() ? 'Hide' : 'Auto Value' }}
+        {{ showAutoValues() ? ('pages.hide' | translate) : ('pages.autoValue' | translate) }}
       </button>
     </div>
 
@@ -263,7 +261,7 @@
       @if (autoValuesLoading()) {
         <div class="ee-empty">
           <i class="las la-circle-notch ee-empty-icon ee-spinning"></i>
-          <p>Loading rules…</p>
+          <p>{{ 'pages.loadingRules' | translate }}</p>
         </div>
       } @else {
         @if (autoValueError()) { <p class="error-msg">{{ autoValueError() }}</p> }
@@ -271,7 +269,7 @@
         @if (autoValues().length === 0) {
           <div class="ee-empty">
             <i class="las la-magic ee-empty-icon"></i>
-            <p>No fields on this item are filled in automatically.</p>
+            <p>{{ 'pages.noFieldsOnThisItemAre' | translate }}</p>
           </div>
         }
 
@@ -284,14 +282,14 @@
                   <span class="ee-type-badge ee-type-text">{{ r.format }}</span>
                 </div>
                 <div class="ee-field-details">
-                  <p>Next number: <strong>{{ r.next_value }}</strong></p>
-                  <p>Restarts: <strong>{{ resetLabel(r.reset_scope) }}</strong></p>
-                  <p>Preview: <strong>{{ preview(r) }}</strong></p>
+                  <p>{{ 'pages.nextNumber' | translate }} <strong>{{ r.next_value }}</strong></p>
+                  <p>{{ 'pages.restarts' | translate }} <strong>{{ resetLabel(r.reset_scope) }}</strong></p>
+                  <p>{{ 'pages.preview2' | translate }} <strong>{{ preview(r) }}</strong></p>
                 </div>
                 <div class="ee-field-actions">
-                  <span class="ee-system-lock" title="Auto Value rules are defined at development time — read-only here">
+                  <span class="ee-system-lock" [title]="'pages.autoValueRulesAreDefinedAt' | translate">
                     <i class="las la-lock"></i>
-                    <span>Read-only</span>
+                    <span>{{ 'pages.readOnly' | translate }}</span>
                   </span>
                 </div>
               </div>
@@ -308,20 +306,18 @@
       <div>
         <h2 class="ee-card-title">
           <i class="las la-language"></i>
-          Labels
+          {{ 'pages.labels' | translate }}
           @if (labelsLoaded()) {
             <span class="ee-count-badge">{{ labels().length }}</span>
           }
         </h2>
         <p class="ee-section-sub">
-          Translated names shown instead of this item's built-in name and field
-          names when a visitor's language matches. The built-in name always stays
-          the same underneath.
+          {{ 'pages.translatedNamesShownInsteadOfThis' | translate }}
         </p>
       </div>
       <button class="ee-add-btn" (click)="toggleLabels()">
         <i [class]="showLabels() ? 'las la-chevron-up' : 'las la-chevron-down'"></i>
-        {{ showLabels() ? 'Hide' : 'Labels' }}
+        {{ showLabels() ? ('pages.hide' | translate) : ('pages.labels' | translate) }}
       </button>
     </div>
 
@@ -329,7 +325,7 @@
       @if (labelsLoading()) {
         <div class="ee-empty">
           <i class="las la-circle-notch ee-empty-icon ee-spinning"></i>
-          <p>Loading labels…</p>
+          <p>{{ 'pages.loadingLabels' | translate }}</p>
         </div>
       } @else {
         @if (labelsError()) { <p class="error-msg">{{ labelsError() }}</p> }
@@ -337,7 +333,7 @@
         @if (labels().length === 0) {
           <div class="ee-empty">
             <i class="las la-language ee-empty-icon"></i>
-            <p>No translated labels yet for this item.</p>
+            <p>{{ 'pages.noTranslatedLabelsYetForThis' | translate }}</p>
           </div>
         }
 
@@ -350,7 +346,7 @@
                   <span class="ee-type-badge ee-type-text">{{ l.locale }}</span>
                 </div>
                 <div class="ee-field-details">
-                  <p>Shown as: <strong>{{ l.display_name }}</strong></p>
+                  <p>{{ 'pages.shownAs' | translate }} <strong>{{ l.display_name }}</strong></p>
                   @if (l.description) { <p>{{ l.description }}</p> }
                 </div>
                 <div class="ee-field-actions">
@@ -368,32 +364,32 @@
           @if (labelFormError()) { <p class="error-msg">{{ labelFormError() }}</p> }
           <div class="form-row-2">
             <div class="field">
-              <span class="field-caption">Applies to</span>
+              <span class="field-caption">{{ 'pages.appliesTo' | translate }}</span>
               <select [ngModel]="newLabelTarget()" (ngModelChange)="newLabelTarget.set($event)">
-                <option value="__entity__">Item name</option>
+                <option value="__entity__">{{ 'pages.itemName2' | translate }}</option>
                 @for (a of entity()!.attributes; track a.id) {
-                  <option [value]="a.logicalname">{{ a.name }} field</option>
+                  <option [value]="a.logicalname">{{ 'pages.field' | translate: { name: a.name } }}</option>
                 }
               </select>
             </div>
             <div class="field">
-              <span class="field-caption">Locale (e.g. "ar" or "ar-AE")</span>
+              <span class="field-caption">{{ 'pages.localeEGArOrAr' | translate }}</span>
               <input [ngModel]="newLabelLocale()" (ngModelChange)="newLabelLocale.set($event)" />
             </div>
           </div>
           <div class="form-row-2">
             <div class="field">
-              <span class="field-caption">Translated name</span>
+              <span class="field-caption">{{ 'pages.translatedName' | translate }}</span>
               <input [ngModel]="newLabelDisplayName()" (ngModelChange)="newLabelDisplayName.set($event)" />
             </div>
             <div class="field">
-              <span class="field-caption">Description (optional)</span>
+              <span class="field-caption">{{ 'pages.descriptionOptional' | translate }}</span>
               <input [ngModel]="newLabelDescription()" (ngModelChange)="newLabelDescription.set($event)" />
             </div>
           </div>
           <button class="ee-add-btn" [disabled]="labelSaving()" (click)="addLabel()">
             <i class="las la-plus"></i>
-            {{ labelSaving() ? 'Saving…' : 'Add label' }}
+            {{ labelSaving() ? ('formPages.saving' | translate) : ('pages.addLabel' | translate) }}
           </button>
         </div>
       }
@@ -406,21 +402,18 @@
       <div>
         <h2 class="ee-card-title">
           <i class="las la-link"></i>
-          Relationships
+          {{ 'pages.relationships' | translate }}
           @if (relationshipsLoaded()) {
             <span class="ee-count-badge">{{ relationships().length }}</span>
           }
         </h2>
         <p class="ee-section-sub">
-          Named many-to-many relationships this item can have with another
-          item type. Creating one provisions its own linking table
-          immediately, and it becomes available on this item's form and to
-          the query engine right away.
+          {{ 'pages.namedManyToManyRelationshipsThis' | translate }}
         </p>
       </div>
       <button class="ee-add-btn" (click)="toggleRelationships()">
         <i [class]="showRelationships() ? 'las la-chevron-up' : 'las la-chevron-down'"></i>
-        {{ showRelationships() ? 'Hide' : 'Relationships' }}
+        {{ showRelationships() ? ('pages.hide' | translate) : ('pages.relationships' | translate) }}
       </button>
     </div>
 
@@ -428,7 +421,7 @@
       @if (relationshipsLoading()) {
         <div class="ee-empty">
           <i class="las la-circle-notch ee-empty-icon ee-spinning"></i>
-          <p>Loading relationships…</p>
+          <p>{{ 'pages.loadingRelationships' | translate }}</p>
         </div>
       } @else {
         @if (relationshipsError()) { <p class="error-msg">{{ relationshipsError() }}</p> }
@@ -436,7 +429,7 @@
         @if (relationships().length === 0) {
           <div class="ee-empty">
             <i class="las la-link ee-empty-icon"></i>
-            <p>No relationships configured for this item yet.</p>
+            <p>{{ 'pages.noRelationshipsConfiguredForThisItem' | translate }}</p>
           </div>
         }
 
@@ -450,9 +443,9 @@
                   <xrm-owner-layer-badge [layer]="r.owner_layer" />
                 </div>
                 <div class="ee-field-details">
-                  <p>Relationship name: <strong>{{ r.name }}</strong></p>
-                  <p>On delete: {{ cascadeLabel(r.cascade) }}</p>
-                  @if (r.is_customized) { <p>Admin-customized</p> }
+                  <p>{{ 'pages.relationshipName' | translate }} <strong>{{ r.name }}</strong></p>
+                  <p>{{ 'pages.onDelete' | translate: { cascade: cascadeLabel(r.cascade) } }}</p>
+                  @if (r.is_customized) { <p>{{ 'pages.adminCustomized' | translate }}</p> }
                 </div>
                 <div class="ee-field-actions">
                   <button type="button" class="ee-add-btn" (click)="deleteRelationship(r)">
@@ -469,13 +462,13 @@
           @if (relationshipFormError()) { <p class="error-msg">{{ relationshipFormError() }}</p> }
           <div class="form-row-2">
             <div class="field">
-              <span class="field-caption">Relationship name (unique, e.g. "project_members")</span>
+              <span class="field-caption">{{ 'pages.relationshipNameUniqueEGProject' | translate }}</span>
               <input [ngModel]="newRelName()" (ngModelChange)="newRelName.set($event)" />
             </div>
             <div class="field">
-              <span class="field-caption">Other item type</span>
+              <span class="field-caption">{{ 'pages.otherItemType' | translate }}</span>
               <select [ngModel]="newRelOtherEntity()" (ngModelChange)="newRelOtherEntity.set($event)">
-                <option value="" disabled>Choose an item type…</option>
+                <option value="" disabled>{{ 'pages.chooseAnItemType' | translate }}</option>
                 @for (e of allEntities(); track e.id) {
                   <option [value]="e.logicalname">{{ e.name }}</option>
                 }
@@ -484,16 +477,16 @@
           </div>
           <div class="form-row-2">
             <div class="field">
-              <span class="field-caption">Label on THIS item's form (for the linked other items)</span>
+              <span class="field-caption">{{ 'pages.labelOnThisItemsFormFor' | translate }}</span>
               <input [ngModel]="newRelRoleThis()" (ngModelChange)="newRelRoleThis.set($event)" />
             </div>
             <div class="field">
-              <span class="field-caption">Label on the OTHER item's form (for the linked items here)</span>
+              <span class="field-caption">{{ 'pages.labelOnTheOtherItemsForm' | translate }}</span>
               <input [ngModel]="newRelRoleOther()" (ngModelChange)="newRelRoleOther.set($event)" />
             </div>
           </div>
           <div class="field">
-            <span class="field-caption">On delete</span>
+            <span class="field-caption">{{ 'pages.onDelete2' | translate }}</span>
             <select [ngModel]="newRelCascade()" (ngModelChange)="newRelCascade.set($event)">
               @for (c of cascadeOptions; track c) {
                 <option [value]="c">{{ cascadeLabel(c) }}</option>
@@ -502,7 +495,7 @@
           </div>
           <button class="ee-add-btn" [disabled]="relationshipSaving()" (click)="addRelationship()">
             <i class="las la-plus"></i>
-            {{ relationshipSaving() ? 'Saving…' : 'Add relationship' }}
+            {{ relationshipSaving() ? ('formPages.saving' | translate) : ('pages.addRelationship' | translate) }}
           </button>
         </div>
       }

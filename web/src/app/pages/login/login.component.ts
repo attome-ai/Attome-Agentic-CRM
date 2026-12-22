@@ -3,7 +3,7 @@ import {
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import {
+import { TranslatePipe,
   ApiError,
   AuthService,
   LangService,
@@ -41,13 +41,13 @@ const DAY_MS = 86_400_000;
   selector:   'app-login',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [ReactiveFormsModule, RouterLink, QrImageComponent, RecoveryCodesComponent],
+  imports:    [TranslatePipe, ReactiveFormsModule, RouterLink, QrImageComponent, RecoveryCodesComponent],
   template: `
     <div class="login-page">
       <div class="bg-shape shape-1"></div>
       <div class="bg-shape shape-2"></div>
       <div class="login-card">
-        <a routerLink="/" class="back-link" aria-label="Back to website">← Back</a>
+        <a routerLink="/" class="back-link" [attr.aria-label]="'shellPages.backToWebsite' | translate">{{ 'shellPages.back' | translate }}</a>
         <div class="card-content">
         <div class="logo-mark">
           <svg width="40" height="40" viewBox="0 0 28 28" fill="none" aria-hidden="true">
@@ -58,14 +58,14 @@ const DAY_MS = 86_400_000;
         </div>
 
         @if (stage() === 'credentials') {
-          <h1 class="page-title">XRM Access</h1>
-          <p class="page-subtitle">Sign in to the Attome Enterprise Platform</p>
+          <h1 class="page-title">{{ 'shellPages.xrmAccess' | translate }}</h1>
+          <p class="page-subtitle">{{ 'shellPages.signInToTheAttomeEnterprise' | translate }}</p>
 
           @if (oidcProviders().length > 0) {
             <div class="provider-list">
               @for (provider of oidcProviders(); track provider.key) {
                 <button type="button" class="btn-provider" (click)="signInWithOidc(provider.key)">
-                  Sign in with {{ provider.display_name }}
+                  {{ 'shellPages.signInWith' | translate: { display_name: provider.display_name } }}
                 </button>
               }
             </div>
@@ -82,12 +82,12 @@ const DAY_MS = 86_400_000;
           }
 
           @if (hasEnterpriseProviders()) {
-            <div class="auth-divider"><span>or use your password</span></div>
+            <div class="auth-divider"><span>{{ 'shellPages.orUseYourPassword' | translate }}</span></div>
           }
 
           <form [formGroup]="form" (ngSubmit)="submit()">
             <div class="field">
-              <label for="email">Email</label>
+              <label for="email">{{ 'shellPages.email' | translate }}</label>
               <input id="email" type="email" formControlName="email"
                      placeholder="you@example.com" autocomplete="email"
                      [attr.aria-invalid]="showFieldError('email') || null"
@@ -95,21 +95,21 @@ const DAY_MS = 86_400_000;
               @if (showFieldError('email')) {
                 <p class="field-error" id="email-error">
                   {{ form.controls.email.hasError('required')
-                       ? 'Email is required.'
-                       : 'Enter a valid email address, e.g. you@example.com.' }}
+                       ? ('shellPages.emailIsRequired' | translate)
+                       : ('shellPages.enterAValidEmailAddressE' | translate) }}
                 </p>
               }
             </div>
 
             @if (askPassword()) {
             <div class="field">
-              <label for="password">Password</label>
+              <label for="password">{{ 'shellPages.password' | translate }}</label>
               <input id="password" type="password" formControlName="password"
                      placeholder="••••••••" autocomplete="current-password"
                      [attr.aria-invalid]="showFieldError('password') || null"
                      [attr.aria-describedby]="showFieldError('password') ? 'password-error' : null" />
               @if (showFieldError('password')) {
-                <p class="field-error" id="password-error">Password is required.</p>
+                <p class="field-error" id="password-error">{{ 'shellPages.passwordIsRequired' | translate }}</p>
               }
             </div>
             @if (emailChecked()) {
@@ -123,7 +123,7 @@ const DAY_MS = 86_400_000;
 
             <button type="submit" class="btn-submit" [disabled]="loading()">
               @if (askPassword()) {
-                {{ loading() ? 'Signing in…' : 'Sign in' }}
+                {{ loading() ? ('shellPages.signingIn' | translate) : ('shellPages.signIn' | translate) }}
               } @else {
                 {{ loading() ? t('xrmLogin.checkingEmail') : t('xrmLogin.continue') }}
               }
@@ -131,31 +131,31 @@ const DAY_MS = 86_400_000;
           </form>
 
           <p class="auth-link">
-            <a routerLink="/forgot-password">Forgot your password?</a>
+            <a routerLink="/forgot-password">{{ 'shellPages.forgotYourPassword' | translate }}</a>
           </p>
           @if (registrationOpen()) {
             <p class="auth-link">
-              Don't have an account? <a routerLink="/register">Register</a>
+              {{ 'shellPages.dontHaveAnAccount' | translate }} <a routerLink="/register">{{ 'shellPages.register' | translate }}</a>
             </p>
           }
         }
 
         @if (stage() === 'mfa-code') {
-          <h2>Two-factor verification</h2>
+          <h2>{{ 'shellPages.twoFactorVerification' | translate }}</h2>
           <p class="subtitle">
-            {{ useRecoveryCode() ? 'Enter one of your unused recovery codes.' : 'Enter the 6-digit code from your authenticator app.' }}
+            {{ useRecoveryCode() ? ('shellPages.enterOneOfYourUnusedRecovery' | translate) : ('shellPages.enterThe6DigitCodeFrom' | translate) }}
           </p>
 
           <form [formGroup]="codeForm" (ngSubmit)="submitMfaCode()">
             <div class="field">
-              <label for="mfa-code">{{ useRecoveryCode() ? 'Recovery code' : 'Authentication code' }}</label>
+              <label for="mfa-code">{{ useRecoveryCode() ? ('shellPages.recoveryCode' | translate) : ('shellPages.authenticationCode' | translate) }}</label>
               <input id="mfa-code" type="text" formControlName="code" autocomplete="one-time-code"
                      [placeholder]="useRecoveryCode() ? 'XXXX-XXXX' : '123456'"
                      [attr.aria-invalid]="showCodeError() || null"
                      [attr.aria-describedby]="showCodeError() ? 'mfa-code-error' : null" />
               @if (showCodeError()) {
                 <p class="field-error" id="mfa-code-error">
-                  {{ useRecoveryCode() ? 'Enter a recovery code.' : 'Enter your authentication code.' }}
+                  {{ useRecoveryCode() ? ('shellPages.enterARecoveryCode' | translate) : ('shellPages.enterYourAuthenticationCode' | translate) }}
                 </p>
               }
             </div>
@@ -171,7 +171,7 @@ const DAY_MS = 86_400_000;
             }
 
             <button type="submit" class="btn-submit" [disabled]="loading()">
-              {{ loading() ? 'Verifying…' : 'Verify' }}
+              {{ loading() ? ('shellPages.verifying' | translate) : ('shellPages.verify' | translate) }}
             </button>
           </form>
 
@@ -184,11 +184,11 @@ const DAY_MS = 86_400_000;
           }
           <p class="auth-link">
             <button type="button" class="link-button" (click)="toggleRecoveryCode()">
-              {{ useRecoveryCode() ? 'Use my authenticator app instead' : 'Use a recovery code instead' }}
+              {{ useRecoveryCode() ? ('shellPages.useMyAuthenticatorAppInstead' | translate) : ('shellPages.useARecoveryCodeInstead' | translate) }}
             </button>
           </p>
           <p class="auth-link">
-            <button type="button" class="link-button" (click)="startOver()">Back to sign in</button>
+            <button type="button" class="link-button" (click)="startOver()">{{ 'shellPages.backToSignIn' | translate }}</button>
           </p>
         }
 
@@ -210,32 +210,32 @@ const DAY_MS = 86_400_000;
 
         @if (stage() === 'mfa-enroll') {
           @if (recoveryCodes(); as codes) {
-            <h2>Save your recovery codes</h2>
+            <h2>{{ 'shellPages.saveYourRecoveryCodes' | translate }}</h2>
             <p class="subtitle">
-              Each code can be used once if you lose access to your authenticator app. Store them somewhere safe — they won't be shown again.
+              {{ 'shellPages.eachCodeCanBeUsedOnce' | translate }}
             </p>
 
             <base-recovery-codes [codes]="codes" />
 
-            <button type="button" class="btn-submit" (click)="continueToDashboard()">Continue</button>
+            <button type="button" class="btn-submit" (click)="continueToDashboard()">{{ 'shellPages.continue' | translate }}</button>
           } @else {
-            <h2>Set up two-factor authentication</h2>
-            <p class="subtitle">Your organization requires a second factor. Scan this into an authenticator app (Google Authenticator, 1Password, Authy…), or enter the key manually.</p>
+            <h2>{{ 'shellPages.setUpTwoFactorAuthentication' | translate }}</h2>
+            <p class="subtitle">{{ 'shellPages.yourOrganizationRequiresASecondFactor' | translate }}</p>
 
             @if (enrollInfo(); as info) {
               <base-qr-image [text]="info.otpauth_uri" />
               <div class="mfa-secret">{{ info.secret_base32 }}</div>
-              <p class="auth-link"><a [href]="info.otpauth_uri">Open in authenticator app</a></p>
+              <p class="auth-link"><a [href]="info.otpauth_uri">{{ 'shellPages.openInAuthenticatorApp' | translate }}</a></p>
             }
 
             <form [formGroup]="codeForm" (ngSubmit)="submitEnrollConfirm()">
               <div class="field">
-                <label for="enroll-code">Authentication code</label>
+                <label for="enroll-code">{{ 'shellPages.authenticationCode' | translate }}</label>
                 <input id="enroll-code" type="text" formControlName="code" autocomplete="one-time-code" placeholder="123456"
                        [attr.aria-invalid]="showCodeError() || null"
                        [attr.aria-describedby]="showCodeError() ? 'enroll-code-error' : null" />
                 @if (showCodeError()) {
-                  <p class="field-error" id="enroll-code-error">Enter your authentication code.</p>
+                  <p class="field-error" id="enroll-code-error">{{ 'shellPages.enterYourAuthenticationCode' | translate }}</p>
                 }
               </div>
 
@@ -244,7 +244,7 @@ const DAY_MS = 86_400_000;
               }
 
               <button type="submit" class="btn-submit" [disabled]="loading()">
-                {{ loading() ? 'Confirming…' : 'Confirm' }}
+                {{ loading() ? ('shellPages.confirming' | translate) : ('shellPages.confirm' | translate) }}
               </button>
             </form>
           }

@@ -155,7 +155,7 @@ type BindingKind = '' | 'view' | 'query' | 'record';
               </label>
               <label>{{ 'pageDesigner.language' | translate }}
                 <select [ngModel]="language()" (ngModelChange)="language.set($event)">
-                  <option value="en">English</option>
+                  <option value="en">{{ 'pages.english' | translate }}</option>
                   <option value="ar">العربية</option>
                 </select>
               </label>

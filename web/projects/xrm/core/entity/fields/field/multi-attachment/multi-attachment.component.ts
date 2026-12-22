@@ -49,10 +49,10 @@ export class MultiAttachmentComponent implements OnInit, OnDestroy {
 
   readonly label       = input<string | null>(null);
   readonly required    = input(false);
-  readonly placeholder = input('Drag documents or click to browse');
-  readonly browseLabel = input('Browse');
+  readonly placeholder = input<string | null>(null);
+  readonly browseLabel = input<string | null>(null);
   readonly hint        = input<string | null>(null);
-  readonly gateHint    = input('Save the record before attaching files.');
+  readonly gateHint    = input<string | null>(null);
   /** Caps how many attachments this field will hold at once. */
   readonly maxFiles    = input(20);
 

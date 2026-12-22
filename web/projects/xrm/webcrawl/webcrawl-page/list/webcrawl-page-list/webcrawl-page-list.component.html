@@ -1,17 +1,17 @@
 <div class="page-header">
   <div>
-    <h2>Crawled Pages Details</h2>
+    <h2>{{ 'pages.crawledPagesDetails' | translate }}</h2>
     @if (activeTarget(); as t) {
-      <p class="subtitle">Target: {{ t.url }}</p>
+      <p class="subtitle">{{ 'pages.target2' | translate: { url: t.url } }}</p>
     } @else if (!loading()) {
-      <p class="subtitle">Crawl a website first, then view its pages here.</p>
+      <p class="subtitle">{{ 'pages.crawlAWebsiteFirstThenView' | translate }}</p>
     }
   </div>
   <div class="field">
-    <label for="selection-mode">Selection Mode</label>
+    <label for="selection-mode">{{ 'pages.selectionMode' | translate }}</label>
     <select id="selection-mode" [ngModel]="selectionMode()" (ngModelChange)="onModeChange($event)">
-      <option value="single">Select Single Page Only</option>
-      <option value="multiple">Select Multiple Pages</option>
+      <option value="single">{{ 'pages.selectSinglePageOnly' | translate }}</option>
+      <option value="multiple">{{ 'pages.selectMultiplePages' | translate }}</option>
     </select>
   </div>
 </div>
@@ -19,7 +19,7 @@
 @if (targets().length > 1) {
   <div class="filter-bar">
     <div class="field">
-      <label for="target-picker">Website</label>
+      <label for="target-picker">{{ 'pages.website' | translate }}</label>
       <select id="target-picker" [ngModel]="activeTargetId()" (ngModelChange)="onSwitchTarget($event)">
         @for (t of targets(); track t.id) {
           <option [value]="t.id">{{ t.url }}</option>
@@ -36,22 +36,22 @@
       {{ t.status }}
     </span>
     <span class="crawl-counts">
-      <strong>{{ pages().length }}</strong> found ·
-      <strong>{{ crawledCount() }}</strong> crawled
-      @if (failedCount() > 0) { · <strong>{{ failedCount() }}</strong> failed }
-      @if (importedCount() > 0) { · <strong>{{ importedCount() }}</strong> imported }
+      <strong>{{ pages().length }}</strong> {{ 'pages.found' | translate }}
+      <strong>{{ crawledCount() }}</strong> {{ 'pages.crawled' | translate }}
+      @if (failedCount() > 0) { · <strong>{{ failedCount() }}</strong> {{ 'pages.failed' | translate }} }
+      @if (importedCount() > 0) { · <strong>{{ importedCount() }}</strong> {{ 'pages.imported' | translate }} }
     </span>
     @if (isRunning()) {
-      <span class="crawl-live-note">Live — pages appear here as the crawler finds them.</span>
+      <span class="crawl-live-note">{{ 'pages.livePagesAppearHereAsThe' | translate }}</span>
     }
     <button class="btn-sm" (click)="refreshNow()" [disabled]="refreshing()">
-      <i class="las la-sync" aria-hidden="true"></i> Refresh
+      <i class="las la-sync" aria-hidden="true"></i> {{ 'pages.refresh' | translate }}
     </button>
     @if (t.last_error) { <span class="error-msg">{{ t.last_error }}</span> }
-    @if (pollError()) { <span class="error-msg">Live updates paused: {{ pollError() }}</span> }
+    @if (pollError()) { <span class="error-msg">{{ 'pages.liveUpdatesPaused' | translate: { pollError: pollError() } }}</span> }
     @if (pollStalled()) {
       <span class="error-msg">
-        Live updates stopped after 30 minutes — use Refresh to check on this crawl.
+        {{ 'pages.liveUpdatesStoppedAfter30Minutes' | translate }}
       </span>
     }
     @if (isRunning()) { <div class="crawl-progress"><span></span></div> }
@@ -60,22 +60,22 @@
 }
 
 @if (loading()) {
-  <p class="state-msg">Loading…</p>
+  <p class="state-msg">{{ 'formPages.loading' | translate }}</p>
 } @else if (error()) {
   <p class="error-msg">{{ error() }}</p>
 } @else if (!activeTargetId()) {
   <div class="empty-state">
-    <p>No websites have been crawled yet.</p>
+    <p>{{ 'pages.noWebsitesHaveBeenCrawledYet' | translate }}</p>
     <a class="btn-sm" routerLink="/xrm/admin/webcrawl/targets">
-      <i class="las la-globe"></i> Go to Web Crawling
+      <i class="las la-globe"></i> {{ 'pages.goToWebCrawling' | translate }}
     </a>
   </div>
 } @else if (pages().length === 0) {
   <div class="empty-state">
     @if (isRunning()) {
-      <p>Crawling started — waiting for the first page…</p>
+      <p>{{ 'pages.crawlingStartedWaitingForTheFirst' | translate }}</p>
     } @else {
-      <p>This website has no crawled pages yet.</p>
+      <p>{{ 'pages.thisWebsiteHasNoCrawledPages' | translate }}</p>
     }
   </div>
 } @else {
@@ -84,9 +84,9 @@
       <thead>
         <tr>
           <th></th>
-          <th>Page URL</th>
-          <th>Size</th>
-          <th>Status</th>
+          <th>{{ 'pages.pageUrl' | translate }}</th>
+          <th>{{ 'pages.size' | translate }}</th>
+          <th>{{ 'formPages.status' | translate }}</th>
           <th>{{ 'webcrawl.source.language' | translate }}</th>
         </tr>
       </thead>
@@ -105,7 +105,7 @@
               <span class="page-tree-cell" [style.padding-inline-start.px]="p.depth * 20">
                 <i class="las la-file page-tree-icon"></i>
                 <bdi [attr.dir]="dirOf(p)">{{ p.url_path }}</bdi>
-                @if (p.imported_data_item_ref) { <span class="cell-muted">(imported)</span> }
+                @if (p.imported_data_item_ref) { <span class="cell-muted">{{ 'pages.imported2' | translate }}</span> }
               </span>
             </td>
             <td class="cell-muted">{{ formatSize(p.size_bytes) }}</td>
@@ -119,7 +119,7 @@
 
   <div class="btn-row">
     <button class="btn-primary" [disabled]="selected().size === 0 || importing()" (click)="importSelected()">
-      @if (importing()) { Importing… } @else { Import {{ selected().size }} Page(s) }
+      @if (importing()) { {{ 'pages.importing' | translate }} } @else { {{ 'pages.importPageS' | translate: { size: selected().size } }} }
     </button>
     @if (importError()) { <span class="error-msg">{{ importError() }}</span> }
   </div>

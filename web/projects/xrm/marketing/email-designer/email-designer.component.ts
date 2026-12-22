@@ -200,7 +200,7 @@ export class EmailDesignerComponent {
             const data = (r['data'] ?? r) as Record<string, unknown>;
             return { id: String(r['id']), name: textOf(data['name']) || String(r['id']) };
           })),
-          error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
+          error: (e: ApiError) => this.error.set(e.status === 404 ? this.lang.translate('appNotInstalled') : this.lang.errorText(e)),
         });
     }
   }

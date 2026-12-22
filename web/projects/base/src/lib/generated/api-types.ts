@@ -2806,7 +2806,7 @@ export interface paths {
         /**
          * List metadata changes
          * @description `GET /api/v1/admin/changes` — `system.admin` only. Unifies the metadata
-         *     change log, the bundle apply ledger, every `_version`/publish-style change
+         *     change log, the changeset ledger, every `_version`/publish-style change
          *     this deployment tracks, security grant changes, AI model-registry
          *     changes, and runtime settings changes into one ordered, filterable feed,
          *     paged by an opaque keyset cursor. See the module doc for exactly what each
@@ -8001,6 +8001,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/metadata/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request a backup
+         * @description Asks the worker for a database backup to name in a changeset apply, or
+         *     records one made by other means. Needs the metadata rollout privilege.
+         *     Audited.
+         */
+        post: operations["request_deployment_backup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/metadata/backups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One backup
+         * @description A backup's progress and what was checked. Needs the metadata rollout
+         *     privilege.
+         */
+        get: operations["get_deployment_backup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/metadata/break-glass": {
         parameters: {
             query?: never;
@@ -8030,51 +8073,6 @@ export interface paths {
          *     the window immediately. Not approval-gated: closing is the safe direction.
          */
         delete: operations["close_break_glass"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/metadata/bundles/{name}/rollback": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * `POST /api/v1/admin/metadata/bundles/{name}/rollback` — undo = re-apply
-         *     the ledger's own record of an earlier successful application of the
-         *     named bundle (verticals skill, "Undoing an applied bundle": "find the
-         *     succeeded plan immediately before the one being undone, take its bundle
-         *     field, run it through the ordinary plan/apply flow"). This endpoint
-         *     automates exactly that manual procedure for a *named* bundle
-         *     ([`super::model::Bundle::name`]/[`super::model::Bundle::version`]):
-         * @description 1. find the newest `succeeded` ledger row for `name` whose stored bundle
-         *        declares `version == to_version` (404 if none — either the name was
-         *        never applied, or never at that version);
-         *     2. plan that stored snapshot against *current* live metadata, through the
-         *        same [`plan_and_persist`] every `import?mode=plan` call uses (so a
-         *        rollback plan is reviewable exactly like any other plan, and is
-         *        persisted as its own ledger row — never a hidden, unaudited apply);
-         *     3. queue it through [`apply_with_gate`] — the same D-195 approval gate
-         *        `import?mode=apply` and [`super::pull::sync`] use, so a production
-         *        deployment still needs a second `system.admin` to approve
-         *        (`ACTION_BUNDLE_APPLY`). This is the documented manual procedure,
-         *        automated — never a bypass of the ordinary plan/apply/approval gates.
-         *
-         *     **TODO(M18):** the plan's rollback checklist calls for a dependents check
-         *     here — refuse the rollback when live records depend on objects the
-         *     target snapshot would retire, sourced from M18 Data Catalog's
-         *     `metadata_reference` lineage table. Not built in Phase 1: M18
-         *     does not exist yet (built by a sibling module in the same batch). Wire it
-         *     in as an additional blocked-entry check on `plan_response` once M18
-         *     merges and that table exists.
-         */
-        post: operations["rollback"];
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -8114,6 +8112,28 @@ export interface paths {
          * @description Apply changesets. Needs the metadata rollout privilege.
          */
         post: operations["apply_changesets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/metadata/changesets/from-configuration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan a configuration as a changeset
+         * @description Compares a whole configuration with this deployment's and plans the
+         *     difference as one changeset; `POST /api/v1/admin/metadata/changesets/apply`
+         *     applies it. Needs the metadata rollout privilege. Audited.
+         */
+        post: operations["plan_from_configuration"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8180,6 +8200,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/metadata/changesets/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo a changeset
+         * @description Plans the changeset that takes an applied one back: what it added goes, what it changed or
+         *     removed returns as it was, and record values its data steps and type changes replaced are put
+         *     back where nobody edited them since. Nothing changes until
+         *     `POST /api/v1/admin/metadata/changesets/apply` takes the plan's `apply_ids`, then its
+         *     `contract_apply_ids`. The answer names what was changed again since (`changed_since`), new
+         *     entities and fields that hold data (`holds_data`) and what stays (`stays`); the first two
+         *     refuse the undo unless `keep_later_changes` or `hide_data` accepts them. Needs the metadata
+         *     rollout privilege. Audited.
+         */
+        post: operations["undo_changeset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/metadata/changesets/undo/{changeset_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What an undo left in place
+         * @description The record values changeset `changeset_id` replaced that were not put back: after its undo,
+         *     the ones edited since. Values themselves are not shown. Administrators only.
+         */
+        get: operations["undo_outcome"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/metadata/conflicts": {
         parameters: {
             query?: never;
@@ -8228,12 +8296,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Metadata drift
-         * @description `GET /api/v1/admin/metadata/drift` — live metadata planned against the
-         *     newest `succeeded` bundle (with `allow_retire`, so an object added by hand
-         *     shows as a retire rather than a blocked line). Read-only; no scheduler —
-         *     `fleetctl drift` is the scheduled check, by way of `/version`'s
-         *     configuration hash.
+         * Changes made here since the last apply
+         * @description Names every configuration change an administrator made on this deployment after its last
+         *     applied changeset: on a production deployment, what an emergency window changed and nobody has
+         *     pulled back yet. Read-only. Administrators only.
          */
         get: operations["drift"];
         put?: never;
@@ -8257,108 +8323,6 @@ export interface paths {
          *     bundle bytes (byte-identical on a second call with no intervening change).
          */
         get: operations["export"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/metadata/import": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * `POST /api/v1/admin/metadata/import?mode=plan|apply`.
-         * @description `plan`: diff `bundle` against live metadata, persist the result as a
-         *     `planned` ledger row, return it. Mutates nothing but the ledger. Record
-         *     sets (Phase 3) are resolved against live data as part of the same plan.
-         *
-         *     `apply`: the `plan_id` must be `planned` and unblocked, live metadata must
-         *     still hash to its `basis_hash` (409 otherwise), then — subject to the
-         *     D-195 gate — the row is queued and the durable job enqueued (202).
-         *     Progress and outcome: `GET …/plans/{id}`.
-         */
-        post: operations["import"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/metadata/manifest": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The metadata manifest
-         * @description `GET /api/v1/admin/metadata/manifest` — document/xrm/pending_full_plan/
-         *     plan.md Phase 2: "what bundle configuration is currently applied to this
-         *     deployment", answerable from one call instead of hand-walking `…/plans`.
-         *     Thin read over the same per-name query
-         *     [`super::plan::check_bundle_dependencies`] already runs internally to
-         *     verify `requires.depends_on_bundles` — reused here, not duplicated: one
-         *     query for the distinct bundle names that have ever `succeeded`, then
-         *     [`ledger::succeeded_bundles_by_name`] + the same version-floor semver
-         *     parser per name to pick the highest applied version. Bundle counts per
-         *     deployment are small (a handful of verticals/modules), so the N+1 shape
-         *     here trades a few extra round trips for reusing already-proven logic
-         *     rather than duplicating a version-aware `ORDER BY` in SQL against a JSONB
-         *     field.
-         */
-        get: operations["manifest"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/metadata/plans": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List metadata plans
-         * @description `GET /api/v1/admin/metadata/plans?limit=` — the ledger, newest first.
-         *     `succeeded` rows are the applied-bundle history.
-         */
-        get: operations["list_plans"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/metadata/plans/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * One metadata plan
-         * @description `GET /api/v1/admin/metadata/plans/{id}` — one ledger row in full: the
-         *     status endpoint for a running apply (status, cursor, applied_count,
-         *     error_message) and the stored bundle/plan for an approver.
-         */
-        get: operations["get_plan"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8686,15 +8650,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Sync the deployment bundle
-         * @description `POST /api/v1/admin/metadata/sync` — re-check `deployment.bundle_ref`
-         *     (P-environment-promotion §5 step 23): fetch, Ed25519-verify, plan against
-         *     live metadata, and — unless it is all-noop or has blocked entries — queue
-         *     it through the same gated apply path `mode=apply` uses. Idempotent:
-         *     calling this repeatedly with nothing new upstream keeps returning
-         *     `no_change`. `404`-shaped "not configured" is deliberately a 200 with
-         *     `status: not_configured` rather than an error — asking a deployment that
-         *     never opted into a pull source to sync is a no-op, not a mistake.
+         * Pull the deployment's configuration
+         * @description Fetches the signed configuration `deployment.bundle_ref` names, verifies it and plans what
+         *     differs here as a changeset. A development deployment applies it at once; a production one
+         *     keeps the plan for an administrator to apply with a backup, as any other change. Answers
+         *     `not_configured` when no source is set and `no_change` when nothing differs. Removals are never
+         *     planned. Administrators only.
          */
         post: operations["sync"];
         delete?: never;
@@ -9946,6 +9907,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/packages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List installed packages
+         * @description The packages installed here, by package id. Administrators only.
+         */
+        get: operations["list_installed_packages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/packages/catalogue": {
         parameters: {
             query?: never;
@@ -9987,7 +9968,7 @@ export interface paths {
          * Install a catalogue package
          * @description S13-T1: previews the install of an approved catalogue version through the T8 package path:
          *     the same checks and persisted plan as `POST /api/v1/admin/packages/preview`. Installing is
-         *     applying that plan (`POST /api/v1/admin/metadata/import?mode=apply`). Administrators only.
+         *     `POST /api/v1/admin/packages/install` with its `install_id`. Administrators only.
          */
         post: operations["install_catalogue_package"];
         delete?: never;
@@ -10011,6 +9992,29 @@ export interface paths {
          *     review it. Only an approved version installs. Administrators only.
          */
         post: operations["review_catalogue_package"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/packages/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install a planned package
+         * @description Applies the install or upgrade `install_id` names through its changeset, with the same backup,
+         *     test and approval rules as any configuration change; the package counts as installed, its locks
+         *     set and its files served, once the changeset has applied. A package that changes no metadata is
+         *     installed at once. Administrators only. Audited.
+         */
+        post: operations["install_package"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10052,11 +10056,11 @@ export interface paths {
         /**
          * Preview a package install
          * @description T8-T2: checks an `attome-package/v1` document's signature against the deployment's trusted
-         *     publishers (`packages.trusted_publishers`), its manifest and its namespace, then plans its bundle
-         *     against live metadata and answers what installing it does: new and changed objects, the
-         *     permissions it requests, the effects on existing records, what it removes and what is blocked.
-         *     The plan is persisted like a metadata import plan; installing is applying it
-         *     (`POST /api/v1/admin/metadata/import?mode=apply` with its `plan_id`). Administrators only.
+         *     publishers (`packages.trusted_publishers`), its manifest and its namespace, then plans what
+         *     differs from the live metadata as a changeset and answers what installing it does: new and
+         *     changed objects, the permissions it requests, the effects on existing records and what is
+         *     blocked. Nothing changes until `POST /api/v1/admin/packages/install` takes the plan's
+         *     `install_id`. Administrators only.
          */
         post: operations["preview_package_install"];
         delete?: never;
@@ -10080,11 +10084,11 @@ export interface paths {
          *     from `url`) like an install, then merges it three ways: the installed version, the new one and
          *     the deployment's live metadata. A property only the customer changed keeps the customer's
          *     value; one both changed differently is a conflict, and while there are conflicts nothing is
-         *     planned unless `accept_package` takes the package's value for each. The plan is persisted like
-         *     a metadata import plan and upgrading is applying it; the apply replaces the old version's locks.
-         *     Administrators only.
+         *     planned unless `accept_package` takes the package's values. The customer's additions stay. The
+         *     plan is stored like an install's; `POST /api/v1/admin/packages/install` applies it, replaces the
+         *     installed version and drops the locks it no longer sets. Administrators only.
          */
-        post: operations["plan_package_upgrade"];
+        post: operations["upgrade_package"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10127,8 +10131,8 @@ export interface paths {
          * Uninstall a package
          * @description T8-T3: lifts the locks of package `id`'s installed version and marks it uninstalled. With
          *     `data: keep` its objects and records stay as the deployment's own; with `delete` its entities
-         *     (with their views and queries) and the fields it added to other entities are retired through a
-         *     metadata plan, queued like any apply (approval-gated where the deployment requires it); with
+         *     (with their views and queries) and the fields it added to other entities are removed through a
+         *     changeset, queued like any apply (approval-gated where the deployment requires it); with
          *     `export` the same, once `exports` holds a completed record export of every entity it owns.
          *     Administrators only.
          */
@@ -34576,7 +34580,7 @@ export interface paths {
          *     nodes running the identical release can legitimately hold different
          *     metadata (mid-promotion, or a customization). `state.configuration_version`
          *     is set once at the end of `XrmSystem::build()` and again after every
-         *     successful bundle apply (`xrm_server::bundle::apply::run_apply_job`); this
+         *     successful changeset apply (`attome_api::changeset::apply`); this
          *     is what makes `fleetctl sync`/`drift` (which already compare this field on
          *     every run) the scheduled drift check, with no scheduler inside the
          *     deployment. Falls back to `application_version` — the old value — whenever
@@ -37127,6 +37131,14 @@ export interface components {
             contact_name: string;
             contact_phone?: string | null;
         };
+        /** @description The newest change applied to this deployment as a changeset. */
+        AppliedChangeset: {
+            /** Format: uuid */
+            apply_id: string;
+            /** Format: date-time */
+            finished_at: string;
+            ref: string;
+        };
         AppliedFilter: {
             filter: components["schemas"]["Filter"];
             origin: components["schemas"]["FilterOrigin"];
@@ -37159,14 +37171,6 @@ export interface components {
             source: string;
             to_currency: string;
         };
-        /** @description The newest `succeeded` plan the drift was computed against. */
-        AppliedRef: {
-            bundle_hash: string;
-            /** Format: date-time */
-            finished_at?: string | null;
-            /** Format: uuid */
-            plan_id: string;
-        };
         AppliedTemplate: {
             /**
              * Format: uuid
@@ -37186,24 +37190,6 @@ export interface components {
          * @enum {string}
          */
         AppliesTo: "all" | "roles";
-        /** @description `mode=apply` response (202). */
-        ApplyAccepted: {
-            /**
-             * @description D-195 — `true` when this call only submitted an approval request; a
-             *     second, different `system.admin` must decide it before the apply is
-             *     queued.
-             */
-            approval_pending: boolean;
-            /** Format: uuid */
-            approval_request_id?: string | null;
-            /** Format: uuid */
-            plan_id: string;
-            /**
-             * @description `queued` once the job is durably enqueued; `planned` while an approval
-             *     request is pending.
-             */
-            status: components["schemas"]["PlanStatus"];
-        };
         /** @description `POST …/apply` (202). */
         ApplyChangesetsAccepted: {
             apply_ids: string[];
@@ -37225,8 +37211,9 @@ export interface components {
             /** @description Ledger row ids from a plan, in the order to apply them. */
             apply_ids: string[];
             /**
-             * @description The verified backup taken before this apply; required on the
-             *     production profile.
+             * @description The id of the backup taken before this apply
+             *     (`POST /api/v1/admin/metadata/backups`); required on the production
+             *     profile.
              */
             backup_ref?: string | null;
             /** @description The phase every row covers. */
@@ -39169,7 +39156,13 @@ export interface components {
              *     calendar).
              */
             calendars?: components["schemas"]["CalendarDef"][];
+            /** @description Process-mining case types. */
+            case_defs?: components["schemas"]["CaseDef"][];
+            /** @description Data domains, without the people who look after them. */
+            data_domains?: components["schemas"]["DataDomainDef"][];
             entities?: components["schemas"]["EntityDef"][];
+            /** @description Each entity's data domain and master-data settings, where one is set. */
+            entity_settings?: components["schemas"]["EntitySettingsDef"][];
             field_security_profiles?: components["schemas"]["FieldSecurityProfileDef"][];
             /** @description Always [`BUNDLE_FORMAT`] for a bundle this binary wrote. */
             format: string;
@@ -39178,6 +39171,8 @@ export interface components {
              *     rows. Export-only; see [`COMPONENT_METADATA_LABEL`].
              */
             labels?: components["schemas"]["LabelDef"][];
+            /** @description The published model objects (forms, pages, flows, navigation, ...). */
+            model_objects?: components["schemas"]["ModelObjectDef"][];
             /**
              * @description M92 Phase 1 — the bundle's own identity: a stable slug an operator
              *     assigns when authoring a named, versioned artifact (a vertical pack,
@@ -39211,6 +39206,8 @@ export interface components {
             /** @description M01 Core P3 gap (D-455) — see [`RelationshipDef`]. */
             relationships?: components["schemas"]["RelationshipDef"][];
             requires: components["schemas"]["Requires"];
+            /** @description The bulk fields of each role that lists them. */
+            role_bulk_fields?: components["schemas"]["RoleBulkFieldsDef"][];
             roles?: components["schemas"]["RoleDef"][];
             /** @description M45 Phase 2 (D-472) — see [`RuleDef`]. */
             rules?: components["schemas"]["RuleDef"][];
@@ -39230,6 +39227,8 @@ export interface components {
              */
             version?: string | null;
             views?: components["schemas"]["ViewDef"][];
+            /** @description The flows of the workflow engine, each with its published graph. */
+            workflows?: components["schemas"]["WorkflowDef"][];
         };
         BundleBreakGlassBody: {
             /**
@@ -39858,6 +39857,15 @@ export interface components {
              * @description The suite's draft after the case was added.
              */
             version_no: number;
+        };
+        /** @description A case definition as configuration carries it. */
+        CaseDef: {
+            activity_mapping?: Record<string, never>;
+            is_active?: boolean;
+            name: string;
+            resource_mapping?: Record<string, never>;
+            source: string;
+            visibility_privilege?: string | null;
         };
         CaseDefDetail: {
             /**
@@ -40490,6 +40498,11 @@ export interface components {
              *     `phase = expand`.
              */
             apply_ids: string[];
+            /**
+             * @description The hash of the configuration the plan was made against; an apply is
+             *     refused (`changeset_plan_stale`) once it moved.
+             */
+            basis_hash: string;
             /** @description In apply order. */
             changesets: components["schemas"]["PlannedChangeset"][];
             /** @description Every contract row, in apply order. */
@@ -40989,7 +41002,7 @@ export interface components {
         CloseResponse: {
             /**
              * @description The `attome-changeset/v1` document; write it into the repository with
-             *     `node scripts/changesets/write-closed.mjs --dir <folder>`.
+             *     `attome changeset pull --dir <folder>`.
              */
             changeset: Record<string, never>;
             /**
@@ -41707,6 +41720,27 @@ export interface components {
             node_name: string;
             /** Format: date-time */
             started_at: string;
+        };
+        /** @description A configuration planned as a changeset. */
+        ConfigurationPlan: {
+            /**
+             * Format: int64
+             * @description How many blocking customer tests guard the deployment: on the
+             *     production profile they run before an apply. None means nothing but
+             *     the plan's own checks stands in the way of a broken change.
+             */
+            blocking_tests: number;
+            /**
+             * @description The generated `attome-changeset/v1` document; null when this
+             *     deployment already has the configuration.
+             */
+            changeset?: Record<string, never> | null;
+            /**
+             * @description What this deployment has and the configuration does not, left as it
+             *     is.
+             */
+            kept: components["schemas"]["KeptObject"][];
+            plan?: null | components["schemas"]["ChangesetPlan"];
         };
         /**
          * @description The "configured" half: every raw assignment that feeds resolution, with
@@ -43770,6 +43804,11 @@ export interface components {
          * @enum {string}
          */
         DataContract: "structured" | "kpi" | "query" | "none";
+        /** @description A data domain of the accountability register. */
+        DataDomainDef: {
+            description?: string | null;
+            name: string;
+        };
         DataDomainSummary: {
             /** Format: date-time */
             created_at: string;
@@ -44580,6 +44619,34 @@ export interface components {
             started_by?: string | null;
             version: string;
         };
+        /** @description One backup made or recorded before a configuration change. */
+        DeploymentBackup: {
+            /** @description The archive's file name in the backup folder. */
+            archive?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            error_message?: string | null;
+            /** Format: date-time */
+            finished_at?: string | null;
+            /** Format: uuid */
+            id: string;
+            label?: string | null;
+            sha256?: string | null;
+            /** Format: int64 */
+            size_bytes?: number | null;
+            /**
+             * @description `server` (made and checked by this deployment) or `external` (made by
+             *     other means and named by `label`; the server did not check it).
+             */
+            source: string;
+            /**
+             * Format: date-time
+             * @description When the backup began; it holds everything written before this.
+             */
+            started_at?: string | null;
+            /** @description `requested`, `running`, `ready` or `failed`. */
+            status: string;
+        };
         /** @description The final invoice after a deposit was deducted. */
         DepositApplied: {
             /** Format: uuid */
@@ -45372,17 +45439,6 @@ export interface components {
             /** @description Every active widget under those sections, ordered by `sequence`, then id. */
             widgets: components["schemas"]["TreeRecord"][];
         };
-        /** @description Live metadata planned against the last applied bundle. */
-        DriftDiff: {
-            blocked: components["schemas"]["PlanEntry"][];
-            /** @description Every line is `noop` — nothing differs from the applied bundle. */
-            clean: boolean;
-            entries: components["schemas"]["PlanEntry"][];
-            /** @description Hash of the live export at the time of the call. */
-            live_hash: string;
-            retires: components["schemas"]["PlanEntry"][];
-            summary: components["schemas"]["PlanSummary"];
-        };
         /** @description T8-T3: a managed property that differs live from what the package set. */
         DriftItem: {
             /** @description `changed`, or `missing` when the object is gone. */
@@ -45394,8 +45450,8 @@ export interface components {
             property?: string | null;
         };
         DriftReport: {
-            applied?: null | components["schemas"]["AppliedRef"];
-            drift?: null | components["schemas"]["DriftDiff"];
+            applied?: null | components["schemas"]["AppliedChangeset"];
+            drift?: null | components["schemas"]["LocalDrift"];
         };
         /** @description One step of the way down. */
         DrillCrumb: {
@@ -45860,6 +45916,8 @@ export interface components {
         /** @description `entity_info` — one entity and its attributes. */
         EntityDef: {
             attributes?: components["schemas"]["AttributeDef"][];
+            /** @description The fields that identify a record across deployments, when declared. */
+            business_key?: string[] | null;
             category?: string | null;
             /** @description `entity_info.name`. */
             display_name: string;
@@ -45871,6 +45929,8 @@ export interface components {
             is_append_only?: boolean;
             is_audited?: boolean;
             is_customized?: boolean;
+            /** @description `true` when its records are reference data that travels. */
+            is_reference_data?: boolean | null;
             logicalname: string;
             primary_name_attribute?: string | null;
             /**
@@ -46006,6 +46066,11 @@ export interface components {
              *     in changesets (`upsert_record`); always has a business key.
              */
             is_reference_data: boolean;
+            /**
+             * @description On the list, when `locale` is given: the name in that language.
+             *     `name` stays the stored one, which is what the designer edits.
+             */
+            label?: string | null;
             logicalname: string;
             name: string;
             /**
@@ -46177,6 +46242,14 @@ export interface components {
              * @description Searches whose results showed this entity.
              */
             searches: number;
+        };
+        /** @description What governance sets on an entity. */
+        EntitySettingsDef: {
+            /** @description The name of its data domain. */
+            domain?: string | null;
+            entity: string;
+            hub_style?: string | null;
+            is_master?: boolean;
         };
         /** @description One entity's validity score, as the last nightly sweep computed it. */
         EntityValidity: {
@@ -47951,6 +48024,30 @@ export interface components {
             /** @description `fresh`, `stale`, `failed` or `never`. */
             status: string;
         };
+        /** @description `POST …/from-configuration`. */
+        FromConfigurationBody: {
+            /**
+             * @description Remove what this deployment has and the configuration does not.
+             *     Without it those objects stay and are listed in `kept`.
+             */
+            allow_removals?: boolean;
+            /**
+             * @description The wanted configuration, as `GET /api/v1/admin/metadata/export`
+             *     writes it.
+             */
+            configuration: Record<string, never>;
+            /** @description Only show the plan: nothing is stored, so it cannot be applied. */
+            dry_run?: boolean;
+            /**
+             * @description Replace what an administrator changed on this production deployment
+             *     itself, or in an emergency (break-glass) window, and the configuration
+             *     does not have. Without it such a change blocks the plan: pull it into
+             *     the folder first.
+             */
+            replace_local_changes?: boolean;
+            /** @description The review title of the changeset, when there is one to give. */
+            title?: string | null;
+        };
         /** @description Adding a list to a campaign. */
         FromListBody: {
             /**
@@ -48980,17 +49077,6 @@ export interface components {
             job_id: string;
             status: string;
         };
-        /**
-         * @description Body of `POST /api/v1/admin/metadata/import`. `mode=plan` reads `bundle`
-         *     (+ `allow_retire`); `mode=apply` reads `plan_id`.
-         */
-        ImportBody: {
-            /** @description Without it every would-be retire is reported as `blocked` (§4). */
-            allow_retire?: boolean;
-            bundle?: null | components["schemas"]["Bundle"];
-            /** Format: uuid */
-            plan_id?: string | null;
-        };
         /** @description An upload's answer. */
         ImportCreated: {
             /** @description The same file was imported before: this is that job. */
@@ -49440,6 +49526,15 @@ export interface components {
              */
             version: number;
         };
+        /** @description One installed package. */
+        InstalledPackage: {
+            /** Format: date-time */
+            installed_at: string;
+            /** @description `managed` or `unmanaged`. */
+            mode: string;
+            package_id: string;
+            version: string;
+        };
         /** @description What an install created. */
         InstalledRole: {
             name: string;
@@ -49804,6 +49899,20 @@ export interface components {
          * @enum {string}
          */
         Keep: "existing" | "new";
+        /**
+         * @description Something the deployment has and the wanted configuration does not, left
+         *     as it is.
+         */
+        KeptObject: {
+            /** @description The operation that would remove it. */
+            op: string;
+            /**
+             * @description `removal_not_allowed` (the caller did not allow removals) or
+             *     `not_removable` (no operation removes it; remove it by hand).
+             */
+            reason: string;
+            target: Record<string, never>;
+        };
         KeyCreatedResponse: {
             /** Format: date-time */
             created_at: string;
@@ -50291,6 +50400,13 @@ export interface components {
             source: components["schemas"]["ApplySource"];
             status: components["schemas"]["ApplyStatus"];
         };
+        /** @description One value an undo left as it is, because it was edited since. */
+        LeftValue: {
+            entity: string;
+            field: string;
+            /** Format: uuid */
+            record_id: string;
+        };
         LegalHoldSummary: {
             entity_logicalname: string;
             /** Format: uuid */
@@ -50564,6 +50680,22 @@ export interface components {
             /** Format: uuid */
             visitor_id: string;
         };
+        /** @description One change an administrator made here. */
+        LocalChange: {
+            op: string;
+            /** @description Where it was made: `break_glass` for an emergency window. */
+            origin: string;
+            /** Format: date-time */
+            recorded_at: string;
+            target: Record<string, never>;
+        };
+        /** @description What changed here since the last applied changeset. */
+        LocalDrift: {
+            /** @description Oldest first, at most 500. */
+            changes: components["schemas"]["LocalChange"][];
+            /** @description Nothing changed. */
+            clean: boolean;
+        };
         /**
          * @description One field a business rule locks for the writer (D-789 §3.5): `effect` is
          *     `hidden` or `disabled`. No value is ever echoed.
@@ -50745,18 +50877,6 @@ export interface components {
          * @enum {string}
          */
         ManagerLine: "solid" | "dotted";
-        /**
-         * @description One named bundle's currently-applied state — the highest-version
-         *     `succeeded` ledger row for that name.
-         */
-        ManifestEntry: {
-            /** Format: date-time */
-            applied_at?: string | null;
-            bundle_hash: string;
-            name: string;
-            status: components["schemas"]["PlanStatus"];
-            version: string;
-        };
         ManualEnrolBody: {
             /**
              * @description Test runs: they never count toward the daily cap and a draft journey
@@ -51529,9 +51649,6 @@ export interface components {
             entity: string;
             kind: components["schemas"]["LineageChangeKind"];
         };
-        MetadataManifest: {
-            bundles: components["schemas"]["ManifestEntry"][];
-        };
         /** @description One recorded metadata version (Y8-T12). */
         MetadataVersionView: {
             /** @description Whether the deployment serves this version now. */
@@ -51942,6 +52059,21 @@ export interface components {
             entities: components["schemas"]["EntityMapping"][];
             roles?: components["schemas"]["ValueMapping"][];
             users?: components["schemas"]["UserMapping"][];
+        };
+        /**
+         * @description One published object of the metadata object store. Ids differ per
+         *     deployment, so `doc` names what it refers to (`@entity:account`,
+         *     `@view:account/Open`, `@form:customer/Main`; `model_admin::pack_objects`
+         *     has the list).
+         */
+        ModelObjectDef: {
+            /** @description The app (pack) that owns it; `customer` for the deployment's own. */
+            app: string;
+            doc: Record<string, never>;
+            kind: string;
+            name: string;
+            /** Format: int32 */
+            schema_version: number;
         };
         ModelPublishResponse: {
             /** Format: uuid */
@@ -53900,6 +54032,40 @@ export interface components {
             package_id: string;
             version: string;
         };
+        /** @description `POST /api/v1/admin/packages/install`. */
+        PackageInstallBody: {
+            /**
+             * @description The id of the backup taken before this install; required on the
+             *     production profile when the package changes metadata.
+             */
+            backup_ref?: string | null;
+            /**
+             * Format: uuid
+             * @description The `install_id` a preview or an upgrade answered.
+             */
+            install_id: string;
+        };
+        /** @description An install, accepted. */
+        PackageInstallResponse: {
+            apply?: null | components["schemas"]["ApplyChangesetsAccepted"];
+            /** Format: uuid */
+            install_id: string;
+            /** @description The package is in place: it changed no metadata. */
+            installed: boolean;
+            package_id: string;
+            version: string;
+        };
+        /** @description A planned install, not applied yet. */
+        PackagePlan: {
+            /** @description Nothing stops the install. */
+            applicable: boolean;
+            /**
+             * Format: uuid
+             * @description What `POST /api/v1/admin/packages/install` takes.
+             */
+            install_id: string;
+            plan?: null | components["schemas"]["ChangesetPlan"];
+        };
         /** @description A package to preview. */
         PackagePreviewBody: {
             /** @description An `attome-package/v1` document. */
@@ -53909,12 +54075,16 @@ export interface components {
         PackagePreviewResponse: {
             /** @description The package's manifest. */
             manifest: Record<string, never>;
-            /** @description The persisted plan: apply it with `POST /api/v1/admin/metadata/import?mode=apply`. */
-            plan: components["schemas"]["PlanResponse"];
+            plan: components["schemas"]["PackagePlan"];
             preview: components["schemas"]["InstallPreview"];
         };
         /** @description Body of `POST /api/v1/admin/packages/{id}/uninstall`. */
         PackageUninstallBody: {
+            /**
+             * @description With `export` or `delete`: the id of the backup taken before the
+             *     objects go; required on the production profile.
+             */
+            backup_ref?: string | null;
             data: components["schemas"]["DataChoice"];
             /**
              * @description With `export`: completed record exports (`POST /api/v1/{entity}/export`),
@@ -53924,7 +54094,7 @@ export interface components {
         };
         /** @description An uninstall's answer. */
         PackageUninstallResponse: {
-            apply?: null | components["schemas"]["ApplyAccepted"];
+            apply?: null | components["schemas"]["ApplyChangesetsAccepted"];
             data: string;
             package_id: string;
             /** @description The locks lifted. */
@@ -53956,7 +54126,7 @@ export interface components {
             kept: string[];
             /** @description The new version's manifest. */
             manifest: Record<string, never>;
-            plan?: null | components["schemas"]["PlanResponse"];
+            plan?: null | components["schemas"]["PackagePlan"];
             preview?: null | components["schemas"]["InstallPreview"];
             /** @description Objects the new version drops; they stay, no longer the package's. */
             removed: string[];
@@ -57493,6 +57663,11 @@ export interface components {
                  *     in changesets (`upsert_record`); always has a business key.
                  */
                 is_reference_data: boolean;
+                /**
+                 * @description On the list, when `locale` is given: the name in that language.
+                 *     `name` stays the stored one, which is what the designer edits.
+                 */
+                label?: string | null;
                 logicalname: string;
                 name: string;
                 /**
@@ -58557,6 +58732,28 @@ export interface components {
                 state: string;
                 title_ar?: string | null;
                 title_en: string;
+            }[];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            page_size: number;
+            /** Format: int64 */
+            total: number;
+            /**
+             * @description Z14-T6: what the caller should know though the list succeeded;
+             *     omitted when empty.
+             */
+            warnings?: components["schemas"]["Warning"][];
+        };
+        /** @description The platform's canonical list envelope (guidelines §12). `total` is the size of the whole set, not of `items`. `page` echoes the page served; every offset list is one-based (D-793): page 1 is the first page. `warnings` is sent only when there is one (Z14-T6). */
+        PaginatedResponse_InstalledPackage: {
+            items: {
+                /** Format: date-time */
+                installed_at: string;
+                /** @description `managed` or `unmanaged`. */
+                mode: string;
+                package_id: string;
+                version: string;
             }[];
             /** Format: int64 */
             page: number;
@@ -60475,47 +60672,6 @@ export interface components {
                 readers: components["schemas"]["PersonalDataReader"][];
                 /** @description `personal`, `financial` or `health` (A1-T1). */
                 sensitivity: string;
-            }[];
-            /** Format: int64 */
-            page: number;
-            /** Format: int64 */
-            page_size: number;
-            /** Format: int64 */
-            total: number;
-            /**
-             * @description Z14-T6: what the caller should know though the list succeeded;
-             *     omitted when empty.
-             */
-            warnings?: components["schemas"]["Warning"][];
-        };
-        /** @description The platform's canonical list envelope (guidelines §12). `total` is the size of the whole set, not of `items`. `page` echoes the page served; every offset list is one-based (D-793): page 1 is the first page. `warnings` is sent only when there is one (Z14-T6). */
-        PaginatedResponse_PlanListItem: {
-            items: {
-                allow_retire: boolean;
-                /** Format: int32 */
-                applied_count: number;
-                /** Format: uuid */
-                approval_ref?: string | null;
-                basis_hash: string;
-                bundle_hash: string;
-                bundle_name?: string | null;
-                bundle_version?: string | null;
-                /** Format: date-time */
-                claimed_at?: string | null;
-                /** Format: date-time */
-                created_at: string;
-                /** Format: int32 */
-                cursor: number;
-                error_message?: string | null;
-                /** Format: date-time */
-                finished_at?: string | null;
-                format_version: string;
-                /** Format: uuid */
-                id: string;
-                platform_version: string;
-                /** Format: uuid */
-                requested_by?: string | null;
-                status: components["schemas"]["PlanStatus"];
             }[];
             /** Format: int64 */
             page: number;
@@ -64709,106 +64865,6 @@ export interface components {
             /** @description Why, for `Blocked`; a short note for `Retire`; `None` otherwise. */
             reason?: string | null;
         };
-        /**
-         * @description One ledger row without its `bundle`/`plan` payloads — the list shape the
-         *     M92 Phase 1 lifecycle UI reads. `bundle_name`/`bundle_version` are pulled
-         *     out of the row's already-fetched `bundle` JSONB (no extra query) so the
-         *     UI can group applied plans into "installed bundles" and offer rollback
-         *     targets without a second endpoint — `None` for an anonymous
-         *     whole-deployment plan (`Bundle.name` unset).
-         */
-        PlanListItem: {
-            allow_retire: boolean;
-            /** Format: int32 */
-            applied_count: number;
-            /** Format: uuid */
-            approval_ref?: string | null;
-            basis_hash: string;
-            bundle_hash: string;
-            bundle_name?: string | null;
-            bundle_version?: string | null;
-            /** Format: date-time */
-            claimed_at?: string | null;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: int32 */
-            cursor: number;
-            error_message?: string | null;
-            /** Format: date-time */
-            finished_at?: string | null;
-            format_version: string;
-            /** Format: uuid */
-            id: string;
-            platform_version: string;
-            /** Format: uuid */
-            requested_by?: string | null;
-            status: components["schemas"]["PlanStatus"];
-        };
-        /** @description `mode=plan` response — the persisted plan, as the approver sees it. */
-        PlanResponse: {
-            /** @description `blocked` is empty — apply would run this plan to completion. */
-            applicable: boolean;
-            /**
-             * @description Hash of the live export the plan was computed against; `mode=apply`
-             *     refuses (409) once live metadata no longer hashes to it.
-             */
-            basis_hash: string;
-            blocked: components["schemas"]["PlanEntry"][];
-            bundle_hash: string;
-            entries: components["schemas"]["PlanEntry"][];
-            /** Format: uuid */
-            plan_id: string;
-            retires: components["schemas"]["PlanEntry"][];
-            summary: components["schemas"]["PlanSummary"];
-        };
-        /**
-         * @description One ledger row as the routes and the apply job see it. `bundle` and
-         *     `plan` are the JSON snapshots frozen at plan time (see the migration's
-         *     header for why they are stored rather than re-fetched).
-         */
-        PlanRow: {
-            allow_retire: boolean;
-            /** Format: int32 */
-            applied_count: number;
-            /** Format: uuid */
-            approval_ref?: string | null;
-            basis_hash: string;
-            bundle: Record<string, never>;
-            bundle_hash: string;
-            /** Format: date-time */
-            claimed_at?: string | null;
-            /** Format: date-time */
-            created_at: string;
-            /**
-             * Format: int32
-             * @description Index of the next plan entry to apply; a resumed run starts here.
-             */
-            cursor: number;
-            error_message?: string | null;
-            /** Format: date-time */
-            finished_at?: string | null;
-            format_version: string;
-            /** Format: uuid */
-            id: string;
-            plan: Record<string, never>;
-            platform_version: string;
-            /** Format: uuid */
-            requested_by?: string | null;
-            status: components["schemas"]["PlanStatus"];
-        };
-        /**
-         * @description Lifecycle of one plan row. The string form is the `status` column value.
-         * @enum {string}
-         */
-        PlanStatus: "planned" | "queued" | "claimed" | "applying" | "succeeded" | "failed";
-        /** @description Counts per action across `entries`, `retires`, and `blocked`. */
-        PlanSummary: {
-            blocked: number;
-            creates: number;
-            noops: number;
-            retires: number;
-            updates: number;
-        };
         /** @description One changeset's plan. */
         PlannedChangeset: {
             /**
@@ -64846,6 +64902,11 @@ export interface components {
             /** Format: int32 */
             seq: number;
             target: Record<string, never>;
+            /**
+             * @description What an undo of the changeset would leave in place, when it cannot
+             *     take all of this operation back.
+             */
+            undo_leaves?: string | null;
         };
         /** @description One (changeset, phase)'s plan. */
         PlannedPhase: {
@@ -67995,6 +68056,14 @@ export interface components {
             /** Format: uuid */
             record_id?: string | null;
         };
+        /** @description `POST /api/v1/admin/metadata/backups`. */
+        RequestBackupBody: {
+            /**
+             * @description Record a backup made by other means under this name instead of making
+             *     one here (pgBackRest, the database host's snapshot).
+             */
+            external_label?: string | null;
+        };
         /** @description A job a request queued. */
         RequestJob: {
             id: string;
@@ -68550,7 +68619,9 @@ export interface components {
             mfa_grace_days?: number | null;
             /**
              * @description Q5-T10: `inherit` (the deployment's `auth.mfa_policy`), `off`,
-             *     `optional` or `required`.
+             *     `optional` or `required`. On a role that grants `system.admin`,
+             *     `inherit` means `required`, and only a holder of `system.admin` may set
+             *     `off` or `optional`.
              */
             mfa_mode?: string | null;
             /** @description Q6-T1: holders may sign in with a passkey alone, no password. */
@@ -68576,6 +68647,12 @@ export interface components {
              */
             fields: components["schemas"]["BulkField"][];
             mode: components["schemas"]["BulkFieldMode"];
+        };
+        /** @description The fields a role may read in bulk (exports, lists of many records). */
+        RoleBulkFieldsDef: {
+            fields?: components["schemas"]["BulkField"][];
+            mode: components["schemas"]["BulkFieldMode"];
+            role: string;
         };
         /**
          * @description `role` — one role with its grants, entity access rows and
@@ -68784,22 +68861,6 @@ export interface components {
             user_count: number;
             /** Format: uuid */
             webportal_id: string;
-        };
-        /** @description Body of `POST /api/v1/admin/metadata/bundles/{name}/rollback`. */
-        RollbackBody: {
-            /**
-             * @description Same meaning as `import?mode=plan`'s `allow_retire`: without it, any
-             *     object present live (added by a version newer than `to_version`) but
-             *     absent from the target snapshot is reported `Blocked` rather than
-             *     retired.
-             */
-            allow_retire?: boolean;
-            /**
-             * @description The named bundle's [`super::model::Bundle::version`] to roll back to.
-             *     Must match a `succeeded` ledger row's stored `bundle.version` for this
-             *     `name` — i.e. a version that was itself successfully applied before.
-             */
-            to_version: string;
         };
         RollbackItemSummary: {
             /** Format: int32 */
@@ -73332,19 +73393,19 @@ export interface components {
             product_ref?: string | null;
             quantity: string;
         };
-        /**
-         * @description The result of one [`sync`] call. `approval_pending` mirrors
-         *     `routes::ApplyAccepted`'s field of the same name/meaning byte for byte —
-         *     deliberately, so `bundle-tool`'s `render::approval_request_id` (written
-         *     against `ApplyAccepted`'s shape) recognizes this reply too with no
-         *     special-casing.
-         */
+        /** @description The result of one [`sync`] call. */
         SyncOutcome: {
-            approval_pending: boolean;
+            /**
+             * @description Its ledger rows, to apply with
+             *     `POST /api/v1/admin/metadata/changesets/apply`.
+             */
+            apply_ids: string[];
             /** Format: uuid */
             approval_request_id?: string | null;
-            /** Format: uuid */
-            plan_id?: string | null;
+            /** @description What blocks it. */
+            blocked: string[];
+            /** @description The planned changeset, when there is one. */
+            changeset?: string | null;
             status: components["schemas"]["SyncStatus"];
         };
         /** @description What a sync did. */
@@ -74514,6 +74575,23 @@ export interface components {
             classification: string;
             entity: string;
         };
+        /** @description `POST …/changesets/undo`. */
+        UndoBody: {
+            /**
+             * Format: uuid
+             * @description The changeset to undo (`changeset_id` of its ledger rows).
+             */
+            changeset_id: string;
+            /** @description Only show the plan. */
+            dry_run?: boolean;
+            /**
+             * @description Remove new entities and fields although they hold records or values.
+             *     The data stays in the database and comes back with them.
+             */
+            hide_data?: boolean;
+            /** @description Leave what was changed again since as it is now, instead of refusing. */
+            keep_later_changes?: boolean;
+        };
         /**
          * @description B5-T3: one record's values before a bulk edit, and the row version the
          *     edit leaves it at.
@@ -74542,6 +74620,41 @@ export interface components {
             record_id: string;
             /** Format: int32 */
             seq: number;
+        };
+        /** @description What an undo left in place. */
+        UndoOutcome: {
+            /**
+             * Format: int64
+             * @description Values its undo has not put back.
+             */
+            left: number;
+            /**
+             * Format: uuid
+             * @description The changeset that undid it; null while it is not undone.
+             */
+            undone_by?: string | null;
+            /** @description The first 500 of them. */
+            values: components["schemas"]["LeftValue"][];
+        };
+        /** @description An undo planned as a changeset. */
+        UndoPlan: {
+            /** @description Nothing refuses the undo. */
+            applicable: boolean;
+            /** @description What was changed again since: `object: member`. */
+            changed_since: string[];
+            /**
+             * @description The generated document; null when nothing of the changeset is left to
+             *     undo, or while something refuses it.
+             */
+            changeset?: Record<string, never> | null;
+            /** @description New entities and fields that hold data an undo would hide. */
+            holds_data: string[];
+            kept: components["schemas"]["KeptObject"][];
+            plan?: null | components["schemas"]["ChangesetPlan"];
+            /** @description What an undo leaves in place, and why. */
+            stays: string[];
+            /** @description The changeset it undoes, `layer/scope/seq-name`. */
+            undoes: string;
         };
         /** @description An undo run and a page of its items. */
         UndoRunView: {
@@ -76267,6 +76380,18 @@ export interface components {
             supervisor_ref: string;
             time_zone?: string | null;
             working_days?: number[] | null;
+        };
+        /**
+         * @description A workflow as configuration carries it: the definition and its published
+         *     graph.
+         */
+        WorkflowDef: {
+            /** @description Absent when no version is published. */
+            graph?: Record<string, never> | null;
+            is_active?: boolean;
+            kind?: string;
+            logicalname: string;
+            name: string;
         };
         /** @description What moving the run would do. */
         WorkflowMovePreview: {
@@ -93185,6 +93310,8 @@ export interface operations {
                  *     `DEFAULT_PAGE_SIZE`.
                  */
                 page_size?: number;
+                /** @description A BCP-47 tag such as `ar-SA`; without it the rows carry no `label`. */
+                locale?: string;
             };
             header?: never;
             path?: never;
@@ -100943,6 +101070,107 @@ export interface operations {
             };
         };
     };
+    request_deployment_backup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestBackupBody"];
+            };
+        };
+        responses: {
+            /** @description Requested (poll it until `ready`), or recorded */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentBackup"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks system.admin and metadata.rollout */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A bad external_label */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_deployment_backup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Backup id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The backup */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentBackup"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks system.admin and metadata.rollout */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such backup */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     break_glass_status: {
         parameters: {
             query?: never;
@@ -101079,69 +101307,6 @@ export interface operations {
             };
         };
     };
-    rollback: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The target bundle's `Bundle.name` */
-                name: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RollbackBody"];
-            };
-        };
-        responses: {
-            /** @description Rollback plan queued, or approval request submitted */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApplyAccepted"];
-                };
-            };
-            /** @description Missing or invalid credentials */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Caller lacks the required privilege */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description No succeeded application of this bundle name/version exists in the ledger */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description The rollback plan has blocked entries (resolve them, or retry with allow_retire) */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     adopt_changesets: {
         parameters: {
             query?: never;
@@ -101260,7 +101425,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description A row is running or finished, or a contract row's expand phase has not succeeded */
+            /** @description A row is running or finished, a contract row's expand phase has not succeeded, or changeset_plan_stale */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -101269,7 +101434,58 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description backup_ref_required on the production profile, a phase mismatch, a blocked plan, or customer_tests_failed (blocking customer tests failed while customer_tests.require_pass_before_publish is on) */
+            /** @description backup_ref_required or backup_ref_invalid on the production profile, a phase mismatch, a blocked plan, or customer_tests_failed (blocking customer tests failed while customer_tests.require_pass_before_publish is on) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    plan_from_configuration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FromConfigurationBody"];
+            };
+        };
+        responses: {
+            /** @description The changeset and its plan, or neither when nothing differs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigurationPlan"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks system.admin and metadata.rollout */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a configuration this server reads, or it needs a newer server, a newer schema or a module that is off here */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -101457,6 +101673,125 @@ export interface operations {
             };
         };
     };
+    undo_changeset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UndoBody"];
+            };
+        };
+        responses: {
+            /** @description The undo, planned, or what refuses it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UndoPlan"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks system.admin and metadata.rollout */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such applied changeset */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Undone already, still running, or undo_not_kept */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A platform changeset */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    undo_outcome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The undone changeset */
+                changeset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What was not put back */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UndoOutcome"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks the required privilege */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description This server kept nothing of such a changeset */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     list_conflicts: {
         parameters: {
             query?: {
@@ -101598,7 +101933,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Success */
+            /** @description The last applied changeset and what changed since */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -101665,221 +102000,6 @@ export interface operations {
             };
         };
     };
-    import: {
-        parameters: {
-            query: {
-                /** @description `plan` or `apply`. */
-                mode: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ImportBody"];
-            };
-        };
-        responses: {
-            /** @description Plan computed and persisted (mode=plan) */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PlanResponse"];
-                };
-            };
-            /** @description Apply queued, or approval request submitted (mode=apply) */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApplyAccepted"];
-                };
-            };
-            /** @description Missing or invalid credentials */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Caller lacks the required privilege */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Plan not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Metadata changed since the plan, or the plan is not in the planned state */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request failed validation, or the plan has blocked entries */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    manifest: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Success */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MetadataManifest"];
-                };
-            };
-            /** @description Missing or invalid credentials */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Caller lacks the required privilege */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    list_plans: {
-        parameters: {
-            query?: {
-                /** @description Newest first; default 50, max 200. */
-                limit?: number;
-                /**
-                 * @description Filter to one status (e.g. `planned`/`queued` for "pending plans" in
-                 *     the lifecycle UI). Unset lists every status, as before.
-                 */
-                status?: components["schemas"]["PlanStatus"];
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Success */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaginatedResponse_PlanListItem"];
-                };
-            };
-            /** @description Missing or invalid credentials */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Caller lacks the required privilege */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_plan: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The plan */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Success */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PlanRow"];
-                };
-            };
-            /** @description Missing or invalid credentials */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Caller lacks the required privilege */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Plan not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     list_archive: {
         parameters: {
             query?: {
@@ -101887,7 +102007,7 @@ export interface operations {
                 entity?: string;
                 /** @description Field logical name (as archived). */
                 field?: string;
-                /** @description `field_deleted | conversion_nulled`. */
+                /** @description `field_deleted | conversion_nulled | value_replaced`. */
                 reason?: string;
                 /** @description Include restored rows (default false). */
                 include_restored?: boolean;
@@ -102777,7 +102897,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Success */
+            /** @description What was planned or queued */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -106308,6 +106428,55 @@ export interface operations {
             };
         };
     };
+    list_installed_packages: {
+        parameters: {
+            query?: {
+                /**
+                 * @description One-based (D-347): page 1 is the first page. Values below 1 are
+                 *     clamped up to 1 rather than rejected, matching the legacy lists.
+                 */
+                page?: number;
+                /**
+                 * @description Rows per page, clamped to `1..=MAX_PAGE_SIZE`. Defaults to
+                 *     `DEFAULT_PAGE_SIZE`.
+                 */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Installed packages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedResponse_InstalledPackage"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks the required privilege */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     list_package_catalogue: {
         parameters: {
             query?: {
@@ -106566,6 +106735,75 @@ export interface operations {
             };
         };
     };
+    install_package: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PackageInstallBody"];
+            };
+        };
+        responses: {
+            /** @description Installed, queued, or waiting for approval */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageInstallResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks the required privilege */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such planned install */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Already installed, or changeset_plan_stale */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The plan is blocked, or backup_ref_required on the production profile */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     get_partner_catalogue: {
         parameters: {
             query?: never;
@@ -106638,7 +106876,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The preview and the persisted plan */
+            /** @description The preview and the stored plan */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -106676,7 +106914,7 @@ export interface operations {
             };
         };
     };
-    plan_package_upgrade: {
+    upgrade_package: {
         parameters: {
             query?: never;
             header?: never;
@@ -106689,7 +106927,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The merge, and the persisted plan when there is one */
+            /** @description The merge, and the stored plan when it has no open conflicts */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -106811,7 +107049,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Uninstalled; the retiring plan queued when the data goes */
+            /** @description Uninstalled; the removal queued when the data goes */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -106856,7 +107094,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description An owned entity has no completed export, or the retiring plan is blocked */
+            /** @description An owned entity has no completed export, or the removal is blocked, or backup_ref_required on the production profile */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -143190,6 +143428,15 @@ export interface operations {
             };
             /** @description Caller lacks marketing_deliverability_policy.read */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The marketing pack is not installed */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

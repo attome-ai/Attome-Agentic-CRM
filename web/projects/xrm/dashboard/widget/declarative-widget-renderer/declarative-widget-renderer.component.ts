@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { LangService, LocalDatePipe, LocalNumberPipe } from '@attome/base';
 
 import type {
@@ -46,7 +46,8 @@ export class DeclarativeWidgetRendererComponent {
   readonly rows = input<Record<string, unknown>[]>([]);
   readonly loading = input(false);
   readonly error = input<string | null>(null);
-  readonly emptyMessage = input('No records found.');
+  protected readonly noRecords = computed(() => this.lang.translate('recordTools.noRecords'));
+  readonly emptyMessage = input<string | null>(null);
 
   // Dashboard 10/10 Phase 4.5: an `action` link renders as plain text. No host
   // ever invoked the action it named, so a button would promise something

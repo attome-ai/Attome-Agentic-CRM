@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
-import { ApiError } from '@attome/base';
+import { TranslatePipe, ApiError } from '@attome/base';
 import { ContentPublicService, PublicPageView } from '../services/content-public.service';
 import { ContentBlockViewComponent } from '../content-block-view/content-block-view.component';
 
@@ -16,7 +16,7 @@ import { ContentBlockViewComponent } from '../content-block-view/content-block-v
 @Component({
   selector: 'attome-content-page-view',
   standalone: true,
-  imports: [ContentBlockViewComponent],
+  imports: [TranslatePipe, ContentBlockViewComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./content-page-view.component.css'],
   templateUrl: './content-page-view.component.html',

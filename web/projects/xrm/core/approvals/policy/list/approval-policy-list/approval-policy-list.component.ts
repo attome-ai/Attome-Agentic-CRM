@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@ang
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { ApiError } from '@attome/base';
+import { TranslatePipe, ApiError } from '@attome/base';
 
 import {
   ApprovalPolicy, ApprovalStep, OnTimeout, StepMode, ApprovalsAdminService,
@@ -43,7 +43,7 @@ function emptyStep(): StepDraft {
   selector:   'xrm-approval-policy-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [DatePipe, FormsModule, RouterLink],
+  imports:    [TranslatePipe, DatePipe, FormsModule, RouterLink],
   styleUrls:  ['../../../../../styles/admin-page.css', './approval-policy-list.component.css'],
   templateUrl: './approval-policy-list.component.html',
 })

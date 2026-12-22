@@ -2,10 +2,9 @@
   <header class="as__header">
     <div class="as__header-icon"><i class="las la-heartbeat" aria-hidden="true"></i></div>
     <div>
-      <h1 class="as__title">Live agent sessions</h1>
+      <h1 class="as__title">{{ 'pages.liveAgentSessions' | translate }}</h1>
       <p class="as__hint">
-        Every session the platform is running, with the ceiling and the grants it actually holds right
-        now — snapshotted when it started. Pause, resume or kill a session here.
+        {{ 'pages.everySessionThePlatformIsRunning' | translate }}
       </p>
     </div>
   </header>
@@ -24,12 +23,10 @@
     <i class="las la-exclamation-triangle" aria-hidden="true"></i>
     <div>
       <strong>
-        Editing an agent policy — its ceiling, its capability packs, or its explicit grants — applies
-        to the NEXT session only.
+        {{ 'pages.editingAnAgentPolicyItsCeiling' | translate }}
       </strong>
       <p>
-        A session that is already running keeps the ceiling and the grants it started with. To remove a
-        capability from a running session NOW, pause or kill it here.
+        {{ 'pages.aSessionThatIsAlreadyRunning' | translate }}
       </p>
       <p>{{ 'agentSessions.retrievalModeNotice' | translate }}</p>
     </div>
@@ -37,27 +34,26 @@
 
   <p class="as__privnote">
     <i class="las la-lock" aria-hidden="true"></i>
-    This page and the three supervisor actions are gated on <code>ai_agent.supervise</code>. A 403
-    means your account does not hold it — ask an administrator to grant it, or have them act here.
+    {{ 'pages.thisPageAndTheThreeSupervisor' | translate }} <code>ai_agent.supervise</code>{{ 'pages.a403MeansYourAccountDoes' | translate }}
   </p>
 
   <div class="as__toolbar">
     <div class="as__field">
-      <label for="as-status">Status</label>
+      <label for="as-status">{{ 'formPages.status' | translate }}</label>
       <select id="as-status" [ngModel]="status()" (ngModelChange)="changeStatus($event)">
         @for (filter of statusFilters; track filter.value) {
-          <option [value]="filter.value">{{ filter.label }}</option>
+          <option [value]="filter.value">{{ filter.label | translate }}</option>
         }
       </select>
     </div>
     <div class="as__field as__field--grow">
-      <label for="as-reason">Reason for the next pause / resume / kill (optional)</label>
+      <label for="as-reason">{{ 'pages.reasonForTheNextPauseResume' | translate }}</label>
       <input id="as-reason" type="text" [ngModel]="reason()" (ngModelChange)="reason.set($event)"
-             placeholder="Recorded with the action, e.g. “suspected prompt injection”" />
+             [placeholder]="'pages.recordedWithTheActionEG' | translate" />
     </div>
     <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm" [disabled]="loading()" (click)="load()">
       <i class="las la-sync" aria-hidden="true"></i>
-      {{ loading() ? 'Loading…' : 'Refresh' }}
+      {{ loading() ? ('formPages.loading' | translate) : ('pages.refresh' | translate) }}
     </button>
   </div>
 
@@ -71,8 +67,7 @@
     <div class="xf-error-banner" role="alert">
       <i class="las la-lock" aria-hidden="true"></i>
       <span>
-        Your account does not hold <code>ai_agent.supervise</code>, so live sessions cannot be read
-        or acted on from here. Nothing has been changed.
+        {{ 'pages.yourAccountDoesNotHold' | translate }} <code>ai_agent.supervise</code>{{ 'pages.soLiveSessionsCannotBeRead' | translate }}
       </span>
     </div>
   } @else if (error()) {
@@ -83,35 +78,33 @@
   } @else if (loading()) {
     <div class="xf-loading" role="status">
       <i class="las la-circle-notch" style="animation:xf-spin .9s linear infinite" aria-hidden="true"></i>
-      Loading live sessions…
+      {{ 'pages.loadingLiveSessions' | translate }}
     </div>
   } @else if (sessions().length === 0) {
     <p class="xf-empty">
-      No sessions match this filter. Sessions appear here as agents start them, and leave the view as
-      their status changes.
+      {{ 'pages.noSessionsMatchThisFilterSessions' | translate }}
     </p>
   } @else {
     <div class="xf-table-wrap">
       <table class="xf-table as__table">
         <caption class="as__caption">
-          {{ total() }} session{{ total() === 1 ? '' : 's' }} matching this filter, page {{ page() }} of
-          {{ totalPages() }}. Ceiling and grants are the values the session started with.
+          {{ 'pages.sessionMatchingThisFilterPageOf' | translate: { total: total(), page: page(), totalPages: totalPages() } }}
         </caption>
         <thead>
           <tr>
-            <th scope="col">Session</th>
-            <th scope="col">Status</th>
-            <th scope="col">Effective ceiling</th>
-            <th scope="col">Grants — as snapshotted at start</th>
+            <th scope="col">{{ 'pages.session' | translate }}</th>
+            <th scope="col">{{ 'formPages.status' | translate }}</th>
+            <th scope="col">{{ 'pages.effectiveCeiling' | translate }}</th>
+            <th scope="col">{{ 'pages.grantsAsSnapshottedAtStart' | translate }}</th>
             <th scope="col">
               {{ 'agentSessions.colRetrieval' | translate }}
               <span class="as__thnote">{{ 'agentSessions.colRetrievalNote' | translate }}</span>
             </th>
             <th scope="col">
-              Pack provenance
-              <span class="as__thnote">provenance only, never authorization</span>
+              {{ 'pages.packProvenance' | translate }}
+              <span class="as__thnote">{{ 'pages.provenanceOnlyNeverAuthorization' | translate }}</span>
             </th>
-            <th scope="col">Actions</th>
+            <th scope="col">{{ 'pages.actions' | translate }}</th>
           </tr>
         </thead>
         <tbody>
@@ -120,12 +113,12 @@
               <th scope="row" class="as__rowhead">
                 <div class="as__cellstack">
                   <span class="as__sid">{{ shortId(session.id) }}</span>
-                  <span class="as__meta">owner {{ shortId(session.owner_user_id) }}</span>
-                  <span class="as__meta">surface {{ session.surface }}</span>
+                  <span class="as__meta">{{ 'pages.owner' | translate: { owner_user_id: shortId(session.owner_user_id) } }}</span>
+                  <span class="as__meta">{{ 'pages.surface' | translate: { surface: session.surface } }}</span>
                   @if (session.agent_definition_ref) {
-                    <span class="as__meta">agent {{ shortId(session.agent_definition_ref) }}</span>
+                    <span class="as__meta">{{ 'pages.agent' | translate: { agent_definition_ref: shortId(session.agent_definition_ref) } }}</span>
                   }
-                  <span class="as__meta">started {{ session.started_at | localDate: { dateStyle: 'short', timeStyle: 'short' } }}</span>
+                  <span class="as__meta">{{ 'pages.started' | translate: { started_at: (session.started_at | localDate: { dateStyle: 'short', timeStyle: 'short' }) } }}</span>
                 </div>
               </th>
 
@@ -137,23 +130,23 @@
                 </span>
                 @if (session.tainted) {
                   <span class="as__tainted"
-                        title="This session's context is tainted; the gate is stricter on every call it makes.">
-                    tainted
+                        [title]="'pages.thisSessionsContextIsTaintedThe' | translate">
+                    {{ 'pages.tainted' | translate }}
                   </span>
                 }
               </td>
 
               <td>
                 <span class="as__ceiling">{{ session.risk_ceiling }}</span>
-                <span class="as__meta">snapshot at start</span>
+                <span class="as__meta">{{ 'pages.snapshotAtStart' | translate }}</span>
               </td>
 
               <td>
                 @let grants = grantState(session);
                 @if (grants === 'unrestricted') {
-                  <span class="as__muted">Not narrowed by list — whatever the ceiling permits</span>
+                  <span class="as__muted">{{ 'pages.notNarrowedByListWhateverThe' | translate }}</span>
                 } @else if (grants === 'nothing') {
-                  <strong class="as__nothing">Nothing — this session is explicitly granted no actions</strong>
+                  <strong class="as__nothing">{{ 'pages.nothingThisSessionIsExplicitlyGranted' | translate }}</strong>
                 } @else if (grants === 'listed') {
                   <span class="as__chips">
                     @for (id of grantIds(session); track id) {
@@ -162,7 +155,7 @@
                   </span>
                 } @else {
                   <span class="as__muted">
-                    Unreadable allow-list value — re-read this row before acting on it.
+                    {{ 'pages.unreadableAllowListValueReRead' | translate }}
                   </span>
                 }
               </td>
@@ -187,11 +180,11 @@
                 @if (refs === null) {
                   <span class="as__muted">—</span>
                 } @else if (refs.length === 0) {
-                  <span class="as__muted">No packs recorded</span>
+                  <span class="as__muted">{{ 'pages.noPacksRecorded' | translate }}</span>
                 } @else {
                   <span class="as__chips">
                     @for (ref of refs; track ref.id) {
-                      <span class="as__chip as__chip--pack">pack {{ shortId(ref.id) }} v{{ ref.row_version }}</span>
+                      <span class="as__chip as__chip--pack">{{ 'pages.packV' | translate: { id: shortId(ref.id), row_version: ref.row_version } }}</span>
                     }
                   </span>
                 }
@@ -200,26 +193,25 @@
               <td class="xf-cell-actions as__actions">
                 @if (killConfirmId() === session.id) {
                   <p class="as__killwarn" role="alert">
-                    Kill is final: this session is <strong>not resumable</strong> and must be started
-                    fresh. It stops immediately.
+                    {{ 'pages.killIsFinalThisSessionIs' | translate }} <strong>{{ 'pages.notResumable' | translate }}</strong> {{ 'pages.andMustBeStartedFreshIt' | translate }}
                   </p>
                   <button type="button" class="xf-btn xf-btn-sm as__danger"
                           [disabled]="busyId() === session.id" (click)="confirmKill(session)">
-                    Confirm kill
+                    {{ 'pages.confirmKill' | translate }}
                   </button>
                   <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm" (click)="cancelKill()">
-                    Cancel
+                    {{ 'formPages.cancel' | translate }}
                   </button>
                 } @else {
                   <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm"
                           [disabled]="!canPause(session) || busyId() === session.id"
-                          (click)="pause(session)">Pause</button>
+                          (click)="pause(session)">{{ 'pages.pause' | translate }}</button>
                   <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm"
                           [disabled]="!canResume(session) || busyId() === session.id"
-                          (click)="resume(session)">Resume</button>
+                          (click)="resume(session)">{{ 'pages.resume' | translate }}</button>
                   <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm as__danger-outline"
                           [disabled]="!canKill(session) || busyId() === session.id"
-                          (click)="askKill(session)">Kill…</button>
+                          (click)="askKill(session)">{{ 'pages.kill' | translate }}</button>
                   <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm"
                           [attr.aria-expanded]="traceFor() === session.id"
                           (click)="toggleTrace(session)">{{ 'agentSessions.trace' | translate }}</button>
@@ -232,7 +224,7 @@
                             (click)="openRollback(session)">{{ 'agentSessions.rollback.button' | translate }}</button>
                   }
                   <p class="as__refnote">
-                    Takes effect now. Editing the policy does not — it reaches the next session only.
+                    {{ 'pages.takesEffectNowEditingThePolicy' | translate }}
                   </p>
                 }
               </td>
@@ -357,10 +349,10 @@
     @if (totalPages() > 1) {
       <div class="as__pager">
         <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm"
-                [disabled]="page() <= 1 || loading()" (click)="previousPage()">Previous</button>
-        <span class="as__pagemeta">Page {{ page() }} of {{ totalPages() }} — {{ total() }} sessions</span>
+                [disabled]="page() <= 1 || loading()" (click)="previousPage()">{{ 'pages.previous' | translate }}</button>
+        <span class="as__pagemeta">{{ 'pages.pageOfSessions' | translate: { page: page(), totalPages: totalPages(), total: total() } }}</span>
         <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm"
-                [disabled]="page() >= totalPages() || loading()" (click)="nextPage()">Next</button>
+                [disabled]="page() >= totalPages() || loading()" (click)="nextPage()">{{ 'pages.next' | translate }}</button>
       </div>
     }
   }

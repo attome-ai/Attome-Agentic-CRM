@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { ApiError, SdkService } from '@attome/base';
+import { TranslatePipe, ApiError, SdkService } from '@attome/base';
 import { MySessionsComponent } from './my-sessions.component';
 
 interface SecurityContext {
@@ -12,7 +12,7 @@ interface SecurityContext {
   selector:   'xrm-my-access',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MySessionsComponent],
+  imports: [TranslatePipe, MySessionsComponent],
   styleUrls:  ['../../../styles/admin-page.css', './my-access.component.css'],
   templateUrl: './my-access.component.html',
 })

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { ApiError } from '@attome/base';
-import { FeatureFlagPolicy, FeatureFlagsService, FeatureFlagView } from '@attome/xrm/core/admin/data';
+import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { FeatureFlagPolicy, FeatureFlagsService, FeatureFlagView, humanise, settingName } from '@attome/xrm/core/admin/data';
 
 /**
  * Module Management > Feature Flags (M95, D-430). Deployment default and
@@ -15,12 +15,14 @@ import { FeatureFlagPolicy, FeatureFlagsService, FeatureFlagView } from '@attome
 @Component({
   selector: 'xrm-feature-flags-admin',
   standalone: true,
+  imports: [TranslatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['../../../../styles/admin-page.css', './feature-flags-admin.component.css'],
   templateUrl: './feature-flags-admin.component.html',
 })
 export class FeatureFlagsAdminComponent {
   private readonly service = inject(FeatureFlagsService);
+  private readonly lang = inject(LangService);
 
   readonly loading = signal(true);
   readonly savingKey = signal<string | null>(null);
@@ -41,14 +43,22 @@ export class FeatureFlagsAdminComponent {
         this.loading.set(false);
       },
       error: (err: ApiError) => {
-        this.error.set(err.message);
+        this.error.set(this.lang.errorText(err));
         this.loading.set(false);
       },
     });
   }
 
+  readonly humanise = humanise;
+
+  /** The flag's name in the interface language. */
+  name(key: string): string {
+    return settingName(`feature.${key}`, this.lang.current());
+  }
+
   requiresLabel(item: FeatureFlagView): string {
-    return item.requires.length ? `Requires: ${item.requires.join(', ')}` : '';
+    return item.requires.length
+      ? this.lang.translate('featureFlags.requires', { flags: item.requires.map(k => this.name(k)).join(', ') }) : '';
   }
 
   percentageValue(item: FeatureFlagView): string {
@@ -88,7 +98,7 @@ export class FeatureFlagsAdminComponent {
         this.service.refresh().subscribe();
       },
       error: (err: ApiError) => {
-        this.error.set(err.message);
+        this.error.set(this.lang.errorText(err));
         this.savingKey.set(null);
       },
     });

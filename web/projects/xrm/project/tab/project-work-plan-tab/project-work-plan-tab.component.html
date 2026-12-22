@@ -1,5 +1,5 @@
 @if (loading()) {
-  <p class="pm-state-msg">Loading work plan…</p>
+  <p class="pm-state-msg">{{ 'pages.loadingWorkPlan' | translate }}</p>
 } @else if (error()) {
   <p class="pm-state-msg pm-state-error">{{ error() }}</p>
 } @else {
@@ -7,39 +7,39 @@
     <header class="pm-panel-header pm-wp-header">
       <div>
         <i class="las la-sitemap"></i>
-        <h3>Enterprise Work Plan</h3>
-        <p class="pm-panel-subtitle">Hierarchical WBS &middot; point-weighted progress &middot; phase rollups</p>
+        <h3>{{ 'pages.enterpriseWorkPlan' | translate }}</h3>
+        <p class="pm-panel-subtitle">{{ 'pages.hierarchicalWbsPointWeightedProgressPhase' | translate }}</p>
       </div>
       <div class="pm-wp-actions">
-        <button type="button" class="pm-btn" (click)="expandAll()">Expand all</button>
-        <button type="button" class="pm-btn" (click)="collapseAll()">Collapse</button>
+        <button type="button" class="pm-btn" (click)="expandAll()">{{ 'formPages.expandAll' | translate }}</button>
+        <button type="button" class="pm-btn" (click)="collapseAll()">{{ 'pages.collapse' | translate }}</button>
       </div>
     </header>
 
     @if (summary(); as s) {
       <div class="pm-wp-summary">
         <div class="pm-wp-summary-item pm-wp-summary-main">
-          <span class="pm-tile-label">Project completion</span>
+          <span class="pm-tile-label">{{ 'pages.projectCompletion' | translate }}</span>
           <span class="pm-tile-value">{{ s.weighted_progress_pct }}%</span>
           <div class="pm-progress-bar"><div class="pm-progress-fill" [style.width.%]="s.weighted_progress_pct"></div></div>
         </div>
         <div class="pm-wp-summary-item">
-          <span class="pm-tile-label">Points</span>
+          <span class="pm-tile-label">{{ 'pages.points' | translate }}</span>
           <span class="pm-tile-value">{{ s.points_completed }} / {{ s.points_total }}</span>
-          <span class="pm-tile-caption">completed / total</span>
+          <span class="pm-tile-caption">{{ 'pages.completedTotal' | translate }}</span>
         </div>
         <div class="pm-wp-summary-item">
-          <span class="pm-tile-label">Work items</span>
+          <span class="pm-tile-label">{{ 'pages.workItems' | translate }}</span>
           <span class="pm-tile-value">{{ s.work_items_done }} / {{ s.work_items_actionable }}</span>
-          <span class="pm-tile-caption">done / actionable</span>
+          <span class="pm-tile-caption">{{ 'pages.doneActionable' | translate }}</span>
         </div>
         <div class="pm-wp-summary-item">
-          <span class="pm-tile-label">Blocked points</span>
+          <span class="pm-tile-label">{{ 'pages.blockedPoints' | translate }}</span>
           <span class="pm-tile-value">{{ s.points_blocked }}</span>
-          <span class="pm-tile-caption">delivery exposure</span>
+          <span class="pm-tile-caption">{{ 'pages.deliveryExposure' | translate }}</span>
         </div>
         <div class="pm-wp-summary-item">
-          <span class="pm-tile-label">Forecast</span>
+          <span class="pm-tile-label">{{ 'pages.forecast' | translate }}</span>
           <span class="pm-tile-value pm-forecast">{{ formatDate(s.forecast_date) }}</span>
           <span class="pm-tile-caption">{{ forecastCaption(s) }}</span>
         </div>
@@ -47,20 +47,20 @@
     }
 
     <div class="pm-view-toggle">
-      <button type="button" class="pm-view-btn" [class.pm-view-btn-active]="view() === 'wbs'" (click)="view.set('wbs')">WBS</button>
+      <button type="button" class="pm-view-btn" [class.pm-view-btn-active]="view() === 'wbs'" (click)="view.set('wbs')">{{ 'pages.wbs' | translate }}</button>
       <button type="button" class="pm-view-btn" [class.pm-view-btn-active]="view() === 'timeline'" (click)="view.set('timeline')" data-view-timeline>{{ 'projectGantt.title' | translate }}</button>
-      <button type="button" class="pm-view-btn" disabled title="Board view is not built yet">Board</button>
+      <button type="button" class="pm-view-btn" disabled [title]="'pages.boardViewIsNotBuiltYet' | translate">{{ 'pages.board' | translate }}</button>
     </div>
 
     @if (view() === 'timeline') {
       <attome-project-gantt [projectId]="projectId()" />
     } @else if (rootItems().length === 0) {
-      <p class="pm-state-msg">No work items yet.</p>
+      <p class="pm-state-msg">{{ 'pages.noWorkItemsYet' | translate }}</p>
     } @else {
       <div class="pm-wbs-table">
         <div class="pm-wbs-row pm-wbs-head">
-          <span>Work item</span><span>Points</span><span>Status</span>
-          <span>Owner</span><span>Progress</span><span>Start</span><span>Due</span>
+          <span>{{ 'pages.workItem' | translate }}</span><span>{{ 'pages.points' | translate }}</span><span>{{ 'formPages.status' | translate }}</span>
+          <span>{{ 'pages.owner3' | translate }}</span><span>{{ 'pages.progress' | translate }}</span><span>{{ 'pages.start' | translate }}</span><span>{{ 'pages.due' | translate }}</span>
         </div>
         <ul class="pm-wbs-tree" role="tree">
           @for (node of rootItems(); track node.id) {
@@ -79,7 +79,7 @@
           <span class="pm-wbs-name-cell">
             @if (hasChildren(node.id)) {
               <button type="button" class="pm-caret-btn"
-                      [attr.aria-label]="isExpanded(node.id) ? 'Collapse' : 'Expand'"
+                      [attr.aria-label]="isExpanded(node.id) ? ('pages.collapse' | translate) : ('pages.expand' | translate)"
                       (click)="toggleExpand(node.id)">
                 <i class="las" [class.la-caret-right]="!isExpanded(node.id)" [class.la-caret-down]="isExpanded(node.id)"></i>
               </button>
@@ -113,14 +113,14 @@
   <section class="pm-panel pm-phase-panel">
     <header class="pm-panel-header">
       <i class="las la-chart-bar"></i>
-      <h3>Phase Performance</h3>
+      <h3>{{ 'pages.phasePerformance' | translate }}</h3>
     </header>
     <div class="pm-phase-list">
       @for (node of rootItems(); track node.id) {
         <div class="pm-phase-row">
           <div class="pm-phase-row-head">
             <span>{{ node.name }}</span>
-            <span>{{ node.progress_pct }}% &middot; {{ node.points_completed }}/{{ node.points_total }} pts</span>
+            <span>{{ 'pages.pts' | translate: { progress_pct: node.progress_pct, points_completed: node.points_completed, points_total: node.points_total } }}</span>
           </div>
           <div class="pm-progress-bar"><div class="pm-progress-fill" [style.width.%]="node.progress_pct"></div></div>
         </div>
@@ -131,8 +131,8 @@
   <section class="pm-panel pm-activity-panel">
     <header class="pm-panel-header">
       <i class="las la-history"></i>
-      <h3>Work Plan Activity</h3>
+      <h3>{{ 'pages.workPlanActivity' | translate }}</h3>
     </header>
-    <p class="pm-state-msg">Activity feed not yet available — no event log is wired up for work items yet.</p>
+    <p class="pm-state-msg">{{ 'pages.activityFeedNotYetAvailableNo' | translate }}</p>
   </section>
 }

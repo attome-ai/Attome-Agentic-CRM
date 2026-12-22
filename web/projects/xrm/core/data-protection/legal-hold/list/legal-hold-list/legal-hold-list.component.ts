@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ApiError } from '@attome/base';
+import { TranslatePipe, ApiError } from '@attome/base';
 
 import { DataProtectionAdminService, LegalHoldItem } from '../../../services/data-protection-admin.service';
 
@@ -16,7 +16,7 @@ import { DataProtectionAdminService, LegalHoldItem } from '../../../services/dat
   selector:   'xrm-legal-hold-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [FormsModule, DatePipe],
+  imports:    [TranslatePipe, FormsModule, DatePipe],
   styleUrls:  ['../../../../../styles/admin-page.css', './legal-hold-list.component.css'],
   templateUrl: './legal-hold-list.component.html',
 })

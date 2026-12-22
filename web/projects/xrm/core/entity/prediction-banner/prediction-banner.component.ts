@@ -1,3 +1,4 @@
+import { TranslatePipe } from '@attome/base';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
 import { Prediction, PredictionsService } from '@attome/xrm/core/admin/data';
 
@@ -16,6 +17,7 @@ import { Prediction, PredictionsService } from '@attome/xrm/core/admin/data';
  * "nothing to look up yet" posture `DuplicateBannerComponent` takes.
  */
 @Component({
+  imports: [TranslatePipe],
   selector: 'xrm-prediction-banner',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -319,7 +319,7 @@ pub async fn authn(State(state): State<AppState>, mut req: Request, next: Next) 
                 // policy or `FLUSHDB` is ever pointed at. The epoch check just
                 // below deliberately stays on `state.redis`: a miss there
                 // re-reads Postgres, so absence is safe.
-                if revocation::is_revoked(
+                if let Err(e) = revocation::check(
                     revocation::RevocationStore::choose(&state.redis_coordination, &state.db),
                     claims.jti,
                 )
@@ -327,9 +327,13 @@ pub async fn authn(State(state): State<AppState>, mut req: Request, next: Next) 
                 {
                     // P-observability-completion — SecurityAnomalyRateHigh
                     // alert source; no-op if no recorder was ever installed.
-                    metrics::counter!("security_rejection_total", "reason" => "revoked_token")
-                        .increment(1);
-                    return refuse(AppError::Unauthorized, "revoked_token");
+                    // A store that did not answer is an outage (503), not a
+                    // revoked token, and is not counted as one.
+                    if matches!(e, AppError::Unauthorized) {
+                        metrics::counter!("security_rejection_total", "reason" => "revoked_token")
+                            .increment(1);
+                    }
+                    return refuse(e, "revoked_token");
                 }
                 // D-113 Phase 2 (wired D-121; P-session-refresh-hardening,
                 // D-129): a disabled account's already-issued, not-yet-
@@ -347,8 +351,10 @@ pub async fn authn(State(state): State<AppState>, mut req: Request, next: Next) 
                 if let Err(e) =
                     epoch::check(&state.redis, &state.db, claims.sub, claims.epoch).await
                 {
-                    metrics::counter!("security_rejection_total", "reason" => "epoch_stale")
-                        .increment(1);
+                    if matches!(e, AppError::Unauthorized) {
+                        metrics::counter!("security_rejection_total", "reason" => "epoch_stale")
+                            .increment(1);
+                    }
                     return refuse(e, "epoch_stale");
                 }
                 // M03 gap 2 / D-434: role-scoped IP allow-list, checked last

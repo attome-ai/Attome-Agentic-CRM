@@ -1,13 +1,14 @@
 import { NgComponentOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnChanges, Type, computed, inject, input, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { ApiError } from '@attome/base';
+import { TranslatePipe, ApiError } from '@attome/base';
 import { EntityRecordResponse, EntityRouteRegistry, EntityService, entityListRoute } from '@attome/xrm/core/entity';
 import { RelatedGridComponent } from '@attome/xrm/core/entity/tabs';
 import { MissingFormPageComponent } from '@attome/xrm/core/entity/dispatcher';
 import { ProjectChangeRequestsTabComponent } from '../../tab/project-change-requests-tab/project-change-requests-tab.component';
 import { ProjectOverviewTabComponent } from '../../tab/project-overview-tab/project-overview-tab.component';
 import { ProjectWorkPlanTabComponent } from '../../tab/project-work-plan-tab/project-work-plan-tab.component';
+import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
 
 const PROJECT_ENTITY = 'attome_project';
 
@@ -46,7 +47,7 @@ const TABS: TabDef[] = [
   selector: 'attome-project-detail-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
+  imports: [ShippedNamePipe, TranslatePipe, 
     NgComponentOutlet,
     RelatedGridComponent,
     ProjectOverviewTabComponent,

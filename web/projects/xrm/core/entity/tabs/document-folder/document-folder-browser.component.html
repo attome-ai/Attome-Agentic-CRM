@@ -22,14 +22,14 @@
         </ul>
       </main>
     </div>
-    <p class="xdf-status"><i class="las la-circle-notch" style="animation:xdf-spin .9s linear infinite"></i> Loading…</p>
+    <p class="xdf-status"><i class="las la-circle-notch" style="animation:xdf-spin .9s linear infinite"></i> {{ 'formPages.loading' | translate }}</p>
   } @else {
     @if (error()) {
       <p class="xdf-status xdf-status-error">{{ error() }}</p>
     }
 
     @if (tiles().length === 0 && rows().length === 0 && !canUploadHere()) {
-      <p class="xdf-status">Nothing here yet.</p>
+      <p class="xdf-status">{{ 'formPages.nothingHereYet' | translate }}</p>
     }
 
     @if (uploadState() === 'error' || (uploadState() === 'idle' && uploadMessage())) {
@@ -54,7 +54,7 @@
       <button type="button" class="xdf-location" [class.xdf-location-active]="!curFolderValue()"
               (click)="goToRecordRoot(); $event.stopPropagation()"
               (contextmenu)="openRootMenu($event)">
-        <i class="las la-folder"></i><span>Root Directory</span>
+        <i class="las la-folder"></i><span>{{ 'formPages.rootDirectory' | translate }}</span>
       </button>
       @if (canShowFolderTree()) {
         <ul class="xdf-tree" role="tree">
@@ -137,7 +137,7 @@
             <span class="xdf-text xdf-name" [title]="tile.label">{{ tile.label }}</span>
             <time class="xdf-created">--</time>
             <time class="xdf-modified">--</time>
-            <span class="xdf-size">{{ tile.count }} item{{ tile.count === 1 ? '' : 's' }}</span>
+            <span class="xdf-size">{{ 'formPages.item' | translate: { count: tile.count } }}</span>
           </li>
         }
         @case ('busy') {
@@ -147,7 +147,7 @@
                [style.animation]="uploadState() === 'uploading' ? 'xdf-spin .9s linear infinite' : null"></i>
             <span class="xdf-text xdf-name" [title]="uploadingName()">
               @switch (uploadState()) {
-                @case ('processing') { Scanning {{ uploadingName() }}… }
+                @case ('processing') { {{ 'formPages.scanning2' | translate: { uploadingName: uploadingName() } }} }
                 @default { {{ uploadingName() }} }
               }
             </span>
@@ -172,7 +172,7 @@
             <span class="xdf-text xdf-name" [title]="isFailed(row) ? row.name + ' — upload never completed' : row.name">{{ row.name }}</span>
             @if (row.source_field) {
               <span class="xdf-badge" [title]="'Synced from the ' + row.source_field + ' field'">
-                synced · {{ row.source_field }}
+                {{ 'formPages.synced' | translate: { source_field: row.source_field } }}
               </span>
             } @else if (isFailed(row)) {
               <span class="xdf-badge xdf-badge-failed" [title]="'documents.uploadFailedTitle' | translate">
@@ -184,7 +184,7 @@
             <span class="xdf-size">{{ formatSize(row.size_bytes) }}</span>
             <button type="button" class="xdf-action" (click)="download(row)"
                     [disabled]="isFailed(row) || downloadingId() === row.id">
-              {{ downloadingId() === row.id ? 'Preparing…' : 'Download' }}
+              {{ downloadingId() === row.id ? ('formPages.preparing' | translate) : ('formPages.download' | translate) }}
             </button>
             @if (!row.source_field) {
               <button type="button" class="xdf-remove" [title]="'documents.remove' | translate" [attr.aria-label]="'documents.remove' | translate"
@@ -214,28 +214,28 @@
       <div class="xdf-menu" [style.left.px]="menu.x" [style.top.px]="menu.y"
            (click)="$event.stopPropagation()">
         <button type="button" (click)="addNewDocument()" [disabled]="!pasteTarget()">
-          <i class="las la-plus"></i> New document
+          <i class="las la-plus"></i> {{ 'formPages.newDocument' | translate }}
         </button>
         <button type="button" (click)="addNewFolder()" [disabled]="!canCreateFolder()">
-          <i class="las la-folder"></i> New folder
+          <i class="las la-folder"></i> {{ 'formPages.newFolder' | translate }}
         </button>
         <div></div>
         <button type="button" (click)="cutSelection()" [disabled]="!canChangeSelection()">
-          <i class="las la-cut"></i> Cut
+          <i class="las la-cut"></i> {{ 'formPages.cut' | translate }}
         </button>
         <button type="button" (click)="copySelection()" [disabled]="!canChangeSelection()">
-          <i class="las la-copy"></i> Copy
+          <i class="las la-copy"></i> {{ 'formPages.copy' | translate }}
         </button>
         <button type="button" (click)="pasteIntoMenuFolder()" [disabled]="!clipboardIds().size || !pasteTarget()">
-          <i class="las la-paste"></i> Paste
+          <i class="las la-paste"></i> {{ 'formPages.paste' | translate }}
         </button>
         <div></div>
         <button type="button" (click)="renameSelected()" [disabled]="!canRenameSelection()">
-          <i class="las la-edit"></i> Rename
+          <i class="las la-edit"></i> {{ 'formPages.rename' | translate }}
         </button>
         <div></div>
         <button type="button" class="xdf-danger" (click)="deleteSelection()" [disabled]="!canChangeSelection()">
-          <i class="las la-trash"></i> Delete
+          <i class="las la-trash"></i> {{ 'formPages.delete' | translate }}
         </button>
       </div>
     }
@@ -250,7 +250,7 @@
                [attr.aria-valuenow]="uploadProgress()">
             <div class="xdf-fill" [style.width.%]="uploadProgress()"></div>
             <i class="las la-upload xdf-icon"></i>
-            <span class="xdf-text">Uploading {{ uploadingName() }}…</span>
+            <span class="xdf-text">{{ 'formPages.uploading' | translate: { uploadingName: uploadingName() } }}</span>
             <span class="xdf-pct">{{ uploadProgress() }}%</span>
           </div>
         }
@@ -258,7 +258,7 @@
           <div class="xdf-row xdf-row-busy" aria-live="polite">
             <div class="xdf-fill xdf-fill-pulse"></div>
             <i class="las la-shield-alt xdf-icon"></i>
-            <span class="xdf-text">Scanning {{ uploadingName() }} for malware…</span>
+            <span class="xdf-text">{{ 'formPages.scanningForMalware' | translate: { uploadingName: uploadingName() } }}</span>
           </div>
         }
         @default {
@@ -271,7 +271,7 @@
                (keydown.enter)="fileInput.click()"
                (keydown.space)="fileInput.click(); $event.preventDefault()">
             <i class="las la-file xdf-icon"></i>
-            <span class="xdf-text">Drag files here, paste, or click to browse</span>
+            <span class="xdf-text">{{ 'formPages.dragFilesHerePasteOrClick' | translate }}</span>
           </div>
           <input #fileInput type="file" multiple class="xdf-native"
                  (change)="onFilesSelected($any($event.target).files); fileInput.value = ''" />

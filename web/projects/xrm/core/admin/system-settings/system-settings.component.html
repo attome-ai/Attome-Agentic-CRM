@@ -2,21 +2,21 @@
   <header class="settings-header">
     <div class="title-icon"><i class="las la-cog"></i></div>
     <div>
-      <h1>System Settings</h1>
-      <p>Configure how the XRM workspace looks and behaves.</p>
+      <h1>{{ 'systemSettings.title' | translate }}</h1>
+      <p>{{ 'systemSettings.intro' | translate }}</p>
     </div>
   </header>
 
   <section class="setting-section">
     <div class="section-heading">
       <div>
-        <h2>Sidebar style</h2>
-        <p>Choose how the main navigation is displayed on this device.</p>
+        <h2>{{ 'systemSettings.sidebar' | translate }}</h2>
+        <p>{{ 'systemSettings.sidebarIntro' | translate }}</p>
       </div>
-      <span class="saved"><i class="las la-check-circle"></i> Saved automatically</span>
+      <span class="saved"><i class="las la-check-circle"></i> {{ 'systemSettings.savedAuto' | translate }}</span>
     </div>
 
-    <div class="style-options" role="radiogroup" aria-label="Sidebar style">
+    <div class="style-options" role="radiogroup" [attr.aria-label]="'systemSettings.sidebar' | translate">
       <button type="button" class="style-card"
               [class.selected]="preferences.style() === 'classic'"
               role="radio" [attr.aria-checked]="preferences.style() === 'classic'"
@@ -32,8 +32,8 @@
           <span class="preview-content"></span>
         </span>
         <span class="option-copy">
-          <strong>Classic sidebar</strong>
-          <small>Full navigation that can collapse into icons.</small>
+          <strong>{{ 'systemSettings.classic' | translate }}</strong>
+          <small>{{ 'systemSettings.classicHint' | translate }}</small>
         </span>
         <i class="selection-icon las"
            [class.la-check-circle]="preferences.style() === 'classic'"
@@ -57,8 +57,8 @@
           <span class="preview-content"></span>
         </span>
         <span class="option-copy">
-          <strong>Navigation rail</strong>
-          <small>Compact icons with a section panel that opens on selection.</small>
+          <strong>{{ 'systemSettings.rail' | translate }}</strong>
+          <small>{{ 'systemSettings.railHint' | translate }}</small>
         </span>
         <i class="selection-icon las"
            [class.la-check-circle]="preferences.style() === 'rail'"
@@ -67,110 +67,111 @@
     </div>
   </section>
 
-  @if (mySettings().length > 0) {
+  <label class="settings-search">
+    <span class="visually-hidden">{{ 'systemSettings.search' | translate }}</span>
+    <input type="search" [ngModel]="query()" (ngModelChange)="query.set($event)"
+           [placeholder]="'systemSettings.search' | translate" data-settings-search />
+  </label>
+  <label class="show-keys">
+    <input type="checkbox" [ngModel]="showKeys()" (ngModelChange)="showKeys.set($event)" />
+    {{ 'systemSettings.showKeys' | translate }}
+  </label>
+
+  @if (shownMine().length > 0) {
     <section class="setting-section">
       <div class="section-heading">
         <div>
-          <h2>Your preferences</h2>
-          <p>Your own overrides. Left blank, each falls back to your organization's or the deployment's default.</p>
+          <h2>{{ 'systemSettings.mine' | translate }}</h2>
+          <p>{{ 'systemSettings.mineIntro' | translate }}</p>
         </div>
       </div>
-
       <div class="settings-list">
-        @for (row of mySettings(); track row.view.key) {
-          <div class="setting-row">
-            <div class="setting-copy">
-              <strong>{{ row.view.key }}</strong>
-              <small dir="auto">{{ describe(row.view) }}</small>
-              <span class="source-badge" [class.is-override]="row.view.source === 'user'">
-                {{ row.view.source === 'user' ? 'Your override' : 'Inherited (' + row.view.source + ')' }}
-              </span>
-            </div>
-            <div class="setting-control">
-              @switch (row.kind) {
-                @case ('boolean') {
-                  <input type="checkbox" [attr.aria-label]="row.view.key" [(ngModel)]="row.draft" (change)="saveMine(row)" />
-                }
-                @case ('number') {
-                  <input type="number" [attr.aria-label]="row.view.key" [(ngModel)]="row.draft"
-                         [attr.min]="row.view.schema['minimum'] ?? null"
-                         [attr.max]="row.view.schema['maximum'] ?? null"
-                         (change)="saveMine(row)" />
-                }
-                @case ('select') {
-                  <select [attr.aria-label]="row.view.key" [(ngModel)]="row.draft" (change)="saveMine(row)">
-                    @for (opt of row.options; track opt) {
-                      <option [value]="opt">{{ opt }}</option>
-                    }
-                  </select>
-                }
-                @default {
-                  <input type="text" [attr.aria-label]="row.view.key" [(ngModel)]="row.draft" (change)="saveMine(row)" />
-                }
-              }
-              <span class="row-status" [class.error]="row.status() === 'error'">
-                @switch (row.status()) {
-                  @case ('saving') { <i class="las la-spinner la-spin"></i> }
-                  @case ('saved') { <i class="las la-check-circle"></i> }
-                  @case ('error') { <i class="las la-exclamation-circle"></i> {{ row.error() }} }
-                }
-              </span>
-            </div>
-          </div>
+        @for (row of shownMine(); track row.view.key) {
+          <ng-container [ngTemplateOutlet]="setting" [ngTemplateOutletContext]="{ row, mine: true }" />
         }
       </div>
     </section>
   }
 
-  @if (hasDeploymentSettings()) {
-    <section class="setting-section">
+  @for (group of areas(); track group.area) {
+    <section class="setting-section" [attr.data-settings-area]="group.area">
       <div class="section-heading">
         <div>
-          <h2>Deployment defaults</h2>
-          <p>The default for every user and organization in this deployment, unless they set their own override.</p>
+          <h2>{{ ('adminConsole.area.' + group.area) | translate }}</h2>
+          <p>{{ 'systemSettings.everyone' | translate }}</p>
         </div>
       </div>
-
       <div class="settings-list">
-        @for (row of deploymentSettings(); track row.view.key) {
-          <div class="setting-row">
-            <div class="setting-copy">
-              <strong>{{ row.view.key }}</strong>
-              <small dir="auto">{{ describe(row.view) }}</small>
-            </div>
-            <div class="setting-control">
-              @switch (row.kind) {
-                @case ('boolean') {
-                  <input type="checkbox" [attr.aria-label]="row.view.key" [(ngModel)]="row.draft" (change)="saveDeploymentDefault(row)" />
-                }
-                @case ('number') {
-                  <input type="number" [attr.aria-label]="row.view.key" [(ngModel)]="row.draft"
-                         [attr.min]="row.view.schema['minimum'] ?? null"
-                         [attr.max]="row.view.schema['maximum'] ?? null"
-                         (change)="saveDeploymentDefault(row)" />
-                }
-                @case ('select') {
-                  <select [attr.aria-label]="row.view.key" [(ngModel)]="row.draft" (change)="saveDeploymentDefault(row)">
-                    @for (opt of row.options; track opt) {
-                      <option [value]="opt">{{ opt }}</option>
-                    }
-                  </select>
-                }
-                @default {
-                  <input type="text" [attr.aria-label]="row.view.key" [(ngModel)]="row.draft" (change)="saveDeploymentDefault(row)" />
-                }
-              }
-              <span class="row-status" [class.error]="row.status() === 'error'">
-                @switch (row.status()) {
-                  @case ('saving') { <i class="las la-spinner la-spin"></i> }
-                  @case ('saved') { <i class="las la-check-circle"></i> }
-                  @case ('error') { <i class="las la-exclamation-circle"></i> {{ row.error() }} }
-                }
-              </span>
-            </div>
-          </div>
+        @for (row of group.rows; track row.view.key) {
+          <ng-container [ngTemplateOutlet]="setting" [ngTemplateOutletContext]="{ row, mine: false }" />
         }
       </div>
     </section>
+  }
+
+  @if (query().trim() && !shownMine().length && !areas().length) {
+    <p role="status">{{ 'adminConsole.noMatch' | translate }}</p>
   }
 </section>
+
+<ng-template #setting let-row="row" let-mine="mine">
+  <div class="setting-row" [class.wide]="row.kind === 'value'" [attr.data-setting]="row.view.key">
+    <div class="setting-copy">
+      <strong>{{ name(row.view) }}</strong>
+      <small dir="auto">{{ describe(row.view) }}</small>
+      @if (showKeys()) { <code dir="ltr">{{ row.view.key }}</code> }
+      @if (mine) {
+        <span class="source-badge" [class.is-override]="row.view.source === 'user'">
+          {{ ('systemSettings.source.' + row.view.source) | translate }}
+        </span>
+      }
+    </div>
+    <div class="setting-control">
+      @switch (row.kind) {
+        @case ('boolean') {
+          <input type="checkbox" [attr.aria-label]="name(row.view)" [ngModel]="row.draft()" (ngModelChange)="row.draft.set($event)" (change)="save(row, mine)" />
+        }
+        @case ('flag') {
+          <input type="checkbox" [attr.aria-label]="name(row.view)" [ngModel]="row.draft()" (ngModelChange)="row.draft.set($event)" (change)="save(row, mine)" />
+        }
+        @case ('number') {
+          <input type="number" [attr.aria-label]="name(row.view)" [ngModel]="row.draft()" (ngModelChange)="row.draft.set($event)"
+                 [attr.min]="row.view.schema['minimum'] ?? null"
+                 [attr.max]="row.view.schema['maximum'] ?? null"
+                 [attr.step]="row.view.schema['type'] === 'number' ? 'any' : null"
+                 (change)="save(row, mine)" />
+        }
+        @case ('select') {
+          <select [attr.aria-label]="name(row.view)" [ngModel]="row.draft()" (ngModelChange)="row.draft.set($event)" (change)="save(row, mine)">
+            @for (opt of row.options; track opt) {
+              <option [value]="opt">{{ optionName(opt) }}</option>
+            }
+          </select>
+        }
+        @case ('word') {
+          <xrm-setting-value [shape]="row.shape" [value]="row.draft()" [label]="name(row.view)" (changed)="edit(row, $event, mine)" />
+        }
+        @case ('value') {
+          <xrm-setting-value [shape]="row.shape" [value]="row.draft()" [label]="name(row.view)" [entities]="entities()"
+                             (changed)="edit(row, $event, mine)" />
+          @if (row.dirty()) {
+            <div class="value-actions">
+              <button type="button" class="primary" (click)="save(row, mine)">{{ 'systemSettings.save' | translate }}</button>
+              <button type="button" (click)="undo(row)">{{ 'systemSettings.undo' | translate }}</button>
+            </div>
+          }
+        }
+        @default {
+          <input type="text" dir="auto" [attr.aria-label]="name(row.view)" [ngModel]="row.draft()" (ngModelChange)="row.draft.set($event)" (change)="save(row, mine)" />
+        }
+      }
+      <span class="row-status" [class.error]="row.status() === 'error'" role="status">
+        @switch (row.status()) {
+          @case ('saving') { <i class="las la-spinner la-spin"></i> }
+          @case ('saved') { <i class="las la-check-circle"></i> }
+          @case ('error') { <i class="las la-exclamation-circle"></i> {{ row.error() }} }
+        }
+      </span>
+    </div>
+  </div>
+</ng-template>

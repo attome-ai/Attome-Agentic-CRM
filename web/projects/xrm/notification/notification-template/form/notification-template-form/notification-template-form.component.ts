@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
-import { LangService } from '@attome/base';
+import { TranslatePipe, LangService } from '@attome/base';
 import {
   FieldInputComponent, XrmBaseFormComponent, EngineFormBase, XrmTabDirective, recordTabDefs,
 } from '@attome/xrm/core/entity';
@@ -11,7 +11,7 @@ import type { XrmFormTabDef } from '@attome/xrm/core/entity';
   selector:   'attome-notification-template-form',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, XrmTabDirective, XrmBaseFormComponent, FieldInputComponent],
+  imports: [TranslatePipe, ReactiveFormsModule, XrmTabDirective, XrmBaseFormComponent, FieldInputComponent],
   styleUrls:  ['../../../../styles/xrm-form.css', './notification-template-form.component.css'],
   templateUrl: './notification-template-form.component.html',
 })

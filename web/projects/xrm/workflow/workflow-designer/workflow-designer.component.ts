@@ -20,6 +20,7 @@ import {
 } from './simulation-view.component';
 import { StepListComponent } from './step-list.component';
 import { VersionDiffComponent } from './version-diff.component';
+import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
 
 /** Where a phone starts on the step list rather than the canvas. */
 const PHONE = '(max-width: 40rem)';
@@ -66,7 +67,7 @@ export function paletteMatches(kinds: readonly GraphNodeKind[], query: string, l
   selector: 'attome-workflow-designer',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
+  imports: [ShippedNamePipe, 
     GraphCanvasComponent, MappingPanelComponent, RouterLink, SimulationViewComponent, StepListComponent, TranslatePipe,
     VersionDiffComponent,
   ],
@@ -161,7 +162,7 @@ export function paletteMatches(kinds: readonly GraphNodeKind[], query: string, l
               <p class="wd-muted"><bdi dir="ltr">{{ sel.node.id }}</bdi></p>
               @for (f of fields(); track f.key) {
                 <div class="wd-field">
-                  <label [attr.for]="'wd-f-' + f.key">{{ f.label }}@if (f.required) {<span aria-hidden="true"> *</span>}</label>
+                  <label [attr.for]="'wd-f-' + f.key">{{ f.label | shippedName }}@if (f.required) {<span aria-hidden="true"> *</span>}</label>
                   @switch (f.kind) {
                     @case ('bool') {
                       <input type="checkbox" [id]="'wd-f-' + f.key" [checked]="configValue(f) === true" [disabled]="readonly()"
@@ -171,7 +172,7 @@ export function paletteMatches(kinds: readonly GraphNodeKind[], query: string, l
                       <select [id]="'wd-f-' + f.key" [disabled]="readonly()" (change)="setConfig(f.key, valueOf($event) || undefined)">
                         <option value="" [selected]="configValue(f) === undefined">—</option>
                         @for (o of f.options ?? []; track o.value) {
-                          <option [value]="o.value" [selected]="configValue(f) === o.value">{{ o.label }}</option>
+                          <option [value]="o.value" [selected]="configValue(f) === o.value">{{ o.label | shippedName }}</option>
                         }
                       </select>
                     }
@@ -194,7 +195,7 @@ export function paletteMatches(kinds: readonly GraphNodeKind[], query: string, l
                              (change)="setConfig(f.key, valueOf($event).trim() || undefined)" />
                     }
                   }
-                  @if (f.hint) { <p class="wd-muted">{{ f.hint }}</p> }
+                  @if (f.hint) { <p class="wd-muted">{{ f.hint | shippedName }}</p> }
                 </div>
               } @empty {
                 <p class="wd-muted">{{ 'workflowDesigner.noSettings' | translate }}</p>

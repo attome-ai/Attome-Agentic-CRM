@@ -1,3 +1,4 @@
+import { TranslatePipe } from '@attome/base';
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -13,6 +14,7 @@ import { map } from 'rxjs';
  * this route's still-generic template.
  */
 @Component({
+  imports: [TranslatePipe],
   selector:   'xrm-module-coming-soon',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,

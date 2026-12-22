@@ -1,3 +1,4 @@
+import { TranslatePipe } from '@attome/base';
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 
 export interface ToggleOption {
@@ -20,16 +21,17 @@ export interface ToggleOptionChange {
 @Component({
   selector: 'xrm-toggle-option-grid',
   standalone: true,
+  imports: [TranslatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./toggle-option-grid.component.css'],
   templateUrl: './toggle-option-grid.component.html',
 })
 export class ToggleOptionGridComponent {
-  readonly title = input('Options');
+  readonly title = input<string | null>(null);
   readonly options = input.required<readonly ToggleOption[]>();
   readonly disabled = input(false);
-  readonly enableAllLabel = input('Enable all');
-  readonly disableAllLabel = input('Disable all');
+  readonly enableAllLabel = input<string | null>(null);
+  readonly disableAllLabel = input<string | null>(null);
 
   readonly optionChange = output<ToggleOptionChange>();
   readonly setAll = output<boolean>();

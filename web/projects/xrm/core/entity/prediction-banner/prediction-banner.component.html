@@ -4,12 +4,12 @@
     <div class="pred-banner-body">
       <p>
         @if (p.label === 'breach') {
-          Predicted to breach its SLA ({{ scorePercent() }} likelihood).
+          {{ 'formPages.predictedToBreachItsSlaLikelihood' | translate: { scorePercent: scorePercent() } }}
         } @else {
-          Predicted on track ({{ scorePercent() }} breach likelihood).
+          {{ 'formPages.predictedOnTrackBreachLikelihood' | translate: { scorePercent: scorePercent() } }}
         }
         @if (p.resolved) {
-          <span class="cell-muted">(outcome recorded)</span>
+          <span class="cell-muted">{{ 'formPages.outcomeRecorded' | translate }}</span>
         }
       </p>
       @if (topContributions().length > 0) {

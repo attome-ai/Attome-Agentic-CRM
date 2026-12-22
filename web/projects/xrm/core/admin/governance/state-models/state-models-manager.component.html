@@ -61,7 +61,7 @@
           @for (m of models(); track m.id) {
             <tr [class.sm-row--selected]="detail()?.id === m.id">
               <td class="cell-mono">{{ m.entity_logicalname }}</td>
-              <td>{{ m.name }} <xrm-owner-layer-badge [layer]="m.owner_layer" /></td>
+              <td>{{ m.name | shippedName }} <xrm-owner-layer-badge [layer]="m.owner_layer" /></td>
               <td class="cell-mono">{{ m.state_field }}</td>
               <td class="cell-mono">{{ m.initial_state }}</td>
               <td>{{ (m.is_active ? 'governance.common.yes' : 'governance.common.no') | translate }}</td>

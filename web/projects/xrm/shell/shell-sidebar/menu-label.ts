@@ -1,4 +1,4 @@
-import { ARABIC_SIDEBAR_LABELS } from './sidebar-labels.ar';
+import { ARABIC_SIDEBAR_LABELS } from '@attome/xrm/core/admin/data';
 
 /** A built-in menu entry's name in `lang`; a name an administrator made stays as written. */
 export function menuLabel(name: string, lang: string): string {

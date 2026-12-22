@@ -4,7 +4,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { forkJoin } from 'rxjs';
-import { ApiError, SdkService, TranslatePipe } from '@attome/base';
+import { ApiError, SdkService, LangService, TranslatePipe } from '@attome/base';
 import { EntityService } from '@attome/xrm/core/entity/data';
 
 interface TeamRoleItem {
@@ -48,6 +48,7 @@ interface RoleOption {
   templateUrl: './team-roles-panel.component.html',
 })
 export class TeamRolesPanelComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
   private readonly entitySvc = inject(EntityService);
   private readonly pickerSearchInput = viewChild<ElementRef<HTMLInputElement>>('pickerSearchInput');
@@ -97,7 +98,7 @@ export class TeamRolesPanelComponent implements OnInit {
     this.entitySvc.list('role', { limit: 200, sorts: [{ field: 'name', dir: 'asc' }] })
       .subscribe({
         next: res => this.allRoles.set(res.data.map(r => ({ id: r.id, name: String(r.data['name'] ?? r.id) }))),
-        error: () => this.error.set('Could not load the role catalog.'),
+        error: () => this.error.set(this.lang.translate('recordTools.rolesLoadFailed')),
       });
   }
 
@@ -116,7 +117,7 @@ export class TeamRolesPanelComponent implements OnInit {
       },
       error: () => {
         this.loading.set(false);
-        this.error.set('Could not load this team’s roles.');
+        this.error.set(this.lang.translate('recordTools.teamRolesLoadFailed'));
       },
     });
   }
@@ -157,7 +158,7 @@ export class TeamRolesPanelComponent implements OnInit {
       },
       error: (e: ApiError) => {
         this.pickerSaving.set(false);
-        this.pickerError.set(e.message || 'Could not add the selected roles.');
+        this.pickerError.set(e.message || this.lang.translate('recordTools.rolesAddFailed'));
       },
     });
   }
@@ -174,7 +175,7 @@ export class TeamRolesPanelComponent implements OnInit {
       },
       error: (e: ApiError) => {
         this.removingId.set(null);
-        this.error.set(e.message || 'Could not remove the role.');
+        this.error.set(e.message || this.lang.translate('recordTools.roleRemoveFailed'));
       },
     });
   }

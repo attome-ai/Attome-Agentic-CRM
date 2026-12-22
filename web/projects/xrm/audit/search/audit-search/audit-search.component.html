@@ -78,9 +78,9 @@
 
   <div class="export-bar">
     <span>{{ 'auditSearch.export' | translate }}</span>
-    <a [href]="exportHref('csv')" target="_blank" rel="noopener">CSV</a>
-    <a [href]="exportHref('jsonl')" target="_blank" rel="noopener">JSONL</a>
-    <a [href]="exportHref('cef')" target="_blank" rel="noopener">CEF</a>
+    <a [href]="exportHref('csv')" target="_blank" rel="noopener">{{ 'pages.csv' | translate }}</a>
+    <a [href]="exportHref('jsonl')" target="_blank" rel="noopener">{{ 'pages.jsonl' | translate }}</a>
+    <a [href]="exportHref('cef')" target="_blank" rel="noopener">{{ 'pages.cef' | translate }}</a>
     <button type="button" (click)="downloadEvidencePack()" [disabled]="!canBuildPack() || packBusy()">
       {{ 'auditSearch.evidencePack' | translate }}
     </button>

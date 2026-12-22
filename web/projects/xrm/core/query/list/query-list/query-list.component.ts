@@ -6,12 +6,13 @@ import { DialogService } from '@attome/base/dialog';
 
 import { QueryAdminService, QueryMeta } from '@attome/xrm/core/query/data';
 import { OwnerLayerBadgeComponent } from '@attome/xrm/core/generic/components';
+import { ShippedNamePipe, EntityNamePipe } from '@attome/xrm/core/shipped-names';
 
 @Component({
   selector:   'xrm-query-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [OwnerLayerBadgeComponent, FormsModule, RouterLink, TranslatePipe],
+  imports: [ShippedNamePipe, EntityNamePipe, OwnerLayerBadgeComponent, FormsModule, RouterLink, TranslatePipe],
   styleUrls:  ['../../../../styles/admin-page.css', '../../query-page.css', './query-list.component.css'],
   templateUrl: './query-list.component.html',
 })

@@ -1,3 +1,4 @@
+import { TranslatePipe } from '@attome/base';
 import { ChangeDetectionStrategy, Component, ElementRef, HostListener, inject, input, signal } from '@angular/core';
 
 let nextId = 0;
@@ -23,6 +24,7 @@ let nextId = 0;
  * is needed.
  */
 @Component({
+  imports: [TranslatePipe],
   selector: 'xrm-info-tip',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,

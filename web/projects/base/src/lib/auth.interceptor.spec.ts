@@ -154,6 +154,23 @@ describe('authInterceptor (P-session-refresh-hardening, D-129)', () => {
     expect(navigateSpy).toHaveBeenCalledWith(['/login'], { queryParams: { returnUrl: '/current' } });
   });
 
+  it('stays signed in when the refresh fails because the server is busy', async () => {
+    setUp();
+    let error: { status?: number } | undefined;
+    http.get(`${BASE}/api/v1/a`).subscribe({ error: err => { error = err; } });
+
+    await tick();
+    httpMock.expectOne(`${BASE}/api/v1/a`).flush({ error: 'unauthorized' }, { status: 401, statusText: 'Unauthorized' });
+    await tick();
+    httpMock
+      .expectOne(`${BASE}/api/v1/auth/refresh`)
+      .flush({ error: 'overloaded' }, { status: 503, statusText: 'Service Unavailable' });
+    await tick();
+
+    expect(error?.status).toBe(503);
+    expect(navigateSpy).not.toHaveBeenCalled();
+  });
+
   it('does not attempt a refresh for a 401 from a credential endpoint (login)', async () => {
     setUp();
     let error: unknown;

@@ -8,6 +8,7 @@ import {
 } from '@attome/xrm/core/admin/data';
 import { OwnerLayerBadgeComponent } from '@attome/xrm/core/generic/components';
 import { BusinessRuleEditorComponent } from './business-rule-editor/business-rule-editor.component';
+import { ShippedNamePipe, EntityNamePipe } from '@attome/xrm/core/shipped-names';
 
 /** Counts of what a rule's policies do, for the list's summary column. */
 export interface PolicySummary { hides: number; locks: number; errors: number; sets: number }
@@ -36,7 +37,7 @@ export function summarizePolicies(rule: Pick<BusinessRule, 'policies'>): PolicyS
   selector: 'xrm-rules-manager',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, OwnerLayerBadgeComponent, BusinessRuleEditorComponent],
+  imports: [ShippedNamePipe, EntityNamePipe, TranslatePipe, OwnerLayerBadgeComponent, BusinessRuleEditorComponent],
   styleUrls: ['./rules-manager.component.css'],
   templateUrl: './rules-manager.component.html',
 })

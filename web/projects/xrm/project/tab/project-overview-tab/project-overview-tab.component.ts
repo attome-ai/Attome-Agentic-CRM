@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnChanges, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TitleCasePipe } from '@angular/common';
-import { ApiError } from '@attome/base';
+import { TranslatePipe, ApiError } from '@attome/base';
 import { CaptureBaselineResponse, ProjectService, ProjectSummary } from '../../services/project.service';
 
 const HEALTH_LABEL: Record<string, string> = { green: 'On track', amber: 'At risk', red: 'Off track' };
@@ -17,7 +17,7 @@ const TRIGGER_OPTIONS = ['manual', 'initial', 'change_request'] as const;
   selector: 'attome-project-overview-tab',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TitleCasePipe, FormsModule],
+  imports: [TranslatePipe, TitleCasePipe, FormsModule],
   styleUrls: ['./project-overview-tab.component.css'],
   templateUrl: './project-overview-tab.component.html',
 })

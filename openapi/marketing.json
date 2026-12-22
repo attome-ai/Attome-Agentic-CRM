@@ -742,6 +742,16 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "The marketing pack is not installed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [

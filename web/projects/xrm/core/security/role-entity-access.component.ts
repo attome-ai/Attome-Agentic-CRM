@@ -13,6 +13,7 @@ import {
   SecurityAdminService,
   UpsertEntityAccessGrantBody,
 } from './security-admin.service';
+import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
 
 /// D-133/D-134/D-136: per-(role, entity) record-level depth on the
 /// read/write/delete ladder (None < Team < BusinessUnit < Global). This is
@@ -31,7 +32,7 @@ import {
   selector:   'xrm-role-entity-access',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [FormsModule, RouterLink, TranslatePipe],
+  imports: [ShippedNamePipe, FormsModule, RouterLink, TranslatePipe],
   styleUrls:  ['../../styles/admin-page.css'],
   template: `
 
@@ -47,28 +48,28 @@ import {
           <i class="las la-clone"></i> {{ 'roleEntityAccess.templates' | translate }}
         </a>
         <button class="btn-primary" (click)="toggleCreate()">
-          <i class="las la-plus"></i> Set Access Level
+          <i class="las la-plus"></i> {{ 'formPages.setAccessLevel' | translate }}
         </button>
       </div>
     </div>
 
     @if (showCreate()) {
       <div class="create-panel">
-        <h3>Set Access Level</h3>
+        <h3>{{ 'formPages.setAccessLevel' | translate }}</h3>
         <div class="form-row-2">
           <div class="field">
-            <label for="rea-role">Role</label>
+            <label for="rea-role">{{ 'pages.role' | translate }}</label>
             <select id="rea-role" [(ngModel)]="newRoleId">
-              <option value="" disabled>Select a role…</option>
+              <option value="" disabled>{{ 'pages.selectARole' | translate }}</option>
               @for (r of roles(); track r.id) {
-                <option [value]="r.id">{{ r.name }}</option>
+                <option [value]="r.id">{{ r.name | shippedName }}</option>
               }
             </select>
           </div>
           <div class="field">
-            <label for="rea-entity">Entity</label>
+            <label for="rea-entity">{{ 'formPages.entity2' | translate }}</label>
             <select id="rea-entity" [(ngModel)]="newEntity">
-              <option value="" disabled>Select an entity…</option>
+              <option value="" disabled>{{ 'formPages.selectAnEntity' | translate }}</option>
               @for (e of entities(); track e.logicalname) {
                 <option [value]="e.logicalname">{{ e.name }} ({{ e.logicalname }})</option>
               }
@@ -77,19 +78,19 @@ import {
         </div>
         <div class="form-row-3">
           <div class="field">
-            <label for="rea-read">Read depth</label>
+            <label for="rea-read">{{ 'formPages.readDepth' | translate }}</label>
             <select id="rea-read" [(ngModel)]="newRead">
               @for (l of accessLevels; track l.value) { <option [ngValue]="l.value">{{ l.label | translate }}</option> }
             </select>
           </div>
           <div class="field">
-            <label for="rea-write">Write depth</label>
+            <label for="rea-write">{{ 'formPages.writeDepth' | translate }}</label>
             <select id="rea-write" [(ngModel)]="newWrite">
               @for (l of accessLevels; track l.value) { <option [ngValue]="l.value">{{ l.label | translate }}</option> }
             </select>
           </div>
           <div class="field">
-            <label for="rea-delete">Delete depth</label>
+            <label for="rea-delete">{{ 'formPages.deleteDepth' | translate }}</label>
             <select id="rea-delete" [(ngModel)]="newDelete">
               @for (l of accessLevels; track l.value) { <option [ngValue]="l.value">{{ l.label | translate }}</option> }
             </select>
@@ -146,13 +147,13 @@ import {
         }
         <div class="form-row-3">
           <label class="checkbox-row">
-            <input type="checkbox" [(ngModel)]="newReadOwnerVisible"> Owner-visible (read)
+            <input type="checkbox" [(ngModel)]="newReadOwnerVisible"> {{ 'formPages.ownerVisibleRead' | translate }}
           </label>
           <label class="checkbox-row">
-            <input type="checkbox" [(ngModel)]="newWriteOwnerVisible"> Owner-visible (write)
+            <input type="checkbox" [(ngModel)]="newWriteOwnerVisible"> {{ 'formPages.ownerVisibleWrite' | translate }}
           </label>
           <label class="checkbox-row">
-            <input type="checkbox" [(ngModel)]="newDeleteOwnerVisible"> Owner-visible (delete)
+            <input type="checkbox" [(ngModel)]="newDeleteOwnerVisible"> {{ 'formPages.ownerVisibleDelete' | translate }}
           </label>
         </div>
         <p class="state-msg">
@@ -161,38 +162,38 @@ import {
         @if (createError()) { <p class="error-msg">{{ createError() }}</p> }
         <div class="btn-row">
           <button class="btn-primary" (click)="create()" [disabled]="creating()">
-            {{ creating() ? 'Saving…' : 'Save' }}
+            {{ creating() ? ('formPages.saving' | translate) : ('formPages.save' | translate) }}
           </button>
-          <button class="btn-ghost" (click)="toggleCreate()">Cancel</button>
+          <button class="btn-ghost" (click)="toggleCreate()">{{ 'formPages.cancel' | translate }}</button>
         </div>
       </div>
     }
 
     @if (loading()) {
-      <p class="state-msg">Loading access levels…</p>
+      <p class="state-msg">{{ 'pages.loadingAccessLevels' | translate }}</p>
     } @else if (error()) {
       <p class="error-msg">{{ error() }}</p>
     } @else if (grants().length === 0) {
       <div class="empty-state">
-        <p>Every role is Global on every entity — nothing has been narrowed yet.</p>
+        <p>{{ 'pages.everyRoleIsGlobalOnEvery' | translate }}</p>
       </div>
     } @else {
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>Role</th>
-              <th>Entity</th>
-              <th>Read</th>
-              <th>Write</th>
-              <th>Delete</th>
+              <th>{{ 'pages.role' | translate }}</th>
+              <th>{{ 'formPages.entity2' | translate }}</th>
+              <th>{{ 'formPages.read' | translate }}</th>
+              <th>{{ 'formPages.write' | translate }}</th>
+              <th>{{ 'formPages.delete' | translate }}</th>
               <th>{{ 'roleEntityAccess.create' | translate }}</th>
               <th>{{ 'roleEntityAccess.assign' | translate }}</th>
               <th>{{ 'roleEntityAccess.share' | translate }}</th>
               <th>{{ 'roleEntityAccess.export' | translate }}</th>
               <th>{{ 'roleEntityAccess.bulk' | translate }}</th>
               @if (showChildUnits()) { <th>{{ 'roleEntityAccess.childUnitsColumn' | translate }}</th> }
-              <th>Owner-visible</th>
+              <th>{{ 'formPages.ownerVisible' | translate }}</th>
               <th></th>
             </tr>
           </thead>
@@ -218,7 +219,7 @@ import {
                 </td>
                 <td class="actions">
                   <button class="btn-sm btn-sm-danger" (click)="remove(g)">
-                    <i class="las la-times"></i> Reset to Global
+                    <i class="las la-times"></i> {{ 'formPages.resetToGlobal' | translate }}
                   </button>
                 </td>
               </tr>

@@ -1,6 +1,6 @@
 <section class="xf-section" data-testid="consent-panel">
   @if (loading()) {
-    <p class="xf-hint">Loading consent…</p>
+    <p class="xf-hint">{{ 'formPages.loadingConsent' | translate }}</p>
   } @else {
     @if (errorMessage(); as msg) {
       <p class="consent-error">{{ msg }}</p>
@@ -8,8 +8,8 @@
     <table class="consent-status-table">
       <thead>
         <tr>
-          <th>Purpose</th>
-          <th>Status</th>
+          <th>{{ 'formPages.purpose' | translate }}</th>
+          <th>{{ 'formPages.status' | translate }}</th>
           <th></th>
         </tr>
       </thead>
@@ -29,7 +29,7 @@
                 [class.consent-badge-withdrawn]="entry.status === 'withdrawn'"
                 [class.consent-badge-expired]="entry.status === 'expired'"
                 [class.consent-badge-none]="!entry.status"
-              >{{ entry.status || 'never granted' }}</span>
+              >{{ entry.status || ('formPages.neverGranted' | translate) }}</span>
             </td>
             <td class="consent-actions">
               @if (entry.status === 'granted') {
@@ -38,13 +38,13 @@
                   class="xf-btn xf-btn-secondary"
                   [disabled]="withdrawing() === entry.purpose.id"
                   (click)="withdraw(entry)"
-                >{{ withdrawing() === entry.purpose.id ? 'Withdrawing…' : 'Withdraw' }}</button>
+                >{{ withdrawing() === entry.purpose.id ? ('formPages.withdrawing' | translate) : ('formPages.withdraw' | translate) }}</button>
               }
             </td>
           </tr>
         } @empty {
           <tr>
-            <td colspan="3" class="xf-hint">No consent purposes are configured on this deployment.</td>
+            <td colspan="3" class="xf-hint">{{ 'formPages.noConsentPurposesAreConfiguredOn' | translate }}</td>
           </tr>
         }
       </tbody>
@@ -52,7 +52,7 @@
   }
 
   <div class="consent-history">
-    <h4 class="consent-history-title">Consent history</h4>
+    <h4 class="consent-history-title">{{ 'formPages.consentHistory' | translate }}</h4>
     <xrm-related-grid entityName="audit_consent" [filters]="filters()" [allowCreate]="true" [pageSize]="10" />
   </div>
 </section>

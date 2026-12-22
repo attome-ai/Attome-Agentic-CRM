@@ -1,3 +1,4 @@
+import { TranslatePipe } from '@attome/base';
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { EntityService } from '@attome/xrm/core/entity';
@@ -25,7 +26,7 @@ interface KnowledgeItemOption {
   selector: 'xrm-gap-queue',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe],
+  imports: [TranslatePipe, DatePipe],
   templateUrl: './gap-queue.component.html',
   styleUrls: ['./gap-queue.component.css'],
 })
@@ -34,10 +35,10 @@ export class GapQueueComponent implements OnInit {
   private readonly entities = inject(EntityService);
 
   protected readonly filters: { id: GapFilter; label: string }[] = [
-    { id: 'open', label: 'Open' },
-    { id: 'addressed', label: 'Addressed' },
-    { id: 'dismissed', label: 'Dismissed' },
-    { id: 'all', label: 'All' },
+    { id: 'open', label: 'formPages.states.open' },
+    { id: 'addressed', label: 'formPages.states.addressed' },
+    { id: 'dismissed', label: 'formPages.states.dismissed' },
+    { id: 'all', label: 'formPages.states.all' },
   ];
 
   protected readonly topics = signal<GapTopic[]>([]);

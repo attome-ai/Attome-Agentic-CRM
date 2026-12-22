@@ -329,3 +329,136 @@ async fn admin_cannot_use_email_code() {
     );
     assert_eq!(requirement.remember_device_days, 0);
 }
+
+#[tokio::test]
+async fn an_administrator_follows_the_policy_of_the_role_that_makes_them_one() {
+    let db = skip_if_no_db!(test_db().await);
+    let user = seed_user(&db).await;
+    sqlx::query(
+        "INSERT INTO privilege (id, key, name, is_active, created_at, owner_layer) \
+         SELECT $1, 'system.admin', 'System administration', true, now(), 'platform' \
+          WHERE NOT EXISTS (SELECT 1 FROM privilege WHERE key = 'system.admin')",
+    )
+    .bind(Uuid::now_v7())
+    .execute(&db)
+    .await
+    .expect("ensure system.admin");
+    let role = Uuid::now_v7();
+    sqlx::query("INSERT INTO role (id, name, owner_layer) VALUES ($1, $2, 'project')")
+        .bind(role)
+        .bind(format!("mfa-admin-{}", &role.simple().to_string()[20..]))
+        .execute(&db)
+        .await
+        .expect("insert role");
+    sqlx::query(
+        "INSERT INTO role_mm_privilege (role_ref, privilege_ref, owner_layer) \
+         SELECT $1, id, 'project' FROM privilege WHERE key = 'system.admin'",
+    )
+    .bind(role)
+    .execute(&db)
+    .await
+    .expect("the role grants system.admin");
+    sqlx::query("INSERT INTO user_account_mm_role (user_ref, role_ref) VALUES ($1, $2)")
+        .bind(user)
+        .bind(role)
+        .execute(&db)
+        .await
+        .expect("grant the role");
+
+    // No stored policy, and one that inherits: required, whatever the
+    // deployment's own default.
+    assert!(requirement_for(&db, user, "off").await.unwrap().required);
+    for (mode, required) in [
+        ("inherit", true),
+        ("optional", false),
+        ("off", false),
+        ("required", true),
+    ] {
+        sqlx::query(
+            "INSERT INTO role_auth_policy (role_ref, mfa_mode) VALUES ($1, $2) \
+             ON CONFLICT (role_ref) DO UPDATE SET mfa_mode = EXCLUDED.mfa_mode",
+        )
+        .bind(role)
+        .bind(mode)
+        .execute(&db)
+        .await
+        .expect("role policy");
+        let requirement = requirement_for(&db, user, "off").await.unwrap();
+        assert_eq!(requirement.required, required, "{mode}: {requirement:?}");
+        // One who has a factor is still asked for it.
+        assert_eq!(requirement.optional, !required, "{mode}: {requirement:?}");
+        assert!(!requirement.email_code, "{mode}");
+    }
+}
+
+/// A new installation's first administrator holds the privilege through the
+/// Administrators role, so that role's sign-in policy reaches them. Asking
+/// again changes nothing, and a lesser role of the same name is never widened.
+#[tokio::test]
+async fn the_first_administrator_belongs_to_a_role() {
+    use attome_security::db::{ADMINISTRATORS_ROLE, ensure_first_administrator, ensure_privilege};
+
+    let db = skip_if_no_db!(test_db().await);
+    // The name is one per database, so this test holds the only role of it.
+    sqlx::query("UPDATE role SET is_deleted = true WHERE name = $1")
+        .bind(ADMINISTRATORS_ROLE)
+        .execute(&db)
+        .await
+        .expect("clear the name");
+    let privilege = ensure_privilege(
+        &db,
+        attome_security::context::ADMIN_PRIVILEGE_KEY,
+        "System Admin",
+        "Full administrative access to every gated route",
+        attome_core::changeset::Layer::Platform,
+    )
+    .await
+    .expect("privilege");
+    let held = async |user: Uuid| -> (i64, i64) {
+        sqlx::query_as(
+            "SELECT (SELECT count(*) FROM user_account_mm_privilege WHERE user_ref = $1 AND privilege_ref = $2), \
+                    (SELECT count(*) FROM user_account_mm_role ur JOIN role r ON r.id = ur.role_ref \
+                      WHERE ur.user_ref = $1 AND r.name = $3 AND NOT r.is_deleted AND NOT ur.is_deleted)",
+        )
+        .bind(user)
+        .bind(privilege)
+        .bind(ADMINISTRATORS_ROLE)
+        .fetch_one(&db)
+        .await
+        .expect("grants")
+    };
+
+    let first = seed_user(&db).await;
+    for _ in 0..2 {
+        ensure_first_administrator(&db, first, privilege)
+            .await
+            .expect("first administrator");
+        assert_eq!(held(first).await, (0, 1), "through the role, once");
+    }
+
+    // Somebody's own role that happens to have the name.
+    sqlx::query("UPDATE role SET is_deleted = true WHERE name = $1")
+        .bind(ADMINISTRATORS_ROLE)
+        .execute(&db)
+        .await
+        .expect("clear the name");
+    sqlx::query("INSERT INTO role (name, owner_layer) VALUES ($1, 'project')")
+        .bind(ADMINISTRATORS_ROLE)
+        .execute(&db)
+        .await
+        .expect("a lesser role");
+    let second = seed_user(&db).await;
+    ensure_first_administrator(&db, second, privilege)
+        .await
+        .expect("second administrator");
+    assert_eq!(
+        held(second).await,
+        (1, 0),
+        "directly, and not by widening the role"
+    );
+    sqlx::query("UPDATE role SET is_deleted = true WHERE name = $1")
+        .bind(ADMINISTRATORS_ROLE)
+        .execute(&db)
+        .await
+        .expect("clean up");
+}

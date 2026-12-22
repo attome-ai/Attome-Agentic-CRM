@@ -279,7 +279,7 @@ export class BulkEditDialogComponent {
       error: (err: ApiError) => {
         this.open.set(false);
         this.loading.set(false);
-        void this.dialogSvc.error({ title: 'Action Failed', message: err.message });
+        void this.dialogSvc.error({ title: this.lang.translate('recordTools.actionFailed'), message: err.message });
       },
     });
   }

@@ -6,6 +6,8 @@ import { Routes } from '@angular/router';
  * module on.
  */
 export const OPS_ROUTES: Routes = [
+  // The bare address opens the operations overview.
+  { path: '', pathMatch: 'full', redirectTo: '/xrm/admin/ops' },
   // AB2-T11: the database cluster and planned switchover.
   {
     path: 'cluster',

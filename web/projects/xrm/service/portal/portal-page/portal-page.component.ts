@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ApiError } from '@attome/base';
+import { TranslatePipe, ApiError } from '@attome/base';
 
 import { PublicOffering, PortalStatus, ServicePortalService } from '../services/service-portal.service';
 
@@ -20,7 +20,7 @@ import { PublicOffering, PortalStatus, ServicePortalService } from '../services/
 @Component({
   selector: 'attome-service-portal-page',
   standalone: true,
-  imports: [FormsModule],
+  imports: [TranslatePipe, FormsModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./portal-page.component.css'],
   templateUrl: './portal-page.component.html',

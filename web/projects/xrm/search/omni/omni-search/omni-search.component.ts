@@ -85,8 +85,8 @@ export class OmniSearchComponent {
   private readonly service = inject(SearchService);
   private readonly destroyRef = inject(DestroyRef);
 
-  readonly placeholder = input('Search');
-  readonly label = input('Search records');
+  readonly placeholder = input<string | null>(null);
+  readonly label = input<string | null>(null);
   readonly pageSize = input(10);
 
   readonly selected = output<OmniSelection>();

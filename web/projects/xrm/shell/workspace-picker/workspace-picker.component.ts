@@ -79,6 +79,10 @@ let nextId = 0;
     .wp-inside .wp-icon { color: var(--color-warning, #b45309); }
     .wp-select, .wp-name { max-inline-size: 12rem; }
     .wp-text { color: var(--color-text-secondary); }
+    .wp button, .wp-name { min-block-size: 2.25rem; padding-inline: 0.625rem; border: 1px solid var(--color-border);
+      border-radius: 0.5rem; background: transparent; color: inherit; font: inherit; }
+    .wp button { cursor: pointer; }
+    .wp button:hover:not(:disabled) { background: var(--color-bg-alt); }
   `],
 })
 export class WorkspacePickerComponent {

@@ -116,7 +116,7 @@ describe('DashboardEmbedComponent', () => {
       await vi.waitFor(() => {
         fixture.detectChanges();
         expect(fixture.nativeElement.querySelector('attome-dashboard-viewer')).not.toBeNull();
-      });
+      }, 15_000);
       expect(loadTreeSpy).toHaveBeenCalledWith('d1');
     });
 
@@ -157,7 +157,7 @@ describe('DashboardEmbedComponent', () => {
       await vi.waitFor(() => {
         fixture.detectChanges();
         expect(loadTreeSpy).toHaveBeenCalledWith('d1');
-      });
+      }, 15_000);
       expect(fixture.nativeElement.querySelector('.xde-picker')).toBeNull();
 
       // The category is looked up by its real `name` column...

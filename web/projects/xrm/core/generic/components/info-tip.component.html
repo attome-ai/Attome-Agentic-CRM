@@ -1,5 +1,5 @@
 <button type="button" class="xf-info-tip-trigger"
-        [attr.aria-label]="label() ? 'More info: ' + label() : 'More info'"
+        [attr.aria-label]="label() ? 'More info: ' + label() : ('pages.moreInfo' | translate)"
         [attr.aria-describedby]="tipId"
         (mouseenter)="show()" (mouseleave)="hide()"
         (focus)="show()" (blur)="hide()">

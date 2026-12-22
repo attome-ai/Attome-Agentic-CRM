@@ -1,6 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { LangService, SdkService, ThemeMode, ThemeService, UserPreferencesService } from '@attome/base';
+import { Lang, LangService, SdkService, ThemeMode, ThemeService, UserPreferencesService } from '@attome/base';
 import { Observable, map, tap } from 'rxjs';
 
 /** One setting as `/api/v1/settings/me` returns it. */
@@ -24,6 +24,11 @@ export const TEXT_LARGE_CLASS = 'attome-text-large';
 export const REDUCED_MOTION_CLASS = 'attome-reduced-motion';
 /** AK6-T2: hides every element marked `data-advanced`. */
 export const SIMPLE_MODE_CLASS = 'attome-simple-mode';
+
+/** The language of a stored locale: `ar-AE` -> `ar`. */
+function languageOf(locale: unknown): Lang {
+  return String(locale ?? '').split('-')[0];
+}
 
 /**
  * B11-T2: the signed-in person's settings (`/api/v1/settings/me`), applied
@@ -81,6 +86,29 @@ export class PersonalSettingsService {
     );
   }
 
+  /**
+   * The person's language from the profile menu: shown at once and saved as
+   * their own `core.locale`, or the organization's or deployment's would come
+   * back on the next load. A failed save keeps it for this browser until then.
+   */
+  chooseLanguage(lang: Lang): void {
+    void this.lang.set(lang);
+    if (this.isSet('core.locale') && languageOf(this.value('core.locale')) === lang) return;
+    this.keep('core.locale', this.lang.language(lang).intl);
+  }
+
+  /** The person's theme from the profile menu, kept the same way. */
+  chooseTheme(mode: ThemeMode): void {
+    this.theme.setMode(mode);
+    this.keep('core.theme', mode);
+  }
+
+  private keep(key: PersonalKey, value: unknown): void {
+    this.save(key, value).subscribe({
+      error: (e: unknown) => console.error(`[attome] ${key} was not saved to the account`, e),
+    });
+  }
+
   /** The page to open after signing in, when one was chosen. */
   startPage(): string | null {
     const page = this.value('core.start_page');
@@ -89,8 +117,8 @@ export class PersonalSettingsService {
 
   private apply(): void {
     if (this.isSet('core.locale')) {
-      const locale = String(this.value('core.locale') ?? '');
-      void this.lang.set(locale.startsWith('ar') ? 'ar' : 'en');
+      const language = languageOf(this.value('core.locale'));
+      void this.lang.set(this.lang.languages.some(l => l.code === language) ? language : 'en');
     }
     if (this.isSet('core.theme')) {
       const mode = this.value('core.theme');

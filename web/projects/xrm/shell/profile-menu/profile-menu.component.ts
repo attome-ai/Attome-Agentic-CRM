@@ -128,10 +128,10 @@ export class ProfileMenuComponent {
     if (this.isOpen()) this.positionPanel();
   }
 
-  setThemeMode(mode: ThemeMode): void { this.themeService.setMode(mode); }
+  setThemeMode(mode: ThemeMode): void { this.personal.chooseTheme(mode); }
 
   setLang(lang: Lang): void {
-    this.langService.set(lang);
+    this.personal.chooseLanguage(lang);
     requestAnimationFrame(() => this.positionPanel());
   }
 

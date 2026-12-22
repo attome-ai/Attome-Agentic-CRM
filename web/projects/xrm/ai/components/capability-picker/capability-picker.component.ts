@@ -1,3 +1,4 @@
+import { TranslatePipe } from '@attome/base';
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import type { ActionSummary } from '../../services/ai-actions.service';
 
@@ -52,7 +53,7 @@ function rankOf(risk: string | null | undefined): number | null {
   selector: 'xrm-capability-picker',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [],
+  imports: [TranslatePipe],
   styleUrls: ['./capability-picker.component.css'],
   templateUrl: './capability-picker.component.html',
 })

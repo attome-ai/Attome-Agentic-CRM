@@ -5,11 +5,9 @@
     <div class="pack-notice" role="note">
       <i class="las la-layer-group" aria-hidden="true"></i>
       <div>
-        <strong>A capability pack is configuration that only ever GRANTS.</strong>
+        <strong>{{ 'formPages.aCapabilityPackIsConfigurationThat' | translate }}</strong>
         <p>
-          It cannot raise a session's risk ceiling, add a privilege, bypass the gate, or make an
-          unlicensed module available. Referencing this pack from an agent policy adds its action
-          ids to that policy's allow-list — and every other check still runs on every invocation.
+          {{ 'formPages.itCannotRaiseASessionsRisk' | translate }}
         </p>
       </div>
     </div>
@@ -19,7 +17,7 @@
     <section class="xf-section">
       <div class="xf-section-header">
         <div class="xf-section-icon"><i class="las la-list-alt" aria-hidden="true"></i></div>
-        <div class="xf-section-meta"><h2 class="xf-section-title">Identity</h2></div>
+        <div class="xf-section-meta"><h2 class="xf-section-title">{{ 'formPages.identity' | translate }}</h2></div>
       </div>
       <div class="xf-section-body">
         <div class="xf-grid-2">
@@ -34,10 +32,9 @@
       <div class="xf-section-header">
         <div class="xf-section-icon"><i class="las la-shield-alt" aria-hidden="true"></i></div>
         <div class="xf-section-meta">
-          <h2 class="xf-section-title">Action IDs granted by this pack</h2>
+          <h2 class="xf-section-title">{{ 'formPages.actionIdsGrantedByThisPack' | translate }}</h2>
           <p class="xf-section-desc">
-            Ticked ids are stored as a JSON array on this record. A tick grants nothing by itself:
-            the id reaches a session only when a policy that references this pack starts one.
+            {{ 'formPages.tickedIdsAreStoredAsA' | translate }}
           </p>
         </div>
       </div>

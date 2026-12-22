@@ -1,4 +1,4 @@
-import { EnvironmentProviders, inject, isDevMode, makeEnvironmentProviders, provideAppInitializer } from '@angular/core';
+import { EnvironmentProviders, Injector, inject, isDevMode, makeEnvironmentProviders, provideAppInitializer } from '@angular/core';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { metadataVersionInterceptor } from './metadata-version';
 import {
@@ -12,6 +12,8 @@ import { authInterceptor } from './auth.interceptor';
 import { impersonationInterceptor } from './impersonation.service';
 import { workspaceInterceptor } from './workspace-state';
 import { AuthService } from './auth.service';
+import { ERROR_TEXT } from './sdk.service';
+import type { ApiError } from './types';
 import { InMemoryTranslocoLoader } from './i18n/transloco.loader';
 import { WarnOnceMissingHandler } from './i18n/missing-handler';
 import { IcuTranspiler } from './i18n/icu.transpiler';
@@ -55,6 +57,13 @@ export function provideAttomeI18n(languages: readonly LanguageDef[] = DEFAULT_LA
     // ICU messages (plurals, select, `{param}`), formatted without `eval`: the
     // Content-Security-Policy forbids it (i18n/icu.transpiler.ts).
     { provide: TRANSLOCO_TRANSPILER, useFactory: () => new IcuTranspiler() },
+    {
+      provide: ERROR_TEXT,
+      useFactory: () => {
+        const injector = inject(Injector);
+        return (error: ApiError) => injector.get(LangService).errorText(error);
+      },
+    },
     // The Arabic catalog is a lazy chunk (i18n/catalogs.ts). When the saved
     // language is Arabic, hold the first render until it has landed — a few
     // milliseconds from the same origin — so an Arabic user never sees the

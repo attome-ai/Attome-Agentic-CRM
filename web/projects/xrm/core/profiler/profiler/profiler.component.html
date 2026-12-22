@@ -1,55 +1,54 @@
 <div class="page-header">
   <div>
-    <h2>Profiler</h2>
+    <h2>{{ 'pages.profiler' | translate }}</h2>
     <p class="subtitle">
-      Where the server spends its time — loading, requests and jobs, ranked
-      @if (lastUpdated()) { — updated {{ lastUpdated() | date:'HH:mm:ss' }} }
+      {{ 'pages.whereTheServerSpendsItsTime' | translate }}
+      @if (lastUpdated()) { {{ 'pages.updated2' | translate: { lastUpdated: (lastUpdated() | date:'HH:mm:ss') } }} }
     </p>
   </div>
   <button class="btn-ghost" (click)="refresh()" [disabled]="loading()">
-    <i class="las la-sync"></i> Refresh now
+    <i class="las la-sync"></i> {{ 'pages.refreshNow' | translate }}
   </button>
 </div>
 
 @if (loading() && groups().length === 0) {
-  <p class="state-msg">Loading profiler stats…</p>
+  <p class="state-msg">{{ 'pages.loadingProfilerStats' | translate }}</p>
 } @else if (error()) {
   <p class="error-msg">{{ error() }}</p>
 } @else if (groups().length === 0) {
   <div class="empty-state">
-    <p>No probes recorded yet. Nothing has called <code>measure!()</code> since this node
-      (or Redis) last restarted, or <code>observability.profiler_enabled</code> is off.</p>
+    <p>{{ 'pages.noProbesRecordedYetNothingHas' | translate }} <code>measure!()</code> {{ 'pages.sinceThisNodeOrRedisLast' | translate }} <code>observability.profiler_enabled</code> {{ 'pages.isOff' | translate }}</p>
   </div>
 } @else {
   <div class="summary-cards">
     <div class="summary-card">
-      <span class="summary-label">Loading (server boot)</span>
+      <span class="summary-label">{{ 'pages.loadingServerBoot' | translate }}</span>
       <span class="summary-value">{{ formatTotal(summary().loading_ms) }}</span>
     </div>
     <div class="summary-card">
-      <span class="summary-label">Requests</span>
+      <span class="summary-label">{{ 'pages.requests' | translate }}</span>
       <span class="summary-value">{{ formatTotal(summary().request_ms) }}</span>
     </div>
     <div class="summary-card">
-      <span class="summary-label">Jobs</span>
+      <span class="summary-label">{{ 'pages.jobs' | translate }}</span>
       <span class="summary-value">{{ formatTotal(summary().job_ms) }}</span>
     </div>
     <div class="summary-card">
-      <span class="summary-label">Total measured</span>
+      <span class="summary-label">{{ 'pages.totalMeasured' | translate }}</span>
       <span class="summary-value">{{ formatTotal(summary().total_ms) }}</span>
     </div>
   </div>
 
   @if (bootPhases().length > 0) {
     <div class="detail-panel">
-      <h4>Loading breakdown — {{ formatTotal(bootTotalMs()) }} total boot</h4>
+      <h4>{{ 'pages.loadingBreakdownTotalBoot' | translate: { bootTotalMs: formatTotal(bootTotalMs()) } }}</h4>
       <p class="subtitle">
-        The <code>boot</code> flush from <code>boot.rs</code>, phase by phase, slowest first.
+        {{ 'pages.the' | translate }} <code>boot</code> {{ 'pages.flushFrom' | translate }} <code>boot.rs</code>{{ 'pages.phaseByPhaseSlowestFirst' | translate }}
       </p>
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Phase</th><th>Calls</th><th>Time</th><th>Share of boot</th></tr>
+            <tr><th>{{ 'pages.phase' | translate }}</th><th>{{ 'pages.calls' | translate }}</th><th>{{ 'pages.time' | translate }}</th><th>{{ 'pages.shareOfBoot' | translate }}</th></tr>
           </thead>
           <tbody>
             @for (p of bootPhases(); track p.name) {
@@ -70,10 +69,10 @@
   }
 
   <div class="detail-panel">
-    <h4>Slowest probes by total time</h4>
-    <p class="subtitle">The largest total since start — this is what consumes the most time.</p>
+    <h4>{{ 'pages.slowestProbesByTotalTime' | translate }}</h4>
+    <p class="subtitle">{{ 'pages.theLargestTotalSinceStartThis' | translate }}</p>
     @if (slowest().length === 0) {
-      <p class="state-msg">No probe holds measurable time yet.</p>
+      <p class="state-msg">{{ 'pages.noProbeHoldsMeasurableTimeYet' | translate }}</p>
     } @else {
       <div class="table-wrap">
         <table>
@@ -82,42 +81,42 @@
               <th>#</th>
               <th>
                 <button type="button" class="th-sort" [class.active]="isSlowSortedBy('name')" (click)="toggleSlowSort('name')">
-                  Probe <i [class]="slowSortIcon('name')"></i>
+                  {{ 'pages.probe' | translate }} <i [class]="slowSortIcon('name')"></i>
                 </button>
               </th>
               <th>
                 <button type="button" class="th-sort" [class.active]="isSlowSortedBy('category')" (click)="toggleSlowSort('category')">
-                  Layer <i [class]="slowSortIcon('category')"></i>
+                  {{ 'pages.layer' | translate }} <i [class]="slowSortIcon('category')"></i>
                 </button>
               </th>
               <th>
                 <button type="button" class="th-sort" [class.active]="isSlowSortedBy('count')" (click)="toggleSlowSort('count')">
-                  Calls <i [class]="slowSortIcon('count')"></i>
+                  {{ 'pages.calls' | translate }} <i [class]="slowSortIcon('count')"></i>
                 </button>
               </th>
               <th>
                 <button type="button" class="th-sort" [class.active]="isSlowSortedBy('avg_ms')" (click)="toggleSlowSort('avg_ms')">
-                  Avg <i [class]="slowSortIcon('avg_ms')"></i>
+                  {{ 'pages.avg' | translate }} <i [class]="slowSortIcon('avg_ms')"></i>
                 </button>
               </th>
               <th>
                 <button type="button" class="th-sort" [class.active]="isSlowSortedBy('min_ms')" (click)="toggleSlowSort('min_ms')">
-                  Min <i [class]="slowSortIcon('min_ms')"></i>
+                  {{ 'pages.min' | translate }} <i [class]="slowSortIcon('min_ms')"></i>
                 </button>
               </th>
               <th>
                 <button type="button" class="th-sort" [class.active]="isSlowSortedBy('max_ms')" (click)="toggleSlowSort('max_ms')">
-                  Max <i [class]="slowSortIcon('max_ms')"></i>
+                  {{ 'pages.max' | translate }} <i [class]="slowSortIcon('max_ms')"></i>
                 </button>
               </th>
               <th>
                 <button type="button" class="th-sort" [class.active]="isSlowSortedBy('total_ms')" (click)="toggleSlowSort('total_ms')">
-                  Total <i [class]="slowSortIcon('total_ms')"></i>
+                  {{ 'pages.total' | translate }} <i [class]="slowSortIcon('total_ms')"></i>
                 </button>
               </th>
               <th>
                 <button type="button" class="th-sort" [class.active]="isSlowSortedBy('share')" (click)="toggleSlowSort('share')">
-                  Share <i [class]="slowSortIcon('share')"></i>
+                  {{ 'pages.share' | translate }} <i [class]="slowSortIcon('share')"></i>
                 </button>
               </th>
             </tr>
@@ -152,32 +151,32 @@
           <th></th>
           <th>
             <button type="button" class="th-sort" [class.active]="isMainSortedBy('name')" (click)="toggleMainSort('name')">
-              Probe <i [class]="mainSortIcon('name')"></i>
+              {{ 'pages.probe' | translate }} <i [class]="mainSortIcon('name')"></i>
             </button>
           </th>
           <th>
             <button type="button" class="th-sort" [class.active]="isMainSortedBy('count')" (click)="toggleMainSort('count')">
-              Calls <i [class]="mainSortIcon('count')"></i>
+              {{ 'pages.calls' | translate }} <i [class]="mainSortIcon('count')"></i>
             </button>
           </th>
           <th>
             <button type="button" class="th-sort" [class.active]="isMainSortedBy('avg_ms')" (click)="toggleMainSort('avg_ms')">
-              Avg <i [class]="mainSortIcon('avg_ms')"></i>
+              {{ 'pages.avg' | translate }} <i [class]="mainSortIcon('avg_ms')"></i>
             </button>
           </th>
           <th>
             <button type="button" class="th-sort" [class.active]="isMainSortedBy('min_ms')" (click)="toggleMainSort('min_ms')">
-              Min <i [class]="mainSortIcon('min_ms')"></i>
+              {{ 'pages.min' | translate }} <i [class]="mainSortIcon('min_ms')"></i>
             </button>
           </th>
           <th>
             <button type="button" class="th-sort" [class.active]="isMainSortedBy('max_ms')" (click)="toggleMainSort('max_ms')">
-              Max <i [class]="mainSortIcon('max_ms')"></i>
+              {{ 'pages.max' | translate }} <i [class]="mainSortIcon('max_ms')"></i>
             </button>
           </th>
           <th>
             <button type="button" class="th-sort" [class.active]="isMainSortedBy('total_ms')" (click)="toggleMainSort('total_ms')">
-              Total (since start) <i [class]="mainSortIcon('total_ms')"></i>
+              {{ 'pages.totalSinceStart' | translate }} <i [class]="mainSortIcon('total_ms')"></i>
             </button>
           </th>
           <th></th>
@@ -202,7 +201,7 @@
             <td class="cell-muted">{{ formatTotal(g.api.total_ms) }}</td>
             <td class="actions">
               <button class="btn-sm" (click)="showWaterfall(g.api.name)">
-                <i class="las la-stream"></i> Trace
+                <i class="las la-stream"></i> {{ 'pages.trace' | translate }}
               </button>
             </td>
           </tr>
@@ -213,7 +212,7 @@
                 <table class="nested-table">
                   <thead>
                     <tr>
-                      <th>Sub-part</th><th>Calls</th><th>Avg</th><th>Min</th><th>Max</th><th>Total</th>
+                      <th>{{ 'pages.subPart' | translate }}</th><th>{{ 'pages.calls' | translate }}</th><th>{{ 'pages.avg' | translate }}</th><th>{{ 'pages.min' | translate }}</th><th>{{ 'pages.max' | translate }}</th><th>{{ 'pages.total' | translate }}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -241,22 +240,22 @@
 @if (waterfallFor()) {
   <div class="detail-panel waterfall-panel">
     <h4>
-      Recent calls — {{ waterfallFor() }}
-      <button class="btn-ghost btn-sm-close" (click)="closeWaterfall()">Close</button>
+      {{ 'pages.recentCalls' | translate: { waterfallFor: waterfallFor() } }}
+      <button class="btn-ghost btn-sm-close" (click)="closeWaterfall()">{{ 'pages.close' | translate }}</button>
     </h4>
     @if (waterfallLoading()) {
-      <p class="state-msg">Loading recent traces…</p>
+      <p class="state-msg">{{ 'pages.loadingRecentTraces' | translate }}</p>
     } @else if (waterfallSamples().length === 0) {
-      <p class="state-msg">No recent trace samples for this probe yet.</p>
+      <p class="state-msg">{{ 'pages.noRecentTraceSamplesForThis' | translate }}</p>
     } @else {
       @for (sample of waterfallSamples(); track sample.ts) {
         <div class="trace-sample">
           <div class="trace-sample-header">
             <span>{{ sample.ts | date:'medium' }}</span>
-            <span class="cell-muted">{{ sample.total_ms | number:'1.1-2' }} ms total</span>
+            <span class="cell-muted">{{ 'pages.msTotal' | translate: { total_ms: (sample.total_ms | number:'1.1-2') } }}</span>
           </div>
           @if (sample.parts.length === 0) {
-            <p class="cell-muted">No sub-parts recorded for this call.</p>
+            <p class="cell-muted">{{ 'pages.noSubPartsRecordedForThis' | translate }}</p>
           } @else {
             <div class="waterfall-bar">
               @for (part of sample.parts; track part.name) {

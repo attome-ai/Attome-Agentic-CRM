@@ -46,25 +46,25 @@ interface UserLookupResult {
     </div>
 
     <div class="card">
-      <h3>Find a User</h3>
+      <h3>{{ 'pages.findAUser' | translate }}</h3>
       <div class="filter-bar">
         <input class="search" [(ngModel)]="searchEmail" (keyup.enter)="search()"
                [placeholder]="'userAccess.searchPlaceholder' | translate" autocomplete="off">
         <button class="btn-primary" (click)="search()" [disabled]="searching()">
-          {{ searching() ? 'Searching…' : 'Search' }}
+          {{ searching() ? ('pages.searching' | translate) : ('pages.search' | translate) }}
         </button>
       </div>
       @if (searchError()) { <p class="error-msg">{{ searchError() }}</p> }
       @if (results().length > 0) {
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Email</th><th></th></tr></thead>
+            <thead><tr><th>{{ 'formPages.email' | translate }}</th><th></th></tr></thead>
             <tbody>
               @for (u of results(); track u.id) {
                 <tr>
                   <td>{{ u.email ?? u.id }}</td>
                   <td class="actions">
-                    <button class="btn-sm btn-sm-accent" (click)="select(u)">View Access</button>
+                    <button class="btn-sm btn-sm-accent" (click)="select(u)">{{ 'pages.viewAccess' | translate }}</button>
                   </td>
                 </tr>
               }
@@ -75,7 +75,7 @@ interface UserLookupResult {
     </div>
 
     @if (loadingPreview()) {
-      <p class="state-msg">Resolving access…</p>
+      <p class="state-msg">{{ 'pages.resolvingAccess' | translate }}</p>
     } @else if (previewError()) {
       <p class="error-msg">{{ previewError() }}</p>
     } @else if (preview(); as p) {
@@ -84,7 +84,7 @@ interface UserLookupResult {
         <h3>
           {{ p.user_email ?? p.user_id }}
           @if (p.is_active === false) {
-            <span class="badge badge-choice">Disabled</span>
+            <span class="badge badge-choice">{{ 'pages.disabled' | translate }}</span>
           }
         </h3>
         <p class="cell-mono cell-muted">{{ p.user_id }}</p>
@@ -109,21 +109,21 @@ interface UserLookupResult {
 
       <div class="card">
         <div class="section-header">
-          <h3>Configured Access</h3>
+          <h3>{{ 'pages.configuredAccess' | translate }}</h3>
         </div>
 
-        <h4>Direct Roles <span class="count">{{ p.configured.direct_roles.length }}</span></h4>
+        <h4>{{ 'pages.directRoles' | translate }} <span class="count">{{ p.configured.direct_roles.length }}</span></h4>
         @if (p.configured.direct_roles.length === 0) {
-          <p class="state-msg">No roles assigned directly (team-mediated roles are listed below).</p>
+          <p class="state-msg">{{ 'pages.noRolesAssignedDirectlyTeamMediated' | translate }}</p>
         } @else {
           <table class="nested-table">
-            <thead><tr><th>Role</th><th></th></tr></thead>
+            <thead><tr><th>{{ 'pages.role' | translate }}</th><th></th></tr></thead>
             <tbody>
               @for (r of p.configured.direct_roles; track r.id) {
                 <tr>
                   <td>{{ r.name }}</td>
                   <td class="actions">
-                    <button class="btn-sm btn-sm-danger" (click)="removeRole(r)">Remove</button>
+                    <button class="btn-sm btn-sm-danger" (click)="removeRole(r)">{{ 'formPages.remove' | translate }}</button>
                   </td>
                 </tr>
               }
@@ -132,9 +132,9 @@ interface UserLookupResult {
         }
         <div class="form-row-2 inline-form-panel">
           <div class="field">
-            <label for="ua-assign-role">Assign a role directly</label>
+            <label for="ua-assign-role">{{ 'pages.assignARoleDirectly' | translate }}</label>
             <select id="ua-assign-role" [(ngModel)]="assignRoleId">
-              <option value="" disabled>Select a role…</option>
+              <option value="" disabled>{{ 'pages.selectARole' | translate }}</option>
               @for (r of roles(); track r.id) {
                 <option [value]="r.id">{{ r.name }}</option>
               }
@@ -157,26 +157,26 @@ interface UserLookupResult {
         }
         <div class="btn-row">
           <button class="btn-sm btn-primary" (click)="addRole()" [disabled]="savingRole()">
-            {{ savingRole() ? 'Assigning…' : 'Assign' }}
+            {{ savingRole() ? ('formPages.assigning' | translate) : ('formPages.assign' | translate) }}
           </button>
         </div>
         @if (roleError()) { <p class="error-msg">{{ roleError() }}</p> }
 
-        <h4>Business Units <span class="count">{{ p.configured.organizations.length }}</span></h4>
+        <h4>{{ 'pages.businessUnits' | translate }} <span class="count">{{ p.configured.organizations.length }}</span></h4>
         <p class="hint">
           {{ 'userAccess.businessUnitsHint' | translate }}
         </p>
         @if (p.configured.organizations.length === 0) {
-          <p class="state-msg">Not a member of any organization.</p>
+          <p class="state-msg">{{ 'pages.notAMemberOfAnyOrganization' | translate }}</p>
         } @else {
           <table class="nested-table">
-            <thead><tr><th>Organization</th><th></th></tr></thead>
+            <thead><tr><th>{{ 'pages.organization' | translate }}</th><th></th></tr></thead>
             <tbody>
               @for (o of p.configured.organizations; track o.id) {
                 <tr>
                   <td>{{ o.name ?? o.id }}</td>
                   <td class="actions">
-                    <button class="btn-sm btn-sm-danger" (click)="removeOrg(o)">Remove</button>
+                    <button class="btn-sm btn-sm-danger" (click)="removeOrg(o)">{{ 'formPages.remove' | translate }}</button>
                   </td>
                 </tr>
               }
@@ -185,9 +185,9 @@ interface UserLookupResult {
         }
         <div class="form-row-2 inline-form-panel">
           <div class="field">
-            <label for="ua-assign-org">Add to business unit</label>
+            <label for="ua-assign-org">{{ 'pages.addToBusinessUnit' | translate }}</label>
             <select id="ua-assign-org" [(ngModel)]="assignOrgId">
-              <option value="" disabled>Select an organization…</option>
+              <option value="" disabled>{{ 'pages.selectAnOrganization' | translate }}</option>
               @for (o of organizations(); track o.id) {
                 <option [value]="o.id">{{ o.name ?? o.id }}</option>
               }
@@ -196,7 +196,7 @@ interface UserLookupResult {
         </div>
         <div class="btn-row">
           <button class="btn-sm btn-primary" (click)="addOrg()" [disabled]="savingOrg()">
-            {{ savingOrg() ? 'Adding…' : 'Add' }}
+            {{ savingOrg() ? ('formPages.adding' | translate) : ('formPages.add' | translate) }}
           </button>
         </div>
         @if (orgError()) { <p class="error-msg">{{ orgError() }}</p> }
@@ -204,13 +204,13 @@ interface UserLookupResult {
           {{ 'userAccess.expiryHint' | translate }}
         </p>
 
-        <h4>Team Memberships <span class="count">{{ p.configured.teams.length }}</span></h4>
-        <p class="hint">Read-only here — edit team membership and team-role assignment on the Teams page.</p>
+        <h4>{{ 'pages.teamMemberships' | translate }} <span class="count">{{ p.configured.teams.length }}</span></h4>
+        <p class="hint">{{ 'pages.readOnlyHereEditTeamMembership' | translate }}</p>
         @if (p.configured.teams.length === 0) {
-          <p class="state-msg">Not a member of any team.</p>
+          <p class="state-msg">{{ 'pages.notAMemberOfAnyTeam' | translate }}</p>
         } @else {
           <table class="nested-table">
-            <thead><tr><th>Team</th><th>Roles granted via this team</th></tr></thead>
+            <thead><tr><th>{{ 'pages.team' | translate }}</th><th>{{ 'pages.rolesGrantedViaThisTeam' | translate }}</th></tr></thead>
             <tbody>
               @for (t of p.configured.teams; track t.id) {
                 <tr>
@@ -223,20 +223,20 @@ interface UserLookupResult {
         }
 
         @if (p.configured.position) {
-          <h4>Position</h4>
-          <p>{{ p.configured.position.name }} <span class="hint">(F138 position hierarchy)</span></p>
+          <h4>{{ 'pages.position' | translate }}</h4>
+          <p>{{ p.configured.position.name }} <span class="hint">{{ 'pages.f138PositionHierarchy' | translate }}</span></p>
         }
       </div>
 
       <div class="card">
         <div class="section-header">
-          <h3>Effective Access <span class="hint">— resolved live, uncached</span></h3>
-          <button class="btn-sm" (click)="refresh()">Refresh</button>
+          <h3>{{ 'pages.effectiveAccess' | translate }} <span class="hint">{{ 'pages.resolvedLiveUncached' | translate }}</span></h3>
+          <button class="btn-sm" (click)="refresh()">{{ 'pages.refresh' | translate }}</button>
         </div>
         <p>
           {{ 'userAccess.admin' | translate }}
           @if (p.effective.is_admin) {
-            <span class="badge badge-boolean">Yes — system.admin</span>
+            <span class="badge badge-boolean">{{ 'pages.yesSystemAdmin' | translate }}</span>
           } @else {
             <span class="badge">No</span>
           }
@@ -244,20 +244,20 @@ interface UserLookupResult {
         <p>
           {{ 'userAccess.positionHierarchy' | translate }}
           @if (p.effective.position_hierarchy_enabled) {
-            <span class="badge badge-boolean">Enabled — reaches {{ p.effective.subordinate_user_ids.length }} subordinate(s)</span>
+            <span class="badge badge-boolean">{{ 'pages.enabledReachesSubordinateS' | translate: { subordinate_user_ids: p.effective.subordinate_user_ids.length } }}</span>
           } @else {
-            <span class="badge">Disabled</span>
+            <span class="badge">{{ 'pages.disabled' | translate }}</span>
           }
         </p>
-        <p>Effective team reach: <strong>{{ p.effective.team_ids.length }}</strong> team(s)</p>
-        <p>Effective business-unit reach: <strong>{{ p.effective.accessible_org_ids.length }}</strong> organization(s) (including sub-orgs)</p>
+        <p>{{ 'pages.effectiveTeamReach' | translate }} <strong>{{ p.effective.team_ids.length }}</strong> {{ 'pages.teamS' | translate }}</p>
+        <p>{{ 'pages.effectiveBusinessUnitReach' | translate }} <strong>{{ p.effective.accessible_org_ids.length }}</strong> {{ 'pages.organizationSIncludingSubOrgs' | translate }}</p>
 
-        <h4>Resolved Privileges <span class="count">{{ p.effective.privileges.length }}</span></h4>
+        <h4>{{ 'pages.resolvedPrivileges' | translate }} <span class="count">{{ p.effective.privileges.length }}</span></h4>
         @if (p.effective.privileges.length === 0) {
-          <p class="state-msg">No privileges held (and not an admin).</p>
+          <p class="state-msg">{{ 'pages.noPrivilegesHeldAndNotAn' | translate }}</p>
         } @else {
           <table class="nested-table">
-            <thead><tr><th>Key</th></tr></thead>
+            <thead><tr><th>{{ 'pages.key' | translate }}</th></tr></thead>
             <tbody>
               @for (k of p.effective.privileges; track k) { <tr><td class="cell-mono">{{ k }}</td></tr> }
             </tbody>

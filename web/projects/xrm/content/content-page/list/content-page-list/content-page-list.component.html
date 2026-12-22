@@ -1,13 +1,13 @@
 <div class="page-header">
   <div>
-    <h2>Content Management</h2>
-    <p class="subtitle">Custom pages, published under their own URL.</p>
+    <h2>{{ 'pages.contentManagement2' | translate }}</h2>
+    <p class="subtitle">{{ 'pages.customPagesPublishedUnderTheirOwn' | translate }}</p>
   </div>
   <div class="btn-row">
-    <a routerLink="/xrm/admin/content/spaces" class="btn-ghost"><i class="las la-layer-group"></i> Spaces</a>
-    <a routerLink="/xrm/admin/content/templates" class="btn-ghost"><i class="las la-clone"></i> Templates</a>
+    <a routerLink="/xrm/admin/content/spaces" class="btn-ghost"><i class="las la-layer-group"></i> {{ 'pages.spaces' | translate }}</a>
+    <a routerLink="/xrm/admin/content/templates" class="btn-ghost"><i class="las la-clone"></i> {{ 'pages.templates' | translate }}</a>
     <button type="button" class="btn-primary" (click)="creating.set(true)" [disabled]="!selectedSpaceId()">
-      <i class="las la-plus"></i> New Page
+      <i class="las la-plus"></i> {{ 'pages.newPage' | translate }}
     </button>
   </div>
 </div>
@@ -16,11 +16,11 @@
 
 @if (spaces().length === 0 && !spacesLoading()) {
   <div class="cpl-tree-card">
-    <p class="cpt-empty">No content spaces yet. <a routerLink="/xrm/admin/content/spaces">Create one</a> to start adding pages.</p>
+    <p class="cpt-empty">{{ 'pages.noContentSpacesYet' | translate }} <a routerLink="/xrm/admin/content/spaces">{{ 'pages.createOne' | translate }}</a> {{ 'pages.toStartAddingPages' | translate }}</p>
   </div>
 } @else {
   <div class="field cpl-space-field">
-    <label for="cpl-space">Space</label>
+    <label for="cpl-space">{{ 'pages.space' | translate }}</label>
     <select id="cpl-space" [ngModel]="selectedSpaceId()" (ngModelChange)="onSpaceChange($event)">
       @for (space of spaces(); track space.id) {
         <option [value]="space.id">{{ space.name }}</option>
@@ -30,22 +30,22 @@
 
   @if (creating()) {
     <div class="create-panel">
-      <h3>New page</h3>
+      <h3>{{ 'pages.newPage2' | translate }}</h3>
       <div class="form-row-2">
         <div class="field">
-          <label for="cpl-title">Title</label>
+          <label for="cpl-title">{{ 'pages.title2' | translate }}</label>
           <input id="cpl-title" type="text" [ngModel]="newTitle" (ngModelChange)="onTitleChange($event)" />
         </div>
         <div class="field">
-          <label for="cpl-path">URL path</label>
+          <label for="cpl-path">{{ 'pages.urlPath2' | translate }}</label>
           <input id="cpl-path" type="text" [ngModel]="newUrlPath" (ngModelChange)="onUrlPathChange($event)" placeholder="/guide/templates" />
         </div>
       </div>
       @if (spaceTemplates().length > 0) {
         <div class="field">
-          <label for="cpl-template">Template (optional)</label>
+          <label for="cpl-template">{{ 'pages.templateOptional' | translate }}</label>
           <select id="cpl-template" [ngModel]="newTemplateId" (ngModelChange)="newTemplateId = $event">
-            <option [ngValue]="null">Blank page</option>
+            <option [ngValue]="null">{{ 'formPages.blankPage' | translate }}</option>
             @for (t of spaceTemplates(); track t.id) {
               <option [ngValue]="t.id">{{ t.name }}</option>
             }
@@ -55,9 +55,9 @@
       @if (formError()) { <p class="error-msg">{{ formError() }}</p> }
       <div class="btn-row">
         <button type="button" class="btn-primary" (click)="create()" [disabled]="creatingBusy()">
-          {{ creatingBusy() ? 'Creating…' : 'Create' }}
+          {{ creatingBusy() ? ('pages.creating' | translate) : ('pages.create' | translate) }}
         </button>
-        <button type="button" class="btn-ghost" (click)="creating.set(false)">Cancel</button>
+        <button type="button" class="btn-ghost" (click)="creating.set(false)">{{ 'formPages.cancel' | translate }}</button>
       </div>
     </div>
   }

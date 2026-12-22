@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@ang
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { ApiError } from '@attome/base';
+import { TranslatePipe, ApiError } from '@attome/base';
 
 import {
   DataProtectionAdminService,
@@ -31,7 +31,7 @@ import {
   selector:   'xrm-dsr-request-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [FormsModule, DatePipe, RouterLink],
+  imports:    [TranslatePipe, FormsModule, DatePipe, RouterLink],
   styleUrls:  ['../../../../../styles/admin-page.css', './dsr-request-list.component.css'],
   templateUrl: './dsr-request-list.component.html',
 })

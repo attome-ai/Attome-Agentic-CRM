@@ -1,11 +1,11 @@
 import {
-  ChangeDetectionStrategy, Component, OnDestroy, OnInit, inject, input, signal,
-} from '@angular/core';
+  ChangeDetectionStrategy, Component, OnDestroy, OnInit, inject, input, signal, computed,
+ } from '@angular/core';
 import {
   AbstractControl, ControlContainer, FormGroup, FormGroupDirective,
 } from '@angular/forms';
 import { Subscription } from 'rxjs';
-import { TranslatePipe } from '@attome/base';
+import { LangService, TranslatePipe } from '@attome/base';
 
 import { FileUploadService } from '@attome/xrm/core/entity/shared';
 import { UploadPipeline } from '../upload-pipeline';
@@ -51,9 +51,8 @@ export class ImageUploadComponent implements OnInit, OnDestroy {
   readonly entityName = input<string | null>(null);
   readonly recordId   = input<string | null>(null);
 
-  readonly label   = input('Profile image');
-  /** Lead line of the tooltip — the card itself stays wordless at rest. */
-  readonly hint    = input('Drag & drop or click to browse');
+  readonly caption = input<string | null>(null, { alias: 'label' });
+  readonly label   = computed(() => this.caption() ?? this.lang.translate('recordTools.profileImage'));
   /** Client-side guard; the server enforces `storage.max_upload_size_bytes` too. */
   readonly maxSizeBytes = input(5 * 1024 * 1024);
 
@@ -66,6 +65,7 @@ export class ImageUploadComponent implements OnInit, OnDestroy {
   ];
   readonly acceptAttr = ImageUploadComponent.IMAGE_TYPES.join(',');
 
+  private readonly lang = inject(LangService);
   private readonly cc      = inject(ControlContainer);
   private readonly fileSvc = inject(FileUploadService);
 
@@ -113,7 +113,7 @@ export class ImageUploadComponent implements OnInit, OnDestroy {
    * offending file reports itself inline instead.
    */
   tooltip(): string {
-    return `${this.hint()} — PNG, JPEG, GIF, or WebP, up to ${this.formatSize(this.maxSizeBytes())}.`;
+    return this.lang.translate('recordTools.imageHint', { limit: this.formatSize(this.maxSizeBytes()) });
   }
 
   /**
@@ -157,12 +157,12 @@ export class ImageUploadComponent implements OnInit, OnDestroy {
 
     if (!ImageUploadComponent.IMAGE_TYPES.includes(file.type)) {
       this.state.set('error');
-      this.message.set('That file is not an image. Choose a PNG, JPEG, GIF, or WebP.');
+      this.message.set(this.lang.translate('recordTools.notImage'));
       return;
     }
     if (file.size > this.maxSizeBytes()) {
       this.state.set('error');
-      this.message.set(`That image is too large (limit ${this.formatSize(this.maxSizeBytes())}).`);
+      this.message.set(this.lang.translate('recordTools.imageTooLarge', { limit: this.formatSize(this.maxSizeBytes()) }));
       return;
     }
 

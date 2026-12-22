@@ -116,8 +116,10 @@ const aliases = [...css.matchAll(aliasRule)]
 // can start using `la-spin` or `la-2x` without this script needing to know
 // about it. Only the icon rules, the aliases and the @font-face blocks are
 // rewritten.
+// An icon rule may carry the bare `.la` too (`.la.la-x:before{…}`); left behind,
+// those prefixes run into one selector that swallows the first icon's rule.
 let base = css
-  .replace(iconRule, '')
+  .replace(new RegExp(`(?:\\.la)?${iconRule.source}`, 'g'), '')
   .replace(aliasRule, '')
   .replace(/@font-face\{[^}]*\}/g, '');
 

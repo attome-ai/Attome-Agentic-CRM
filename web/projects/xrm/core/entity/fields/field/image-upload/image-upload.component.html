@@ -1,13 +1,13 @@
 @if (!entityName() || !recordId()) {
   <div class="xiu xiu-gated">
     <span class="xiu-ring"><i class="las la-user-lock xiu-icon"></i></span>
-    <p class="xiu-hint">Save the record first</p>
+    <p class="xiu-hint">{{ 'formPages.saveTheRecordFirst' | translate }}</p>
   </div>
 } @else {
   <div class="xiu" [class.xiu-filled]="previewUrl()">
     <div class="xiu-drop"
          role="button" tabindex="0"
-         [attr.aria-label]="previewUrl() ? 'Change ' + label() : 'Upload ' + label()"
+         [attr.aria-label]="(previewUrl() ? 'recordTools.changeNamed' : 'recordTools.uploadNamed') | translate: { name: label() }"
          [attr.aria-busy]="busy()"
          [title]="tooltip()"
          [class.xiu-drop-active]="dragging()"
@@ -51,12 +51,12 @@
               <div class="xiu-progress-bar" [style.width.%]="progress()"></div>
             </div>
           }
-          @case ('processing') { <p class="xiu-hint">Scanning…</p> }
+          @case ('processing') { <p class="xiu-hint">{{ 'formPages.scanning' | translate }}</p> }
           @case ('rejected')   { <p class="xiu-hint xiu-hint-error">{{ message() }}</p> }
           @case ('error')      { <p class="xiu-hint xiu-hint-error">{{ message() }}</p> }
           @default {
             @if (pendingSave()) {
-              <p class="xiu-hint xiu-hint-ok">Save to keep</p>
+              <p class="xiu-hint xiu-hint-ok">{{ 'formPages.saveToKeep' | translate }}</p>
             }
           }
         }

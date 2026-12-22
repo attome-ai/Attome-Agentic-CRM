@@ -1,4 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ATTOME_CONFIG, provideAttomeI18n } from '@attome/base';
+import { provideXrmI18n } from '@attome/xrm/core/i18n';
+import { xrmEn } from '@attome/xrm/core/i18n-en';
 import { Observable, of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POLL_INTERVAL_MS, ProfilerComponent } from './profiler.component';
@@ -39,7 +42,7 @@ function mount(groups: ApiGroup[] = []): { fixture: ComponentFixture<ProfilerCom
   const svc = new StubProfiler(groups);
   TestBed.configureTestingModule({
     imports: [ProfilerComponent],
-    providers: [{ provide: ProfilerAdminService, useValue: svc }],
+    providers: [{ provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } }, provideAttomeI18n(), provideXrmI18n(xrmEn), { provide: ProfilerAdminService, useValue: svc }],
   });
   const fixture = TestBed.createComponent(ProfilerComponent);
   fixture.detectChanges();

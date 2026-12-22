@@ -1,10 +1,10 @@
 <section class="page">
   <header>
     <div>
-      <h1>Sidebar Manager</h1>
-      <p>Arrange navigation and control visibility with privilege assignments.</p>
+      <h1>{{ 'pages.sidebarManager' | translate }}</h1>
+      <p>{{ 'pages.arrangeNavigationAndControlVisibilityWith' | translate }}</p>
     </div>
-    <button class="primary" (click)="startCreate()"><i class="las la-plus"></i> New item</button>
+    <button class="primary" (click)="startCreate()"><i class="las la-plus"></i> {{ 'pages.newItem' | translate }}</button>
   </header>
 
   @if (message()) { <div class="notice">{{ message() }}</div> }
@@ -13,11 +13,11 @@
   <div class="workspace">
     <div class="list-panel">
       <div class="toolbar">
-        <input [(ngModel)]="search" placeholder="Filter sidebar items…" autocomplete="off">
-        <span>{{ filtered().length }} items</span>
+        <input [(ngModel)]="search" [placeholder]="'pages.filterSidebarItems' | translate" autocomplete="off">
+        <span>{{ 'pages.items2' | translate: { filtered: filtered().length } }}</span>
       </div>
       @if (loading()) {
-        <div class="empty">Loading sidebar…</div>
+        <div class="empty">{{ 'pages.loadingSidebar' | translate }}</div>
       } @else {
         @for (item of filtered(); track item.id) {
           <button class="item" [class.selected]="selectedId() === item.id"
@@ -26,60 +26,60 @@
               <i [class]="item.icon || 'las la-circle'"></i>
             </span>
             <span class="item-copy">
-              <strong>{{ item.name }}</strong>
-              <small>{{ parentName(item) }} · order {{ item.display_order }}</small>
+              <strong>{{ item.name | shippedName }}</strong>
+              <small>{{ 'pages.order' | translate: { parentName: (parentName(item) | shippedName), display_order: item.display_order } }}</small>
             </span>
             <xrm-owner-layer-badge [layer]="item.owner_layer" />
-            @if (!item.is_active) { <span class="tag off">Inactive</span> }
-            @if (item.is_active && item.is_disabled) { <span class="tag disabled">Disabled</span> }
+            @if (!item.is_active) { <span class="tag off">{{ 'pages.inactive' | translate }}</span> }
+            @if (item.is_active && item.is_disabled) { <span class="tag disabled">{{ 'pages.disabled' | translate }}</span> }
             @if (item.module_key) {
               <span class="tag module">{{ item.module_key }}</span>
             }
             @if (item.privilege_ids.length) {
               <span class="tag"><i class="las la-lock"></i> {{ item.privilege_ids.length }}</span>
             } @else {
-              <span class="tag public">Public</span>
+              <span class="tag public">{{ 'pages.public' | translate }}</span>
             }
           </button>
         } @empty {
-          <div class="empty">No sidebar items match.</div>
+          <div class="empty">{{ 'pages.noSidebarItemsMatch' | translate }}</div>
         }
       }
     </div>
 
     <div class="editor">
       @if (editing()) {
-        <h2>{{ creating() ? 'New sidebar item' : 'Edit sidebar item' }}</h2>
+        <h2>{{ creating() ? ('pages.newSidebarItem' | translate) : ('pages.editSidebarItem' | translate) }}</h2>
         <div class="grid">
-          <label>Name<input [(ngModel)]="draft.name" maxlength="120"></label>
-          <label>Parent
+          <label>{{ 'formPages.name' | translate }}<input [(ngModel)]="draft.name" maxlength="120"></label>
+          <label>{{ 'pages.parent' | translate }}
             <select [(ngModel)]="draft.parent_ref">
-              <option [ngValue]="null">Top level</option>
+              <option [ngValue]="null">{{ 'pages.topLevel' | translate }}</option>
               @for (candidate of parentOptions(); track candidate.id) {
-                <option [ngValue]="candidate.id">{{ candidate.name }}</option>
+                <option [ngValue]="candidate.id">{{ candidate.name | shippedName }}</option>
               }
             </select>
           </label>
-          <label class="wide">Route<input [(ngModel)]="draft.route" placeholder="/xrm/…"></label>
-          <label>Icon class<input [(ngModel)]="draft.icon" placeholder="las la-cog"></label>
-          <label>Color<input [(ngModel)]="draft.color" placeholder="#8b5cf6"></label>
-          <label>Display order<input type="number" [(ngModel)]="draft.display_order"></label>
-          <label class="switch"><input type="checkbox" [(ngModel)]="draft.is_active"> Active</label>
-          <label class="switch"><input type="checkbox" [(ngModel)]="draft.is_disabled"> Disabled (visible, greyed out)</label>
-          <label>Model (license module)
+          <label class="wide">{{ 'pages.route' | translate }}<input [(ngModel)]="draft.route" placeholder="/xrm/…"></label>
+          <label>{{ 'pages.iconClass' | translate }}<input [(ngModel)]="draft.icon" [placeholder]="'pages.lasLaCog' | translate"></label>
+          <label>{{ 'pages.color' | translate }}<input [(ngModel)]="draft.color" placeholder="#8b5cf6"></label>
+          <label>{{ 'pages.displayOrder' | translate }}<input type="number" [(ngModel)]="draft.display_order"></label>
+          <label class="switch"><input type="checkbox" [(ngModel)]="draft.is_active"> {{ 'pages.active' | translate }}</label>
+          <label class="switch"><input type="checkbox" [(ngModel)]="draft.is_disabled"> {{ 'pages.disabledVisibleGreyedOut' | translate }}</label>
+          <label>{{ 'pages.modelLicenseModule' | translate }}
             <select [(ngModel)]="draft.module_key">
-              <option [ngValue]="null">No model</option>
+              <option [ngValue]="null">{{ 'pages.noModel' | translate }}</option>
               @for (module of modules(); track module.name) {
                 <option [ngValue]="module.name">{{ module.name }}{{ module.enabled ? '' : ' (disabled)' }}</option>
               }
             </select>
           </label>
         </div>
-        <p class="hint">With a model set, this item (and its whole subtree) is hidden for everyone — including admins — whenever that module is disabled from Module Management, on top of the privilege check below. "Disabled" is different from "Active": an inactive item disappears entirely, while a disabled-but-active item still renders in the sidebar, just greyed out and unclickable — for a page that exists but isn't ready yet.</p>
+        <p class="hint">{{ 'pages.withAModelSetThisItem' | translate }}</p>
 
         <div class="permissions">
-          <h3>Visibility privileges</h3>
-          <p>With no selection, every authenticated user can see this item. With selections, holding any one is enough.</p>
+          <h3>{{ 'pages.visibilityPrivileges' | translate }}</h3>
+          <p>{{ 'pages.withNoSelectionEveryAuthenticatedUser' | translate }}</p>
           <div class="privileges">
             @for (privilege of privileges(); track privilege.id) {
               <label class="privilege">
@@ -93,15 +93,15 @@
 
         <div class="actions">
           <button class="primary" [disabled]="saving() || !draft.name.trim()" (click)="save()">
-            {{ saving() ? 'Saving…' : 'Save changes' }}
+            {{ saving() ? ('formPages.saving' | translate) : ('pages.saveChanges' | translate) }}
           </button>
           @if (!creating() && draft.is_active) {
-            <button class="danger" [disabled]="saving()" (click)="deactivate()">Deactivate item</button>
+            <button class="danger" [disabled]="saving()" (click)="deactivate()">{{ 'pages.deactivateItem' | translate }}</button>
           }
-          <button class="ghost" (click)="cancel()">Cancel</button>
+          <button class="ghost" (click)="cancel()">{{ 'formPages.cancel' | translate }}</button>
         </div>
       } @else {
-        <div class="empty editor-empty"><i class="las la-stream"></i><p>Select an item to edit, or create a new one.</p></div>
+        <div class="empty editor-empty"><i class="las la-stream"></i><p>{{ 'pages.selectAnItemToEditOr' | translate }}</p></div>
       }
     </div>
   </div>

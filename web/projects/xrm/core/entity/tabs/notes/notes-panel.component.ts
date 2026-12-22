@@ -7,7 +7,7 @@ import { Observable, catchError, forkJoin, map, of } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
-  ApiError, AuthService, SdkService, MentionCandidate, MentionPickerComponent, MentionSearch, TranslatePipe,
+  ApiError, AuthService, SdkService, MentionCandidate, MentionPickerComponent, MentionSearch, LangService, TranslatePipe,
 } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 import { NativeService } from '@attome/base/native';
@@ -129,6 +129,7 @@ export class NotesPanelComponent implements OnInit {
   readonly entityName = input.required<string>();
   readonly recordId = input.required<string>();
 
+  private readonly lang = inject(LangService);
   private readonly entityService = inject(EntityService);
   private readonly fileService = inject(FileUploadService);
   private readonly dialogService = inject(DialogService);
@@ -366,7 +367,7 @@ export class NotesPanelComponent implements OnInit {
 
           return {
             id: item.id,
-            title: title || (noteText.length > 30 ? noteText.slice(0, 30) + '…' : noteText || 'Untitled Note'),
+            title: title || (noteText.length > 30 ? noteText.slice(0, 30) + '…' : noteText || this.lang.translate('recordTools.untitledNote')),
             note_text: noteText,
             entity_name: String(raw['entity_name'] || eName),
             record_id: String(raw['record_id'] || rId),
@@ -489,7 +490,7 @@ export class NotesPanelComponent implements OnInit {
     const files = this.pendingFiles();
 
     if (!title || !text) {
-      this.errorMessage.set('Please provide both a title and note content.');
+      this.errorMessage.set(this.lang.translate('recordTools.noteNeedsBoth'));
       return;
     }
 
@@ -529,7 +530,7 @@ export class NotesPanelComponent implements OnInit {
       },
       error: err => {
         this.saving.set(false);
-        this.errorMessage.set(err?.message || 'Failed to update note.');
+        this.errorMessage.set(err?.message || this.lang.translate('recordTools.noteUpdateFailed'));
       },
     });
   }
@@ -558,7 +559,7 @@ export class NotesPanelComponent implements OnInit {
       },
       error: err => {
         this.saving.set(false);
-        this.errorMessage.set(err?.message || 'Failed to save note. Please try again.');
+        this.errorMessage.set(err?.message || this.lang.translate('recordTools.noteSaveFailed'));
       },
     });
   }
@@ -645,7 +646,7 @@ export class NotesPanelComponent implements OnInit {
       return;
     }
     this.selectNote(noteId);
-    this.errorMessage.set(`Some files were not attached — ${failures.join('; ')}`);
+    this.errorMessage.set(this.lang.translate('recordTools.filesNotAttached', { files: failures.join('; ') }));
     this.fetchNotes();
   }
 
@@ -872,8 +873,8 @@ export class NotesPanelComponent implements OnInit {
    * did nothing. */
   private conflictMessage(err: ApiError): string {
     return err?.kind === 'version_conflict'
-      ? 'Someone else updated this note. Refreshing with the latest version — please try again.'
-      : err?.message || 'Failed to save the reply.';
+      ? this.lang.translate('recordTools.noteConflict')
+      : err?.message || this.lang.translate('recordTools.replySaveFailed');
   }
 
   startEditReply(reply: NoteReply): void {
@@ -915,9 +916,9 @@ export class NotesPanelComponent implements OnInit {
   deleteReply(note: NoteItem, replyId: string): void {
     this.openMenuId.set(null);
     this.dialogService.confirm({
-      title: 'Delete reply',
-      message: 'Are you sure you want to delete this reply?',
-      confirmText: 'Delete',
+      title: this.lang.translate('recordTools.deleteReply'),
+      message: this.lang.translate('recordTools.deleteReplyAsk'),
+      confirmText: this.lang.translate('recordTools.delete'),
       variant: 'danger',
     }).then(ok => {
       if (ok) {
@@ -955,9 +956,9 @@ export class NotesPanelComponent implements OnInit {
   deleteNote(noteId: string): void {
     this.openMenuId.set(null);
     this.dialogService.confirm({
-      title: 'Delete note',
-      message: 'Are you sure you want to delete this note thread?',
-      confirmText: 'Delete',
+      title: this.lang.translate('recordTools.deleteNote'),
+      message: this.lang.translate('recordTools.deleteNoteAsk'),
+      confirmText: this.lang.translate('recordTools.delete'),
       variant: 'danger',
     }).then(ok => {
       if (ok) {
@@ -989,7 +990,7 @@ export class NotesPanelComponent implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: res => window.open(res.download_url, '_blank', 'noopener'),
-        error: (err: ApiError) => this.errorMessage.set(err?.message || `Could not open "${att.name}".`),
+        error: (err: ApiError) => this.errorMessage.set(err?.message || this.lang.translate('recordTools.fileOpenFailed', { name: att.name })),
       });
   }
 
@@ -1015,9 +1016,9 @@ export class NotesPanelComponent implements OnInit {
       const now = new Date();
       const isToday = d.toDateString() === now.toDateString();
       if (isToday) {
-        return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        return d.toLocaleTimeString(this.lang.intlLocale(), { hour: 'numeric', minute: '2-digit' });
       }
-      return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+      return d.toLocaleDateString(this.lang.intlLocale(), { month: 'short', day: 'numeric' });
     } catch {
       return '';
     }
@@ -1032,15 +1033,15 @@ export class NotesPanelComponent implements OnInit {
       const yesterday = new Date();
       yesterday.setDate(now.getDate() - 1);
 
-      const timePart = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      const timePart = d.toLocaleTimeString(this.lang.intlLocale(), { hour: 'numeric', minute: '2-digit' });
       if (d.toDateString() === now.toDateString()) {
-        return `Today at ${timePart}`;
+        return this.lang.translate('recordTools.todayAt', { time: timePart });
       }
       if (d.toDateString() === yesterday.toDateString()) {
-        return `Yesterday at ${timePart}`;
+        return this.lang.translate('recordTools.yesterdayAt', { time: timePart });
       }
-      const datePart = d.toLocaleDateString([], { month: 'short', day: 'numeric', year: d.getFullYear() !== now.getFullYear() ? 'numeric' : undefined });
-      return `${datePart} at ${timePart}`;
+      const datePart = d.toLocaleDateString(this.lang.intlLocale(), { month: 'short', day: 'numeric', year: d.getFullYear() !== now.getFullYear() ? 'numeric' : undefined });
+      return this.lang.translate('recordTools.dateAt', { date: datePart, time: timePart });
     } catch {
       return dateStr || '';
     }

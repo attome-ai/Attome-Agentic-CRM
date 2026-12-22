@@ -1,35 +1,35 @@
 <div class="page-header">
   <div>
-    <h2>Feature Flags</h2>
-    <p class="subtitle">Ship code dark and turn it on separately. A flag can never make a feature reachable that Module Management already hides — see each flag's module.</p>
+    <h2>{{ 'featureFlags.title' | translate }}</h2>
+    <p class="subtitle">{{ 'featureFlags.intro' | translate }}</p>
   </div>
 </div>
 
 @if (loading()) {
-  <p class="state-msg">Loading feature flags…</p>
+  <p class="state-msg">{{ 'featureFlags.loading' | translate }}</p>
 } @else {
   @if (error()) { <p class="error-msg">{{ error() }}</p> }
 
   <table class="flag-table">
     <thead>
       <tr>
-        <th>Flag</th>
-        <th>Module</th>
-        <th>Deployment</th>
-        <th>Rollout %</th>
+        <th>{{ 'featureFlags.flag' | translate }}</th>
+        <th>{{ 'featureFlags.module' | translate }}</th>
+        <th>{{ 'featureFlags.everyone' | translate }}</th>
+        <th>{{ 'featureFlags.rollout' | translate }}</th>
       </tr>
     </thead>
     <tbody>
       @for (item of items(); track item.key) {
         <tr>
           <td>
-            <div class="flag-key">{{ item.key }}</div>
-            <div class="flag-description">{{ item.description }}</div>
+            <div>{{ name(item.key) }}</div>
+            <code class="flag-key" dir="ltr">{{ item.key }}</code>
             @if (item.requires.length) { <div class="flag-requires">{{ requiresLabel(item) }}</div> }
           </td>
-          <td><span class="module-badge">{{ item.module }}</span></td>
+          <td><span class="module-badge">{{ humanise(item.module) }}</span></td>
           <td>
-            <label class="switch" title="Deployment-wide default">
+            <label class="switch" [title]="'featureFlags.everyoneHint' | translate">
               <input
                 type="checkbox"
                 [checked]="item.policy.deployment"
@@ -53,7 +53,7 @@
           </td>
         </tr>
         @if (savedKey() === item.key) {
-          <tr><td colspan="4" class="success-msg">Applied.</td></tr>
+          <tr><td colspan="4" class="success-msg">{{ 'featureFlags.saved' | translate }}</td></tr>
         }
       }
     </tbody>

@@ -155,18 +155,14 @@ function applyExamples(doc, examples) {
 const examples = readExamples(EXAMPLES);
 
 if (specArg >= 0) {
-  // An already-printed document is taken as-is: whoever printed it chose the
-  // feature set, and this is the path a container-built document arrives by.
+  // An already-printed document: whoever printed it chose the feature set, and
+  // this is the path a container-built document arrives by.
   const from = resolve(args[specArg + 1]);
-  if (examples.length) {
-    const doc = JSON.parse(readFileSync(from, 'utf8'));
-    const n = applyExamples(doc, examples);
-    writeFileSync(SPEC, `${JSON.stringify(doc, null, 2)}\n`, { encoding: 'utf8' });
-    console.log(`openapi.json <- ${from} (${n} examples)`);
-  } else {
-    writeFileSync(SPEC, readFileSync(from));
-    console.log(`openapi.json <- ${from}`);
-  }
+  const doc = JSON.parse(readFileSync(from, 'utf8'));
+  sortOperationExtensions(doc);
+  const n = applyExamples(doc, examples);
+  writeFileSync(SPEC, `${JSON.stringify(doc, null, 2)}\n`, { encoding: 'utf8' });
+  console.log(`openapi.json <- ${from} (${n} examples)`);
 } else {
   const features = requestedFeatures();
   const cargoArgs = ['run', '-q', '-p', 'attome', '--bin', 'attome'];

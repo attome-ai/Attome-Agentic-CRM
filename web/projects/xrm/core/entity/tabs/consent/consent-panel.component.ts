@@ -1,3 +1,4 @@
+import { TranslatePipe } from '@attome/base';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { EntityService } from '@attome/xrm/core/entity/data';
@@ -49,7 +50,7 @@ export interface PurposeStatus {
   selector: 'xrm-consent-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, RelatedGridComponent],
+  imports: [TranslatePipe, CommonModule, RelatedGridComponent],
   styleUrls: ['./consent-panel.component.css'],
   templateUrl: './consent-panel.component.html',
 })

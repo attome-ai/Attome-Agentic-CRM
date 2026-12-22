@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { TranslatePipe } from '@attome/base';
 import { DashboardService, MetricCatalogueItem } from '@attome/xrm/dashboard/data';
+import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
 
 /** The metrics whose name or key holds `text`, ignoring case. Pure. */
 export function filterMetrics(items: readonly MetricCatalogueItem[], text: string): MetricCatalogueItem[] {
@@ -18,7 +19,7 @@ export function filterMetrics(items: readonly MetricCatalogueItem[], text: strin
   selector: 'attome-metric-catalogue',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [ShippedNamePipe, TranslatePipe],
   templateUrl: './metric-catalogue.component.html',
   styleUrls: ['./metric-catalogue.component.css'],
 })

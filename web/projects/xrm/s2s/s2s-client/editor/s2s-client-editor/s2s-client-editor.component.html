@@ -1,44 +1,44 @@
 @if (loading()) {
-  <p class="state-msg">Loading client…</p>
+  <p class="state-msg">{{ 'pages.loadingClient' | translate }}</p>
 } @else if (error()) {
   <p class="error-msg">{{ error() }}</p>
 } @else if (client()) {
 
   <div class="breadcrumb">
-    <a routerLink="/xrm/admin/s2s/clients">&larr; S2S Clients</a>
+    <a routerLink="/xrm/admin/s2s/clients">{{ 'pages.s2sClients' | translate }}</a>
     &rsaquo; {{ client()!.name }}
   </div>
 
   <!-- ── Main Info ─────────────────────────────────────────────────────── -->
   <div class="card">
-    <h3>Main Information</h3>
+    <h3>{{ 'pages.mainInformation' | translate }}</h3>
     <div class="form-row-2">
       <div class="field">
-        <label for="s2s-client-name">Name</label>
+        <label for="s2s-client-name">{{ 'formPages.name' | translate }}</label>
         <input id="s2s-client-name" [(ngModel)]="editName" autocomplete="off">
       </div>
       <div class="field">
-        <label for="s2s-client-status">Status</label>
+        <label for="s2s-client-status">{{ 'formPages.status' | translate }}</label>
         <select id="s2s-client-status" [(ngModel)]="editStatus">
-          <option value="active">Active</option>
-          <option value="suspended">Suspended</option>
-          <option value="revoked">Revoked</option>
+          <option value="active">{{ 'pages.active' | translate }}</option>
+          <option value="suspended">{{ 'pages.suspended' | translate }}</option>
+          <option value="revoked">{{ 'pages.revoked' | translate }}</option>
         </select>
       </div>
     </div>
     <div class="form-row-1">
       <div class="field">
-        <label for="s2s-client-description">Description</label>
+        <label for="s2s-client-description">{{ 'formPages.description' | translate }}</label>
         <input id="s2s-client-description" [(ngModel)]="editDescription" autocomplete="off">
       </div>
     </div>
     <div class="form-row-2">
       <div class="field">
-        <label for="s2s-client-rpm">Rate limit (rpm)</label>
+        <label for="s2s-client-rpm">{{ 'pages.rateLimitRpm' | translate }}</label>
         <input id="s2s-client-rpm" [(ngModel)]="editRpm" type="number" autocomplete="off">
       </div>
       <div class="field">
-        <label for="s2s-client-max-concurrent">Max concurrent</label>
+        <label for="s2s-client-max-concurrent">{{ 'pages.maxConcurrent' | translate }}</label>
         <input id="s2s-client-max-concurrent" [(ngModel)]="editMaxConcurrent" type="number" autocomplete="off">
       </div>
     </div>
@@ -105,7 +105,7 @@
     @if (metaError()) { <p class="error-msg">{{ metaError() }}</p> }
     <div class="btn-row">
       <button class="btn-primary" (click)="saveMeta()" [disabled]="savingMeta()">
-        {{ savingMeta() ? 'Saving…' : 'Save Changes' }}
+        {{ savingMeta() ? ('formPages.saving' | translate) : ('pages.saveChanges2' | translate) }}
       </button>
     </div>
   </div>
@@ -137,7 +137,7 @@
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>Slot</th><th>Public ID</th><th>Status</th><th>Last 4</th><th>Created</th><th></th></tr>
+          <tr><th>{{ 'pages.slot' | translate }}</th><th>{{ 'pages.publicId' | translate }}</th><th>{{ 'formPages.status' | translate }}</th><th>{{ 'pages.last4' | translate }}</th><th>{{ 'pages.created2' | translate }}</th><th></th></tr>
         </thead>
         <tbody>
           @for (slot of slots; track slot) {
@@ -150,18 +150,18 @@
                 <td class="cell-muted">{{ k.created_at | date:'medium' }}</td>
                 <td class="actions">
                   <button class="btn-sm btn-sm-danger" (click)="revokeKey(slot)">
-                    <i class="las la-ban"></i> Revoke
+                    <i class="las la-ban"></i> {{ 'pages.revoke' | translate }}
                   </button>
                 </td>
               </tr>
             } @else {
               <tr>
                 <td>{{ slot }}</td>
-                <td colspan="3" class="cell-muted">empty</td>
+                <td colspan="3" class="cell-muted">{{ 'pages.empty' | translate }}</td>
                 <td class="cell-muted"></td>
                 <td class="actions">
                   <button class="btn-sm btn-sm-accent" (click)="generateKey(slot)" [disabled]="generating()">
-                    <i class="las la-key"></i> Generate
+                    <i class="las la-key"></i> {{ 'pages.generate' | translate }}
                   </button>
                 </td>
               </tr>
@@ -244,21 +244,21 @@
   <!-- ── Permissions ───────────────────────────────────────────────────── -->
   <div class="card">
     <div class="section-header">
-      <h3>Permissions <span class="count">{{ client()!.permissions.length }}</span></h3>
+      <h3>{{ 'pages.permissions' | translate }} <span class="count">{{ client()!.permissions.length }}</span></h3>
       <button class="btn-ghost" (click)="showPermForm.set(!showPermForm())">
-        <i class="las la-plus"></i> Add Permission
+        <i class="las la-plus"></i> {{ 'pages.addPermission' | translate }}
       </button>
     </div>
 
     @if (client()!.permissions.length === 0 && !showPermForm()) {
-      <p class="state-msg">No per-entity permissions set.</p>
+      <p class="state-msg">{{ 'pages.noPerEntityPermissionsSet' | translate }}</p>
     }
 
     @if (client()!.permissions.length > 0) {
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Entity</th><th>Read</th><th>Create</th><th>Update</th><th>Delete</th><th>Export</th><th>Bulk</th><th></th></tr>
+            <tr><th>{{ 'formPages.entity2' | translate }}</th><th>{{ 'formPages.read' | translate }}</th><th>{{ 'pages.create' | translate }}</th><th>{{ 'pages.update' | translate }}</th><th>{{ 'formPages.delete' | translate }}</th><th>{{ 'pages.export' | translate }}</th><th>{{ 'pages.bulk' | translate }}</th><th></th></tr>
           </thead>
           <tbody>
             @for (p of client()!.permissions; track p.id) {
@@ -286,26 +286,26 @@
       <div class="inline-form-panel">
         <div class="form-row-1">
           <div class="field">
-            <label for="s2s-perm-entity-name">Entity logical name</label>
-            <input id="s2s-perm-entity-name" [(ngModel)]="permForm.entity_name" placeholder="e.g. core_customer" class="mono-input" autocomplete="off">
+            <label for="s2s-perm-entity-name">{{ 'pages.entityLogicalName' | translate }}</label>
+            <input id="s2s-perm-entity-name" [(ngModel)]="permForm.entity_name" [placeholder]="'pages.eGCoreCustomer' | translate" class="mono-input" autocomplete="off">
           </div>
         </div>
         <div class="form-row-3">
-          <label class="checkbox-row"><input type="checkbox" [(ngModel)]="permForm.can_read"> Read</label>
-          <label class="checkbox-row"><input type="checkbox" [(ngModel)]="permForm.can_create"> Create</label>
-          <label class="checkbox-row"><input type="checkbox" [(ngModel)]="permForm.can_update"> Update</label>
+          <label class="checkbox-row"><input type="checkbox" [(ngModel)]="permForm.can_read"> {{ 'formPages.read' | translate }}</label>
+          <label class="checkbox-row"><input type="checkbox" [(ngModel)]="permForm.can_create"> {{ 'pages.create' | translate }}</label>
+          <label class="checkbox-row"><input type="checkbox" [(ngModel)]="permForm.can_update"> {{ 'pages.update' | translate }}</label>
         </div>
         <div class="form-row-3">
-          <label class="checkbox-row"><input type="checkbox" [(ngModel)]="permForm.can_delete"> Delete</label>
-          <label class="checkbox-row"><input type="checkbox" [(ngModel)]="permForm.can_export"> Export</label>
-          <label class="checkbox-row"><input type="checkbox" [(ngModel)]="permForm.can_bulk"> Bulk</label>
+          <label class="checkbox-row"><input type="checkbox" [(ngModel)]="permForm.can_delete"> {{ 'formPages.delete' | translate }}</label>
+          <label class="checkbox-row"><input type="checkbox" [(ngModel)]="permForm.can_export"> {{ 'pages.export' | translate }}</label>
+          <label class="checkbox-row"><input type="checkbox" [(ngModel)]="permForm.can_bulk"> {{ 'pages.bulk' | translate }}</label>
         </div>
         @if (permError()) { <p class="error-msg">{{ permError() }}</p> }
         <div class="btn-row">
           <button class="btn-primary" (click)="savePermission()" [disabled]="savingPerm()">
-            {{ savingPerm() ? 'Saving…' : 'Save Permission' }}
+            {{ savingPerm() ? ('formPages.saving' | translate) : ('pages.savePermission' | translate) }}
           </button>
-          <button class="btn-ghost" (click)="showPermForm.set(false)">Cancel</button>
+          <button class="btn-ghost" (click)="showPermForm.set(false)">{{ 'formPages.cancel' | translate }}</button>
         </div>
       </div>
     }
@@ -313,16 +313,16 @@
 
   <!-- ── Access Log ────────────────────────────────────────────────────── -->
   <div class="card">
-    <h3>Access Log <span class="count">{{ logTotal() }}</span></h3>
+    <h3>{{ 'pages.accessLog' | translate }} <span class="count">{{ logTotal() }}</span></h3>
     @if (logsLoading()) {
-      <p class="state-msg">Loading access log…</p>
+      <p class="state-msg">{{ 'pages.loadingAccessLog' | translate }}</p>
     } @else if (logs().length === 0) {
-      <p class="state-msg">No requests logged yet.</p>
+      <p class="state-msg">{{ 'pages.noRequestsLoggedYet' | translate }}</p>
     } @else {
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Method</th><th>Path</th><th>Status</th><th>Time (ms)</th><th>When</th></tr>
+            <tr><th>{{ 'pages.method' | translate }}</th><th>{{ 'pages.path' | translate }}</th><th>{{ 'formPages.status' | translate }}</th><th>{{ 'pages.timeMs' | translate }}</th><th>{{ 'pages.when' | translate }}</th></tr>
           </thead>
           <tbody>
             @for (l of logs(); track l.id) {

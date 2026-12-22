@@ -9,6 +9,7 @@ import {
   RoleTemplateItem,
   SecurityAdminService,
 } from '@attome/xrm/core/security';
+import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
 
 /**
  * Q10-T12 — the roles the licensed modules suggest (Q10-T7). Installing one
@@ -20,7 +21,7 @@ import {
   selector: 'xrm-role-templates',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, RouterLink, TranslatePipe],
+  imports: [ShippedNamePipe, FormsModule, RouterLink, TranslatePipe],
   styleUrls: ['../../../styles/admin-page.css'],
   template: `
     <div class="page-header">
@@ -48,8 +49,8 @@ import {
     } @else {
       @for (t of templates(); track t.key) {
         <div class="card">
-          <h3>{{ templateName(t) }} <span class="badge">{{ t.module }}</span></h3>
-          <p class="cell-muted">{{ t.description }}</p>
+          <h3>{{ templateName(t) }} <span class="badge">{{ t.module | shippedName }}</span></h3>
+          <p class="cell-muted">{{ t.description | shippedName }}</p>
           <p class="hint">{{ 'roleTemplates.privileges' | translate: { count: t.privileges.length } }}</p>
           @if (t.entity_access.length > 0) {
             <table class="nested-table">

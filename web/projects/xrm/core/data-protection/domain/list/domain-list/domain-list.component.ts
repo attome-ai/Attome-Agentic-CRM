@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@ang
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { ApiError } from '@attome/base';
+import { TranslatePipe, ApiError } from '@attome/base';
 
 import { DataDomainItem, DataProtectionAdminService } from '../../../services/data-protection-admin.service';
 
@@ -19,7 +19,7 @@ import { DataDomainItem, DataProtectionAdminService } from '../../../services/da
   selector: 'xrm-domain-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, DatePipe],
+  imports: [TranslatePipe, FormsModule, DatePipe],
   styleUrls: ['../../../../../styles/admin-page.css', './domain-list.component.css'],
   templateUrl: './domain-list.component.html',
 })

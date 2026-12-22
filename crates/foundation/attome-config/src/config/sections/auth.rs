@@ -93,8 +93,9 @@ pub struct AuthSection {
     /// (`role_auth_policy.mfa_mode`) this is the deployment-wide default under
     /// them: the value a role set to `inherit`, or a person with no role
     /// policy, gets. A role may set its own mode instead; the strictest of the
-    /// person's roles wins, and a `system.admin` holder always needs a factor
-    /// with no grace period. When a role requires a factor the person lacks,
+    /// person's roles wins, and a `system.admin` holder needs a factor
+    /// with no grace period unless that role's own mode is `off` or `optional`.
+    /// When a role requires a factor the person lacks,
     /// its `mfa_grace_days` lets them put enrolment off a day at a time
     /// (`POST /api/v1/auth/mfa/postpone` with the pending token) until the
     /// grace period ends. A federated sign-in meets a required policy when the

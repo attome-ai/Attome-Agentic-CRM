@@ -91,7 +91,7 @@ describe('ImageUploadComponent', () => {
 
   it('gates uploading until the record exists (the upload routes are record-scoped)', () => {
     const { fixture } = createFixture(null, null);
-    expect(fixture.nativeElement.textContent).toContain('Save the record first');
+    expect(fixture.nativeElement.textContent).toContain('formPages.saveTheRecordFirst');
     expect(fixture.nativeElement.querySelector('.xiu-drop')).toBeNull();
   });
 

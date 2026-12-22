@@ -40,19 +40,19 @@ import {
     </div>
 
     <div class="card">
-      <div class="section-header"><h3>Record Shares <span class="hint">— one specific record</span></h3></div>
+      <div class="section-header"><h3>{{ 'pages.recordShares' | translate }} <span class="hint">{{ 'pages.oneSpecificRecord' | translate }}</span></h3></div>
 
       @if (!isLocked) {
         <div class="filter-bar">
           <select [(ngModel)]="recordEntity" [attr.aria-label]="'recordShares.entityPicker' | translate">
-            <option value="" disabled>Entity…</option>
+            <option value="" disabled>{{ 'pages.entity3' | translate }}</option>
             @for (e of entities(); track e.logicalname) {
               <option [value]="e.logicalname">{{ e.name }} ({{ e.logicalname }})</option>
             }
           </select>
           <input class="search" [(ngModel)]="recordId" [placeholder]="'recordShares.recordIdPlaceholder' | translate" autocomplete="off">
           <button class="btn-primary" (click)="loadRecordShares()" [disabled]="loadingRecordShares()">
-            {{ loadingRecordShares() ? 'Loading…' : 'Load Shares' }}
+            {{ loadingRecordShares() ? ('formPages.loading' | translate) : ('pages.loadShares' | translate) }}
           </button>
         </div>
       }
@@ -60,11 +60,11 @@ import {
 
       @if (recordSharesLoaded()) {
         @if (recordShares().length === 0) {
-          <p class="state-msg">No explicit shares or denies on this record.</p>
+          <p class="state-msg">{{ 'pages.noExplicitSharesOrDeniesOn' | translate }}</p>
         } @else {
           <table class="nested-table">
             <thead>
-              <tr><th>Principal</th><th>Capability</th><th>Granted</th><th></th></tr>
+              <tr><th>{{ 'pages.principal' | translate }}</th><th>{{ 'pages.capability' | translate }}</th><th>{{ 'formPages.granted' | translate }}</th><th></th></tr>
             </thead>
             <tbody>
               @for (s of recordShares(); track s.id) {
@@ -74,7 +74,7 @@ import {
                             [class.badge-choice]="s.capability === 'deny'">{{ s.capability }}</span></td>
                   <td class="cell-muted">{{ s.granted_at ? (s.granted_at | date:'medium') : '—' }}</td>
                   <td class="actions">
-                    <button class="btn-sm btn-sm-danger" (click)="deleteRecordShare(s)">Revoke</button>
+                    <button class="btn-sm btn-sm-danger" (click)="deleteRecordShare(s)">{{ 'pages.revoke' | translate }}</button>
                   </td>
                 </tr>
               }
@@ -83,70 +83,70 @@ import {
         }
 
         <div class="inline-form-panel">
-          <h4>Grant or Deny</h4>
+          <h4>{{ 'pages.grantOrDeny' | translate }}</h4>
           <div class="form-row-3">
             <div class="field">
-              <label for="record-share-principal-type">Principal type</label>
+              <label for="record-share-principal-type">{{ 'pages.principalType' | translate }}</label>
               <select id="record-share-principal-type" [(ngModel)]="newSharePrincipalType">
-                <option value="user">User</option>
-                <option value="team">Team</option>
+                <option value="user">{{ 'formPages.user' | translate }}</option>
+                <option value="team">{{ 'pages.team' | translate }}</option>
               </select>
             </div>
             @if (newSharePrincipalType === 'user') {
               <div class="field">
-                <label for="record-share-user-email">User email</label>
+                <label for="record-share-user-email">{{ 'pages.userEmail' | translate }}</label>
                 <input id="record-share-user-email" [(ngModel)]="newShareUserEmail" [placeholder]="'recordShares.userEmailPlaceholder' | translate" autocomplete="off">
               </div>
             } @else {
               <div class="field">
-                <label for="record-share-team-name">Team name</label>
+                <label for="record-share-team-name">{{ 'pages.teamName' | translate }}</label>
                 <input id="record-share-team-name" [(ngModel)]="newShareTeamName" [placeholder]="'recordShares.teamNamePlaceholder' | translate" autocomplete="off">
               </div>
             }
             <div class="field">
-              <label for="record-share-capability">Capability</label>
+              <label for="record-share-capability">{{ 'pages.capability' | translate }}</label>
               <select id="record-share-capability" [(ngModel)]="newShareCapability">
-                <option value="view">View</option>
-                <option value="action">Action (view + mutate)</option>
-                <option value="deny">Deny (overrides any grant)</option>
+                <option value="view">{{ 'pages.view' | translate }}</option>
+                <option value="action">{{ 'pages.actionViewMutate' | translate }}</option>
+                <option value="deny">{{ 'pages.denyOverridesAnyGrant' | translate }}</option>
               </select>
             </div>
           </div>
           <div class="btn-row">
             <button class="btn-sm btn-primary" (click)="createRecordShare()" [disabled]="savingRecordShare()">
-              {{ savingRecordShare() ? 'Saving…' : (newShareCapability === 'deny' ? 'Deny' : 'Grant') }}
+              {{ savingRecordShare() ? ('formPages.saving' | translate) : (newShareCapability === 'deny' ? ('pages.deny' | translate) : ('formPages.grant' | translate)) }}
             </button>
           </div>
           @if (recordShareCreateError()) { <p class="error-msg">{{ recordShareCreateError() }}</p> }
 
-          <h4>Reassign Owner</h4>
-          <p class="hint">Grants the new owner an action-capability share; the previous owner's share is left as-is.</p>
+          <h4>{{ 'pages.reassignOwner' | translate }}</h4>
+          <p class="hint">{{ 'pages.grantsTheNewOwnerAnAction' | translate }}</p>
           <div class="form-row-3">
             <div class="field">
-              <label for="reassign-principal-type">Principal type</label>
+              <label for="reassign-principal-type">{{ 'pages.principalType' | translate }}</label>
               <select id="reassign-principal-type" [(ngModel)]="reassignPrincipalType">
-                <option value="user">User</option>
-                <option value="team">Team</option>
+                <option value="user">{{ 'formPages.user' | translate }}</option>
+                <option value="team">{{ 'pages.team' | translate }}</option>
               </select>
             </div>
             @if (reassignPrincipalType === 'user') {
               <div class="field">
-                <label for="reassign-user-email">New owner email</label>
+                <label for="reassign-user-email">{{ 'pages.newOwnerEmail' | translate }}</label>
                 <input id="reassign-user-email" [(ngModel)]="reassignUserEmail" [placeholder]="'recordShares.userEmailPlaceholder' | translate" autocomplete="off">
               </div>
             } @else {
               <div class="field">
-                <label for="reassign-team-name">New owner team</label>
+                <label for="reassign-team-name">{{ 'pages.newOwnerTeam' | translate }}</label>
                 <input id="reassign-team-name" [(ngModel)]="reassignTeamName" [placeholder]="'recordShares.teamNamePlaceholder' | translate" autocomplete="off">
               </div>
             }
           </div>
           <div class="btn-row">
             <button class="btn-sm btn-primary" (click)="reassignOwner()" [disabled]="reassigning()">
-              {{ reassigning() ? 'Reassigning…' : 'Reassign Owner' }}
+              {{ reassigning() ? ('pages.reassigning' | translate) : ('pages.reassignOwner' | translate) }}
             </button>
           </div>
-          @if (reassignResult()) { <p class="hint">Now owned by {{ reassignResult()!.owner_type }}: {{ reassignResult()!.owner_id }}</p> }
+          @if (reassignResult()) { <p class="hint">{{ 'pages.nowOwnedBy' | translate: { owner_type: reassignResult()!.owner_type, owner_id: reassignResult()!.owner_id } }}</p> }
           @if (reassignError()) { <p class="error-msg">{{ reassignError() }}</p> }
         </div>
       }
@@ -154,28 +154,28 @@ import {
 
     @if (!isLocked) {
     <div class="card">
-      <div class="section-header"><h3>Entity Default Shares <span class="hint">— every record of one entity</span></h3></div>
+      <div class="section-header"><h3>{{ 'pages.entityDefaultShares' | translate }} <span class="hint">{{ 'pages.everyRecordOfOneEntity' | translate }}</span></h3></div>
 
       <div class="filter-bar">
         <select [(ngModel)]="defaultEntity" [attr.aria-label]="'recordShares.entityPicker' | translate">
-          <option value="" disabled>Entity…</option>
+          <option value="" disabled>{{ 'pages.entity3' | translate }}</option>
           @for (e of entities(); track e.logicalname) {
             <option [value]="e.logicalname">{{ e.name }} ({{ e.logicalname }})</option>
           }
         </select>
         <button class="btn-primary" (click)="loadDefaultShares()" [disabled]="loadingDefaultShares()">
-          {{ loadingDefaultShares() ? 'Loading…' : 'Load Defaults' }}
+          {{ loadingDefaultShares() ? ('formPages.loading' | translate) : ('pages.loadDefaults' | translate) }}
         </button>
       </div>
       @if (defaultSharesError()) { <p class="error-msg">{{ defaultSharesError() }}</p> }
 
       @if (defaultSharesLoaded()) {
         @if (defaultShares().length === 0) {
-          <p class="state-msg">No entity-wide default shares configured for this entity.</p>
+          <p class="state-msg">{{ 'pages.noEntityWideDefaultSharesConfigured' | translate }}</p>
         } @else {
           <table class="nested-table">
             <thead>
-              <tr><th>Principal</th><th>Capability</th><th>Granted</th><th></th></tr>
+              <tr><th>{{ 'pages.principal' | translate }}</th><th>{{ 'pages.capability' | translate }}</th><th>{{ 'formPages.granted' | translate }}</th><th></th></tr>
             </thead>
             <tbody>
               @for (s of defaultShares(); track s.id) {
@@ -185,7 +185,7 @@ import {
                             [class.badge-choice]="s.capability === 'deny'">{{ s.capability }}</span></td>
                   <td class="cell-muted">{{ s.granted_at ? (s.granted_at | date:'medium') : '—' }}</td>
                   <td class="actions">
-                    <button class="btn-sm btn-sm-danger" (click)="deleteDefaultShare(s)">Revoke</button>
+                    <button class="btn-sm btn-sm-danger" (click)="deleteDefaultShare(s)">{{ 'pages.revoke' | translate }}</button>
                   </td>
                 </tr>
               }
@@ -194,38 +194,38 @@ import {
         }
 
         <div class="inline-form-panel">
-          <h4>Grant or Deny (applies to every record of this entity)</h4>
+          <h4>{{ 'pages.grantOrDenyAppliesToEvery' | translate }}</h4>
           <div class="form-row-3">
             <div class="field">
-              <label for="default-share-principal-type">Principal type</label>
+              <label for="default-share-principal-type">{{ 'pages.principalType' | translate }}</label>
               <select id="default-share-principal-type" [(ngModel)]="newDefaultPrincipalType">
-                <option value="user">User</option>
-                <option value="team">Team</option>
+                <option value="user">{{ 'formPages.user' | translate }}</option>
+                <option value="team">{{ 'pages.team' | translate }}</option>
               </select>
             </div>
             @if (newDefaultPrincipalType === 'user') {
               <div class="field">
-                <label for="default-share-user-email">User email</label>
+                <label for="default-share-user-email">{{ 'pages.userEmail' | translate }}</label>
                 <input id="default-share-user-email" [(ngModel)]="newDefaultUserEmail" [placeholder]="'recordShares.userEmailPlaceholder' | translate" autocomplete="off">
               </div>
             } @else {
               <div class="field">
-                <label for="default-share-team-name">Team name</label>
+                <label for="default-share-team-name">{{ 'pages.teamName' | translate }}</label>
                 <input id="default-share-team-name" [(ngModel)]="newDefaultTeamName" [placeholder]="'recordShares.teamNamePlaceholder' | translate" autocomplete="off">
               </div>
             }
             <div class="field">
-              <label for="default-share-capability">Capability</label>
+              <label for="default-share-capability">{{ 'pages.capability' | translate }}</label>
               <select id="default-share-capability" [(ngModel)]="newDefaultCapability">
-                <option value="view">View</option>
-                <option value="action">Action (view + mutate)</option>
-                <option value="deny">Deny (overrides any grant)</option>
+                <option value="view">{{ 'pages.view' | translate }}</option>
+                <option value="action">{{ 'pages.actionViewMutate' | translate }}</option>
+                <option value="deny">{{ 'pages.denyOverridesAnyGrant' | translate }}</option>
               </select>
             </div>
           </div>
           <div class="btn-row">
             <button class="btn-sm btn-primary" (click)="createDefaultShare()" [disabled]="savingDefaultShare()">
-              {{ savingDefaultShare() ? 'Saving…' : (newDefaultCapability === 'deny' ? 'Deny' : 'Grant') }}
+              {{ savingDefaultShare() ? ('formPages.saving' | translate) : (newDefaultCapability === 'deny' ? ('pages.deny' | translate) : ('formPages.grant' | translate)) }}
             </button>
           </div>
           @if (defaultShareCreateError()) { <p class="error-msg">{{ defaultShareCreateError() }}</p> }

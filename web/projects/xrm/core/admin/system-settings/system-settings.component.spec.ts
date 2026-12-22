@@ -1,0 +1,107 @@
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { LangService, SdkService } from '@attome/base';
+import { of } from 'rxjs';
+import { describe, expect, it, vi } from 'vitest';
+import { sdkFromApi } from '../../../testing/sdk-from-api';
+import { SystemSettingsComponent } from './system-settings.component';
+import { plainDescription, settingName } from '@attome/xrm/core/admin/data';
+
+const setting = (key: string, schema: object, value: unknown) =>
+  ({ key, schema, value, area: 'ai', description: `About ${key}`, description_ar: 'وصف', source: 'default' });
+const TIME = { type: 'string', pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' };
+const QUIET = { type: 'array', items: { type: 'object', properties: { start: TIME, end: TIME }, required: ['start', 'end'] } };
+const ITEMS = [
+  setting('ai.mcp_entity_admission', { type: 'object' }, { contact: ['read'] }),
+  setting('compliance.double_opt_in_countries', { type: 'array', items: { type: 'string' } }, ['DE', 'AT']),
+  setting('jobs.quiet_windows', QUIET, [{ start: '08:00', end: '18:00' }]),
+  setting('approval.email_decide_actions', { type: 'array', items: { type: 'string' } }, ['approval_process']),
+  setting('feature.scan.enabled', { type: 'object' }, { deployment: false, roles: ['x'] }),
+  setting('commerce.guest_account', { type: ['string', 'null'] }, null),
+];
+
+const ENTITIES = [{ logicalname: 'contact', name: 'Contact', label: 'جهة الاتصال' }, { logicalname: 'lead', name: 'Lead' }];
+
+function setUp(lang = 'en') {
+  const put = vi.fn((path: string, body: { value: unknown }) =>
+    of({ ...ITEMS.find(i => path.endsWith(i.key))!, value: body.value }));
+  TestBed.configureTestingModule({
+    imports: [SystemSettingsComponent],
+    providers: [
+      { provide: SdkService, useValue: sdkFromApi({ get: (p: string) => of({ items: p.includes('admin') ? ITEMS : [] }), getAllPages: () => of(ENTITIES), put }) },
+      { provide: LangService, useValue: { translate: (k: string) => k, current: signal(lang), intlLocale: () => lang, errorText: () => 'error' } },
+    ],
+  });
+  const fixture = TestBed.createComponent(SystemSettingsComponent);
+  fixture.detectChanges();
+  const c = fixture.componentInstance;
+  return { fixture, c, put, root: fixture.nativeElement as HTMLElement, row: (key: string) => c.deploymentSettings().find(r => r.view.key === key)! };
+}
+
+describe('SystemSettingsComponent', () => {
+  it('shows names, never [object Object], for every kind of value', async () => {
+    const { fixture, root } = setUp('ar');
+    await fixture.whenStable();
+    const names = Array.from(root.querySelectorAll('.setting-copy strong')).map(e => e.textContent);
+    expect(names).toEqual(ITEMS.map(i => settingName(i.key, 'ar')));
+    const values = Array.from(root.querySelectorAll<HTMLInputElement>('.setting-control input')).map(e => e.value);
+    expect(values.join()).not.toMatch(/\[object|[[{]/);
+    const picked = Array.from(root.querySelectorAll<HTMLSelectElement>('.setting-control select')).map(e => e.selectedOptions[0].textContent?.trim());
+    expect(picked).toEqual(['جهة الاتصال', 'ألمانيا', 'النمسا', 'خطوة في مسار موافقة']);
+    expect(Array.from(root.querySelectorAll<HTMLInputElement>('input[type=time]')).map(e => e.value)).toEqual(['08:00', '18:00']);
+    expect(root.querySelector('.setting-copy code')).toBeNull();
+  });
+
+  it('saves a structured value with its button, without the empty rows', () => {
+    const { fixture, c, put, row, root } = setUp();
+    const quiet = row('jobs.quiet_windows');
+    c.edit(quiet, [{ start: '22:00', end: '06:00' }, { start: '', end: '' }], false);
+    expect(put).not.toHaveBeenCalled();
+    fixture.detectChanges();
+    root.querySelector<HTMLButtonElement>('.value-actions .primary')!.click();
+    expect(put.mock.lastCall?.[1].value).toEqual([{ start: '22:00', end: '06:00' }]);
+    expect(quiet.dirty()).toBe(false);
+  });
+
+  it('adds a row, names it, and puts a map back as it was stored', async () => {
+    const { fixture, c, put, row, root } = setUp();
+    await fixture.whenStable();
+    const admission = row('ai.mcp_entity_admission');
+    const part = root.querySelector('[data-setting="ai.mcp_entity_admission"]')!;
+    part.querySelector<HTMLButtonElement>('.sv-add')!.click();
+    fixture.detectChanges();
+    const added = part.querySelectorAll<HTMLSelectElement>('select')[1];
+    added.value = 'lead';
+    added.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    c.save(admission, false);
+    expect(put.mock.lastCall?.[1].value).toEqual({ contact: ['read'], lead: [] });
+  });
+
+  it('undoes an unsaved change', () => {
+    const { c, row } = setUp();
+    const countries = row('compliance.double_opt_in_countries');
+    c.edit(countries, ['FR'], false);
+    c.undo(countries);
+    expect(countries.draft()).toEqual(['DE', 'AT']);
+    expect(countries.dirty()).toBe(false);
+  });
+
+  it('switches a feature and keeps the rest of its policy', () => {
+    const { c, put, row } = setUp();
+    row('feature.scan.enabled').draft.set(true);
+    c.save(row('feature.scan.enabled'), false);
+    expect(put.mock.lastCall?.[1].value).toEqual({ deployment: true, roles: ['x'] });
+  });
+
+  it('finds a setting by its name', () => {
+    const { c } = setUp();
+    c.query.set('barcode');
+    expect(c.areas().flatMap(a => a.rows.map(r => r.view.key))).toEqual(['feature.scan.enabled']);
+  });
+
+  it('leaves internal task numbers out of descriptions', () => {
+    expect(plainDescription('How many hours (F6-T14). 48 by default.')).toBe('How many hours. 48 by default.');
+    expect(plainDescription('A phone number (E.164) or extension')).toBe('A phone number (E.164) or extension');
+  });
+});

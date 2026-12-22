@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { forkJoin } from 'rxjs';
-import { ApiError } from '@attome/base';
+import { TranslatePipe, ApiError } from '@attome/base';
 import { ResourceCapacityService } from '../../services/resource-capacity.service';
 
 /** One resource's utilization figure for one week bucket — `null` means the
@@ -46,7 +46,7 @@ const WEEK_COUNT = 6;
   selector: 'xrm-resource-capacity-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [TranslatePipe, FormsModule],
   styleUrls: ['./resource-capacity-page.component.css'],
   templateUrl: './resource-capacity-page.component.html',
 })

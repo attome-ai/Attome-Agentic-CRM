@@ -125,7 +125,7 @@ function mount(
       { provide: StepUpService,  useValue: stepUp },
       { provide: Router,         useValue: { navigate, navigateByUrl, url: SETTINGS } },
       { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap(queryParams) } } },
-      { provide: LangService,    useValue: { translate: (key: string) => key, errorText: (e: ApiError) => `errors.${e.kind}` } },
+      { provide: LangService,    useValue: { translate: (key: string, values?: object) => [key, ...Object.values(values ?? {})].join(' '), errorText: (e: ApiError) => `errors.${e.kind}` } },
     ],
   });
   withoutPasskeysCard();

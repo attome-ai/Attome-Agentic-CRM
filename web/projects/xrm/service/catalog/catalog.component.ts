@@ -11,6 +11,7 @@ import {
   ServiceAdminService,
   itemCancellable,
 } from '../services/service-admin.service';
+import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
 
 /**
  * G3-T3: the service catalog. Search offerings in Arabic or English (the
@@ -21,7 +22,7 @@ import {
 @Component({
   selector: 'attome-service-catalog',
   standalone: true,
-  imports: [TranslatePipe],
+  imports: [ShippedNamePipe, TranslatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['../../styles/admin-page.css', './catalog.component.css'],
   templateUrl: './catalog.component.html',

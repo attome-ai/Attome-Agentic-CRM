@@ -301,7 +301,8 @@ export class DeliverabilityDashboardComponent {
     this.error.set(null);
     this.service.overview(this.days()).pipe(
       catchError((e: unknown) => {
-        this.error.set(this.lang.errorText(e as ApiError));
+        this.error.set((e as ApiError).status === 404
+          ? this.lang.translate('appNotInstalled') : this.lang.errorText(e as ApiError));
         return of(null);
       }),
     ).subscribe(o => this.overview.set(o));

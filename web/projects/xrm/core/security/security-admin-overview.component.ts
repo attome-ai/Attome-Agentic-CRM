@@ -4,6 +4,7 @@ import { TranslatePipe } from '@attome/base';
 import { FeatureFlagsService } from '@attome/xrm/core/admin/data';
 
 import { SECURITY_FLAGS } from './security-admin.service';
+import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
 
 interface SecurityAdminLink {
   path:  string[];
@@ -28,7 +29,7 @@ interface SecurityAdminLink {
   selector:   'attome-security-admin-overview',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [RouterLink, TranslatePipe],
+  imports: [ShippedNamePipe, RouterLink, TranslatePipe],
   styleUrls:  ['../../styles/admin-page.css'],
   template: `
 
@@ -62,16 +63,16 @@ interface SecurityAdminLink {
 
     @for (group of groups; track group) {
       <div class="card">
-        <h3>{{ group }}</h3>
+        <h3>{{ group | shippedName }}</h3>
         <div class="table-wrap">
           <table>
             <tbody>
               @for (l of linksIn(group); track l.title) {
                 <tr>
                   <td style="width: 220px">
-                    <a class="cell-link" [routerLink]="l.path">{{ l.i18n ? (l.title | translate) : l.title }}</a>
+                    <a class="cell-link" [routerLink]="l.path">{{ l.i18n ? (l.title | translate) : (l.title | shippedName) }}</a>
                   </td>
-                  <td class="cell-muted">{{ l.i18n ? (l.desc | translate) : l.desc }}</td>
+                  <td class="cell-muted">{{ l.i18n ? (l.desc | translate) : (l.desc | shippedName) }}</td>
                 </tr>
               }
             </tbody>

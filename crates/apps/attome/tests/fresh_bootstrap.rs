@@ -154,7 +154,7 @@ async fn assert_connected_to(pool: &PgPool, expected_dbname: &str) {
 /// "APP_ENV=debug fallback" shape as `db_role_seed.rs`'s own template.
 /// `security.bootstrap_admin_email: null` so `attome_security::seed` never
 /// fails boot looking for a configured email that doesn't match anything
-/// yet (this test grants `system.admin` directly, the same way
+/// yet (this test grants `system.admin` itself, the same way
 /// `run_bootstrap_admin` does, not via that seed path).
 fn test_config(db: &DbUrlParts, schema: &str) -> AppConfig {
     let json = format!(
@@ -345,9 +345,9 @@ async fn fresh_database_bootstraps_end_to_end_body() {
     )
     .await
     .expect("ensure_privilege must create the system.admin privilege row");
-    attome_security::db::ensure_user_privilege_grant(&migration_db, user_id, privilege_id)
+    attome_security::db::ensure_first_administrator(&migration_db, user_id, privilege_id)
         .await
-        .expect("ensure_user_privilege_grant must grant system.admin to the bootstrap admin");
+        .expect("ensure_first_administrator must grant system.admin to the bootstrap admin");
 
     migration_db.close().await;
 

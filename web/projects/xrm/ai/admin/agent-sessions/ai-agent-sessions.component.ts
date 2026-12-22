@@ -112,11 +112,11 @@ export class AiAgentSessionsComponent implements OnInit {
   readonly totalPages = computed(() => Math.max(1, Math.ceil(this.total() / this.pageSize)));
 
   readonly statusFilters: { value: AgentSessionStatusFilter; label: string }[] = [
-    { value: 'active', label: 'Active' },
-    { value: 'paused', label: 'Paused' },
-    { value: 'revoked', label: 'Revoked' },
-    { value: 'ended', label: 'Ended' },
-    { value: 'all', label: 'All statuses' },
+    { value: 'active', label: 'recordTools.sessionActive' },
+    { value: 'paused', label: 'recordTools.sessionPaused' },
+    { value: 'revoked', label: 'recordTools.sessionRevoked' },
+    { value: 'ended', label: 'recordTools.sessionEnded' },
+    { value: 'all', label: 'recordTools.sessionAll' },
   ];
 
   ngOnInit(): void {

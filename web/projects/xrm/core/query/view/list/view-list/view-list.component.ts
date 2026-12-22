@@ -1,12 +1,13 @@
 import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiError } from '@attome/base';
+import { TranslatePipe, ApiError } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 import { ViewAdminService, ViewDetail } from '@attome/xrm/core/query/data';
 import { OwnerLayerBadgeComponent } from '@attome/xrm/core/generic/components';
+import { ShippedNamePipe, EntityNamePipe } from '@attome/xrm/core/shipped-names';
 
 @Component({
-  selector: 'xrm-view-list', standalone: true, imports: [OwnerLayerBadgeComponent, RouterLink],
+  selector: 'xrm-view-list', standalone: true, imports: [ShippedNamePipe, EntityNamePipe, TranslatePipe, OwnerLayerBadgeComponent, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['../../../../../styles/admin-page.css', '../../../query-page.css', './view-list.component.css'],
   templateUrl: './view-list.component.html',

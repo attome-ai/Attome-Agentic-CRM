@@ -1,3 +1,5 @@
+import { inject } from '@angular/core';
+import { LangService } from '@attome/base';
 import { HttpEventType } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import type { ApiError } from '@attome/base';
@@ -50,6 +52,8 @@ const MULTIPART_ROUNDS = 3;
 export class UploadPipeline {
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private cancelled = false;
+  /** Made as a field of a component, so it can ask for the reader's language. */
+  private readonly lang = inject(LangService);
 
   constructor(private readonly svc: FileUploadService) {}
 
@@ -89,14 +93,14 @@ export class UploadPipeline {
       if (finalized.status === 'rejected') {
         return {
           kind: 'rejected',
-          message: 'Upload was rejected: the uploaded file did not match what was declared.',
+          message: this.lang.translate('recordTools.uploadMismatch'),
         };
       }
 
       handlers.onPhase?.('processing');
       return await this.pollUntilSettled(target, sessionId);
     } catch (err) {
-      return { kind: 'error', message: (err as ApiError)?.message ?? 'Upload failed.' };
+      return { kind: 'error', message: (err as ApiError)?.message ?? this.lang.translate('recordTools.uploadFailed') };
     }
   }
 
@@ -126,7 +130,7 @@ export class UploadPipeline {
     );
     let received = new Set<number>();
     for (let round = 0; round < MULTIPART_ROUNDS; round++) {
-      if (this.cancelled) throw new Error('Upload cancelled.');
+      if (this.cancelled) throw new Error(this.lang.translate('recordTools.uploadCancelled'));
       if (round > 0) {
         const status = await firstValueFrom(this.svc.multipartStatus(started.session_id));
         received = new Set(status.received);
@@ -147,7 +151,7 @@ export class UploadPipeline {
         if (round === MULTIPART_ROUNDS - 1) throw err;
       }
     }
-    throw new Error('Upload to storage failed.');
+    throw new Error(this.lang.translate('recordTools.uploadStorage'));
   }
 
   private putPart(uploadUrl: string, part: Blob): Promise<void> {
@@ -156,7 +160,7 @@ export class UploadPipeline {
         next: event => {
           if (event.type === HttpEventType.Response) resolve();
         },
-        error: () => reject(new Error('Upload to storage failed.')),
+        error: () => reject(new Error(this.lang.translate('recordTools.uploadStorage'))),
       });
     });
   }
@@ -171,7 +175,7 @@ export class UploadPipeline {
             resolve();
           }
         },
-        error: () => reject(new Error('Upload to storage failed.')),
+        error: () => reject(new Error(this.lang.translate('recordTools.uploadStorage'))),
       });
     });
   }
@@ -180,20 +184,20 @@ export class UploadPipeline {
     const { entityName, recordId, fieldName } = target;
 
     for (let attempt = 0; attempt < POLL_MAX_ATTEMPTS; attempt++) {
-      if (this.cancelled) return { kind: 'error', message: 'Upload cancelled.' };
+      if (this.cancelled) return { kind: 'error', message: this.lang.translate('recordTools.uploadCancelled') };
 
       let status;
       try {
         status = await firstValueFrom(this.svc.getStatus(entityName, recordId, fieldName, sessionId));
       } catch {
-        return { kind: 'error', message: 'Could not check scan status.' };
+        return { kind: 'error', message: this.lang.translate('recordTools.scanUnknown') };
       }
 
       if (status.status === 'clean' && status.final_key) {
         return { kind: 'clean', finalKey: status.final_key };
       }
       if (status.status === 'rejected') {
-        return { kind: 'rejected', message: status.reject_reason ?? 'File was rejected.' };
+        return { kind: 'rejected', message: status.reject_reason ?? this.lang.translate('recordTools.fileRejected') };
       }
 
       await this.delay(POLL_INTERVAL_MS);
@@ -201,7 +205,7 @@ export class UploadPipeline {
 
     return {
       kind: 'error',
-      message: 'Still scanning — reload this record in a moment to check again.',
+      message: this.lang.translate('recordTools.stillScanning'),
     };
   }
 

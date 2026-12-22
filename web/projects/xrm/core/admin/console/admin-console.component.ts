@@ -3,6 +3,8 @@ import { RouterLink } from '@angular/router';
 import { ApiError, SdkService, LangService, TranslatePipe } from '@attome/base';
 import type { ApiComponents, Page } from '@attome/base';
 
+import { plainDescription, settingName } from '@attome/xrm/core/admin/data';
+
 type SettingView = ApiComponents['schemas']['SettingValueView'];
 type AuditRow = ApiComponents['schemas']['AuditSearchRow'];
 
@@ -97,7 +99,7 @@ export const ADMIN_SCREENS: readonly AdminScreen[] = [
             @for (s of settings(); track s.key) {
               <li [attr.data-setting]="s.key">
                 <button type="button" class="console-setting" (click)="open(s)">
-                  <span class="mono">{{ s.key }}</span>
+                  <span>{{ name(s) }}</span>
                   <span class="console-desc">{{ describe(s) }}</span>
                 </button>
               </li>
@@ -107,7 +109,7 @@ export const ADMIN_SCREENS: readonly AdminScreen[] = [
 
         @if (selected(); as s) {
           <aside class="console-history" data-setting-history>
-            <h3>{{ 'adminConsole.historyOf' | translate: { key: s.key } }}</h3>
+            <h3>{{ 'adminConsole.historyOf' | translate: { key: name(s) } }}</h3>
             @if (historyLoading()) {
               <p>{{ 'adminConsole.loading' | translate }}</p>
             } @else if (!history().length) {
@@ -144,7 +146,7 @@ export class AdminConsoleComponent implements OnInit {
     const q = this.query().trim().toLowerCase();
     return this.all().filter(s =>
       (area === null || s.area === area)
-      && (!q || [s.key, s.description, s.description_ar ?? ''].some(t => t.toLowerCase().includes(q))));
+      && (!q || [s.key, settingName(s.key, 'en'), settingName(s.key, 'ar'), s.description, s.description_ar ?? ''].some(t => t.toLowerCase().includes(q))));
   });
 
   readonly screens = computed(() => {
@@ -168,8 +170,12 @@ export class AdminConsoleComponent implements OnInit {
     });
   }
 
+  name(s: SettingView): string {
+    return settingName(s.key, this.lang.current());
+  }
+
   describe(s: SettingView): string {
-    return this.lang.current() === 'ar' && s.description_ar ? s.description_ar : s.description;
+    return plainDescription(this.lang.current() === 'ar' && s.description_ar ? s.description_ar : s.description);
   }
 
   when(at: string): string {

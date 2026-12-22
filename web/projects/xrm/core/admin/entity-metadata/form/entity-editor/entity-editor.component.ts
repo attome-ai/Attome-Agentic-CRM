@@ -21,6 +21,7 @@ import { RecoveryArchiveComponent } from '../../field-changes/recovery-archive/r
 import { BinSettingsComponent } from '../../bin-settings/bin-settings.component';
 import { TableHealthComponent } from '../../table-health/table-health.component';
 import { FillRateBadgeComponent } from './fill-rate-badge.component';
+import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
 
 type RelationshipCascade = 'restrict' | 'orphan' | 'cascade_deactivate';
 const RELATIONSHIP_CASCADE_LABELS: Record<RelationshipCascade, string> = {
@@ -150,7 +151,7 @@ const SYSTEM_FIELDS: SystemField[] = [
   selector:   'attome-metadata-editor',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [
+  imports: [ShippedNamePipe, 
     OwnerLayerBadgeComponent, FormsModule, RouterLink, TranslatePipe,
     FieldChangeDialogComponent, RecoveryArchiveComponent, BinSettingsComponent, TableHealthComponent, FillRateBadgeComponent,
     FormulaEditorComponent, RollupEditorComponent,

@@ -6,7 +6,7 @@
   }
 
   @if (!entityName() || !recordId()) {
-    <p class="xma-gate">{{ gateHint() }}</p>
+    <p class="xma-gate">{{ gateHint() ?? ('recordTools.saveBeforeFiles' | translate) }}</p>
   } @else {
     @if (keys().length) {
       <ul class="xma-list">
@@ -17,10 +17,10 @@
             @if (canDownload(key)) {
               <button type="button" class="xma-action" (click)="download(key)"
                       [disabled]="downloadingKey() === key">
-                {{ downloadingKey() === key ? 'Preparing…' : 'Download' }}
+                {{ downloadingKey() === key ? ('formPages.preparing' | translate) : ('formPages.download' | translate) }}
               </button>
             } @else {
-              <span class="xma-note">Save to keep</span>
+              <span class="xma-note">{{ 'formPages.saveToKeep' | translate }}</span>
             }
             <button type="button" class="xma-remove" [title]="'fieldInput.removeAttachment' | translate"
                     [attr.aria-label]="'fieldInput.removeAttachment' | translate" (click)="remove(key)" [disabled]="busy()">
@@ -36,11 +36,11 @@
         <div class="xma-row xma-row-busy"
              role="progressbar" aria-valuemin="0" aria-valuemax="100"
              [attr.aria-valuenow]="progress()"
-             [attr.aria-label]="'Uploading ' + uploadingName()">
+             [attr.aria-label]="'formPages.uploading' | translate: { uploadingName: uploadingName() }">
           <div class="xma-fill" [style.width.%]="progress()"></div>
           <i class="las la-upload xma-icon"></i>
           <span class="xma-text">
-            Uploading {{ uploadingName() }}…@if (queueRemaining() > 0) { ({{ queueRemaining() }} more queued) }
+            {{ 'formPages.uploading' | translate: { uploadingName: uploadingName() } }}@if (queueRemaining() > 0) { {{ 'formPages.moreQueued' | translate: { queueRemaining: queueRemaining() } }} }
           </span>
           <span class="xma-pct">{{ progress() }}%</span>
         </div>
@@ -50,18 +50,18 @@
           <div class="xma-fill xma-fill-pulse"></div>
           <i class="las la-shield-alt xma-icon"></i>
           <span class="xma-text">
-            Scanning {{ uploadingName() }} for malware…@if (queueRemaining() > 0) { ({{ queueRemaining() }} more queued) }
+            {{ 'formPages.scanningForMalware' | translate: { uploadingName: uploadingName() } }}@if (queueRemaining() > 0) { {{ 'formPages.moreQueued' | translate: { queueRemaining: queueRemaining() } }} }
           </span>
         </div>
       }
     }
 
     @if (atCapacity()) {
-      <p class="xma-status">Maximum of {{ maxFiles() }} attachments reached.</p>
+      <p class="xma-status">{{ 'formPages.maximumOfAttachmentsReached' | translate: { maxFiles: maxFiles() } }}</p>
     } @else {
       <div class="xma-row xma-drop"
            role="button" tabindex="0"
-           [attr.aria-label]="placeholder()"
+           [attr.aria-label]="placeholder() ?? ('recordTools.dropFiles' | translate)"
            [class.xma-drop-active]="dragging()"
            [class.xma-row-disabled]="busy()"
            (dragover)="onDragOver($event)"
@@ -71,8 +71,8 @@
            (keydown.enter)="!busy() && fileInput.click()"
            (keydown.space)="!busy() && fileInput.click(); $event.preventDefault()">
         <i class="las la-file xma-icon"></i>
-        <span class="xma-text">{{ placeholder() }}</span>
-        <span class="xma-browse">{{ browseLabel() }}</span>
+        <span class="xma-text">{{ placeholder() ?? ('recordTools.dropFiles' | translate) }}</span>
+        <span class="xma-browse">{{ browseLabel() ?? ('recordTools.browse' | translate) }}</span>
       </div>
 
       <input #fileInput type="file" multiple class="xma-native"

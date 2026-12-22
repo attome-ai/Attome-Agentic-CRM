@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } 
 import { ApiError, TranslatePipe } from '@attome/base';
 
 import { KindView, ModelService, ObjectSummary, ObjectVersion, PatchOp, VersionSummary } from '../model.service';
+import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
 
 /**
  * The metadata explorer (roadmap Y1-T15): pick a kind, then one of its
@@ -13,7 +14,7 @@ import { KindView, ModelService, ObjectSummary, ObjectVersion, PatchOp, VersionS
   selector:        'xrm-metadata-explorer',
   standalone:      true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:         [TranslatePipe],
+  imports: [ShippedNamePipe, TranslatePipe],
   templateUrl:     './metadata-explorer.component.html',
   styleUrls:       ['./metadata-explorer.component.css'],
 })

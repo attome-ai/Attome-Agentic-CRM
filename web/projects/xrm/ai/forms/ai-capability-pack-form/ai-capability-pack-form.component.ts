@@ -3,7 +3,7 @@ import {
 } from '@angular/core';
 import { ReactiveFormsModule, type FormGroup } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { LangService } from '@attome/base';
+import { TranslatePipe, LangService } from '@attome/base';
 import {
   FieldInputComponent, XrmBaseFormComponent, EngineFormBase, XrmTabDirective, recordTabDefs,
 } from '@attome/xrm/core/entity';
@@ -32,7 +32,7 @@ import { parseJsonIdArray } from '../../services/admin-ai.service';
   selector: 'attome-ai-capability-pack-form',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, XrmBaseFormComponent, XrmTabDirective, FieldInputComponent, CapabilityPickerComponent],
+  imports: [TranslatePipe, ReactiveFormsModule, XrmBaseFormComponent, XrmTabDirective, FieldInputComponent, CapabilityPickerComponent],
   styleUrls: ['../../../styles/xrm-form.css', './ai-capability-pack-form.component.css'],
   templateUrl: './ai-capability-pack-form.component.html',
 })

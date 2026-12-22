@@ -1,41 +1,41 @@
 <div class="portal-page">
   <header class="portal-header">
-    <h1>Service Portal</h1>
-    <p>Browse what we offer, or check the status of a request you already submitted.</p>
+    <h1>{{ 'pages.servicePortal' | translate }}</h1>
+    <p>{{ 'pages.browseWhatWeOfferOrCheck' | translate }}</p>
   </header>
 
   <section class="portal-section">
-    <h2>Check a request's status</h2>
+    <h2>{{ 'pages.checkARequestsStatus' | translate }}</h2>
     <div class="portal-status-bar">
       <input
-        type="text" placeholder="Paste your tracking token"
+        type="text" [placeholder]="'pages.pasteYourTrackingToken' | translate"
         [ngModel]="tokenInput()" (ngModelChange)="tokenInput.set($event)"
         (keydown.enter)="checkStatus()"
       />
       <button (click)="checkStatus()" [disabled]="statusLoading() || !tokenInput().trim()">
-        {{ statusLoading() ? 'Checking…' : 'Check status' }}
+        {{ statusLoading() ? ('pages.checking' | translate) : ('pages.checkStatus' | translate) }}
       </button>
     </div>
 
     @if (status(); as s) {
       <div class="portal-status-result">
         <p><strong>{{ s.title }}</strong></p>
-        <p>Status: <span class="portal-badge">{{ s.status }}</span></p>
-        @if (s.resolved_entity_name) { <p>Resolved as: {{ s.resolved_entity_name }}</p> }
+        <p>{{ 'pages.status2' | translate }} <span class="portal-badge">{{ s.status }}</span></p>
+        @if (s.resolved_entity_name) { <p>{{ 'pages.resolvedAs' | translate: { resolved_entity_name: s.resolved_entity_name } }}</p> }
       </div>
     } @else if (hasSearched()) {
-      <p class="portal-not-found">No request found for that token.</p>
+      <p class="portal-not-found">{{ 'pages.noRequestFoundForThatToken' | translate }}</p>
     }
   </section>
 
   <section class="portal-section">
-    <h2>Available services</h2>
+    <h2>{{ 'pages.availableServices' | translate }}</h2>
     @if (offeringsLoading()) {
-      <p class="portal-muted">Loading…</p>
+      <p class="portal-muted">{{ 'formPages.loading' | translate }}</p>
     } @else if (offeringsError()) {
       <p class="portal-error">{{ offeringsError() }}</p>
     } @else if (offerings().length === 0) {
-      <p class="portal-muted">Nothing published here yet.</p>
+      <p class="portal-muted">{{ 'pages.nothingPublishedHereYet' | translate }}</p>
     } @else {
       <div class="portal-offering-grid">
         @for (offering of offerings(); track offering.id) {

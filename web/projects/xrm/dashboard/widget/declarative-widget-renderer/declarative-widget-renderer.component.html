@@ -3,7 +3,7 @@
 } @else if (error(); as err) {
   <p class="dw-state dw-state--error" role="alert">{{ err }}</p>
 } @else if (rows().length === 0) {
-  <p class="dw-state">{{ emptyMessage() }}</p>
+  <p class="dw-state">{{ emptyMessage() ?? noRecords() }}</p>
 } @else {
   <table class="dw-table">
     <thead>

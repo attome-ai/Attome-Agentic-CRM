@@ -65,22 +65,22 @@ const SETTINGS_PATH = '/settings/security';
   template: `
     <div class="page">
       <div class="card">
-        <h2>Sign-in methods</h2>
-        <p class="subtitle">Connect an external identity provider to sign in without a password.</p>
+        <h2>{{ 'shellPages.signInMethods' | translate }}</h2>
+        <p class="subtitle">{{ 'shellPages.connectAnExternalIdentityProviderTo' | translate }}</p>
 
         @if (banner(); as b) {
           <p [class]="'banner banner-' + b.kind">{{ b.message }}</p>
         }
 
         @if (loading()) {
-          <p class="state-msg">Loading your sign-in methods…</p>
+          <p class="state-msg">{{ 'shellPages.loadingYourSignInMethods' | translate }}</p>
         } @else {
           @if (error()) {
             <p class="banner banner-error">{{ error() }}</p>
           }
 
           @if (providers().length === 0 && !hasGoogleAuth()) {
-            <p class="state-msg">No external identity providers are configured for this deployment.</p>
+            <p class="state-msg">{{ 'shellPages.noExternalIdentityProvidersAreConfigured' | translate }}</p>
           } @else {
             <ul class="provider-list">
               @for (p of providers(); track p.key + p.protocol) {
@@ -90,9 +90,9 @@ const SETTINGS_PATH = '/settings/security';
                     <span class="provider-protocol">{{ p.protocol.toUpperCase() }}</span>
                   </div>
                   @if (p.linkedEmail; as email) {
-                    <span class="badge badge-linked">Linked · {{ email }}</span>
+                    <span class="badge badge-linked">{{ 'shellPages.linked' | translate: { email: email } }}</span>
                   } @else {
-                    <button type="button" class="btn-secondary" (click)="link(p)">Link</button>
+                    <button type="button" class="btn-secondary" (click)="link(p)">{{ 'shellPages.link' | translate }}</button>
                   }
                 </li>
               }
@@ -100,11 +100,11 @@ const SETTINGS_PATH = '/settings/security';
               @if (hasGoogleAuth()) {
                 <li class="provider-row">
                   <div class="provider-info">
-                    <span class="provider-name">Google</span>
-                    <span class="provider-protocol">GOOGLE</span>
+                    <span class="provider-name">{{ 'shellPages.google' | translate }}</span>
+                    <span class="provider-protocol">{{ 'shellPages.google2' | translate }}</span>
                   </div>
                   @if (googleLinkedEmail(); as email) {
-                    <span class="badge badge-linked">Linked · {{ email }}</span>
+                    <span class="badge badge-linked">{{ 'shellPages.linked' | translate: { email: email } }}</span>
                   } @else {
                     <div class="google-btn-wrapper" [id]="googleBtnId"></div>
                   }

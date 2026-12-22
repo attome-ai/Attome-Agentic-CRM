@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { SdkService, TranslatePipe } from '@attome/base';
+import { SdkService, LangService, TranslatePipe } from '@attome/base';
 import { AiActionsService } from '../services/ai-actions.service';
 
 interface AgentOption {
@@ -46,6 +46,7 @@ interface Turn {
   templateUrl: './ai-playground.component.html',
 })
 export class AiPlaygroundComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
   private readonly actions = inject(AiActionsService);
 
@@ -124,14 +125,14 @@ export class AiPlaygroundComponent implements OnInit {
         } else if (outcome.status === 'confirmation_required') {
           this.turns.update((all) => [
             ...all,
-            { role: 'error', text: `Needs confirmation: ${outcome.reason}`, latencyMs: elapsed() },
+            { role: 'error', text: this.lang.translate('recordTools.needsConfirmation', { reason: outcome.reason }), latencyMs: elapsed() },
           ]);
         } else {
           this.turns.update((all) => [
             ...all,
             {
               role: 'error',
-              text: 'This request requires approval before it can run.',
+              text: this.lang.translate('recordTools.needsApproval'),
               latencyMs: elapsed(),
             },
           ]);

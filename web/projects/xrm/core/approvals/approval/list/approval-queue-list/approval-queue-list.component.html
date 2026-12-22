@@ -1,30 +1,26 @@
 <div class="page-header">
   <div>
-    <h2>Approval Queue</h2>
+    <h2>{{ 'pages.approvalQueue' | translate }}</h2>
     <p class="subtitle">
-      Pending four-eyes / dual-control requests — an action listed here has not
-      run yet. A different administrator than the one who submitted it must
-      approve it before it executes. A request with a "Step N/M" badge is
-      governed by an approval policy (n-of-m/sequential steps, delegation,
-      SLA timeouts) — see Approval Policies to manage those.
+      {{ 'pages.pendingFourEyesDualControlRequests' | translate }}
     </p>
   </div>
   <div class="header-actions">
     <a class="btn-ghost" routerLink="/approvals/policies">
-      <i class="las la-sitemap"></i> Approval Policies
+      <i class="las la-sitemap"></i> {{ 'pages.approvalPolicies' | translate }}
     </a>
     <button class="btn-ghost" (click)="load()" [disabled]="loading()">
-      <i class="las la-sync"></i> Refresh
+      <i class="las la-sync"></i> {{ 'pages.refresh' | translate }}
     </button>
   </div>
 </div>
 
 @if (loading()) {
-  <p class="state-msg">Loading pending approvals…</p>
+  <p class="state-msg">{{ 'pages.loadingPendingApprovals' | translate }}</p>
 } @else if (error()) {
   <p class="error-msg">{{ error() }}</p>
 } @else if (items().length === 0) {
-  <div class="empty-state"><p>No pending approval requests.</p></div>
+  <div class="empty-state"><p>{{ 'pages.noPendingApprovalRequests' | translate }}</p></div>
 } @else {
   <div class="batch-bar">
     <span>{{ 'approvalBatch.picked' | translate }}: {{ picked().size }}</span>
@@ -41,12 +37,12 @@
       <thead>
         <tr>
           <th><span class="visually-hidden">{{ 'approvalBatch.pick' | translate }}</span></th>
-          <th>Action</th>
-          <th>Step</th>
-          <th>Requested by</th>
-          <th>Requested at</th>
-          <th>Expires at</th>
-          <th>Payload</th>
+          <th>{{ 'pages.action' | translate }}</th>
+          <th>{{ 'pages.step' | translate }}</th>
+          <th>{{ 'pages.requestedBy' | translate }}</th>
+          <th>{{ 'pages.requestedAt' | translate }}</th>
+          <th>{{ 'pages.expiresAt' | translate }}</th>
+          <th>{{ 'pages.payload' | translate }}</th>
           <th></th>
         </tr>
       </thead>
@@ -66,7 +62,7 @@
                   {{ label }} ({{ r.plan!.steps[r.step].mode }})
                 </span>
                 @if (r.escalated_at) {
-                  <span class="badge badge-warn" title="This step already escalated once">escalated</span>
+                  <span class="badge badge-warn" [title]="'pages.thisStepAlreadyEscalatedOnce' | translate">{{ 'pages.escalated' | translate }}</span>
                 }
               } @else {
                 <span class="cell-muted">—</span>
@@ -115,15 +111,15 @@
                   [disabled]="busyId() === r.id"
                 >
                   <i class="las la-ban"></i>
-                  {{ busyId() === r.id ? 'Cancelling…' : 'Cancel' }}
+                  {{ busyId() === r.id ? ('pages.cancelling' | translate) : ('formPages.cancel' | translate) }}
                 </button>
               } @else {
                 <input
                   class="decision-comment"
                   type="text"
                   [attr.maxlength]="commentMax"
-                  aria-label="Decision comment (optional)"
-                  placeholder="Comment (optional)"
+                  [attr.aria-label]="'pages.decisionCommentOptional' | translate"
+                  [placeholder]="'pages.commentOptional' | translate"
                   [value]="comments()[r.id] ?? ''"
                   (input)="setComment(r.id, $any($event.target).value)"
                   [disabled]="busyId() === r.id"
@@ -134,7 +130,7 @@
                   [disabled]="busyId() === r.id"
                 >
                   <i class="las la-check"></i>
-                  {{ busyId() === r.id ? 'Approving…' : 'Approve' }}
+                  {{ busyId() === r.id ? ('pages.approving' | translate) : ('pages.approve' | translate) }}
                 </button>
                 <button
                   class="btn-sm btn-ghost"
@@ -142,7 +138,7 @@
                   [disabled]="busyId() === r.id"
                 >
                   <i class="las la-times"></i>
-                  {{ busyId() === r.id ? 'Rejecting…' : 'Reject' }}
+                  {{ busyId() === r.id ? ('pages.rejecting' | translate) : ('pages.reject' | translate) }}
                 </button>
                 @if (r.plan) {
                   <button
@@ -150,7 +146,7 @@
                     (click)="toggleDelegate(r)"
                     [disabled]="busyId() === r.id"
                   >
-                    <i class="las la-share"></i> Delegate
+                    <i class="las la-share"></i> {{ 'pages.delegate' | translate }}
                   </button>
                 }
               }
@@ -161,7 +157,7 @@
               <td colspan="7">
                 <div class="delegate-form">
                   <label>
-                    Delegate my standing on this step to (user id)
+                    {{ 'pages.delegateMyStandingOnThisStep' | translate }}
                     <input
                       class="mono-input"
                       type="text"
@@ -171,9 +167,9 @@
                     />
                   </label>
                   <button class="btn-sm" (click)="submitDelegate(r)" [disabled]="busyId() === r.id">
-                    {{ busyId() === r.id ? 'Delegating…' : 'Confirm delegation' }}
+                    {{ busyId() === r.id ? ('pages.delegating' | translate) : ('pages.confirmDelegation' | translate) }}
                   </button>
-                  <button class="btn-sm btn-ghost" (click)="toggleDelegate(r)">Cancel</button>
+                  <button class="btn-sm btn-ghost" (click)="toggleDelegate(r)">{{ 'formPages.cancel' | translate }}</button>
                 </div>
               </td>
             </tr>

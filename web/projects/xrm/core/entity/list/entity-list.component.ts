@@ -60,6 +60,9 @@ import { EmptyStateComponent, type EmptyReason } from './empty-state.component';
 import { RecordTemplatePickerComponent } from './record-template/record-template-picker.component';
 import { RecordTypePickerComponent } from './record-type-picker/record-type-picker.component';
 
+const ARABIC_LETTER = /[\u0600-\u06ff]/;
+const SYSTEM_COLUMNS: ReadonlySet<string> = new Set(['created_at', 'modified_at', 'created_by', 'modified_by', 'owner_ref', 'row_version', 'is_active']);
+
 type SalesModule = typeof import('@attome/xrm/sales');
 
 /** A lowercase or uppercase hyphenated UUID. */
@@ -347,17 +350,29 @@ export class EntityListComponent extends ListBase<EntityRecord> implements OnDes
       const generated = col.display_name === col.name || col.display_name === col.name.replaceAll('_', ' ');
       return {
         ...col,
-        display_name: !generated ? col.display_name
-          : field?.display_name || choiceText(col.name, null, 'en'),
+        // ... unless it is Latin, the reader's language is Arabic and the field has an Arabic label.
+        display_name: !generated && !(this.lang.current() === 'ar' && !ARABIC_LETTER.test(col.display_name)
+            && ARABIC_LETTER.test(field?.display_name ?? '')) ? col.display_name
+          : field?.display_name || this.systemColumn(col.name) || choiceText(col.name, null, 'en'),
         option_labels: col.type === 'choice'
           ? (field?.options as ChoiceOptions | null)?.option_labels ?? null : null,
       };
     });
   });
 
+  private readonly shipped = signal<((name: string) => string | null) | null>(null);
+  private shippedRequested = false;
+
+  /** The heading of a column every record has, which the record type does not describe. */
+  private systemColumn(name: string): string | null {
+    return SYSTEM_COLUMNS.has(name) ? this.lang.translate(`entityList.systemColumns.${name}`) : null;
+  }
+
   /** What a view is called: a default list ("Active Account") is named in the
    * reader's language, a list someone named keeps its name. */
   viewName(name: string): string {
+    const shipped = this.lang.current() === 'ar' ? this.shipped()?.(name) : null;
+    if (shipped) return shipped;
     const kind = /^(Active|Inactive) \S/.exec(name)?.[1];
     if (!kind || this.lang.current() !== 'ar') return name;
     return this.lang.translate(kind === 'Active' ? 'entityList.activeRecords' : 'entityList.inactiveRecords');
@@ -525,6 +540,12 @@ export class EntityListComponent extends ListBase<EntityRecord> implements OnDes
         const sub = this.live.records.subscribe(frame => this.onLiveRecords(entity, frame));
         onCleanup(() => { unwatch(); sub.unsubscribe(); });
       });
+    });
+    // The Arabic names of the shipped lists load only for an Arabic reader.
+    effect(() => {
+      if (this.lang.current() !== 'ar' || this.shippedRequested) return;
+      this.shippedRequested = true;
+      import('@attome/xrm/core/shipped-names').then(m => this.shipped.set(name => m.shippedArabic(name)), () => undefined);
     });
     // Q10-T11: buttons follow the operations the API admits for this entity.
     effect(onCleanup => {

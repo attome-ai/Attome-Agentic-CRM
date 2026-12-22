@@ -1,4 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ATTOME_CONFIG, provideAttomeI18n } from '@attome/base';
+import { provideXrmI18n } from '@attome/xrm/core/i18n';
+import { xrmEn } from '@attome/xrm/core/i18n-en';
 import { EntityService } from '@attome/xrm/core/entity';
 import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -68,6 +71,7 @@ describe('GapQueueComponent — the Addressed picker', () => {
     await TestBed.configureTestingModule({
       imports: [GapQueueComponent],
       providers: [
+        { provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } }, provideAttomeI18n(), provideXrmI18n(xrmEn),
         { provide: KnowledgeService, useValue: knowledge },
         { provide: EntityService, useValue: entities },
       ],

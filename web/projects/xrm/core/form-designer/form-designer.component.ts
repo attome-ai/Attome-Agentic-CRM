@@ -93,7 +93,7 @@ type Device = 'desktop' | 'phone';
               </label>
               <label>{{ 'formDesigner.language' | translate }}
                 <select [ngModel]="language()" (ngModelChange)="language.set($event)">
-                  <option value="en">English</option>
+                  <option value="en">{{ 'pages.english' | translate }}</option>
                   <option value="ar">العربية</option>
                 </select>
               </label>

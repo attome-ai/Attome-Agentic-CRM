@@ -6,7 +6,7 @@
   }
 
   @if (!entityName() || !recordId()) {
-    <p class="xat-gate">{{ gateHint() }}</p>
+    <p class="xat-gate">{{ gateHint() ?? ('recordTools.saveBeforeFile' | translate) }}</p>
   } @else {
     @switch (state()) {
       <!-- ── Bytes moving: the row becomes the progress bar ──────────── -->
@@ -14,10 +14,10 @@
         <div class="xat-row xat-row-busy"
              role="progressbar" aria-valuemin="0" aria-valuemax="100"
              [attr.aria-valuenow]="progress()"
-             [attr.aria-label]="'Uploading ' + uploadingName()">
+             [attr.aria-label]="'formPages.uploading' | translate: { uploadingName: uploadingName() }">
           <div class="xat-fill" [style.width.%]="progress()"></div>
           <i class="las la-upload xat-icon"></i>
-          <span class="xat-text">Uploading {{ uploadingName() }}…</span>
+          <span class="xat-text">{{ 'formPages.uploading' | translate: { uploadingName: uploadingName() } }}</span>
           <span class="xat-pct">{{ progress() }}%</span>
         </div>
       }
@@ -27,7 +27,7 @@
         <div class="xat-row xat-row-busy" aria-live="polite">
           <div class="xat-fill xat-fill-pulse"></div>
           <i class="las la-shield-alt xat-icon"></i>
-          <span class="xat-text">Scanning {{ uploadingName() }} for malware…</span>
+          <span class="xat-text">{{ 'formPages.scanningForMalware' | translate: { uploadingName: uploadingName() } }}</span>
         </div>
       }
 
@@ -40,10 +40,10 @@
             @if (canDownload()) {
               <button type="button" class="xat-action" (click)="download()"
                       [disabled]="downloading()">
-                {{ downloading() ? 'Preparing…' : 'Download' }}
+                {{ downloading() ? ('formPages.preparing' | translate) : ('formPages.download' | translate) }}
               </button>
             } @else {
-              <span class="xat-note">Save to keep</span>
+              <span class="xat-note">{{ 'formPages.saveToKeep' | translate }}</span>
             }
             <button type="button" class="xat-remove" [title]="'fieldInput.removeAttachment' | translate"
                     [attr.aria-label]="'fieldInput.removeAttachment' | translate" (click)="clear()">
@@ -54,7 +54,7 @@
           <!-- ── Empty drop zone ────────────────────────────────────── -->
           <div class="xat-row xat-drop"
                role="button" tabindex="0"
-               [attr.aria-label]="placeholder()"
+               [attr.aria-label]="placeholder() ?? ('recordTools.dropFile' | translate)"
                [class.xat-drop-active]="dragging()"
                (dragover)="onDragOver($event)"
                (dragleave)="onDragLeave($event)"
@@ -63,8 +63,8 @@
                (keydown.enter)="fileInput.click()"
                (keydown.space)="fileInput.click(); $event.preventDefault()">
             <i class="las la-file xat-icon"></i>
-            <span class="xat-text">{{ placeholder() }}</span>
-            <span class="xat-browse">{{ browseLabel() }}</span>
+            <span class="xat-text">{{ placeholder() ?? ('recordTools.dropFile' | translate) }}</span>
+            <span class="xat-browse">{{ browseLabel() ?? ('recordTools.browse' | translate) }}</span>
           </div>
         }
 

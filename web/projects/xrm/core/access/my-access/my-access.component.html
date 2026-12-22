@@ -1,22 +1,22 @@
 <div class="page-header">
   <div>
-    <h2>My Access</h2>
-    <p class="subtitle">What the current session is authorized to do, resolved live from Postgres/Redis.</p>
+    <h2>{{ 'pages.myAccess' | translate }}</h2>
+    <p class="subtitle">{{ 'pages.whatTheCurrentSessionIsAuthorized' | translate }}</p>
   </div>
 </div>
 
 @if (loading()) {
-  <p class="state-msg">Checking your access…</p>
+  <p class="state-msg">{{ 'pages.checkingYourAccess' | translate }}</p>
 } @else if (error()) {
   <p class="error-msg">{{ error() }}</p>
 } @else if (ctx(); as c) {
   <div class="card">
-    <h3>Session</h3>
-    <p>User ID: <span class="cell-mono">{{ c.user_id }}</span></p>
+    <h3>{{ 'pages.session' | translate }}</h3>
+    <p>{{ 'pages.userId' | translate }} <span class="cell-mono">{{ c.user_id }}</span></p>
     <p>
-      Admin:
+      {{ 'pages.admin' | translate }}
       @if (c.is_admin) {
-        <span class="badge badge-boolean">Yes — system.admin</span>
+        <span class="badge badge-boolean">{{ 'pages.yesSystemAdmin' | translate }}</span>
       } @else {
         <span class="badge">No</span>
       }
@@ -24,13 +24,13 @@
   </div>
 
   <div class="card">
-    <h3>Privileges <span class="count">{{ c.privileges.length }}</span></h3>
+    <h3>{{ 'pages.privileges' | translate }} <span class="count">{{ c.privileges.length }}</span></h3>
     @if (c.privileges.length === 0) {
-      <p class="state-msg">No privileges held (and not an admin).</p>
+      <p class="state-msg">{{ 'pages.noPrivilegesHeldAndNotAn' | translate }}</p>
     } @else {
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Key</th></tr></thead>
+          <thead><tr><th>{{ 'pages.key' | translate }}</th></tr></thead>
           <tbody>
             @for (p of c.privileges; track p) {
               <tr><td class="cell-mono">{{ p }}</td></tr>

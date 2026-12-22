@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { ApiError } from '@attome/base';
+import { TranslatePipe, ApiError } from '@attome/base';
 
 import { DataProtectionAdminService, DomainReport } from '../../../services/data-protection-admin.service';
 
@@ -18,7 +18,7 @@ import { DataProtectionAdminService, DomainReport } from '../../../services/data
   selector: 'xrm-domain-report',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, RouterLink],
+  imports: [TranslatePipe, DatePipe, RouterLink],
   styleUrls: ['../../../../../styles/admin-page.css', './domain-report.component.css'],
   templateUrl: './domain-report.component.html',
 })

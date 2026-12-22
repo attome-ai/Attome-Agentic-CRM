@@ -75,7 +75,7 @@ export function splitTargets(text: string): { field: string; expression: string 
           </label>
           <label>{{ 'dataModel.refactorTargets' | translate }}
             <textarea data-testid="rf-targets" [ngModel]="targets()" (ngModelChange)="targets.set($event)"
-                      placeholder="first_name = word(full_name, 1)"></textarea>
+                      [placeholder]="'pages.firstNameWordFullName1' | translate"></textarea>
           </label>
           <div class="rf-row">
             <button type="button" data-testid="rf-preview" (click)="previewSplit()" [disabled]="busy()">
@@ -89,7 +89,7 @@ export function splitTargets(text: string): { field: string; expression: string 
         }
         @case ('extract_child') {
           <label>{{ 'dataModel.refactorSources' | translate }}
-            <input data-testid="rf-sources" [ngModel]="sources()" (ngModelChange)="sources.set($event)" placeholder="phone_1, phone_2" />
+            <input data-testid="rf-sources" [ngModel]="sources()" (ngModelChange)="sources.set($event)" [placeholder]="'pages.phone1Phone2' | translate" />
           </label>
           <label>{{ 'dataModel.refactorChild' | translate }}
             <input data-testid="rf-child" [ngModel]="childName()" (ngModelChange)="childName.set($event)" placeholder="contact_phone" />

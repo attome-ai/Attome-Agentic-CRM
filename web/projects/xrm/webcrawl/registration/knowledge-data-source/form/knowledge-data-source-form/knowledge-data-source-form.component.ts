@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
-import { LangService } from '@attome/base';
+import { TranslatePipe, LangService } from '@attome/base';
 import { FieldInputComponent, XrmBaseFormComponent, EngineFormBase, XrmTabDirective, recordTabDefs } from '@attome/xrm/core/entity';
 import { RelatedGridComponent } from '@attome/xrm/core/entity/tabs';
 import type { XrmFormTabDef } from '@attome/xrm/core/entity';
@@ -11,7 +11,7 @@ import type { XrmFormTabDef } from '@attome/xrm/core/entity';
   selector:   'xrm-knowledge-data-source-form',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, XrmTabDirective, XrmBaseFormComponent, FieldInputComponent, RelatedGridComponent],
+  imports: [TranslatePipe, ReactiveFormsModule, XrmTabDirective, XrmBaseFormComponent, FieldInputComponent, RelatedGridComponent],
   styleUrls:  ['../../../../../styles/xrm-form.css', './knowledge-data-source-form.component.css'],
   templateUrl: './knowledge-data-source-form.component.html',
 })

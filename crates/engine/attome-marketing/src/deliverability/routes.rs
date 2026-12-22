@@ -577,6 +577,7 @@ pub struct DeliverabilityOverview {
         (status = 200, description = "The dashboard's figures", body = DeliverabilityOverview),
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
         (status = 403, description = "Caller lacks marketing_deliverability_policy.read", body = ErrorResponse),
+        (status = 404, description = "The marketing pack is not installed", body = ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
 )]
@@ -591,6 +592,9 @@ async fn get_overview(
     _ctx: Authorized<Privilege<DeliverabilityRead>>,
     Query(q): Query<OverviewQuery>,
 ) -> Result<Json<DeliverabilityOverview>, AppError> {
+    if !crate::table_installed(&state, "marketing_deliverability_policy").await? {
+        return Err(AppError::NotFound);
+    }
     let days = q.days.unwrap_or(30).clamp(1, 90);
     let db = &state.base.db;
     let (bounce_limit, complaint_limit) = crate::alerts::rate_limits(&state).await?;

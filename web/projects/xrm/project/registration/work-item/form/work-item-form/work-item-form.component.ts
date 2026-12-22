@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
-import { LangService } from '@attome/base';
+import { TranslatePipe, LangService } from '@attome/base';
 import {
   FieldInputComponent, XrmBaseFormComponent, EngineFormBase, XrmTabDirective, recordTabDefs,
 } from '@attome/xrm/core/entity';
@@ -11,7 +11,7 @@ import type { XrmFormTabDef } from '@attome/xrm/core/entity';
   selector:   'attome-project-work-item-form',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, XrmTabDirective, XrmBaseFormComponent, FieldInputComponent],
+  imports: [TranslatePipe, ReactiveFormsModule, XrmTabDirective, XrmBaseFormComponent, FieldInputComponent],
   styleUrls:  ['../../../../../styles/xrm-form.css', './work-item-form.component.css'],
   templateUrl: './work-item-form.component.html',
 })

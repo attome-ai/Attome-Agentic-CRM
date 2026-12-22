@@ -19,7 +19,8 @@ const ITEMS = [
 
 class StubApi {
   puts: { path: string; body: unknown }[] = [];
-  get(): Observable<unknown> { return of({ items: ITEMS }); }
+  items = ITEMS;
+  get(): Observable<unknown> { return of({ items: this.items }); }
   put(path: string, body: { value: unknown }): Observable<unknown> {
     this.puts.push({ path, body });
     return of({ key: path.split('/').pop(), value: body.value, source: 'user' });
@@ -28,7 +29,11 @@ class StubApi {
 
 function setup() {
   const api = new StubApi();
-  const lang = { current: signal('en'), set: vi.fn(async () => undefined), translate: (k: string) => k, intlLocale: signal('en-US') };
+  const languages = [{ code: 'en', intl: 'en-US' }, { code: 'ar', intl: 'ar-SA' }];
+  const lang = {
+    current: signal('en'), set: vi.fn(async () => undefined), translate: (k: string) => k, intlLocale: signal('en-US'),
+    languages, language: (code: string) => languages.find(l => l.code === code),
+  };
   const theme = { mode: signal('auto'), setMode: vi.fn() };
   TestBed.configureTestingModule({
     imports: [PersonalSettingsPageComponent],
@@ -67,6 +72,30 @@ describe('PersonalSettingsPageComponent', () => {
     const { component, lang } = setup();
     component.save('core.locale', 'ar-SA');
     expect(lang.set).toHaveBeenCalledWith('ar');
+  });
+
+  it('keeps a language picked in the profile menu over the deployment\'s, after a reload', () => {
+    const { svc, api, lang } = setup();
+    api.items = [{ key: 'core.locale', value: 'ar-AE', source: 'deployment' }];
+    svc.start();
+    expect(lang.set).toHaveBeenLastCalledWith('ar');
+
+    svc.chooseLanguage('en');
+    expect(lang.set).toHaveBeenLastCalledWith('en');
+    expect(api.puts).toEqual([{ path: '/api/v1/settings/me/core.locale', body: { value: 'en-US' } }]);
+    // What the server answers on the next load.
+    api.items = [{ key: 'core.locale', value: 'en-US', source: 'user' }];
+    svc.start();
+    expect(lang.set).toHaveBeenLastCalledWith('en');
+    svc.chooseLanguage('en');
+    expect(api.puts).toHaveLength(1);
+  });
+
+  it('keeps a theme picked in the profile menu', () => {
+    const { svc, api, theme } = setup();
+    svc.chooseTheme('dark');
+    expect(theme.setMode).toHaveBeenLastCalledWith('dark');
+    expect(api.puts).toEqual([{ path: '/api/v1/settings/me/core.theme', body: { value: 'dark' } }]);
   });
 
   it('turns on large text and reduced motion on the document', () => {

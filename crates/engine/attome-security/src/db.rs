@@ -15,7 +15,7 @@ use uuid::Uuid;
 /// L1 moka + L2 Redis layering (D-012) — bounding it (guidelines §14.1's
 /// fast-read class) keeps that fallback a latency hit, not an unbounded stall
 /// stacked on top of an already-degraded cache path.
-const QUERY_TIMEOUT: Duration = Duration::from_millis(500);
+const QUERY_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Guards every privilege resolution against a missing/disabled account
 /// (P-account-state-enforcement, audit finding #2) — without this, a
@@ -96,7 +96,7 @@ pub async fn resolve_privileges(db: &DbPool, user_id: Uuid) -> Result<HashSet<St
         sqlx::query_scalar(&sql).bind(user_id).fetch_all(db),
     )
     .await
-    .map_err(|_| AppError::internal("privilege resolution query timed out"))?
+    .map_err(|_| AppError::Overloaded("privilege resolution query timed out"))?
     .map_err(AppError::internal)?;
 
     Ok(keys.into_iter().collect())
@@ -145,7 +145,7 @@ pub async fn resolve_field_access(
         .fetch_all(db),
     )
     .await
-    .map_err(|_| AppError::internal("field-grant resolution query timed out"))?
+    .map_err(|_| AppError::Overloaded("field-grant resolution query timed out"))?
     .map_err(AppError::internal)?;
 
     let mut read_grants = HashSet::new();
@@ -215,7 +215,7 @@ pub async fn resolve_field_read_conditions(
         .fetch_all(db),
     )
     .await
-    .map_err(|_| AppError::internal("field-condition resolution query timed out"))?
+    .map_err(|_| AppError::Overloaded("field-condition resolution query timed out"))?
     .map_err(AppError::internal)?;
     Ok(group_read_conditions(rows, full))
 }
@@ -281,7 +281,7 @@ pub async fn resolve_bulk_fields(
         .fetch_one(db),
     )
     .await
-    .map_err(|_| AppError::internal("bulk-field resolution query timed out"))?
+    .map_err(|_| AppError::Overloaded("bulk-field resolution query timed out"))?
     .map_err(AppError::internal)?;
     let (role_count, any_legacy, has_direct_privilege, fields) = row;
     Ok(if role_count == 0 || any_legacy || has_direct_privilege {
@@ -444,6 +444,83 @@ pub async fn ensure_user_privilege_grant(
     .map_err(attome_db::classify)?;
 
     Ok(())
+}
+
+/// The role a new installation's first administrator belongs to.
+pub const ADMINISTRATORS_ROLE: &str = "Administrators";
+
+/// Gives `user_id` full administration through [`ADMINISTRATORS_ROLE`], so the
+/// role's sign-in policy (its second factor among it) applies to them. Someone
+/// who already holds `privilege_id`, directly or through a role, is left as
+/// they are. An existing role of that name that does not hold the privilege is
+/// somebody's own role and is never widened: the grant is then a direct one.
+pub async fn ensure_first_administrator(
+    db: &DbPool,
+    user_id: Uuid,
+    privilege_id: Uuid,
+) -> Result<(), AppError> {
+    let mut tx = attome_db::tx::begin(db).await?;
+    let holds: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM user_account_mm_privilege \
+                         WHERE user_ref = $1 AND privilege_ref = $2 AND is_active) \
+             OR EXISTS (SELECT 1 FROM user_account_mm_role ur \
+                          JOIN role r ON r.id = ur.role_ref AND r.is_active AND NOT r.is_deleted \
+                          JOIN role_mm_privilege rp ON rp.role_ref = r.id AND NOT rp.is_deleted \
+                         WHERE ur.user_ref = $1 AND NOT ur.is_deleted \
+                           AND (ur.valid_until IS NULL OR ur.valid_until > now()) \
+                           AND rp.privilege_ref = $2)",
+    )
+    .bind(user_id)
+    .bind(privilege_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
+    if holds {
+        return Ok(());
+    }
+
+    let created: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO role (name, description, owner_layer) \
+         VALUES ($1, 'Full administration of this installation', 'project') \
+         ON CONFLICT (name) WHERE is_deleted = false DO NOTHING RETURNING id",
+    )
+    .bind(ADMINISTRATORS_ROLE)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
+    let role = match created {
+        Some(role) => {
+            let layer = attome_core::changeset::Layer::Project;
+            upsert_role_privilege_grant(&mut *tx, role, privilege_id, layer).await?;
+            Some(role)
+        }
+        None => sqlx::query_scalar(
+            "SELECT r.id FROM role r \
+               JOIN role_mm_privilege rp ON rp.role_ref = r.id AND NOT rp.is_deleted \
+              WHERE r.name = $1 AND NOT r.is_deleted AND r.is_active AND rp.privilege_ref = $2",
+        )
+        .bind(ADMINISTRATORS_ROLE)
+        .bind(privilege_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(AppError::internal)?,
+    };
+    let Some(role) = role else {
+        drop(tx);
+        return ensure_user_privilege_grant(db, user_id, privilege_id).await;
+    };
+    sqlx::query(
+        "INSERT INTO user_account_mm_role (user_ref, role_ref) VALUES ($1, $2) \
+         ON CONFLICT (user_ref, role_ref) DO UPDATE \
+            SET is_deleted = false, valid_until = NULL, updated_at = now(), \
+                row_version = user_account_mm_role.row_version + 1",
+    )
+    .bind(user_id)
+    .bind(role)
+    .execute(&mut *tx)
+    .await
+    .map_err(attome_db::classify)?;
+    tx.commit().await.map_err(AppError::internal)
 }
 
 /// Idempotent role-grant insert (D-111): every current + future member of
@@ -1137,7 +1214,7 @@ async fn entity_level(
             .fetch_one(&mut *conn),
     )
     .await
-    .map_err(|_| AppError::internal("entity-access-level resolution query timed out"))?
+    .map_err(|_| AppError::Overloaded("entity-access-level resolution query timed out"))?
     .map_err(AppError::internal)?;
 
     let level = max_level
@@ -1225,7 +1302,7 @@ async fn owner_visible(
             .fetch_one(db),
     )
     .await
-    .map_err(|_| AppError::internal("owner-visibility resolution query timed out"))?
+    .map_err(|_| AppError::Overloaded("owner-visibility resolution query timed out"))?
     .map_err(AppError::internal)?;
 
     Ok(owner_visible.unwrap_or(false))
@@ -1275,7 +1352,7 @@ pub async fn resolve_all_owner_visible(
             .fetch_all(db),
     )
     .await
-    .map_err(|_| AppError::internal("owner-visibility resolution query timed out"))?
+    .map_err(|_| AppError::Overloaded("owner-visibility resolution query timed out"))?
     .map_err(AppError::internal)?;
     Ok(ids.into_iter().collect())
 }
@@ -1324,7 +1401,7 @@ pub async fn resolve_condition_grants(
         sqlx::query_as(&sql).bind(user_id).fetch_all(db),
     )
     .await
-    .map_err(|_| AppError::internal("condition-grant resolution query timed out"))?
+    .map_err(|_| AppError::Overloaded("condition-grant resolution query timed out"))?
     .map_err(AppError::internal)?;
 
     // Pass 1: group by the individual (privilege_key, role_privilege_ref)
@@ -1427,7 +1504,7 @@ async fn resolve_hop(
         .fetch_optional(db),
     )
     .await
-    .map_err(|_| AppError::internal("condition hop resolution query timed out"))?
+    .map_err(|_| AppError::Overloaded("condition hop resolution query timed out"))?
     .map_err(AppError::internal)?;
     Ok(far_entity.map(|entity| ConditionHop { entity }))
 }
@@ -1567,7 +1644,7 @@ async fn all_entity_access_levels(
             .fetch_all(&mut *conn),
     )
     .await
-    .map_err(|_| AppError::internal("bulk entity-access-level resolution query timed out"))?
+    .map_err(|_| AppError::Overloaded("bulk entity-access-level resolution query timed out"))?
     .map_err(AppError::internal)?;
 
     Ok(rows
@@ -1637,7 +1714,7 @@ pub async fn resolve_default_share_entities(
         .fetch_all(db),
     )
     .await
-    .map_err(|_| AppError::internal("default-share resolution query timed out"))?
+    .map_err(|_| AppError::Overloaded("default-share resolution query timed out"))?
     .map_err(AppError::internal)?;
 
     Ok(rows.into_iter().map(|(entity_ref,)| entity_ref).collect())
@@ -1734,7 +1811,7 @@ pub async fn resolve_owner_subtree(
         sqlx::query_scalar(&sql).bind(user_id).fetch_all(db),
     )
     .await
-    .map_err(|_| AppError::internal("owner-subtree resolution query timed out"))?
+    .map_err(|_| AppError::Overloaded("owner-subtree resolution query timed out"))?
     .map_err(AppError::internal)?;
     Ok(keys.into_iter().collect())
 }
@@ -1798,7 +1875,7 @@ pub async fn resolve_own_units_only(
         sqlx::query_scalar(&sql).bind(user_id).fetch_all(db),
     )
     .await
-    .map_err(|_| AppError::internal("own-units-only resolution query timed out"))?
+    .map_err(|_| AppError::Overloaded("own-units-only resolution query timed out"))?
     .map_err(AppError::internal)?;
     Ok(keys.into_iter().collect())
 }
@@ -1828,7 +1905,7 @@ pub async fn resolve_own_org_ids(db: &DbPool, user_id: Uuid) -> Result<Vec<Uuid>
         .fetch_all(db),
     )
     .await
-    .map_err(|_| AppError::internal("own-org resolution query timed out"))?
+    .map_err(|_| AppError::Overloaded("own-org resolution query timed out"))?
     .map_err(AppError::internal)
 }
 
@@ -1846,7 +1923,7 @@ pub async fn resolve_team_ids(db: &DbPool, user_id: Uuid) -> Result<Vec<Uuid>, A
         .fetch_all(db),
     )
     .await
-    .map_err(|_| AppError::internal("team-membership resolution query timed out"))?
+    .map_err(|_| AppError::Overloaded("team-membership resolution query timed out"))?
     .map_err(AppError::internal)
 }
 
@@ -1881,7 +1958,7 @@ pub async fn resolve_role_ids(db: &DbPool, user_id: Uuid) -> Result<Vec<Uuid>, A
         .fetch_all(db),
     )
     .await
-    .map_err(|_| AppError::internal("role-membership resolution query timed out"))?
+    .map_err(|_| AppError::Overloaded("role-membership resolution query timed out"))?
     .map_err(AppError::internal)
 }
 
@@ -1963,7 +2040,7 @@ pub async fn resolve_accessible_org_ids(db: &DbPool, user_id: Uuid) -> Result<Ve
         .fetch_all(db),
     )
     .await
-    .map_err(|_| AppError::internal("accessible-org resolution query timed out"))?
+    .map_err(|_| AppError::Overloaded("accessible-org resolution query timed out"))?
     .map_err(AppError::internal)
 }
 
@@ -1994,7 +2071,7 @@ pub async fn resolve_position_hierarchy_enabled(
         sqlx::query_scalar(&sql).bind(user_id).fetch_one(db),
     )
     .await
-    .map_err(|_| AppError::internal("position-hierarchy-flag resolution query timed out"))?
+    .map_err(|_| AppError::Overloaded("position-hierarchy-flag resolution query timed out"))?
     .map_err(AppError::internal)?;
 
     Ok(enabled.unwrap_or(false))
@@ -2052,7 +2129,7 @@ pub async fn resolve_subordinate_user_ids(
         .fetch_all(db),
     )
     .await
-    .map_err(|_| AppError::internal("position-subordinate resolution query timed out"))?
+    .map_err(|_| AppError::Overloaded("position-subordinate resolution query timed out"))?
     .map_err(AppError::internal)
 }
 
@@ -2097,7 +2174,7 @@ pub async fn would_create_position_cycle(
         .fetch_one(db),
     )
     .await
-    .map_err(|_| AppError::internal("position-cycle-check query timed out"))?
+    .map_err(|_| AppError::Overloaded("position-cycle-check query timed out"))?
     .map_err(AppError::internal)?;
 
     Ok(found.unwrap_or(false))

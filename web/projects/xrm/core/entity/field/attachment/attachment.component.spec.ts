@@ -68,7 +68,7 @@ describe('AttachmentComponent', () => {
       imports: [HostComponent],
       providers: [
         { provide: FileUploadService, useValue: fileSvc },
-        { provide: LangService, useValue: { translate: (key: string) => key } },
+        { provide: LangService, useValue: { translate: (key: string, values?: object) => [key, ...Object.values(values ?? {})].join(' ') } },
       ],
     });
   });
@@ -159,7 +159,7 @@ describe('AttachmentComponent', () => {
     expect(cmp.state()).toBe('uploading');
     expect(cmp.progress()).toBe(65);
     const row = fixture.nativeElement.querySelector('.xat-row-busy');
-    expect(row.textContent).toContain('Uploading passport_scan.pdf');
+    expect(row.textContent).toContain('formPages.uploading passport_scan.pdf');
     expect(row.textContent).toContain('65%');
     expect(row.getAttribute('aria-valuenow')).toBe('65');
 

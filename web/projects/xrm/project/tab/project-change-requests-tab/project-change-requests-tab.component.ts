@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnChanges, inject, input, signal } from '@angular/core';
-import { ApiError } from '@attome/base';
+import { TranslatePipe, ApiError } from '@attome/base';
 import { EntityRecord } from '@attome/xrm';
 import { EntityService } from '@attome/xrm/core/entity';
 import { RelatedGridComponent } from '@attome/xrm/core/entity/tabs';
@@ -20,7 +20,7 @@ const ENTITY = 'project_change_request';
   selector: 'attome-project-change-requests-tab',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RelatedGridComponent],
+  imports: [TranslatePipe, RelatedGridComponent],
   styleUrls: ['./project-change-requests-tab.component.css'],
   templateUrl: './project-change-requests-tab.component.html',
 })

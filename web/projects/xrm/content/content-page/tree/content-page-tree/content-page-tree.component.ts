@@ -3,7 +3,7 @@ import {
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ApiError } from '@attome/base';
+import { TranslatePipe, ApiError } from '@attome/base';
 import { ContentAdminService, PageSummary } from '../../../services/content-admin.service';
 
 /**
@@ -19,7 +19,7 @@ import { ContentAdminService, PageSummary } from '../../../services/content-admi
 @Component({
   selector: 'attome-content-page-tree',
   standalone: true,
-  imports: [FormsModule, NgTemplateOutlet],
+  imports: [TranslatePipe, FormsModule, NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./content-page-tree.component.css'],
   templateUrl: './content-page-tree.component.html',

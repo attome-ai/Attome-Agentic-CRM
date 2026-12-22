@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse, HttpHeaders, HttpParams, HttpResponse } from '@angular/common/http';
-import { Injectable, inject } from '@angular/core';
+import { Injectable, InjectionToken, inject } from '@angular/core';
 import { AttomeClient, ApiError as SdkApiError, CHANGESET_HEADER } from '@attome/sdk';
 import type { AuthProvider, AuthRequestContext, RequestOptions } from '@attome/sdk';
 import { Observable, defer } from 'rxjs';
@@ -10,6 +10,18 @@ import type { Page, WriteOptions } from './api.service';
 import { ChangesetState } from './changeset-state';
 import { ATTOME_CONFIG } from './config';
 import { ConditionalCache } from './conditional-cache';
+import type { ApiError } from './types';
+
+/**
+ * An error in the interface language (`LangService.errorText`), given by
+ * `provideAttomeI18n`. Without one an error keeps the server's English text.
+ */
+export const ERROR_TEXT = new InjectionToken<(error: ApiError) => string>('ATTOME_ERROR_TEXT');
+
+/** The kinds whose server text says no more than the kind itself. */
+const PLAIN_KINDS: readonly ApiError['kind'][] = [
+  'not_found', 'unauthorized', 'forbidden', 'rate_limited', 'internal', 'unavailable', 'payload_too_large', 'unknown',
+];
 
 /** The SDK needs an origin; this one stands for "the page's own" and is cut off again. */
 const SAME_ORIGIN = 'https://same-origin.attome.invalid';
@@ -154,12 +166,20 @@ function withWrite(opts: RequestOptions | undefined, write: WriteOptions | undef
 export class SdkService {
   private readonly changesets = inject(ChangesetState);
   private readonly conditional = inject(ConditionalCache);
+  private readonly errorText = inject(ERROR_TEXT, { optional: true });
   readonly client = new AttomeClient({
     baseUrl: inject(ATTOME_CONFIG).apiUrl || SAME_ORIGIN,
     auth: new AppSessionAuth(() => this.changesets.active()),
     fetch: httpClientFetch(inject(HttpClient)),
     timeoutMs: 0,
   });
+
+  /** The `ApiError` for a refusal; many screens print its `message` as it is. */
+  private refusal(err: SdkApiError): ApiError {
+    const error = apiErrorOf(statusOf(err.status), err.body, err.requestId ?? null);
+    if (this.errorText && PLAIN_KINDS.includes(error.kind)) error.message = this.errorText(error) || error.message;
+    return error;
+  }
 
   get<T>(path: string, opts?: RequestOptions): Observable<T> {
     if (path.startsWith(SCHEMA_PATH)) return this.revalidated<T>('GET', path, opts);
@@ -245,9 +265,7 @@ export class SdkService {
             subscriber.complete();
             return;
           }
-          subscriber.error(err instanceof SdkApiError
-            ? apiErrorOf(statusOf(err.status), err.body, err.requestId ?? null)
-            : err);
+          subscriber.error(err instanceof SdkApiError ? this.refusal(err) : err);
         },
       );
       return () => controller.abort();
@@ -311,9 +329,7 @@ export class SdkService {
             subscriber.complete();
             return;
           }
-          subscriber.error(err instanceof SdkApiError
-            ? apiErrorOf(statusOf(err.status), err.body, err.requestId ?? null)
-            : err);
+          subscriber.error(err instanceof SdkApiError ? this.refusal(err) : err);
         },
       );
       return () => controller.abort();

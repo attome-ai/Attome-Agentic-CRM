@@ -39,6 +39,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `attome_metric.certify`.
 
 ### Added
+- Arabic for what the product ships with: lists, queries, rules, state models, limits, menu entries and about 600 choice values (`GET /api/v1/schema/{entity}?locale=ar-SA` now returns `options.option_labels` for them). A name or label someone wrote always wins.
 - An applied changeset can be undone: `attome promote undo`, `POST /api/v1/admin/metadata/changesets/undo` and `GET .../changesets/undo/{changeset_id}`. Every apply keeps what it replaced (migration 0420); the undo is a changeset of its own that returns each object member by member, puts back record values that data steps, type changes and field deletes replaced where nobody edited them since, and names what was changed again, what holds data and what stays. Plans show `undo_leaves` for the operations that cannot be taken back whole.
 - A promotion carries forms, pages, flows, workflows, case definitions, data domains, permission sets and role bulk fields, backs up a production target first, and checks the target after the apply (ready, nothing left to change, changed entities readable, customer tests). `docs/promotion.md`.
 - `attome changeset pull|validate|adopt|verify` keeps recorded changesets as files in a repository and compares them with a deployment.
@@ -1006,6 +1007,24 @@ that makes it; the release gate's contract step refuses a release that breaks th
   policy: `script-src` names `'wasm-unsafe-eval'`, which allows WebAssembly and not `eval`.
 - Applying a changeset keeps its undo copy on a slow disk too; it could stop with an internal error, the
   first-run country step included.
+- The language and theme picked in the profile menu are saved to the person's account. They were kept in
+  the browser only, so a language set for the whole deployment came back on the next page load.
+- Whether administrators need a second factor at sign-in is a setting: the Sign-in tab of the role that
+  grants administration now applies to them too. It stays required until a full administrator sets the
+  role to off or optional, and an administrator who has a factor is still asked for it.
+- A slow database or cache no longer signs people out. When the session check cannot be made the request
+  is still refused, now with 503 (`overloaded`) and not 401, and the web app waits instead of opening the
+  sign-in page. Tabs open side by side renew their shared session one at a time.
+- The first administrator (`attome serve --bootstrap-admin`, `attome init`) holds `system.admin` through a
+  new Administrators role, so that role's sign-in settings apply to them. Existing accounts are unchanged.
+- System Settings names every setting, field and choice in English and Arabic, grouped and searchable. Lists
+  and structured values are edited as rows and fields; it showed internal keys, JSON and `[object Object]`.
+  The API keys show with "Show technical names". `GET /api/v1/admin/entities` takes `locale` and then
+  returns each record type's `label`.
+- The first icon of the generated icon set (the CRM menu's) draws again.
+- About 1,150 texts that were fixed in English are translated, the sign-in, security, approvals, project
+  and workflow screens among them, and 660 platform record and field names have an Arabic name.
+- Common server errors appear in the reader's language, and a page of an app that is not installed says so.
 - With the marketing module on and its pack not installed, the scheduled social and sender-reputation
   jobs do nothing instead of failing.
 - The web app goes blank no more a few seconds after sign-in: plural messages are read by a small

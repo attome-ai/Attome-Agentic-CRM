@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
-import { LangService } from '@attome/base';
+import { TranslatePipe, LangService } from '@attome/base';
 import {
   FieldInputComponent, XrmBaseFormComponent, EngineFormBase, XrmTabDirective, recordTabDefs,
 } from '@attome/xrm/core/entity';
@@ -38,7 +38,7 @@ export const TICKET_RECORD_TABS: readonly RecordTabId[] = [
   selector:   'attome-service-ticket-form',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
+  imports: [TranslatePipe, 
     ReactiveFormsModule, XrmBaseFormComponent, XrmTabDirective, FieldInputComponent,
     SlaBadgeComponent, TicketSlaActionsComponent, ServiceHandoffCardComponent,
   ],

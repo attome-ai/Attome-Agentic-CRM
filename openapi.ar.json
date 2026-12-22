@@ -13734,7 +13734,7 @@
           "admin"
         ],
         "summary": "List metadata changes",
-        "description": "`GET /api/v1/admin/changes` — `system.admin` only. Unifies the metadata\nchange log, the bundle apply ledger, every `_version`/publish-style change\nthis deployment tracks, security grant changes, AI model-registry\nchanges, and runtime settings changes into one ordered, filterable feed,\npaged by an opaque keyset cursor. See the module doc for exactly what each\n`kind` reads, the total order, and why the envelope is the keyset\n`CursorPage<T>`, not `PaginatedResponse<T>`.",
+        "description": "`GET /api/v1/admin/changes` — `system.admin` only. Unifies the metadata\nchange log, the changeset ledger, every `_version`/publish-style change\nthis deployment tracks, security grant changes, AI model-registry\nchanges, and runtime settings changes into one ordered, filterable feed,\npaged by an opaque keyset cursor. See the module doc for exactly what each\n`kind` reads, the total order, and why the envelope is the keyset\n`CursorPage<T>`, not `PaginatedResponse<T>`.",
         "operationId": "list_changes",
         "parameters": [
           {
@@ -27703,6 +27703,15 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "description": "A BCP-47 tag such as `ar-SA`; without it the rows carry no `label`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -40397,6 +40406,169 @@
         "x-risk": "low"
       }
     },
+    "/api/v1/admin/metadata/backups": {
+      "post": {
+        "tags": [
+          "admin-changesets"
+        ],
+        "summary": "Request a backup",
+        "description": "Asks the worker for a database backup to name in a changeset apply, or\nrecords one made by other means. Needs the metadata rollout privilege.\nAudited.",
+        "operationId": "request_deployment_backup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestBackupBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Requested (poll it until `ready`), or recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentBackup"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller lacks system.admin and metadata.rollout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A bad external_label",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "x-audit": {
+          "events": [
+            {
+              "category": "configuration",
+              "operation": "create"
+            }
+          ],
+          "policy": "mandatory"
+        },
+        "x-cache": "no-store",
+        "x-idempotent": "key",
+        "x-module": "core",
+        "x-privilege": "admin",
+        "x-rate-class": "api",
+        "x-risk": "medium"
+      }
+    },
+    "/api/v1/admin/metadata/backups/{id}": {
+      "get": {
+        "tags": [
+          "admin-changesets"
+        ],
+        "summary": "One backup",
+        "description": "A backup's progress and what was checked. Needs the metadata rollout\nprivilege.",
+        "operationId": "get_deployment_backup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Backup id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The backup",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentBackup"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller lacks system.admin and metadata.rollout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such backup",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "x-cache": "private-revalidate",
+        "x-idempotent": "natural",
+        "x-module": "core",
+        "x-privilege": "admin",
+        "x-rate-class": "api",
+        "x-risk": "low"
+      }
+    },
     "/api/v1/admin/metadata/break-glass": {
       "get": {
         "tags": [
@@ -40609,108 +40781,6 @@
         "x-risk": "high"
       }
     },
-    "/api/v1/admin/metadata/bundles/{name}/rollback": {
-      "post": {
-        "tags": [
-          "admin-metadata"
-        ],
-        "summary": "`POST /api/v1/admin/metadata/bundles/{name}/rollback` — undo = re-apply\nthe ledger's own record of an earlier successful application of the\nnamed bundle (verticals skill, \"Undoing an applied bundle\": \"find the\nsucceeded plan immediately before the one being undone, take its bundle\nfield, run it through the ordinary plan/apply flow\"). This endpoint\nautomates exactly that manual procedure for a *named* bundle\n([`super::model::Bundle::name`]/[`super::model::Bundle::version`]):",
-        "description": "1. find the newest `succeeded` ledger row for `name` whose stored bundle\n   declares `version == to_version` (404 if none — either the name was\n   never applied, or never at that version);\n2. plan that stored snapshot against *current* live metadata, through the\n   same [`plan_and_persist`] every `import?mode=plan` call uses (so a\n   rollback plan is reviewable exactly like any other plan, and is\n   persisted as its own ledger row — never a hidden, unaudited apply);\n3. queue it through [`apply_with_gate`] — the same D-195 approval gate\n   `import?mode=apply` and [`super::pull::sync`] use, so a production\n   deployment still needs a second `system.admin` to approve\n   (`ACTION_BUNDLE_APPLY`). This is the documented manual procedure,\n   automated — never a bypass of the ordinary plan/apply/approval gates.\n\n**TODO(M18):** the plan's rollback checklist calls for a dependents check\nhere — refuse the rollback when live records depend on objects the\ntarget snapshot would retire, sourced from M18 Data Catalog's\n`metadata_reference` lineage table. Not built in Phase 1: M18\ndoes not exist yet (built by a sibling module in the same batch). Wire it\nin as an additional blocked-entry check on `plan_response` once M18\nmerges and that table exists.",
-        "operationId": "rollback",
-        "parameters": [
-          {
-            "name": "name",
-            "in": "path",
-            "description": "The target bundle's `Bundle.name`",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RollbackBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "description": "Rollback plan queued, or approval request submitted",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApplyAccepted"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credentials",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Caller lacks the required privilege",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No succeeded application of this bundle name/version exists in the ledger",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The rollback plan has blocked entries (resolve them, or retry with allow_retire)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session_cookie": []
-          },
-          {
-            "api_key": []
-          }
-        ],
-        "x-audit-exempt": {
-          "note": "automates plan_and_persist + apply_with_gate, the same path as import?mode=plan/apply; the queued job writes a per-entity Entity audit event for every schema change it actually applies",
-          "reason": "delegated",
-          "via": "EngineJob::ApplyMetadataBundle (bundle/apply.rs::audit_entity_change)"
-        },
-        "x-cache": "no-store",
-        "x-idempotent": "key",
-        "x-module": "core",
-        "x-privilege": "admin",
-        "x-rate-class": "api",
-        "x-risk": "medium"
-      }
-    },
     "/api/v1/admin/metadata/changesets/adopt": {
       "post": {
         "tags": [
@@ -40876,7 +40946,7 @@
             }
           },
           "409": {
-            "description": "A row is running or finished, or a contract row's expand phase has not succeeded",
+            "description": "A row is running or finished, a contract row's expand phase has not succeeded, or changeset_plan_stale",
             "content": {
               "application/json": {
                 "schema": {
@@ -40886,7 +40956,7 @@
             }
           },
           "422": {
-            "description": "backup_ref_required on the production profile, a phase mismatch, a blocked plan, or customer_tests_failed (blocking customer tests failed while customer_tests.require_pass_before_publish is on)",
+            "description": "backup_ref_required or backup_ref_invalid on the production profile, a phase mismatch, a blocked plan, or customer_tests_failed (blocking customer tests failed while customer_tests.require_pass_before_publish is on)",
             "content": {
               "application/json": {
                 "schema": {
@@ -40908,6 +40978,91 @@
           "note": "queues planned ledger rows (behind the metadata.changeset_apply approval where required); the job writes a per-entity Entity audit event for every schema change it applies, as bundle import does",
           "reason": "delegated",
           "via": "EngineJob::ApplyChangesets (changeset/apply.rs::Ctx::audit)"
+        },
+        "x-cache": "no-store",
+        "x-idempotent": "key",
+        "x-module": "core",
+        "x-privilege": "admin",
+        "x-rate-class": "api",
+        "x-risk": "medium"
+      }
+    },
+    "/api/v1/admin/metadata/changesets/from-configuration": {
+      "post": {
+        "tags": [
+          "admin-changesets"
+        ],
+        "summary": "Plan a configuration as a changeset",
+        "description": "Compares a whole configuration with this deployment's and plans the\ndifference as one changeset; `POST /api/v1/admin/metadata/changesets/apply`\napplies it. Needs the metadata rollout privilege. Audited.",
+        "operationId": "plan_from_configuration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FromConfigurationBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The changeset and its plan, or neither when nothing differs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationPlan"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller lacks system.admin and metadata.rollout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a configuration this server reads, or it needs a newer server, a newer schema or a module that is off here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "x-audit": {
+          "events": [
+            {
+              "category": "configuration",
+              "operation": "create"
+            }
+          ],
+          "policy": "mandatory"
         },
         "x-cache": "no-store",
         "x-idempotent": "key",
@@ -41206,6 +41361,189 @@
         "x-risk": "medium"
       }
     },
+    "/api/v1/admin/metadata/changesets/undo": {
+      "post": {
+        "tags": [
+          "admin-changesets"
+        ],
+        "summary": "Undo a changeset",
+        "description": "Plans the changeset that takes an applied one back: what it added goes, what it changed or\nremoved returns as it was, and record values its data steps and type changes replaced are put\nback where nobody edited them since. Nothing changes until\n`POST /api/v1/admin/metadata/changesets/apply` takes the plan's `apply_ids`, then its\n`contract_apply_ids`. The answer names what was changed again since (`changed_since`), new\nentities and fields that hold data (`holds_data`) and what stays (`stays`); the first two\nrefuse the undo unless `keep_later_changes` or `hide_data` accepts them. Needs the metadata\nrollout privilege. Audited.",
+        "operationId": "undo_changeset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The undo, planned, or what refuses it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndoPlan"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller lacks system.admin and metadata.rollout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such applied changeset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Undone already, still running, or undo_not_kept",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A platform changeset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "x-audit": {
+          "events": [
+            {
+              "category": "configuration",
+              "operation": "create"
+            }
+          ],
+          "policy": "mandatory"
+        },
+        "x-cache": "no-store",
+        "x-idempotent": "key",
+        "x-module": "core",
+        "x-privilege": "admin",
+        "x-rate-class": "api",
+        "x-risk": "medium"
+      }
+    },
+    "/api/v1/admin/metadata/changesets/undo/{changeset_id}": {
+      "get": {
+        "tags": [
+          "admin-changesets"
+        ],
+        "summary": "What an undo left in place",
+        "description": "The record values changeset `changeset_id` replaced that were not put back: after its undo,\nthe ones edited since. Values themselves are not shown. Administrators only.",
+        "operationId": "undo_outcome",
+        "parameters": [
+          {
+            "name": "changeset_id",
+            "in": "path",
+            "description": "The undone changeset",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What was not put back",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndoOutcome"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller lacks the required privilege",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This server kept nothing of such a changeset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "x-cache": "private-revalidate",
+        "x-idempotent": "natural",
+        "x-module": "core",
+        "x-privilege": "admin",
+        "x-rate-class": "api",
+        "x-risk": "low"
+      }
+    },
     "/api/v1/admin/metadata/conflicts": {
       "get": {
         "tags": [
@@ -41426,12 +41764,12 @@
         "tags": [
           "admin-metadata"
         ],
-        "summary": "Metadata drift",
-        "description": "`GET /api/v1/admin/metadata/drift` — live metadata planned against the\nnewest `succeeded` bundle (with `allow_retire`, so an object added by hand\nshows as a retire rather than a blocked line). Read-only; no scheduler —\n`fleetctl drift` is the scheduled check, by way of `/version`'s\nconfiguration hash.",
+        "summary": "Changes made here since the last apply",
+        "description": "Names every configuration change an administrator made on this deployment after its last\napplied changeset: on a production deployment, what an emergency window changed and nobody has\npulled back yet. Read-only. Administrators only.",
         "operationId": "drift",
         "responses": {
           "200": {
-            "description": "Success",
+            "description": "The last applied changeset and what changed since",
             "content": {
               "application/json": {
                 "schema": {
@@ -41533,339 +41871,6 @@
         "x-risk": "low"
       }
     },
-    "/api/v1/admin/metadata/import": {
-      "post": {
-        "tags": [
-          "admin-metadata"
-        ],
-        "summary": "`POST /api/v1/admin/metadata/import?mode=plan|apply`.",
-        "description": "`plan`: diff `bundle` against live metadata, persist the result as a\n`planned` ledger row, return it. Mutates nothing but the ledger. Record\nsets (Phase 3) are resolved against live data as part of the same plan.\n\n`apply`: the `plan_id` must be `planned` and unblocked, live metadata must\nstill hash to its `basis_hash` (409 otherwise), then — subject to the\nD-195 gate — the row is queued and the durable job enqueued (202).\nProgress and outcome: `GET …/plans/{id}`.",
-        "operationId": "import",
-        "parameters": [
-          {
-            "name": "mode",
-            "in": "query",
-            "description": "`plan` or `apply`.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ImportBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Plan computed and persisted (mode=plan)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlanResponse"
-                }
-              }
-            }
-          },
-          "202": {
-            "description": "Apply queued, or approval request submitted (mode=apply)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApplyAccepted"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credentials",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Caller lacks the required privilege",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Plan not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Metadata changed since the plan, or the plan is not in the planned state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Request failed validation, or the plan has blocked entries",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session_cookie": []
-          },
-          {
-            "api_key": []
-          }
-        ],
-        "x-audit-exempt": {
-          "note": "mode=plan only computes and persists a proposal (no live metadata change); mode=apply enqueues the durable job, which writes a per-entity Entity audit event (AuditSource::Import) for every schema change it actually applies",
-          "reason": "delegated",
-          "via": "EngineJob::ApplyMetadataBundle (bundle/apply.rs::audit_entity_change)"
-        },
-        "x-cache": "no-store",
-        "x-idempotent": "key",
-        "x-module": "core",
-        "x-privilege": "admin",
-        "x-rate-class": "api",
-        "x-risk": "medium"
-      }
-    },
-    "/api/v1/admin/metadata/manifest": {
-      "get": {
-        "tags": [
-          "admin-metadata"
-        ],
-        "summary": "The metadata manifest",
-        "description": "`GET /api/v1/admin/metadata/manifest` — document/xrm/pending_full_plan/\nplan.md Phase 2: \"what bundle configuration is currently applied to this\ndeployment\", answerable from one call instead of hand-walking `…/plans`.\nThin read over the same per-name query\n[`super::plan::check_bundle_dependencies`] already runs internally to\nverify `requires.depends_on_bundles` — reused here, not duplicated: one\nquery for the distinct bundle names that have ever `succeeded`, then\n[`ledger::succeeded_bundles_by_name`] + the same version-floor semver\nparser per name to pick the highest applied version. Bundle counts per\ndeployment are small (a handful of verticals/modules), so the N+1 shape\nhere trades a few extra round trips for reusing already-proven logic\nrather than duplicating a version-aware `ORDER BY` in SQL against a JSONB\nfield.",
-        "operationId": "manifest",
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MetadataManifest"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credentials",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Caller lacks the required privilege",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session_cookie": []
-          },
-          {
-            "api_key": []
-          }
-        ],
-        "x-cache": "private-revalidate",
-        "x-idempotent": "natural",
-        "x-module": "core",
-        "x-privilege": "admin",
-        "x-rate-class": "api",
-        "x-risk": "low"
-      }
-    },
-    "/api/v1/admin/metadata/plans": {
-      "get": {
-        "tags": [
-          "admin-metadata"
-        ],
-        "summary": "List metadata plans",
-        "description": "`GET /api/v1/admin/metadata/plans?limit=` — the ledger, newest first.\n`succeeded` rows are the applied-bundle history.",
-        "operationId": "list_plans",
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "Newest first; default 50, max 200.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "description": "Filter to one status (e.g. `planned`/`queued` for \"pending plans\" in\nthe lifecycle UI). Unset lists every status, as before.",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/PlanStatus"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PaginatedResponse_PlanListItem"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credentials",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Caller lacks the required privilege",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session_cookie": []
-          },
-          {
-            "api_key": []
-          }
-        ],
-        "x-cache": "private-revalidate",
-        "x-idempotent": "natural",
-        "x-module": "core",
-        "x-privilege": "admin",
-        "x-rate-class": "api",
-        "x-risk": "low"
-      }
-    },
-    "/api/v1/admin/metadata/plans/{id}": {
-      "get": {
-        "tags": [
-          "admin-metadata"
-        ],
-        "summary": "One metadata plan",
-        "description": "`GET /api/v1/admin/metadata/plans/{id}` — one ledger row in full: the\nstatus endpoint for a running apply (status, cursor, applied_count,\nerror_message) and the stored bundle/plan for an approver.",
-        "operationId": "get_plan",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The plan",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlanRow"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credentials",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Caller lacks the required privilege",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Plan not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session_cookie": []
-          },
-          {
-            "api_key": []
-          }
-        ],
-        "x-cache": "private-revalidate",
-        "x-idempotent": "natural",
-        "x-module": "core",
-        "x-privilege": "admin",
-        "x-rate-class": "api",
-        "x-risk": "low"
-      }
-    },
     "/api/v1/admin/metadata/recovery-archive": {
       "get": {
         "tags": [
@@ -41896,7 +41901,7 @@
           {
             "name": "reason",
             "in": "query",
-            "description": "`field_deleted | conversion_nulled`.",
+            "description": "`field_deleted | conversion_nulled | value_replaced`.",
             "required": false,
             "schema": {
               "type": "string"
@@ -43329,12 +43334,12 @@
         "tags": [
           "admin-metadata"
         ],
-        "summary": "Sync the deployment bundle",
-        "description": "`POST /api/v1/admin/metadata/sync` — re-check `deployment.bundle_ref`\n(P-environment-promotion §5 step 23): fetch, Ed25519-verify, plan against\nlive metadata, and — unless it is all-noop or has blocked entries — queue\nit through the same gated apply path `mode=apply` uses. Idempotent:\ncalling this repeatedly with nothing new upstream keeps returning\n`no_change`. `404`-shaped \"not configured\" is deliberately a 200 with\n`status: not_configured` rather than an error — asking a deployment that\nnever opted into a pull source to sync is a no-op, not a mistake.",
+        "summary": "Pull the deployment's configuration",
+        "description": "Fetches the signed configuration `deployment.bundle_ref` names, verifies it and plans what\ndiffers here as a changeset. A development deployment applies it at once; a production one\nkeeps the plan for an administrator to apply with a backup, as any other change. Answers\n`not_configured` when no source is set and `no_change` when nothing differs. Removals are never\nplanned. Administrators only.",
         "operationId": "sync",
         "responses": {
           "200": {
-            "description": "Success",
+            "description": "What was planned or queued",
             "content": {
               "application/json": {
                 "schema": {
@@ -43383,9 +43388,9 @@
           }
         ],
         "x-audit-exempt": {
-          "note": "fetches, verifies and plans the deployment's configured bundle source, then queues through the same apply_with_gate path as import?mode=apply; the queued job writes a per-entity Entity audit event for every schema change it actually applies",
+          "note": "plans the deployment's configured source and queues it through the changeset apply; the job writes a per-entity audit event for every schema change it applies",
           "reason": "delegated",
-          "via": "EngineJob::ApplyMetadataBundle (bundle/apply.rs::audit_entity_change)"
+          "via": "EngineJob::ApplyChangesets (changeset/apply.rs::Ctx::audit)"
         },
         "x-cache": "no-store",
         "x-idempotent": "key",
@@ -49151,6 +49156,85 @@
         "x-risk": "low"
       }
     },
+    "/api/v1/admin/packages": {
+      "get": {
+        "tags": [
+          "admin-metadata"
+        ],
+        "summary": "List installed packages",
+        "description": "The packages installed here, by package id. Administrators only.",
+        "operationId": "list_installed_packages",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "One-based (D-347): page 1 is the first page. Values below 1 are\nclamped up to 1 rather than rejected, matching the legacy lists.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "description": "Rows per page, clamped to `1..=MAX_PAGE_SIZE`. Defaults to\n`DEFAULT_PAGE_SIZE`.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Installed packages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse_InstalledPackage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller lacks the required privilege",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "x-cache": "private-revalidate",
+        "x-idempotent": "natural",
+        "x-module": "core",
+        "x-privilege": "admin",
+        "x-rate-class": "api",
+        "x-risk": "low"
+      }
+    },
     "/api/v1/admin/packages/catalogue": {
       "get": {
         "tags": [
@@ -49339,7 +49423,7 @@
           "admin-metadata"
         ],
         "summary": "Install a catalogue package",
-        "description": "S13-T1: previews the install of an approved catalogue version through the T8 package path:\nthe same checks and persisted plan as `POST /api/v1/admin/packages/preview`. Installing is\napplying that plan (`POST /api/v1/admin/metadata/import?mode=apply`). Administrators only.",
+        "description": "S13-T1: previews the install of an approved catalogue version through the T8 package path:\nthe same checks and persisted plan as `POST /api/v1/admin/packages/preview`. Installing is\n`POST /api/v1/admin/packages/install` with its `install_id`. Administrators only.",
         "operationId": "install_catalogue_package",
         "parameters": [
           {
@@ -49424,9 +49508,9 @@
           }
         ],
         "x-audit-exempt": {
-          "note": "only computes and persists a proposal, as packages/preview does; installing applies that plan through mode=apply, whose job audits every schema change",
+          "note": "only computes and stores a proposal, as packages/preview does; installing it writes the package.install event and its changeset job audits every schema change",
           "reason": "delegated",
-          "via": "EngineJob::ApplyMetadataBundle (bundle/apply.rs::audit_entity_change)"
+          "via": "bundle/package_routes.rs::install_package"
         },
         "x-cache": "no-store",
         "x-idempotent": "key",
@@ -49553,6 +49637,111 @@
         "x-risk": "medium"
       }
     },
+    "/api/v1/admin/packages/install": {
+      "post": {
+        "tags": [
+          "admin-metadata"
+        ],
+        "summary": "Install a planned package",
+        "description": "Applies the install or upgrade `install_id` names through its changeset, with the same backup,\ntest and approval rules as any configuration change; the package counts as installed, its locks\nset and its files served, once the changeset has applied. A package that changes no metadata is\ninstalled at once. Administrators only. Audited.",
+        "operationId": "install_package",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackageInstallBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Installed, queued, or waiting for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageInstallResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller lacks the required privilege",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such planned install",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already installed, or changeset_plan_stale",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The plan is blocked, or backup_ref_required on the production profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "x-audit": {
+          "events": [
+            {
+              "category": "configuration",
+              "operation": "import"
+            }
+          ],
+          "policy": "mandatory"
+        },
+        "x-cache": "no-store",
+        "x-idempotent": "key",
+        "x-module": "core",
+        "x-privilege": "admin",
+        "x-rate-class": "api",
+        "x-risk": "medium"
+      }
+    },
     "/api/v1/admin/packages/partner-catalogues/{name}": {
       "get": {
         "tags": [
@@ -49646,7 +49835,7 @@
           "admin-metadata"
         ],
         "summary": "Preview a package install",
-        "description": "T8-T2: checks an `attome-package/v1` document's signature against the deployment's trusted\npublishers (`packages.trusted_publishers`), its manifest and its namespace, then plans its bundle\nagainst live metadata and answers what installing it does: new and changed objects, the\npermissions it requests, the effects on existing records, what it removes and what is blocked.\nThe plan is persisted like a metadata import plan; installing is applying it\n(`POST /api/v1/admin/metadata/import?mode=apply` with its `plan_id`). Administrators only.",
+        "description": "T8-T2: checks an `attome-package/v1` document's signature against the deployment's trusted\npublishers (`packages.trusted_publishers`), its manifest and its namespace, then plans what\ndiffers from the live metadata as a changeset and answers what installing it does: new and\nchanged objects, the permissions it requests, the effects on existing records and what is\nblocked. Nothing changes until `POST /api/v1/admin/packages/install` takes the plan's\n`install_id`. Administrators only.",
         "operationId": "preview_package_install",
         "requestBody": {
           "content": {
@@ -49660,7 +49849,7 @@
         },
         "responses": {
           "200": {
-            "description": "The preview and the persisted plan",
+            "description": "The preview and the stored plan",
             "content": {
               "application/json": {
                 "schema": {
@@ -49709,9 +49898,9 @@
           }
         ],
         "x-audit-exempt": {
-          "note": "only computes and persists a proposal, as metadata import mode=plan does; installing applies that plan through mode=apply, whose job audits every schema change",
+          "note": "only computes and stores a proposal; installing it writes the package.install event and its changeset job audits every schema change",
           "reason": "delegated",
-          "via": "EngineJob::ApplyMetadataBundle (bundle/apply.rs::audit_entity_change)"
+          "via": "bundle/package_routes.rs::install_package"
         },
         "x-cache": "no-store",
         "x-idempotent": "key",
@@ -49727,8 +49916,8 @@
           "admin-metadata"
         ],
         "summary": "Plan a package upgrade",
-        "description": "T8-T3: checks a newer version of an installed managed package (sent as `package`, or pulled\nfrom `url`) like an install, then merges it three ways: the installed version, the new one and\nthe deployment's live metadata. A property only the customer changed keeps the customer's\nvalue; one both changed differently is a conflict, and while there are conflicts nothing is\nplanned unless `accept_package` takes the package's value for each. The plan is persisted like\na metadata import plan and upgrading is applying it; the apply replaces the old version's locks.\nAdministrators only.",
-        "operationId": "plan_package_upgrade",
+        "description": "T8-T3: checks a newer version of an installed managed package (sent as `package`, or pulled\nfrom `url`) like an install, then merges it three ways: the installed version, the new one and\nthe deployment's live metadata. A property only the customer changed keeps the customer's\nvalue; one both changed differently is a conflict, and while there are conflicts nothing is\nplanned unless `accept_package` takes the package's values. The customer's additions stay. The\nplan is stored like an install's; `POST /api/v1/admin/packages/install` applies it, replaces the\ninstalled version and drops the locks it no longer sets. Administrators only.",
+        "operationId": "upgrade_package",
         "requestBody": {
           "content": {
             "application/json": {
@@ -49741,7 +49930,7 @@
         },
         "responses": {
           "200": {
-            "description": "The merge, and the persisted plan when there is one",
+            "description": "The merge, and the stored plan when it has no open conflicts",
             "content": {
               "application/json": {
                 "schema": {
@@ -49810,9 +49999,9 @@
           }
         ],
         "x-audit-exempt": {
-          "note": "only computes and persists a proposal, as packages/preview does; upgrading applies that plan through mode=apply, whose job audits every schema change",
+          "note": "only computes and stores a proposal, as packages/preview does; installing it writes the package.install event and its changeset job audits every schema change",
           "reason": "delegated",
-          "via": "EngineJob::ApplyMetadataBundle (bundle/apply.rs::audit_entity_change)"
+          "via": "bundle/package_routes.rs::install_package"
         },
         "x-cache": "no-store",
         "x-idempotent": "key",
@@ -49905,7 +50094,7 @@
           "admin-metadata"
         ],
         "summary": "Uninstall a package",
-        "description": "T8-T3: lifts the locks of package `id`'s installed version and marks it uninstalled. With\n`data: keep` its objects and records stay as the deployment's own; with `delete` its entities\n(with their views and queries) and the fields it added to other entities are retired through a\nmetadata plan, queued like any apply (approval-gated where the deployment requires it); with\n`export` the same, once `exports` holds a completed record export of every entity it owns.\nAdministrators only.",
+        "description": "T8-T3: lifts the locks of package `id`'s installed version and marks it uninstalled. With\n`data: keep` its objects and records stay as the deployment's own; with `delete` its entities\n(with their views and queries) and the fields it added to other entities are removed through a\nchangeset, queued like any apply (approval-gated where the deployment requires it); with\n`export` the same, once `exports` holds a completed record export of every entity it owns.\nAdministrators only.",
         "operationId": "uninstall_package",
         "parameters": [
           {
@@ -49930,7 +50119,7 @@
         },
         "responses": {
           "200": {
-            "description": "Uninstalled; the retiring plan queued when the data goes",
+            "description": "Uninstalled; the removal queued when the data goes",
             "content": {
               "application/json": {
                 "schema": {
@@ -49980,7 +50169,7 @@
             }
           },
           "422": {
-            "description": "An owned entity has no completed export, or the retiring plan is blocked",
+            "description": "An owned entity has no completed export, or the removal is blocked, or backup_ref_required on the production profile",
             "content": {
               "application/json": {
                 "schema": {
@@ -109448,6 +109637,16 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "The marketing pack is not installed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -163741,7 +163940,7 @@
           "operations"
         ],
         "summary": "P-deployment-preflight follow-up (deployment manifest) — unauthenticated,\nread-only, same convention as `/health`/`/health/ready`/`/health/dependencies`:\nan operator or support engineer confirming what a running node actually is,\nwithout needing a shell into the container.",
-        "description": "`image_digest` is deliberately absent: a running process cannot know its\nown image's registry digest (the digest is computed by the registry from\nthe final pushed layers, after this binary was already built) — that half\nof \"the deployment manifest\" is generated once, at release time, as a\n`deployment-manifest.json` release asset instead (see\n`document/general/plans/P-deployment-preflight.md`; the GitHub Actions\nrelease workflow that once generated it was retired with the rest of CI).\n\n`configuration_version` (P-environment-promotion §5 step 20, amends the\nD-099/D-211-era \"same as `application_version`\" convention) is the sha256\nof this deployment's canonical metadata export\n(`xrm_server::bundle::canonical::bundle_hash`) — a real, deployment-\ncomputed fact rather than the binary's own release version, because two\nnodes running the identical release can legitimately hold different\nmetadata (mid-promotion, or a customization). `state.configuration_version`\nis set once at the end of `XrmSystem::build()` and again after every\nsuccessful bundle apply (`xrm_server::bundle::apply::run_apply_job`); this\nis what makes `fleetctl sync`/`drift` (which already compare this field on\nevery run) the scheduled drift check, with no scheduler inside the\ndeployment. Falls back to `application_version` — the old value — whenever\nnothing has set it yet (attome-server tests, or a boot path that hasn't\nreached `XrmSystem::build()`), so every existing call site keeps working.",
+        "description": "`image_digest` is deliberately absent: a running process cannot know its\nown image's registry digest (the digest is computed by the registry from\nthe final pushed layers, after this binary was already built) — that half\nof \"the deployment manifest\" is generated once, at release time, as a\n`deployment-manifest.json` release asset instead (see\n`document/general/plans/P-deployment-preflight.md`; the GitHub Actions\nrelease workflow that once generated it was retired with the rest of CI).\n\n`configuration_version` (P-environment-promotion §5 step 20, amends the\nD-099/D-211-era \"same as `application_version`\" convention) is the sha256\nof this deployment's canonical metadata export\n(`xrm_server::bundle::canonical::bundle_hash`) — a real, deployment-\ncomputed fact rather than the binary's own release version, because two\nnodes running the identical release can legitimately hold different\nmetadata (mid-promotion, or a customization). `state.configuration_version`\nis set once at the end of `XrmSystem::build()` and again after every\nsuccessful changeset apply (`attome_api::changeset::apply`); this\nis what makes `fleetctl sync`/`drift` (which already compare this field on\nevery run) the scheduled drift check, with no scheduler inside the\ndeployment. Falls back to `application_version` — the old value — whenever\nnothing has set it yet (attome-server tests, or a boot path that hasn't\nreached `XrmSystem::build()`), so every existing call site keeps working.",
         "operationId": "version",
         "responses": {
           "200": {
@@ -172983,6 +173182,28 @@
           }
         }
       },
+      "AppliedChangeset": {
+        "type": "object",
+        "description": "The newest change applied to this deployment as a changeset.",
+        "required": [
+          "apply_id",
+          "ref",
+          "finished_at"
+        ],
+        "properties": {
+          "apply_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ref": {
+            "type": "string"
+          }
+        }
+      },
       "AppliedFilter": {
         "type": "object",
         "required": [
@@ -173064,30 +173285,6 @@
           }
         }
       },
-      "AppliedRef": {
-        "type": "object",
-        "description": "The newest `succeeded` plan the drift was computed against.",
-        "required": [
-          "plan_id",
-          "bundle_hash"
-        ],
-        "properties": {
-          "bundle_hash": {
-            "type": "string"
-          },
-          "finished_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "plan_id": {
-            "type": "string",
-            "format": "uuid"
-          }
-        }
-      },
       "AppliedTemplate": {
         "type": "object",
         "required": [
@@ -173124,36 +173321,6 @@
           "all",
           "roles"
         ]
-      },
-      "ApplyAccepted": {
-        "type": "object",
-        "description": "`mode=apply` response (202).",
-        "required": [
-          "plan_id",
-          "status",
-          "approval_pending"
-        ],
-        "properties": {
-          "approval_pending": {
-            "type": "boolean",
-            "description": "D-195 — `true` when this call only submitted an approval request; a\nsecond, different `system.admin` must decide it before the apply is\nqueued."
-          },
-          "approval_request_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "plan_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "status": {
-            "$ref": "#/components/schemas/PlanStatus",
-            "description": "`queued` once the job is durably enqueued; `planned` while an approval\nrequest is pending."
-          }
-        }
       },
       "ApplyChangesetsAccepted": {
         "type": "object",
@@ -173209,7 +173376,7 @@
               "string",
               "null"
             ],
-            "description": "The verified backup taken before this apply; required on the\nproduction profile."
+            "description": "The id of the backup taken before this apply\n(`POST /api/v1/admin/metadata/backups`); required on the production\nprofile."
           },
           "phase": {
             "$ref": "#/components/schemas/ApplyPhase",
@@ -178152,11 +178319,32 @@
             },
             "description": "D-404 / M83 Phase 1 — business calendars, holidays embedded per\ncalendar (a holiday has no independent identity outside its\ncalendar)."
           },
+          "case_defs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CaseDef"
+            },
+            "description": "Process-mining case types."
+          },
+          "data_domains": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DataDomainDef"
+            },
+            "description": "Data domains, without the people who look after them."
+          },
           "entities": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EntityDef"
             }
+          },
+          "entity_settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntitySettingsDef"
+            },
+            "description": "Each entity's data domain and master-data settings, where one is set."
           },
           "field_security_profiles": {
             "type": "array",
@@ -178174,6 +178362,13 @@
               "$ref": "#/components/schemas/LabelDef"
             },
             "description": "M05 Phase 1 (D-426) — deployment-scope `metadata_label`\nrows. Export-only; see [`COMPONENT_METADATA_LABEL`]."
+          },
+          "model_objects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelObjectDef"
+            },
+            "description": "The published model objects (forms, pages, flows, navigation, ...)."
           },
           "name": {
             "type": [
@@ -178222,6 +178417,13 @@
           "requires": {
             "$ref": "#/components/schemas/Requires"
           },
+          "role_bulk_fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleBulkFieldsDef"
+            },
+            "description": "The bulk fields of each role that lists them."
+          },
           "roles": {
             "type": "array",
             "items": {
@@ -178267,6 +178469,13 @@
             "items": {
               "$ref": "#/components/schemas/ViewDef"
             }
+          },
+          "workflows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowDef"
+            },
+            "description": "The flows of the workflow engine, each with its published graph."
           }
         }
       },
@@ -179865,6 +180074,37 @@
           }
         }
       },
+      "CaseDef": {
+        "type": "object",
+        "description": "A case definition as configuration carries it.",
+        "required": [
+          "name",
+          "source"
+        ],
+        "properties": {
+          "activity_mapping": {
+            "type": "object"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "resource_mapping": {
+            "type": "object"
+          },
+          "source": {
+            "type": "string"
+          },
+          "visibility_privilege": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "CaseDefDetail": {
         "type": "object",
         "required": [
@@ -181091,7 +181331,7 @@
         "description": "One source this feed aggregates. The wire value (`kind` filter and each\nentry's own `kind` field) is this variant's snake_case name.",
         "enum": [
           "metadata",
-          "bundle",
+          "changeset",
           "query",
           "workflow",
           "dashboard",
@@ -181664,7 +181904,8 @@
           "changesets",
           "apply_ids",
           "contract_apply_ids",
-          "applicable"
+          "applicable",
+          "basis_hash"
         ],
         "properties": {
           "applicable": {
@@ -181678,6 +181919,10 @@
               "format": "uuid"
             },
             "description": "Every planned expand row, in apply order — what `apply` takes for\n`phase = expand`."
+          },
+          "basis_hash": {
+            "type": "string",
+            "description": "The hash of the configuration the plan was made against; an apply is\nrefused (`changeset_plan_stale`) once it moved."
           },
           "changesets": {
             "type": "array",
@@ -183070,7 +183315,7 @@
         "properties": {
           "changeset": {
             "type": "object",
-            "description": "The `attome-changeset/v1` document; write it into the repository with\n`node scripts/changesets/write-closed.mjs --dir <folder>`."
+            "description": "The `attome-changeset/v1` document; write it into the repository with\n`attome changeset pull --dir <folder>`."
           },
           "summary": {
             "type": "string",
@@ -184814,6 +185059,46 @@
           "started_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "ConfigurationPlan": {
+        "type": "object",
+        "description": "A configuration planned as a changeset.",
+        "required": [
+          "kept",
+          "blocking_tests"
+        ],
+        "properties": {
+          "blocking_tests": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many blocking customer tests guard the deployment: on the\nproduction profile they run before an apply. None means nothing but\nthe plan's own checks stands in the way of a broken change."
+          },
+          "changeset": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The generated `attome-changeset/v1` document; null when this\ndeployment already has the configuration."
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KeptObject"
+            },
+            "description": "What this deployment has and the configuration does not, left as it\nis."
+          },
+          "plan": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ChangesetPlan",
+                "description": "Its plan. On a dry run it carries no ledger row ids."
+              }
+            ]
           }
         }
       },
@@ -190005,6 +190290,24 @@
           "none"
         ]
       },
+      "DataDomainDef": {
+        "type": "object",
+        "description": "A data domain of the accountability register.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "DataDomainSummary": {
         "type": "object",
         "required": [
@@ -192070,6 +192373,81 @@
           }
         }
       },
+      "DeploymentBackup": {
+        "type": "object",
+        "description": "One backup made or recorded before a configuration change.",
+        "required": [
+          "id",
+          "source",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "archive": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The archive's file name in the backup folder."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error_message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sha256": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "size_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "source": {
+            "type": "string",
+            "description": "`server` (made and checked by this deployment) or `external` (made by\nother means and named by `label`; the server did not check it)."
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the backup began; it holds everything written before this."
+          },
+          "status": {
+            "type": "string",
+            "description": "`requested`, `running`, `ready` or `failed`."
+          }
+        }
+      },
       "DepositApplied": {
         "type": "object",
         "description": "The final invoice after a deposit was deducted.",
@@ -194117,49 +194495,6 @@
           }
         }
       },
-      "DriftDiff": {
-        "type": "object",
-        "description": "Live metadata planned against the last applied bundle.",
-        "required": [
-          "live_hash",
-          "summary",
-          "entries",
-          "retires",
-          "blocked",
-          "clean"
-        ],
-        "properties": {
-          "blocked": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PlanEntry"
-            }
-          },
-          "clean": {
-            "type": "boolean",
-            "description": "Every line is `noop` — nothing differs from the applied bundle."
-          },
-          "entries": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PlanEntry"
-            }
-          },
-          "live_hash": {
-            "type": "string",
-            "description": "Hash of the live export at the time of the call."
-          },
-          "retires": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PlanEntry"
-            }
-          },
-          "summary": {
-            "$ref": "#/components/schemas/PlanSummary"
-          }
-        }
-      },
       "DriftItem": {
         "type": "object",
         "description": "T8-T3: a managed property that differs live from what the package set.",
@@ -194201,8 +194536,8 @@
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/AppliedRef",
-                "description": "`None` when nothing has ever been applied — then there is no drift\nto speak of, and `drift` is `None` too."
+                "$ref": "#/components/schemas/AppliedChangeset",
+                "description": "Null when no changeset was ever applied; then `drift` is null too."
               }
             ]
           },
@@ -194212,7 +194547,7 @@
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/DriftDiff"
+                "$ref": "#/components/schemas/LocalDrift"
               }
             ]
           }
@@ -195401,6 +195736,16 @@
               "$ref": "#/components/schemas/AttributeDef"
             }
           },
+          "business_key": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The fields that identify a record across deployments, when declared."
+          },
           "category": {
             "type": [
               "string",
@@ -195426,6 +195771,13 @@
           },
           "is_customized": {
             "type": "boolean"
+          },
+          "is_reference_data": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true` when its records are reference data that travels."
           },
           "logicalname": {
             "type": "string"
@@ -195769,6 +196121,13 @@
             "type": "boolean",
             "description": "A configuration-like entity whose records move between deployments\nin changesets (`upsert_record`); always has a business key."
           },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "On the list, when `locale` is given: the name in that language.\n`name` stays the stored one, which is what the designer edits."
+          },
           "logicalname": {
             "type": "string"
           },
@@ -196024,6 +196383,34 @@
             "type": "integer",
             "format": "int64",
             "description": "Searches whose results showed this entity."
+          }
+        }
+      },
+      "EntitySettingsDef": {
+        "type": "object",
+        "description": "What governance sets on an entity.",
+        "required": [
+          "entity"
+        ],
+        "properties": {
+          "domain": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of its data domain."
+          },
+          "entity": {
+            "type": "string"
+          },
+          "hub_style": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_master": {
+            "type": "boolean"
           }
         }
       },
@@ -200224,6 +200611,38 @@
           }
         }
       },
+      "FromConfigurationBody": {
+        "type": "object",
+        "description": "`POST …/from-configuration`.",
+        "required": [
+          "configuration"
+        ],
+        "properties": {
+          "allow_removals": {
+            "type": "boolean",
+            "description": "Remove what this deployment has and the configuration does not.\nWithout it those objects stay and are listed in `kept`."
+          },
+          "configuration": {
+            "type": "object",
+            "description": "The wanted configuration, as `GET /api/v1/admin/metadata/export`\nwrites it."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "Only show the plan: nothing is stored, so it cannot be applied."
+          },
+          "replace_local_changes": {
+            "type": "boolean",
+            "description": "Replace what an administrator changed on this production deployment\nitself, or in an emergency (break-glass) window, and the configuration\ndoes not have. Without it such a change blocks the plan: pull it into\nthe folder first."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The review title of the changeset, when there is one to give."
+          }
+        }
+      },
       "FromListBody": {
         "type": "object",
         "description": "Adding a list to a campaign.",
@@ -202799,33 +203218,6 @@
           }
         }
       },
-      "ImportBody": {
-        "type": "object",
-        "description": "Body of `POST /api/v1/admin/metadata/import`. `mode=plan` reads `bundle`\n(+ `allow_retire`); `mode=apply` reads `plan_id`.",
-        "properties": {
-          "allow_retire": {
-            "type": "boolean",
-            "description": "Without it every would-be retire is reported as `blocked` (§4)."
-          },
-          "bundle": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/Bundle"
-              }
-            ]
-          },
-          "plan_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          }
-        }
-      },
       "ImportCreated": {
         "type": "object",
         "description": "An upload's answer.",
@@ -204055,6 +204447,32 @@
           }
         }
       },
+      "InstalledPackage": {
+        "type": "object",
+        "description": "One installed package.",
+        "required": [
+          "package_id",
+          "version",
+          "mode",
+          "installed_at"
+        ],
+        "properties": {
+          "installed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "mode": {
+            "type": "string",
+            "description": "`managed` or `unmanaged`."
+          },
+          "package_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
       "InstalledRole": {
         "type": "object",
         "description": "What an install created.",
@@ -204956,6 +205374,28 @@
           "existing",
           "new"
         ]
+      },
+      "KeptObject": {
+        "type": "object",
+        "description": "Something the deployment has and the wanted configuration does not, left\nas it is.",
+        "required": [
+          "op",
+          "target",
+          "reason"
+        ],
+        "properties": {
+          "op": {
+            "type": "string",
+            "description": "The operation that would remove it."
+          },
+          "reason": {
+            "type": "string",
+            "description": "`removal_not_allowed` (the caller did not allow removals) or\n`not_removable` (no operation removes it; remove it by hand)."
+          },
+          "target": {
+            "type": "object"
+          }
+        }
       },
       "KeyCreatedResponse": {
         "type": "object",
@@ -206186,6 +206626,27 @@
           }
         }
       },
+      "LeftValue": {
+        "type": "object",
+        "description": "One value an undo left as it is, because it was edited since.",
+        "required": [
+          "entity",
+          "field",
+          "record_id"
+        ],
+        "properties": {
+          "entity": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "record_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "LegalHoldSummary": {
         "type": "object",
         "required": [
@@ -206948,6 +207409,53 @@
           }
         }
       },
+      "LocalChange": {
+        "type": "object",
+        "description": "One change an administrator made here.",
+        "required": [
+          "op",
+          "target",
+          "origin",
+          "recorded_at"
+        ],
+        "properties": {
+          "op": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string",
+            "description": "Where it was made: `break_glass` for an emergency window."
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "target": {
+            "type": "object"
+          }
+        }
+      },
+      "LocalDrift": {
+        "type": "object",
+        "description": "What changed here since the last applied changeset.",
+        "required": [
+          "changes",
+          "clean"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LocalChange"
+            },
+            "description": "Oldest first, at most 500."
+          },
+          "clean": {
+            "type": "boolean",
+            "description": "Nothing changed."
+          }
+        }
+      },
       "LockedField": {
         "type": "object",
         "description": "One field a business rule locks for the writer (D-789 §3.5): `effect` is\n`hidden` or `disabled`. No value is ever echoed.",
@@ -207447,37 +207955,6 @@
           "solid",
           "dotted"
         ]
-      },
-      "ManifestEntry": {
-        "type": "object",
-        "description": "One named bundle's currently-applied state — the highest-version\n`succeeded` ledger row for that name.",
-        "required": [
-          "name",
-          "version",
-          "bundle_hash",
-          "status"
-        ],
-        "properties": {
-          "applied_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "bundle_hash": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "status": {
-            "$ref": "#/components/schemas/PlanStatus"
-          },
-          "version": {
-            "type": "string"
-          }
-        }
       },
       "ManualEnrolBody": {
         "type": "object",
@@ -209528,20 +210005,6 @@
           }
         }
       },
-      "MetadataManifest": {
-        "type": "object",
-        "required": [
-          "bundles"
-        ],
-        "properties": {
-          "bundles": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ManifestEntry"
-            }
-          }
-        }
-      },
       "MetadataVersionView": {
         "type": "object",
         "description": "One recorded metadata version (Y8-T12).",
@@ -210686,6 +211149,36 @@
             "items": {
               "$ref": "#/components/schemas/UserMapping"
             }
+          }
+        }
+      },
+      "ModelObjectDef": {
+        "type": "object",
+        "description": "One published object of the metadata object store. Ids differ per\ndeployment, so `doc` names what it refers to (`@entity:account`,\n`@view:account/Open`, `@form:customer/Main`; `model_admin::pack_objects`\nhas the list).",
+        "required": [
+          "kind",
+          "app",
+          "name",
+          "schema_version",
+          "doc"
+        ],
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "The app (pack) that owns it; `customer` for the deployment's own."
+          },
+          "doc": {
+            "type": "object"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "schema_version": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -215735,6 +216228,94 @@
           }
         }
       },
+      "PackageInstallBody": {
+        "type": "object",
+        "description": "`POST /api/v1/admin/packages/install`.",
+        "required": [
+          "install_id"
+        ],
+        "properties": {
+          "backup_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The id of the backup taken before this install; required on the\nproduction profile when the package changes metadata."
+          },
+          "install_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The `install_id` a preview or an upgrade answered."
+          }
+        }
+      },
+      "PackageInstallResponse": {
+        "type": "object",
+        "description": "An install, accepted.",
+        "required": [
+          "install_id",
+          "package_id",
+          "version",
+          "installed"
+        ],
+        "properties": {
+          "apply": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ApplyChangesetsAccepted",
+                "description": "The queued changeset, or its approval request; follow its rows at\n`GET /api/v1/admin/metadata/changesets/ledger/{apply_id}`."
+              }
+            ]
+          },
+          "install_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "installed": {
+            "type": "boolean",
+            "description": "The package is in place: it changed no metadata."
+          },
+          "package_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "PackagePlan": {
+        "type": "object",
+        "description": "A planned install, not applied yet.",
+        "required": [
+          "install_id",
+          "applicable"
+        ],
+        "properties": {
+          "applicable": {
+            "type": "boolean",
+            "description": "Nothing stops the install."
+          },
+          "install_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "What `POST /api/v1/admin/packages/install` takes."
+          },
+          "plan": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ChangesetPlan",
+                "description": "The changeset's plan; null when the package changes no metadata here\n(only its files, or nothing)."
+              }
+            ]
+          }
+        }
+      },
       "PackagePreviewBody": {
         "type": "object",
         "description": "A package to preview.",
@@ -215762,8 +216343,7 @@
             "description": "The package's manifest."
           },
           "plan": {
-            "$ref": "#/components/schemas/PlanResponse",
-            "description": "The persisted plan: apply it with `POST /api/v1/admin/metadata/import?mode=apply`."
+            "$ref": "#/components/schemas/PackagePlan"
           },
           "preview": {
             "$ref": "#/components/schemas/InstallPreview"
@@ -215777,6 +216357,13 @@
           "data"
         ],
         "properties": {
+          "backup_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `export` or `delete`: the id of the backup taken before the\nobjects go; required on the production profile."
+          },
           "data": {
             "$ref": "#/components/schemas/DataChoice"
           },
@@ -215806,8 +216393,8 @@
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/ApplyAccepted",
-                "description": "With `export` or `delete`: the queued retiring plan, or its approval request."
+                "$ref": "#/components/schemas/ApplyChangesetsAccepted",
+                "description": "With `export` or `delete`: the queued removal, or its approval request."
               }
             ]
           },
@@ -215890,8 +216477,8 @@
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/PlanResponse",
-                "description": "The persisted plan: apply it with `POST /api/v1/admin/metadata/import?mode=apply`.\nAbsent while conflicts wait for `accept_package`."
+                "$ref": "#/components/schemas/PackagePlan",
+                "description": "The stored plan: `POST /api/v1/admin/packages/install` applies it.\nAbsent while conflicts wait for `accept_package`."
               }
             ]
           },
@@ -225247,6 +225834,13 @@
                   "type": "boolean",
                   "description": "A configuration-like entity whose records move between deployments\nin changesets (`upsert_record`); always has a business key."
                 },
+                "label": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "On the list, when `locale` is given: the name in that language.\n`name` stays the stored one, which is what the designer edits."
+                },
                 "logicalname": {
                   "type": "string"
                 },
@@ -227921,6 +228515,66 @@
                   ]
                 },
                 "title_en": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "page_size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Warning"
+            },
+            "description": "Z14-T6: what the caller should know though the list succeeded;\nomitted when empty."
+          }
+        }
+      },
+      "PaginatedResponse_InstalledPackage": {
+        "type": "object",
+        "description": "The platform's canonical list envelope (guidelines §12). `total` is the size of the whole set, not of `items`. `page` echoes the page served; every offset list is one-based (D-793): page 1 is the first page. `warnings` is sent only when there is one (Z14-T6).",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "One installed package.",
+              "required": [
+                "package_id",
+                "version",
+                "mode",
+                "installed_at"
+              ],
+              "properties": {
+                "installed_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "mode": {
+                  "type": "string",
+                  "description": "`managed` or `unmanaged`."
+                },
+                "package_id": {
+                  "type": "string"
+                },
+                "version": {
                   "type": "string"
                 }
               }
@@ -233111,138 +233765,6 @@
                 "sensitivity": {
                   "type": "string",
                   "description": "`personal`, `financial` or `health` (A1-T1)."
-                }
-              }
-            }
-          },
-          "page": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "page_size": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "total": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "warnings": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Warning"
-            },
-            "description": "Z14-T6: what the caller should know though the list succeeded;\nomitted when empty."
-          }
-        }
-      },
-      "PaginatedResponse_PlanListItem": {
-        "type": "object",
-        "description": "The platform's canonical list envelope (guidelines §12). `total` is the size of the whole set, not of `items`. `page` echoes the page served; every offset list is one-based (D-793): page 1 is the first page. `warnings` is sent only when there is one (Z14-T6).",
-        "required": [
-          "items",
-          "total",
-          "page",
-          "page_size"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "description": "One ledger row without its `bundle`/`plan` payloads — the list shape the\nM92 Phase 1 lifecycle UI reads. `bundle_name`/`bundle_version` are pulled\nout of the row's already-fetched `bundle` JSONB (no extra query) so the\nUI can group applied plans into \"installed bundles\" and offer rollback\ntargets without a second endpoint — `None` for an anonymous\nwhole-deployment plan (`Bundle.name` unset).",
-              "required": [
-                "id",
-                "status",
-                "bundle_hash",
-                "basis_hash",
-                "format_version",
-                "platform_version",
-                "allow_retire",
-                "cursor",
-                "applied_count",
-                "created_at"
-              ],
-              "properties": {
-                "allow_retire": {
-                  "type": "boolean"
-                },
-                "applied_count": {
-                  "type": "integer",
-                  "format": "int32"
-                },
-                "approval_ref": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "format": "uuid"
-                },
-                "basis_hash": {
-                  "type": "string"
-                },
-                "bundle_hash": {
-                  "type": "string"
-                },
-                "bundle_name": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "bundle_version": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "claimed_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "format": "date-time"
-                },
-                "created_at": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "cursor": {
-                  "type": "integer",
-                  "format": "int32"
-                },
-                "error_message": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "finished_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "format": "date-time"
-                },
-                "format_version": {
-                  "type": "string"
-                },
-                "id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "platform_version": {
-                  "type": "string"
-                },
-                "requested_by": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "format": "uuid"
-                },
-                "status": {
-                  "$ref": "#/components/schemas/PlanStatus"
                 }
               }
             }
@@ -244309,296 +244831,6 @@
           }
         }
       },
-      "PlanListItem": {
-        "type": "object",
-        "description": "One ledger row without its `bundle`/`plan` payloads — the list shape the\nM92 Phase 1 lifecycle UI reads. `bundle_name`/`bundle_version` are pulled\nout of the row's already-fetched `bundle` JSONB (no extra query) so the\nUI can group applied plans into \"installed bundles\" and offer rollback\ntargets without a second endpoint — `None` for an anonymous\nwhole-deployment plan (`Bundle.name` unset).",
-        "required": [
-          "id",
-          "status",
-          "bundle_hash",
-          "basis_hash",
-          "format_version",
-          "platform_version",
-          "allow_retire",
-          "cursor",
-          "applied_count",
-          "created_at"
-        ],
-        "properties": {
-          "allow_retire": {
-            "type": "boolean"
-          },
-          "applied_count": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "approval_ref": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "basis_hash": {
-            "type": "string"
-          },
-          "bundle_hash": {
-            "type": "string"
-          },
-          "bundle_name": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "bundle_version": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "claimed_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "cursor": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "error_message": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "finished_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "format_version": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "platform_version": {
-            "type": "string"
-          },
-          "requested_by": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "status": {
-            "$ref": "#/components/schemas/PlanStatus"
-          }
-        }
-      },
-      "PlanResponse": {
-        "type": "object",
-        "description": "`mode=plan` response — the persisted plan, as the approver sees it.",
-        "required": [
-          "plan_id",
-          "basis_hash",
-          "bundle_hash",
-          "summary",
-          "entries",
-          "retires",
-          "blocked",
-          "applicable"
-        ],
-        "properties": {
-          "applicable": {
-            "type": "boolean",
-            "description": "`blocked` is empty — apply would run this plan to completion."
-          },
-          "basis_hash": {
-            "type": "string",
-            "description": "Hash of the live export the plan was computed against; `mode=apply`\nrefuses (409) once live metadata no longer hashes to it."
-          },
-          "blocked": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PlanEntry"
-            }
-          },
-          "bundle_hash": {
-            "type": "string"
-          },
-          "entries": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PlanEntry"
-            }
-          },
-          "plan_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "retires": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PlanEntry"
-            }
-          },
-          "summary": {
-            "$ref": "#/components/schemas/PlanSummary"
-          }
-        }
-      },
-      "PlanRow": {
-        "type": "object",
-        "description": "One ledger row as the routes and the apply job see it. `bundle` and\n`plan` are the JSON snapshots frozen at plan time (see the migration's\nheader for why they are stored rather than re-fetched).",
-        "required": [
-          "id",
-          "status",
-          "bundle",
-          "plan",
-          "bundle_hash",
-          "basis_hash",
-          "format_version",
-          "platform_version",
-          "allow_retire",
-          "cursor",
-          "applied_count",
-          "created_at"
-        ],
-        "properties": {
-          "allow_retire": {
-            "type": "boolean"
-          },
-          "applied_count": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "approval_ref": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "basis_hash": {
-            "type": "string"
-          },
-          "bundle": {
-            "type": "object"
-          },
-          "bundle_hash": {
-            "type": "string"
-          },
-          "claimed_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "cursor": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Index of the next plan entry to apply; a resumed run starts here."
-          },
-          "error_message": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "finished_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "format_version": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "plan": {
-            "type": "object"
-          },
-          "platform_version": {
-            "type": "string"
-          },
-          "requested_by": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "status": {
-            "$ref": "#/components/schemas/PlanStatus"
-          }
-        }
-      },
-      "PlanStatus": {
-        "type": "string",
-        "description": "Lifecycle of one plan row. The string form is the `status` column value.",
-        "enum": [
-          "planned",
-          "queued",
-          "claimed",
-          "applying",
-          "succeeded",
-          "failed"
-        ]
-      },
-      "PlanSummary": {
-        "type": "object",
-        "description": "Counts per action across `entries`, `retires`, and `blocked`.",
-        "required": [
-          "creates",
-          "updates",
-          "retires",
-          "noops",
-          "blocked"
-        ],
-        "properties": {
-          "blocked": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "creates": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "noops": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "retires": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "updates": {
-            "type": "integer",
-            "minimum": 0
-          }
-        }
-      },
       "PlannedChangeset": {
         "type": "object",
         "description": "One changeset's plan.",
@@ -244699,6 +244931,13 @@
           },
           "target": {
             "type": "object"
+          },
+          "undo_leaves": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What an undo of the changeset would leave in place, when it cannot\ntake all of this operation back."
           }
         }
       },
@@ -252685,6 +252924,19 @@
           }
         }
       },
+      "RequestBackupBody": {
+        "type": "object",
+        "description": "`POST /api/v1/admin/metadata/backups`.",
+        "properties": {
+          "external_label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Record a backup made by other means under this name instead of making\none here (pgBackRest, the database host's snapshot)."
+          }
+        }
+      },
       "RequestJob": {
         "type": "object",
         "description": "A job a request queued.",
@@ -254065,7 +254317,7 @@
               "string",
               "null"
             ],
-            "description": "Q5-T10: `inherit` (the deployment's `auth.mfa_policy`), `off`,\n`optional` or `required`."
+            "description": "Q5-T10: `inherit` (the deployment's `auth.mfa_policy`), `off`,\n`optional` or `required`. On a role that grants `system.admin`,\n`inherit` means `required`, and only a holder of `system.admin` may set\n`off` or `optional`."
           },
           "passkey_sign_in": {
             "type": [
@@ -254115,6 +254367,28 @@
           },
           "mode": {
             "$ref": "#/components/schemas/BulkFieldMode"
+          }
+        }
+      },
+      "RoleBulkFieldsDef": {
+        "type": "object",
+        "description": "The fields a role may read in bulk (exports, lists of many records).",
+        "required": [
+          "role",
+          "mode"
+        ],
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkField"
+            }
+          },
+          "mode": {
+            "$ref": "#/components/schemas/BulkFieldMode"
+          },
+          "role": {
+            "type": "string"
           }
         }
       },
@@ -254635,23 +254909,6 @@
           "webportal_id": {
             "type": "string",
             "format": "uuid"
-          }
-        }
-      },
-      "RollbackBody": {
-        "type": "object",
-        "description": "Body of `POST /api/v1/admin/metadata/bundles/{name}/rollback`.",
-        "required": [
-          "to_version"
-        ],
-        "properties": {
-          "allow_retire": {
-            "type": "boolean",
-            "description": "Same meaning as `import?mode=plan`'s `allow_retire`: without it, any\nobject present live (added by a version newer than `to_version`) but\nabsent from the target snapshot is reported `Blocked` rather than\nretired."
-          },
-          "to_version": {
-            "type": "string",
-            "description": "The named bundle's [`super::model::Bundle::version`] to roll back to.\nMust match a `succeeded` ledger row's stored `bundle.version` for this\n`name` — i.e. a version that was itself successfully applied before."
           }
         }
       },
@@ -266570,14 +266827,20 @@
       },
       "SyncOutcome": {
         "type": "object",
-        "description": "The result of one [`sync`] call. `approval_pending` mirrors\n`routes::ApplyAccepted`'s field of the same name/meaning byte for byte —\ndeliberately, so `bundle-tool`'s `render::approval_request_id` (written\nagainst `ApplyAccepted`'s shape) recognizes this reply too with no\nspecial-casing.",
+        "description": "The result of one [`sync`] call.",
         "required": [
           "status",
-          "approval_pending"
+          "apply_ids",
+          "blocked"
         ],
         "properties": {
-          "approval_pending": {
-            "type": "boolean"
+          "apply_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Its ledger rows, to apply with\n`POST /api/v1/admin/metadata/changesets/apply`."
           },
           "approval_request_id": {
             "type": [
@@ -266586,12 +266849,19 @@
             ],
             "format": "uuid"
           },
-          "plan_id": {
+          "blocked": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What blocks it."
+          },
+          "changeset": {
             "type": [
               "string",
               "null"
             ],
-            "format": "uuid"
+            "description": "The planned changeset, when there is one."
           },
           "status": {
             "$ref": "#/components/schemas/SyncStatus"
@@ -269534,6 +269804,32 @@
           }
         }
       },
+      "UndoBody": {
+        "type": "object",
+        "description": "`POST …/changesets/undo`.",
+        "required": [
+          "changeset_id"
+        ],
+        "properties": {
+          "changeset_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The changeset to undo (`changeset_id` of its ledger rows)."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "Only show the plan."
+          },
+          "hide_data": {
+            "type": "boolean",
+            "description": "Remove new entities and fields although they hold records or values.\nThe data stays in the database and comes back with them."
+          },
+          "keep_later_changes": {
+            "type": "boolean",
+            "description": "Leave what was changed again since as it is now, instead of refusing."
+          }
+        }
+      },
       "UndoItem": {
         "type": "object",
         "description": "B5-T3: one record's values before a bulk edit, and the row version the\nedit leaves it at.",
@@ -269599,6 +269895,102 @@
           "seq": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "UndoOutcome": {
+        "type": "object",
+        "description": "What an undo left in place.",
+        "required": [
+          "left",
+          "values"
+        ],
+        "properties": {
+          "left": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Values its undo has not put back."
+          },
+          "undone_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The changeset that undid it; null while it is not undone."
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeftValue"
+            },
+            "description": "The first 500 of them."
+          }
+        }
+      },
+      "UndoPlan": {
+        "type": "object",
+        "description": "An undo planned as a changeset.",
+        "required": [
+          "undoes",
+          "changed_since",
+          "holds_data",
+          "stays",
+          "kept",
+          "applicable"
+        ],
+        "properties": {
+          "applicable": {
+            "type": "boolean",
+            "description": "Nothing refuses the undo."
+          },
+          "changed_since": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What was changed again since: `object: member`."
+          },
+          "changeset": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The generated document; null when nothing of the changeset is left to\nundo, or while something refuses it."
+          },
+          "holds_data": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "New entities and fields that hold data an undo would hide."
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KeptObject"
+            }
+          },
+          "plan": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ChangesetPlan"
+              }
+            ]
+          },
+          "stays": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What an undo leaves in place, and why."
+          },
+          "undoes": {
+            "type": "string",
+            "description": "The changeset it undoes, `layer/scope/seq-name`."
           }
         }
       },
@@ -274150,6 +274542,35 @@
           }
         },
         "additionalProperties": false
+      },
+      "WorkflowDef": {
+        "type": "object",
+        "description": "A workflow as configuration carries it: the definition and its published\ngraph.",
+        "required": [
+          "logicalname",
+          "name"
+        ],
+        "properties": {
+          "graph": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Absent when no version is published."
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "logicalname": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
       },
       "WorkflowMovePreview": {
         "type": "object",

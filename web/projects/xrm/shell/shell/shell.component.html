@@ -86,7 +86,7 @@
                  [ngModel]="qsQuery()"
                  (ngModelChange)="qsQuery.set($event); qsActive.set(0)" />
           @defer (on immediate) { <xrm-scan-find (done)="closeQuickSearch()" /> }
-          <button type="button" class="qs-esc" (click)="closeQuickSearch()">ESC</button>
+          <button type="button" class="qs-esc" (click)="closeQuickSearch()">{{ 'shellPages.esc' | translate }}</button>
         </div>
         <ul class="qs-results" role="listbox">
           @for (item of qsResults(); track item.id; let i = $index) {

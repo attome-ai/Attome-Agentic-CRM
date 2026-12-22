@@ -3,7 +3,7 @@ import {
   ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ApiError } from '@attome/base';
+import { TranslatePipe, ApiError } from '@attome/base';
 import {
   EMPTY, Observable, distinctUntilChanged, fromEvent, interval, map, startWith, switchMap,
 } from 'rxjs';
@@ -115,7 +115,7 @@ function pageVisible$(doc: Document): Observable<boolean> {
   selector:   'xrm-profiler',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [DatePipe, DecimalPipe],
+  imports:    [TranslatePipe, DatePipe, DecimalPipe],
   styleUrls:  ['../../../styles/admin-page.css', './profiler.component.css'],
   templateUrl: './profiler.component.html',
 })

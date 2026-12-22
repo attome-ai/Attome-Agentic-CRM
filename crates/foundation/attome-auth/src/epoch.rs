@@ -89,7 +89,7 @@ pub async fn current_epoch(db: &DbPool, user_id: Uuid) -> Result<i32, AppError> 
 /// claim as valid would accept a token no legitimate issuance path could
 /// have produced. Redis is a read-through cache of the `(is_active, epoch)`
 /// pair with `CACHE_TTL_SECS`; a Redis error or timeout fails closed
-/// (`Unauthorized`), same posture as `revocation::is_revoked`.
+/// with `Overloaded` (503), same posture as `revocation::check`.
 pub async fn check(
     store: &Store,
     db: &DbPool,
@@ -101,11 +101,11 @@ pub async fn check(
             Ok(Ok(v)) => v.and_then(|s| decode_cached(&s)),
             Ok(Err(e)) => {
                 tracing::warn!("auth epoch cache read failed, failing closed: {e}");
-                return Err(AppError::Unauthorized);
+                return Err(AppError::Overloaded(crate::revocation::SESSION_CHECK));
             }
             Err(_) => {
                 tracing::warn!("auth epoch cache read timed out, failing closed");
-                return Err(AppError::Unauthorized);
+                return Err(AppError::Overloaded(crate::revocation::SESSION_CHECK));
             }
         };
 

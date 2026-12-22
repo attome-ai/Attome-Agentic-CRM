@@ -16,6 +16,7 @@ import { GovernanceNavComponent } from '../nav/governance-nav.component';
 import { StateDiagramComponent } from '../state-diagram/state-diagram.component';
 import { StateModelCanvasComponent } from './state-model-canvas.component';
 import { OwnerLayerBadgeComponent } from '@attome/xrm/core/generic/components';
+import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
 
 /** The editable part of a transition row, edge included. Actions are
  * edited as one comma-separated string and split on save. */
@@ -95,7 +96,7 @@ function choicesOf(attr: AttributeMeta | undefined): string[] {
   selector: 'attome-state-models-manager',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OwnerLayerBadgeComponent, FormsModule, TranslatePipe, GovernanceNavComponent, StateDiagramComponent, StateModelCanvasComponent, ExpressionEditorComponent],
+  imports: [ShippedNamePipe, OwnerLayerBadgeComponent, FormsModule, TranslatePipe, GovernanceNavComponent, StateDiagramComponent, StateModelCanvasComponent, ExpressionEditorComponent],
   styleUrls: ['../../../../styles/admin-page.css', '../governance.css', './state-models-manager.component.css'],
   templateUrl: './state-models-manager.component.html',
 })

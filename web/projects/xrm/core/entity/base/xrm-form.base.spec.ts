@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
@@ -40,7 +40,8 @@ class TestFormComponent extends EngineFormBase {}
 
 /** B22-T3: what the form read out, per test. */
 const announcer = { announce: vi.fn(), clear: vi.fn() };
-beforeEach(() => announcer.announce.mockClear());
+const language = signal('en');
+beforeEach(() => { announcer.announce.mockClear(); language.set('en'); });
 
 describe('EngineFormBase — submit button state', () => {
   const navigate = vi.fn();
@@ -74,7 +75,7 @@ describe('EngineFormBase — submit button state', () => {
             parseUrl: () => ({ queryParamMap: { get: () => null } }),
           },
         },
-        { provide: LangService, useValue: { translate: (key: string) => key } },
+        { provide: LangService, useValue: { translate: (key: string) => key, current: language } },
         { provide: Announcer, useValue: announcer },
       ],
     });
@@ -91,6 +92,20 @@ describe('EngineFormBase — submit button state', () => {
     fixture.detectChanges();
     return fixture;
   }
+
+  it('fetches the labels again when the language changes, and keeps what was typed', () => {
+    const fixture = editForm();
+    const c = fixture.componentInstance;
+    const field = SCHEMA.fields[0].name;
+    c.form().get(field)!.setValue('typed');
+    svc.getSchema.mockReturnValue(of({ ...SCHEMA, fields: SCHEMA.fields.map(f => ({ ...f, display_name: 'اسم' })) }));
+
+    language.set('ar');
+    fixture.detectChanges();
+
+    expect(c.label(field)).toBe('اسم');
+    expect(c.form().get(field)!.value).toBe('typed');
+  });
 
   it('disables update on a freshly loaded record and enables it once edited', () => {
     const c = editForm().componentInstance;
@@ -435,7 +450,7 @@ describe('EngineFormBase — business rules (D-789)', () => {
           provide: Router,
           useValue: { navigate: vi.fn(), url: '/', parseUrl: () => ({ queryParamMap: { get: () => null } }) },
         },
-        { provide: LangService, useValue: { translate: (key: string) => key } },
+        { provide: LangService, useValue: { translate: (key: string) => key, current: language } },
         { provide: Announcer, useValue: announcer },
       ],
     });
@@ -558,7 +573,7 @@ describe('EngineFormBase — delete (AC5-T5)', () => {
       providers: [
         { provide: EntityService, useValue: svc },
         { provide: Router, useValue: { navigate, url: '/', parseUrl: () => ({ queryParamMap: { get: () => null } }) } },
-        { provide: LangService, useValue: { translate: (key: string) => key } },
+        { provide: LangService, useValue: { translate: (key: string) => key, current: language } },
         { provide: Announcer, useValue: announcer },
         { provide: DialogService, useValue: dialogs },
       ],

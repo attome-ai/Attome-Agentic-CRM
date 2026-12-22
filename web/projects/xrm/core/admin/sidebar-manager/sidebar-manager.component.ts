@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { forkJoin } from 'rxjs';
-import { ApiError } from '@attome/base';
+import { LangService, TranslatePipe, ApiError } from '@attome/base';
 
 import {
   AdminService,
@@ -12,16 +12,18 @@ import {
   SidebarPrivilege,
 } from '@attome/xrm/core/admin/data';
 import { OwnerLayerBadgeComponent } from '@attome/xrm/core/generic/components';
+import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
 
 @Component({
   selector: 'xrm-sidebar-manager',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OwnerLayerBadgeComponent, FormsModule],
+  imports: [ShippedNamePipe, TranslatePipe, OwnerLayerBadgeComponent, FormsModule],
   styleUrls: ['./sidebar-manager.component.css'],
   templateUrl: './sidebar-manager.component.html',
 })
 export class SidebarManagerComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly service = inject(AdminService);
   private readonly moduleService = inject(ModuleAdminService);
   readonly items = signal<SidebarAdminItem[]>([]);
@@ -66,7 +68,7 @@ export class SidebarManagerComponent implements OnInit {
   }
 
   parentName(item: SidebarAdminItem): string {
-    return item.parent_ref ? this.items().find(parent => parent.id === item.parent_ref)?.name ?? 'Missing parent' : 'Top level';
+    return item.parent_ref ? this.items().find(parent => parent.id === item.parent_ref)?.name ?? this.lang.translate('recordTools.missingParent') : this.lang.translate('recordTools.topLevel');
   }
 
   select(item: SidebarAdminItem): void {
@@ -96,7 +98,7 @@ export class SidebarManagerComponent implements OnInit {
       next: saved => {
         this.items.update(items => this.creating() ? [...items, saved] : items.map(item => item.id === saved.id ? saved : item));
         this.saving.set(false); this.creating.set(false); this.selectedId.set(saved.id); this.draft = this.fromItem(saved);
-        this.message.set('Sidebar item saved. Reload the shell to refresh navigation.');
+        this.message.set(this.lang.translate('recordTools.menuSaved'));
       },
       error: (err: ApiError) => { this.error.set(err.message); this.saving.set(false); },
     });

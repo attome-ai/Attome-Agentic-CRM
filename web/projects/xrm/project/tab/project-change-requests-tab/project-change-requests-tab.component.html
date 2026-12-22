@@ -1,25 +1,25 @@
 <section class="cr-panel">
   <header class="cr-panel-header">
     <i class="las la-gavel"></i>
-    <h3>Pending Decisions</h3>
+    <h3>{{ 'pages.pendingDecisions' | translate }}</h3>
   </header>
 
   @if (loading()) {
-    <p class="cr-state-msg">Loading pending change requests…</p>
+    <p class="cr-state-msg">{{ 'pages.loadingPendingChangeRequests' | translate }}</p>
   } @else if (error()) {
     <p class="cr-state-msg cr-state-error">{{ error() }}</p>
   } @else if (pending().length === 0) {
-    <p class="cr-state-msg">No change requests awaiting a decision.</p>
+    <p class="cr-state-msg">{{ 'pages.noChangeRequestsAwaitingADecision' | translate }}</p>
   } @else {
     @if (decisionNote()) { <p class="cr-note">{{ decisionNote() }}</p> }
     <div class="cr-table-wrap">
       <table class="cr-table">
         <thead>
           <tr>
-            <th>Title</th>
-            <th>Budget Impact</th>
-            <th>Schedule Impact</th>
-            <th>Customer Facing</th>
+            <th>{{ 'pages.title2' | translate }}</th>
+            <th>{{ 'pages.budgetImpact' | translate }}</th>
+            <th>{{ 'pages.scheduleImpact' | translate }}</th>
+            <th>{{ 'pages.customerFacing' | translate }}</th>
             <th></th>
           </tr>
         </thead>
@@ -29,13 +29,13 @@
               <td>{{ title(r) }}</td>
               <td>{{ impactBudget(r) ?? '—' }}</td>
               <td>{{ impactScheduleDays(r) ?? '—' }}{{ impactScheduleDays(r) !== null ? 'd' : '' }}</td>
-              <td>{{ isCustomerFacing(r) ? 'Yes' : 'No' }}</td>
+              <td>{{ isCustomerFacing(r) ? ('pages.yes' | translate) : 'No' }}</td>
               <td class="cr-actions">
                 <button type="button" class="cr-btn cr-btn-approve" [disabled]="decidingId() === r.id" (click)="approve(r)">
-                  Approve
+                  {{ 'pages.approve' | translate }}
                 </button>
                 <button type="button" class="cr-btn cr-btn-reject" [disabled]="decidingId() === r.id" (click)="reject(r)">
-                  Reject
+                  {{ 'pages.reject' | translate }}
                 </button>
               </td>
             </tr>

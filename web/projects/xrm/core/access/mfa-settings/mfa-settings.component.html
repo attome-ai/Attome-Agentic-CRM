@@ -1,12 +1,12 @@
 <div class="page-header">
   <div>
-    <h2>Two-Factor Authentication</h2>
-    <p class="subtitle">An authenticator-app code required alongside your password at sign-in.</p>
+    <h2>{{ 'pages.twoFactorAuthentication' | translate }}</h2>
+    <p class="subtitle">{{ 'pages.anAuthenticatorAppCodeRequiredAlongside' | translate }}</p>
   </div>
 </div>
 
 @if (loading()) {
-  <p class="state-msg">Checking your two-factor status…</p>
+  <p class="state-msg">{{ 'pages.checkingYourTwoFactorStatus' | translate }}</p>
 } @else {
   @if (error()) {
     <p class="error-msg">{{ error() }}</p>
@@ -14,64 +14,63 @@
 
   @if (recoveryCodes(); as codes) {
     <div class="card">
-      <h3>Save your recovery codes</h3>
+      <h3>{{ 'pages.saveYourRecoveryCodes' | translate }}</h3>
       <p class="subtitle">
-        Each code can be used once if you lose access to your authenticator app. Store
-        them somewhere safe — they won't be shown again.
+        {{ 'pages.eachCodeCanBeUsedOnce' | translate }}
       </p>
       <base-recovery-codes [codes]="codes" />
-      <button type="button" class="btn-primary" (click)="acknowledgeRecoveryCodes()">Done</button>
+      <button type="button" class="btn-primary" (click)="acknowledgeRecoveryCodes()">{{ 'pages.done' | translate }}</button>
     </div>
   } @else if (enrolling(); as info) {
     <div class="card">
-      <h3>Set up two-factor authentication</h3>
-      <p class="subtitle">Scan into an authenticator app (Google Authenticator, 1Password, Authy…), or enter the key manually.</p>
+      <h3>{{ 'pages.setUpTwoFactorAuthentication' | translate }}</h3>
+      <p class="subtitle">{{ 'pages.scanIntoAnAuthenticatorAppGoogle' | translate }}</p>
       <base-qr-image [text]="info.otpauth_uri" />
       <div class="mfa-secret">{{ info.secret_base32 }}</div>
-      <p><a [href]="info.otpauth_uri">Open in authenticator app</a></p>
+      <p><a [href]="info.otpauth_uri">{{ 'pages.openInAuthenticatorApp' | translate }}</a></p>
 
       <div class="field">
-        <label for="confirm-code">Authentication code</label>
+        <label for="confirm-code">{{ 'pages.authenticationCode' | translate }}</label>
         <input id="confirm-code" type="text" autocomplete="one-time-code" placeholder="123456"
                [value]="codeInput()" (input)="codeInput.set($any($event.target).value)" />
       </div>
 
       <div class="mfa-actions">
         <button type="button" class="btn-primary" [disabled]="submitting()" (click)="confirmEnrollment()">
-          {{ submitting() ? 'Confirming…' : 'Confirm' }}
+          {{ submitting() ? ('pages.confirming' | translate) : ('pages.confirm' | translate) }}
         </button>
-        <button type="button" class="btn-secondary" (click)="cancelEnrollment()">Cancel</button>
+        <button type="button" class="btn-secondary" (click)="cancelEnrollment()">{{ 'formPages.cancel' | translate }}</button>
       </div>
     </div>
   } @else if (status(); as s) {
     <div class="card">
       @if (s.enrolled) {
-        <h3>Status: <span class="badge badge-boolean">Enabled</span></h3>
+        <h3>{{ 'pages.status2' | translate }} <span class="badge badge-boolean">{{ 'pages.enabled' | translate }}</span></h3>
 
         @if (pendingAction(); as action) {
           <p class="subtitle">
-            {{ action === 'disable' ? 'Enter a current code or a recovery code to disable two-factor authentication.' : 'Enter a current code to regenerate your recovery-code batch.' }}
+            {{ action === 'disable' ? ('pages.enterACurrentCodeOrA' | translate) : ('pages.enterACurrentCodeToRegenerate' | translate) }}
           </p>
           <div class="field">
-            <label for="action-code">Code</label>
-            <input id="action-code" type="text" autocomplete="one-time-code" placeholder="123456 or XXXX-XXXX"
+            <label for="action-code">{{ 'pages.code' | translate }}</label>
+            <input id="action-code" type="text" autocomplete="one-time-code" [placeholder]="'pages.n123456OrXxxxXxxx' | translate"
                    [value]="codeInput()" (input)="codeInput.set($any($event.target).value)" />
           </div>
           <div class="mfa-actions">
             <button type="button" class="btn-primary" [disabled]="submitting()" (click)="confirmPendingAction()">
-              {{ submitting() ? 'Working…' : 'Confirm' }}
+              {{ submitting() ? ('pages.working' | translate) : ('pages.confirm' | translate) }}
             </button>
-            <button type="button" class="btn-secondary" (click)="cancelPendingAction()">Cancel</button>
+            <button type="button" class="btn-secondary" (click)="cancelPendingAction()">{{ 'formPages.cancel' | translate }}</button>
           </div>
         } @else {
           <div class="mfa-actions">
-            <button type="button" class="btn-secondary" (click)="startPendingAction('regenerate')">Regenerate recovery codes</button>
-            <button type="button" class="btn-secondary" (click)="startPendingAction('disable')">Disable</button>
+            <button type="button" class="btn-secondary" (click)="startPendingAction('regenerate')">{{ 'pages.regenerateRecoveryCodes' | translate }}</button>
+            <button type="button" class="btn-secondary" (click)="startPendingAction('disable')">{{ 'pages.disable' | translate }}</button>
           </div>
         }
       } @else {
-        <h3>Status: <span class="badge">Not enabled</span></h3>
-        <button type="button" class="btn-primary" (click)="startEnrollment()">Enable two-factor authentication</button>
+        <h3>{{ 'pages.status2' | translate }} <span class="badge">{{ 'pages.notEnabled' | translate }}</span></h3>
+        <button type="button" class="btn-primary" (click)="startEnrollment()">{{ 'pages.enableTwoFactorAuthentication' | translate }}</button>
       }
     </div>
   }

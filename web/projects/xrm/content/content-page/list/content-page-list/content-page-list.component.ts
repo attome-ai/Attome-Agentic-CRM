@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { ApiError } from '@attome/base';
+import { TranslatePipe, ApiError } from '@attome/base';
 import { ContentAdminService, ContentSpace, ContentTemplate, PageSummary } from '../../../services/content-admin.service';
 import { ContentPageTreeComponent } from '../../tree/content-page-tree/content-page-tree.component';
 
@@ -15,7 +15,7 @@ import { ContentPageTreeComponent } from '../../tree/content-page-tree/content-p
 @Component({
   selector: 'attome-content-page-list',
   standalone: true,
-  imports: [FormsModule, RouterLink, ContentPageTreeComponent],
+  imports: [TranslatePipe, FormsModule, RouterLink, ContentPageTreeComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['../../../../styles/admin-page.css', './content-page-list.component.css'],
   templateUrl: './content-page-list.component.html',

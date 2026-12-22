@@ -300,7 +300,9 @@ nothing. A role may set its own mode instead, stricter or not.
 
 A role's mode is stored with its sign-in policy (`role_auth_policy`) and edited on the role form's
 Sign-in tab, through `GET` and `PUT /api/v1/admin/security/roles/{id}/auth-policy`: single sign-on
-only, the second-factor mode, the allowed factors (codes sent by email or message are never used,
+only, the second-factor mode (a role that grants administration requires a factor until its own mode says
+`off` or `optional`, which only a full administrator may set; an administrator who has a factor is asked for
+it either way), the allowed factors (codes sent by email or message are never used,
 nor offered, for a role that grants administration), grace days (0 to 90), remember-browser days
 (0 to 365), phishing-resistant only and passkey sign-in. Each field of the `PUT` is optional; the ones given change.
 Security > MFA Coverage lists who has which factor, by role. While a person's grace period runs, the

@@ -1,8 +1,8 @@
 <!-- ── Header ──────────────────────────────────────────────────────────── -->
 <div class="ql-header">
   <div>
-    <h1 class="ql-title">SQL Queries</h1>
-    <p class="ql-subtitle">{{ queries().length }} saved queries</p>
+    <h1 class="ql-title">{{ 'pages.sqlQueries' | translate }}</h1>
+    <p class="ql-subtitle">{{ 'pages.savedQueries' | translate: { queries: queries().length } }}</p>
   </div>
   <a routerLink="/xrm/admin/queries/new" class="ql-create-btn">
     <i class="las la-plus"></i>
@@ -21,7 +21,7 @@
 @if (loading()) {
   <div class="ql-state-wrap">
     <i class="las la-circle-notch ql-state-icon ql-spinning"></i>
-    <p>Loading queries…</p>
+    <p>{{ 'pages.loadingQueries' | translate }}</p>
   </div>
 
 } @else if (error()) {
@@ -33,17 +33,17 @@
 } @else if (filtered().length === 0 && queries().length === 0) {
   <div class="ql-state-wrap">
     <i class="las la-database ql-state-icon"></i>
-    <p>No queries yet. Create your first SQL query to get started.</p>
+    <p>{{ 'pages.noQueriesYetCreateYourFirst' | translate }}</p>
     <a routerLink="/xrm/admin/queries/new" class="ql-create-btn" style="margin-top:4px">
-      <i class="las la-plus"></i> Create First Query
+      <i class="las la-plus"></i> {{ 'pages.createFirstQuery' | translate }}
     </a>
   </div>
 
 } @else if (filtered().length === 0) {
   <div class="ql-state-wrap">
     <i class="las la-search ql-state-icon"></i>
-    <p>No queries match your search.</p>
-    <button class="btn-ghost" (click)="search = ''">Clear search</button>
+    <p>{{ 'pages.noQueriesMatchYourSearch' | translate }}</p>
+    <button class="btn-ghost" (click)="search = ''">{{ 'pages.clearSearch' | translate }}</button>
   </div>
 
 } @else {
@@ -59,13 +59,13 @@
         <!-- Name + preview -->
         <div class="ql-card-body">
           <a [routerLink]="['/xrm/admin/queries', q.id]" class="ql-card-name">
-            {{ q.name }}
+            {{ q.name | shippedName: q.entity_logical_name }}
           </a>
           <xrm-owner-layer-badge [layer]="q.owner_layer" />
           @if (q.entity_logical_name) {
             <span class="ql-entity-badge">
               <i class="las la-link"></i>
-              {{ q.entity_logical_name }}
+              {{ q.entity_logical_name | entityName }}
             </span>
           }
           @if (q.sql_preview) {

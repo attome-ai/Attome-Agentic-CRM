@@ -5,7 +5,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
 import { ScrollingModule } from '@angular/cdk/scrolling';
-import { ApiComponents, SdkService, TranslatePipe } from '@attome/base';
+import { ApiComponents, SdkService, LangService, TranslatePipe } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 import { EntityService, EntityRecordResponse } from '@attome/xrm/core/entity/data';
 import { FileUploadService } from '@attome/xrm/core/entity/kit';
@@ -156,6 +156,7 @@ export class DocumentFolderBrowserComponent {
   readonly recordId   = input<string | null>(null);
   readonly folder      = input<string | null>(null);
 
+  private readonly lang = inject(LangService);
   private readonly sdk      = inject(SdkService);
   private readonly entitySvc = inject(EntityService);
   private readonly fileSvc  = inject(FileUploadService);
@@ -249,7 +250,7 @@ export class DocumentFolderBrowserComponent {
   readonly crumbs = computed(() => {
     const out: Crumb[] = [];
     if (this.entityName() === null) {
-      out.push({ label: 'Documents', entity: null, recordId: null, recordName: null, folder: null });
+      out.push({ label: this.lang.translate('recordTools.documents'), entity: null, recordId: null, recordName: null, folder: null });
     }
     const entity = this.curEntity();
     if (entity) out.push({ label: entity, entity, recordId: null, recordName: null, folder: null });
@@ -622,12 +623,12 @@ export class DocumentFolderBrowserComponent {
     const base = this.contextMenu()?.folder ?? this.curFolder() ?? '';
     this.closeContextMenu();
     const name = await this.dialogSvc.prompt({
-      title: 'New Folder',
-      placeholder: 'Folder name',
-      confirmText: 'Create Folder',
+      title: this.lang.translate('recordTools.newFolder'),
+      placeholder: this.lang.translate('recordTools.folderName'),
+      confirmText: this.lang.translate('recordTools.createFolder'),
       validator: (val: string) => {
-        if (!val.trim()) return 'Folder name cannot be empty.';
-        if (val.includes('/') || val.includes('\\')) return 'Folder name cannot contain slashes.';
+        if (!val.trim()) return this.lang.translate('recordTools.folderNameEmpty');
+        if (val.includes('/') || val.includes('\\')) return this.lang.translate('recordTools.folderNameSlash');
         return null;
       },
     });
@@ -653,8 +654,8 @@ export class DocumentFolderBrowserComponent {
         this.busy.set(false);
         const message = typeof err === 'object' && err !== null && 'message' in err
           ? String((err as { message: unknown }).message)
-          : 'Could not save the folder.';
-        this.dialogSvc.error({ title: 'Create Folder Failed', message });
+          : this.lang.translate('recordTools.folderSaveFailed');
+        this.dialogSvc.error({ title: this.lang.translate('recordTools.folderFailed'), message });
       },
     });
   }
@@ -698,7 +699,7 @@ export class DocumentFolderBrowserComponent {
       this.load();
     }).catch(() => {
       this.busy.set(false);
-      this.dialogSvc.error({ title: 'Copy Failed', message: 'Some documents could not be copied.' });
+      this.dialogSvc.error({ title: this.lang.translate('recordTools.copyFailed'), message: this.lang.translate('recordTools.copySome') });
       this.load();
     });
   }
@@ -708,12 +709,12 @@ export class DocumentFolderBrowserComponent {
     if (!row || row.source_field) return;
     this.closeContextMenu();
     const name = await this.dialogSvc.prompt({
-      title: 'Rename document',
+      title: this.lang.translate('recordTools.renameDocument'),
       value: row.name,
-      confirmText: 'Rename',
+      confirmText: this.lang.translate('recordTools.rename'),
       selectStem: true,
       validator: (val: string) => {
-        if (!val.trim()) return 'Document name cannot be empty.';
+        if (!val.trim()) return this.lang.translate('recordTools.documentNameEmpty');
         return null;
       },
     });
@@ -728,10 +729,10 @@ export class DocumentFolderBrowserComponent {
         this.busy.set(false);
         const message = typeof err === 'object' && err !== null && 'message' in err
           ? String((err as { message: unknown }).message)
-          : 'Could not rename the document.';
+          : this.lang.translate('recordTools.renameCould');
         this.dialogSvc.error({
-          title: 'Rename Failed',
-          message: message || 'Could not rename the document.',
+          title: this.lang.translate('recordTools.renameFailed'),
+          message: message || this.lang.translate('recordTools.renameCould'),
         });
       },
     });
@@ -742,10 +743,10 @@ export class DocumentFolderBrowserComponent {
     if (!rows.length) return;
     this.closeContextMenu();
     const confirmed = await this.dialogSvc.confirm({
-      title: 'Delete Document' + (rows.length === 1 ? '' : 's'),
-      message: `Are you sure you want to delete ${rows.length} selected document${rows.length === 1 ? '' : 's'}? This action cannot be undone.`,
+      title: this.lang.translate('recordTools.deleteDocuments'),
+      message: this.lang.translate('recordTools.deleteDocumentsAsk', { count: rows.length }),
       variant: 'danger',
-      confirmText: 'Delete',
+      confirmText: this.lang.translate('recordTools.delete'),
     });
     if (!confirmed) return;
     this.busy.set(true);
@@ -759,8 +760,8 @@ export class DocumentFolderBrowserComponent {
     }).catch(() => {
       this.busy.set(false);
       this.dialogSvc.error({
-        title: 'Delete Failed',
-        message: 'Some documents could not be deleted.',
+        title: this.lang.translate('recordTools.deleteFailed'),
+        message: this.lang.translate('recordTools.deleteSome'),
       });
       this.load();
     });
@@ -784,8 +785,8 @@ export class DocumentFolderBrowserComponent {
     }).catch(() => {
       this.busy.set(false);
       this.dialogSvc.error({
-        title: 'Move Failed',
-        message: 'Some documents could not be moved.',
+        title: this.lang.translate('recordTools.moveFailed'),
+        message: this.lang.translate('recordTools.moveSome'),
       });
       this.load();
     });
@@ -872,7 +873,7 @@ export class DocumentFolderBrowserComponent {
         this.loading.set(false);
       },
       error: () => {
-        this.error.set('Could not load documents.');
+        this.error.set(this.lang.translate('recordTools.documentsLoadFailed'));
         this.loading.set(false);
       },
     });

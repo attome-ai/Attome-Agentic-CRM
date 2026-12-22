@@ -1,35 +1,35 @@
 <div class="page-header">
   <div>
-    <h2>Failed Jobs</h2>
+    <h2>{{ 'pages.failedJobs' | translate }}</h2>
     <p class="subtitle">
-      Dead-lettered platform jobs — attempts exhausted, never silently retried again.
+      {{ 'pages.deadLetteredPlatformJobsAttemptsExhausted' | translate }}
     </p>
   </div>
   <button class="btn-ghost" (click)="load()" [disabled]="loading()">
-    <i class="las la-sync"></i> Refresh
+    <i class="las la-sync"></i> {{ 'pages.refresh' | translate }}
   </button>
 </div>
 
 <xrm-job-lanes />
 
 @if (loading()) {
-  <p class="state-msg">Loading failed jobs…</p>
+  <p class="state-msg">{{ 'pages.loadingFailedJobs' | translate }}</p>
 } @else if (error()) {
   <p class="error-msg">{{ error() }}</p>
 } @else {
   <section>
-    <h3>Fast queue <span class="cell-muted">(email, notifications, maintenance)</span></h3>
+    <h3>{{ 'pages.fastQueue' | translate }} <span class="cell-muted">{{ 'pages.emailNotificationsMaintenance' | translate }}</span></h3>
     @if (fast().length === 0) {
-      <div class="empty-state"><p>No dead-lettered fast-queue jobs.</p></div>
+      <div class="empty-state"><p>{{ 'pages.noDeadLetteredFastQueueJobs' | translate }}</p></div>
     } @else {
       <ng-container *ngTemplateOutlet="table; context: { $implicit: fast() }" />
     }
   </section>
 
   <section>
-    <h3>Batch queue <span class="cell-muted">(bulk import/export, staged-import apply, secret rewrap)</span></h3>
+    <h3>{{ 'pages.batchQueue' | translate }} <span class="cell-muted">{{ 'pages.bulkImportExportStagedImportApply' | translate }}</span></h3>
     @if (batch().length === 0) {
-      <div class="empty-state"><p>No dead-lettered batch-queue jobs.</p></div>
+      <div class="empty-state"><p>{{ 'pages.noDeadLetteredBatchQueueJobs' | translate }}</p></div>
     } @else {
       <ng-container *ngTemplateOutlet="table; context: { $implicit: batch() }" />
     }
@@ -41,10 +41,10 @@
     <table>
       <thead>
         <tr>
-          <th>Job type</th>
-          <th>Attempts</th>
-          <th>Last error</th>
-          <th>Failed at</th>
+          <th>{{ 'pages.jobType' | translate }}</th>
+          <th>{{ 'pages.attempts' | translate }}</th>
+          <th>{{ 'pages.lastError' | translate }}</th>
+          <th>{{ 'pages.failedAt' | translate }}</th>
           <th></th>
         </tr>
       </thead>
@@ -62,7 +62,7 @@
                 [disabled]="replayingId() === j.id"
               >
                 <i class="las la-redo"></i>
-                {{ replayingId() === j.id ? 'Replaying…' : 'Replay' }}
+                {{ replayingId() === j.id ? ('pages.replaying' | translate) : ('pages.replay' | translate) }}
               </button>
             </td>
           </tr>

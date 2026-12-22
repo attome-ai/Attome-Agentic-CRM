@@ -2,10 +2,9 @@
   <header class="pg__header">
     <div class="pg__header-icon"><i class="las la-flask"></i></div>
     <div>
-      <h1>AI Playground</h1>
+      <h1>{{ 'pages.aiPlayground' | translate }}</h1>
       <p class="pg__hint">
-        Send a message to an agent's persona and see how it replies. Nothing here creates a
-        session or is saved once you leave the page.
+        {{ 'pages.sendAMessageToAnAgents' | translate }}
       </p>
     </div>
   </header>
@@ -13,9 +12,9 @@
   <div class="pg__card">
     <div class="pg__toolbar">
       <div class="pg__field">
-        <label for="agent-select"><i class="las la-robot"></i> Agent</label>
+        <label for="agent-select"><i class="las la-robot"></i> {{ 'pages.agent2' | translate }}</label>
         <select id="agent-select" [ngModel]="selectedAgentId()" (ngModelChange)="selectedAgentId.set($event)">
-          <option value="" disabled selected>Choose an agent…</option>
+          <option value="" disabled selected>{{ 'pages.chooseAnAgent' | translate }}</option>
           @for (agent of agents(); track agent.id) {
             <option [value]="agent.id">{{ agent.name }}</option>
           }
@@ -23,13 +22,13 @@
       </div>
       @if (turns().length > 0) {
         <button type="button" class="pg__ghost-btn" (click)="clear()">
-          <i class="las la-trash-alt"></i> Clear
+          <i class="las la-trash-alt"></i> {{ 'pages.clear' | translate }}
         </button>
       }
     </div>
 
     @if (agentsLoaded() && agents().length === 0) {
-      <p class="pg__empty">No AI agents found yet. Create one first.</p>
+      <p class="pg__empty">{{ 'pages.noAiAgentsFoundYetCreate' | translate }}</p>
     } @else {
       <div class="pg__transcript">
         @if (turns().length === 0 && !busy()) {
@@ -37,9 +36,9 @@
             <i class="las la-comments"></i>
             <p>
               @if (selectedAgentName()) {
-                Ready to chat with <strong>{{ selectedAgentName() }}</strong>.
+                {{ 'pages.readyToChatWith' | translate }} <strong>{{ selectedAgentName() }}</strong>.
               } @else {
-                Pick an agent above, then say hello.
+                {{ 'pages.pickAnAgentAboveThenSay' | translate }}
               }
             </p>
             @if (selectedAgentId()) {
@@ -86,7 +85,7 @@
       <form class="pg__composer" (ngSubmit)="send()">
         <textarea
           rows="2"
-          placeholder="Type a message…"
+          [placeholder]="'pages.typeAMessage' | translate"
           [ngModel]="message()"
           (ngModelChange)="message.set($event)"
           name="message"

@@ -14,6 +14,7 @@ import {
   StepHandlerInfo, VersionDetail, WorkflowAdminService, nodeConfigFields, nodeTypeSpec, schemaFields,
 } from '../../../services/workflow-admin.service';
 import { RpaEditorComponent, type RpaStep } from '../../../rpa-editor/rpa-editor.component';
+import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
 
 type JourneyModule = typeof import('@attome/xrm/marketing/journey');
 
@@ -101,7 +102,7 @@ interface TypeMenu { x: number; y: number; source?: { nodeId: string; port: stri
   selector:   'attome-workflow-graph-editor',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [FormsModule, NgComponentOutlet, RouterLink, TranslatePipe, RpaEditorComponent],
+  imports: [ShippedNamePipe, FormsModule, NgComponentOutlet, RouterLink, TranslatePipe, RpaEditorComponent],
   host: {
     '(window:mousemove)': 'onWindowMouseMove($event)',
     '(window:mouseup)':   'onWindowMouseUp()',

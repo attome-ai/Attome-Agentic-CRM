@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } 
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { ApiError } from '@attome/base';
+import { TranslatePipe, ApiError } from '@attome/base';
 
 import { InstanceListItem, WorkflowAdminService } from '../../../services/workflow-admin.service';
 
@@ -12,7 +12,7 @@ const STATUSES = ['running', 'waiting', 'completed', 'failed', 'cancelled'];
   selector:   'attome-workflow-instance-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [FormsModule, RouterLink, DatePipe],
+  imports:    [TranslatePipe, FormsModule, RouterLink, DatePipe],
   styleUrls:  ['../../../../styles/admin-page.css', './workflow-instance-list.component.css'],
   templateUrl: './workflow-instance-list.component.html',
 })

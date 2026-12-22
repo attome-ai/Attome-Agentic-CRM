@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
-import { LangService } from '@attome/base';
+import { TranslatePipe, LangService } from '@attome/base';
 import { FieldInputComponent, XrmBaseFormComponent, EngineFormBase, XrmTabDirective, recordTabDefs } from '@attome/xrm/core/entity';
 import { TeamRolesPanelComponent } from '@attome/xrm/core/entity/team-roles-panel';
 import { RelatedGridComponent } from '@attome/xrm/core/entity/tabs';
@@ -17,7 +17,7 @@ import type { XrmFormTabDef } from '@attome/xrm/core/entity';
   selector:   'xrm-team-form',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, XrmTabDirective, XrmBaseFormComponent, FieldInputComponent, RelatedGridComponent, TeamRolesPanelComponent],
+  imports: [TranslatePipe, ReactiveFormsModule, XrmTabDirective, XrmBaseFormComponent, FieldInputComponent, RelatedGridComponent, TeamRolesPanelComponent],
   styleUrls:  ['../../../../../../styles/xrm-form.css', './team-form.component.css'],
   templateUrl: './team-form.component.html',
 })

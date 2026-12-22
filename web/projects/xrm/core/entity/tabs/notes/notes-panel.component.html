@@ -40,8 +40,8 @@
                 (keydown.space)="selectNote(item.id); $event.preventDefault()">
                 
                 <div class="xnp-item-header">
-                  <span class="xnp-item-author" [title]="item.author_name || 'User'">
-                    {{ item.author_name || 'User' }}
+                  <span class="xnp-item-author" [title]="item.author_name || ('formPages.user' | translate)">
+                    {{ item.author_name || ('formPages.user' | translate) }}
                   </span>
 
                   <div class="xnp-item-header-right">
@@ -65,7 +65,7 @@
                   <h4 class="xnp-item-title" [title]="item.title">{{ item.title }}</h4>
                 }
                 <p class="xnp-item-snippet">
-                  {{ item.note_text ? (item.note_text.length > 70 ? (item.note_text.slice(0, 70) + '…') : item.note_text) : '(No text)' }}
+                  {{ item.note_text ? (item.note_text.length > 70 ? (item.note_text.slice(0, 70) + '…') : item.note_text) : ('formPages.noText' | translate) }}
                 </p>
               </div>
             }
@@ -274,9 +274,9 @@
             <!-- Header -->
             <header class="xnp-detail-header">
               <div class="xnp-detail-title-box">
-                <h2 class="xnp-detail-title">{{ activeNote.title || 'Note Details' }}</h2>
+                <h2 class="xnp-detail-title">{{ activeNote.title || ('formPages.noteDetails' | translate) }}</h2>
                 <div class="xnp-detail-meta">
-                  <span>Author: <strong>{{ activeNote.author_name || 'User' }}</strong></span>
+                  <span>{{ 'formPages.author' | translate }} <strong>{{ activeNote.author_name || ('formPages.user' | translate) }}</strong></span>
                   <span class="xnp-dot">•</span>
                   <span>{{ formatDetailedDate(activeNote.created_at) }}</span>
                 </div>
@@ -333,7 +333,7 @@
                 <!-- ── First / Main Note Node ── -->
                 <div class="xnp-timeline-node">
                   <!-- Center Avatar Circle on Vertical Line -->
-                  <div class="xnp-avatar" [attr.aria-label]="activeNote.author_name || 'User'">
+                  <div class="xnp-avatar" [attr.aria-label]="activeNote.author_name || ('formPages.user' | translate)">
                     {{ activeNote.author_initials || 'U' }}
                   </div>
 
@@ -341,8 +341,8 @@
                   <div class="xnp-card">
                     <div class="xnp-card-header">
                       <div class="xnp-card-author-line">
-                        <strong class="xnp-author-name">{{ activeNote.author_name || 'User' }}</strong>
-                        <span class="xnp-author-action">{{ activeNote.author_action || 'left a note' }}</span>
+                        <strong class="xnp-author-name">{{ activeNote.author_name || ('formPages.user' | translate) }}</strong>
+                        <span class="xnp-author-action">{{ activeNote.author_action || ('formPages.leftANote' | translate) }}</span>
                       </div>
 
                       <div class="xnp-card-header-right">
@@ -421,7 +421,7 @@
                       <div class="xnp-card-header">
                         <div class="xnp-card-author-line">
                           <strong class="xnp-author-name">{{ reply.author_name }}</strong>
-                          <span class="xnp-author-action">replied</span>
+                          <span class="xnp-author-action">{{ 'formPages.replied' | translate }}</span>
                         </div>
 
                         <div class="xnp-card-header-right">

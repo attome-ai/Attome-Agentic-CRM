@@ -12,7 +12,7 @@
           <li>
             <button type="button" class="mx-item" [class.mx-selected]="kind() === k.name"
                     [attr.data-kind]="k.name" [title]="k.description" (click)="selectKind(k.name)">
-              {{ k.name }}
+              {{ k.name | shippedName }}
             </button>
           </li>
         }

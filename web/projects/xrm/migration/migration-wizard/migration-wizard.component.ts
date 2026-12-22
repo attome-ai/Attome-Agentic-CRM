@@ -98,14 +98,14 @@ interface MigrationRunDetail {
       } @else {
       <!-- Step 1: source / project -->
       <section class="card p-3 mb-3">
-        <h3 class="h5">1. Source</h3>
+        <h3 class="h5">{{ 'pages.n1Source' | translate }}</h3>
         @if (!project()) {
           <div class="mb-2">
-            <label class="form-label" for="migration-project-name">Project name</label>
+            <label class="form-label" for="migration-project-name">{{ 'pages.projectName' | translate }}</label>
             <input id="migration-project-name" class="form-control" [(ngModel)]="projectName" />
           </div>
           <div class="mb-2">
-            <label class="form-label" for="migration-target-entity">Target entity (logical name)</label>
+            <label class="form-label" for="migration-target-entity">{{ 'pages.targetEntityLogicalName' | translate }}</label>
             <input
               id="migration-target-entity"
               class="form-control"
@@ -114,21 +114,21 @@ interface MigrationRunDetail {
             />
           </div>
           <div class="mb-2">
-            <label class="form-label" for="migration-source-kind">Source kind</label>
+            <label class="form-label" for="migration-source-kind">{{ 'pages.sourceKind' | translate }}</label>
             <select id="migration-source-kind" class="form-select" [(ngModel)]="sourceKind">
-              <option value="csv">csv</option>
-              <option value="json">json</option>
-              <option value="connector">connector</option>
+              <option value="csv">{{ 'pages.csv2' | translate }}</option>
+              <option value="json">{{ 'pages.json' | translate }}</option>
+              <option value="connector">{{ 'pages.connector' | translate }}</option>
             </select>
           </div>
           <div class="mb-2">
-            <label class="form-label" for="migration-source-ref">Source reference (file set / connector ref)</label>
+            <label class="form-label" for="migration-source-ref">{{ 'pages.sourceReferenceFileSetConnectorRef' | translate }}</label>
             <input id="migration-source-ref" class="form-control" [(ngModel)]="sourceRef" />
           </div>
           <div class="mb-2">
-            <label class="form-label" for="migration-mapping-ref">Field mapping (optional — M12)</label>
+            <label class="form-label" for="migration-mapping-ref">{{ 'pages.fieldMappingOptionalM12' | translate }}</label>
             <select id="migration-mapping-ref" class="form-select" [(ngModel)]="mappingRef">
-              <option [ngValue]="null">-- none --</option>
+              <option [ngValue]="null">{{ 'pages.none2' | translate }}</option>
               @for (mapping of mappings(); track mapping.id) {
                 <option [ngValue]="mapping.id">{{ mapping.name }}</option>
               }
@@ -140,14 +140,14 @@ interface MigrationRunDetail {
             [disabled]="busy() || !targetEntity.trim()"
             (click)="createProject()"
           >
-            Create project
+            {{ 'pages.createProject' | translate }}
           </button>
         } @else {
           <p>
-            <strong>{{ project()!.name }}</strong> — target
+            <strong>{{ project()!.name }}</strong> {{ 'pages.target' | translate }}
             <code>{{ project()!.target_entity }}</code>
             @if (project()!.mapping_ref) {
-              (mapping <code>{{ project()!.mapping_ref }}</code>)
+              {{ 'pages.mapping' | translate }} <code>{{ project()!.mapping_ref }}</code>)
             }
           </p>
         }
@@ -156,17 +156,17 @@ interface MigrationRunDetail {
       <!-- Step 2: records + dry run / stage -->
       @if (project() && !stagedImport()) {
         <section class="card p-3 mb-3">
-          <h3 class="h5">2. Records &amp; dry run</h3>
+          <h3 class="h5">{{ 'pages.n2RecordsDryRun' | translate }}</h3>
           <div class="mb-2">
-            <label class="form-label" for="migration-operation">Operation</label>
+            <label class="form-label" for="migration-operation">{{ 'pages.operation' | translate }}</label>
             <select id="migration-operation" class="form-select" [(ngModel)]="operation">
-              <option value="create">create</option>
-              <option value="update">update</option>
+              <option value="create">{{ 'pages.create2' | translate }}</option>
+              <option value="update">{{ 'pages.update2' | translate }}</option>
             </select>
           </div>
           <div class="mb-2">
             <label class="form-label" for="migration-records-json">
-              Records (JSON array of <code>&#123; id?, expected_row_version?, data &#125;</code>)
+              {{ 'pages.recordsJsonArrayOf' | translate }} <code>&#123; id?, expected_row_version?, data &#125;</code>)
             </label>
             <textarea id="migration-records-json" class="form-control" rows="8" [(ngModel)]="recordsJson"></textarea>
           </div>
@@ -180,7 +180,7 @@ interface MigrationRunDetail {
               [disabled]="busy()"
               (click)="submit('dry_run')"
             >
-              Dry run
+              {{ 'pages.dryRun' | translate }}
             </button>
             <button
               class="btn btn-primary"
@@ -188,7 +188,7 @@ interface MigrationRunDetail {
               [disabled]="busy()"
               (click)="submit('stage')"
             >
-              Stage for approval
+              {{ 'pages.stageForApproval' | translate }}
             </button>
           </div>
         </section>
@@ -197,24 +197,22 @@ interface MigrationRunDetail {
       <!-- Step 3: validation report -->
       @if (stagedImport(); as staged) {
         <section class="card p-3 mb-3">
-          <h3 class="h5">3. Validation report</h3>
+          <h3 class="h5">{{ 'pages.n3ValidationReport' | translate }}</h3>
           <p>
-            {{ staged.total }} total — {{ staged.passed }} passed,
-            {{ staged.failed }} failed, {{ staged.rejected }} rejected.
+            {{ 'pages.totalPassedFailedRejected' | translate: { total: staged.total, passed: staged.passed, failed: staged.failed, rejected: staged.rejected } }}
           </p>
           @if (staged.sample_diff?.length) {
             <details>
-              <summary>Sample diff ({{ staged.sample_diff!.length }} record(s))</summary>
+              <summary>{{ 'pages.sampleDiffRecordS' | translate: { sample_diff: staged.sample_diff!.length } }}</summary>
               <pre>{{ staged.sample_diff | json }}</pre>
             </details>
           }
           @if (isDryRun()) {
             <p class="text-muted small">
-              This was a dry run — nothing was written. Resubmit without dry run to stage it
-              for approval.
+              {{ 'pages.thisWasADryRunNothing' | translate }}
             </p>
             <button class="btn btn-outline-secondary" type="button" (click)="resetSubmission()">
-              Back to records
+              {{ 'pages.backToRecords' | translate }}
             </button>
           } @else {
             <button
@@ -223,7 +221,7 @@ interface MigrationRunDetail {
               [disabled]="busy() || !!run()"
               (click)="linkAndApprove()"
             >
-              4. Approve &amp; run
+              {{ 'pages.n4ApproveRun' | translate }}
             </button>
           }
         </section>
@@ -232,21 +230,20 @@ interface MigrationRunDetail {
       <!-- Step 5/6: run status + report + rollback -->
       @if (run(); as r) {
         <section class="card p-3 mb-3">
-          <h3 class="h5">5. Run</h3>
+          <h3 class="h5">{{ 'pages.n5Run' | translate }}</h3>
           <p>
-            Import status: <strong>{{ r.import_status }}</strong> —
-            {{ r.total }} total, {{ r.rejected }} rejected.
+            {{ 'pages.importStatus' | translate }} <strong>{{ r.import_status }}</strong> {{ 'pages.totalRejected' | translate: { total: r.total, rejected: r.rejected } }}
           </p>
-          <p>Rollback status: <strong>{{ r.rollback_status }}</strong></p>
+          <p>{{ 'pages.rollbackStatus' | translate }} <strong>{{ r.rollback_status }}</strong></p>
           @if (r.rollback_items.length) {
             <table class="table table-sm">
               <thead>
                 <tr>
                   <th>#</th>
-                  <th>Record</th>
+                  <th>{{ 'pages.record' | translate }}</th>
                   <th>Op</th>
-                  <th>Rollback</th>
-                  <th>Reason</th>
+                  <th>{{ 'pages.rollback' | translate }}</th>
+                  <th>{{ 'pages.reason' | translate }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -264,10 +261,10 @@ interface MigrationRunDetail {
           }
           <div class="d-flex gap-2">
             <button class="btn btn-outline-secondary" type="button" (click)="refresh()">
-              Refresh
+              {{ 'pages.refresh' | translate }}
             </button>
             <a class="btn btn-outline-secondary" [href]="errorsUrl()" target="_blank" rel="noopener">
-              Download error report
+              {{ 'pages.downloadErrorReport' | translate }}
             </a>
             @if (r.import_status === 'approved' && r.rollback_status === 'none') {
               <button
@@ -276,7 +273,7 @@ interface MigrationRunDetail {
                 [disabled]="busy()"
                 (click)="rollback()"
               >
-                Roll back this run
+                {{ 'pages.rollBackThisRun' | translate }}
               </button>
             }
           </div>

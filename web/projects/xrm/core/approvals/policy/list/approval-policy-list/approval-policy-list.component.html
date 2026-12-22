@@ -1,21 +1,17 @@
 <div class="page-header">
   <div>
-    <h2>Approval Policies</h2>
+    <h2>{{ 'pages.approvalPolicies' | translate }}</h2>
     <p class="subtitle">
-      Declares which requests need approval and what plan governs them
-      (sequential/parallel steps, any/all/n-of-m thresholds, per-step SLA and
-      timeout behavior) — extends the four-eyes primitive on the
-      <a routerLink="/approvals">Approval Queue</a> page, never a second
-      approval mechanism (D-421). A policy's <code>condition</code> is
-      schema-ready for a future rules engine and is not evaluated yet.
+      {{ 'pages.declaresWhichRequestsNeedApprovalAnd' | translate }}
+      <a routerLink="/approvals">{{ 'pages.approvalQueue' | translate }}</a> {{ 'pages.pageNeverASecondApprovalMechanism' | translate }} <code>condition</code> {{ 'pages.isSchemaReadyForAFuture' | translate }}
     </p>
   </div>
   <div class="header-actions">
     <button class="btn-ghost" (click)="load()" [disabled]="loading()">
-      <i class="las la-sync"></i> Refresh
+      <i class="las la-sync"></i> {{ 'pages.refresh' | translate }}
     </button>
     <button class="btn-primary" (click)="openCreate()">
-      <i class="las la-plus"></i> New policy
+      <i class="las la-plus"></i> {{ 'pages.newPolicy' | translate }}
     </button>
   </div>
 </div>
@@ -25,19 +21,19 @@
 }
 
 @if (loading()) {
-  <p class="state-msg">Loading policies…</p>
+  <p class="state-msg">{{ 'pages.loadingPolicies' | translate }}</p>
 } @else if (items().length === 0) {
-  <div class="empty-state"><p>No approval policies yet.</p></div>
+  <div class="empty-state"><p>{{ 'pages.noApprovalPoliciesYet' | translate }}</p></div>
 } @else {
   <div class="table-wrap">
     <table>
       <thead>
         <tr>
-          <th>Name</th>
-          <th>Action type</th>
-          <th>Active</th>
-          <th>Steps</th>
-          <th>Updated</th>
+          <th>{{ 'formPages.name' | translate }}</th>
+          <th>{{ 'pages.actionType' | translate }}</th>
+          <th>{{ 'pages.active' | translate }}</th>
+          <th>{{ 'pages.steps' | translate }}</th>
+          <th>{{ 'pages.updated' | translate }}</th>
           <th></th>
         </tr>
       </thead>
@@ -55,7 +51,7 @@
             <td class="cell-muted">{{ p.updated_at | date:'medium' }}</td>
             <td class="actions">
               <button class="btn-sm" (click)="openEdit(p)">
-                <i class="las la-pen"></i> Edit
+                <i class="las la-pen"></i> {{ 'formPages.edit' | translate }}
               </button>
               <button
                 class="btn-sm btn-ghost"
@@ -63,7 +59,7 @@
                 [disabled]="busyId() === p.id"
               >
                 <i class="las la-trash"></i>
-                {{ busyId() === p.id ? 'Deleting…' : 'Delete' }}
+                {{ busyId() === p.id ? ('pages.deleting' | translate) : ('formPages.delete' | translate) }}
               </button>
             </td>
           </tr>
@@ -76,47 +72,46 @@
 @if (formOpen()) {
   <div class="policy-form-overlay">
     <div class="policy-form">
-      <h3>{{ editing() ? 'Edit policy' : 'New policy' }}</h3>
+      <h3>{{ editing() ? ('pages.editPolicy' | translate) : ('pages.newPolicy' | translate) }}</h3>
 
       @if (error()) {
         <p class="error-msg">{{ error() }}</p>
       }
 
       <label>
-        Name
+        {{ 'formPages.name' | translate }}
         <input class="mono-input" type="text" [(ngModel)]="name" name="name" />
       </label>
 
       <label>
-        Action type
+        {{ 'pages.actionType' | translate }}
         <input
           class="mono-input"
           type="text"
           [(ngModel)]="actionType"
           name="actionType"
           [disabled]="!!editing()"
-          placeholder="e.g. security.role_grant, workflow.approval"
+          [placeholder]="'pages.eGSecurityRoleGrantWorkflow' | translate"
         />
       </label>
       @if (editing()) {
-        <p class="hint">action_type cannot be changed after creation.</p>
+        <p class="hint">{{ 'pages.actionTypeCannotBeChangedAfter' | translate }}</p>
       }
 
       <label>
-        Condition (M45 expression — schema-ready, not evaluated yet)
+        {{ 'pages.conditionM45ExpressionSchemaReadyNot' | translate }}
         <input class="mono-input" type="text" [(ngModel)]="condition" name="condition" />
       </label>
 
       <label class="checkbox-label">
         <input type="checkbox" [(ngModel)]="isActive" name="isActive" />
-        Active
+        {{ 'pages.active' | translate }}
       </label>
 
-      <h4>Steps</h4>
+      <h4>{{ 'pages.steps' | translate }}</h4>
       <p class="hint">
-        Parallel = one step with mode "all"; sequential = multiple steps.
-        Approvers are comma-separated tokens — only <code>user:&lt;uuid&gt;</code>
-        and <code>role:&lt;uuid&gt;</code> resolve in this release.
+        {{ 'pages.parallelOneStepWithModeAll' | translate }} <code>user:&lt;uuid&gt;</code>
+        {{ 'pages.and' | translate }} <code>role:&lt;uuid&gt;</code> {{ 'pages.resolveInThisRelease' | translate }}
       </p>
 
       @for (step of steps(); track $index) {
@@ -124,8 +119,8 @@
           <span class="step-index">{{ $index + 1 }}</span>
 
           <select [(ngModel)]="step.mode" [name]="'mode' + $index">
-            <option value="any">any</option>
-            <option value="all">all</option>
+            <option value="any">{{ 'pages.any' | translate }}</option>
+            <option value="all">{{ 'pages.all' | translate }}</option>
             <option value="n_of_m">n_of_m</option>
           </select>
 
@@ -145,7 +140,7 @@
             type="text"
             [(ngModel)]="step.approvers"
             [name]="'approvers' + $index"
-            placeholder="user:<uuid>, role:<uuid>"
+            [placeholder]="'pages.userUuidRoleUuid' | translate"
           />
 
           <input
@@ -154,13 +149,13 @@
             min="1"
             [(ngModel)]="step.sla_minutes"
             [name]="'sla' + $index"
-            placeholder="SLA minutes"
+            [placeholder]="'pages.slaMinutes' | translate"
           />
 
           <select [(ngModel)]="step.on_timeout" [name]="'onTimeout' + $index">
-            <option value="escalate">escalate</option>
-            <option value="auto_approve">auto_approve</option>
-            <option value="auto_reject">auto_reject</option>
+            <option value="escalate">{{ 'pages.escalate' | translate }}</option>
+            <option value="auto_approve">{{ 'pages.autoApprove' | translate }}</option>
+            <option value="auto_reject">{{ 'pages.autoReject' | translate }}</option>
           </select>
 
           <button
@@ -175,14 +170,14 @@
       }
 
       <button class="btn-sm" type="button" (click)="addStep()">
-        <i class="las la-plus"></i> Add step
+        <i class="las la-plus"></i> {{ 'pages.addStep' | translate }}
       </button>
 
       <div class="form-actions">
         <button class="btn-primary" (click)="save()" [disabled]="busyId() !== null">
-          {{ busyId() !== null ? 'Saving…' : 'Save' }}
+          {{ busyId() !== null ? ('formPages.saving' | translate) : ('formPages.save' | translate) }}
         </button>
-        <button class="btn-ghost" (click)="closeForm()">Cancel</button>
+        <button class="btn-ghost" (click)="closeForm()">{{ 'formPages.cancel' | translate }}</button>
       </div>
     </div>
   </div>

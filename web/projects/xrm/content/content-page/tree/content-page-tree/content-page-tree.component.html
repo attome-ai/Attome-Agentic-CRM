@@ -1,7 +1,7 @@
 <div class="cpt">
   <div class="cpt-search">
     <i class="las la-search"></i>
-    <input type="text" placeholder="Search pages…"
+    <input type="text" [placeholder]="'pages.searchPages' | translate"
            [ngModel]="searchInput()" (ngModelChange)="onSearchChange($event)" />
   </div>
 
@@ -21,7 +21,7 @@
           <span class="cpt-status" [class]="'cpt-status-' + page.status">{{ page.status }}</span>
         </li>
       } @empty {
-        <li class="cpt-empty">No pages match "{{ searchQuery() }}".</li>
+        <li class="cpt-empty">{{ 'pages.noPagesMatch' | translate: { searchQuery: searchQuery() } }}</li>
       }
     </ul>
   } @else {
@@ -30,7 +30,7 @@
         <ng-container *ngTemplateOutlet="nodeTpl; context: { $implicit: page }" />
       }
       @if (loadedRoot() && childrenOf(null).length === 0) {
-        <li class="cpt-empty">No pages yet.</li>
+        <li class="cpt-empty">{{ 'pages.noPagesYet' | translate }}</li>
       }
     </ul>
   }
@@ -64,8 +64,8 @@
   @if (menu(); as m) {
     <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
     <div class="cpt-menu" [style.left.px]="m.x" [style.top.px]="m.y" (click)="$event.stopPropagation()">
-      <button type="button" (click)="startMove(m.page)"><i class="las la-arrows-alt"></i> Move…</button>
-      <button type="button" class="cpt-danger" (click)="remove(m.page)"><i class="las la-trash"></i> Delete</button>
+      <button type="button" (click)="startMove(m.page)"><i class="las la-arrows-alt"></i> {{ 'pages.move' | translate }}</button>
+      <button type="button" class="cpt-danger" (click)="remove(m.page)"><i class="las la-trash"></i> {{ 'formPages.delete' | translate }}</button>
     </div>
   }
 </div>

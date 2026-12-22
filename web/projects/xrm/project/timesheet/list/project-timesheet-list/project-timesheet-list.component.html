@@ -1,13 +1,13 @@
 <div class="ts-page">
   <div class="ts-header">
     <div>
-      <h2>Timesheets</h2>
-      <p class="ts-subtitle">Weekly timesheets — submit your own, approve or reject someone else's.</p>
+      <h2>{{ 'pages.timesheets' | translate }}</h2>
+      <p class="ts-subtitle">{{ 'pages.weeklyTimesheetsSubmitYourOwnApprove' | translate }}</p>
     </div>
     <div class="ts-filters">
       @for (opt of statusOptions; track opt) {
         <button type="button" class="ts-filter-btn" [class.ts-filter-active]="statusFilter() === opt" (click)="setStatusFilter(opt)">
-          {{ opt }}
+          {{ ('formPages.states.' + opt) | translate }}
         </button>
       }
     </div>
@@ -16,21 +16,21 @@
   @if (note()) { <p class="ts-note">{{ note() }}</p> }
 
   @if (loading()) {
-    <p class="ts-state-msg">Loading timesheets…</p>
+    <p class="ts-state-msg">{{ 'pages.loadingTimesheets' | translate }}</p>
   } @else if (error()) {
     <p class="ts-state-msg ts-state-error">{{ error() }}</p>
   } @else if (rows().length === 0) {
-    <p class="ts-state-msg">No timesheets match this filter.</p>
+    <p class="ts-state-msg">{{ 'pages.noTimesheetsMatchThisFilter' | translate }}</p>
   } @else {
     <div class="ts-table-wrap">
       <table class="ts-table">
         <thead>
           <tr>
-            <th>Week Start</th>
-            <th>User</th>
-            <th>Status</th>
-            <th>Approved By</th>
-            <th>Approved At</th>
+            <th>{{ 'pages.weekStart' | translate }}</th>
+            <th>{{ 'formPages.user' | translate }}</th>
+            <th>{{ 'formPages.status' | translate }}</th>
+            <th>{{ 'pages.approvedBy' | translate }}</th>
+            <th>{{ 'pages.approvedAt' | translate }}</th>
             <th></th>
           </tr>
         </thead>
@@ -39,16 +39,16 @@
             <tr>
               <td>{{ weekStart(r) ? (weekStart(r) | date:'mediumDate') : '—' }}</td>
               <td class="ts-mono">{{ shortId(r.data['user_id']) }}</td>
-              <td><span class="ts-badge" [class]="'ts-badge-' + status(r)">{{ status(r) }}</span></td>
+              <td><span class="ts-badge" [class]="'ts-badge-' + status(r)">{{ ('formPages.states.' + status(r)) | translate }}</span></td>
               <td class="ts-mono">{{ shortId(r.data['approved_by']) }}</td>
               <td>{{ approvedAt(r) ? (approvedAt(r) | date:'medium') : '—' }}</td>
               <td class="ts-actions">
                 @if (status(r) === 'draft') {
-                  <button type="button" class="ts-btn ts-btn-primary" [disabled]="decidingId() === r.id" (click)="submit(r)">Submit</button>
+                  <button type="button" class="ts-btn ts-btn-primary" [disabled]="decidingId() === r.id" (click)="submit(r)">{{ 'pages.submit' | translate }}</button>
                 }
                 @if (status(r) === 'submitted') {
-                  <button type="button" class="ts-btn ts-btn-approve" [disabled]="decidingId() === r.id" (click)="approve(r)">Approve</button>
-                  <button type="button" class="ts-btn ts-btn-reject" [disabled]="decidingId() === r.id" (click)="reject(r)">Reject</button>
+                  <button type="button" class="ts-btn ts-btn-approve" [disabled]="decidingId() === r.id" (click)="approve(r)">{{ 'pages.approve' | translate }}</button>
+                  <button type="button" class="ts-btn ts-btn-reject" [disabled]="decidingId() === r.id" (click)="reject(r)">{{ 'pages.reject' | translate }}</button>
                 }
               </td>
             </tr>

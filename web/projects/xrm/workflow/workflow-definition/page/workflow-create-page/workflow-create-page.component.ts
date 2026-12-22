@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { ApiError, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, TranslatePipe } from '@attome/base';
 import { entityFormRoute } from '@attome/xrm/core/entity';
 
 import { WorkflowAdminService } from '../../../services/workflow-admin.service';
@@ -30,6 +30,7 @@ import { WorkflowAdminService } from '../../../services/workflow-admin.service';
   templateUrl: './workflow-create-page.component.html',
 })
 export class WorkflowCreatePageComponent {
+  private readonly lang = inject(LangService);
   private readonly svc    = inject(WorkflowAdminService);
   private readonly router = inject(Router);
 
@@ -49,10 +50,10 @@ export class WorkflowCreatePageComponent {
     const name        = this.name.trim();
     const logicalname = this.logicalname.trim().toLowerCase();
 
-    if (!name)        { this.error.set('Name is required.'); return; }
-    if (!logicalname) { this.error.set('Logical name is required.'); return; }
+    if (!name)        { this.error.set(this.lang.translate('recordTools.nameRequired')); return; }
+    if (!logicalname) { this.error.set(this.lang.translate('recordTools.logicalNameRequired')); return; }
     if (!/^[a-z0-9_-]+$/.test(logicalname)) {
-      this.error.set('Logical name must be lowercase letters, digits, hyphens, or underscores.');
+      this.error.set(this.lang.translate('recordTools.logicalNameShape'));
       return;
     }
 

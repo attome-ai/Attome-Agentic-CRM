@@ -108,7 +108,7 @@ export class MyScheduleComponent implements OnInit {
       },
       error: (e: ApiError) => {
         this.loading.set(false);
-        this.error.set(this.lang.errorText(e));
+        this.error.set(e.status === 404 ? this.lang.translate('appNotInstalled') : this.lang.errorText(e));
       },
     });
   }

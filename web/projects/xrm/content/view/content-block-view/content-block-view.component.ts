@@ -2,7 +2,7 @@ import {
   ChangeDetectionStrategy, Component, computed, effect, inject, input, signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ApiError, SdkService, AuthService } from '@attome/base';
+import { TranslatePipe, ApiError, SdkService, AuthService } from '@attome/base';
 import { QueryService } from '@attome/xrm/core/query/data';
 import { QueryColumnDef } from '@attome/xrm/core/query/data';
 import { Block } from '../services/content-public.service';
@@ -41,7 +41,7 @@ interface QueryRow { columns: QueryColumnDef[]; records: Record<string, unknown>
   standalone: true,
   // Self-imported: the `columns` case recurses into `ContentBlockViewComponent`
   // for each nested block.
-  imports: [FormsModule, ContentBlockViewComponent],
+  imports: [TranslatePipe, FormsModule, ContentBlockViewComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./content-block-view.component.css'],
   templateUrl: './content-block-view.component.html',

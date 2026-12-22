@@ -29,7 +29,8 @@ h2 { margin:0 0 5px; font-size:18px; }
 .settings-list { display:flex; flex-direction:column; gap:14px; }
 .setting-row { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:14px 16px; border:1px solid var(--color-border); border-radius:10px; background:var(--color-bg); }
 .setting-copy { display:flex; flex-direction:column; gap:4px; min-width:0; }
-.setting-copy strong { font-size:13px; font-family:var(--font-mono,monospace); }
+.setting-copy strong { font-size:14px; }
+.setting-copy code { color:var(--color-text-secondary); font-size:11px; align-self:flex-start; }
 .setting-copy small { color:var(--color-text-secondary); font-size:12px; line-height:1.45; max-width:520px; }
 .source-badge { align-self:flex-start; margin-top:2px; font-size:10px; padding:2px 8px; border-radius:999px; background:var(--color-bg-alt); color:var(--color-text-secondary); }
 .source-badge.is-override { background:color-mix(in srgb,var(--color-accent) 16%,transparent); color:var(--color-accent); }
@@ -39,3 +40,14 @@ h2 { margin:0 0 5px; font-size:18px; }
 .row-status { display:flex; align-items:center; gap:5px; font-size:11px; color:var(--color-accent); min-width:16px; }
 .row-status.error { color:#ef4444; }
 @media (max-width:760px) { .style-options{grid-template-columns:1fr}.settings-page{padding:22px 16px}.section-heading{flex-direction:column}.saved{align-self:flex-start}.setting-row{flex-direction:column;align-items:flex-start} }
+.settings-search { display:block; margin-top:20px; }
+.settings-search + .setting-section { margin-top:20px; }
+.settings-search input { width:100%; box-sizing:border-box; padding:10px 14px; border:1px solid var(--color-border); border-radius:10px; background:var(--color-bg-alt); color:inherit; }
+.setting-row.wide { flex-direction:column; align-items:stretch; }
+.setting-row.wide .setting-control { flex-direction:column; align-items:stretch; }
+.visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.show-keys { display:flex; align-items:center; gap:8px; margin-top:12px; color:var(--color-text-secondary); font-size:13px; }
+.settings-page > .show-keys + .setting-section { margin-top:20px; }
+.value-actions { display:flex; gap:8px; }
+.value-actions button { min-height:36px; padding:6px 16px; border:1px solid var(--color-border); border-radius:8px; background:transparent; color:inherit; font:inherit; cursor:pointer; }
+.value-actions .primary { border-color:var(--color-accent); background:var(--color-accent); color:var(--color-on-accent,#fff); }

@@ -3,17 +3,12 @@
     <div class="policy-notice" role="note">
       <i class="las la-shield-alt" aria-hidden="true"></i>
       <div>
-        <strong>This policy only ever narrows.</strong>
+        <strong>{{ 'formPages.thisPolicyOnlyEverNarrows' | translate }}</strong>
         <p>
-          Every invocation still checks the licence, the caller's own privileges, the session's risk
-          ceiling and the gate. Nothing ticked on this form can add a privilege, raise the ceiling,
-          bypass the gate or make an unlicensed module available — a grant contributes the allow-list
-          term and nothing else.
+          {{ 'formPages.everyInvocationStillChecksTheLicence' | translate }}
         </p>
         <p>
-          Saving applies to sessions started after this save. A session that is already running keeps
-          the ceiling and the grants it started with; pause or kill it on the Live Sessions screen to
-          stop it now.
+          {{ 'formPages.savingAppliesToSessionsStartedAfter' | translate }}
         </p>
       </div>
     </div>
@@ -23,7 +18,7 @@
     <section class="xf-section">
       <div class="xf-section-header">
         <div class="xf-section-icon"><i class="las la-list-alt" aria-hidden="true"></i></div>
-        <div class="xf-section-meta"><h2 class="xf-section-title">Identity &amp; ceiling</h2></div>
+        <div class="xf-section-meta"><h2 class="xf-section-title">{{ 'formPages.identityCeiling' | translate }}</h2></div>
       </div>
       <div class="xf-section-body">
         <div class="xf-grid-2">
@@ -38,10 +33,9 @@
       <div class="xf-section-header">
         <div class="xf-section-icon"><i class="las la-tachometer-alt" aria-hidden="true"></i></div>
         <div class="xf-section-meta">
-          <h2 class="xf-section-title">Session budgets</h2>
+          <h2 class="xf-section-title">{{ 'formPages.sessionBudgets' | translate }}</h2>
           <p class="xf-section-desc">
-            Hard limits on a session started under this policy. They narrow what the ceiling and the
-            allow-list already permit; they never widen either.
+            {{ 'formPages.hardLimitsOnASessionStarted' | translate }}
           </p>
         </div>
       </div>
@@ -58,11 +52,9 @@
       <div class="xf-section-header">
         <div class="xf-section-icon"><i class="las la-shield-alt" aria-hidden="true"></i></div>
         <div class="xf-section-meta">
-          <h2 class="xf-section-title">Capabilities</h2>
+          <h2 class="xf-section-title">{{ 'formPages.capabilities' | translate }}</h2>
           <p class="xf-section-desc">
-            The policy's explicit allow-list. Left unrestricted, the session's ceiling and the
-            budgets are what bound it; restricted, only the ids ticked here (plus any pack below) may
-            be invoked at all.
+            {{ 'formPages.thePolicysExplicitAllowListLeft' | translate }}
           </p>
         </div>
       </div>
@@ -74,21 +66,18 @@
                    (change)="onRestrictActionsChange($any($event.target).checked)" />
             <span class="xf-switch-pill"></span>
             <span class="xf-switch-content">
-              <span class="xf-switch-label">Restrict to the selected list</span>
-              <span class="xf-switch-desc">On: only the ids ticked below may be invoked. Off: this policy is not narrowed by a list at all.</span>
+              <span class="xf-switch-label">{{ 'formPages.restrictToTheSelectedList' | translate }}</span>
+              <span class="xf-switch-desc">{{ 'formPages.onOnlyTheIdsTickedBelow' | translate }}</span>
             </span>
           </label>
 
           @if (restrictActions()) {
             <p class="policy-hint">
-              Restricted. An empty selection here is a real posture — it grants <strong>nothing</strong>,
-              which is not the same as turning this off.
+              {{ 'formPages.restrictedAnEmptySelectionHereIs' | translate }} <strong>{{ 'formPages.nothing' | translate }}</strong>{{ 'formPages.whichIsNotTheSameAs' | translate }}
             </p>
           } @else {
             <p class="policy-hint policy-hint--warn">
-              Not narrowed by a list: whatever the ceiling permits is what a session started under this
-              policy may invoke, bounded by the budgets and the gate. The ticks below are kept only so
-              that turning this back on does not lose them.
+              {{ 'formPages.notNarrowedByAListWhatever' | translate }}
             </p>
           }
 
@@ -102,10 +91,7 @@
             (selectionChange)="onActionSelectionChange($event)" />
 
           <p class="policy-hint">
-            A Consequential action never auto-executes for an agent — it is four-eyes approved
-            whatever this policy says. Granting an id here only contributes the allow-list term: the
-            licence, the caller's own privileges, the session's ceiling and the gate all still apply
-            to every invocation.
+            {{ 'formPages.aConsequentialActionNeverAutoExecutes' | translate }}
           </p>
         }
       </div>
@@ -115,38 +101,34 @@
       <div class="xf-section-header">
         <div class="xf-section-icon"><i class="las la-layer-group" aria-hidden="true"></i></div>
         <div class="xf-section-meta">
-          <h2 class="xf-section-title">Capability packs</h2>
+          <h2 class="xf-section-title">{{ 'formPages.capabilityPacks' | translate }}</h2>
           <p class="xf-section-desc">
-            The effective allow-list of a session started under this policy is the <strong>union</strong>
-            of the packs referenced here and the ids ticked above; that union is then intersected with
-            every other constraint — the licence, the caller's own privileges, the ceiling, the budgets
-            and the gate. A pack grants and never authorizes, and can never raise the ceiling.
+            {{ 'formPages.theEffectiveAllowListOfA' | translate }} <strong>{{ 'formPages.union' | translate }}</strong>
+            {{ 'formPages.ofThePacksReferencedHereAnd' | translate }}
           </p>
           <p class="xf-section-desc">
-            Resolution happens when a session <strong>starts</strong>. Editing or deleting a pack never
-            reaches a session that is already running — pause or kill it on the Live Sessions screen.
+            {{ 'formPages.resolutionHappensWhenASession' | translate }} <strong>{{ 'formPages.starts' | translate }}</strong>{{ 'formPages.editingOrDeletingAPackNever' | translate }}
           </p>
         </div>
         <a class="xf-btn xf-btn-secondary xf-btn-sm xf-section-header-action"
-           [routerLink]="['/xrm/ai_capability_pack/form']">New capability pack</a>
+           [routerLink]="['/xrm/ai_capability_pack/form']">{{ 'formPages.newCapabilityPack' | translate }}</a>
       </div>
       <div class="xf-section-body">
         @if (!packsLoaded()) {
-          <p class="policy-hint" role="status">Loading capability packs…</p>
+          <p class="policy-hint" role="status">{{ 'formPages.loadingCapabilityPacks' | translate }}</p>
         } @else if (packs().length === 0) {
           <p class="xf-empty">
-            No capability packs are defined on this deployment yet. Create one to reuse a set of action
-            ids across policies.
+            {{ 'formPages.noCapabilityPacksAreDefinedOn' | translate }}
           </p>
         } @else {
           <div class="xf-table-wrap">
             <table class="xf-table ref-table">
               <thead>
                 <tr>
-                  <th scope="col">Reference</th>
-                  <th scope="col">Description</th>
-                  <th scope="col">Action ids granted</th>
-                  <th scope="col">Edit</th>
+                  <th scope="col">{{ 'formPages.reference' | translate }}</th>
+                  <th scope="col">{{ 'formPages.description' | translate }}</th>
+                  <th scope="col">{{ 'formPages.actionIdsGranted' | translate }}</th>
+                  <th scope="col">{{ 'formPages.edit' | translate }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -166,7 +148,7 @@
                     <td class="xf-cell-muted">{{ packActionCount(pack) }}</td>
                     <td class="xf-cell-actions">
                       <a class="ref-link" [routerLink]="['/xrm/ai_capability_pack/form']"
-                         [queryParams]="{ id: pack.id }">Edit</a>
+                         [queryParams]="{ id: pack.id }">{{ 'formPages.edit' | translate }}</a>
                     </td>
                   </tr>
                 }
@@ -181,11 +163,9 @@
       <div class="xf-section-header">
         <div class="xf-section-icon"><i class="las la-book" aria-hidden="true"></i></div>
         <div class="xf-section-meta">
-          <h2 class="xf-section-title">Knowledge sources</h2>
+          <h2 class="xf-section-title">{{ 'formPages.knowledgeSources' | translate }}</h2>
           <p class="xf-section-desc">
-            Retrieval evaluates the caller's live visibility first — what they may already read — and
-            then this scope. The selection may only ever <strong>narrow</strong> that: it can never grant
-            access to a source the caller could not already see.
+            {{ 'formPages.retrievalEvaluatesTheCallersLiveVisibility' | translate }} <strong>{{ 'formPages.narrow' | translate }}</strong> {{ 'formPages.thatItCanNeverGrantAccess' | translate }}
           </p>
         </div>
       </div>
@@ -197,35 +177,32 @@
                    (change)="onRestrictSourcesChange($any($event.target).checked)" />
             <span class="xf-switch-pill"></span>
             <span class="xf-switch-content">
-              <span class="xf-switch-label">Restrict retrieval to the selected sources</span>
-              <span class="xf-switch-desc">On: retrieval is scoped to the sources ticked below. Off: no narrowing from this policy.</span>
+              <span class="xf-switch-label">{{ 'formPages.restrictRetrievalToTheSelectedSources' | translate }}</span>
+              <span class="xf-switch-desc">{{ 'formPages.onRetrievalIsScopedToThe' | translate }}</span>
             </span>
           </label>
 
           @if (restrictSources()) {
             <p class="policy-hint">
-              Restricted. An empty selection here is a real posture — a session started under this
-              policy retrieves from <strong>nothing</strong>, which is not the same as turning this off.
+              {{ 'formPages.restrictedAnEmptySelectionHereIs2' | translate }} <strong>{{ 'formPages.nothing' | translate }}</strong>{{ 'formPages.whichIsNotTheSameAs' | translate }}
             </p>
           } @else {
             <p class="policy-hint policy-hint--warn">
-              Not narrowed: this policy puts no scope on retrieval, so the caller's own visibility is
-              the only bound. The ticks below are kept only so that turning this back on does not lose
-              them.
+              {{ 'formPages.notNarrowedThisPolicyPutsNo' | translate }}
             </p>
           }
 
           @if (!sourcesLoaded()) {
-            <p class="policy-hint" role="status">Loading knowledge sources…</p>
+            <p class="policy-hint" role="status">{{ 'formPages.loadingKnowledgeSources' | translate }}</p>
           } @else if (sources().length === 0) {
-            <p class="xf-empty">No knowledge data sources are available on this deployment.</p>
+            <p class="xf-empty">{{ 'formPages.noKnowledgeDataSourcesAreAvailable' | translate }}</p>
           } @else {
             <div class="xf-table-wrap">
               <table class="xf-table ref-table">
                 <thead>
                   <tr>
-                    <th scope="col">Reference</th>
-                    <th scope="col">Source id</th>
+                    <th scope="col">{{ 'formPages.reference' | translate }}</th>
+                    <th scope="col">{{ 'formPages.sourceId' | translate }}</th>
                   </tr>
                 </thead>
                 <tbody>

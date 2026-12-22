@@ -9,8 +9,8 @@
     aria-autocomplete="list"
     aria-controls="omni-listbox"
     [attr.aria-activedescendant]="activeId()"
-    [attr.aria-label]="label()"
-    [placeholder]="placeholder()"
+    [attr.aria-label]="label() ?? ('recordTools.searchRecords' | translate)"
+    [placeholder]="placeholder() ?? ('recordTools.search' | translate)"
     [value]="query()"
     (input)="onInput($any($event.target).value)"
     (keydown)="onKeydown($event)" />
@@ -28,7 +28,7 @@
         </p>
       }
 
-      <div id="omni-listbox" role="listbox" [attr.aria-label]="label()">
+      <div id="omni-listbox" role="listbox" [attr.aria-label]="label() ?? ('recordTools.searchRecords' | translate)">
         @for (group of groups(); track group.entity) {
           <!-- Presentational grouping only: group order follows the best
                hit's rank, never the entity name. -->

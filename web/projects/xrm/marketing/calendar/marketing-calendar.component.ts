@@ -311,7 +311,7 @@ export class MarketingCalendarComponent {
           actual: num(l.data['actual']),
         })));
       },
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(e.status === 404 ? this.lang.translate('appNotInstalled') : this.lang.errorText(e)),
     });
   }
 }

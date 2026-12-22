@@ -26,6 +26,28 @@ import { ConflictChoices } from '@attome/xrm/core/entity/kit';
 import { fieldValidators } from '@attome/xrm/core/entity/kit';
 import { actionAllowed } from '@attome/xrm/core/entity/kit';
 
+/** The section names the product's own forms use. */
+const SECTION_KEYS: Readonly<Record<string, string>> = {
+  Review: 'recordTools.section_review',
+  Evaluation: 'recordTools.section_evaluation',
+  'Knowledge items': 'recordTools.section_knowledge',
+  General: 'xrmForm.sectionTabs.general',
+  Details: 'xrmForm.sectionTabs.details',
+  'Privilege Grants': 'xrmForm.sectionTabs.grants',
+  'Record Access': 'xrmForm.sectionTabs.access',
+  Assignments: 'xrmForm.sectionTabs.assignments',
+  'Sign-in': 'xrmForm.sectionTabs.signIn',
+  Notes: 'xrmForm.sectionTabs.notes',
+  Identity: 'xrmForm.sectionTabs.identity',
+  'Provider & Deployment': 'xrmForm.sectionTabs.provider',
+  'Model Capabilities': 'xrmForm.sectionTabs.capabilities',
+  Cost: 'xrmForm.sectionTabs.cost',
+  'Lifecycle & Governance': 'xrmForm.sectionTabs.governance',
+  Users: 'xrmForm.sectionTabs.users',
+  Teams: 'xrmForm.sectionTabs.teams',
+  Roles: 'xrmForm.sectionTabs.roles',
+};
+
 /**
  * How long the post-save tick holds before the submit button returns to its
  * idle "Update" label. Long enough to be read after the eye moves back to the
@@ -218,11 +240,16 @@ export abstract class EngineFormBase implements OnInit {
   protected defineTabs(): XrmFormTabDef[] {
     return [{ id: 'general', label: 'General', icon: 'las la-list-alt' }];
   }
-  readonly tabs = computed<XrmFormTabDef[]>(() => withGoldenTab(
-    this.defineTabs(),
-    this.schema()?.is_master === true,
-    key => this.formInjector.get(LangService).translate(key),
-  ));
+  readonly tabs = computed<XrmFormTabDef[]>(() => {
+    const lang = this.formInjector.get(LangService);
+    const translate = (key: string) => lang.translate(key);
+    // The product's own section names come in the reader's language; any other stays as written.
+    const named = this.defineTabs().map(tab => {
+      const key = Object.hasOwn(SECTION_KEYS, tab.label) ? SECTION_KEYS[tab.label] : null;
+      return key ? { ...tab, label: translate(key) } : tab;
+    });
+    return withGoldenTab(named, this.schema()?.is_master === true, translate);
+  });
   readonly activeTab = signal('general');
 
   // ── Services ──────────────────────────────────────────────────────────────
@@ -380,6 +407,7 @@ export abstract class EngineFormBase implements OnInit {
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
   ngOnInit(): void {
+    this.followLanguage();
     this.svc.getSchema(this.entityLogicalName).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: schema => {
         this.schema.set(schema);
@@ -399,6 +427,22 @@ export abstract class EngineFormBase implements OnInit {
       },
       error: () => this.loading.set(false),
     });
+  }
+
+  /** The field labels come in one language, so a language chosen while the form
+   * is open (or applied just after it opened) fetches them again. What the
+   * person typed stays: only the labels are replaced. */
+  private followLanguage(): void {
+    const lang = this.formInjector.get(LangService);
+    let shown = lang.current();
+    effect(onCleanup => {
+      const wanted = lang.current();
+      if (wanted === shown) return;
+      shown = wanted;
+      const sub = untracked(() => this.svc.getSchema(this.entityLogicalName)
+        .subscribe({ next: schema => this.schema.set(schema), error: () => undefined }));
+      onCleanup(() => sub.unsubscribe());
+    }, { injector: this.formInjector });
   }
 
   /** Y8-T8: the entity's design changed on the server while this form was open. */

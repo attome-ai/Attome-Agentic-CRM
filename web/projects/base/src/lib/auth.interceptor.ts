@@ -3,7 +3,8 @@ import { Injectable, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { Observable, catchError, finalize, shareReplay, switchMap, throwError } from 'rxjs';
 import { ATTOME_CONFIG } from './config';
-import { AuthService } from './auth.service';
+import { AuthService, isTransient } from './auth.service';
+import type { ApiError } from './types';
 
 function isIdempotent(req: HttpRequest<unknown>): boolean {
   return req.method === 'GET' || req.method === 'HEAD';
@@ -201,6 +202,8 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
 
       return coordinator.run(() => auth.refreshSession().pipe(
         catchError(refreshErr => {
+          // A busy or unreachable server has not said the session ended.
+          if (isTransient(refreshErr as ApiError)) return throwError(() => refreshErr);
           auth.clearSession();
           if (!isSessionBootstrapEndpoint(req.url)) {
             router.navigate([loginRoute], { queryParams: { returnUrl: router.url } });

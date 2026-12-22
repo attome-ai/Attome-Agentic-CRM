@@ -40,8 +40,8 @@
                   <i class="las" [class.la-shield-alt]="item.kind === 'business'" [class.la-code]="item.kind !== 'business'"></i>
                 </span>
                 <span class="item-copy">
-                  <strong>{{ label(item) }}</strong>
-                  <small>{{ item.entity_logicalname }} · {{ audienceText(item) }}</small>
+                  <strong>{{ label(item) | shippedName }}</strong>
+                  <small>{{ item.entity_logicalname | entityName }} · {{ audienceText(item) }}</small>
                   <small>{{ policyText(item) }}</small>
                 </span>
                 <span class="item-tags">

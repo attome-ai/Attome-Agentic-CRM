@@ -1,13 +1,14 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { Router } from '@angular/router';
-import { Observable, catchError, from, map, of, shareReplay, switchMap, tap } from 'rxjs';
+import { Observable, catchError, defer, firstValueFrom, from, map, of, retry, shareReplay, switchMap, tap, throwError, timer } from 'rxjs';
 import { SdkService } from './sdk.service';
 import { ConditionalCache } from './conditional-cache';
 import { PASSKEY_BROWSER } from './passkey';
 import { ATTOME_CONFIG } from './config';
 import {
   Ack,
+  ApiError,
   ApiKeyCreated,
   AuthResponse,
   CreateApiKeyRequest,
@@ -40,6 +41,14 @@ export interface PowChallenge {
   difficulty: number;
   /** Unix seconds. */
   expires_at: number;
+}
+
+/** The waits between attempts at a session check the server did not answer. */
+export const SESSION_RETRY_MS: readonly number[] = [1_000, 3_000, 6_000];
+
+/** An answer that says nothing about the request: too busy, broken or unreachable. */
+export function isTransient(e: ApiError): boolean {
+  return e.status === 0 || e.status === 429 || e.status >= 500;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -306,7 +315,9 @@ export class AuthService {
    * P-session-refresh-hardening (D-129) — the sole source of "am I logged
    * in" truth. Resolves the in-memory session from the server, never from a
    * client-side marker. A failure (no live session cookie) is an expected,
-   * non-error outcome — resolves `null`, doesn't throw.
+   * non-error outcome — resolves `null`, doesn't throw. A busy or unreachable
+   * server (429, 5xx, no answer) says nothing about the session, so it is asked
+   * again before the person is treated as signed out.
    *
    * Prefer `sessionReady()`, which de-duplicates this across the app
    * initializer and every guard. Call this directly only to force a fresh
@@ -314,6 +325,10 @@ export class AuthService {
    */
   bootstrapSession(): Observable<Session | null> {
     return this.sdk.get<SessionInfo>('/api/v1/auth/session').pipe(
+      retry({
+        count: SESSION_RETRY_MS.length,
+        delay: (e: ApiError, attempt) => isTransient(e) ? timer(SESSION_RETRY_MS[attempt - 1]) : throwError(() => e),
+      }),
       map(res => {
         const session: Session = { userId: res.user_id, loggedIn: true };
         this._session.set(session);
@@ -334,9 +349,15 @@ export class AuthService {
    * call this directly.
    */
   refreshSession(): Observable<AuthResponse> {
-    return this.sdk.post<AuthResponse>('/api/v1/auth/refresh', { body: {} }).pipe(
-      tap(res => this.setSession(res.user_id)),
-    );
+    const send = this.sdk.post<AuthResponse>('/api/v1/auth/refresh', { body: {} });
+    // Every open tab shares one refresh cookie, and it works once: two tabs
+    // renewing together would sign the slower one out. They take turns, so the
+    // second sends the cookie the first one received.
+    const locks = globalThis.navigator?.locks;
+    const inTurn = locks
+      ? defer(() => locks.request('attome-session-refresh', () => firstValueFrom(send)))
+      : send;
+    return inTurn.pipe(tap(res => this.setSession(res.user_id)));
   }
 
   /**

@@ -1,54 +1,53 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { AuthService, ApiError, LangService } from '@attome/base';
+import { TranslatePipe, AuthService, ApiError, LangService } from '@attome/base';
 
 @Component({
   selector:   'app-register',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [ReactiveFormsModule, RouterLink],
+  imports:    [TranslatePipe, ReactiveFormsModule, RouterLink],
   template: `
     <div class="auth-page">
       <div class="auth-card">
         <div class="auth-logo">
           <span class="logo-mark">A</span>
-          <h1>Attome</h1>
+          <h1>{{ 'shellPages.attome' | translate }}</h1>
         </div>
 
         @if (mode() === 'disabled') {
-          <h2>Registration is closed</h2>
+          <h2>{{ 'shellPages.registrationIsClosed' | translate }}</h2>
           <p class="subtitle">
-            This deployment doesn't accept self-service sign-ups. Ask your
-            administrator to create an account for you.
+            {{ 'shellPages.thisDeploymentDoesntAcceptSelfService' | translate }}
           </p>
           <p class="auth-link">
-            Already have an account? <a routerLink="/xrm/login">Sign in</a>
+            {{ 'shellPages.alreadyHaveAnAccount' | translate }} <a routerLink="/xrm/login">{{ 'shellPages.signIn' | translate }}</a>
           </p>
         } @else {
-          <h2>Create account</h2>
+          <h2>{{ 'shellPages.createAccount' | translate }}</h2>
           <p class="subtitle">
-            {{ mode() === 'invite' ? 'Finish setting up the account you were invited to.' : 'Get started for free' }}
+            {{ mode() === 'invite' ? ('shellPages.finishSettingUpTheAccountYou' | translate) : ('shellPages.getStartedForFree' | translate) }}
           </p>
 
           <form [formGroup]="form" (ngSubmit)="submit()">
             <div class="field">
-              <label for="email">Email</label>
+              <label for="email">{{ 'shellPages.email' | translate }}</label>
               <input id="email" type="email" formControlName="email"
                      placeholder="you@example.com" autocomplete="email" />
             </div>
 
             <div class="field">
-              <label for="password">Password</label>
+              <label for="password">{{ 'shellPages.password' | translate }}</label>
               <input id="password" type="password" formControlName="password"
-                     placeholder="Min 12 characters" autocomplete="new-password" />
+                     [placeholder]="'shellPages.min12Characters' | translate" autocomplete="new-password" />
             </div>
 
             @if (mode() === 'invite') {
               <div class="field">
-                <label for="invitation_token">Invitation code</label>
+                <label for="invitation_token">{{ 'shellPages.invitationCode' | translate }}</label>
                 <input id="invitation_token" type="text" formControlName="invitation_token"
-                       placeholder="Paste the code from your invitation email" />
+                       [placeholder]="'shellPages.pasteTheCodeFromYourInvitation' | translate" />
               </div>
             }
 
@@ -57,12 +56,12 @@ import { AuthService, ApiError, LangService } from '@attome/base';
             }
 
             <button type="submit" class="btn-submit" [disabled]="loading()">
-              {{ loading() ? 'Creating account…' : 'Create account' }}
+              {{ loading() ? ('shellPages.creatingAccount' | translate) : ('shellPages.createAccount' | translate) }}
             </button>
           </form>
 
           <p class="auth-link">
-            Already have an account? <a routerLink="/xrm/login">Sign in</a>
+            {{ 'shellPages.alreadyHaveAnAccount' | translate }} <a routerLink="/xrm/login">{{ 'shellPages.signIn' | translate }}</a>
           </p>
         }
       </div>

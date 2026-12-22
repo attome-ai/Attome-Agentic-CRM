@@ -427,6 +427,10 @@ async fn build_schema(
                     ) {
                         option_labels
                             .insert(value.to_owned(), Value::String(r.display_name.clone()));
+                    } else if let Some(shipped) =
+                        attome_core::common_labels::common_choice_label(value, requested_locale)
+                    {
+                        option_labels.insert(value.to_owned(), Value::String(shipped.to_owned()));
                     }
                 }
                 if !option_labels.is_empty()

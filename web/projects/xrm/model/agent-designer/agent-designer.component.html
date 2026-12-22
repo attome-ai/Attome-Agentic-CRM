@@ -87,7 +87,7 @@
         <select #lng id="ad-language" (change)="update({ language: lng.value })">
           <option value="" [selected]="draft().language === ''">{{ 'agentDesigner.languageAny' | translate }}</option>
           <option value="ar" [selected]="draft().language === 'ar'">العربية</option>
-          <option value="en" [selected]="draft().language === 'en'">English</option>
+          <option value="en" [selected]="draft().language === 'en'">{{ 'pages.english' | translate }}</option>
         </select>
         <p class="ad-muted">{{ 'agentDesigner.runtimeHint' | translate }}</p>
 

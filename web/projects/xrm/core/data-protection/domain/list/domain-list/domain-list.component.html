@@ -1,65 +1,64 @@
 <div class="page-header">
   <div>
-    <h2>Data Domains</h2>
+    <h2>{{ 'pages.dataDomains' | translate }}</h2>
     <p class="subtitle">
-      The accountability register — who owns each area of data. Assign entities to a
-      domain so it is answerable who is responsible for them.
+      {{ 'pages.theAccountabilityRegisterWhoOwnsEach' | translate }}
     </p>
   </div>
   <button class="btn-primary" (click)="toggleCreate()">
-    <i class="las la-plus"></i> New Domain
+    <i class="las la-plus"></i> {{ 'pages.newDomain' | translate }}
   </button>
 </div>
 
 @if (showCreate()) {
   <div class="create-panel">
-    <h3>New Data Domain</h3>
+    <h3>{{ 'pages.newDataDomain' | translate }}</h3>
     <div class="form-row-2">
       <div class="field">
-        <label for="dom-new-name">Name</label>
-        <input id="dom-new-name" [(ngModel)]="newName" placeholder="e.g. Customer" autocomplete="off">
+        <label for="dom-new-name">{{ 'formPages.name' | translate }}</label>
+        <input id="dom-new-name" [(ngModel)]="newName" [placeholder]="'pages.eGCustomer' | translate" autocomplete="off">
       </div>
       <div class="field">
-        <label for="dom-new-desc">Description <span class="hint">(optional)</span></label>
-        <input id="dom-new-desc" [(ngModel)]="newDescription" placeholder="what this domain covers" autocomplete="off">
+        <label for="dom-new-desc">{{ 'formPages.description' | translate }} <span class="hint">{{ 'formPages.optional' | translate }}</span></label>
+        <input id="dom-new-desc" [(ngModel)]="newDescription" [placeholder]="'pages.whatThisDomainCovers' | translate" autocomplete="off">
       </div>
     </div>
     <div class="form-row-2">
       <div class="field">
-        <label for="dom-new-steward">Steward user ID <span class="hint">(optional)</span></label>
+        <label for="dom-new-steward">{{ 'pages.stewardUserId' | translate }} <span class="hint">{{ 'formPages.optional' | translate }}</span></label>
         <input id="dom-new-steward" [(ngModel)]="newStewardRef" placeholder="uuid" autocomplete="off" class="mono-input">
       </div>
       <div class="field">
-        <label for="dom-new-deputy">Deputy user ID <span class="hint">(optional)</span></label>
+        <label for="dom-new-deputy">{{ 'pages.deputyUserId' | translate }} <span class="hint">{{ 'formPages.optional' | translate }}</span></label>
         <input id="dom-new-deputy" [(ngModel)]="newDeputyRef" placeholder="uuid" autocomplete="off" class="mono-input">
       </div>
     </div>
     @if (createError()) { <p class="error-msg">{{ createError() }}</p> }
     <div class="btn-row">
       <button class="btn-primary" (click)="create()" [disabled]="creating()">
-        {{ creating() ? 'Creating…' : 'Create Domain' }}
+        {{ creating() ? ('pages.creating' | translate) : ('pages.createDomain' | translate) }}
       </button>
-      <button class="btn-ghost" (click)="toggleCreate()">Cancel</button>
+      <button class="btn-ghost" (click)="toggleCreate()">{{ 'formPages.cancel' | translate }}</button>
     </div>
   </div>
 }
 
 @if (loading()) {
-  <p class="state-msg">Loading data domains…</p>
+  <p class="state-msg">{{ 'pages.loadingDataDomains' | translate }}</p>
 } @else if (error()) {
   <p class="error-msg">{{ error() }}</p>
 } @else if (domains().length === 0) {
-  <div class="empty-state"><p>No data domains yet. Create one to start assigning entities to a steward.</p></div>
+  <div class="empty-state"><p>{{ 'pages.noDataDomainsYetCreateOne' | translate }}</p></div>
 } @else {
   <div class="table-wrap">
     <table>
       <thead>
         <tr>
-          <th>Name</th>
-          <th>Description</th>
-          <th>Steward</th>
-          <th>Deputy</th>
-          <th>Updated</th>
+          <th>{{ 'formPages.name' | translate }}</th>
+          <th>{{ 'formPages.description' | translate }}</th>
+          <th>{{ 'pages.steward' | translate }}</th>
+          <th>{{ 'pages.deputy' | translate }}</th>
+          <th>{{ 'pages.updated' | translate }}</th>
           <th></th>
         </tr>
       </thead>
@@ -72,8 +71,8 @@
             <td class="cell-mono">{{ d.deputy_ref || '—' }}</td>
             <td class="cell-muted">{{ d.updated_at | date:'medium' }}</td>
             <td class="actions">
-              <button class="btn-sm" (click)="startAssign(d)">Assign Entities</button>
-              <button class="btn-sm btn-sm-accent" (click)="viewReport(d)">Report</button>
+              <button class="btn-sm" (click)="startAssign(d)">{{ 'pages.assignEntities' | translate }}</button>
+              <button class="btn-sm btn-sm-accent" (click)="viewReport(d)">{{ 'pages.report' | translate }}</button>
             </td>
           </tr>
           @if (assigningId() === d.id) {
@@ -83,18 +82,18 @@
                   <div class="form-row-1">
                     <div class="field">
                       <label for="assign-entities-{{ d.id }}">
-                        Entity logicalnames <span class="hint">(comma-separated)</span>
+                        {{ 'pages.entityLogicalnames' | translate }} <span class="hint">{{ 'pages.commaSeparated' | translate }}</span>
                       </label>
                       <input id="assign-entities-{{ d.id }}" [(ngModel)]="assignEntitiesInput"
-                             placeholder="e.g. contact, account" autocomplete="off">
+                             [placeholder]="'pages.eGContactAccount' | translate" autocomplete="off">
                     </div>
                   </div>
                   @if (assignError()) { <p class="error-msg">{{ assignError() }}</p> }
                   <div class="btn-row">
                     <button class="btn-primary" (click)="submitAssign(d)" [disabled]="assigning()">
-                      {{ assigning() ? 'Assigning…' : 'Assign' }}
+                      {{ assigning() ? ('formPages.assigning' | translate) : ('formPages.assign' | translate) }}
                     </button>
-                    <button class="btn-ghost" (click)="cancelAssign()">Cancel</button>
+                    <button class="btn-ghost" (click)="cancelAssign()">{{ 'formPages.cancel' | translate }}</button>
                   </div>
                 </div>
               </td>

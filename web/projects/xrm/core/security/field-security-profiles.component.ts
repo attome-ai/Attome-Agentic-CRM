@@ -38,48 +38,48 @@ import { OwnerLayerBadgeComponent } from '@attome/xrm/core/generic/components';
         </p>
       </div>
       <button class="btn-primary" (click)="toggleCreate()">
-        <i class="las la-plus"></i> New Profile
+        <i class="las la-plus"></i> {{ 'pages.newProfile' | translate }}
       </button>
     </div>
 
     @if (showCreate()) {
       <div class="create-panel">
-        <h3>New Profile</h3>
+        <h3>{{ 'pages.newProfile' | translate }}</h3>
         <div class="form-row-2">
           <div class="field">
-            <label for="fsp-new-name">Name</label>
+            <label for="fsp-new-name">{{ 'formPages.name' | translate }}</label>
             <input id="fsp-new-name" [(ngModel)]="newName" [placeholder]="'fieldSecurityProfiles.namePlaceholder' | translate" autocomplete="off">
           </div>
           <div class="field">
-            <label for="fsp-new-description">Description <span class="hint">(optional)</span></label>
+            <label for="fsp-new-description">{{ 'formPages.description' | translate }} <span class="hint">{{ 'formPages.optional' | translate }}</span></label>
             <input id="fsp-new-description" [(ngModel)]="newDescription" autocomplete="off">
           </div>
         </div>
         @if (createError()) { <p class="error-msg">{{ createError() }}</p> }
         <div class="btn-row">
           <button class="btn-primary" (click)="create()" [disabled]="creating()">
-            {{ creating() ? 'Creating…' : 'Create' }}
+            {{ creating() ? ('pages.creating' | translate) : ('pages.create' | translate) }}
           </button>
-          <button class="btn-ghost" (click)="toggleCreate()">Cancel</button>
+          <button class="btn-ghost" (click)="toggleCreate()">{{ 'formPages.cancel' | translate }}</button>
         </div>
       </div>
     }
 
     @if (loading()) {
-      <p class="state-msg">Loading profiles…</p>
+      <p class="state-msg">{{ 'pages.loadingProfiles' | translate }}</p>
     } @else if (error()) {
       <p class="error-msg">{{ error() }}</p>
     } @else if (profiles().length === 0) {
       <div class="empty-state">
-        <p>No field security profiles yet.</p>
+        <p>{{ 'pages.noFieldSecurityProfilesYet' | translate }}</p>
       </div>
     } @else {
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>Name</th>
-              <th>Description</th>
+              <th>{{ 'formPages.name' | translate }}</th>
+              <th>{{ 'formPages.description' | translate }}</th>
               <th></th>
             </tr>
           </thead>
@@ -90,7 +90,7 @@ import { OwnerLayerBadgeComponent } from '@attome/xrm/core/generic/components';
                 <td class="cell-muted">{{ p.description ?? '—' }}</td>
                 <td class="actions">
                   <button class="btn-sm" (click)="toggleDetail(p)">
-                    {{ selectedProfile()?.id === p.id ? 'Hide' : 'Manage' }}
+                    {{ selectedProfile()?.id === p.id ? ('pages.hide' | translate) : ('pages.manage' | translate) }}
                   </button>
                 </td>
               </tr>
@@ -99,14 +99,14 @@ import { OwnerLayerBadgeComponent } from '@attome/xrm/core/generic/components';
                   <td colspan="3">
                     <div class="detail-panel">
 
-                      <h4>Fields</h4>
+                      <h4>{{ 'pages.fields' | translate }}</h4>
                       <div class="form-row-2">
                         <div class="field">
-                          <label for="fsp-new-field-entity">Entity logicalname</label>
+                          <label for="fsp-new-field-entity">{{ 'pages.entityLogicalname' | translate }}</label>
                           <input id="fsp-new-field-entity" [(ngModel)]="newFieldEntity" [placeholder]="'fieldSecurityProfiles.entityPlaceholder' | translate" autocomplete="off">
                         </div>
                         <div class="field">
-                          <label for="fsp-new-field-name">Field logicalname</label>
+                          <label for="fsp-new-field-name">{{ 'pages.fieldLogicalname' | translate }}</label>
                           <input id="fsp-new-field-name" [(ngModel)]="newFieldName" [placeholder]="'fieldSecurityProfiles.fieldPlaceholder' | translate" autocomplete="off">
                         </div>
                       </div>
@@ -126,7 +126,7 @@ import { OwnerLayerBadgeComponent } from '@attome/xrm/core/generic/components';
                       </div>
                       <div class="btn-row">
                         <button class="btn-sm btn-primary" (click)="addField(p)" [disabled]="savingField()">
-                          {{ savingField() ? 'Saving…' : 'Grant Access' }}
+                          {{ savingField() ? ('formPages.saving' | translate) : ('pages.grantAccess' | translate) }}
                         </button>
                       </div>
                       @if (fieldError()) { <p class="error-msg">{{ fieldError() }}</p> }
@@ -134,15 +134,15 @@ import { OwnerLayerBadgeComponent } from '@attome/xrm/core/generic/components';
                       @if (profileFields().length > 0) {
                         <table class="nested-table">
                           <thead>
-                            <tr><th>Entity</th><th>Field</th><th>Can Read</th><th>Can Update</th><th></th></tr>
+                            <tr><th>{{ 'formPages.entity2' | translate }}</th><th>{{ 'pages.field2' | translate }}</th><th>{{ 'pages.canRead' | translate }}</th><th>{{ 'pages.canUpdate' | translate }}</th><th></th></tr>
                           </thead>
                           <tbody>
                             @for (f of profileFields(); track f.id) {
                               <tr>
                                 <td class="cell-mono">{{ f.entity_logicalname }}</td>
                                 <td class="cell-mono">{{ f.field_logicalname }}</td>
-                                <td>{{ f.can_read ? 'Yes' : 'No' }}</td>
-                                <td>{{ f.can_update ? 'Yes' : 'No' }}</td>
+                                <td>{{ f.can_read ? ('pages.yes' | translate) : 'No' }}</td>
+                                <td>{{ f.can_update ? ('pages.yes' | translate) : 'No' }}</td>
                                 <td class="actions">
                                   <button class="btn-sm btn-sm-danger" (click)="revokeField(p, f)">
                                     {{ 'fieldSecurityProfiles.revokeAll' | translate }}
@@ -154,12 +154,12 @@ import { OwnerLayerBadgeComponent } from '@attome/xrm/core/generic/components';
                         </table>
                       }
 
-                      <h4>Assign to Role</h4>
+                      <h4>{{ 'pages.assignToRole' | translate }}</h4>
                       <div class="form-row-2">
                         <div class="field">
-                          <label for="fsp-assign-role">Role</label>
+                          <label for="fsp-assign-role">{{ 'pages.role' | translate }}</label>
                           <select id="fsp-assign-role" [(ngModel)]="assignRoleId">
-                            <option value="" disabled>Select a role…</option>
+                            <option value="" disabled>{{ 'pages.selectARole' | translate }}</option>
                             @for (r of roles(); track r.id) {
                               <option [value]="r.id">{{ r.name }}</option>
                             }
@@ -168,7 +168,7 @@ import { OwnerLayerBadgeComponent } from '@attome/xrm/core/generic/components';
                       </div>
                       <div class="btn-row">
                         <button class="btn-sm btn-primary" (click)="assign(p)" [disabled]="assigning()">
-                          {{ assigning() ? 'Assigning…' : 'Assign' }}
+                          {{ assigning() ? ('formPages.assigning' | translate) : ('formPages.assign' | translate) }}
                         </button>
                       </div>
                       @if (assignError()) { <p class="error-msg">{{ assignError() }}</p> }

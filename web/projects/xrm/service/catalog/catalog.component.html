@@ -23,11 +23,11 @@
     } @else {
       @for (offering of offerings(); track offering.id) {
         <article class="catalog-offering" data-testid="catalog-offering" [attr.data-id]="offering.id">
-          <strong>{{ offering.name }}</strong>
+          <strong>{{ offering.name | shippedName }}</strong>
           @if (offering.category_name || offering.category) {
-            <span class="hint">{{ offering.category_name || offering.category }}</span>
+            <span class="hint">{{ (offering.category_name || offering.category) | shippedName }}</span>
           }
-          @if (offering.description) { <p class="hint">{{ offering.description }}</p> }
+          @if (offering.description) { <p class="hint">{{ offering.description | shippedName }}</p> }
           @if (offering.requires_approval) {
             <span class="badge badge-other">{{ 'serviceCatalog.needsApproval' | translate }}</span>
           }

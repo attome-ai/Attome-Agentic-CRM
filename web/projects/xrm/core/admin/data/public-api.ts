@@ -179,3 +179,7 @@ export type {
   MasterContributionStatus, MasterField, MasterHeldContribution, MasterProvenance, MasterRebuildQueued,
   MasterSystemId, MasterXrefGolden,
 } from './services/master-data.service';
+export { ARABIC_SIDEBAR_LABELS } from './sidebar-labels.ar';
+export { humanise, plainDescription, settingHelp, settingName } from './setting-names';
+export { APP_KEPT_SETTINGS, blank, closeValue, openValue, shapeOf, valueName, wordChoices } from './setting-shape';
+export type { SettingShape, WordOf } from './setting-shape';

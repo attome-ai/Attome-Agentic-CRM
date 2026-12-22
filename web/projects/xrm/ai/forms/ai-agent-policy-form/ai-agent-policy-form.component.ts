@@ -4,7 +4,7 @@ import {
 import { ReactiveFormsModule, type FormGroup } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { LangService } from '@attome/base';
+import { TranslatePipe, LangService } from '@attome/base';
 import {
   FieldInputComponent, XrmBaseFormComponent, EngineFormBase, XrmTabDirective, recordTabDefs,
 } from '@attome/xrm/core/entity';
@@ -43,7 +43,7 @@ import type { CapabilityPackRow, KnowledgeSourceRow } from '../../services/admin
   selector: 'attome-ai-agent-policy-form',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
+  imports: [TranslatePipe, 
     ReactiveFormsModule, RouterLink, XrmBaseFormComponent, XrmTabDirective, FieldInputComponent,
     CapabilityPickerComponent,
   ],

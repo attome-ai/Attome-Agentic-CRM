@@ -1,8 +1,8 @@
 <!-- ── Header ──────────────────────────────────────────────────────────── -->
 <div class="em-header">
   <div>
-    <h1 class="em-title">Item Manager</h1>
-    <p class="em-subtitle">You have {{ entities().length }} items</p>
+    <h1 class="em-title">{{ 'pages.itemManager' | translate }}</h1>
+    <p class="em-subtitle">{{ 'pages.youHaveItems' | translate: { entities: entities().length } }}</p>
   </div>
   <!-- U8/U19 — the governance screens (`@attome/xrm/core/admin/governance`)
        have no sidebar row of their own; this is their way in from the
@@ -20,13 +20,13 @@
   <div class="em-search-wrap">
     <i class="las la-search em-search-icon"></i>
     <input class="em-search" [(ngModel)]="search"
-           placeholder="Search for an item…" autocomplete="off">
+           [placeholder]="'pages.searchForAnItem' | translate" autocomplete="off">
   </div>
 
   <div class="em-filters">
     <button class="em-filter-btn" [class.active]="activePrefix() === ''"
             (click)="activePrefix.set('')">
-      Show All
+      {{ 'pages.showAll' | translate }}
     </button>
     @for (p of prefixes(); track p) {
       <button class="em-filter-btn" [class.active]="activePrefix() === p"
@@ -42,7 +42,7 @@
 @if (loading()) {
   <div class="em-state-wrap">
     <i class="las la-circle-notch em-state-icon em-spinning"></i>
-    <p>Loading your items…</p>
+    <p>{{ 'pages.loadingYourItems' | translate }}</p>
   </div>
 } @else if (error()) {
   <div class="em-state-wrap em-error-state">
@@ -52,8 +52,8 @@
 } @else if (filtered().length === 0) {
   <div class="em-state-wrap">
     <i class="las la-search em-state-icon"></i>
-    <p>No items match your search.</p>
-    <button class="btn-ghost" (click)="clearSearch()">Clear search</button>
+    <p>{{ 'pages.noItemsMatchYourSearch' | translate }}</p>
+    <button class="btn-ghost" (click)="clearSearch()">{{ 'pages.clearSearch' | translate }}</button>
   </div>
 } @else {
   <div class="em-list">
@@ -71,18 +71,18 @@
           <a [routerLink]="['/xrm/admin/entity']" [queryParams]="{ id: e.id }"
              class="em-btn em-btn-edit">
             <i class="las la-eye"></i>
-            View
+            {{ 'pages.view' | translate }}
           </a>
           @if (devTools()?.available) {
             <button class="em-btn" (click)="openScaffold(e, 'form')"
-                    title="Dev-only: generate a form component (ts/html/css) for this item">
+                    [title]="'pages.devOnlyGenerateAFormComponent' | translate">
               <i class="las la-edit"></i>
-              Add Form
+              {{ 'pages.addForm' | translate }}
             </button>
             <button class="em-btn" (click)="openScaffold(e, 'list')"
-                    title="Dev-only: generate a list component (ts/html/css) for this item">
+                    [title]="'pages.devOnlyGenerateAListComponent' | translate">
               <i class="las la-table"></i>
-              Add List
+              {{ 'pages.addList' | translate }}
             </button>
           }
         </div>
@@ -92,41 +92,39 @@
           <div class="em-scaffold-panel">
             <h4>
               <i class="las la-magic"></i>
-              Generate {{ scaffoldTarget()!.kind === 'form' ? 'form' : 'list' }} component
-              for <code>{{ e.logicalname }}</code>
+              {{ 'pages.generateComponentFor' | translate: { kind: (scaffoldTarget()!.kind === 'form' ? 'form' : 'list') } }} <code>{{ e.logicalname }}</code>
             </h4>
             <div class="field">
               <label [for]="'scaffold-path-' + e.id">
-                Destination folder
+                {{ 'pages.destinationFolder' | translate }}
                 <span class="hint">
-                  absolute path, must be inside {{ devTools()!.angular_root }}
+                  {{ 'pages.absolutePathMustBeInside' | translate: { angular_root: devTools()!.angular_root } }}
                 </span>
               </label>
               <input [id]="'scaffold-path-' + e.id" [(ngModel)]="scaffoldPath"
                      autocomplete="off" class="mono-input" spellcheck="false">
             </div>
             <p class="hint">
-              Writes three files (<code>.ts</code>, <code>.html</code>, <code>.css</code>).
-              Auto-registered in <code>provide-xrm-forms.ts</code> only under
-              <code>{{ devTools()!.suggested_dir }}</code>. Review, rebuild, and commit them.
+              {{ 'pages.writesThreeFiles' | translate }}<code>.ts</code>, <code>.html</code>, <code>.css</code>{{ 'pages.autoRegisteredIn' | translate }} <code>provide-xrm-forms.ts</code> {{ 'pages.onlyUnder' | translate }}
+              <code>{{ devTools()!.suggested_dir }}</code>{{ 'pages.reviewRebuildAndCommitThem' | translate }}
             </p>
             @if (scaffoldError()) { <p class="error-msg">{{ scaffoldError() }}</p> }
             @if (scaffoldDone(); as done) {
               <div class="em-scaffold-done">
-                <p><i class="las la-check-circle"></i> Created:</p>
+                <p><i class="las la-check-circle"></i> {{ 'pages.created' | translate }}</p>
                 <ul>@for (f of done.files; track f) { <li><code>{{ f }}</code></li> }</ul>
                 <p>
                   {{ done.registry_updated
-                      ? 'Registered in provide-xrm-forms.ts — rebuild to pick it up.'
-                      : 'Not auto-registered: ' + (done.registry_note ?? 'unknown reason') }}
+                      ? ('pages.registeredInProvideXrmFormsTs' | translate)
+                      : 'Not auto-registered: ' + (done.registry_note ?? ('pages.unknownReason' | translate)) }}
                 </p>
               </div>
             }
             <div class="btn-row">
               <button class="btn-primary" (click)="runScaffold()" [disabled]="scaffolding()">
-                {{ scaffolding() ? 'Generating…' : 'Generate' }}
+                {{ scaffolding() ? ('pages.generating' | translate) : ('pages.generate' | translate) }}
               </button>
-              <button class="btn-ghost" (click)="closeScaffold()">Close</button>
+              <button class="btn-ghost" (click)="closeScaffold()">{{ 'pages.close' | translate }}</button>
             </div>
           </div>
         }

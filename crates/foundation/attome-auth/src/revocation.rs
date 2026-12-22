@@ -58,6 +58,14 @@ impl<'a> RevocationStore<'a> {
 /// Tight bound so a Redis blip can't hang an authenticated request (guidelines §10).
 const CHECK_TIMEOUT: Duration = attome_cache::timeouts::REQUEST_PATH;
 
+/// The same bound for the Postgres store. The read shares the request's own
+/// connection pool, and under load the wait for a connection alone passes the
+/// Redis bound; the request needs that database to be answered anyway.
+const POSTGRES_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// What an `Overloaded` answer from a session check names in the log.
+pub(crate) const SESSION_CHECK: &str = "session_check";
+
 fn key(jti: Uuid) -> String {
     format!("auth:denylist:{jti}")
 }
@@ -93,50 +101,60 @@ pub async fn revoke(store: RevocationStore<'_>, jti: Uuid, ttl_secs: i64) -> Res
     }
 }
 
-/// Fail-closed revocation check: a store error or timeout is treated as
-/// "revoked" — a network blip must never let a possibly-revoked token through.
+/// Fail-closed revocation check: `Ok(())` only when the store answered that
+/// `jti` is not revoked. A revoked token is `Unauthorized`. A store error or
+/// timeout also refuses the request, since a network blip must never let a
+/// possibly-revoked token through, but as `Overloaded` (503): the server does
+/// not know whether the session ended, and a 401 would send a signed-in person
+/// to the sign-in page every time the store was slow.
 ///
 /// `store` MUST be the coordination store — the one `revoke` writes to and the
 /// one no eviction policy is pointed at; see this module's doc. A miss on the
 /// cache pool after an eviction would read as "not revoked". (The in-process
 /// store has no eviction, so Solo is safe by construction.)
-pub async fn is_revoked(store: RevocationStore<'_>, jti: Uuid) -> bool {
-    let store = match store {
-        RevocationStore::Store(store) => store,
-        RevocationStore::Postgres(db) => return is_revoked_in_postgres(db, jti).await,
+pub async fn check(store: RevocationStore<'_>, jti: Uuid) -> Result<(), AppError> {
+    let revoked = match store {
+        RevocationStore::Store(store) => {
+            match tokio::time::timeout(CHECK_TIMEOUT, store.get(&key(jti))).await {
+                Ok(Ok(entry)) => entry.is_some(),
+                Ok(Err(e)) => {
+                    tracing::warn!("auth denylist read failed, failing closed: {e}");
+                    return Err(AppError::Overloaded(SESSION_CHECK));
+                }
+                Err(_) => {
+                    tracing::warn!("auth denylist read timed out, failing closed");
+                    return Err(AppError::Overloaded(SESSION_CHECK));
+                }
+            }
+        }
+        RevocationStore::Postgres(db) => {
+            let read = sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM auth_jti_denylist WHERE jti = $1 AND expires_at > now())",
+            )
+            .bind(jti)
+            .fetch_one(db);
+            match tokio::time::timeout(POSTGRES_CHECK_TIMEOUT, read).await {
+                Ok(Ok(revoked)) => revoked,
+                Ok(Err(e)) => {
+                    tracing::warn!("auth denylist read (postgres) failed, failing closed: {e}");
+                    return Err(AppError::Overloaded(SESSION_CHECK));
+                }
+                Err(_) => {
+                    tracing::warn!("auth denylist read (postgres) timed out, failing closed");
+                    return Err(AppError::Overloaded(SESSION_CHECK));
+                }
+            }
+        }
     };
-    match tokio::time::timeout(CHECK_TIMEOUT, store.get(&key(jti))).await {
-        Ok(Ok(Some(_))) => true,
-        Ok(Ok(None)) => false,
-        Ok(Err(e)) => {
-            tracing::warn!("auth denylist read failed, failing closed: {e}");
-            true
-        }
-        Err(_) => {
-            tracing::warn!("auth denylist read timed out, failing closed");
-            true
-        }
+    if revoked {
+        return Err(AppError::Unauthorized);
     }
+    Ok(())
 }
 
-/// Z4-T5: the Postgres read, failing closed on any error or a slow answer.
-async fn is_revoked_in_postgres(db: &DbPool, jti: Uuid) -> bool {
-    let read = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM auth_jti_denylist WHERE jti = $1 AND expires_at > now())",
-    )
-    .bind(jti)
-    .fetch_one(db);
-    match tokio::time::timeout(CHECK_TIMEOUT, read).await {
-        Ok(Ok(revoked)) => revoked,
-        Ok(Err(e)) => {
-            tracing::warn!("auth denylist read (postgres) failed, failing closed: {e}");
-            true
-        }
-        Err(_) => {
-            tracing::warn!("auth denylist read (postgres) timed out, failing closed");
-            true
-        }
-    }
+/// [`check`] as a yes or no: anything but a clear "not revoked" is `true`.
+pub async fn is_revoked(store: RevocationStore<'_>, jti: Uuid) -> bool {
+    check(store, jti).await.is_err()
 }
 
 /// Z4-T5: deletes up to `max_rows` denylist entries whose token expired
@@ -220,5 +238,27 @@ mod tests {
     async fn is_revoked_fails_closed_when_redis_is_unreachable() {
         let redis = unconnected_pool();
         assert!(is_revoked(RevocationStore::Store(&redis), Uuid::now_v7()).await);
+    }
+
+    /// Not knowing is not the same as knowing the session ended: the request is
+    /// refused either way, but only a revoked token answers 401.
+    #[tokio::test]
+    async fn an_unreachable_store_is_busy_and_a_revoked_token_is_signed_out() {
+        let down = unconnected_pool();
+        assert!(matches!(
+            check(RevocationStore::Store(&down), Uuid::now_v7()).await,
+            Err(AppError::Overloaded(_))
+        ));
+
+        let store = Store::memory();
+        let jti = Uuid::now_v7();
+        assert!(check(RevocationStore::Store(&store), jti).await.is_ok());
+        revoke(RevocationStore::Store(&store), jti, 60)
+            .await
+            .unwrap();
+        assert!(matches!(
+            check(RevocationStore::Store(&store), jti).await,
+            Err(AppError::Unauthorized)
+        ));
     }
 }

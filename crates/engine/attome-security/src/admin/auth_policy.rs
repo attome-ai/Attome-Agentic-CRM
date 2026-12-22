@@ -36,7 +36,9 @@ pub struct RoleAuthPolicyBody {
     #[serde(default)]
     pub sso_only: Option<bool>,
     /// Q5-T10: `inherit` (the deployment's `auth.mfa_policy`), `off`,
-    /// `optional` or `required`.
+    /// `optional` or `required`. On a role that grants `system.admin`,
+    /// `inherit` means `required`, and only a holder of `system.admin` may set
+    /// `off` or `optional`.
     #[serde(default)]
     pub mfa_mode: Option<String>,
     /// Q5-T10: the second factors the role allows: `passkey`, `push`,
@@ -229,6 +231,19 @@ async fn put_role_auth_policy(
         .map_err(AppError::internal)?;
     if !exists {
         return Err(AppError::NotFound);
+    }
+    // A delegated security administrator never weakens a full
+    // administrator's sign-in.
+    if !ctx.is_admin && matches!(body.mfa_mode.as_deref(), Some("off" | "optional")) {
+        let policy: RoleAuthPolicy = sqlx::query_as(POLICY_SELECT)
+            .bind(role_id)
+            .bind(attome_server::security::ADMIN_PRIVILEGE_KEY)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(AppError::internal)?;
+        if policy.is_admin_role {
+            return Err(AppError::Forbidden);
+        }
     }
     sqlx::query(
         "INSERT INTO role_auth_policy (role_ref, sso_only, mfa_mode, mfa_factors, mfa_grace_days, \

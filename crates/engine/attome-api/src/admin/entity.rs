@@ -78,6 +78,10 @@ pub struct EntityMeta {
     id: Uuid,
     logicalname: String,
     name: String,
+    /// On the list, when `locale` is given: the name in that language.
+    /// `name` stays the stored one, which is what the designer edits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label: Option<String>,
     primary_name_attribute: Option<String>,
     is_active: bool,
     is_append_only: bool,
@@ -212,11 +216,20 @@ pub(super) fn parse_owner_layer(value: &str) -> Result<attome_core::changeset::L
     })
 }
 
+/// The language a list's `label` is wanted in.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(super) struct LabelLocale {
+    /// A BCP-47 tag such as `ar-SA`; without it the rows carry no `label`.
+    locale: Option<String>,
+}
+
 fn entity_meta_from_row(r: EntityRow) -> EntityMeta {
     EntityMeta {
         id: r.id,
         logicalname: r.logicalname.unwrap_or_default(),
         name: r.name.unwrap_or_default(),
+        label: None,
         primary_name_attribute: r.primary_name_attribute,
         is_active: r.is_active.unwrap_or(true),
         is_append_only: r.is_append_only.unwrap_or(false),
@@ -240,7 +253,7 @@ fn entity_meta_from_row(r: EntityRow) -> EntityMeta {
     get,
     path = "/api/v1/admin/entities",
     tag = "admin",
-    params(OnePageQuery),
+    params(OnePageQuery, LabelLocale),
     responses(
         (status = 200, description = "Success", body = PaginatedResponse<EntityMeta>),
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
@@ -253,6 +266,7 @@ pub(super) async fn list_entities(
     State(state): State<EngineState>,
     _ctx: Authorized<Privilege<area::DataModel>>,
     Query(query): Query<OnePageQuery>,
+    Query(LabelLocale { locale }): Query<LabelLocale>,
 ) -> Result<Json<PaginatedResponse<EntityMeta>>, AppError> {
     let PageWindow {
         page,
@@ -285,7 +299,21 @@ pub(super) async fn list_entities(
     .await
     .map_err(AppError::internal)?;
 
-    let items = rows.into_iter().map(entity_meta_from_row).collect();
+    let labels = state.labels.load();
+    let dep_locale = state.deployment_locale();
+    let items = rows
+        .into_iter()
+        .map(|row| {
+            let mut meta = entity_meta_from_row(row);
+            if let Some(locale) = locale.as_deref() {
+                meta.label = labels
+                    .resolve("entity", &meta.logicalname, Some(locale), &dep_locale)
+                    .map(|r| r.display_name.clone())
+                    .or_else(|| attome_core::common_labels::common_label(&meta.name, Some(locale)));
+            }
+            meta
+        })
+        .collect();
     Ok(Json(PaginatedResponse::new(items, total, page, page_size)))
 }
 
@@ -502,6 +530,7 @@ pub(crate) async fn create_entity_core(
         id,
         logicalname,
         name: display_name,
+        label: None,
         primary_name_attribute: primary,
         is_active: true,
         is_append_only: body.is_append_only,
@@ -952,6 +981,7 @@ pub(super) async fn update_entity(
         id: entity_id,
         logicalname: old_logical,
         name: new_name,
+        label: None,
         primary_name_attribute: new_primary,
         is_active: true,
         is_append_only: cur_append_only.unwrap_or(false),

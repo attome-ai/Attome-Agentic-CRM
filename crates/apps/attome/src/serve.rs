@@ -977,7 +977,7 @@ pub(crate) async fn run_bootstrap_admin(
         attome_core::changeset::Layer::Platform,
     )
     .await?;
-    attome_security::db::ensure_user_privilege_grant(&migration_db, user_id, privilege_id).await?;
+    attome_security::db::ensure_first_administrator(&migration_db, user_id, privilege_id).await?;
 
     migration_db.close().await;
     println!("'{email}' now holds system.admin.");

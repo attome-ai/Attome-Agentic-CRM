@@ -1,3 +1,4 @@
+import { TestBed } from '@angular/core/testing';
 import { HttpEventType, type HttpEvent } from '@angular/common/http';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it } from 'vitest';
@@ -30,7 +31,7 @@ describe('UploadPipeline multipart (AB7-T6)', () => {
       },
     } as unknown as FileUploadService;
 
-    const pipeline = new UploadPipeline(svc);
+    const pipeline = TestBed.runInInjectionContext(() => new UploadPipeline(svc));
     const session = await pipeline.uploadInParts(
       { entityName: 'contact', recordId: 'r1', fieldName: 'video' },
       new Blob(['0123456789']),

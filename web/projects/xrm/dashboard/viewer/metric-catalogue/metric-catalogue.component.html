@@ -16,7 +16,7 @@
       @for (m of shown(); track m.id) {
         <li class="xmc-item" data-testid="catalogue-row">
           <div class="xmc-title">
-            <strong>{{ m.name }}</strong> <code>{{ m.key }}</code>
+            <strong>{{ m.name | shippedName }}</strong> <code>{{ m.key }}</code>
             @if (m.certified) {
               <span class="xmc-badge" data-testid="certified-badge">
                 <i class="las la-certificate" aria-hidden="true"></i> {{ 'metricViews.catalogue.certified' | translate }}
@@ -24,7 +24,7 @@
             }
           </div>
           <dl class="xmc-facts">
-            <div><dt>{{ 'metricViews.catalogue.period' | translate }}</dt><dd>{{ m.period }}</dd></div>
+            <div><dt>{{ 'metricViews.catalogue.period' | translate }}</dt><dd>{{ m.period | shippedName }}</dd></div>
             <div><dt>{{ 'metricViews.catalogue.version' | translate }}</dt><dd>{{ m.definition_version ?? '—' }}</dd></div>
             <div><dt>{{ 'metricViews.catalogue.steward' | translate }}</dt><dd>{{ m.steward_ref ? ('metricViews.catalogue.assigned' | translate) : '—' }}</dd></div>
             <div><dt>{{ 'metricViews.catalogue.reviewDue' | translate }}</dt><dd>{{ m.review_due ? m.review_due.slice(0, 10) : '—' }}</dd></div>

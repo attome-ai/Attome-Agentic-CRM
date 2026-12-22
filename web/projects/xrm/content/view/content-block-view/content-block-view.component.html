@@ -38,11 +38,11 @@
   }
   @case ('data_table') {
     @if (requiresAuth() && !authed()) {
-      <p class="cbv-gated">Sign in to view this table.</p>
+      <p class="cbv-gated">{{ 'pages.signInToViewThisTable' | translate }}</p>
     } @else if (queryError()) {
       <p class="cbv-error">{{ queryError() }}</p>
     } @else if (!queryData()) {
-      <p class="cbv-loading">Loading…</p>
+      <p class="cbv-loading">{{ 'formPages.loading' | translate }}</p>
     } @else {
       <div class="cbv-table-wrap">
         <table class="cbv-table">
@@ -66,13 +66,13 @@
   }
   @case ('chart') {
     @if (requiresAuth() && !authed()) {
-      <p class="cbv-gated">Sign in to view this chart.</p>
+      <p class="cbv-gated">{{ 'pages.signInToViewThisChart' | translate }}</p>
     } @else if (queryError()) {
       <p class="cbv-error">{{ queryError() }}</p>
     } @else if (!queryData()) {
-      <p class="cbv-loading">Loading…</p>
+      <p class="cbv-loading">{{ 'formPages.loading' | translate }}</p>
     } @else if (chartBars().length === 0) {
-      <p class="cbv-loading">No data to chart.</p>
+      <p class="cbv-loading">{{ 'pages.noDataToChart' | translate }}</p>
     } @else {
       <figure class="cbv-chart">
         <svg [attr.viewBox]="'0 0 ' + chartWidth() + ' 140'" class="cbv-chart-svg" role="img"
@@ -90,13 +90,13 @@
         </svg>
         <figcaption>
           <button type="button" class="cbv-chart-toggle" (click)="showTable.set(!showTable())">
-            {{ showTable() ? 'Hide' : 'View' }} as table
+            {{ 'pages.asTable' | translate: { showTable: (showTable() ? ('pages.hide' | translate) : ('pages.view' | translate)) } }}
           </button>
         </figcaption>
         @if (showTable()) {
           <div class="cbv-table-wrap">
             <table class="cbv-table">
-              <thead><tr><th>Label</th><th>Value</th></tr></thead>
+              <thead><tr><th>{{ 'pages.label' | translate }}</th><th>{{ 'pages.value' | translate }}</th></tr></thead>
               <tbody>
                 @for (bar of chartBars(); track $index) {
                   <tr><td>{{ bar.label }}</td><td>{{ bar.value }}</td></tr>
@@ -110,9 +110,9 @@
   }
   @case ('form') {
     @if (isPublic()) {
-      <p class="cbv-gated">This form isn't available to visitors yet.</p>
+      <p class="cbv-gated">{{ 'pages.thisFormIsntAvailableToVisitors' | translate }}</p>
     } @else if (!authed()) {
-      <p class="cbv-gated">Sign in to use this form.</p>
+      <p class="cbv-gated">{{ 'pages.signInToUseThisForm' | translate }}</p>
     } @else {
       <form class="cbv-form" (submit)="submitForm($event)">
         @for (field of formFields(); track field) {
@@ -122,7 +122,7 @@
           </label>
         }
         <button type="submit" class="cbv-form-submit" [disabled]="formSubmitting()">
-          {{ formSubmitting() ? 'Submitting…' : (stringProp('submit_label') || 'Submit') }}
+          {{ formSubmitting() ? ('pages.submitting' | translate) : (stringProp('submit_label') || ('pages.submit' | translate)) }}
         </button>
         @if (formMessage()) { <p class="cbv-form-message">{{ formMessage() }}</p> }
       </form>
@@ -132,14 +132,14 @@
     @switch (componentKey()) {
       @case ('cta-banner') {
         <div class="cbv-cta">
-          <h3>{{ stringProp('heading') || 'Ready to get started?' }}</h3>
+          <h3>{{ stringProp('heading') || ('pages.readyToGetStarted' | translate) }}</h3>
           <p>{{ stringProp('body') }}</p>
-          <a class="cbv-cta-btn" [href]="stringProp('href') || '#'">{{ stringProp('button_label') || 'Get started' }}</a>
+          <a class="cbv-cta-btn" [href]="stringProp('href') || '#'">{{ stringProp('button_label') || ('pages.getStarted' | translate) }}</a>
         </div>
       }
       @case ('pricing-table') {
         <div class="cbv-pricing">
-          <h4>{{ stringProp('plan_name') || 'Plan' }}</h4>
+          <h4>{{ stringProp('plan_name') || ('pages.plan' | translate) }}</h4>
           <p class="cbv-pricing-price">{{ stringProp('price') }}</p>
           <p>{{ stringProp('description') }}</p>
         </div>
@@ -152,12 +152,12 @@
       }
       @case ('newsletter-signup') {
         <div class="cbv-newsletter">
-          <h4>{{ stringProp('heading') || 'Subscribe' }}</h4>
-          <p class="cbv-gated">Newsletter sign-up isn't available to visitors yet.</p>
+          <h4>{{ stringProp('heading') || ('pages.subscribe' | translate) }}</h4>
+          <p class="cbv-gated">{{ 'pages.newsletterSignUpIsntAvailableTo' | translate }}</p>
         </div>
       }
       @default {
-        <p class="cbv-error">Unknown component.</p>
+        <p class="cbv-error">{{ 'pages.unknownComponent' | translate }}</p>
       }
     }
   }

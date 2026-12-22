@@ -1,7 +1,7 @@
 import {
   ChangeDetectionStrategy, Component, effect, inject, signal,
 } from '@angular/core';
-import { AuthService, ApiError, LangService, initGoogleIdentityOnce, type GoogleIdentityGlobal } from '@attome/base';
+import { TranslatePipe, AuthService, ApiError, LangService, initGoogleIdentityOnce, type GoogleIdentityGlobal } from '@attome/base';
 import { AuthModalService } from '../../services/auth-modal.service';
 
 declare const google: GoogleIdentityGlobal;
@@ -10,7 +10,7 @@ declare const google: GoogleIdentityGlobal;
   selector: 'app-auth-modal',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [],
+  imports: [TranslatePipe],
   host: { '(document:keydown.escape)': 'onEscape()' },
   templateUrl: './auth-modal.component.html',
   styleUrl: './auth-modal.component.css',

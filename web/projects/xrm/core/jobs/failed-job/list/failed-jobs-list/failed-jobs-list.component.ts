@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
-import { ApiError } from '@attome/base';
+import { TranslatePipe, ApiError } from '@attome/base';
 
 import { DeadLetterJobItem, JobsAdminService } from '../../../services/jobs-admin.service';
 import { JobLanesComponent } from '../../../lanes/job-lanes.component';
@@ -18,7 +18,7 @@ import { JobLanesComponent } from '../../../lanes/job-lanes.component';
   selector:   'xrm-failed-jobs-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [DatePipe, NgTemplateOutlet, JobLanesComponent],
+  imports:    [TranslatePipe, DatePipe, NgTemplateOutlet, JobLanesComponent],
   styleUrls:  ['../../../../../styles/admin-page.css', './failed-jobs-list.component.css'],
   templateUrl: './failed-jobs-list.component.html',
 })

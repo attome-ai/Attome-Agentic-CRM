@@ -1,20 +1,19 @@
 @if (!loaded()) {
   <p class="cp__loading" role="status">
     <i class="las la-circle-notch cp__spin" aria-hidden="true"></i>
-    Loading the action catalogue…
+    {{ 'pages.loadingTheActionCatalogue' | translate }}
   </p>
 } @else if (total() === 0) {
   <!-- The expected answer on a deployment that has not licensed AI, has the
        kill switch off, or where the caller holds no action privileges. It is
        not an error, and the picker must not invent rows to fill the space. -->
   <p class="cp__empty">
-    No actions are available to grant on this deployment.
+    {{ 'pages.noActionsAreAvailableToGrant' | translate }}
   </p>
 } @else {
   @if (dimmed()) {
     <p class="cp__dimmed-note">
-      De-emphasised: the restriction toggle is off, so this selection is <strong>not</strong> written
-      to the policy — it is kept only so turning the toggle back on does not lose it.
+      {{ 'pages.deEmphasisedTheRestrictionToggleIs' | translate }} <strong>{{ 'pages.not' | translate }}</strong> {{ 'pages.writtenToThePolicyItIs' | translate }}
     </p>
   }
 
@@ -27,8 +26,7 @@
       </h4>
       @if (group.fourEyes) {
         <p class="cp__group-note">
-          Consequential actions never auto-execute for an agent — every one of them is four-eyes
-          approved, whoever granted the id.
+          {{ 'pages.consequentialActionsNeverAutoExecuteFor' | translate }}
         </p>
       }
       <ul class="cp__rows">
@@ -47,8 +45,7 @@
             </label>
             @if (above) {
               <p class="cp__above" [id]="idPrefix() + '-above-' + action.id">
-                Above this policy's ceiling — a session started under it can see the id but the gate
-                refuses the call.
+                {{ 'pages.aboveThisPolicysCeilingASession' | translate }}
               </p>
             }
           </li>
@@ -58,7 +55,6 @@
   }
 
   <p class="cp__legend">
-    Granting an id contributes the allow-list term and nothing else: the licence, the caller's own
-    privileges, the session's risk ceiling and the gate all still apply to every invocation.
+    {{ 'pages.grantingAnIdContributesTheAllow' | translate }}
   </p>
 }

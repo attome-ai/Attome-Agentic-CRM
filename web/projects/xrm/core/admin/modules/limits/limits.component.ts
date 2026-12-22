@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { ApiError, SdkService, TranslatePipe } from '@attome/base';
 import { SettingsService } from '@attome/xrm/core/admin/data';
+import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
 
 /** `attome_api::limits_admin::LimitView`. */
 export interface LimitView {
@@ -41,7 +42,7 @@ export function inRange(limit: LimitView, value: number | null): boolean {
   selector: 'xrm-limits',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [ShippedNamePipe, TranslatePipe],
   template: `
     <section class="lim">
       <h3>{{ 'limitsPage.title' | translate }}</h3>
@@ -56,9 +57,9 @@ export function inRange(limit: LimitView, value: number | null): boolean {
                 <span class="lim-chip" role="status">{{ 'limitsPage.warning' | translate }}</span>
               }
             </div>
-            <small class="lim-muted">{{ limit.purpose }}</small>
+            <small class="lim-muted">{{ limit.purpose | shippedName }}</small>
             <div class="lim-figures">
-              <span>{{ 'limitsPage.value' | translate: { value: limit.value, unit: limit.unit } }}</span>
+              <span>{{ 'limitsPage.value' | translate: { value: limit.value, unit: (limit.unit | shippedName) } }}</span>
               <span class="lim-muted">{{ 'limitsPage.range' | translate: { floor: limit.floor, ceiling: limit.ceiling } }}</span>
             </div>
             <div class="lim-bar" role="meter" aria-valuemin="0" aria-valuemax="100"

@@ -1,35 +1,36 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { ApiError } from '@attome/base';
+import { TranslatePipe, ApiError } from '@attome/base';
 
 import { OrganizationItem, OrganizationMemberItem, SecurityAdminService } from './security-admin.service';
 
 @Component({
+  imports: [TranslatePipe],
   selector: 'xrm-organizations-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['../../styles/admin-page.css'],
   template: `
     <div class="page-header">
-      <div><h2>Organizations</h2><p class="subtitle">Business units and their current members.</p></div>
-      <button class="btn-ghost" (click)="load()"><i class="las la-sync"></i> Refresh</button>
+      <div><h2>{{ 'pages.organizations' | translate }}</h2><p class="subtitle">{{ 'pages.businessUnitsAndTheirCurrentMembers' | translate }}</p></div>
+      <button class="btn-ghost" (click)="load()"><i class="las la-sync"></i> {{ 'pages.refresh' | translate }}</button>
     </div>
-    @if (loading()) { <p class="state-msg">Loading organizations…</p> }
+    @if (loading()) { <p class="state-msg">{{ 'pages.loadingOrganizations' | translate }}</p> }
     @else if (error()) { <p class="error-msg">{{ error() }}</p> }
-    @else if (organizations().length === 0) { <div class="empty-state"><p>No organizations found.</p></div> }
+    @else if (organizations().length === 0) { <div class="empty-state"><p>{{ 'pages.noOrganizationsFound' | translate }}</p></div> }
     @else {
       <div class="table-wrap"><table>
-        <thead><tr><th>Name</th><th>ID</th><th></th></tr></thead>
+        <thead><tr><th>{{ 'formPages.name' | translate }}</th><th>ID</th><th></th></tr></thead>
         <tbody>@for (organization of organizations(); track organization.id) {
-          <tr><td>{{ organization.name ?? 'Unnamed organization' }}</td><td class="cell-mono">{{ organization.id }}</td>
+          <tr><td>{{ organization.name ?? ('pages.unnamedOrganization' | translate) }}</td><td class="cell-mono">{{ organization.id }}</td>
             <td class="actions"><button class="btn-sm" (click)="toggleMembers(organization)">
-              {{ selectedOrganization()?.id === organization.id ? 'Hide members' : 'View members' }}
+              {{ selectedOrganization()?.id === organization.id ? ('pages.hideMembers' | translate) : ('pages.viewMembers' | translate) }}
             </button></td></tr>
           @if (selectedOrganization()?.id === organization.id) {
             <tr><td colspan="3"><div class="detail-panel">
-              <h4>Members <span class="count">{{ members().length }}</span></h4>
-              @if (membersLoading()) { <p class="state-msg">Loading members…</p> }
-              @else if (members().length === 0) { <p class="state-msg">No members.</p> }
-              @else { <table class="nested-table"><thead><tr><th>Email</th><th>User ID</th></tr></thead>
+              <h4>{{ 'pages.members' | translate }} <span class="count">{{ members().length }}</span></h4>
+              @if (membersLoading()) { <p class="state-msg">{{ 'pages.loadingMembers' | translate }}</p> }
+              @else if (members().length === 0) { <p class="state-msg">{{ 'pages.noMembers' | translate }}</p> }
+              @else { <table class="nested-table"><thead><tr><th>{{ 'formPages.email' | translate }}</th><th>{{ 'pages.userId2' | translate }}</th></tr></thead>
                 <tbody>@for (member of members(); track member.id) {
                   <tr><td>{{ member.user_email ?? '—' }}</td><td class="cell-mono">{{ member.user_id }}</td></tr>
                 }</tbody></table> }

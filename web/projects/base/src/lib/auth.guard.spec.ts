@@ -5,7 +5,7 @@ import { ActivatedRouteSnapshot, Router, RouterStateSnapshot } from '@angular/ro
 import { Observable } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { authGuard } from './auth.guard';
-import { AuthService } from './auth.service';
+import { AuthService, SESSION_RETRY_MS } from './auth.service';
 import { ATTOME_CONFIG } from './config';
 
 /** The SDK sends, and answers, a promise turn later (Y9-T3). */
@@ -85,6 +85,7 @@ describe('authGuard', () => {
   });
 
   it('redirects rather than hanging when the backend is unreachable', async () => {
+    vi.useFakeTimers();
     const { createUrlTree } = setUp({ loginRoute: '/xrm/login' });
     let result: unknown = 'not-set';
 
@@ -93,11 +94,12 @@ describe('authGuard', () => {
     ) as Observable<unknown>;
     returned.subscribe(r => { result = r; });
 
-    await tick();
-    httpMock
-      .expectOne(SESSION_URL)
-      .error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
-    await tick();
+    await vi.advanceTimersByTimeAsync(0);
+    for (const wait of [...SESSION_RETRY_MS, 0]) {
+      httpMock.expectOne(SESSION_URL).error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+      await vi.advanceTimersByTimeAsync(wait);
+    }
+    vi.useRealTimers();
 
     expect(result).not.toBe(true);
     expect(createUrlTree).toHaveBeenCalledWith(['/xrm/login'], {

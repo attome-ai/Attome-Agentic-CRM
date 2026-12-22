@@ -135,7 +135,7 @@ describe('LoginComponent MFA challenge', () => {
     fixture.detectChanges();
 
     const message = fixture.nativeElement.querySelector('#email-error') as HTMLElement | null;
-    expect(message?.textContent).toContain('valid email');
+    expect(message?.textContent).toContain('enterAValidEmailAddress');
     expect(fixture.nativeElement.querySelector('#email').getAttribute('aria-invalid')).toBe('true');
     expect(fixture.nativeElement.querySelector('#password-error')).toBeNull();
   });

@@ -1,5 +1,5 @@
 @if (loading()) {
-  <div class="cpv-status"><p>Loading…</p></div>
+  <div class="cpv-status"><p>{{ 'formPages.loading' | translate }}</p></div>
 } @else if (page(); as p) {
   <article class="cpv-page">
     @for (block of p.blocks; track $index) {
@@ -8,22 +8,22 @@
     <footer class="cpv-vote">
       @switch (voteState()) {
         @case ('idle') {
-          <span class="cpv-vote-prompt">Was this page useful?</span>
-          <button type="button" class="cpv-vote-btn" (click)="vote(true)">Yes</button>
+          <span class="cpv-vote-prompt">{{ 'pages.wasThisPageUseful' | translate }}</span>
+          <button type="button" class="cpv-vote-btn" (click)="vote(true)">{{ 'pages.yes' | translate }}</button>
           <button type="button" class="cpv-vote-btn" (click)="vote(false)">No</button>
         }
         @case ('sent') {
-          <span class="cpv-vote-prompt">Thanks for the feedback.</span>
+          <span class="cpv-vote-prompt">{{ 'pages.thanksForTheFeedback' | translate }}</span>
         }
         @case ('error') {
-          <span class="cpv-vote-prompt">Couldn't record that — please try again shortly.</span>
+          <span class="cpv-vote-prompt">{{ 'pages.couldntRecordThatPleaseTryAgain' | translate }}</span>
         }
       }
     </footer>
   </article>
 } @else {
   <div class="cpv-status">
-    <h1>Page not found</h1>
-    <p>There's nothing published at this address.</p>
+    <h1>{{ 'pages.pageNotFound' | translate }}</h1>
+    <p>{{ 'pages.theresNothingPublishedAtThisAddress' | translate }}</p>
   </div>
 }
