@@ -225,7 +225,8 @@ export interface EntityRecord {
 
 // ── Query params ──────────────────────────────────────────────────────────────
 
-export type FilterOp = 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'contains' | 'null' | 'notnull';
+export type FilterOp =
+  | 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'contains' | 'starts_with' | 'ends_with' | 'is_null' | 'is_not_null';
 
 export interface ListFilter {
   field: string;

@@ -225,12 +225,13 @@ export class LangService {
     const code = typeof err?.code === 'string' ? err.code : '';
     if (code) {
       const byCode = this.translate(`errors.${code}`);
-      if (byCode !== `errors.${code}`) return byCode;
+      // Empty while a catalog that may hold the code is still loading.
+      if (byCode && byCode !== `errors.${code}`) return byCode;
     }
 
     const key = `errors.${kind}`;
     const text = this.translate(key);
-    return text === key ? this.translate('errors.unknown') : text;
+    return !text || text === key ? this.translate('errors.unknown') : text;
   }
 
   private switchTo(lang: Lang, persist: boolean): Promise<void> {
