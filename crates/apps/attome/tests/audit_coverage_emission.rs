@@ -74,8 +74,19 @@ const UNDRIVABLE: &[(&str, &str)] = &[
         "needs a catalogue entry added by another administrator; writes its Configuration event          through SecurityTx in the review's own transaction (attome-testapp          tests/package_catalogue.rs drives it)",
     ),
     (
+        "POST /api/v1/admin/packages/install",
+        "needs a package signed by a trusted publisher; writes its Configuration event through \
+         SecurityTx in the plan's own transaction (attome-testapp tests/package_install.rs \
+         installs one)",
+    ),
+    (
+        "POST /api/v1/admin/metadata/changesets/undo",
+        "needs a changeset the worker applied here; writes its Configuration event through \
+         SecurityTx in the transaction that stores the undo's plan",
+    ),
+    (
         "POST /api/v1/admin/packages/{id}/uninstall",
-        "needs an installed managed package: a package signed by a trusted publisher whose          plan applied through the bundle apply job; writes its Configuration event through          SecurityTx in the uninstall's own transaction (attome-testapp tests/package_upgrade.rs          drives it)",
+        "needs an installed managed package: a package signed by a trusted publisher whose          changeset applied; writes its Configuration event through          SecurityTx in the uninstall's own transaction (attome-testapp tests/package_upgrade.rs          drives it)",
     ),
     (
         "PUT /api/v1/admin/ai/digital-workers/{id}",
@@ -8725,6 +8736,26 @@ async fn drive(fx: &Fx, key: &str) -> Option<(Request<Body>, Option<StatusCode>)
                 Some(json!({"changesets": [document]})),
             )
         }
+        "POST /api/v1/admin/metadata/changesets/from-configuration" => request(
+            "POST",
+            "/api/v1/admin/metadata/changesets/from-configuration",
+            t,
+            Some(json!({"configuration": {
+                "format": "attome-bundle/v1",
+                "requires": {"platform_version": ">=0.1.0", "schema_version": 1},
+                "partial": true,
+                "privileges": [{
+                    "key": "emission.planned", "name": "Emission planned",
+                    "description": "Planned, never applied",
+                }],
+            }})),
+        ),
+        "POST /api/v1/admin/metadata/backups" => request(
+            "POST",
+            "/api/v1/admin/metadata/backups",
+            t,
+            Some(json!({"external_label": "emission-backup"})),
+        ),
         // T5-T2: Develop workspaces.
         "POST /api/v1/admin/workspaces" => request(
             "POST",

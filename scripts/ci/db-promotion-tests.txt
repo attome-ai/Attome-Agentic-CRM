@@ -28,3 +28,4 @@
 -p attome-portal --test provision
 -p attome-dashboard --test seed
 -p attome --test changeset_platform_boot --test migration_expand_only
+-p attome --test audit_coverage_emission

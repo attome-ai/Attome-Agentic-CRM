@@ -55,8 +55,7 @@ catalogue. It checks the signature against the publishers you trust (`--trust`, 
 and every attribute it adds to an entity it does not own, carries its namespace, and shows the
 target's plan: what it creates, updates and leaves unchanged. With `--yes` (and
 `--confirm-target` on a production target) it applies that plan through
-`POST /api/v1/admin/metadata/import`, under that route's permission, two-person approval gate and
-audit. `--json` prints the versioned result.
+`POST /api/v1/admin/packages/install`, under that route's permission, approval gate and audit. `--json` prints the versioned result.
 
 A deployment can also check packages itself. List the publishers it trusts in the setting
 `packages.trusted_publishers` (`[{"publisher": "Example Co", "key": "<public key>"}]`; empty, the

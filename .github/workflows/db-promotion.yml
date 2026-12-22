@@ -58,7 +58,22 @@ jobs:
         run: |
           set -o pipefail
           cargo clippy -p attome -p attome-api -p attome-core -p attome-metadata -p attome-records -p attome-testapp -p attome-ai -p attome-compliance -p attome-dashboard -p attome-grc -p attome-metric -p attome-notification -p attome-portal -p attome-project -p attome-report -p attome-security -p attome-service --all-targets --keep-going -- -D warnings 2>&1 | tee check.log
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: API contract
+        if: ${{ !cancelled() }}
+        run: |
+          (cd web && npm ci && npm run generate:api)
+          git diff --binary -- openapi.json openapi.ar.json openapi docs/api web/projects > contract.patch
+      - name: keep the contract
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: contract
+          path: contract.patch
       - name: tests
+        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           while read -r line; do
