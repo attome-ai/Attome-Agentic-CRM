@@ -668,67 +668,6 @@ fn list_sql(entity: &str, columns: &[String], live: bool) -> String {
     )
 }
 
-#[cfg(test)]
-mod list_tests {
-    use super::*;
-
-    fn attribute(name: &str, kind: FieldType, required: bool) -> ListAttribute {
-        ListAttribute {
-            entity_id: Uuid::nil(),
-            logicalname: name.to_owned(),
-            kind: Some(kind.to_int()),
-            required,
-            max_length: None,
-            is_multi: false,
-        }
-    }
-
-    #[test]
-    fn a_list_shows_the_name_then_what_says_most() {
-        let quote = [
-            attribute("currency", FieldType::Text, true),
-            attribute("name", FieldType::Text, true),
-            attribute("terms", FieldType::Text, false),
-            attribute("account_ref", FieldType::Lookup, true),
-            attribute("quote_number", FieldType::Text, false),
-            attribute("status", FieldType::Choice, false),
-            attribute("grand_total", FieldType::Currency, false),
-            attribute("grand_total_currency", FieldType::Text, false),
-            attribute("is_primary", FieldType::Bool, false),
-        ];
-        assert_eq!(
-            list_columns(Some("name"), &quote),
-            [
-                "name",
-                "status",
-                "account_ref",
-                "quote_number",
-                "grand_total",
-                "currency"
-            ]
-        );
-    }
-
-    #[test]
-    fn an_entity_with_no_name_or_nothing_to_show_is_handled() {
-        assert_eq!(
-            list_columns(None, &[attribute("amount", FieldType::Currency, false)]),
-            ["amount"]
-        );
-        assert!(list_columns(None, &[attribute("payload", FieldType::Json, false)]).is_empty());
-    }
-
-    #[test]
-    fn a_widened_list_is_one_table_and_quoted() {
-        let sql = list_sql("order", &["name".to_owned()], false);
-        assert_eq!(
-            sql,
-            r#"SELECT id, "name" FROM "order" WHERE is_active = false"#
-        );
-        assert!(reject_unsafe_default_query_sql(&sql).is_ok());
-    }
-}
-
 /// The exact SQL text of a seeded list view, in its two variants (Active /
 /// Inactive) and its two lifecycle stages (before the entity's
 /// `primary_name_attribute` exists, and after — `display_attribute` None vs
@@ -840,4 +779,65 @@ pub fn reject_unsafe_default_query_sql(sql_query: &str) -> Result<(), AppError> 
         )));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod list_tests {
+    use super::*;
+
+    fn attribute(name: &str, kind: FieldType, required: bool) -> ListAttribute {
+        ListAttribute {
+            entity_id: Uuid::nil(),
+            logicalname: name.to_owned(),
+            kind: Some(kind.to_int()),
+            required,
+            max_length: None,
+            is_multi: false,
+        }
+    }
+
+    #[test]
+    fn a_list_shows_the_name_then_what_says_most() {
+        let quote = [
+            attribute("currency", FieldType::Text, true),
+            attribute("name", FieldType::Text, true),
+            attribute("terms", FieldType::Text, false),
+            attribute("account_ref", FieldType::Lookup, true),
+            attribute("quote_number", FieldType::Text, false),
+            attribute("status", FieldType::Choice, false),
+            attribute("grand_total", FieldType::Currency, false),
+            attribute("grand_total_currency", FieldType::Text, false),
+            attribute("is_primary", FieldType::Bool, false),
+        ];
+        assert_eq!(
+            list_columns(Some("name"), &quote),
+            [
+                "name",
+                "status",
+                "account_ref",
+                "quote_number",
+                "grand_total",
+                "currency"
+            ]
+        );
+    }
+
+    #[test]
+    fn an_entity_with_no_name_or_nothing_to_show_is_handled() {
+        assert_eq!(
+            list_columns(None, &[attribute("amount", FieldType::Currency, false)]),
+            ["amount"]
+        );
+        assert!(list_columns(None, &[attribute("payload", FieldType::Json, false)]).is_empty());
+    }
+
+    #[test]
+    fn a_widened_list_is_one_table_and_quoted() {
+        let sql = list_sql("order", &["name".to_owned()], false);
+        assert_eq!(
+            sql,
+            r#"SELECT id, "name" FROM "order" WHERE is_active = false"#
+        );
+        assert!(reject_unsafe_default_query_sql(&sql).is_ok());
+    }
 }
