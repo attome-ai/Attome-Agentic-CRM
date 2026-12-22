@@ -147,7 +147,7 @@ it uninstalled:
 |---|---|
 | `keep` | its objects and records stay, as the deployment's own |
 | `export` | as `delete`, once `exports` lists a completed record export (`POST /api/v1/{entity}/export`) of every entity the package owns |
-| `delete` | its entities, their views and queries, and the fields it added to other entities are retired through a metadata plan, queued like any apply (approval-gated where the deployment requires it) |
+| `delete` | its entities, their views and queries, and the fields it added to other entities are retired by a changeset, applied like any promoted change (approved first where the deployment requires it) |
 
 The uninstall writes a Configuration audit event. Every route here is for administrators only.
 
