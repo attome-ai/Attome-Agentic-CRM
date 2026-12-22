@@ -1313,6 +1313,8 @@ async fn init_inner(config: &AppConfig) -> Result<Boot, Box<dyn std::error::Erro
         "attome-callintel-trends-queryspec",
         // V2-D1808: the service KPIs as QuerySpecs.
         "attome-service-kpi-queryspec",
+        // A ticket saved without a number gets the next one.
+        "attome-service-ticket-numbers",
     ] {
         attome_api::changeset::boot::apply_platform_definition(system.state(), name).await?;
     }

@@ -1003,7 +1003,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - An account's, contact's or lead's page no longer asks for ancestors it cannot have; the entity's
   hierarchy lookup (`options.hierarchy`) is used where there are several self-lookups.
 - Draft quotes and orders made through the API get their subtotal, VAT and total from their lines, and a
-  quote, order or work order saved without a number gets the next one of the year.
+  quote, order, work order or ticket saved without a number gets the next one of the year.
 - A field set to unique on an existing entity gets its unique index, from a changeset and from the
   entity manager; saving the field again repairs one that is missing.
 - A required text of blanks only, a NUL character and an unknown currency code are validation errors.

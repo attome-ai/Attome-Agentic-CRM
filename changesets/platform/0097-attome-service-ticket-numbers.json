@@ -1,0 +1,69 @@
+{
+  "author": "attome-service",
+  "checksum": "sha256:fa258b867e758d1acbae7e757ce4f88b635ae55618e146eee11ea4d688e28602",
+  "closed_at": "2026-12-22T00:00:00Z",
+  "description": "A ticket saved without a number gets the next one of the year (CS-2026-00001); one that brings its own number keeps it. The number is therefore no longer a required field.",
+  "format": "attome-changeset/v1",
+  "id": "01a1ff00-0000-7f0c-8000-000000000097",
+  "layer": "platform",
+  "name": "attome-service-ticket-numbers",
+  "opened_at": "2026-12-22T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "display_name": "Ticket Number",
+          "field_type": "text",
+          "is_filterable": true,
+          "is_required": false,
+          "is_sortable": true,
+          "logicalname": "ticket_number"
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "service_ticket",
+        "field": "ticket_number"
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "name"
+        ],
+        "values": {
+          "assign_when": "empty",
+          "attribute_logicalname": "ticket_number",
+          "entity_logicalname": "service_ticket",
+          "fast_mode": false,
+          "format": "CS-{YYYY}-{DDDDD}",
+          "initial_value": 1,
+          "name": "Ticket number",
+          "next_value": 1,
+          "reset_scope": "yearly",
+          "sequence_key": "service_ticket"
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "entity": "autovalue",
+        "key": {
+          "name": "Ticket number"
+        }
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "platform",
+  "seq": 97,
+  "title": "Platform definitions: attome-service-ticket-numbers"
+}
