@@ -1,0 +1,105 @@
+import { Component, OnInit, input, signal } from '@angular/core';
+import type { Type } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { ActivatedRoute, UrlSegment } from '@angular/router';
+import { BehaviorSubject } from 'rxjs';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { EntityRouteRegistry } from '@attome/xrm/core/entity/data';
+
+import { EntityRouterComponent } from './entity-router.component';
+import { RuntimeFormSwitch } from './runtime-form-switch';
+
+let created: string[] = [];
+
+/** Stands in for the plan form: like it, it reads its entity once, on creation. */
+@Component({ selector: 'xrm-stub-plan-form', standalone: true, template: '' })
+class PlanFormStubComponent implements OnInit {
+  readonly name = input.required<string>();
+  readonly id = input<string | null>(null);
+  readonly formId = input<string | null>(null);
+
+  ngOnInit(): void {
+    created.push(`${this.name()}:${this.id() ?? 'new'}:${this.formId() ?? 'default'}`);
+  }
+}
+
+@Component({ selector: 'xrm-stub-own-form', standalone: true, template: 'own form' })
+class OwnFormStubComponent {
+  readonly name = input.required<string>();
+  readonly id = input<string | null>(null);
+}
+
+describe('EntityRouterComponent form pages', () => {
+  const url = new BehaviorSubject<UrlSegment[]>([]);
+  const queryParams = new BehaviorSubject<Record<string, string>>({});
+  let answers: Record<string, { formId: string; source: 'setting' | 'published' }>;
+
+  beforeEach(() => {
+    created = [];
+    answers = {};
+    TestBed.configureTestingModule({
+      imports: [EntityRouterComponent],
+      providers: [
+        { provide: ActivatedRoute, useValue: { url, queryParams } },
+        {
+          provide: RuntimeFormSwitch,
+          useValue: {
+            formFor: (entity: string) => answers[entity] ?? null,
+            loadRenderer: () => undefined,
+            renderer: signal<Type<unknown> | null>(PlanFormStubComponent),
+          },
+        },
+      ],
+    });
+  });
+
+  function go(entity: string, id?: string): void {
+    queryParams.next(id ? { id } : {});
+    url.next(['entity', entity, 'form'].map(path => new UrlSegment(path, {})));
+  }
+
+  async function open(entity: string, id?: string) {
+    go(entity, id);
+    const fixture = TestBed.createComponent(EntityRouterComponent);
+    await fixture.whenStable();
+    return fixture;
+  }
+
+  it('opens the default form for an entity with no form of its own', async () => {
+    await open('job', 'j1');
+    expect(created).toEqual(['job:j1:default']);
+  });
+
+  it('opens the published form when there is one', async () => {
+    answers['job'] = { formId: 'f1', source: 'published' };
+    await open('job', 'j1');
+    expect(created).toEqual(['job:j1:f1']);
+  });
+
+  it('keeps a form in code ahead of the default form', async () => {
+    TestBed.inject(EntityRouteRegistry).register('account', { formComponent: OwnFormStubComponent });
+    const fixture = await open('account', 'a1');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('own form');
+    expect(created).toEqual([]);
+  });
+
+  it('starts a new form for another entity and for another record', async () => {
+    const fixture = await open('job', 'j1');
+    go('site', 's1');
+    await fixture.whenStable();
+    go('site', 's2');
+    await fixture.whenStable();
+    expect(created.at(-1)).toBe('site:s2:default');
+    expect(created).toContain('job:j1:default');
+  });
+
+  it('keeps the form of a new record once it is saved, and starts afresh for the next one', async () => {
+    const fixture = await open('job');
+    queryParams.next({ id: 'j9' });
+    await fixture.whenStable();
+    expect(created).toEqual(['job:new:default']);
+    queryParams.next({});
+    await fixture.whenStable();
+    expect(created).toEqual(['job:new:default', 'job:new:default']);
+  });
+});

@@ -26,6 +26,8 @@ import { ProfileMenuComponent } from '../profile-menu/profile-menu.component';
 import { ShellSidebarComponent } from '../shell-sidebar/shell-sidebar.component';
 import { StatusBannerComponent } from '../status-banner/status-banner.component';
 import { ImpersonationBannerComponent } from '../impersonation-banner/impersonation-banner.component';
+import { menuIcon } from '../shell-sidebar/menu-label';
+import { AppContextService } from '../services/app-context.service';
 import { WorkspaceBannerComponent } from '../workspace-banner/workspace-banner.component';
 import { WorkspacePickerComponent } from '../workspace-picker/workspace-picker.component';
 import { FirstRunPromptComponent } from '../first-run-prompt/first-run-prompt.component';
@@ -164,6 +166,8 @@ export class ShellComponent implements OnInit {
   readonly shortcutsOpen = signal(false);
 
   // ── Sidebar data (owned here because quick search searches the same tree) ──
+  private readonly appContext = inject(AppContextService);
+
   readonly sidebarItems   = signal<SidebarItem[]>([]);
   readonly sidebarLoading = signal(true);
   readonly sidebarError   = signal(false);
@@ -398,6 +402,7 @@ export class ShellComponent implements OnInit {
     this.admin.getSidebar().subscribe({
       next:  items => {
         this.sidebarItems.set(this.normalizeSidebar(items));
+        this.appContext.menu.set(this.sidebarItems());
         this.sidebarLoading.set(false);
       },
       error: () => { this.sidebarError.set(true); this.sidebarLoading.set(false); },
@@ -405,7 +410,9 @@ export class ShellComponent implements OnInit {
   }
 
   private normalizeSidebar(items: SidebarItem[]): SidebarItem[] {
-    return items.map(i => ({ ...i, child: this.normalizeSidebar(i.child ?? []) }));
+    return items.map(i => ({
+      ...i, icon: menuIcon(i.icon, !!i.child?.length), child: this.normalizeSidebar(i.child ?? []),
+    }));
   }
 
   // ── Quick search ──────────────────────────────────────────────────────────

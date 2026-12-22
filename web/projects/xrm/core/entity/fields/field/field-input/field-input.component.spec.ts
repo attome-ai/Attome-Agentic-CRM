@@ -75,7 +75,7 @@ describe('FieldInputComponent — text input type (metadata over name heuristic)
         // B16-T14: the field input asks once whether the deployment can read text; no here.
         { provide: ReadTextService, useValue: { available: () => of(false), read: () => NEVER } },
         { provide: CurrencyService, useValue: MOCK_CURRENCY_SERVICE },
-        { provide: LangService, useValue: { translate: (key: string) => key } },
+        { provide: LangService, useValue: { translate: (key: string) => key, current: signal('en') } },
       ],
     });
   });
@@ -170,7 +170,7 @@ describe('FieldInputComponent — file field (P-file-upload-pipeline, D-144)', (
         { provide: ReadTextService, useValue: { available: () => of(false), read: () => NEVER } },
         { provide: EntityService, useValue: {} },
         { provide: CurrencyService, useValue: MOCK_CURRENCY_SERVICE },
-        { provide: LangService, useValue: { translate: (key: string) => key } },
+        { provide: LangService, useValue: { translate: (key: string) => key, current: signal('en') } },
       ],
     });
   });
@@ -187,7 +187,7 @@ describe('FieldInputComponent — file field (P-file-upload-pipeline, D-144)', (
 
   it('gates the upload control until the record has been saved (a session needs an existing record_id)', () => {
     const { fixture } = createFixture(null, null);
-    expect(fixture.nativeElement.textContent).toContain('Save the record before attaching a file');
+    expect(fixture.nativeElement.textContent).toContain('fieldInput.saveBeforeAttach');
     expect(fixture.nativeElement.querySelector('input[type="file"]')).toBeNull();
   });
 
@@ -268,7 +268,7 @@ describe('FieldInputComponent — file field (P-file-upload-pipeline, D-144)', (
     fixture.detectChanges();
 
     expect(field.canDownload()).toBe(false);
-    expect(fixture.nativeElement.textContent).toContain('Save the record to keep this file');
+    expect(fixture.nativeElement.textContent).toContain('fieldInput.saveToKeep');
   });
 
   it('offers a download for the value the record already had at load time', () => {
@@ -322,7 +322,7 @@ describe('FieldInputComponent — U9 field types', () => {
         // B16-T14: the field input asks once whether the deployment can read text; no here.
         { provide: ReadTextService, useValue: { available: () => of(false), read: () => NEVER } },
         { provide: CurrencyService, useValue: MOCK_CURRENCY_SERVICE },
-        { provide: LangService, useValue: { translate: (key: string) => key } },
+        { provide: LangService, useValue: { translate: (key: string) => key, current: signal('en') } },
       ],
     });
   });
@@ -414,7 +414,7 @@ describe('FieldInputComponent — business-rule policy (D-789)', () => {
         // B16-T14: the field input asks once whether the deployment can read text; no here.
         { provide: ReadTextService, useValue: { available: () => of(false), read: () => NEVER } },
         { provide: CurrencyService, useValue: MOCK_CURRENCY_SERVICE },
-        { provide: LangService, useValue: { translate: (key: string) => key } },
+        { provide: LangService, useValue: { translate: (key: string) => key, current: signal('en') } },
         { provide: XRM_FIELD_POLICY, useValue: policy },
       ],
     });
@@ -524,7 +524,7 @@ describe('FieldInputComponent — read text (B16-T14)', () => {
         { provide: EntityService, useValue: {} },
         { provide: FileUploadService, useValue: {} },
         { provide: CurrencyService, useValue: MOCK_CURRENCY_SERVICE },
-        { provide: LangService, useValue: { translate: (key: string) => key } },
+        { provide: LangService, useValue: { translate: (key: string) => key, current: signal('en') } },
         { provide: ScanService, useValue: { startCamera: () => NEVER, stop: () => undefined } },
         { provide: ReadTextService, useValue: { available, read } },
       ],

@@ -4,14 +4,11 @@ import { TranslatePipe } from '@attome/base';
 import { entityListRoute } from '@attome/xrm/core/entity/data';
 
 /**
- * What `EntityRouterComponent` shows for a form route whose entity has no
- * registered `formComponent`. There is no generic, metadata-driven form any
- * more (SYSTEM-CHANGES.md Topic 14, FORMS-IN-CODE-PLAN.md §6 step 2): every
- * entity has its own form in code, and `entity-form-coverage.spec.ts` fails
- * when one is missing — so reaching this page means a registration or a
- * loader-table row (`src/app/attome-metadata-form-loaders.ts`) is missing, or the
- * URL names no real entity. It says so plainly instead of rendering a guess,
- * and logs a `console.error` so the gap is visible in the client error trail.
+ * What `EntityRouterComponent` shows when an entity's own form in code could
+ * not be loaded (its import failed). An entity with no form of its own opens
+ * in the default form instead. It says so plainly rather than showing another
+ * layout, and logs a `console.error` so the gap is visible in the client error
+ * trail.
  */
 @Component({
   selector:   'xrm-missing-form-page',
@@ -48,7 +45,7 @@ export class MissingFormPageComponent implements OnInit {
   protected readonly devMode = isDevMode();
 
   ngOnInit(): void {
-    console.error(`No form is registered for entity "${this.name()}" (FORMS-IN-CODE-PLAN.md).`);
+    console.error(`No form is available for entity "${this.name()}".`);
   }
 
   protected listRoute(): string[] {

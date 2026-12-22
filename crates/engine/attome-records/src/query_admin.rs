@@ -740,7 +740,21 @@ async fn lint_and_plan(
     let plan: Value = sqlx::query_scalar(&explain_sql)
         .fetch_one(db_readonly)
         .await
-        .map_err(|e| AppError::Validation(format!("sql_query failed to plan: {e}")))?;
+        .map_err(|e| {
+            // 42501: the read-only role is not granted sensitive fields.
+            let denied = e
+                .as_database_error()
+                .and_then(|d| d.code())
+                .is_some_and(|code| code == "42501");
+            AppError::Validation(if denied {
+                "sql_query reads a sensitive field or a protected table, which a stored SQL \
+                 query may not do; leave that field out, or declare the query as a QuerySpec, \
+                 which checks each reader's right to the field"
+                    .into()
+            } else {
+                format!("sql_query failed to plan: {e}")
+            })
+        })?;
 
     let total_cost = plan
         .pointer("/0/Plan/Total Cost")

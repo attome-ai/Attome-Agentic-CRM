@@ -45,8 +45,7 @@ import { registerVendorSupplierEntityForms } from '@attome/xrm/verticals/vendor-
  *  2. every such entity is named in the host app's loader table
  *     (`web/src/app/attome-metadata-form-loaders.ts`) — `ensureLoaded` only runs
  *     a module's registration for a logicalname listed there, so an entity
- *     missing from it gets the "no form registered" page (there is no
- *     generic form fallback);
+ *     missing from it opens in the plain default form instead of its own;
  *  3. every `extends EngineFormBase` component has sibling `.ts`, `.html` and
  *     `.css` files and points `templateUrl`/`styleUrls` at them.
  *

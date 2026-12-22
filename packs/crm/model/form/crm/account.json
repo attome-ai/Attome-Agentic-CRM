@@ -11,6 +11,9 @@
             "columns": 2,
             "fields": [
               "@attribute:account.name",
+              "@attribute:account.legal_name_ar",
+              "@attribute:account.cr_number",
+              "@attribute:account.vat_number",
               "@attribute:account.account_type",
               "@attribute:account.industry",
               "@attribute:account.phone",
@@ -25,9 +28,6 @@
             "columns": 2,
             "fields": [
               "@attribute:account.legal_name_en",
-              "@attribute:account.legal_name_ar",
-              "@attribute:account.cr_number",
-              "@attribute:account.vat_number",
               "@attribute:account.isic_code_ref",
               "@attribute:account.employee_band",
               "@attribute:account.revenue_band",

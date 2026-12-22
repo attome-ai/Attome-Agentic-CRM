@@ -35,10 +35,12 @@ const OUT_DIR = join(ANGULAR, 'src', 'styles');
 const OUT_CSS = join(OUT_DIR, 'line-awesome-subset.css');
 const FONT_DIR = join(OUT_DIR, 'fonts');
 
-// Where component/template source lives. Anything outside these trees cannot
-// reference an icon class that reaches the browser.
-const SCAN_ROOTS = [join(ANGULAR, 'projects'), join(ANGULAR, 'src')];
-const SCAN_EXT = new Set(['.ts', '.html', '.css']);
+// Where icon classes that reach the browser are written: component and template
+// source, the packs (menu groups, apps and views name their icon in metadata),
+// and the server's own menu and seeds.
+const REPO = resolve(ANGULAR, '..');
+const SCAN_ROOTS = [join(ANGULAR, 'projects'), join(ANGULAR, 'src'), join(REPO, 'packs'), join(REPO, 'crates')];
+const SCAN_EXT = new Set(['.ts', '.html', '.css', '.json', '.yaml', '.yml', '.rs']);
 
 // The three weight classes upstream defines, mapped to their font file stem and
 // the @font-face identity the icon rules resolve against.
@@ -56,7 +58,7 @@ function walk(dir, out = []) {
   for (const e of entries) {
     const p = join(dir, e.name);
     if (e.isDirectory()) {
-      if (e.name === 'node_modules' || e.name === 'dist' || e.name.startsWith('.')) continue;
+      if (e.name === 'node_modules' || e.name === 'dist' || e.name === 'target' || e.name.startsWith('.')) continue;
       walk(p, out);
     } else if (SCAN_EXT.has(extname(e.name))) {
       out.push(p);
@@ -144,7 +146,7 @@ const rules = sortedIcons.map(n => `.${n}:before{content:"\\${defined.get(n)}"}`
 const out = [
   '/* GENERATED — do not edit. Run `npm run generate:icons` from angular/. */',
   `/* ${sortedIcons.length} of ${defined.size} Line Awesome icons; weights: ${sortedWeights.join(', ')}. */`,
-  '/* Source of truth: the la-* classes referenced under projects/ and src/. */',
+  '/* Source of truth: the la-* classes named in web/, packs/ and crates/. */',
   faces,
   base.trim(),
   rules,

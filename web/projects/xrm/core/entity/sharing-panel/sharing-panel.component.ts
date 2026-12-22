@@ -191,7 +191,8 @@ export class SharingPanelComponent implements OnInit {
           this.svc.name(kind, owner).pipe(catchError(() => of(owner))).subscribe(n => this.owner.set(n));
         }
         const unit = typeof data['organization_ref'] === 'string' ? data['organization_ref'] : null;
-        if (unit) {
+        // The nil id is the deployment itself, not an organisation record.
+        if (unit && !/^[0-]+$/.test(unit)) {
           this.svc.record('organization', unit).pipe(catchError(() => of(null))).subscribe(o => {
             const name = o ? (o.data as Record<string, unknown>)['name'] : null;
             this.unit.set(typeof name === 'string' && name ? name : unit);

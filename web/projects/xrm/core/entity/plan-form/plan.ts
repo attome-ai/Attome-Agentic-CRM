@@ -73,6 +73,37 @@ export function layOut(plan: FormPlanShape, label: (text: string) => string): La
   return out;
 }
 
+/** What the default form reads of a schema field. */
+export interface DefaultFormField {
+  name: string;
+  field_type: string;
+  sort_order: number;
+  is_required: boolean;
+}
+
+/** Field types that need the form's full width. */
+const WIDE_TYPES: ReadonlySet<string> = new Set(['rich_text', 'json', 'file', 'image']);
+
+/**
+ * The form of an entity that has neither a published form nor one in code:
+ * every field the person's schema has, the name first, then the required
+ * fields, then the rest in the entity's own order; fields that need the full
+ * width come last in their own section. The schema already leaves out what
+ * the person may not read. Pure.
+ */
+export function defaultPlan(entity: string, fields: readonly DefaultFormField[]): FormPlanShape {
+  const rank = (f: DefaultFormField): number => f.name === 'name' ? 0 : f.is_required ? 1 : 2;
+  const ordered = [...fields].sort((a, b) => rank(a) - rank(b) || a.sort_order - b.sort_order);
+  const pick = (wide: boolean): PlanField[] => ordered
+    .filter(f => WIDE_TYPES.has(f.field_type) === wide)
+    .map(f => ({ attribute: f.name }));
+  const sections: PlanSection[] = [
+    { label: 'xrmForm.tabs.details', columns: 2, fields: pick(false) },
+    { label: 'xrmForm.moreDetails', columns: 1, fields: pick(true) },
+  ];
+  return { id: '', name: entity, entity, sections: sections.filter(s => s.fields.length > 0) };
+}
+
 /** The grid class for a section's columns: one column stacks, four lay out as three. Pure. */
 export function gridClass(columns: number | undefined): string {
   if (columns === 2) return 'xf-grid-2';

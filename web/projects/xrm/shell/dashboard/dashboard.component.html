@@ -1,6 +1,7 @@
+<ng-template #start><xrm-home-start /></ng-template>
 <div class="attome-dashboard-shell">
   @if (embedComponent(); as comp) {
-    <ng-container *ngComponentOutlet="comp; inputs: embedInputs()" />
+    <ng-container *ngComponentOutlet="comp; inputs: outletInputs()" />
   } @else if (loadError(); as errKey) {
     <div class="xf-error-banner">
       <i class="las la-exclamation-circle"></i> {{ errKey | translate }}

@@ -295,7 +295,39 @@ async fn readonly_role_cannot_read_sensitive_column() {
         .expect("count as the application role");
     app.rollback().await.expect("rollback");
 
+    // A column added later is granted by the refresh, the sensitive one still
+    // is not; and a field made sensitive afterwards is taken back.
+    sqlx::query(&format!(r#"ALTER TABLE "{table}" ADD COLUMN added text"#))
+        .execute(&db)
+        .await
+        .expect("add a column");
+    let read_added_before = can_select_column(&db, "attome_readonly", table, "added").await;
+    attome_metadata::provision::refresh_readonly_grant(&db, table)
+        .await
+        .expect("refresh the grant");
+    let read_added = can_select_column(&db, "attome_readonly", table, "added").await;
+    let secret_after = can_select_column(&db, "attome_readonly", table, "secret_note").await;
+    sqlx::query(
+        "UPDATE attribute_info SET is_sensitive = true WHERE entity_ref = $1 AND logicalname = 'name'",
+    )
+    .bind(entity)
+    .execute(&db)
+    .await
+    .expect("make the name sensitive");
+    attome_metadata::provision::refresh_readonly_grant(&db, table)
+        .await
+        .expect("refresh the grant again");
+    let read_name_after = can_select_column(&db, "attome_readonly", table, "name").await;
+
     cleanup(db.clone()).await;
+
+    assert!(
+        !read_added_before,
+        "a column grant does not cover a new column"
+    );
+    assert!(read_added, "the refresh grants it");
+    assert!(!secret_after, "the refresh never grants a sensitive column");
+    assert!(!read_name_after, "a field made sensitive is withheld");
 
     assert!(!read_secret, "the sensitive column is not granted");
     assert!(read_name, "the other columns are");

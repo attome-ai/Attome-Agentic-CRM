@@ -894,9 +894,9 @@ pub fn point_config_at(config: &mut attome_config::AppConfig, url: &str) {
     }
     // In-process requests carry no peer address, so every test binary on the
     // shared Redis lands in the one `preauth-ip:unknown` bucket and the
-    // suite as a whole trips the default 1000/min. A test that sets its own
+    // suite as a whole trips the default limit. A test that sets its own
     // limit (the rate-limit tests) keeps it.
-    if config.rate_limit.pre_auth_rpm == 1000 {
+    if config.rate_limit.pre_auth_rpm == attome_config::DEFAULT_PRE_AUTH_RPM {
         config.rate_limit.pre_auth_rpm = 1_000_000;
     }
 }

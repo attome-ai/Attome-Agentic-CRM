@@ -29,7 +29,7 @@ function mount(): ComponentFixture<ShellSidebarComponent> {
     imports: [ShellSidebarComponent],
     providers: [
       provideRouter([]),
-      { provide: AuthService, useValue: { userId: signal('user-id') } },
+      { provide: AuthService, useValue: { userId: signal('user-id'), profile: signal({ user_id: 'user-id', email: 'sara@example.com', idle_secs: 0 }) } },
       { provide: LangService, useValue: { current: language, translate: (key: string) => key } },
       { provide: SidebarPreferencesService, useValue: { style: signal('classic') } },
     ],

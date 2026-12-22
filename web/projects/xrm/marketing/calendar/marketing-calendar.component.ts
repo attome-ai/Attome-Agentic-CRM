@@ -284,7 +284,7 @@ export class MarketingCalendarComponent {
       }).pipe(catchError(() => of(null))),
       // The finance pack's budget lines; a deployment without it has none.
       lines: this.entities.list('budget_line', {
-        filters: [{ field: 'campaign_code', op: 'notnull' }],
+        filters: [{ field: 'campaign_code', op: 'is_not_null' }],
         limit: 500,
       }).pipe(catchError(() => of(null))),
     }).subscribe({

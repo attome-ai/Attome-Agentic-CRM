@@ -103,7 +103,7 @@ async fn list_scores(
     // deliver the outward-facing "entity, then dimension" listing order.
     let items: Vec<QualityScoreView> = sqlx::query_as(
         "SELECT id, entity_logicalname, period, dimension, pass_count, fail_count, \
-                sample_size, score, computed_at \
+                sample_size, score::float8 AS score, computed_at \
          FROM ( \
              SELECT DISTINCT ON (entity_logicalname, dimension) \
                  id, entity_logicalname, period, dimension, pass_count, fail_count, \
@@ -188,7 +188,7 @@ async fn score_history(
 
     let items: Vec<QualityScoreView> = sqlx::query_as(
         "SELECT id, entity_logicalname, period, dimension, pass_count, fail_count, \
-                sample_size, score, computed_at \
+                sample_size, score::float8 AS score, computed_at \
          FROM quality_score \
          WHERE entity_logicalname = $1 AND dimension = $2 \
          ORDER BY period DESC OFFSET $3 LIMIT $4",

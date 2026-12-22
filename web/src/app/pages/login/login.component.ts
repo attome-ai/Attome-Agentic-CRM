@@ -18,6 +18,7 @@ import {
   prefetchWhenIdle,
   type GoogleIdentityGlobal,
 } from '@attome/base';
+import { QrImageComponent, RecoveryCodesComponent } from '@attome/base/scan';
 import { loadXrmShellRoutes } from '../../xrm-shell.load';
 import { solvePow } from './pow';
 
@@ -40,7 +41,7 @@ const DAY_MS = 86_400_000;
   selector:   'app-login',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [ReactiveFormsModule, RouterLink],
+  imports:    [ReactiveFormsModule, RouterLink, QrImageComponent, RecoveryCodesComponent],
   template: `
     <div class="login-page">
       <div class="bg-shape shape-1"></div>
@@ -112,7 +113,7 @@ const DAY_MS = 86_400_000;
               }
             </div>
             @if (emailChecked()) {
-              <p class="auth-link"><button type="button" class="btn-link" (click)="otherEmail()" data-testid="other-email">{{ t('xrmLogin.otherEmail') }}</button></p>
+              <p class="auth-link"><button type="button" class="link-button" (click)="otherEmail()" data-testid="other-email">{{ t('xrmLogin.otherEmail') }}</button></p>
             }
             }
 
@@ -214,11 +215,7 @@ const DAY_MS = 86_400_000;
               Each code can be used once if you lose access to your authenticator app. Store them somewhere safe — they won't be shown again.
             </p>
 
-            <ul class="recovery-codes">
-              @for (code of codes; track code) {
-                <li>{{ code }}</li>
-              }
-            </ul>
+            <base-recovery-codes [codes]="codes" />
 
             <button type="button" class="btn-submit" (click)="continueToDashboard()">Continue</button>
           } @else {
@@ -226,6 +223,7 @@ const DAY_MS = 86_400_000;
             <p class="subtitle">Your organization requires a second factor. Scan this into an authenticator app (Google Authenticator, 1Password, Authy…), or enter the key manually.</p>
 
             @if (enrollInfo(); as info) {
+              <base-qr-image [text]="info.otpauth_uri" />
               <div class="mfa-secret">{{ info.secret_base32 }}</div>
               <p class="auth-link"><a [href]="info.otpauth_uri">Open in authenticator app</a></p>
             }
@@ -330,8 +328,8 @@ const DAY_MS = 86_400_000;
       font-family: ui-monospace, monospace;
       font-size: 14px;
       letter-spacing: 0.5px;
-      background: #f3f4f6;
-      border: 1px solid #e5e7eb;
+      background: var(--color-bg);
+      border: 1px solid var(--color-border);
       border-radius: 8px;
       padding: 10px 14px;
       margin-bottom: 12px;
@@ -339,19 +337,6 @@ const DAY_MS = 86_400_000;
       text-align: center;
     }
 
-    .recovery-codes {
-      list-style: none;
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-      font-family: ui-monospace, monospace;
-      font-size: 14px;
-      background: #f3f4f6;
-      border: 1px solid #e5e7eb;
-      border-radius: 8px;
-      padding: 14px;
-      margin: 0 0 20px;
-    }
   `],
 })
 export class LoginComponent implements OnInit, AfterViewInit {
@@ -413,7 +398,7 @@ export class LoginComponent implements OnInit, AfterViewInit {
     // AA12-T1: the signed-in app, fetched while the person signs in.
     prefetchWhenIdle(() => loadXrmShellRoutes('/xrm/dashboard'));
     this.auth.getRegistrationConfig().subscribe({
-      next:  cfg => this.registrationOpen.set(cfg.mode !== 'disabled'),
+      next:  cfg => this.registrationOpen.set(cfg.mode === 'public'),
       error: () => this.registrationOpen.set(true),
     });
   }

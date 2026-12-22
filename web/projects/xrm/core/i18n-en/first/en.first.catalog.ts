@@ -74,7 +74,14 @@ export const xrmEnFirst = {
     none: 'No matching records.',
     clear: 'Clear',
   },
+  homeStart: {
+    hello: 'Welcome', helloName: 'Welcome, {name}', lead: 'Pick up where the work is.',
+    pickFromMenu: 'Choose where to start from the menu.', dashboards: 'Build a home dashboard',
+  },
+  playgroundSend: 'Send',
+  appNotInstalled: 'This page belongs to an app that is not installed here. An administrator can install it.',
   entityList: {
+    moreTools: 'More', selectAll: 'Select every row on this page', selectRow: 'Select this row', activeRecords: 'Active', inactiveRecords: 'Inactive',
     filterOpNotEquals: 'Does not equal', filterOpIsEmpty: 'Is empty',
     filterOpIsNotEmpty: 'Is not empty', filterOpBetween: 'Between',
     filterRangeFrom: 'From', filterRangeTo: 'To',
@@ -99,7 +106,7 @@ export const xrmEnFirst = {
     activateRecordConfirm: '{count, plural, one {Activate # selected record?} other {Activate # selected records?}}',
     hardDeleteConfirm: '{count, plural, one {Permanently delete # selected record? This cannot be undone.} other {Permanently delete # selected records? This cannot be undone.}}',
     duplicateNotImplemented: 'Duplication is not yet implemented.',
-    noAccessibleViews: 'No accessible views are configured for this entity.',
+    noAccessibleViews: 'You do not have access to these records. Ask an administrator for a role that includes them.',
     // Personal views — "save view" toolbar action (entity-list.component.ts's saveAsMyView).
     saveAsMyView: 'Save view',
     myViewNamePlaceholder: 'View name',
@@ -182,6 +189,7 @@ export const xrmEnFirst = {
   // Shared chrome of every `xf-*` record form (entity-form + the bespoke
   // document/note/organization/privilege/team/user forms).
   xrmForm: {
+    fixFields: 'Some fields need your attention:',
     duplicate: 'Duplicate',
     duplicateWithChildren: 'This record has related records: {details}. Copy them with it?',
     duplicateCopyChildren: 'Copy them too', duplicateRecordOnly: 'Only this record',
@@ -225,11 +233,12 @@ export const xrmEnFirst = {
     validationRequired: 'Complete the required fields before saving.',
     schemaFailed: 'Failed to load the form for "{name}".',
     unsavedChanges: 'Unsaved changes',
-    // FORMS-IN-CODE-PLAN §6 step 2 — EntityRouterComponent's page for an
-    // entity with no registered form (there is no generic form fallback).
-    noFormTitle: 'No form registered',
-    noFormMessage: 'No form is registered for "{name}", so this record cannot be opened.',
-    noFormHint: 'Scaffold one with scripts/bundle-to-form-component.mjs and register it (FORMS-IN-CODE-PLAN.md).',
+    // EntityRouterComponent's page for an entity whose own form did not load.
+    noFormTitle: 'The form did not load',
+    noFormMessage: 'The form for "{name}" could not be loaded, so this record cannot be opened. Reload the page to try again.',
+    noFormHint: 'The error is in the browser console.',
+    // The default form's section for fields that need the full width.
+    moreDetails: 'More details',
     backToList: 'Back to list',
     sections: '{name} form sections',
     // C-29 (M01 §7) — the layout-driven subgrid/panel "save the record
@@ -533,6 +542,10 @@ export const xrmEnFirst = {
     dropzone: 'Drop files here or click to browse',
   },
   fieldInput: {
+    required: 'Required', isRequired: '{field} is required.', choose: 'Choose…', selectNamed: 'Choose {field}…',
+    phonePlaceholder: 'With the country code', saveBeforeAttach: 'Save the record before attaching a file.',
+    saveToKeep: 'Save the record to keep this file', preparing: 'Preparing…', download: 'Download',
+    uploading: 'Uploading… {percent}%', scanning: 'Scanning for malware…',
     // B17-T7 — the call and WhatsApp buttons of a phone field.
     checkIn: 'Use my location', checkInFailed: 'Your location could not be read.',
     // A2-T5 — an encrypted value, masked until revealed.
@@ -600,6 +613,7 @@ export const xrmEnFirst = {
     cancel: 'Cancel', adding: 'Adding…', add: 'Add',
   },
   shell: {
+    profileMenu: 'Your account',
     brand: 'Attome XRM', collapseSidebar: 'Collapse sidebar', expandSidebar: 'Expand sidebar',
     filterPlaceholder: 'Filter…', closeSection: 'Close section',
     quickSearch: 'Quick search (double Shift)', search: 'Search', searchEntities: 'Search entities…',

@@ -31,9 +31,9 @@
 //! (`attome_audit::ERASED_MARKER`) are surfaced as their own explicit state
 //! rather than silently treated as an ordinary value.
 //!
-//! **Pool.** Both handlers use `state.base.readonly_query_pool(...)`, the
-//! least-privileged pool `attome_audit::admin`'s search/export handlers and
-//! `query_exec.rs`'s stored-query path already use.
+//! **Pool.** Both handlers read on the runtime pool, as
+//! `attome_audit::admin`'s do: they name the user's email, a sensitive field
+//! the read-only role is never granted.
 
 use attome_audit::ERASED_MARKER;
 use attome_core::EngineState;
@@ -306,7 +306,7 @@ async fn my_activity(
         page_size,
         offset,
     } = PageWindow::resolve(q.page, q.page_size, PageBase::One, DEFAULT_PAGE_SIZE);
-    let pool = state.base.readonly_query_pool(ctx.user_id).await;
+    let pool = &state.base.db;
     let filter = q.filter();
 
     // Always the caller's own events (My Activity never gates on current

@@ -10,7 +10,7 @@ import type { FieldSchema } from '@attome/xrm';
 
 import {
   CHANGE_DEBOUNCE_MS, FormHookAnswer, FormHookEvent, FormPlanShape, LaidOutTab, PlanSection,
-  gridClass, isLabelKey, layOut, rejectionText, sectionShown,
+  defaultPlan, gridClass, isLabelKey, layOut, rejectionText, sectionShown,
 } from './plan';
 
 /**
@@ -19,8 +19,9 @@ import {
  * fields) comes from the form's render plan; everything else is the shared
  * base form every hand-written form has (header actions, rules, conflicts,
  * duplicates, the platform record tabs), so switching an entity loses none
- * of it. A12-T4's extension hooks run on load, on a typing pause and before
- * a save; the save itself still runs the write hooks on the server.
+ * of it. Without a form id it lays out the default form (`defaultPlan`), so an
+ * entity nobody has designed a form for still opens. A12-T4's extension hooks
+ * run on load, on a typing pause and before a save; the save itself still runs the write hooks on the server.
  */
 @Component({
   selector: 'xrm-plan-form',
@@ -31,14 +32,20 @@ import {
   templateUrl: './plan-form.component.html',
 })
 export class PlanFormComponent extends EngineFormBase {
-  /** The published form to lay the record out with. */
-  readonly formId = input.required<string>();
+  /** The published form to lay the record out with; `null` for the entity's default form. */
+  readonly formId = input<string | null>(null);
 
   private readonly sdk = inject(SdkService);
   private readonly lang = inject(LangService);
   private readonly destroy = inject(DestroyRef);
 
-  readonly plan = signal<FormPlanShape | null>(null);
+  private readonly publishedPlan = signal<FormPlanShape | null>(null);
+  /** The published form's plan, or the default one built from the schema. */
+  readonly plan = computed<FormPlanShape | null>(() => {
+    if (this.formId() !== null) return this.publishedPlan();
+    const schema = this.schema();
+    return schema ? defaultPlan(this.name(), schema.fields) : null;
+  });
   readonly planError = signal<string | null>(null);
 
   /** The plan's tabs with their sections; empty until the plan arrives. */
@@ -50,17 +57,26 @@ export class PlanFormComponent extends EngineFormBase {
   protected readonly gridClass = gridClass;
 
   override ngOnInit(): void {
-    this.sdk.get<FormPlanShape>(`/api/v1/model/forms/${encodeURIComponent(this.formId())}/plan`)
+    const formId = this.formId();
+    if (formId !== null) this.loadPlan(formId);
+    super.ngOnInit();
+  }
+
+  private loadPlan(formId: string): void {
+    this.sdk.get<FormPlanShape>(`/api/v1/model/forms/${encodeURIComponent(formId)}/plan`)
       .pipe(takeUntilDestroyed(this.destroy))
       .subscribe({
         next: plan => {
-          this.plan.set(plan);
-          // The base form chose its first tab before the plan's tabs existed.
-          this.activeTab.set(this.tabs()[0]?.id ?? 'plan-0');
+          this.publishedPlan.set(plan);
+          this.openFirstTab();
         },
         error: (e: { message?: string }) => this.planError.set(e?.message ?? 'The form could not be loaded.'),
       });
-    super.ngOnInit();
+  }
+
+  /** The base form chose its first tab before the plan's tabs existed. */
+  private openFirstTab(): void {
+    this.activeTab.set(this.tabs()[0]?.id ?? 'plan-0');
   }
 
   protected override defineTabs(): XrmFormTabDef[] {
@@ -140,6 +156,7 @@ export class PlanFormComponent extends EngineFormBase {
   }
 
   protected override onSchemaLoaded(): void {
+    if (this.formId() === null) this.openFirstTab();
     queueMicrotask(() => {
       if (!this.id()) this.runLoadHook();
       this.form().valueChanges.pipe(takeUntilDestroyed(this.destroy)).subscribe(() => this.scheduleChangeHooks());

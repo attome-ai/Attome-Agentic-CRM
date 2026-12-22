@@ -1,0 +1,50 @@
+{
+  "author": "packs",
+  "checksum": "sha256:cbaf78c351ae6f680f6633831fefcc08df0af957bff64be96aa9d0365df20411",
+  "closed_at": "2026-12-22T00:00:00Z",
+  "description": "A deal amount below zero is refused (422). Stored amounts are left as they are; the check runs when an amount is written.",
+  "format": "attome-changeset/v1",
+  "id": "01a4b65b-508e-7d21-8d94-1f00e3289a68",
+  "layer": "product",
+  "name": "crm-amount-not-negative",
+  "opened_at": "2026-12-22T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "data_classification": "general",
+          "display_name": "Amount",
+          "field_type": "number",
+          "is_customized": true,
+          "is_filterable": false,
+          "is_required": false,
+          "is_sensitive": false,
+          "is_sortable": false,
+          "logicalname": "amount",
+          "lookup_entity": null,
+          "max_length": null,
+          "on_target_delete": "orphan",
+          "options": {
+            "min": 0
+          }
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "opportunity",
+        "field": "amount"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "crm",
+  "seq": 15,
+  "title": "Pack: crm, a deal amount is never negative"
+}

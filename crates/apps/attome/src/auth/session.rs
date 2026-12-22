@@ -569,15 +569,16 @@ pub(super) async fn session_info(
     // Same live predicate as every other `user_account` reader
     // (`is_active IS NULL` is legacy-active, D-005): a disabled account's
     // still-valid cookie must not resolve to a profile here either.
-    let email: Option<String> = sqlx::query_scalar(
-        "SELECT email FROM user_account
+    let account: Option<(String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT email, NULLIF(btrim(user_name), ''), NULLIF(btrim(timezone), '')
+         FROM user_account
          WHERE id = $1 AND (is_active IS NULL OR is_active = TRUE)",
     )
     .bind(claims.sub)
     .fetch_optional(&state.db)
     .await
     .map_err(AppError::internal)?;
-    let email = email.ok_or(AppError::Unauthorized)?;
+    let (email, user_name, timezone) = account.ok_or(AppError::Unauthorized)?;
     // Q8-T9: the idle limit the person's roles set, for the app's warning.
     let lifetimes = refresh_lifetimes(&state);
     let policy = attome_security::session_policy::load(
@@ -593,6 +594,8 @@ pub(super) async fn session_info(
     Ok(Json(SessionInfo {
         user_id: claims.sub,
         email,
+        user_name,
+        timezone,
         idle_secs: policy.idle_secs,
     }))
 }

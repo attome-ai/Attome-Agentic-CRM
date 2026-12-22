@@ -32,7 +32,7 @@ use attome_types::ErrorResponse;
 ///
 /// D23-T3: `field` names which self lookup to walk (a contact's `reports_to`
 /// or its dotted-line manager), and must be one; without it the entity must
-/// have exactly one.
+/// have exactly one, or flag one as its hierarchy (`options.hierarchy`).
 pub(crate) fn hierarchy_field<'a>(
     entity_id: Uuid,
     attrs: &'a [AttrInfo],
@@ -50,6 +50,18 @@ pub(crate) fn hierarchy_field<'a>(
                     "field: {name} is not a lookup from this entity to itself"
                 ))
             });
+    }
+    // An account points at other accounts for several reasons; the one its
+    // metadata flags as the hierarchy is the tree.
+    let flagged = attrs.iter().filter(is_self_lookup).find(|a| {
+        a.options
+            .as_ref()
+            .and_then(|o| o.get("hierarchy"))
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+    });
+    if let Some(field) = flagged {
+        return Ok(field);
     }
     let mut candidates = attrs.iter().filter(is_self_lookup);
     let field = candidates.next().ok_or_else(|| {

@@ -34,6 +34,9 @@ export function layerLoader(layer: LayerCatalog, lang: string): (() => Promise<T
 export class LayerCatalogRegistry {
   private readonly all: LayerCatalog[] = [];
   private listener: ((layer: LayerCatalog) => void) | null = null;
+  /** Deferred English catalogs still to land. */
+  private pending = 0;
+  private startDeferred: (() => void) | null = null;
 
   get layers(): readonly LayerCatalog[] {
     return this.all;
@@ -44,6 +47,27 @@ export class LayerCatalogRegistry {
     if (this.all.some(l => l.en === layer.en)) return;
     this.all.push(layer);
     this.listener?.(layer);
+  }
+
+  /** `LangService` counts a deferred catalog in, and says how to load it now. */
+  expectDeferred(start: () => void): void {
+    this.pending += 1;
+    this.startDeferred = start;
+  }
+
+  /** A deferred catalog landed (or failed: its keys are then really missing). */
+  deferredSettled(): void {
+    this.pending -= 1;
+  }
+
+  /**
+   * A key no loaded catalog has: `true` when a deferred one may still bring
+   * it, which this also starts loading at once.
+   */
+  mayStillArrive(): boolean {
+    if (this.pending <= 0) return false;
+    this.startDeferred?.();
+    return true;
   }
 
   listen(listener: (layer: LayerCatalog) => void): void {

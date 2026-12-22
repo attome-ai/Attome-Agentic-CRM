@@ -24,7 +24,7 @@
 
           <!-- Quick search trigger -->
           <button class="qs-trigger" (click)="toggleQuickSearch()"
-                  [title]="'shell.quickSearch' | translate">
+                  [title]="'shell.quickSearch' | translate" [attr.aria-label]="'shell.quickSearch' | translate">
             <i class="las la-search"></i>
             <span>{{ 'shell.search' | translate }}</span>
             <kbd>⇧⇧</kbd>

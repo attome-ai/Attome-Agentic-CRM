@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, TemplateRef, inject, input, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { Observable, catchError, filter, from, map, mergeMap, of, toArray } from 'rxjs';
 import { ApiError, TranslatePipe } from '@attome/base';
@@ -29,7 +30,7 @@ import { DashboardViewerComponent } from '@attome/xrm/dashboard';
   selector:   'attome-dashboard-embed',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [DashboardViewerComponent, RouterLink, TranslatePipe],
+  imports:    [DashboardViewerComponent, NgTemplateOutlet, RouterLink, TranslatePipe],
   styleUrls:  ['./dashboard-embed.component.css'],
   templateUrl: './dashboard-embed.component.html',
 })
@@ -45,6 +46,9 @@ export class DashboardEmbedComponent implements OnInit {
   readonly tags = input<string[]>([]);
   /** Whether the viewer should hide top header actions (defaults to true for in-form embedding). */
   readonly embedded = input(true);
+
+  /** Shown instead of the "no home dashboard" card when there is none. */
+  readonly emptyTemplate = input<TemplateRef<unknown> | null>(null);
 
   readonly loading    = signal(false);
   readonly error      = signal<string | null>(null);

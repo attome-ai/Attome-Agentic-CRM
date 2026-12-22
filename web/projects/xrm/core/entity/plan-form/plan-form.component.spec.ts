@@ -84,11 +84,11 @@ describe('PlanFormComponent (A12-T5)', () => {
     });
   });
 
-  async function render(id: string | null) {
+  async function render(id: string | null, formId: string | null = 'form-1') {
     const fixture = TestBed.createComponent(PlanFormComponent);
     fixture.componentRef.setInput('name', 'deal');
     fixture.componentRef.setInput('id', id);
-    fixture.componentRef.setInput('formId', 'form-1');
+    fixture.componentRef.setInput('formId', formId);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -98,6 +98,13 @@ describe('PlanFormComponent (A12-T5)', () => {
   it('reads the plan of the form it is switched to', async () => {
     await render('d-1');
     expect(get).toHaveBeenCalledWith('/api/v1/model/forms/form-1/plan');
+  });
+
+  it('lays out every field of the schema when the entity has no form, asking for no plan', async () => {
+    const { fixture, html } = await render('d-1', null);
+    expect(get).not.toHaveBeenCalledWith(expect.stringContaining('/plan'));
+    expect(html.querySelectorAll('attome-field-input').length).toBe(schema.fields.length);
+    expect(fixture.componentInstance.activeTab()).toBe('plan-0');
   });
 
   it('lays the record out by the plan: sections in order, fields the schema has, no empty section', async () => {

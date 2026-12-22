@@ -19,17 +19,14 @@
         Each code can be used once if you lose access to your authenticator app. Store
         them somewhere safe — they won't be shown again.
       </p>
-      <ul class="mfa-recovery-codes">
-        @for (code of codes; track code) {
-          <li>{{ code }}</li>
-        }
-      </ul>
+      <base-recovery-codes [codes]="codes" />
       <button type="button" class="btn-primary" (click)="acknowledgeRecoveryCodes()">Done</button>
     </div>
   } @else if (enrolling(); as info) {
     <div class="card">
       <h3>Set up two-factor authentication</h3>
       <p class="subtitle">Scan into an authenticator app (Google Authenticator, 1Password, Authy…), or enter the key manually.</p>
+      <base-qr-image [text]="info.otpauth_uri" />
       <div class="mfa-secret">{{ info.secret_base32 }}</div>
       <p><a [href]="info.otpauth_uri">Open in authenticator app</a></p>
 

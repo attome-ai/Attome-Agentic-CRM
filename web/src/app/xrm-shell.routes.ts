@@ -1,5 +1,5 @@
 import { inject } from '@angular/core';
-import { CanActivateChildFn, Router, Routes } from '@angular/router';
+import { CanActivateChildFn, CanActivateFn, Router, Routes } from '@angular/router';
 import { allLayerCatalogsReady, authGuard, layerCatalogsReady, provideLayerCatalog } from '@attome/base';
 import { provideXrmI18n } from '@attome/xrm/core/i18n';
 import { provideXrmEntityFormLoaders } from './attome-metadata-form-loaders';
@@ -12,6 +12,10 @@ import { rendersWithFirstCatalog } from './xrm-shell.load';
  */
 const restOfXrmCatalog: CanActivateChildFn = (route, state) =>
   rendersWithFirstCatalog(state.url) || allLayerCatalogsReady(route, state);
+
+/** Sends a page that shows one record (`?id=`) to `list` when the address names none. */
+const needsId = (list: string): CanActivateFn => route =>
+  !!route.queryParamMap.get('id') || inject(Router).parseUrl(list);
 
 /**
  * D-792 — the fleet console's build-time gate. `angular.json` defines it per
@@ -64,6 +68,7 @@ export const xrmShellRoutes: Routes = [
         path: 'admin',
         loadComponent: () => import('@attome/xrm/shell').then(m => m.ShellComponent),
         children: [
+          { path: '', pathMatch: 'full', redirectTo: 'console' },
           {
             path: 'entities',
             canActivate: [authGuard],
@@ -77,7 +82,8 @@ export const xrmShellRoutes: Routes = [
             // EntityEditorComponent's `id` input is populated either way — the
             // change here is the URL shape, not the wiring.
             path: 'entity',
-            canActivate: [authGuard],
+            // Without an id there is nothing to edit: the list picks one.
+            canActivate: [authGuard, needsId('/xrm/admin/entities')],
             loadComponent: () => import('@attome/xrm/core/admin').then(m => m.EntityEditorComponent),
           },
           {
@@ -1013,6 +1019,12 @@ export const xrmShellRoutes: Routes = [
               import('@attome/xrm/core/approvals').then(m => m.MyApprovalsPageComponent),
           },
           {
+            // The shared inbox lives under admin; its natural address would
+            // otherwise reach the entity wildcard below.
+            path: 'service/inbox',
+            redirectTo: '/xrm/admin/service/inbox',
+          },
+          {
             // T7-T4 — acceptance scripts any signed-in user runs. Literal
             // segment, ahead of the entity wildcard below.
             path: 'acceptance-scripts',
@@ -1421,7 +1433,7 @@ export const xrmShellRoutes: Routes = [
             // P9-T15: one scorecard (`?id=`) and the metric catalogue, ahead
             // of the entity wildcard like 'metric/scorecard' above.
             path: 'metric/scorecards/view',
-            canActivate: [authGuard],
+            canActivate: [authGuard, needsId('/xrm/metric/scorecard')],
             loadComponent: () => import('@attome/xrm/dashboard').then(m => m.MetricScorecardComponent),
           },
           {

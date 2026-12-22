@@ -8,3 +8,5 @@ export type { ScanFormat, ScanResult } from './scan.service';
 // B16-T11 — drawing codes, with bwip-js loaded on first use.
 export { renderCode } from './code-render';
 export type { CodeKind } from './code-render';
+export { QrImageComponent } from './qr-image.component';
+export { RecoveryCodesComponent } from './recovery-codes.component';

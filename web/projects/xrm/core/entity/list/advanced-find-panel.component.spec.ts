@@ -27,7 +27,7 @@ describe('AdvancedFindPanelComponent (U12 Phase A)', () => {
       imports: [AdvancedFindPanelComponent],
       providers: [
         { provide: EntityService, useValue: { getSchema, lookupSearch: vi.fn(), get: vi.fn() } },
-        { provide: LangService, useValue: { intlLocale: () => 'en-US', translate: (key: string) => key } },
+        { provide: LangService, useValue: { current: () => 'en', intlLocale: () => 'en-US', translate: (key: string) => key } },
       ],
     });
   });

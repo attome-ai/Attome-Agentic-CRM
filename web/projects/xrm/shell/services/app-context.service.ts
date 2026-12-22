@@ -1,3 +1,4 @@
+import type { SidebarItem } from '@attome/xrm/core/admin/data';
 import { Injectable, computed, signal } from '@angular/core';
 
 /**
@@ -42,6 +43,10 @@ export class AppContextService {
    * `localStorage` happened to hold before the app list arrived) wait for
    * that first load rather than momentarily seeing "no app selected". */
   readonly loaded = signal(false);
+
+  /** The person's menu, as the shell loaded it: the home page draws its
+   * shortcuts from the same answer instead of asking again. */
+  readonly menu = signal<SidebarItem[]>([]);
 
   readonly selectedApp = computed(() =>
     this.apps().find(a => a.id === this.selectedId()) ?? null);

@@ -105,7 +105,11 @@ record tabs, form hooks), laid out by the form's plan (tabs, sections, columns, 
 - `source: published`: the entity's own published main form, named after the entity and with no
   targeting, as a pack ships it. The web app shows it only when the entity has no hand-written form.
 
-The answer is 404 when the entity has neither, and its hand-written form, if any, is shown.
+The answer is 404 when the entity has neither. Its hand-written form, if any, is shown; without one the
+record opens in the **default form**: every field the person may see, the name first, then the
+required fields, then the rest in the entity's order, with long content (rich text, files, JSON) in a
+section of its own. So a new entity's records can be created and edited at once; publish a form when
+the layout matters.
 
 A form section can be shown only when it has something to show (D24-T11): `"visible_when":
 "any_filled"` on the section hides it while all of its fields are empty, and shows it once one has a

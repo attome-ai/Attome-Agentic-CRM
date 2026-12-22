@@ -267,6 +267,16 @@ pub fn apply_defaults(
     out
 }
 
+/// Whether any text in `value` holds a NUL character. Pure.
+fn holds_nul(value: &Value) -> bool {
+    match value {
+        Value::String(s) => s.contains('\0'),
+        Value::Array(items) => items.iter().any(holds_nul),
+        Value::Object(map) => map.iter().any(|(k, v)| k.contains('\0') || holds_nul(v)),
+        _ => false,
+    }
+}
+
 /// Runs semantic and schema validation before any SQL is built, and answers
 /// with every failing field at once (A3-T1): one `FieldValidation` 422 whose
 /// `details` names each field, its `code` (`unknown_field`, `required`,
@@ -313,6 +323,21 @@ pub fn validate_body(
         let Some(val) = value.filter(|v| !v.is_null()) else {
             continue;
         };
+        // A name of spaces is no name; PostgreSQL's NOT NULL does not say so.
+        if attr.is_required && val.as_str().is_some_and(|s| s.trim().is_empty()) {
+            fail(name, "required", format!("{name}: field is required"));
+            continue;
+        }
+        // PostgreSQL stores no NUL character in text or JSON: refused here,
+        // it is the caller's mistake, not a server error.
+        if holds_nul(val) {
+            fail(
+                name,
+                "invalid",
+                format!("{name}: the value holds a NUL character, which cannot be stored"),
+            );
+            continue;
+        }
         match attome_field::validate(
             &attome_core::FieldType::from_int(attr.field_type_int)
                 .unwrap_or(attome_core::FieldType::Text),

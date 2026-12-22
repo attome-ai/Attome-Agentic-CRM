@@ -382,6 +382,14 @@ pub async fn availability(
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<Vec<NaiveDate>, AppError> {
+    // Without the HR pack nobody is on leave; the timesheet asks anyway.
+    let present: bool = sqlx::query_scalar("SELECT to_regclass('leave_request') IS NOT NULL")
+        .fetch_one(db)
+        .await
+        .map_err(AppError::internal)?;
+    if !present {
+        return Ok(Vec::new());
+    }
     let spans: Vec<(NaiveDate, NaiveDate)> = sqlx::query_as(
         "SELECT r.start_date::date, r.end_date::date FROM leave_request r \
          JOIN employee e ON e.id = r.employee_ref \

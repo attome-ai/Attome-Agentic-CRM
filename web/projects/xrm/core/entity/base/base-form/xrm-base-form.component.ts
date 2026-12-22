@@ -108,6 +108,20 @@ export class XrmBaseFormComponent {
 
   private readonly lang = inject(LangService);
 
+  /** The record's own name, which heads its page. */
+  readonly recordTitle = computed(() => {
+    const form = this.form();
+    if (!form.isEdit()) return '';
+    const name = form.recordValue()[form.schema()?.primary_name_attribute ?? 'name'];
+    return typeof name === 'string' ? name.trim() : '';
+  });
+
+  /** What a refused save said of each field, under the names on the form. */
+  readonly fieldFailures = computed(() => {
+    const form = this.form();
+    return [...form.serverFieldErrors()].map(([field, message]) => ({ label: form.label(field), message }));
+  });
+
   /** M7-T2: the entity holds a stage (it has a published stage process). */
   readonly hasStage = computed(() => (this.form().schema()?.fields ?? []).some(f => f.name === 'stage'));
   readonly arabic = computed(() => this.lang.current() === 'ar');

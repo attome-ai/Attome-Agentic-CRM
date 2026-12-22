@@ -1,5 +1,5 @@
 @if (!style()?.color && !style()?.icon) {
-  {{ value() }}
+  {{ label() ?? value() }}
 } @else {
   <span class="xf-pill"
         [style.--pill-fg]="style()?.color"
@@ -10,6 +10,6 @@
     } @else {
       <span class="xf-pill-dot" aria-hidden="true"></span>
     }
-    <span>{{ value() }}</span>
+    <span>{{ label() ?? value() }}</span>
   </span>
 }

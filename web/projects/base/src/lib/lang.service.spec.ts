@@ -1,14 +1,13 @@
 import { ApplicationInitStatus } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { DOCUMENT } from '@angular/common';
-import { TRANSLOCO_TRANSPILER, TranslocoService } from '@jsverse/transloco';
+import { TranslocoService } from '@jsverse/transloco';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FIRST_RENDER_BOOT_TIMEOUT_MS, LangService } from './lang.service';
 import { ATTOME_CONFIG } from './config';
 import { ConditionalCache } from './conditional-cache';
 import { provideAttomeI18n } from './provide';
 import { CATALOG_LOAD } from './i18n/catalogs';
-import { LazyMessageFormatTranspiler } from './i18n/lazy-messageformat.transpiler';
 import { DEFAULT_LANGUAGES, LanguageDef, fallbackChain } from './i18n/languages';
 
 describe('LangService', () => {
@@ -129,12 +128,8 @@ describe('LangService', () => {
     expect(lang.translate('auth.back')).toBe('رجوع');
   });
 
-  // Awaits the transpiler because the messageformat plugin now arrives in its
-  // own chunk rather than the initial bundle — see
-  // i18n/lazy-messageformat.transpiler.ts.
-  it('translate() resolves an ICU plural with the given params', async () => {
+  it('translate() resolves an ICU plural with the given params', () => {
     const lang = setUp();
-    await (TestBed.inject(TRANSLOCO_TRANSPILER) as LazyMessageFormatTranspiler).ready;
     expect(lang.translate('resetPassword.minLength', { count: 8 })).toBe('Minimum 8 characters');
   });
 

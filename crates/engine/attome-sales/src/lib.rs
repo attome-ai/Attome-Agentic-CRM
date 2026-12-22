@@ -33,6 +33,8 @@ pub mod guest_checkout;
 /// D3-T2: converting a lead into an account, a contact and an opportunity, and undoing it.
 pub mod lead_convert;
 pub mod leavers;
+/// A draft quote's or order's totals follow its lines.
+pub mod line_totals;
 pub mod model;
 pub mod opportunity_lines;
 /// D10-T2: orders from accepted quotes and won deals, and their confirmation.

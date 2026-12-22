@@ -70805,8 +70805,15 @@ export interface components {
              *     deployment default; the app warns a minute ahead.
              */
             idle_secs: number;
+            /**
+             * @description The account's own time zone (IANA name). Here because a person may not
+             *     be allowed to read the account records, their own included.
+             */
+            timezone?: string | null;
             /** Format: uuid */
             user_id: string;
+            /** @description The name the person chose, for the app's header; absent without one. */
+            user_name?: string | null;
         };
         /**
          * @description Q8-T4: one of the caller's own sessions in `GET /api/v1/auth/sessions`.

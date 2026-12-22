@@ -165,7 +165,7 @@ fn payment_portal_other_account_404() {
             sqlx::query(
                 "INSERT INTO invoice (id, account_ref, currency, status, payment_status, \
                      invoice_number, grand_total, open_total, is_active, row_version) \
-                 VALUES ($1, $2, 'SAR', $3, 'open', 'INV-1', 100, $4::numeric, true, 0)",
+                 VALUES ($1, $2, 'SAR', $3, 'open', 'INV-' || $1::text, 100, $4::numeric, true, 0)",
             )
             .bind(Uuid::now_v7())
             .bind(mine)

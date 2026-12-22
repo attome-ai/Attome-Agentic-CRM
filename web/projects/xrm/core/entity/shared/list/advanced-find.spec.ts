@@ -47,8 +47,8 @@ describe('advanced find (U12 Phase A, D-607)', () => {
     expect(conditionOperators(byName('done'))).toEqual(['eq']);
   });
 
-  it('labels choice options with their translation, else the value', () => {
-    expect(choiceOptions(FIELDS[4])).toEqual([{ value: 'open', label: 'Open' }, { value: 'closed', label: 'closed' }]);
+  it('labels choice options with their translation, else the value as words', () => {
+    expect(choiceOptions(FIELDS[4])).toEqual([{ value: 'open', label: 'Open' }, { value: 'closed', label: 'Closed' }]);
   });
 
   it('translates rows through the grid translation, skipping incomplete ones', () => {

@@ -28,6 +28,8 @@ export interface ChoicePillStyle {
 })
 export class ChoicePillComponent {
   readonly value = input.required<string>();
+  /** What a person reads; the stored value when absent. */
+  readonly label = input<string | null>(null);
   readonly style = input<ChoicePillStyle | null | undefined>(null);
 
   protected pillBg(): string | null {

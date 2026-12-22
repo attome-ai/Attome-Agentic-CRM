@@ -8,7 +8,7 @@
       <div class="ql-card-body"><a class="ql-card-name" [routerLink]="['/xrm/admin/views', view.id]">{{ view.name }}</a>
         <span class="ql-entity-badge">{{ view.entity_name }}</span>
         <xrm-owner-layer-badge [layer]="view.owner_layer" />
-        <p class="ql-sql-preview">SQL: {{ view.query_name }} · {{ view.table_definition.length }} columns{{ view.is_default ? ' · Default' : '' }}</p></div>
+        <p class="ql-sql-preview">SQL: {{ view.query_name }} · {{ (view.table_definition?.length ?? 0) }} columns{{ view.is_default ? ' · Default' : '' }}</p></div>
       <div class="ql-actions"><a class="ql-btn ql-btn-edit" [routerLink]="['/xrm/admin/views', view.id]">Edit</a>
         <button class="ql-btn ql-btn-delete" (click)="remove(view)">Delete</button></div></div>
   } @empty { <div class="ql-state-wrap"><p>No views yet.</p></div> }

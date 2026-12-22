@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { SdkService, TranslatePipe } from '@attome/base';
+import { AccessService } from '@attome/xrm/core/access/data';
+import { EMPTY, switchMap } from 'rxjs';
 
 /** The part of `GET /api/v1/admin/setup/region` this prompt reads. */
 interface RegionSetupState {
@@ -11,7 +13,7 @@ interface RegionSetupState {
 /**
  * X12-T3: until the deployment has a country, an administrator sees a line
  * leading to the first-run wizard. The setup route is administrator-only, so
- * anyone else gets a refusal and sees nothing; it is read once per shell.
+ * nobody else asks; it is read once per shell.
  */
 @Component({
   selector: 'xrm-first-run-prompt',
@@ -35,11 +37,15 @@ interface RegionSetupState {
 })
 export class FirstRunPromptComponent implements OnInit {
   private readonly sdk = inject(SdkService);
+  private readonly access = inject(AccessService);
 
   readonly needed = signal(false);
 
   ngOnInit(): void {
-    this.sdk.get<RegionSetupState>('/api/v1/admin/setup/region').subscribe({
+    this.access.ready().pipe(
+      switchMap(() => this.access.hasPrivilege('system.admin')
+        ? this.sdk.get<RegionSetupState>('/api/v1/admin/setup/region') : EMPTY),
+    ).subscribe({
       next: state => this.needed.set(state.country === null && state.pack_available),
       error: () => undefined,
     });

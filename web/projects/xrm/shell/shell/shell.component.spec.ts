@@ -16,7 +16,7 @@ function createComponent() {
   localStorage.removeItem('attome.palette.uses');
   TestBed.configureTestingModule({
     providers: [
-      { provide: AuthService, useValue: { userId: signal('user-id'), logout: () => of(undefined) } },
+      { provide: AuthService, useValue: { userId: signal('user-id'), profile: signal(null), bootstrapSession: () => of(null), logout: () => of(undefined) } },
       // Y9-T3: the header search's service sends through the SDK.
       { provide: SdkService, useValue: { post: () => of({}), get: () => of({}) } },
       { provide: BrandService, useValue: { loadMine: vi.fn() } },

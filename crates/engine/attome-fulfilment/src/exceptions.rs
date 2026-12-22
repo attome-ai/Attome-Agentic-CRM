@@ -51,6 +51,15 @@ fn stuck_hours(state: &EngineState) -> i64 {
 
 /// Opens the late and stuck exceptions that are due; returns how many.
 pub async fn sweep(state: &EngineState) -> Result<usize, AppError> {
+    // Scheduled on every deployment; the table comes with the fulfilment pack.
+    let present: bool =
+        sqlx::query_scalar("SELECT to_regclass('fulfilment_exception') IS NOT NULL")
+            .fetch_one(&state.base.db)
+            .await
+            .map_err(AppError::internal)?;
+    if !present {
+        return Ok(0);
+    }
     let hours = stuck_hours(state);
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
     let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1, hashtext($2))")

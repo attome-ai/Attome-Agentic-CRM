@@ -8,7 +8,8 @@ reviews, cost), while people describe, review and approve. Anything an agent can
 through the same API and the same permissions.
 
 > **Status: early development.** This repository is being built in the open. It runs, but it is not
-> ready for production use, and there is no packaged release yet.
+> ready for production use yet. The [releases page](https://github.com/attome-ai/Attome-Agentic-CRM/releases)
+> has early packages to try.
 
 ## Principles
 

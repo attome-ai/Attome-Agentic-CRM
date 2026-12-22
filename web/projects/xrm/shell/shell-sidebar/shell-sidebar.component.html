@@ -131,10 +131,10 @@
     @if (!isSidebarCompact()) {
       <div class="user-chip">
         <span class="avatar">{{ initial() }}</span>
-        <span class="user-email">{{ shortId() }}</span>
+        <span class="user-email">{{ personName() }}</span>
       </div>
     } @else {
-      <span class="avatar" [title]="shortId()">{{ initial() }}</span>
+      <span class="avatar" [title]="personName()">{{ initial() }}</span>
     }
   </div>
 </aside>

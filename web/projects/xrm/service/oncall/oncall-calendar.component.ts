@@ -52,7 +52,8 @@ export class OncallCalendarComponent implements OnInit {
           this.load();
         }
       },
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
+      error: (e: ApiError) => this.error.set(e.status === 404
+        ? this.lang.translate('appNotInstalled') : this.lang.errorText(e)),
     });
   }
 

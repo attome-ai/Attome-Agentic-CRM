@@ -1,0 +1,58 @@
+{
+  "author": "packs",
+  "checksum": "sha256:24aa4eb1324ea163f538cb60bf2b0ba52a4584a1b25a1c11f9c714fa841a196f",
+  "closed_at": "2026-12-22T00:00:00Z",
+  "description": "Refuses a contract that ends before it starts.",
+  "format": "attome-changeset/v1",
+  "id": "01a423d6-4a8b-7316-8299-a9c194f4ff45",
+  "layer": "product",
+  "name": "contract-management-contract-dates",
+  "opened_at": "2026-12-22T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "applies_to": "all",
+          "condition": {
+            "expression": "not is_null(start_date) and not is_null(end_date) and end_date < start_date"
+          },
+          "description": "A contract cannot end before the day it starts.",
+          "display_name": "Contract ends after it starts",
+          "display_order": 0,
+          "entity_logicalname": "contract",
+          "is_active": true,
+          "kind": "business",
+          "message": null,
+          "name": "contract_ends_after_start",
+          "policies": [
+            {
+              "field": "end_date",
+              "message": "The end date is before the start date.",
+              "severity": "error",
+              "type": "error"
+            }
+          ],
+          "severity": "error",
+          "target_field": null
+        }
+      },
+      "op": "upsert_rule",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "contract",
+        "rule": "contract_ends_after_start"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "contract-management",
+  "seq": 10,
+  "title": "Pack: contract management, contract dates"
+}

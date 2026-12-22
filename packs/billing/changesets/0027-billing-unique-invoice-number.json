@@ -1,0 +1,50 @@
+{
+  "author": "packs",
+  "checksum": "sha256:a0dde80259c71e91d467916a3c91af2c3b8ba0fb4b8eb17070b728300cc21952",
+  "closed_at": "2026-12-22T00:00:00Z",
+  "description": "Two live invoices can no longer carry the same number. A draft without a number is fine.",
+  "format": "attome-changeset/v1",
+  "id": "01a4c4e3-c7ef-7d89-8a78-945a93886ac0",
+  "layer": "product",
+  "name": "billing-unique-invoice-number",
+  "opened_at": "2026-12-22T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "data_classification": "general",
+          "display_name": "Invoice Number",
+          "field_type": "text",
+          "is_customized": true,
+          "is_filterable": false,
+          "is_required": false,
+          "is_sensitive": false,
+          "is_sortable": false,
+          "logicalname": "invoice_number",
+          "lookup_entity": null,
+          "max_length": 60,
+          "on_target_delete": "orphan",
+          "options": {
+            "unique": true
+          }
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "invoice",
+        "field": "invoice_number"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "billing",
+  "seq": 27,
+  "title": "Pack: billing, one invoice per number"
+}

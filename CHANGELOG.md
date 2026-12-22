@@ -11,6 +11,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - Configuration has one way in, the changeset engine; the bundle apply path is gone. Removed: `POST /api/v1/admin/metadata/import`, `/api/v1/admin/metadata/bundles*` (ledger, rollback) and the Bundles screen, `attome config diff|rollback`, and `attome promote`'s two-step bundle and draft import. Use `POST /api/v1/admin/metadata/changesets/from-configuration`, `/changesets/apply` and `/changesets/undo`, or `attome promote`, `attome promote undo` and `attome config push`. Packages install through `POST /api/v1/admin/packages/install`; `packages/{id}/uninstall` takes a `backup_ref`. `ChangeKind` `bundle` is now `changeset`.
 - On the production profile a changeset apply names a backup the server knows (`POST /api/v1/admin/metadata/backups`): `backup_ref` is its id, and it is checked, not only present. Blocking customer tests always run there, and a plan is refused once the configuration changed after it.
 - `platform-bundles/` is gone: `changesets/platform/*.json` is the one place the platform's own metadata is written.
+- `rate_limit.pre_auth_rpm` defaults to 10,000 requests a minute per address (was 1,000), so an office behind one address no longer reaches it; the per-person and anonymous budgets are unchanged.
 - A view that declares its columns returns only those (AA4-T8): `POST /api/v1/query/execute` with a `view_id`, or on an entity's default view, leaves out the entity's attributes that the view's query reads but the view does not show, and the list no longer offers them as extra columns. The system columns, the primary name, an amount's currency, the fields a column's link or the view's settings name, and the columns the query computes still come back; name any other attribute in `select`. A view with no declared columns is unchanged. Each view's query is now described once and reused until the view, its query or the entity changes.
 - Entities whose pack ships their form open on it (A12-T5): `GET /api/v1/model/entities/{entity}/runtime-form` now answers the entity's own published main form (named after it, untargeted) when `forms.runtime_entities` names none, and its answer gains `source` (`setting` or `published`); the web app opens a `published` form only for an entity with no hand-written form, in the new `PlanFormComponent` (`@attome/xrm/core/entity/plan-form`) on the shared base form. The 30 hand-written forms those packs replace are deleted, and with them the entries `@attome/xrm/verticals/asset-management`, `customer-service` and `enterprise-architecture`; the crm account, contact and opportunity forms stay for their panels. `FormRendererComponent` loses its `creates` input and `ModelService.createRecord`: the renderer is the designer's preview only.
 - `DashboardEmbedComponent` moved from `@attome/xrm/dashboard` to the new entry `@attome/xrm/dashboard/embed`, which loads the viewer only once there is a dashboard to show, so the home page's empty state renders without the viewer, the charts and the record form code (AA14-T6).
@@ -41,6 +42,17 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - An applied changeset can be undone: `attome promote undo`, `POST /api/v1/admin/metadata/changesets/undo` and `GET .../changesets/undo/{changeset_id}`. Every apply keeps what it replaced (migration 0420); the undo is a changeset of its own that returns each object member by member, puts back record values that data steps, type changes and field deletes replaced where nobody edited them since, and names what was changed again, what holds data and what stays. Plans show `undo_leaves` for the operations that cannot be taken back whole.
 - A promotion carries forms, pages, flows, workflows, case definitions, data domains, permission sets and role bulk fields, backs up a production target first, and checks the target after the apply (ready, nothing left to change, changed entities readable, customer tests). `docs/promotion.md`.
 - `attome changeset pull|validate|adopt|verify` keeps recorded changesets as files in a repository and compares them with a deployment.
+- An entity with no form of its own opens in a **default form**: every field the person may see, the
+  name and the required fields first. Before, its records could not be opened or created ("No form is
+  registered"). A published form or a form in code still comes first.
+- The packs' roles can do the work they are named for. **Sales Representative** and **Sales Manager**
+  work accounts, contacts, leads, deals, activities, quotes and orders (a representative their own and
+  their team's, a manager the business unit's); **Service Agent** can open tickets; **Marketing
+  Manager** covers events, journeys, forms and email designs; and the field service pack adds **Field
+  Technician** (only the jobs assigned to them) and **Field Dispatcher**. On upgrade, people who
+  already hold one of these roles gain that access: review who holds them first.
+- A browser test of the built web app on a real server (`e2e/live-screens.spec.ts`), in the
+  time-to-CRM workflow: it fails on a blank page, a script error or a content security policy violation.
 - An import's dry run lists `ignored_columns`: the file's columns whose values would go nowhere. Before, a column that named no field (`telephone1` on an account, whose field is `phone`) was dropped without a word, and the customer's data with it. Found installing v0.1.0.
 - `POST /api/v1/auth/password`: a signed-in person changes their own password with the current one (Q7-T3). The same rules as a reset (policy, no recent reuse), and every session ends. Until now the only way was the emailed reset link, which a fresh install (email off) cannot send, so the one-time administrator password `attome init` prints stayed valid.
 - Enrichment runs on its own (D24-T7): the setting `enrichment.rules` queues a new account's free sources and a new lead's contact providers (only while contact data is on), and a daily `enrich_refresh` job asks active records again, accounts after 365 days and people after 182. Each lookup is recorded in `enrichment_lookup` (migration 0415); a record never looked up is a backfill a person queues with its estimate.
@@ -987,6 +999,41 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- The web app goes blank no more a few seconds after sign-in: plural messages are read by a small
+  interpreter of our own, which needs no `eval`, so the server's content security policy allows it.
+  Text that has not arrived yet stays empty instead of showing its code.
+- A new column of an entity with sensitive fields is readable through the read-only role at once.
+  Before, the first start of a fresh install could stop with "permission denied", and a field added to
+  a lead or contact stayed unreadable until a restart.
+- The default list of an entity a pack brings shows its main fields; it used to show empty rows.
+- An account's, contact's or lead's page no longer asks for ancestors it cannot have; the entity's
+  hierarchy lookup (`options.hierarchy`) is used where there are several self-lookups.
+- Draft quotes and orders made through the API get their subtotal, VAT and total from their lines, and a
+  quote, order or work order saved without a number gets the next one of the year.
+- A field set to unique on an existing entity gets its unique index, from a changeset and from the
+  entity manager; saving the field again repairs one that is missing.
+- A required text of blanks only, a NUL character and an unknown currency code are validation errors.
+- Fields, entities and choices show their Arabic names (a label stored as `ar` now answers `ar-SA`), and
+  names the platform ships have built-in Arabic.
+- Record pages are headed by the record's name, a refused save lists each field by its label, dates that
+  hold a day are entered without a time, and Save stays in view at every width. Lists keep their toolbar
+  clear of the view picker and fold it on a phone.
+- The home page shows the everyday lists until a home dashboard exists, the apps' menus come before the
+  administration ones, and every menu icon the packs name is in the icon font.
+- Two-step setup shows a QR code, and recovery codes can be copied and downloaded.
+- Pages that ask for more than 200 rows (the pipeline board, calendar and booking) read them in parts;
+  the workforce, on-call and commission pages say when their app is not installed.
+- `/xrm/service/inbox` opens the shared inbox instead of "No form is registered".
+- Moving from one record's form to another entity's, or to another record, loads that record. A form
+  shared by both kept showing the first one's data.
+- The account form starts with the name, Arabic legal name, CR number and VAT number; on the pack's
+  form those three were in a section hidden until one of them had a value.
+- The packs refuse a quote that expires before it is valid, a contract that ends before it starts and
+  a deal amount below zero (422). An old quote or contract with such dates is refused at its next
+  save until they are corrected.
+- The billing pack refuses an invoice number another live invoice already has (409). On upgrade,
+  existing duplicates are kept and logged as a warning, and new ones are not refused until they are
+  corrected and the field's unique index is built.
 - A route of a module that is switched off answers "module '<name>' is turned off; an administrator
   can turn it on in Module Management" instead of "not included in your license": there is no
   licence (D-778), and the old text sent operators looking for one. The module `PUT` documents that

@@ -7,6 +7,8 @@
 // register their own catalogs with `provideLayerCatalog()` where they mount.
 
 export const en = {
+  qrImage: { alt: 'QR code to scan with an authenticator app' },
+  recoveryCodes: { copy: 'Copy codes', copied: 'Copied', download: 'Download codes' },
   // NGB-3.2/3.3 — the dialog host's own defaults. Every string the template
   // used to hardcode (title, buttons, the empty-value prompt error) resolves
   // here, in the active language.
@@ -77,7 +79,7 @@ export const en = {
     subtitle:      'Choose a new password for your account.',
     passwordLabel: 'New password',
     confirmLabel:  'Confirm password',
-    // ICU plural (P-i18n-a11y §3/§4.2) — proves the messageformat plugin is
+    // ICU plural (P-i18n-a11y §3/§4.2) — proves ICU formatting is
     // actually wired, not just installed. `count` is always the fixed
     // minimum length today, but the pattern is correct for any count.
     minLength:     '{count, plural, one {Minimum 1 character} other {Minimum # characters}}',

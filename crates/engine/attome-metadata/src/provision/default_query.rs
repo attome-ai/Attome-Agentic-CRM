@@ -1,6 +1,6 @@
 //! Default list-view/query seeding for a registered entity.
 
-use attome_core::quote_ident;
+use attome_core::{FieldType, quote_ident};
 use attome_db::DbPool;
 use attome_types::AppError;
 use uuid::Uuid;
@@ -439,6 +439,294 @@ pub async fn set_default_query_display_column(
     .await
     .map_err(AppError::internal)?;
     Ok(())
+}
+
+/// How many attributes a widened list shows beside the record's name.
+const LIST_COLUMNS: usize = 5;
+
+/// A seeded list: its query, whether it lists live records, and the entity's
+/// id, logical name and primary name attribute.
+type SeededList = (Uuid, bool, Uuid, String, Option<String>);
+
+/// One attribute a seeded list may show.
+#[derive(Debug, Clone, sqlx::FromRow)]
+struct ListAttribute {
+    entity_id: Uuid,
+    logicalname: String,
+    #[sqlx(rename = "type")]
+    kind: Option<i32>,
+    required: bool,
+    max_length: Option<i32>,
+    is_multi: bool,
+}
+
+/// How well `a` suits a list, lower first; `None` when it does not belong in
+/// one (long text, files, a companion column, a technical key). Pure.
+fn list_rank(a: &ListAttribute) -> Option<u8> {
+    const COMPANIONS: [&str; 8] = [
+        "_currency",
+        "_base",
+        "_id",
+        "_hash",
+        "_key",
+        "_json",
+        "_token",
+        "_url",
+    ];
+    const PROSE: [&str; 9] = [
+        "description",
+        "note",
+        "comment",
+        "terms",
+        "body",
+        "content",
+        "summary",
+        "reason",
+        "address",
+    ];
+    let name = a.logicalname.as_str();
+    if a.is_multi
+        || COMPANIONS.iter().any(|end| name.ends_with(end))
+        || PROSE.iter().any(|word| name.contains(word))
+    {
+        return None;
+    }
+    let status = ["status", "stage", "state"]
+        .iter()
+        .any(|word| name.ends_with(word));
+    let contact = ["email", "phone", "number", "code"]
+        .iter()
+        .any(|word| name.ends_with(word));
+    let rank = match a
+        .kind
+        .and_then(FieldType::from_int)
+        .unwrap_or(FieldType::Text)
+    {
+        FieldType::Choice if status => 0,
+        FieldType::Text if contact => 2,
+        FieldType::Lookup => 3,
+        FieldType::Currency => 4,
+        FieldType::Choice => 5,
+        FieldType::Date | FieldType::DateTime => 6,
+        FieldType::Number | FieldType::Formula | FieldType::Rollup => 8,
+        FieldType::Text if a.max_length.is_none_or(|n| n <= 255) => 9,
+        FieldType::Bool => 11,
+        _ => return None,
+    };
+    // A field the entity requires says more about a record than one it does
+    // not.
+    Some(if a.required { rank } else { rank + 2 })
+}
+
+/// The columns of an entity's seeded lists: its name first, then the
+/// attributes that suit a list best. Empty when there is nothing to show
+/// but the id. Pure.
+fn list_columns(primary: Option<&str>, attributes: &[ListAttribute]) -> Vec<String> {
+    let name = primary
+        .into_iter()
+        .chain(["name", "title", "full_name", "subject"])
+        .find(|n| attributes.iter().any(|a| a.logicalname == *n));
+    let mut ranked: Vec<(u8, &ListAttribute)> = attributes
+        .iter()
+        .filter(|a| Some(a.logicalname.as_str()) != name)
+        .filter_map(|a| list_rank(a).map(|rank| (rank, a)))
+        .collect();
+    // Stable: attributes of one rank stay in the entity's own order.
+    ranked.sort_by_key(|(rank, _)| *rank);
+    name.into_iter()
+        .chain(
+            ranked
+                .into_iter()
+                .take(LIST_COLUMNS)
+                .map(|(_, a)| a.logicalname.as_str()),
+        )
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Gives every seeded list view its columns.
+///
+/// [`ensure_entity_list_views`] writes the Active and Inactive lists when the
+/// entity is created, before it has an attribute, so they select only `id`
+/// (or, for an entity made through the admin API, the id and the name). A
+/// pack or a changeset adds the attributes afterwards, and nothing went back
+/// to the lists: four in ten lists of an installed product showed rows with
+/// no text at all. This runs after each changeset and at boot, which also
+/// repairs a deployment installed before it.
+///
+/// Only a query still byte-identical to what this module seeded, on a row
+/// nobody customized, is rewritten; a list somebody chose the columns of
+/// never matches. Sensitive attributes are left out: a stored list runs as
+/// the read-only role, which cannot read them. Idempotent: a rewritten list
+/// no longer matches. Answers how many lists were rewritten.
+pub async fn widen_seeded_lists(db: &DbPool) -> Result<u64, AppError> {
+    let lists: Vec<SeededList> = sqlx::query_as(
+        r#"SELECT q.id, q.sql_query LIKE '%is_active = true', e.id, e.logicalname,
+                  e.primary_name_attribute
+             FROM sql_query q
+             JOIN entity_info e ON e.id = q.entity_logical_name
+             JOIN LATERAL (VALUES ('id'),
+                                  ('id, "' || e.primary_name_attribute || '"')) c(cols) ON TRUE
+             JOIN LATERAL (VALUES ('true'), ('false')) l(live) ON TRUE
+            WHERE (q.is_active IS NULL OR q.is_active = true)
+              AND (e.is_active IS NULL OR e.is_active = true)
+              AND q.is_customized = false
+              AND q.sql_query = 'SELECT ' || c.cols || ' FROM "' || e.logicalname
+                                || '" WHERE is_active = ' || l.live"#,
+    )
+    .fetch_all(db)
+    .await
+    .map_err(AppError::internal)?;
+    if lists.is_empty() {
+        return Ok(0);
+    }
+
+    let entities: Vec<Uuid> = lists.iter().map(|l| l.2).collect();
+    // The physical column must exist: an attribute row may be ahead of it.
+    let attributes: Vec<ListAttribute> = sqlx::query_as(
+        r#"SELECT a.entity_ref AS entity_id, a.logicalname, a."type",
+                  COALESCE(a.required, false) AS required, a.max_length,
+                  COALESCE(a.options ->> 'multi', 'false') = 'true' AS is_multi
+             FROM attribute_info a
+             JOIN entity_info e ON e.id = a.entity_ref
+             JOIN information_schema.columns c
+               ON c.table_schema = current_schema() AND c.table_name = e.logicalname
+              AND c.column_name = a.logicalname
+            WHERE a.entity_ref = ANY($1)
+              AND (a.is_active IS NULL OR a.is_active = true)
+              AND NOT COALESCE(a.is_sensitive, false)
+            ORDER BY a.entity_ref, a.sort_order NULLS LAST, a.created_at, a.logicalname"#,
+    )
+    .bind(&entities)
+    .fetch_all(db)
+    .await
+    .map_err(AppError::internal)?;
+    let mut by_entity: std::collections::HashMap<Uuid, Vec<ListAttribute>> =
+        std::collections::HashMap::new();
+    for attribute in attributes {
+        by_entity
+            .entry(attribute.entity_id)
+            .or_default()
+            .push(attribute);
+    }
+
+    let (mut ids, mut before, mut after) = (Vec::new(), Vec::new(), Vec::new());
+    for (query_id, live, entity_id, entity, primary) in &lists {
+        let Some(attributes) = by_entity.get(entity_id) else {
+            continue;
+        };
+        let columns = list_columns(primary.as_deref(), attributes);
+        let shown = attributes
+            .iter()
+            .find(|a| Some(&a.logicalname) == primary.as_ref())
+            .map(|a| a.logicalname.as_str());
+        let sql = list_sql(entity, &columns, *live);
+        let seeded = [
+            seeded_view_sql(entity, None, *live),
+            seeded_view_sql(entity, shown, *live),
+        ];
+        if columns.is_empty() || seeded[1] == sql {
+            continue;
+        }
+        reject_unsafe_default_query_sql(&sql)?;
+        ids.push(*query_id);
+        before.push(seeded.join("\n"));
+        after.push(sql);
+    }
+    // The old text is checked again in the write, so a list customized since
+    // it was read is left alone.
+    let written = sqlx::query(
+        "UPDATE sql_query q SET sql_query = w.after \
+           FROM unnest($1::uuid[], $2::text[], $3::text[]) AS w(id, before, after) \
+          WHERE q.id = w.id AND q.is_customized = false \
+            AND q.sql_query = ANY(string_to_array(w.before, E'\\n'))",
+    )
+    .bind(&ids)
+    .bind(&before)
+    .bind(&after)
+    .execute(db)
+    .await
+    .map_err(AppError::internal)?
+    .rows_affected();
+    if written > 0 {
+        tracing::info!(
+            lists = written,
+            "provision: gave seeded list views their columns"
+        );
+    }
+    Ok(written)
+}
+
+fn list_sql(entity: &str, columns: &[String], live: bool) -> String {
+    let columns: Vec<String> = std::iter::once("id".to_owned())
+        .chain(columns.iter().map(|c| quote_ident(c)))
+        .collect();
+    format!(
+        "SELECT {} FROM {} WHERE is_active = {live}",
+        columns.join(", "),
+        quote_ident(entity)
+    )
+}
+
+#[cfg(test)]
+mod list_tests {
+    use super::*;
+
+    fn attribute(name: &str, kind: FieldType, required: bool) -> ListAttribute {
+        ListAttribute {
+            entity_id: Uuid::nil(),
+            logicalname: name.to_owned(),
+            kind: Some(kind.to_int()),
+            required,
+            max_length: None,
+            is_multi: false,
+        }
+    }
+
+    #[test]
+    fn a_list_shows_the_name_then_what_says_most() {
+        let quote = [
+            attribute("currency", FieldType::Text, true),
+            attribute("name", FieldType::Text, true),
+            attribute("terms", FieldType::Text, false),
+            attribute("account_ref", FieldType::Lookup, true),
+            attribute("quote_number", FieldType::Text, false),
+            attribute("status", FieldType::Choice, false),
+            attribute("grand_total", FieldType::Currency, false),
+            attribute("grand_total_currency", FieldType::Text, false),
+            attribute("is_primary", FieldType::Bool, false),
+        ];
+        assert_eq!(
+            list_columns(Some("name"), &quote),
+            [
+                "name",
+                "status",
+                "account_ref",
+                "quote_number",
+                "grand_total",
+                "currency"
+            ]
+        );
+    }
+
+    #[test]
+    fn an_entity_with_no_name_or_nothing_to_show_is_handled() {
+        assert_eq!(
+            list_columns(None, &[attribute("amount", FieldType::Currency, false)]),
+            ["amount"]
+        );
+        assert!(list_columns(None, &[attribute("payload", FieldType::Json, false)]).is_empty());
+    }
+
+    #[test]
+    fn a_widened_list_is_one_table_and_quoted() {
+        let sql = list_sql("order", &["name".to_owned()], false);
+        assert_eq!(
+            sql,
+            r#"SELECT id, "name" FROM "order" WHERE is_active = false"#
+        );
+        assert!(reject_unsafe_default_query_sql(&sql).is_ok());
+    }
 }
 
 /// The exact SQL text of a seeded list view, in its two variants (Active /

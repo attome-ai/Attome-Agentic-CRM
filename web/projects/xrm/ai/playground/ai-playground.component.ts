@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { SdkService } from '@attome/base';
+import { SdkService, TranslatePipe } from '@attome/base';
 import { AiActionsService } from '../services/ai-actions.service';
 
 interface AgentOption {
@@ -40,7 +40,7 @@ interface Turn {
 @Component({
   selector: 'attome-ai-playground',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, TranslatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./ai-playground.component.css'],
   templateUrl: './ai-playground.component.html',

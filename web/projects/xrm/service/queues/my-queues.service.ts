@@ -115,7 +115,7 @@ export class MyQueuesService {
 
   openItems(): Observable<QueueItemRow[]> {
     return this.entities.list('queue_item', {
-      filters: [{ field: 'status', op: 'ne', value: 'done' }],
+      filters: [{ field: 'status', op: 'neq', value: 'done' }],
       sorts: [{ field: 'entered_at', dir: 'asc' }],
       limit: 200,
     }).pipe(

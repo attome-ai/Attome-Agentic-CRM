@@ -178,22 +178,18 @@ async fn grant_readonly_select_excluding_columns(
     // A column privilege cannot narrow a table-wide one: a field made
     // sensitive after the table was granted whole is only withheld once the
     // table-wide grant is taken back (REVOKE on the table also takes back its
-    // column grants), then the allowed columns are granted again.
-    exec_ddl_locked(
-        db,
-        &[],
-        &format!(r#"REVOKE SELECT ON "{logicalname}" FROM attome_readonly"#),
-    )
-    .await
-    .map_err(|e| {
-        tracing::error!(error = %e, logicalname = %logicalname, "readonly SELECT revoke failed during provisioning");
-        AppError::internal(e)
-    })?;
+    // column grants), then the allowed columns are granted again. One `DO`
+    // block, so one transaction: a list read meanwhile sees the old grant or
+    // the new one, never none.
+    let table = quote_ident(logicalname);
     exec_ddl_locked(
         db,
         &[],
         &format!(
-            r#"GRANT SELECT ({}) ON "{logicalname}" TO attome_readonly"#,
+            "DO $grant$ BEGIN \
+             REVOKE SELECT ON {table} FROM attome_readonly; \
+             GRANT SELECT ({}) ON {table} TO attome_readonly; \
+             END $grant$",
             allowed.join(", ")
         ),
     )
@@ -202,6 +198,30 @@ async fn grant_readonly_select_excluding_columns(
         tracing::error!(error = %e, logicalname = %logicalname, "readonly column-level SELECT grant failed during provisioning");
         AppError::internal(e)
     })
+}
+
+/// Brings the read-only role's grant on `logicalname` up to date after a
+/// column was added to it or an attribute's `is_sensitive` changed.
+///
+/// A table with a sensitive attribute is granted column by column, and such a
+/// grant does not cover a column added later: before this, a field a pack or
+/// an administrator added made every stored query over the table fail with
+/// "permission denied" until the next boot backfill. The other way round, a
+/// field made sensitive stayed readable to the role until that backfill.
+/// Granting whole tables is one catalog read here and no statement: a
+/// table-wide grant covers new columns by itself.
+pub async fn refresh_readonly_grant(db: &DbPool, logicalname: &str) -> Result<(), AppError> {
+    let whole: bool = sqlx::query_scalar(
+        "SELECT COALESCE(has_table_privilege('attome_readonly', to_regclass(quote_ident($1)), 'SELECT'), false)",
+    )
+    .bind(logicalname)
+    .fetch_one(db)
+    .await
+    .map_err(AppError::internal)?;
+    if whole && sensitive_columns(db, logicalname).await?.is_empty() {
+        return Ok(());
+    }
+    grant_readonly_select(db, logicalname).await
 }
 
 /// P-stored-query-containment phase 1(a) / D-126: boot backfill for entities

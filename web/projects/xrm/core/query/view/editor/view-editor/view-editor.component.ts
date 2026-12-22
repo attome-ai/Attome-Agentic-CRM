@@ -101,7 +101,7 @@ export class ViewEditorComponent implements OnInit {
     this.isDefault.set(view.is_default); this.createNewQuery.set(false);
     this.kind.set(view.kind ?? 'list'); this.storedMetadata = view.view_metadata ?? {};
     this.kindDraft.set(draftFromMetadata(this.kind(), view.view_metadata));
-    this.columns.set(view.table_definition.map(column => ({ ...column, key: ++nextKey })));
+    this.columns.set((view.table_definition ?? []).map(column => ({ ...column, key: ++nextKey })));
   }
   private applyQuery(query: QueryDetail): void {
     this.queryId.set(query.id); this.queryName.set(query.name); this.sqlQuery.set(query.sql_query);

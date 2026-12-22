@@ -2,6 +2,8 @@
   <div class="xf-loading">
     <i class="las la-circle-notch" style="animation:xf-spin .9s linear infinite"></i>
   </div>
+} @else if (emptyState() && emptyTemplate()) {
+  <ng-container [ngTemplateOutlet]="emptyTemplate()" />
 } @else if (emptyState()) {
   <div class="xde-empty-state">
     <i class="las la-columns xde-empty-icon"></i>

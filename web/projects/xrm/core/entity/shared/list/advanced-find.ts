@@ -13,7 +13,7 @@
  * Nothing here decides access (D-429).
  */
 import { compareText } from '@attome/base';
-import type { ChoiceOptions, FieldSchema } from '@attome/xrm';
+import { choiceText, type ChoiceOptions, type FieldSchema } from '@attome/xrm';
 import {
   ColumnFilterDraft, DATE_OPERATORS, FilterKind, LOOKUP_OPERATORS, NUMBER_OPERATORS, QueryFilter,
   TEXT_OPERATORS, columnFilterToQueryFilters, fieldTypeToFilterKind, isColumnFilterDraftActive,
@@ -72,9 +72,9 @@ export function newCondition(key: number, field: FieldSchema): AdvancedCondition
 }
 
 /** The choice values offered for an option-set row, with their labels. */
-export function choiceOptions(field: FieldSchema): { value: string; label: string }[] {
+export function choiceOptions(field: FieldSchema, lang = 'en'): { value: string; label: string }[] {
   const opts = field.options as ChoiceOptions | null;
-  return (opts?.choices ?? []).map(value => ({ value, label: opts?.option_labels?.[value] ?? value }));
+  return (opts?.choices ?? []).map(value => ({ value, label: choiceText(value, opts?.option_labels, lang) }));
 }
 
 /** Whether a row carries enough to become at least one filter. */

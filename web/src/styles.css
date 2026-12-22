@@ -58,6 +58,41 @@ a { color: inherit; text-decoration: none; }
 
 button { font-family: inherit; }
 
+/* Plain controls. Each selector is `:where()`, so it weighs nothing: any
+   component's own rule wins, and a control nobody styled still belongs to
+   the page, in light and dark, instead of showing the browser's own. */
+:where(button:not([class]), .btn, .xf-btn) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-block-size: 2.1rem;
+  padding: 0.4rem 0.85rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.55rem;
+  background: var(--color-bg-alt);
+  color: var(--color-text-primary);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+:where(button:not([class]), .btn, .xf-btn):where(:disabled) { opacity: 0.55; cursor: not-allowed; }
+:where(.btn-primary, .xf-btn-primary) {
+  border-color: transparent;
+  background: var(--color-accent);
+  color: var(--color-on-accent, white);
+}
+:where(input:not([type]), input[type='text'], input[type='search'], input[type='email'], input[type='password'],
+       input[type='number'], input[type='tel'], input[type='url'], input[type='date'], input[type='time'],
+       input[type='datetime-local'], select, textarea) {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  background: var(--color-bg);
+  color: var(--color-text-primary);
+  font: inherit;
+}
+
 ::-webkit-scrollbar       { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 3px; }

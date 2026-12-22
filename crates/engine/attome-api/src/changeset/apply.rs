@@ -440,6 +440,19 @@ async fn run_one_row(state: &EngineState, apply_id: Uuid) -> Result<RunOutcome, 
     } else {
         apply_claimed(state, &row, &mut summary).await
     };
+    // Before the state is kept for an undo, so these columns are part of it.
+    // The entities it created have their attributes by now, so their
+    // seeded lists can show them. Before the configuration hash
+    // below, which covers the lists. A list without its columns is a
+    // display fault, never a reason to report the changeset failed;
+    // the next apply or boot tries again.
+    if result.is_ok()
+        && summary.written > 0
+        && let Err(error) =
+            attome_metadata::provision::widen_seeded_lists(&state.base.db_migrator).await
+    {
+        tracing::warn!(apply_id = %apply_id, %error, "changeset apply: list columns not set");
+    }
     // A package its changeset installs is installed with it.
     let result = match result {
         Ok(()) if row.phase == ledger::ApplyPhase::Expand => {
@@ -1711,9 +1724,10 @@ impl Ctx<'_> {
     ) -> Result<ReconcileOutcome, AppError> {
         let entity_id = self.entity_id(entity).await?;
         let db = &self.state.base.db_migrator;
-        let had_index: bool = sqlx::query_scalar(
+        let (had_index, was_unique): (bool, bool) = sqlx::query_as(
             "SELECT COALESCE(is_sortable, false) OR COALESCE(is_filterable, false) \
-                    OR COALESCE(\"type\", 3) = 11 \
+                    OR COALESCE(\"type\", 3) = 11, \
+                    COALESCE(options -> 'unique' = 'true'::jsonb, false) \
              FROM attribute_info \
              WHERE entity_ref = $1 AND logicalname = $2 AND COALESCE(is_active, true) = true",
         )
@@ -1722,7 +1736,7 @@ impl Ctx<'_> {
         .fetch_optional(db)
         .await
         .map_err(AppError::internal)?
-        .unwrap_or(false);
+        .unwrap_or((false, false));
         let desc = attribute_desc(attr);
         let pol = self.policy(attr.is_customized);
         let desired_id = derived_id(
@@ -1781,7 +1795,35 @@ impl Ctx<'_> {
                 .await?;
             }
         }
+        // `options.unique` is a promise about the stored records: without its
+        // index a pack's unique field (an invoice number) took duplicates.
+        if wrote(outcome) && (was_unique || attome_field::is_unique(attr.options.as_ref())) {
+            self.sync_unique_index(entity, &attr.logicalname).await?;
+        }
         Ok(outcome)
+    }
+
+    /// Makes a field's unique index match its metadata. An upgrade over
+    /// records that already share a value keeps running without the index and
+    /// says so: stopping it would keep the whole deployment down over data
+    /// only a person can correct.
+    async fn sync_unique_index(&self, entity: &str, field: &str) -> Result<(), AppError> {
+        match provision::sync_external_id_index(self.state.base.config.as_ref(), entity, field)
+            .await
+        {
+            Err(AppError::Validation(reason)) => {
+                tracing::warn!(
+                    entity,
+                    field,
+                    reason,
+                    "changeset apply: existing records share a value of a field that is now \
+                     unique, so new duplicates are not refused; correct them, then save the \
+                     field in the entity manager to build its index"
+                );
+                Ok(())
+            }
+            done => done,
+        }
     }
 
     /// `bundle/apply.rs::defer_contract_change`: everything but the

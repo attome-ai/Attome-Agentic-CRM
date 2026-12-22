@@ -102,10 +102,11 @@ pub use changeset::RecordAs;
 pub use default_query::{
     ensure_default_query, ensure_entity_list_views, ensure_secondary_view,
     reject_unsafe_default_query_sql, resync_seeded_query_sql, set_default_query_display_column,
+    widen_seeded_lists,
 };
 pub use definition::{fold as fold_changesets, platform_definition};
 pub use fixture_gate::run_bundle_fixture;
-pub use grants::{backfill_readonly_grants, grant_readonly_select};
+pub use grants::{backfill_readonly_grants, grant_readonly_select, refresh_readonly_grant};
 pub use identifiers::{
     MAX_IDENTIFIER_LEN, attribute_index_name, external_id_index_name, is_multi_valued,
     physical_field_type, trigram_index_name, valid_field_type, valid_identifier,
