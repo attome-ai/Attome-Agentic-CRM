@@ -57,8 +57,8 @@ Usage:
   --from-bundle   an offline bundle directory to verify first
                   (`attome bundle offline` makes one)
   --admin         create the first administrator and print a one-time password
-  --pack          install a pack (repeatable), e.g. --pack crm; applied at every
-                  boot through the changeset ledger
+  --pack          install a pack and the packs it needs (repeatable), e.g.
+                  --pack crm; applied at every boot through the changeset ledger
   --app           what the deployment is for (default sales): it starts with the
                   platform basics, that app's modules and the modules its packs
                   need; turn on more later in Module Management; `all` turns
@@ -198,6 +198,39 @@ fn first_modules(app: &str, pack_documents: &[Value]) -> Vec<String> {
         .map(|(name, _)| (*name).to_owned())
         .filter(|name| wanted.contains(name))
         .collect()
+}
+
+/// `asked` with every pack they need (`depends`, read by `depends_of`), each
+/// after the packs it needs. Pure but for `depends_of`.
+fn packs_in_order(
+    asked: &[String],
+    depends_of: &impl Fn(&str) -> Result<Vec<String>, String>,
+) -> Result<Vec<String>, String> {
+    fn add(
+        name: &str,
+        path: &mut Vec<String>,
+        done: &mut Vec<String>,
+        depends_of: &impl Fn(&str) -> Result<Vec<String>, String>,
+    ) -> Result<(), String> {
+        if done.iter().any(|p| p == name) {
+            return Ok(());
+        }
+        if path.iter().any(|p| p == name) {
+            return Err(format!("packs need each other: {}", path.join(", ")));
+        }
+        path.push(name.to_owned());
+        for needed in depends_of(name)? {
+            add(&needed, path, done, depends_of)?;
+        }
+        path.pop();
+        done.push(name.to_owned());
+        Ok(())
+    }
+    let mut done = Vec::new();
+    for name in asked {
+        add(name, &mut Vec::new(), &mut done, depends_of)?;
+    }
+    Ok(done)
 }
 
 /// 32 random bytes as hex, for secrets and role passwords.
@@ -343,7 +376,7 @@ fn say(text: &str) {
 #[tokio::main]
 pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let raw: Vec<String> = std::env::args().skip(2).collect();
-    let args = match parse_args(&raw) {
+    let mut args = match parse_args(&raw) {
         Ok(args) => args,
         Err(message) => {
             say(&message);
@@ -418,6 +451,22 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     if !args.packs.is_empty() {
         let mut value: Value = serde_json::from_str(&text)?;
+        let parsed: AppConfig = serde_json::from_str(&text)?;
+        let packs = packs_in_order(&args.packs, &|name| {
+            attome_api::changeset::boot::read_pack_depends(&parsed, name)
+        })?;
+        let added: Vec<&str> = packs
+            .iter()
+            .filter(|p| !args.packs.contains(p))
+            .map(String::as_str)
+            .collect();
+        if !added.is_empty() {
+            say(&format!(
+                "the packs you chose also need: {}",
+                added.join(", ")
+            ));
+        }
+        args.packs = packs;
         value["app"]["packs"] = json!(args.packs);
         text = serde_json::to_string_pretty(&value)?;
         say(&format!(
@@ -542,6 +591,32 @@ async fn wait_until_ready(port: u16) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pack_brings_the_packs_it_needs_before_itself() {
+        let depends = |name: &str| -> Result<Vec<String>, String> {
+            let needs: &[&str] = match name {
+                "field-service" => &["sales", "billing"],
+                "billing" => &["finance", "sales"],
+                "sales" | "finance" => &["crm"],
+                "a" => &["b"],
+                "b" => &["a"],
+                "crm" => &[],
+                other => return Err(format!("no pack {other}")),
+            };
+            Ok(needs.iter().map(|n| (*n).to_owned()).collect())
+        };
+        let ask = |names: &[&str]| {
+            let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
+            packs_in_order(&names, &depends)
+        };
+        assert_eq!(
+            ask(&["field-service", "crm"]).expect("ordered"),
+            ["crm", "sales", "finance", "billing", "field-service"]
+        );
+        assert!(ask(&["a"]).is_err(), "packs that need each other");
+        assert!(ask(&["unknown"]).is_err());
+    }
 
     #[test]
     fn the_next_step_is_a_command_the_platform_shell_runs() {

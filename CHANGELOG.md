@@ -999,6 +999,9 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- `attome init --pack` also installs the packs that pack needs, in the right order, and names them;
+  before, the first start stopped at the first missing one. The sales and field-service packs install
+  again, and a command that stops on an internal error prints the reason.
 - The web app goes blank no more a few seconds after sign-in: plural messages are read by a small
   interpreter of our own, which needs no `eval`, so the server's content security policy allows it.
   Text that has not arrived yet stays empty instead of showing its code.

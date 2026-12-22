@@ -368,7 +368,14 @@ fn outcome(result: Result<(), Box<dyn std::error::Error>>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("attome: {error}");
+            // An API answer masks the detail of an internal error; the operator at
+            // this terminal is the one who has to act on it.
+            match error.downcast_ref::<attome_types::AppError>() {
+                Some(attome_types::AppError::Internal(detail)) => {
+                    eprintln!("attome: internal error: {detail}");
+                }
+                _ => eprintln!("attome: {error}"),
+            }
             ExitCode::FAILURE
         }
     }

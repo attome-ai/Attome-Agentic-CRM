@@ -23,8 +23,8 @@ ATTOME_E2E_URL=http://127.0.0.1:7865 ATTOME_STORAGE_STATE=/tmp/live-session.json
   npx playwright test -c live.config.ts
 ```
 
-The deployment needs the `crm`, `sales` and `field-service` packs (`attome init --pack crm --pack sales
---pack field-service`): the specs open their records, and `--app all` alone installs no pack. The state file is a signed-in administrator's session: delete it afterwards.
+The deployment needs the `crm`, `sales` and `field-service` packs (`attome init
+--pack field-service` brings all three): the specs open their records, and `--app all` alone installs no pack. The state file is a signed-in administrator's session: delete it afterwards.
 
 The specs under `tests/mobile` run only in the `phone` project (a Pixel 7): the record list as cards,
 a swipe that completes a task, and the Arabic phone layout right to left, with axe on the cards

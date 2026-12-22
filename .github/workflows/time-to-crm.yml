@@ -88,7 +88,7 @@ jobs:
             --database-url postgres://postgres:postgres@localhost:5432/attome \
             --out "$RUNNER_TEMP/attome/config.json" \
             --app all \
-            --pack crm --pack sales --pack field-service \
+            --pack field-service \
             --admin time-to-crm@example.invalid > "$RUNNER_TEMP/init.log" 2>&1
           password=$(grep -A1 'ONE-TIME PASSWORD' "$RUNNER_TEMP/init.log" | tail -n 1 | tr -d '[:space:]')
           test -n "$password"

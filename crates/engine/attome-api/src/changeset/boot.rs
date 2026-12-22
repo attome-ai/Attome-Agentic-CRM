@@ -214,6 +214,34 @@ pub fn packs_root(config: &attome_config::AppConfig) -> std::path::PathBuf {
     }
 }
 
+/// The packs `<packs_root>/<name>/pack.json` says this pack needs (`depends`).
+/// A pack without that file needs none. Blocking file I/O, like
+/// [`read_pack_documents`].
+pub fn read_pack_depends(
+    config: &attome_config::AppConfig,
+    name: &str,
+) -> Result<Vec<String>, String> {
+    #[derive(serde::Deserialize)]
+    struct Manifest {
+        #[serde(default)]
+        depends: Vec<String>,
+    }
+    let file = packs_root(config).join(name).join("pack.json");
+    let text = match std::fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(format!("pack {name}: cannot read {}: {e}", file.display())),
+    };
+    serde_json::from_str::<Manifest>(&text)
+        .map(|manifest| manifest.depends)
+        .map_err(|e| {
+            format!(
+                "pack {name}: {} is not a pack manifest: {e}",
+                file.display()
+            )
+        })
+}
+
 /// Every changeset document of the pack `name`
 /// (`<packs_root>/<name>/changesets/*.json`), in file order. Blocking file
 /// I/O: call it at boot or from `spawn_blocking`.
