@@ -19,3 +19,12 @@
 -p attome-api --test changeset_replay
 -p attome-core --lib recovery_archive
 -p attome-metadata --lib field_change
+-p attome-metadata --lib provision
+-p attome-api --lib changeset
+-p attome-api --test bundle_record_key_reference --test entity_module_gate
+-p attome-metric --lib principal
+-p attome-ai --test agent_policy_bundle --test followup --test inbox_to_record_eval --test lead_qualifier_eval --test service_resolver_eval
+-p attome-ai --lib ops_agent
+-p attome-portal --test provision
+-p attome-dashboard --test seed
+-p attome --test changeset_platform_boot --test migration_expand_only
