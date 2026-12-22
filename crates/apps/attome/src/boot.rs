@@ -333,6 +333,39 @@ pub fn expected_identities(config: &AppConfig) -> ExpectedIdentities<'_> {
     }
 }
 
+/// `state` with database pools whose commits do not wait for the disk
+/// (`synchronous_commit = off`), for installing packs: that is thousands of
+/// small commits, one after another, and the wait was most of the time.
+///
+/// Safe for this work only. PostgreSQL still writes commits in order, so a
+/// database host that dies here can lose the last moments but never a commit
+/// before a later one: the changeset ledger's cursor goes back together with
+/// the operations after it, and the next boot continues from there. Request
+/// work keeps the ordinary pools.
+///
+/// Unchanged with `database.disable_statement_cache`: that is a connection
+/// through pgbouncer, which refuses startup options.
+fn pack_install_state(
+    state: &attome_core::EngineState,
+    config: &AppConfig,
+) -> attome_core::EngineState {
+    let mut install = state.clone();
+    if config.database.disable_statement_cache {
+        return install;
+    }
+    let without_disk_wait = |pool: &attome_db::DbPool| {
+        let connect = pool
+            .connect_options()
+            .as_ref()
+            .clone()
+            .options([("synchronous_commit", "off")]);
+        pool.options().clone().connect_lazy_with(connect)
+    };
+    install.base.db = without_disk_wait(&state.base.db);
+    install.base.db_migrator = without_disk_wait(&state.base.db_migrator);
+    install
+}
+
 /// Applies every configured pack's changesets in file order.
 async fn apply_configured_packs(
     state: &attome_core::EngineState,
@@ -1388,7 +1421,7 @@ async fn init_inner(config: &AppConfig) -> Result<Boot, Box<dyn std::error::Erro
     // The packs this deployment installed (`attome init --pack`), after the
     // platform's own definitions so their lookups onto platform entities
     // resolve; idempotent through the changeset ledger.
-    apply_configured_packs(system.state(), config).await?;
+    apply_configured_packs(&pack_install_state(system.state(), config), config).await?;
     // W1-T14: the contract retention rule, once the pack's end date exists.
     attome_contract::retention::ensure_retention_rule(system.state()).await?;
     platform_seed_lock.release().await;
