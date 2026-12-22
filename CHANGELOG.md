@@ -1025,6 +1025,9 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - The packs refuse a quote that expires before it is valid, a contract that ends before it starts and
   a deal amount below zero (422). An old quote or contract with such dates is refused at its next
   save until they are corrected.
+- The billing pack refuses an invoice number another live invoice already has (409). On upgrade,
+  existing duplicates are kept and logged as a warning, and new ones are not refused until they are
+  corrected and the field's unique index is built.
 - A route of a module that is switched off answers "module '<name>' is turned off; an administrator
   can turn it on in Module Management" instead of "not included in your license": there is no
   licence (D-778), and the old text sent operators looking for one. The module `PUT` documents that

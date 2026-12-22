@@ -3,7 +3,7 @@
 //! nobody else's, a service agent opens tickets, a field technician works
 //! only the jobs assigned to them. Also the packs' own checks on what those
 //! people type: a quote that expires before it starts, a contract that ends
-//! before it starts, a deal amount below zero.
+//! before it starts, a deal amount below zero, an invoice number used twice.
 
 #![recursion_limit = "512"]
 #![allow(
@@ -225,5 +225,28 @@ fn impossible_dates_and_amounts_are_refused() {
         let (status, body) = create(&app, &admin, "opportunity", deal(-1)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         made(&app, &admin, "opportunity", deal(0)).await;
+    });
+}
+
+#[test]
+fn an_invoice_number_is_used_once() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        app.install_packs(&PACKS).await;
+        let admin = app.admin.clone();
+        let account = made(&app, &admin, "account", json!({ "name": "Numbers Co" })).await;
+        let number = format!("EXT-{}", Uuid::now_v7().simple());
+        let invoice = |number: Option<&str>| {
+            json!({ "invoice_number": number, "status": "draft", "kind": "invoice",
+                    "currency": "SAR", "account_ref": account, "amount": 100 })
+        };
+        made(&app, &admin, "invoice", invoice(Some(&number))).await;
+        let (status, body) = create(&app, &admin, "invoice", invoice(Some(&number))).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        // Drafts have no number until they are issued.
+        made(&app, &admin, "invoice", invoice(None)).await;
+        made(&app, &admin, "invoice", invoice(None)).await;
     });
 }
