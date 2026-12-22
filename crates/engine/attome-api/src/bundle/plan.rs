@@ -529,6 +529,7 @@ pub fn diff_bundles(live: &Bundle, desired: &Bundle, opts: PlanOptions) -> Diff 
     diff_apps(&live, &desired, &mut diff, opts);
     diff_rules(&live, &desired, &mut diff, opts);
     diff_attribute_patches(&live, &desired, &mut diff);
+    diff_model_objects(&live, &desired, &mut diff, opts);
     diff
 }
 
@@ -644,6 +645,12 @@ fn diff_entities(live: &Bundle, desired: &Bundle, diff: &mut Diff, opts: PlanOpt
                 &mut entity_skip,
                 "primary_name_attribute",
                 e.primary_name_attribute.is_none(),
+            );
+            unmanaged(&mut entity_skip, "business_key", e.business_key.is_none());
+            unmanaged(
+                &mut entity_skip,
+                "is_reference_data",
+                e.is_reference_data.is_none(),
             );
         }
         diff.push(upsert_entry(
@@ -1232,6 +1239,26 @@ fn diff_apps(live: &Bundle, desired: &Bundle, diff: &mut Diff, opts: PlanOptions
     }
 }
 
+fn diff_model_objects(live: &Bundle, desired: &Bundle, diff: &mut Diff, opts: PlanOptions) {
+    let live_by_key: BTreeMap<String, &ModelObjectDef> =
+        live.model_objects.iter().map(|o| (o.key(), o)).collect();
+    let desired_keys: BTreeSet<String> = desired
+        .model_objects
+        .iter()
+        .map(ModelObjectDef::key)
+        .collect();
+    for o in &desired.model_objects {
+        let key = o.key();
+        let live = live_by_key.get(&key).copied();
+        diff.push(upsert_entry(COMPONENT_MODEL_OBJECT, key, live, o, &[]));
+    }
+    for key in live_by_key.into_keys() {
+        if !desired_keys.contains(&key) {
+            diff.retire(opts, COMPONENT_MODEL_OBJECT, key);
+        }
+    }
+}
+
 /// M45 Phase 2 (D-472) — flat, no nested children, same shape `diff_apps`
 /// uses immediately above. Keyed by `RuleDef::key()` (`"{entity}:{name}"`),
 /// not plain `name`, because a rule's name is only unique within one entity.
@@ -1292,6 +1319,10 @@ mod tests {
     fn entity(name: &str, attrs: Vec<AttributeDef>) -> EntityDef {
         EntityDef {
             extends: None,
+            business_key: None,
+            is_reference_data: None,
+            business_key: None,
+            is_reference_data: None,
             logicalname: name.to_owned(),
             display_name: name.to_uppercase(),
             primary_name_attribute: None,

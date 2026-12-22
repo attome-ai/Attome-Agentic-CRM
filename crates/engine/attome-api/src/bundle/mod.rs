@@ -63,6 +63,7 @@ pub mod export;
 pub mod install_preview;
 pub mod ledger;
 pub mod model;
+pub(crate) mod model_objects;
 /// T8-T1: a bundle with a signed manifest.
 pub mod package;
 pub mod plan;

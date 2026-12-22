@@ -229,7 +229,9 @@
             "set_permission_set_entity_access",
             "clear_permission_set_entity_access",
             "grant_permission_set_privilege",
-            "revoke_permission_set_privilege"
+            "revoke_permission_set_privilege",
+            "upsert_model_object",
+            "retire_model_object"
           ]
         },
         "phase": {
@@ -481,6 +483,12 @@
         },
         {
           "$ref": "#/$defs/op_revoke_permission_set_privilege"
+        },
+        {
+          "$ref": "#/$defs/op_upsert_model_object"
+        },
+        {
+          "$ref": "#/$defs/op_retire_model_object"
         }
       ]
     },
@@ -3644,6 +3652,101 @@
               }
             },
             "privilege": {
+              "type": "string",
+              "minLength": 1,
+              "not": {
+                "$ref": "#/$defs/uuidLike"
+              }
+            }
+          }
+        }
+      }
+    },
+    "op_upsert_model_object": {
+      "description": "upsert_model_object (stage 1)",
+      "properties": {
+        "op": {
+          "const": "upsert_model_object"
+        },
+        "phase": {
+          "const": "expand"
+        },
+        "target": {
+          "type": "object",
+          "required": [
+            "kind",
+            "app",
+            "name"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "minLength": 1,
+              "not": {
+                "$ref": "#/$defs/uuidLike"
+              }
+            },
+            "app": {
+              "type": "string",
+              "minLength": 1,
+              "not": {
+                "$ref": "#/$defs/uuidLike"
+              }
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "not": {
+                "$ref": "#/$defs/uuidLike"
+              }
+            }
+          }
+        },
+        "args": {
+          "type": "object",
+          "required": [
+            "definition"
+          ]
+        }
+      },
+      "required": [
+        "args"
+      ]
+    },
+    "op_retire_model_object": {
+      "description": "retire_model_object (stage 1)",
+      "properties": {
+        "op": {
+          "const": "retire_model_object"
+        },
+        "phase": {
+          "const": "contract"
+        },
+        "target": {
+          "type": "object",
+          "required": [
+            "kind",
+            "app",
+            "name"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "minLength": 1,
+              "not": {
+                "$ref": "#/$defs/uuidLike"
+              }
+            },
+            "app": {
+              "type": "string",
+              "minLength": 1,
+              "not": {
+                "$ref": "#/$defs/uuidLike"
+              }
+            },
+            "name": {
               "type": "string",
               "minLength": 1,
               "not": {

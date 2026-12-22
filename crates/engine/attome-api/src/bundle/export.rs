@@ -95,6 +95,12 @@ pub(crate) struct EntityRow {
     #[serde(default)]
     #[sqlx(default)]
     pub(crate) extends: Option<String>,
+    #[serde(default)]
+    #[sqlx(default)]
+    pub(crate) business_key: Option<Vec<String>>,
+    #[serde(default)]
+    #[sqlx(default)]
+    pub(crate) is_reference_data: Option<bool>,
 }
 
 /// `entity_info` row -> [`EntityDef`] without attributes; `None`
@@ -111,6 +117,8 @@ pub(crate) fn entity_def(r: EntityRow) -> Option<EntityDef> {
         is_customized: r.is_customized,
         storage_mode: r.storage_mode.filter(|m| m == "high_volume"),
         extends: r.extends.filter(|b| !b.is_empty()),
+        business_key: r.business_key,
+        is_reference_data: r.is_reference_data.filter(|r| *r),
         attributes: Vec::new(),
     })
 }
@@ -334,6 +342,7 @@ pub async fn export_bundle(db: &DbPool) -> Result<Bundle, AppError> {
     export_relationships(db, &mut bundle).await?;
     export_apps(db, &mut bundle).await?;
     export_rules(db, &mut bundle).await?;
+    bundle.model_objects = super::model_objects::export_model_objects(db).await?;
 
     let mut modules: BTreeSet<String> = modules;
     modules.insert("core".to_owned());
@@ -361,7 +370,7 @@ async fn export_entities(
     let rows: Vec<EntityRow> = sqlx::query_as(
         "SELECT e.id, e.logicalname, e.name, e.primary_name_attribute, e.is_append_only,
                 e.is_audited, e.category, e.is_customized, e.storage_mode::text AS storage_mode,
-                b.logicalname AS extends
+                b.logicalname AS extends, e.business_key, e.is_reference_data
          FROM entity_info e
          LEFT JOIN entity_info b ON b.id = e.extends_entity_id
          WHERE COALESCE(e.is_active, true) = true",

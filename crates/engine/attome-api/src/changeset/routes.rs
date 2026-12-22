@@ -300,7 +300,7 @@ fn required_row_version(headers: &HeaderMap) -> Result<i64, AppError> {
 
 /// How the document names its author: the user's email, else user name,
 /// else `user:<id>`.
-async fn author_label(state: &EngineState, user_id: Uuid) -> Result<String, AppError> {
+pub(super) async fn author_label(state: &EngineState, user_id: Uuid) -> Result<String, AppError> {
     let label: Option<Option<String>> = sqlx::query_scalar(
         "SELECT COALESCE(NULLIF(email, ''), NULLIF(user_name, '')) \
          FROM user_account WHERE id = $1",

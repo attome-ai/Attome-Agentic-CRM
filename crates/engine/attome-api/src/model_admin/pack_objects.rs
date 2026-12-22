@@ -285,7 +285,7 @@ async fn resolve_names(
     files: Vec<(String, String)>,
 ) -> Result<(Vec<(String, String)>, HashMap<(String, String), Uuid>), AppError> {
     let mut parsed = Vec::with_capacity(files.len());
-    let mut objects: HashMap<(String, String, String), Uuid> = HashMap::new();
+    let mut objects = ObjectIds::new();
     let mut new_ids = HashMap::new();
     for (path, text) in files {
         let Ok(value) = serde_json::from_str::<Value>(&text) else {
@@ -340,17 +340,20 @@ async fn resolve_names(
     Ok((out, new_ids))
 }
 
+/// The id each `(kind, app, name)` being published together will have.
+pub(crate) type ObjectIds = HashMap<(String, String, String), Uuid>;
+
 /// The kinds of reference a pack file may name besides model objects.
 const NAMED: [&str; 5] = ["entity", "attribute", "view", "query", "role"];
 
 /// `(prefix, rest)` of a string that is a name reference.
-fn split_reference(text: &str) -> Option<(&str, &str)> {
+pub(crate) fn split_reference(text: &str) -> Option<(&str, &str)> {
     let (prefix, rest) = text.strip_prefix('@')?.split_once(':')?;
     let known = NAMED.contains(&prefix) || kinds().get(prefix).is_some();
     (known && !rest.is_empty()).then_some((prefix, rest))
 }
 
-fn collect_references(value: &Value, out: &mut Vec<String>) {
+pub(crate) fn collect_references(value: &Value, out: &mut Vec<String>) {
     match value {
         Value::String(text) if split_reference(text).is_some() => out.push(text.clone()),
         Value::Array(items) => items.iter().for_each(|v| collect_references(v, out)),
@@ -359,7 +362,7 @@ fn collect_references(value: &Value, out: &mut Vec<String>) {
     }
 }
 
-fn replace_references(value: &mut Value, ids: &HashMap<String, Uuid>) {
+pub(crate) fn replace_references(value: &mut Value, ids: &HashMap<String, Uuid>) {
     match value {
         Value::String(text) => {
             if let Some(id) = ids.get(text.as_str()) {
@@ -372,7 +375,7 @@ fn replace_references(value: &mut Value, ids: &HashMap<String, Uuid>) {
     }
 }
 
-async fn object_id(
+pub(crate) async fn object_id(
     db: &attome_db::DbPool,
     kind: &str,
     app: &str,
@@ -400,10 +403,10 @@ async fn entity_id(db: &attome_db::DbPool, name: &str) -> Result<Option<Uuid>, A
 }
 
 /// The id a name reference stands for, if it exists.
-async fn resolve(
+pub(crate) async fn resolve(
     db: &attome_db::DbPool,
     reference: &str,
-    pack_objects: &HashMap<(String, String, String), Uuid>,
+    pack_objects: &ObjectIds,
 ) -> Result<Option<Uuid>, AppError> {
     let Some((prefix, rest)) = split_reference(reference) else {
         return Ok(None);

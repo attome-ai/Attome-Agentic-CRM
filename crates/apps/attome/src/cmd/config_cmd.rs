@@ -1,59 +1,46 @@
-//! T4-T2: `attome config pull|push|plan|diff|rollback` — a deployment's
-//! configuration as a folder, through its admin API as the signed-in person
-//! (`--target`, T4-T1) or an API key (`--url`, `ATTOME_API_KEY`).
+//! T4-T2: `attome config pull|plan|push` — a deployment's configuration as a
+//! folder, through its admin API as the signed-in person (`--target`, T4-T1)
+//! or an API key (`--url`, `ATTOME_API_KEY`).
 //!
 //! The folder holds `bundle.json` (`GET /api/v1/admin/metadata/export`) and
-//! `objects/`, one file per metadata object (`attome model export`).
+//! `objects/`, one file per published form, page, flow and other model
+//! object. It names things and never holds an id, so the same folder fits
+//! every deployment.
 //!
 //! - `pull --out <dir>` writes the folder.
-//! - `plan --dir <dir> [--allow-retire]` shows what the bundle would change
-//!   (`POST .../metadata/import?mode=plan`) and changes nothing.
-//! - `diff` shows the drift from the last applied bundle
-//!   (`GET .../metadata/drift`).
-//! - `push --dir <dir> [--allow-retire]` plans, refuses a plan with blocked
-//!   entries, applies it (`mode=apply`, which may wait for a second
-//!   administrator's approval) and saves `objects/` as drafts, unpublished.
-//! - `rollback <bundle> --to <version> [--allow-retire]` queues a rollback.
+//! - `plan --dir <dir> [--allow-retire]` shows what the folder would change
+//!   and changes nothing; on the deployment the folder came from it shows
+//!   what changed there since.
+//! - `push --dir <dir> [--allow-retire]` plans the difference as one
+//!   changeset, shows it, and applies it (`cmd::release`), forms and flows
+//!   included.
 //!
-//! `push` and `rollback` write, so they need `--yes`, and on a production
-//! target `--confirm-target <name>` (T4-T5).
+//! `push` writes, so it needs `--yes`, and on a production target
+//! `--confirm-target <name>` (T4-T5).
 
 #![allow(
     clippy::print_stdout,
     reason = "a command-line command reports to standard output"
 )]
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
 use crate::cmd::login::{Auth, credentials};
+use crate::cmd::release;
 
 const DEFAULT_URL: &str = "http://127.0.0.1:7865";
 pub(crate) const BUNDLE_FILE: &str = "bundle.json";
-const OBJECTS_DIR: &str = "objects";
-const USAGE: &str = "usage: attome config pull --out <dir>\n       attome config plan --dir <dir> [--allow-retire]\n       attome config diff\n       attome config push --dir <dir> [--allow-retire] [--yes] [--confirm-target <name>]\n       attome config rollback <bundle> --to <version> [--allow-retire] [--yes] [--confirm-target <name>]\n  each with [--target <name> | --url <url>] [--json]";
+pub(crate) const OBJECTS_DIR: &str = "objects";
+const USAGE: &str = "usage: attome config pull --out <dir>\n       attome config plan --dir <dir> [--allow-retire]\n       attome config push --dir <dir> [--allow-retire] [--yes] [--confirm-target <name>]\n  each with [--target <name> | --url <url>] [--json]";
 
 /// A parsed `attome config` command.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigCommand {
-    Pull {
-        out: PathBuf,
-    },
-    Plan {
-        dir: PathBuf,
-        allow_retire: bool,
-    },
-    Diff,
-    Push {
-        dir: PathBuf,
-        allow_retire: bool,
-    },
-    Rollback {
-        bundle: String,
-        to_version: String,
-        allow_retire: bool,
-    },
+    Pull { out: PathBuf },
+    Plan { dir: PathBuf, allow_retire: bool },
+    Push { dir: PathBuf, allow_retire: bool },
 }
 
 impl ConfigCommand {
@@ -61,7 +48,6 @@ impl ConfigCommand {
     fn writes(&self) -> Option<&'static str> {
         match self {
             Self::Push { .. } => Some("config push"),
-            Self::Rollback { .. } => Some("config rollback"),
             _ => None,
         }
     }
@@ -76,42 +62,12 @@ pub fn parse(words: &[String], allow_retire: bool) -> Result<ConfigCommand, Stri
             dir: dir.into(),
             allow_retire,
         }),
-        ["diff"] => Ok(ConfigCommand::Diff),
         ["push", "--dir", dir] => Ok(ConfigCommand::Push {
             dir: dir.into(),
             allow_retire,
         }),
-        ["rollback", bundle, "--to", version] => Ok(ConfigCommand::Rollback {
-            bundle: (*bundle).to_owned(),
-            to_version: (*version).to_owned(),
-            allow_retire,
-        }),
         _ => Err(USAGE.to_owned()),
     }
-}
-
-/// One line for a plan's outcome. Pure.
-pub fn plan_line(plan: &Value) -> String {
-    let count = |key: &str| plan[key].as_array().map_or(0, Vec::len);
-    format!(
-        "{} change(s), {} retire(s), {} blocked; {}",
-        count("entries"),
-        count("retires"),
-        count("blocked"),
-        if plan["applicable"] == true {
-            "can be applied"
-        } else {
-            "cannot be applied until the blocked entries are resolved"
-        }
-    )
-}
-
-/// `bundle.json` from the folder.
-pub(crate) fn read_bundle(dir: &Path) -> Result<Value, String> {
-    let path = dir.join(BUNDLE_FILE);
-    let text = std::fs::read_to_string(&path)
-        .map_err(|error| format!("read {}: {error}", path.display()))?;
-    serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))
 }
 
 /// Q21-T1: `url` is the operator's own server, named on the command line.
@@ -153,22 +109,6 @@ pub(crate) async fn send(
     }
 }
 
-pub(crate) async fn plan(
-    url: &str,
-    auth: &Auth,
-    dir: &Path,
-    allow_retire: bool,
-) -> Result<Value, String> {
-    send(
-        url,
-        auth,
-        reqwest::Method::POST,
-        "/import?mode=plan",
-        Some(json!({ "bundle": read_bundle(dir)?, "allow_retire": allow_retire })),
-    )
-    .await
-}
-
 pub fn run(args: &[String]) -> Result<(), String> {
     use crate::cmd::output::{confirm, envelope, take_flag, take_value};
     let mut args = args.to_vec();
@@ -197,89 +137,45 @@ pub fn run(args: &[String]) -> Result<(), String> {
             credentials(url.trim_end_matches('/').to_owned(), api_key, target).await?;
         let (kind, answer, line) = match command {
             ConfigCommand::Pull { out } => {
-                let bundle = send(&url, &auth, reqwest::Method::GET, "/export", None).await?;
-                std::fs::create_dir_all(&out)
-                    .map_err(|error| format!("create {}: {error}", out.display()))?;
-                let text = serde_json::to_string_pretty(&bundle)
-                    .map_err(|error| format!("write the bundle: {error}"))?;
-                let path = out.join(BUNDLE_FILE);
-                std::fs::write(&path, text + "\n")
-                    .map_err(|error| format!("write {}: {error}", path.display()))?;
-                let objects =
-                    crate::cmd::model_files::export(&url, auth, &out.join(OBJECTS_DIR)).await?;
+                let configuration =
+                    send(&url, &auth, reqwest::Method::GET, "/export", None).await?;
+                let objects = release::write_folder(&out, configuration)?;
                 let line = format!(
-                    "pulled the bundle and {objects} object(s) to {}",
+                    "pulled the configuration and {objects} form(s), page(s), flow(s) and other \
+                     object(s) to {}",
                     out.display()
                 );
                 let answer = json!({ "objects": objects, "out": out.display().to_string() });
                 ("config_pull", answer, line)
             }
             ConfigCommand::Plan { dir, allow_retire } => {
-                let answer = plan(&url, &auth, &dir, allow_retire).await?;
-                let line = plan_line(&answer);
+                let configuration = release::read_folder(&dir)?;
+                let answer = release::plan(&url, &auth, &configuration, allow_retire, true).await?;
+                let line = release::summary(&answer);
                 ("config_plan", answer, line)
             }
-            ConfigCommand::Diff => {
-                let answer = send(&url, &auth, reqwest::Method::GET, "/drift", None).await?;
-                let line = if answer["drift"].is_null() {
-                    "no drift".to_owned()
-                } else {
-                    serde_json::to_string_pretty(&answer["drift"])
-                        .map_err(|error| format!("print the drift: {error}"))?
-                };
-                ("config_diff", answer, line)
-            }
             ConfigCommand::Push { dir, allow_retire } => {
-                let planned = plan(&url, &auth, &dir, allow_retire).await?;
-                if planned["applicable"] != true {
-                    return Err(format!("not applied: {}", plan_line(&planned)));
-                }
-                let applied = send(
-                    &url,
-                    &auth,
-                    reqwest::Method::POST,
-                    "/import?mode=apply",
-                    Some(json!({ "plan_id": planned["plan_id"] })),
-                )
-                .await?;
-                let objects = dir.join(OBJECTS_DIR);
-                let drafts = if objects.is_dir() {
-                    crate::cmd::model_files::import(&url, auth, &objects)
-                        .await?
-                        .1
+                let configuration = release::read_folder(&dir)?;
+                let planned =
+                    release::plan(&url, &auth, &configuration, allow_retire, false).await?;
+                let summary = release::summary(&planned);
+                if release::is_empty(&planned) {
+                    ("config_push", json!({ "plan": planned }), summary)
+                } else if release::applicable(&planned) {
+                    if !json {
+                        println!("{summary}");
+                    }
+                    let say = |text: &str| {
+                        if !json {
+                            println!("{text}");
+                        }
+                    };
+                    let applied = release::apply(&url, &auth, &planned, None, &say).await?;
+                    let answer = json!({ "plan": planned, "apply": applied.json() });
+                    ("config_push", answer, applied.line())
                 } else {
-                    0
-                };
-                let line = format!(
-                    "plan {} {}; {drafts} object draft(s) saved, publish them to make them live",
-                    applied["plan_id"].as_str().unwrap_or("?"),
-                    if applied["approval_pending"] == true {
-                        "waits for a second administrator's approval"
-                    } else {
-                        "queued"
-                    },
-                );
-                let answer = json!({ "apply": applied, "drafts": drafts });
-                ("config_push", answer, line)
-            }
-            ConfigCommand::Rollback {
-                bundle,
-                to_version,
-                allow_retire,
-            } => {
-                let answer = send(
-                    &url,
-                    &auth,
-                    reqwest::Method::POST,
-                    &format!("/bundles/{bundle}/rollback"),
-                    Some(json!({ "to_version": to_version, "allow_retire": allow_retire })),
-                )
-                .await?;
-                let line = format!(
-                    "rollback of {bundle} to {to_version} queued as plan {}",
-                    answer["plan_id"].as_str().unwrap_or("?")
-                );
-                ("config_rollback", answer, line)
+                    return Err(format!("not applied\n{summary}"));
+                }
             }
         };
         if json {
@@ -312,33 +208,15 @@ mod tests {
                 allow_retire: true
             })
         );
-        assert_eq!(parse(&words(&["diff"]), false), Ok(ConfigCommand::Diff));
-        assert_eq!(
-            parse(&words(&["rollback", "sales", "--to", "1.2.0"]), false),
-            Ok(ConfigCommand::Rollback {
-                bundle: "sales".into(),
-                to_version: "1.2.0".into(),
-                allow_retire: false
-            })
-        );
         assert!(parse(&words(&["pull"]), false).is_err());
         assert!(parse(&words(&["apply"]), false).is_err());
     }
 
     #[test]
-    fn only_push_and_rollback_need_confirming() {
+    fn only_push_needs_confirming() {
         let plan = parse(&words(&["plan", "--dir", "cfg"]), false).expect("plan");
         assert_eq!(plan.writes(), None);
         let push = parse(&words(&["push", "--dir", "cfg"]), false).expect("push");
         assert_eq!(push.writes(), Some("config push"));
-    }
-
-    #[test]
-    fn a_plan_reads_as_one_line() {
-        let plan = json!({ "entries": [1, 2], "retires": [], "blocked": [1], "applicable": false });
-        assert_eq!(
-            plan_line(&plan),
-            "2 change(s), 0 retire(s), 1 blocked; cannot be applied until the blocked entries are resolved"
-        );
     }
 }

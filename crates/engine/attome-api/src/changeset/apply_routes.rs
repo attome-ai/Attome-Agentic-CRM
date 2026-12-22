@@ -571,6 +571,7 @@ pub fn routes() -> Router<EngineState> {
         // D-792: the fleet poll's one call, same bundle and layer.
         .merge(super::rollout_status::routes())
         .merge(super::backup::routes())
+        .merge(super::promotion::routes())
 }
 
 #[derive(utoipa::OpenApi)]
@@ -587,6 +588,7 @@ pub fn openapi_fragment() -> utoipa::openapi::OpenApi {
     let mut doc = <ApiDocFragment as utoipa::OpenApi>::openapi();
     doc.merge(super::rollout_status::openapi_fragment());
     doc.merge(super::backup::openapi_fragment());
+    doc.merge(super::promotion::openapi_fragment());
     doc
 }
 

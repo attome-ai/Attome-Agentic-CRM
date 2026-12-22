@@ -1000,7 +1000,7 @@ async fn provision_survey(state: &EngineState, id: Uuid, doc: &Value) -> Result<
         }
     };
     let document = survey::changeset_for(id, doc, seq);
-    crate::changeset::boot::apply_pack_document(state, &document).await
+    crate::changeset::boot::apply_generated_document(state, &document).await
 }
 
 /// A6-T1: the dependency's rules, as one changeset in its own scope: a rule
@@ -1038,7 +1038,85 @@ async fn provision_dependency(state: &EngineState, id: Uuid, doc: &Value) -> Res
         }
     };
     let document = dependency::changeset_for(id, doc, &retired, seq);
-    crate::changeset::boot::apply_pack_document(state, &document).await
+    crate::changeset::boot::apply_generated_document(state, &document).await
+}
+
+/// The gates a document passes before it goes live: a publish and a
+/// changeset's `upsert_model_object` share them. Answers what they warn
+/// about. `actor` is `None` for a definition the platform itself applies.
+pub(crate) async fn publish_checks(
+    state: &EngineState,
+    actor: Option<Uuid>,
+    kind: &dyn Kind,
+    id: Uuid,
+    doc: &Value,
+) -> Result<Vec<String>, AppError> {
+    let name = kind.name();
+    // N23-T2: an agent or prompt publishes only while its eval suites' newest
+    // runs pass every safety case.
+    let gate = attome_ai::publish_gate::check(&state.base.db, name.as_str(), id).await?;
+    if !gate.blocked.is_empty() {
+        return Err(AppError::Validation(gate.blocked.join("; ")));
+    }
+    // AH7-T3: an agent publishes only when its permission test passes, run
+    // as the publisher under the policy its draft names.
+    if let Some(actor) = actor
+        && name == attome_model::kinds::agent::AGENT
+    {
+        attome_ai::agent_activation::check_publish(state, actor, doc).await?;
+    }
+    // B22-T2, T1-T4: a form's or page's accessibility and performance
+    // findings warn, or refuse the publish under `model.publish.quality_gate`.
+    let mut warnings = gate.warnings;
+    if matches!(name.as_str(), "form" | "page") {
+        let mut quality = a11y_warnings(name.as_str(), doc);
+        quality.extend(perf_warnings(name.as_str(), doc));
+        if !quality.is_empty() && quality_gate_blocks(state) {
+            return Err(AppError::Validation(format!(
+                "the quality gate refuses this publish: {}",
+                quality.join("; ")
+            )));
+        }
+        warnings.extend(quality);
+    }
+    Ok(warnings)
+}
+
+/// What a document needs in place before it goes live; a publish refused
+/// after this leaves only empty, unused structure behind. Boxed: a survey and
+/// a dependency apply a changeset, and a changeset may publish documents.
+pub(crate) fn provision_for_publish<'a>(
+    state: &'a EngineState,
+    kind: &'a dyn Kind,
+    id: Uuid,
+    doc: &'a Value,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), AppError>> + Send + 'a>> {
+    use attome_model::kinds;
+    Box::pin(async move {
+        let name = kind.name();
+        if name == kinds::RECORD_TYPE {
+            // A27-T1: an entity's first record type gives its table the
+            // `record_type` column.
+            if let Some(entity) = kinds::record_type::entity_of(doc) {
+                attome_metadata::provision::record_type::ensure_column(&state.base.db, entity)
+                    .await?;
+            }
+        } else if name == kinds::STAGE_PROCESS {
+            // M7-T1: an entity's first stage process gives its table the
+            // `stage` and `stage_entered_at` columns.
+            if let Some(entity) = kinds::stage_process::entity_of(doc) {
+                attome_metadata::provision::stage_process::ensure_columns(&state.base.db, entity)
+                    .await?;
+            }
+        } else if name == kinds::DEPENDENCY {
+            // A6-T1: a dependency's allowed-values rules.
+            provision_dependency(state, id, doc).await?;
+        } else if name == kinds::SURVEY {
+            // G14-T1: a survey's response entity.
+            provision_survey(state, id, doc).await?;
+        }
+        Ok(())
+    })
 }
 
 /// AD8-T1: what publishing an object's open draft would change, in one
@@ -1218,80 +1296,21 @@ async fn publish(
 ) -> Result<Json<ModelPublishResponse>, AppError> {
     crate::workspace::build_tools::require_authoring_open(&state).await?;
     let kind = kind(&kind_name)?;
-    // N23-T2: an agent or prompt publishes only while its eval suites' newest
-    // runs pass every safety case.
-    let gate = attome_ai::publish_gate::check(&state.base.db, kind.name().as_str(), id).await?;
-    if !gate.blocked.is_empty() {
-        return Err(AppError::Validation(gate.blocked.join("; ")));
-    }
-    // AH7-T3: an agent publishes only when its permission test passes, run
-    // as the publisher under the policy its draft names.
-    if kind.name() == attome_model::kinds::agent::AGENT {
-        let draft = attome_model::store::read(&state.base.db, id, None).await?;
-        attome_ai::agent_activation::check_publish(&state, ctx.user_id, &draft.doc).await?;
-    }
-    // B22-T2, T1-T4: a form's or page's accessibility and performance
-    // findings warn, or refuse the publish under `model.publish.quality_gate`.
-    let mut warnings = gate.warnings;
-    if matches!(kind.name().as_str(), "form" | "page") {
-        let draft = attome_model::store::read(&state.base.db, id, None).await?;
-        let mut quality = a11y_warnings(kind.name().as_str(), &draft.doc);
-        quality.extend(perf_warnings(kind.name().as_str(), &draft.doc));
-        if !quality.is_empty() && quality_gate_blocks(&state) {
-            return Err(AppError::Validation(format!(
-                "the quality gate refuses this publish: {}",
-                quality.join("; ")
-            )));
-        }
-        warnings.extend(quality);
-    }
+    // An object with no version at all is a 404 here; one with no open draft,
+    // in the publish below.
+    let draft = attome_model::store::read(&state.base.db, id, None).await?;
+    let warnings = publish_checks(&state, Some(ctx.user_id), kind.as_ref(), id, &draft.doc).await?;
     // Z15-T14, T7-T2: with the guard on, the blocking customer tests this
     // object can affect (by the L5 reference graph) pass first.
-    // The guard runs before the draft is looked up for the publish itself:
-    // an object with no draft names nothing here, and is a 404 below.
-    let object_name = match attome_model::store::read(&state.base.db, id, None).await {
-        Ok(object) => Some(object.name),
-        Err(AppError::NotFound) => None,
-        Err(e) => return Err(e),
-    };
     let impact = attome_records::customer_tests::publish_impact(
         &state.base.db,
         kind.name().as_str(),
         id,
-        object_name.as_deref(),
+        Some(draft.name.as_str()),
     )
     .await?;
     attome_records::customer_tests::publish_guard_for(&state, &ctx, &impact).await?;
-    // A27-T1: an entity's first record type gives its table the
-    // `record_type` column, before the type goes live. A publish refused
-    // below leaves only an empty nullable column behind.
-    if kind.name() == attome_model::kinds::RECORD_TYPE {
-        let draft = attome_model::store::read(&state.base.db, id, None).await?;
-        if let Some(entity) = attome_model::kinds::record_type::entity_of(&draft.doc) {
-            attome_metadata::provision::record_type::ensure_column(&state.base.db, entity).await?;
-        }
-    }
-    // M7-T1: an entity's first stage process gives its table the `stage`
-    // and `stage_entered_at` columns, before the process goes live.
-    if kind.name() == attome_model::kinds::STAGE_PROCESS {
-        let draft = attome_model::store::read(&state.base.db, id, None).await?;
-        if let Some(entity) = attome_model::kinds::stage_process::entity_of(&draft.doc) {
-            attome_metadata::provision::stage_process::ensure_columns(&state.base.db, entity)
-                .await?;
-        }
-    }
-    // A6-T1: a dependency's allowed-values rules are written through the
-    // changeset ledger before it goes live.
-    if kind.name() == attome_model::kinds::DEPENDENCY {
-        let draft = attome_model::store::read(&state.base.db, id, None).await?;
-        provision_dependency(&state, id, &draft.doc).await?;
-    }
-    // G14-T1: a survey's response entity is provisioned through the
-    // changeset ledger before the survey goes live.
-    if kind.name() == attome_model::kinds::SURVEY {
-        let draft = attome_model::store::read(&state.base.db, id, None).await?;
-        provision_survey(&state, id, &draft.doc).await?;
-    }
+    provision_for_publish(&state, kind.as_ref(), id, &draft.doc).await?;
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
     let published = attome_model::publish::publish(
         &mut tx,

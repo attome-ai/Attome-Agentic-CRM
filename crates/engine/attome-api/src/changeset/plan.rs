@@ -196,6 +196,7 @@ pub fn required_args(op: Op) -> &'static [&'static str] {
         | Op::UpsertFieldProfile
         | Op::UpsertPermissionSet
         | Op::UpsertDataDomain
+        | Op::UpsertModelObject
         | Op::UpsertTheme => &["definition"],
         Op::SetEntityDomain => &["domain"],
         Op::SetEntityMasterData => &["is_master"],
@@ -963,6 +964,10 @@ impl<'a> Fold<'a> {
                 let def: AppDef = op.definition()?;
                 replace_or_push(&mut self.out.apps, def, |a| a.name.clone());
             }
+            Op::UpsertModelObject => {
+                let def: ModelObjectDef = op.definition()?;
+                replace_or_push(&mut self.out.model_objects, def, ModelObjectDef::key);
+            }
             Op::UpsertCalendar => {
                 let mut def: CalendarDef = op.definition()?;
                 let base = self
@@ -1468,6 +1473,10 @@ fn component_key(op: &DocOp) -> Option<(&'static str, String)> {
         }
         Op::UpsertSidebarItem => (COMPONENT_SIDEBAR, op.t("path").to_owned()),
         Op::UpsertApp => (COMPONENT_APP, op.t("app").to_owned()),
+        Op::UpsertModelObject => (
+            COMPONENT_MODEL_OBJECT,
+            model_object_key(op.t("kind"), op.t("app"), op.t("name")),
+        ),
         Op::UpsertCalendar
         | Op::AddCalendarHoliday
         | Op::RemoveCalendarHoliday
@@ -1549,6 +1558,10 @@ fn removal_is_live(live: &Bundle, op: &DocOp) -> bool {
             .sidebar
             .iter()
             .any(|s| s.path_display() == op.t("path")),
+        Op::RetireModelObject => live
+            .model_objects
+            .iter()
+            .any(|o| o.key() == model_object_key(op.t("kind"), op.t("app"), op.t("name"))),
         Op::RetireApp => live.apps.iter().any(|a| a.name == op.t("app")),
         Op::RetireCalendar => live.calendars.iter().any(|c| c.name == op.t("calendar")),
         _ => true,
@@ -1781,6 +1794,7 @@ fn merge_into(into: &mut Bundle, desired: &Bundle) {
     merge!(relationships, |r: &RelationshipDef| r.name.clone());
     merge!(apps, |a: &AppDef| a.name.clone());
     merge!(rules, RuleDef::key);
+    merge!(model_objects, ModelObjectDef::key);
 }
 
 /// Plans `values` (design §5.2 steps 1–4). Refuses the whole plan (422) when
@@ -1960,8 +1974,27 @@ pub async fn plan(
                 }
             }
 
+            // What a model object of this phase may refer to: the configuration
+            // with the phase's own operations in place.
+            let expected = ops
+                .iter()
+                .any(|op| op.op == Op::UpsertModelObject)
+                .then(|| {
+                    let mut expected = simulated.clone();
+                    merge_into(&mut expected, &fold.out);
+                    expected
+                });
+
             for op in &ops {
-                let (action, reason) = if let Some(reason) = unsupported(op.op) {
+                let model_refusal = match &expected {
+                    Some(expected) if op.op == Op::UpsertModelObject => {
+                        crate::bundle::model_objects::upsert_refusal(db, op, expected).await?
+                    }
+                    _ => None,
+                };
+                let (action, reason) = if let Some(reason) = model_refusal {
+                    ("blocked".to_owned(), Some(reason))
+                } else if let Some(reason) = unsupported(op.op) {
                     ("blocked".to_owned(), Some(reason.to_owned()))
                 } else if let Some(e) = fold_errors.get(&op.seq) {
                     (

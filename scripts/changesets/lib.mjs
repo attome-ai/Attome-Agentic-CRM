@@ -264,6 +264,9 @@ export const OPS = {
   clear_permission_set_entity_access: op(C, ['permission_set', 'entity']),
   grant_permission_set_privilege: op(E, ['permission_set', 'privilege']),
   revoke_permission_set_privilege: op(C, ['permission_set', 'privilege']),
+  // model objects (forms, pages, flows, ...), by kind, app and name
+  upsert_model_object: op(E, ['kind', 'app', 'name'], ['definition']),
+  retire_model_object: op(C, ['kind', 'app', 'name']),
 };
 
 // Ops a customer changeset may never carry (rulings 0.4/0.5: no structure).

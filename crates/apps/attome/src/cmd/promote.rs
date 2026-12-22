@@ -3,21 +3,25 @@
 //!
 //! ```text
 //! attome promote --dir <dir> --to <target> [--copy <target>] [--at <rfc3339>]
-//!                [--only <entity,...>] [--allow-retire] [--report <file>] --yes
-//!                [--confirm-target <name>]
+//!                [--only <entity,...>] [--allow-retire] [--report <file>]
+//!                [--yes] [--confirm-target <name>]
 //! ```
 //!
-//! It plans on `--to` and refuses a blocked plan. With `--copy`, a masked copy
-//! of that environment (`attome scratch create`), the change is applied there
-//! first and a failure stops the promotion. With `--at` it waits until then.
-//! Then it applies to `--to`, where a production target's approval rule holds
-//! it for a second administrator. `--report` writes what changed, the dry run's
-//! result and where the apply stands. It changes nothing a push does not.
+//! It plans the difference between the folder and `--to` as one changeset
+//! and prints one summary. Without `--yes` that is all it does. With it, it
+//! refuses a blocked plan, applies the change to `--copy` first when one is
+//! named (a masked copy of that environment, `attome scratch create`; a
+//! failure there stops the promotion), waits until `--at`, and applies it to
+//! `--to` (`cmd::release`): a production target backs up first and applies
+//! nothing a person did not see planned. Without `--copy` the summary says
+//! the change was not tested on a copy. `--report` writes what changed, the
+//! copy's result and how the apply ended.
 //!
 //! `--only` (A22-T3) promotes the named entities with their fields, the
-//! entities their lookups need, and their queries, views and relationships,
-//! as a partial bundle, which leaves everything else on the target alone.
-//! Environment variable values never travel: each deployment keeps its own.
+//! entities their lookups need, their queries, views, relationships, rules
+//! and state models, and the forms, pages and flows built on them, and
+//! leaves everything else on the target alone. Environment variable values
+//! never travel: each deployment keeps its own.
 
 #![allow(
     clippy::print_stdout,
@@ -25,21 +29,31 @@
 )]
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
-use crate::cmd::config_cmd::{plan, plan_line, send};
-use crate::cmd::login::{Auth, credentials, is_production};
+use crate::cmd::login::{credentials, is_production};
+use crate::cmd::release;
 
-const USAGE: &str = "usage: attome promote --dir <dir> --to <target> [--copy <target>] [--at <rfc3339>] [--only <entity,...>] [--allow-retire] [--report <file>] --yes [--confirm-target <name>]";
-/// How long a dry run on a copy may take.
-const DRY_RUN_WAIT: Duration = Duration::from_secs(600);
+const USAGE: &str = "usage: attome promote --dir <dir> --to <target> [--copy <target>] [--at <rfc3339>] [--only <entity,...>] [--allow-retire] [--report <file>] [--yes] [--confirm-target <name>]";
 
-/// The bundle holding `only`, what their lookups need, and the queries, views
-/// and relationships among them, marked partial. Pure.
+/// Whether a model object's document names one of `entities`. Pure.
+fn names_entity(doc: &Value, entities: &BTreeMap<String, Value>) -> bool {
+    match doc {
+        Value::String(text) => text
+            .strip_prefix("@entity:")
+            .is_some_and(|name| entities.contains_key(name)),
+        Value::Array(items) => items.iter().any(|v| names_entity(v, entities)),
+        Value::Object(map) => map.values().any(|v| names_entity(v, entities)),
+        _ => false,
+    }
+}
+
+/// The configuration holding `only`, what their lookups need, and what is
+/// built on them, marked partial. Pure.
 pub fn select(bundle: &Value, only: &[String]) -> Result<Value, String> {
     let entities = bundle["entities"].as_array().cloned().unwrap_or_default();
     let named = |name: &str| {
@@ -87,6 +101,9 @@ pub fn select(bundle: &Value, only: &[String]) -> Result<Value, String> {
         "relationships": among("relationships", &|relation| {
             has(&relation["entity_a"]) && has(&relation["entity_b"])
         }),
+        "rules": among("rules", &|rule| has(&rule["entity_logicalname"])),
+        "state_models": among("state_models", &|model| has(&model["entity_logicalname"])),
+        "model_objects": among("model_objects", &|object| names_entity(&object["doc"], &chosen)),
     });
     for key in ["name", "version"] {
         if !bundle[key].is_null() {
@@ -94,21 +111,6 @@ pub fn select(bundle: &Value, only: &[String]) -> Result<Value, String> {
         }
     }
     Ok(selected)
-}
-
-/// The folder to promote: `--dir`, or a temporary one holding the selection.
-fn selection(args: &PromoteArgs) -> Result<Option<PathBuf>, String> {
-    if args.only.is_empty() {
-        return Ok(None);
-    }
-    let bundle = crate::cmd::config_cmd::read_bundle(&args.dir)?;
-    let selected = select(&bundle, &args.only)?;
-    let dir = std::env::temp_dir().join(format!("attome-promote-{}", uuid::Uuid::now_v7()));
-    std::fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
-    let path = dir.join(crate::cmd::config_cmd::BUNDLE_FILE);
-    std::fs::write(&path, selected.to_string())
-        .map_err(|error| format!("{}: {error}", path.display()))?;
-    Ok(Some(dir))
 }
 
 /// A parsed `attome promote`.
@@ -172,123 +174,126 @@ pub fn parse(args: &[String]) -> Result<PromoteArgs, String> {
     })
 }
 
-/// How a queued plan ended, or `None` while it runs. Pure.
-pub fn finished(status: &str) -> Option<Result<(), String>> {
-    match status {
-        "succeeded" => Some(Ok(())),
-        "planned" | "queued" | "claimed" | "applying" => None,
-        other => Some(Err(format!("the plan ended {other}"))),
+async fn promote(args: &PromoteArgs) -> Result<Value, String> {
+    let mut configuration = release::read_folder(&args.dir)?;
+    if !args.only.is_empty() {
+        configuration = select(&configuration, &args.only)?;
     }
-}
-
-/// Applies the plan on the copy and waits for it to end.
-async fn dry_run(url: &str, auth: &Auth, dir: &Path, allow_retire: bool) -> Result<Value, String> {
-    let planned = plan(url, auth, dir, allow_retire).await?;
-    if planned["applicable"] != true {
-        return Err(format!("dry run: {}", plan_line(&planned)));
-    }
-    let plan_id = planned["plan_id"].as_str().ok_or("dry run: no plan id")?;
-    let applied = send(
-        url,
-        auth,
-        reqwest::Method::POST,
-        "/import?mode=apply",
-        Some(json!({ "plan_id": plan_id })),
-    )
-    .await?;
-    if applied["approval_pending"] == true {
-        return Err("dry run: the copy holds applies for approval".to_owned());
-    }
-    let deadline = tokio::time::Instant::now() + DRY_RUN_WAIT;
-    loop {
-        let plan = send(
-            url,
-            auth,
-            reqwest::Method::GET,
-            &format!("/plans/{plan_id}"),
-            None,
-        )
-        .await?;
-        let status = plan["status"].as_str().unwrap_or("").to_owned();
-        match finished(&status) {
-            Some(Ok(())) => return Ok(json!({ "plan_id": plan_id, "status": status })),
-            Some(Err(message)) => return Err(format!("dry run: {message}: {plan}")),
-            None if tokio::time::Instant::now() >= deadline => {
-                return Err(format!("dry run: still {status} after {DRY_RUN_WAIT:?}"));
-            }
-            None => tokio::time::sleep(Duration::from_secs(2)).await,
-        }
-    }
-}
-
-async fn promote(args: &PromoteArgs, dir: &Path) -> Result<Value, String> {
     let (url, auth) = credentials(String::new(), None, Some(args.to.clone())).await?;
-    let planned = plan(&url, &auth, dir, args.allow_retire).await?;
-    println!("{}: {}", args.to, plan_line(&planned));
-    if planned["applicable"] != true {
-        return Err("not promoted: the plan has blocked entries".to_owned());
-    }
+    let shown = release::plan(&url, &auth, &configuration, args.allow_retire, true).await?;
+    println!("{}:\n{}", args.to, release::summary(&shown));
     let mut report = json!({
         "to": args.to,
         "planned_at": Utc::now(),
-        "changes": { "entries": planned["entries"], "retires": planned["retires"] },
+        "plan": shown,
+        "tested_on_a_copy": false,
     });
+    if release::is_empty(&shown) {
+        return Ok(report);
+    }
+    if !release::applicable(&shown) {
+        return Err("not promoted: the plan has blocked entries".to_owned());
+    }
+    if args.copy.is_none() {
+        println!("not tested on a copy; --copy <target> applies it to one first");
+    }
+    if !args.yes {
+        println!("nothing was changed; add --yes to apply this");
+        return Ok(report);
+    }
+    let say = |text: &str| println!("{text}");
     if let Some(copy) = &args.copy {
         let (copy_url, copy_auth) = credentials(String::new(), None, Some(copy.clone())).await?;
-        let result = dry_run(&copy_url, &copy_auth, dir, args.allow_retire).await?;
-        println!("dry run on {copy} succeeded");
-        report["dry_run"] = json!({ "copy": copy, "result": result });
+        let planned = release::plan(
+            &copy_url,
+            &copy_auth,
+            &configuration,
+            args.allow_retire,
+            false,
+        )
+        .await?;
+        if !release::is_empty(&planned) {
+            if !release::applicable(&planned) {
+                return Err(format!(
+                    "not promoted: {copy} refuses the change\n{}",
+                    release::summary(&planned)
+                ));
+            }
+            println!("{copy}:");
+            match release::apply(&copy_url, &copy_auth, &planned, None, &say)
+                .await
+                .map_err(|error| format!("not promoted: on {copy}, {error}"))?
+            {
+                release::Applied::Done { .. } => {}
+                release::Applied::WaitsForApproval { .. } => {
+                    return Err(format!(
+                        "not promoted: {copy} holds applies for approval, so the change was not \
+                         tested"
+                    ));
+                }
+            }
+        }
+        // What the copy now has must be what was asked for.
+        let after = release::plan(
+            &copy_url,
+            &copy_auth,
+            &configuration,
+            args.allow_retire,
+            true,
+        )
+        .await?;
+        if !release::settled(&after) {
+            return Err(format!(
+                "not promoted: after the apply {copy} still differs\n{}",
+                release::summary(&after)
+            ));
+        }
+        println!("tested on {copy}: applied, and nothing is left to change");
+        report["tested_on_a_copy"] = json!(true);
+        report["copy"] = json!({ "target": copy, "tested_at": Utc::now() });
     }
     if let Some(at) = args.at {
         let wait = (at - Utc::now()).to_std().unwrap_or(Duration::ZERO);
         println!("applying to {} at {at}", args.to);
         tokio::time::sleep(wait).await;
-        // What the plan was checked against may have moved while it waited.
     }
-    let planned = plan(&url, &auth, dir, args.allow_retire).await?;
-    if planned["applicable"] != true {
-        return Err(format!("not promoted: {}", plan_line(&planned)));
+    // Planned again, stored this time. It must be the change that was shown:
+    // the target may have moved while the copy was tested.
+    let (url, auth) = credentials(String::new(), None, Some(args.to.clone())).await?;
+    let planned = release::plan(&url, &auth, &configuration, args.allow_retire, false).await?;
+    if planned["changeset"]["operations"] != shown["changeset"]["operations"]
+        || !release::applicable(&planned)
+    {
+        return Err(format!(
+            "not promoted: {} changed since the plan above; it is now\n{}",
+            args.to,
+            release::summary(&planned)
+        ));
     }
-    let applied = send(
-        &url,
-        &auth,
-        reqwest::Method::POST,
-        "/import?mode=apply",
-        Some(json!({ "plan_id": planned["plan_id"] })),
-    )
-    .await?;
-    println!(
-        "plan {} {}",
-        applied["plan_id"].as_str().unwrap_or("?"),
-        if applied["approval_pending"] == true {
-            "waits for a second administrator's approval"
-        } else {
-            "queued"
-        }
-    );
-    report["apply"] = applied;
+    println!("{}:", args.to);
+    let applied = release::apply(&url, &auth, &planned, None, &say).await?;
+    println!("{}: {}", args.to, applied.line());
+    report["changeset"] = planned["changeset"]["id"].clone();
+    report["apply"] = applied.json();
     Ok(report)
 }
 
 /// `attome promote`.
 pub fn run(args: &[String]) -> Result<(), String> {
     let args = parse(args)?;
-    crate::cmd::output::confirm(
-        "promote",
-        args.yes,
-        args.confirm_target.as_deref(),
-        Some((&args.to, is_production(Some(&args.to)))),
-    )?;
+    if args.yes {
+        crate::cmd::output::confirm(
+            "promote",
+            args.yes,
+            args.confirm_target.as_deref(),
+            Some((&args.to, is_production(Some(&args.to)))),
+        )?;
+    }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|error| format!("start the runtime: {error}"))?;
-    let selected = selection(&args)?;
-    let report = runtime.block_on(promote(&args, selected.as_deref().unwrap_or(&args.dir)));
-    if let Some(dir) = &selected {
-        let _ = std::fs::remove_dir_all(dir);
-    }
-    let report = report?;
+    let report = runtime.block_on(promote(&args))?;
     if let Some(path) = &args.report {
         let text = serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?;
         std::fs::write(path, text + "\n")
@@ -345,6 +350,11 @@ mod tests {
                 { "entity_a": "deal", "entity_b": "other" },
             ],
             "roles": [{ "name": "everything" }],
+            "rules": [{ "entity_logicalname": "deal" }, { "entity_logicalname": "other" }],
+            "model_objects": [
+                { "name": "Deal", "doc": { "sections": [{ "entity": "@entity:deal" }] } },
+                { "name": "Other", "doc": { "entity": "@entity:other" } },
+            ],
         });
         let selected = select(&bundle, &["deal".to_owned()]).expect("selected");
         let names: Vec<&str> = selected["entities"]
@@ -358,14 +368,10 @@ mod tests {
         assert_eq!(selected["queries"].as_array().map(Vec::len), Some(1));
         assert_eq!(selected["views"].as_array().map(Vec::len), Some(1));
         assert_eq!(selected["relationships"].as_array().map(Vec::len), Some(1));
+        assert_eq!(selected["rules"].as_array().map(Vec::len), Some(1));
+        assert_eq!(selected["model_objects"].as_array().map(Vec::len), Some(1));
+        assert_eq!(selected["model_objects"][0]["name"], "Deal");
         assert!(selected.get("roles").is_none());
         assert!(select(&bundle, &["nothing".to_owned()]).is_err());
-    }
-
-    #[test]
-    fn a_plan_finishes_only_when_it_ends() {
-        assert_eq!(finished("succeeded"), Some(Ok(())));
-        assert_eq!(finished("applying"), None);
-        assert!(matches!(finished("failed"), Some(Err(_))));
     }
 }

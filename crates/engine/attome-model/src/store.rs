@@ -547,7 +547,23 @@ pub async fn retire_app(tx: &mut Tx<'_>, app: &str) -> Result<usize, AppError> {
             "{app} holds platform objects, which cannot be removed"
         )));
     }
-    for (id, _, _) in &objects {
+    let ids: Vec<Uuid> = objects.iter().map(|(id, _, _)| *id).collect();
+    retire_objects(tx, &ids).await
+}
+
+/// Retires the active objects `ids` together, keeping their versions, and
+/// answers how many went. An object outside the set that still refers to one
+/// refuses the whole call.
+pub async fn retire_objects(tx: &mut Tx<'_>, ids: &[Uuid]) -> Result<usize, AppError> {
+    let objects: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, kind FROM metadata_object \
+          WHERE id = ANY($1) AND is_active ORDER BY id FOR UPDATE",
+    )
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    for (id, _) in &objects {
         let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1, hashtext($2))")
             .bind(crate::ADVISORY_LOCK_NAMESPACE)
             .bind(format!("attome-model/save:{id}"))
@@ -560,10 +576,10 @@ pub async fn retire_app(tx: &mut Tx<'_>, app: &str) -> Result<usize, AppError> {
             ));
         }
     }
-    let ids: Vec<Uuid> = objects.iter().map(|(id, _, _)| *id).collect();
+    let ids: Vec<Uuid> = objects.iter().map(|(id, _)| *id).collect();
     let targets: Vec<String> = objects
         .iter()
-        .map(|(id, kind, _)| format!("{kind}:{id}"))
+        .map(|(id, kind)| format!("{kind}:{id}"))
         .collect();
     // A retired referrer keeps its rows for when it returns, and holds nothing.
     let holders: Vec<(String, Uuid)> = sqlx::query_as(
@@ -584,7 +600,7 @@ pub async fn retire_app(tx: &mut Tx<'_>, app: &str) -> Result<usize, AppError> {
             .map(|(kind, id)| format!("{kind} {id}"))
             .collect();
         return Err(AppError::Validation(format!(
-            "{app} is still referred to by {}",
+            "what is being removed is still referred to by {}",
             named.join(", ")
         )));
     }

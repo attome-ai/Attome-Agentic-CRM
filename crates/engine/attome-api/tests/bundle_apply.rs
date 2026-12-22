@@ -396,6 +396,8 @@ impl Graph {
         let mut b = base.clone();
         b.entities.push(EntityDef {
             extends: None,
+            business_key: None,
+            is_reference_data: None,
             logicalname: self.entity.clone(),
             display_name: "Bundle Apply Test".to_owned(),
             primary_name_attribute: Some("name".to_owned()),

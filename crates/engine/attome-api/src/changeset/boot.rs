@@ -114,6 +114,18 @@ pub async fn apply_compiled(
     // crashed boot's. Across processes the platform seed lock covers it.
     static IN_PROCESS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _serialized = IN_PROCESS.lock().await;
+    apply_generated_document(state, value).await
+}
+
+/// [`apply_pack_document`] for a changeset the platform generates from a
+/// document being published (a survey's response entity, a dependency's
+/// rules). It does not wait for a pack install: that install may be what is
+/// publishing the document. The ledger's claim keeps two runs of one
+/// changeset apart.
+pub(crate) async fn apply_generated_document(
+    state: &EngineState,
+    value: &Value,
+) -> Result<(), AppError> {
     let doc = parse_compiled(entry)?;
     for phase in doc.phases() {
         if phase == ApplyPhase::Contract && !contract_due(&doc) {

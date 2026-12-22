@@ -58,6 +58,7 @@ pub mod package;
 pub mod partner_cmd;
 pub mod preflight;
 pub mod promote;
+pub mod release;
 pub mod runbook;
 pub mod secrets;
 pub mod service;

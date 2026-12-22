@@ -206,6 +206,10 @@ op_catalogue! {
     ClearPermissionSetEntityAccess => "clear_permission_set_entity_access", Contract, 1, ["permission_set", "entity"];
     GrantPermissionSetPrivilege => "grant_permission_set_privilege", Expand, 1, ["permission_set", "privilege"];
     RevokePermissionSetPrivilege => "revoke_permission_set_privilege", Contract, 1, ["permission_set", "privilege"];
+    // Model objects (forms, pages, flows, navigation, ...): one published
+    // object, keyed by its kind, app and name.
+    UpsertModelObject => "upsert_model_object", Expand, 1, ["kind", "app", "name"];
+    RetireModelObject => "retire_model_object", Contract, 1, ["kind", "app", "name"];
 }
 
 /// The highest op stage this binary records and applies (design §4.1): stage 2
@@ -298,8 +302,8 @@ mod tests {
             ours, names,
             "Op::ALL must equal the schema's op enum, in order"
         );
-        assert_eq!(Op::ALL.len(), 78);
-        assert_eq!(Op::ALL.iter().filter(|op| op.stage() == 1).count(), 71);
+        assert_eq!(Op::ALL.len(), 80);
+        assert_eq!(Op::ALL.iter().filter(|op| op.stage() == 1).count(), 73);
         assert_eq!(Op::ALL.iter().filter(|op| op.stage() == 2).count(), 7);
 
         for op in Op::ALL {

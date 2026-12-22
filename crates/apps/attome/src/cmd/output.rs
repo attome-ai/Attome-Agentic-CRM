@@ -156,12 +156,9 @@ const COMMANDS: &[(&str, &[&str])] = &[
         &[
             "pull",
             "plan",
-            "diff",
             "push",
-            "rollback",
             "--out",
             "--dir",
-            "--to",
             "--allow-retire",
             "--target",
             "--url",

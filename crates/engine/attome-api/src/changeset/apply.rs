@@ -631,6 +631,9 @@ enum Parent {
     PermissionSet(String),
     StateModel(String),
     Calendar(String),
+    /// A run of model objects, published or retired together. Not a fold:
+    /// `Ctx::run_step` hands the run to `bundle::model_objects`.
+    ModelObjects,
 }
 
 fn parent_of(op: &DocOp) -> Option<Parent> {
@@ -666,6 +669,7 @@ fn parent_of(op: &DocOp) -> Option<Parent> {
         | Op::RetireCalendarRule
         | Op::UpsertCalendarSeason
         | Op::RetireCalendarSeason => Parent::Calendar(op.t("calendar").to_owned()),
+        Op::UpsertModelObject | Op::RetireModelObject => Parent::ModelObjects,
         _ => return None,
     })
 }
@@ -761,6 +765,20 @@ impl Ctx<'_> {
     ) -> Result<(), AppError> {
         let slice = &ops[step.start..step.end];
         match &step.parent {
+            Some(Parent::ModelObjects) => {
+                let changed = crate::bundle::model_objects::apply_model_objects(
+                    self.state,
+                    self.layer(),
+                    self.actor,
+                    slice,
+                )
+                .await?;
+                summary.record(if changed == 0 {
+                    ReconcileOutcome::Unchanged
+                } else {
+                    ReconcileOutcome::Updated
+                });
+            }
             Some(parent) => {
                 let outcome = self.run_parent(parent, slice).await?;
                 summary.record(outcome);
@@ -802,6 +820,11 @@ impl Ctx<'_> {
         }
         let removal = ops.iter().any(|o| o.phase == ApplyPhase::Contract);
         let outcome = match parent {
+            Parent::ModelObjects => {
+                return Err(AppError::internal(
+                    "changeset apply: model objects do not fold onto a parent",
+                ));
+            }
             Parent::Role(name) => {
                 let role = fold
                     .out

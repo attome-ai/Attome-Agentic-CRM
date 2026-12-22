@@ -101,6 +101,9 @@ pub const COMPONENT_METADATA_LABEL: &str = "metadata_label";
 pub const COMPONENT_RELATIONSHIP: &str = "relationship";
 /// M65 Phase 1 (D-467) — one `app` row, keyed by its `name`.
 pub const COMPONENT_APP: &str = "app";
+/// One published model object (a form, page, flow, navigation, ...), keyed
+/// `"{kind}:{app}/{name}"`.
+pub const COMPONENT_MODEL_OBJECT: &str = "model_object";
 /// M45 Phase 2 (D-472) — one `rule` row, keyed by
 /// `"{entity}:{name}"` (`name` is only unique within one entity, unlike a
 /// relationship's plain `name`). `rule_version`'s publish history is
@@ -196,6 +199,35 @@ pub struct Bundle {
     /// this bundle doesn't own are "this vertical's".
     #[serde(default)]
     pub attribute_patches: Vec<AttributePatch>,
+    /// The published model objects (forms, pages, flows, navigation, ...).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub model_objects: Vec<ModelObjectDef>,
+}
+
+/// One published object of the metadata object store. Ids differ per
+/// deployment, so `doc` names what it refers to (`@entity:account`,
+/// `@view:account/Open`, `@form:customer/Main`; `model_admin::pack_objects`
+/// has the list).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct ModelObjectDef {
+    pub kind: String,
+    /// The app (pack) that owns it; `customer` for the deployment's own.
+    pub app: String,
+    pub name: String,
+    pub schema_version: i32,
+    #[schema(value_type = Object)]
+    pub doc: serde_json::Value,
+}
+
+impl ModelObjectDef {
+    /// `kind:app/name`, the plan's key.
+    pub fn key(&self) -> String {
+        model_object_key(&self.kind, &self.app, &self.name)
+    }
+}
+
+pub fn model_object_key(kind: &str, app: &str, name: &str) -> String {
+    format!("{kind}:{app}/{name}")
 }
 
 /// One field promoted onto an entity this bundle does not otherwise define —
@@ -280,6 +312,12 @@ pub struct EntityDef {
     /// copy-down inheritance); absent when it extends none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extends: Option<String>,
+    /// The fields that identify a record across deployments, when declared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub business_key: Option<Vec<String>>,
+    /// `true` when its records are reference data that travels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_reference_data: Option<bool>,
     #[serde(default)]
     pub attributes: Vec<AttributeDef>,
 }
@@ -1207,6 +1245,7 @@ impl Bundle {
             apps: Vec::new(),
             rules: Vec::new(),
             attribute_patches: Vec::new(),
+            model_objects: Vec::new(),
         }
     }
 
@@ -1279,6 +1318,8 @@ impl Bundle {
             s.entity_access.sort_by(|a, b| a.entity.cmp(&b.entity));
         }
         self.permission_sets.sort_by(|a, b| a.name.cmp(&b.name));
+        self.model_objects
+            .sort_by(|a, b| (&a.kind, &a.app, &a.name).cmp(&(&b.kind, &b.app, &b.name)));
 
         for rs in &mut self.record_sets {
             let keys = rs.key_fields.clone();

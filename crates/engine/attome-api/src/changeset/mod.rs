@@ -31,6 +31,9 @@
 //! - [`platform_index`] — the compiled `changesets/platform/*.json`
 //!   (generated);
 //! - [`report`] — the release report of an apply run (Phase 2, §10);
+//! - [`from_state`] — a changeset from the difference of two configurations;
+//! - [`promotion`] — `POST /api/v1/admin/metadata/changesets/from-configuration`,
+//!   what `attome promote` and `attome config push` call;
 //! - [`rollout_status`] — `GET /api/v1/admin/metadata/rollout/status`, the
 //!   fleet console's poll (D-792), mounted with [`apply_routes`].
 
@@ -43,6 +46,8 @@ pub mod boot;
 /// Solution 7 Phase 2 (D-787 rule 7) — business keys in the planner and applier.
 pub mod business_key;
 pub mod close;
+/// A changeset from the difference of two configurations.
+pub mod from_state;
 /// L3-T5: governed change at publish.
 pub mod governance_gate;
 pub mod jcs;
@@ -50,6 +55,8 @@ pub mod layers;
 pub mod ledger;
 pub mod plan;
 pub mod platform_index;
+/// Planning a whole configuration as one changeset.
+pub mod promotion;
 /// Solution 7 Phase 2 (D-788 Topic 14) — the release report around an apply
 /// run: begin, ready, the one post-apply notification.
 pub mod report;
