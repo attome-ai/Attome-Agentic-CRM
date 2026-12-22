@@ -70,6 +70,19 @@ pub mod tracking;
 pub mod tracking_script;
 pub mod webinar_sync;
 
+/// Whether the marketing pack's `table` is here: the module can be on without
+/// the pack, and a scheduled job then has nothing to do.
+pub(crate) async fn table_installed(
+    state: &attome_core::EngineState,
+    table: &str,
+) -> Result<bool, attome_types::AppError> {
+    sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
+        .bind(table)
+        .fetch_one(&state.base.db)
+        .await
+        .map_err(attome_types::AppError::internal)
+}
+
 pub use model::MarketingModel;
 
 /// This crate's advisory-lock namespace (`"attome-marketing/…"` keys), registered in

@@ -84,6 +84,9 @@ type DueRow = (Uuid, Uuid, String, Option<String>);
 
 /// Publishes the posts that are due. Returns how many were published.
 pub async fn publish_due(state: &EngineState, now: DateTime<Utc>) -> Result<u32, AppError> {
+    if !crate::table_installed(state, "marketing_social_post").await? {
+        return Ok(0);
+    }
     let approval = approval_required(state);
     let due: Vec<DueRow> = sqlx::query_as(
         "SELECT id, system_ref, message, link FROM marketing_social_post \
@@ -150,6 +153,9 @@ pub async fn publish_due(state: &EngineState, now: DateTime<Utc>) -> Result<u32,
 
 /// Reads the engagement of recently published posts, once a day each.
 pub async fn read_metrics(state: &EngineState, now: DateTime<Utc>) -> Result<u32, AppError> {
+    if !crate::table_installed(state, "marketing_social_post").await? {
+        return Ok(0);
+    }
     let posts: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
         "SELECT id, system_ref, external_id FROM marketing_social_post \
           WHERE status = 'published' AND external_id IS NOT NULL AND is_active IS NOT FALSE \

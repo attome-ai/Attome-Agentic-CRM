@@ -189,6 +189,10 @@ pub async fn policy_flag(state: &EngineState, flag: &str) -> Result<bool, AppErr
         "blocklist_enabled" | "postmaster_enabled" | "snds_enabled" => flag,
         _ => return Ok(false),
     };
+    // The module can be on without the marketing pack, which makes the table.
+    if !crate::table_installed(state, "marketing_deliverability_policy").await? {
+        return Ok(false);
+    }
     let on: Option<Option<bool>> = sqlx::query_scalar(&format!(
         "SELECT {} FROM marketing_deliverability_policy WHERE is_active IS NOT FALSE \
           ORDER BY created_at LIMIT 1",

@@ -161,20 +161,38 @@ fn changed_objects(before: &Objects, after: &Objects) -> (Map<String, Value>, Ma
 
 // ── Keeping ─────────────────────────────────────────────────────────────────
 
+/// A transaction for one write of the whole configuration: one row of several
+/// megabytes, which the request-sized `statement_timeout` of the database
+/// roles does not allow for on a slow disk.
+async fn snapshot_tx(state: &EngineState) -> Result<attome_db::Tx<'_>, AppError> {
+    attome_db::tx::begin_class(
+        &state.base.db,
+        attome_db::tx::StatementClass::Admin,
+        &state.base.config,
+    )
+    .await
+}
+
 /// Keeps the configuration as it is before apply `apply_id` writes anything.
 /// The first call wins: a resumed apply keeps what stood before all of it.
-pub(super) async fn remember(db: &DbPool, apply_id: Uuid, live: &Bundle) -> Result<(), AppError> {
+pub(super) async fn remember(
+    state: &EngineState,
+    apply_id: Uuid,
+    live: &Bundle,
+) -> Result<(), AppError> {
     let before = serde_json::to_value(objects(live)?).map_err(AppError::internal)?;
+    let mut tx = snapshot_tx(state).await?;
     sqlx::query(
         "INSERT INTO changeset_undo (apply_id, before) VALUES ($1, $2) \
          ON CONFLICT (apply_id) DO NOTHING",
     )
     .bind(apply_id)
     .bind(before)
-    .execute(db)
+    .execute(&mut *tx)
     .await
     .map_err(AppError::internal)?;
-    reopen(db, apply_id, live).await
+    attome_db::tx::commit(tx).await?;
+    reopen(state, apply_id, live).await
 }
 
 /// Keeps a reference record as it is before operation `seq` writes it; null
@@ -204,12 +222,16 @@ pub(crate) async fn remember_record(
 }
 
 /// Reduces what apply `apply_id` kept to the objects it changed.
-pub(super) async fn settle(db: &DbPool, apply_id: Uuid, live: &Bundle) -> Result<(), AppError> {
+pub(super) async fn settle(
+    state: &EngineState,
+    apply_id: Uuid,
+    live: &Bundle,
+) -> Result<(), AppError> {
     let before: Option<Value> = sqlx::query_scalar(
         "SELECT before FROM changeset_undo WHERE apply_id = $1 AND after IS NULL",
     )
     .bind(apply_id)
-    .fetch_optional(db)
+    .fetch_optional(&state.base.db)
     .await
     .map_err(AppError::internal)?;
     let Some(before) = before else {
@@ -217,6 +239,7 @@ pub(super) async fn settle(db: &DbPool, apply_id: Uuid, live: &Bundle) -> Result
     };
     let before: Objects = serde_json::from_value(before).map_err(AppError::internal)?;
     let (before, after) = changed_objects(&before, &objects(live)?);
+    let mut tx = snapshot_tx(state).await?;
     sqlx::query(
         "UPDATE changeset_undo SET before = $2, after = $3, updated_at = now() \
           WHERE apply_id = $1",
@@ -224,19 +247,20 @@ pub(super) async fn settle(db: &DbPool, apply_id: Uuid, live: &Bundle) -> Result
     .bind(apply_id)
     .bind(Value::Object(before))
     .bind(Value::Object(after))
-    .execute(db)
+    .execute(&mut *tx)
     .await
     .map_err(AppError::internal)?;
+    attome_db::tx::commit(tx).await?;
     Ok(())
 }
 
 /// Lets a failed apply that is started again keep the state it began with.
-async fn reopen(db: &DbPool, apply_id: Uuid, live: &Bundle) -> Result<(), AppError> {
+async fn reopen(state: &EngineState, apply_id: Uuid, live: &Bundle) -> Result<(), AppError> {
     // What it changed so far, put back over the live configuration.
     let row: Option<(Value, Option<Value>)> =
         sqlx::query_as("SELECT before, after FROM changeset_undo WHERE apply_id = $1")
             .bind(apply_id)
-            .fetch_optional(db)
+            .fetch_optional(&state.base.db)
             .await
             .map_err(AppError::internal)?;
     let Some((before, Some(_))) = row else {
@@ -244,12 +268,14 @@ async fn reopen(db: &DbPool, apply_id: Uuid, live: &Bundle) -> Result<(), AppErr
     };
     let mut whole = objects(live)?;
     put_back(&mut whole, before);
+    let mut tx = snapshot_tx(state).await?;
     sqlx::query("UPDATE changeset_undo SET before = $2, after = NULL WHERE apply_id = $1")
         .bind(apply_id)
         .bind(serde_json::to_value(whole).map_err(AppError::internal)?)
-        .execute(db)
+        .execute(&mut *tx)
         .await
         .map_err(AppError::internal)?;
+    attome_db::tx::commit(tx).await?;
     Ok(())
 }
 

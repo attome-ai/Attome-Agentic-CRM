@@ -1002,6 +1002,12 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - `attome init --pack` also installs the packs that pack needs, in the right order, and names them;
   before, the first start stopped at the first missing one. The sales and field-service packs install
   again, and a command that stops on an internal error prints the reason.
+- The rules and templates a form checks in the browser run under the server's own content security
+  policy: `script-src` names `'wasm-unsafe-eval'`, which allows WebAssembly and not `eval`.
+- Applying a changeset keeps its undo copy on a slow disk too; it could stop with an internal error, the
+  first-run country step included.
+- With the marketing module on and its pack not installed, the scheduled social and sender-reputation
+  jobs do nothing instead of failing.
 - The web app goes blank no more a few seconds after sign-in: plural messages are read by a small
   interpreter of our own, which needs no `eval`, so the server's content security policy allows it.
   Text that has not arrived yet stays empty instead of showing its code.

@@ -544,7 +544,7 @@ async fn keep_for_undo(state: &EngineState, row: &LedgerRow) -> Result<(), AppEr
         return Ok(());
     }
     let live = export_bundle(&state.base.db_migrator).await?;
-    super::undo::settle(&state.base.db, row.id, &live).await
+    super::undo::settle(state, row.id, &live).await
 }
 
 /// The blocked operations of a stored plan, `seq op: reason`, for the
@@ -626,7 +626,7 @@ async fn apply_claimed(
     let start = usize::try_from(row.cursor).unwrap_or(0);
     let live = export_bundle(&state.base.db_migrator).await?;
     if doc.layer != Layer::Platform {
-        super::undo::remember(&state.base.db, row.id, &live).await?;
+        super::undo::remember(state, row.id, &live).await?;
     }
     let mut ctx = Ctx {
         state,

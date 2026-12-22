@@ -86,7 +86,7 @@ package `com.example.credit`. A page shows it as a `custom` node whose `componen
 id. `GET /api/v1/model/components/{id}` gives the page the tag, the properties and events, the module's
 URL and its Subresource Integrity value; the page loads the module with a `<script type="module">`
 carrying that integrity, so the browser refuses bytes the package was not signed with, and the page's
-CSP (`script-src 'self'`) admits it because the deployment itself serves it. A component is never
+CSP (`'self'` in `script-src`) admits it because the deployment itself serves it. A component is never
 loaded from anywhere else.
 
 The element lives in its own shadow root, so its styles and markup stay apart from the page's. Bound

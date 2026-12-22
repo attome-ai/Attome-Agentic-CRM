@@ -18,6 +18,12 @@
 //! Angular's component styles need it;
 //! `style_src_still_allows_inline_while_angular_needs_it` tracks it.
 //!
+//! **`'wasm-unsafe-eval'`.** The rules evaluator and the template renderer run
+//! in the page as WebAssembly (`rules-evaluator.service.ts`,
+//! `template-renderer.service.ts`), which a browser refuses to compile without
+//! this keyword. It allows WebAssembly only: `eval` and inline scripts stay
+//! refused, and the module files come from this origin (`connect-src`).
+//!
 //! **Correction versus the plan's literal §4(d) policy string.** The plan
 //! states "No third-party host appears in any directive — the whole point
 //! of (a)/(b) [font/icon self-hosting] landing first is that there is
@@ -39,7 +45,7 @@ use axum::{extract::Request, http::HeaderValue, middleware::Next, response::Resp
 /// Kept in lockstep with `deploy/frontend/nginx.conf`'s `Content-Security-Policy`
 /// value — see this module's doc comment for the one intentional deviation
 /// from the plan's literal §4(d) string (the `accounts.google.com` allowance).
-pub(crate) const CSP_POLICY: &str = "default-src 'self'; script-src 'self' https://accounts.google.com; \
+pub(crate) const CSP_POLICY: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com; \
      style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; \
      connect-src 'self'; frame-src https://accounts.google.com; \
      frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; \
@@ -280,6 +286,8 @@ mod tests {
             .to_str()
             .unwrap();
         assert!(csp.contains("script-src 'self' 'nonce-abc123+/='"), "{csp}");
+        assert!(csp.contains("'wasm-unsafe-eval'"), "{csp}");
+        assert!(!csp.contains("'unsafe-eval'"), "{csp}");
         assert!(csp.contains("object-src 'none'"), "{csp}");
         assert!(
             csp.contains("report-uri /api/v1/security/csp-report"),
