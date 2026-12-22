@@ -8,7 +8,7 @@ import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import type { FieldSchema } from '@attome/xrm';
 
 /**
- * Hand-coded form for `social_profile` (platform-bundles/attome-omnichannel-social-profile.json), on the shared base
+ * Hand-coded form for `social_profile` (changesets/platform/0079-attome-omnichannel-social-profile.json), on the shared base
  * form (D-773). One details section with the entity's fields in the bundle's order;
  * the bundle stays the source of truth for the fields themselves.
  */

@@ -120,7 +120,7 @@ function registerLoaders(registry: EntityRouteRegistry, injector: EnvironmentInj
   // call per entity — with ~100 registered entities now, spelling each
   // call out individually pushed this file (eagerly bundled — it's wired
   // at ENVIRONMENT_INITIALIZER, not behind a route) over the host app's
-  // initial-bundle budget. Every entity in platform-bundles/*.json and
+  // initial-bundle budget. Every entity in changesets/platform/*.json and
   // verticals/*/bundle.json, and every code-created `trd_*` entity
   // (TrdModel::owned_entities), has its own form and so a loader here
   // (SYSTEM-CHANGES.md Topics 14/15); `entity-form-coverage.spec.ts` in

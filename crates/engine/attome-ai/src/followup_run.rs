@@ -36,7 +36,7 @@ use crate::actions::followup::{REMIND_OWNER, SEND_MESSAGE};
 use crate::context::ActionContext;
 use crate::descriptor::RiskTier;
 
-/// The agent definition that runs follow-ups (`platform-bundles/attome-ai-followup.json`).
+/// The agent definition that runs follow-ups (`changesets/platform/0049-attome-ai-followup.json`).
 pub const FOLLOWUP_AGENT: &str = "followup_agent";
 
 /// Model steps one follow-up turn may take.

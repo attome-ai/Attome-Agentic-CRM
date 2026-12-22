@@ -1,6 +1,6 @@
 //! D-505 §2 and §5: the shipped `ai_agent_policy` bundle definition agrees
 //! with the code it governs. No database: this parses
-//! `platform-bundles/attome-ai-agent.json` exactly as boot applies it.
+//! `changesets/platform/0016-attome-ai-agent.json` exactly as boot applies it.
 //!
 //! - `allowed_action_ids` offers exactly the registry's actions. The entity
 //!   engine therefore rejects an unknown action id when a policy is saved, and
@@ -24,7 +24,7 @@ use attome_ai::agent::parse_risk_ceiling;
 use attome_ai::registry::ActionRegistry;
 use serde_json::Value;
 
-const BUNDLE: &str = include_str!("../../../../platform-bundles/attome-ai-agent.json");
+const BUNDLE: &str = include_str!("../../../../changesets/platform/0016-attome-ai-agent.json");
 
 const POLICY: &str = "ai_agent_policy";
 
@@ -49,7 +49,7 @@ const LIMITS: &[&str] = &[
 ];
 
 fn bundle() -> Value {
-    serde_json::from_str(BUNDLE).expect("attome-ai-agent.json parses")
+    attome_metadata::provision::platform_definition(BUNDLE).expect("attome-ai-agent.json parses")
 }
 
 fn attribute<'a>(bundle: &'a Value, entity: &str, field: &str) -> &'a Value {
@@ -94,7 +94,7 @@ fn allowed_action_choices_are_exactly_the_registry() {
     assert_eq!(
         offered, registered,
         "ai_agent_policy.allowed_action_ids must offer exactly the registered actions; \
-         update platform-bundles/attome-ai-agent.json when the registry changes"
+         update changesets/platform/0016-attome-ai-agent.json when the registry changes"
     );
 }
 
@@ -261,8 +261,8 @@ fn capability_pack_refs_accept_only_a_json_array_of_ids() {
 /// Parsed exactly as boot applies it — no database.
 #[test]
 fn the_capability_pack_bundle_matches_the_resolver() {
-    let bundle: Value = serde_json::from_str(include_str!(
-        "../../../../platform-bundles/attome-ai-capability-pack.json"
+    let bundle: Value = attome_metadata::provision::platform_definition(include_str!(
+        "../../../../changesets/platform/0017-attome-ai-capability-pack.json"
     ))
     .expect("attome-ai-capability-pack.json parses");
 

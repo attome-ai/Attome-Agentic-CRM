@@ -8,7 +8,7 @@ import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import type { FieldSchema } from '@attome/xrm';
 
 /**
- * Hand-coded form for `ai_model`, scaffolded from platform-bundles/attome-ai-model-catalog.json's
+ * Hand-coded form for `ai_model`, scaffolded from changesets/platform/0014-attome-ai-model-catalog.json's
  * "AI Model Form" layout by scripts/bundle-to-form-component.mjs. Same
  * field-rendering approach as the generic dispatcher (<attome-field-input> per
  * schema field), but its own component/template — edit freely; re-running

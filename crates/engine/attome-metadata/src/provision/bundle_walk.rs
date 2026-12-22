@@ -1,7 +1,7 @@
 //! Test-fixture walker for a platform bundle's static metadata.
 //!
 //! D-478 moved platform-owned entity/attribute/query/view provisioning out
-//! of imperative `*_seed.rs` code and into `platform-bundles/*.json`,
+//! of imperative `*_seed.rs` code and into `changesets/platform/*.json`,
 //! applied at boot by `attome_api::changeset::boot::apply_platform_definition`. That
 //! function needs a full `EngineState` (license, registry, pub/sub) and lives
 //! in `attome-server`, which every engine crate sits *below* — so an engine's
@@ -53,7 +53,7 @@ async fn entity_id_by_logicalname(db: &DbPool, logicalname: &str) -> Result<Uuid
 }
 
 /// Provisions the static metadata declared in `bundle_json` (the raw
-/// `include_str!`'d content of one `platform-bundles/*.json` file) through
+/// `include_str!`'d content of one `changesets/platform/*.json` file) through
 /// the ordinary provisioning primitives. Idempotent — safe to call on every
 /// test fixture setup. `label` names the bundle in error messages only.
 pub async fn seed_bundle_for_tests(
@@ -61,14 +61,13 @@ pub async fn seed_bundle_for_tests(
     label: &str,
     bundle_json: &str,
 ) -> Result<(), AppError> {
-    let bundle: serde_json::Value = serde_json::from_str(bundle_json)
-        .map_err(|e| AppError::internal(format!("platform-bundles/{label}.json: {e}")))?;
+    let bundle = super::platform_definition(bundle_json)?;
     let empty = Vec::new();
     let entities = match bundle.get("entities") {
         None => &empty,
         Some(v) => v.as_array().ok_or_else(|| {
             AppError::internal(format!(
-                "platform-bundles/{label}.json: \"entities\" is not an array"
+                "platform definition {label}: \"entities\" is not an array"
             ))
         })?,
     };

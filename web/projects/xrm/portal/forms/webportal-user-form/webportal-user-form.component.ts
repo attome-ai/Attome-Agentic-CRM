@@ -8,7 +8,7 @@ import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import type { FieldSchema } from '@attome/xrm';
 
 /**
- * Hand-coded form for `webportal_user`, scaffolded from platform-bundles/attome-portal.json's
+ * Hand-coded form for `webportal_user`, scaffolded from changesets/platform/0041-attome-portal.json's
  * "synthesized (no authored layout)" layout by scripts/bundle-to-form-component.mjs. Same
  * field-rendering approach as the generic dispatcher (<attome-field-input> per
  * schema field), but its own component/template — edit freely; re-running

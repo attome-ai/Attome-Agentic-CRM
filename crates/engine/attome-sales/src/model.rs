@@ -33,7 +33,7 @@ impl EngineModel for SalesModel {
     }
 
     /// The sales records are the pack's metadata, not this crate's seed;
-    /// the points models are `platform-bundles/attome-sales-scoring.json`.
+    /// the points models are `changesets/platform/0062-attome-sales-scoring.json`.
     fn owned_entities(&self) -> &'static [&'static str] {
         &["points_model", "points_rule", "points_score"]
     }

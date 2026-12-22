@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angu
 import { ApiError, AuthService, LangService, TranslatePipe } from '@attome/base';
 import { EntityService } from '@attome/xrm/core/entity/data';
 
-/** The platform entity a reminder is stored in (`platform-bundles/xrm-reminder.json`). */
+/** The platform entity a reminder is stored in (`changesets/platform/0036-xrm-reminder.json`). */
 export const REMINDER_ENTITY = 'reminder';
 const MAX_NOTE_LENGTH = 1000;
 

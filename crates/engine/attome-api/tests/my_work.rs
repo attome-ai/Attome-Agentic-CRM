@@ -154,13 +154,13 @@ async fn build_test_system() -> Option<EngineSystem> {
         .expect("build EngineSystem");
 
     // service_ticket/work_queue/work_queue_member come from
-    // platform-bundles/attome-service.json (D-478 seeds-to-bundles) —
+    // changesets/platform/0040-attome-service.json (D-478 seeds-to-bundles) —
     // `.register(ServiceModel)` alone does not provision them.
     attome_service::seed::seed_for_tests(&system.state().base.db)
         .await
         .expect("seed attome-service entities");
     // Same reason, for the Project and Decisions providers: their entities
-    // come from platform-bundles/attome-project.json and attome-dashboard.json.
+    // come from changesets/platform/0039-attome-project.json and attome-dashboard.json.
     attome_project::seed::seed_for_tests(&system.state().base.db)
         .await
         .expect("seed attome-project entities");

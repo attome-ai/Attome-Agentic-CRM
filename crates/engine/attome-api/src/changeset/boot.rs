@@ -3,11 +3,8 @@
 //!
 //! **Source.** The platform's own definitions come from the compiled
 //! `changesets/platform/*.json` ([`super::platform_index`]) through the
-//! applied-changeset ledger. The older watermark-gated bundle path was removed
-//! once the Phase 1.5 equivalence test passed (a fresh boot from changesets
-//! equalled one from bundles and a second boot moved nothing, 2026-10-02);
-//! `platform-bundles/*.json` stay the authoring source the changesets are
-//! generated from (`scripts/changesets/from-bundle.mjs --all --check`).
+//! applied-changeset ledger. They are written by hand and sealed with
+//! `node scripts/changesets/reseal.mjs <file>`.
 //!
 //! **Per compiled changeset** ([`apply_compiled`]): one indexed ledger read
 //! per phase; the same checksum and `succeeded`/`adopted` skips it; a
@@ -18,8 +15,6 @@
 //! operations only for a changeset whose `requires.platform` floor is below
 //! the running version (an earlier release introduced it, so that release is
 //! verified).
-
-use std::collections::BTreeSet;
 
 use attome_core::EngineState;
 use attome_db::DbPool;
@@ -33,11 +28,10 @@ use super::plan::{self, Document};
 use super::platform_index::{PLATFORM_CHANGESETS, PlatformChangeset};
 use crate::bundle::PLATFORM_VERSION;
 
-/// Boot call sites whose watermark key is not the bundle file's name.
+/// Boot call sites whose watermark key is not the changeset's name.
 const MODULE_ALIASES: &[(&str, &str)] = &[("api_key", "xrm-core-api-key")];
 
-/// The platform bundle / changeset name a boot call site's `module` key
-/// names.
+/// The changeset name a boot call site's `module` key names.
 pub fn definition_name(module: &str) -> &str {
     MODULE_ALIASES
         .iter()
@@ -45,19 +39,18 @@ pub fn definition_name(module: &str) -> &str {
         .map_or(module, |(_, name)| name)
 }
 
-/// The compiled platform changeset converted from the platform bundle
-/// `name`.
+/// The compiled platform changeset named `name`.
 pub fn compiled(name: &str) -> Option<&'static PlatformChangeset> {
     PLATFORM_CHANGESETS.iter().find(|c| c.name == name)
 }
 
 /// Applies one platform definition at boot: the compiled changeset
-/// converted from the platform bundle `module` names, through the ledger.
+/// `module` names, through the ledger.
 pub async fn apply_platform_definition(state: &EngineState, module: &str) -> Result<(), AppError> {
     let name = definition_name(module);
     let entry = compiled(name).ok_or_else(|| {
         AppError::internal(format!(
-            "no compiled platform changeset was converted from the platform bundle {name:?}; run node scripts/changesets/from-bundle.mjs --all and node scripts/changesets/gen-platform-index.mjs"
+            "no compiled platform changeset is named {name:?}; add changesets/platform/NNNN-{name}.json and its entry in platform_index.rs"
         ))
     })?;
     apply_compiled(state, entry).await
@@ -336,50 +329,31 @@ pub async fn imperative_seed_keys(db: &DbPool) -> Result<PlatformKeys, AppError>
     Ok(keys)
 }
 
-/// The names of the platform bundles boot applies through
-/// [`apply_platform_definition`] that have a compiled changeset — every
-/// one, which [`tests::every_boot_definition_has_a_compiled_changeset`]
-/// proves against the bundle list.
-pub fn compiled_names() -> BTreeSet<&'static str> {
-    PLATFORM_CHANGESETS.iter().map(|c| c.name).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn every_boot_definition_has_a_compiled_changeset() {
-        let names = compiled_names();
-        for (bundle, json) in crate::changeset::layers::PLATFORM_BUNDLES {
-            let parsed: Value = serde_json::from_str(json).expect("bundle parses");
-            let empty = [
-                "entities",
-                "queries",
-                "views",
-                "roles",
-                "privileges",
-                "record_sets",
-                "state_models",
-                "relationships",
-                "attribute_patches",
-                "sidebar",
-                "calendars",
-                "apps",
-                "rules",
-                "field_security_profiles",
-            ]
-            .iter()
-            .all(|k| parsed[*k].as_array().is_none_or(Vec::is_empty));
-            assert_eq!(
-                names.contains(bundle),
-                !empty,
-                "{bundle}: a platform bundle with content needs a compiled changeset"
-            );
-        }
+    fn a_boot_call_site_names_its_changeset() {
         assert_eq!(definition_name("api_key"), "xrm-core-api-key");
         assert_eq!(definition_name("attome-audit"), "attome-audit");
         assert!(compiled(definition_name("api_key")).is_some());
+    }
+
+    /// The compiled index names every `changesets/platform/*.json`, in order.
+    #[test]
+    fn the_compiled_index_equals_the_folder() {
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../changesets/platform");
+        let mut on_disk: Vec<String> = std::fs::read_dir(&dir)
+            .expect("changesets/platform/ is readable")
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".json"))
+            .collect();
+        on_disk.sort();
+        let compiled: Vec<&str> = PLATFORM_CHANGESETS.iter().map(|c| c.file).collect();
+        assert_eq!(compiled, on_disk);
     }
 
     #[test]

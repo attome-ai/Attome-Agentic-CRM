@@ -33,7 +33,7 @@ impl EngineModel for WorkflowModel {
         MODULE_WORKFLOW
     }
 
-    /// D-383. `platform-bundles/attome-workflow.json` provisions exactly this one entity; the other
+    /// D-383. `changesets/platform/0003-attome-workflow.json` provisions exactly this one entity; the other
     /// workflow tables (`..._version`, `..._instance`, `..._node_run`) are
     /// deliberately never registered as browsable entities, so generic CRUD
     /// cannot reach them at all — see that module's header.

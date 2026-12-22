@@ -2,7 +2,7 @@
 //! for accept/edit/reject rates per `(action, model, prompt_version)`, flags
 //! a significant drift against the prior period, and raises an M51 in-app
 //! alert to platform admins. Feeds the same table the stored query in
-//! `platform-bundles/attome-ai-quality.json` reads for the M27 `ai.acceptance_rate` metric, but computes its own
+//! `changesets/platform/0006-attome-ai-quality.json` reads for the M27 `ai.acceptance_rate` metric, but computes its own
 //! per-group breakdown independently — the metric snapshot is one aggregate
 //! number for a dashboard tile, and this job's job is the drift *signal*, not
 //! the number.

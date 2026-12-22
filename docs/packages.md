@@ -69,10 +69,12 @@ carries, whatever `packages.trusted_publishers` lists, and refused while a build
 the bundle against live metadata and answers the install preview: new and changed objects, the
 permissions the package requests, its effects on records already there (records it writes, fields
 it adds to existing entities, field changes), what it removes and what is blocked, with the
-persisted plan. Installing is applying that plan (`POST /api/v1/admin/metadata/import?mode=apply`
-with its `plan_id`). Administrators only.
+plan. `POST /api/v1/admin/packages/install` with the same body installs it: the package becomes a
+changeset in the deployment's ledger, applied by its worker like any promoted change
+([promotion](promotion.md)), and the package is installed when the changeset is applied. On the
+production profile name a backup in `backup_ref`. Administrators only.
 
-The preview stages the package's files with its plan; once that plan applies they are the package's
+Installing stages the package's files; once its changeset applies they are the package's
 served files, at `GET /api/v1/packages/{id}/files?path=<path>` for any signed-in user, with an ETag of
 their SHA-256 and `nosniff`. A newer install's files replace them and an uninstalled package serves
 none.
@@ -109,7 +111,7 @@ next load.
 
 ## Managed packages
 
-A package whose manifest says `"mode": "managed"` keeps its objects. Once its plan applies, its own
+A package whose manifest says `"mode": "managed"` keeps its objects. Once it is installed, its own
 entities (those named with its namespace) are locked: the admin metadata routes refuse changing or
 removing them or their fields (`409 metadata_locked`). An entity the manifest lists in
 `"extension_points"` is add-only instead: customers may add their own fields to it, but not change
@@ -131,11 +133,12 @@ lookup target, the options, the length) keeps the customer's value (`kept`); a p
 changed differently is a conflict (`conflicts`, each with the installed, customer and package
 values). While there are conflicts nothing is planned; send `"accept_package": true` to take the
 package's value for each. Objects the new version drops stay in place, no longer the package's
-(`removed`). Upgrading is applying the returned plan; the apply replaces the old version's locks.
+(`removed`). The upgrade is applied as a changeset, which replaces the old version's locks. Undoing
+that changeset brings the earlier version and its locks back.
 
 `GET /api/v1/admin/packages/{id}/drift` names every managed property that differs live from what
 the installed version set, and every object of it gone: changes made around the package, through a
-bundle, a changeset or by hand. Fields customers add on extension points are their own, not drift.
+changeset or by hand. Fields customers add on extension points are their own, not drift.
 
 `POST /api/v1/admin/packages/{id}/uninstall` with `{"data": …}` lifts the package's locks and marks
 it uninstalled:

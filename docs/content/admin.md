@@ -47,12 +47,11 @@ every key.
   `ops.drill_public_keys`), `attome drill verify <report.json>` checks a drill report's signature, and
   `attome drill readiness` runs the preflight checks plus the drill's own (exit 2: bad signature,
   3: the drill failed, 4: not ready).
-- **Configuration as a folder**: `attome config pull --out <dir>` writes the deployment's bundle and
-  its metadata objects, `attome config plan --dir <dir>` shows what a push would change, `attome
-  config diff` shows the drift from the last applied bundle, `attome config push --dir <dir>`
-  applies the plan and saves the objects as drafts (publish them to make them live), and `attome
-  config rollback <bundle> --to <version>` queues a rollback. Push and rollback need `--yes`, and on
-  a production target `--confirm-target <name>`; retiring anything needs `--allow-retire`.
+- **Configuration as a folder**: `attome config pull --out <dir>` writes the deployment's
+  configuration, `attome config plan --dir <dir>` shows what the folder would change, and `attome
+  config push --dir <dir>` plans it as one changeset and applies it, forms and flows included. Push
+  needs `--yes`, and on a production target `--confirm-target <name>`; removing anything needs
+  `--allow-retire`.
 - **Partner portal roles**: `attome partner portal-roles --portal <id>` sets up `partner_admin`,
   `partner_sales` and `partner_service` on a portal. They read only the member's own partner account.
   Assigning one binds the person to the partner of their contact, and refuses a person with no partner
@@ -69,12 +68,14 @@ every key.
   still refers to it. Entities and their records stay, and installing the app again brings its
   objects back.
 - **Promoting configuration**: `attome promote --dir <folder> --to <target> --copy <target> --report
-  <file> --yes` plans on the target, applies to its masked copy first, then applies to the target,
-  which on production waits for a second administrator. `--at <time>` holds the apply until then.
+  <file> --yes` plans on the target, applies to its masked copy first, then backs up and applies to
+  the target, and checks it afterwards. `--copy` is optional, and so is a second administrator's
+  approval. `--at <time>` holds the apply until then. `attome promote undo --to <target>` takes the
+  last change back. See [promotion](../promotion.md).
   `--only <entity,...>` promotes those entities with their fields, the entities their lookups need,
   and their queries, views and relationships, and leaves everything else on the target alone.
   On the target, **Admin → Environments** (`/xrm/admin/environments`) shows what was promoted in (the
-  changeset ledger), what waits for the second administrator, and, from changeset files you choose, what
+  changeset ledger), what waits for approval, and, from changeset files you choose, what
   they would create, change, retire or be blocked by there, without applying anything.
 - **Applying an upgrade**: from the installed binary, `attome upgrade apply --manifest <file>
   --new-binary <path> --restart <command> --ready-url <url> --base-url <url> --admin-key-file

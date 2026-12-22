@@ -1,7 +1,7 @@
 //! AI1-T1: the lead qualifier agent's definition and its evaluation cases,
 //! checked without a database or a model.
 //!
-//! - The shipped agent (`platform-bundles/attome-ai-lead-agent.json`) names
+//! - The shipped agent (`changesets/platform/0066-attome-ai-lead-agent.json`) names
 //!   its policy, and the policy has limits.
 //! - The only Consequential tools the policy allows are the two contact
 //!   steps (`lead.send_message`, `lead.book_meeting`), which wait for a
@@ -31,8 +31,8 @@ use serde_json::Value;
 const CONTACT: [&str; 2] = ["lead.send_message", "lead.book_meeting"];
 
 fn bundle() -> Value {
-    serde_json::from_str(include_str!(
-        "../../../../platform-bundles/attome-ai-lead-agent.json"
+    attome_metadata::provision::platform_definition(include_str!(
+        "../../../../changesets/platform/0066-attome-ai-lead-agent.json"
     ))
     .expect("the bundle parses")
 }

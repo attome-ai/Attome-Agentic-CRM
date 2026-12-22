@@ -16,7 +16,7 @@ export const TICKET_RECORD_TABS: readonly RecordTabId[] = [
 ];
 
 /**
- * Hand-coded form for `service_ticket`, scaffolded from platform-bundles/attome-service.json's
+ * Hand-coded form for `service_ticket`, scaffolded from changesets/platform/0040-attome-service.json's
  * "synthesized (no authored layout)" layout by scripts/bundle-to-form-component.mjs. Same
  * field-rendering approach as the generic dispatcher (<attome-field-input> per
  * schema field), but its own component/template — edit freely; re-running

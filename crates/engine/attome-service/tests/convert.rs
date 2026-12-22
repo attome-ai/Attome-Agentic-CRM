@@ -218,7 +218,7 @@ async fn the_bundle_lifecycle_is_enforced_on_the_status_update() {
                 .transitions
                 .iter()
                 .any(|t| t.from_state == from && t.to_state == "converted"),
-            "platform-bundles/attome-service.json must allow {from} -> converted"
+            "changesets/platform/0040-attome-service.json must allow {from} -> converted"
         );
     }
     assert!(

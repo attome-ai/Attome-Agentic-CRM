@@ -43,7 +43,7 @@ impl EngineModel for MetricModel {
         &[
             "dashboard_metric_definition",
             "dashboard_metric_target",
-            // P9-T1: `platform-bundles/attome-metric-governance.json`.
+            // P9-T1: `changesets/platform/0056-attome-metric-governance.json`.
             "metric_scorecard",
             "metric_scorecard_item",
             "metric_comment",

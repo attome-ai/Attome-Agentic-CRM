@@ -507,7 +507,7 @@ async fn assert_seeds_produced_a_usable_deployment(db: &PgPool) {
         "attome_report",
         // M59 Phase 1 (attome-integration) — the external-system registry.
         "integration_system",
-        // D-576 — web portals (`platform-bundles/attome-portal.json`).
+        // D-576 — web portals (`changesets/platform/0041-attome-portal.json`).
         "webportal",
         "webportal_user",
         // M20 Phase 1 (attome-grc, D-427) — Governance, Risk & Compliance's

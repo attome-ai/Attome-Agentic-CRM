@@ -8,7 +8,7 @@ import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import type { FieldSchema } from '@attome/xrm';
 
 /**
- * Hand-coded form for `reminder`, scaffolded from platform-bundles/xrm-reminder.json's
+ * Hand-coded form for `reminder`, scaffolded from changesets/platform/0036-xrm-reminder.json's
  * "synthesized (no authored layout)" layout by scripts/bundle-to-form-component.mjs. Same
  * field-rendering approach as the generic dispatcher (<attome-field-input> per
  * schema field), but its own component/template — edit freely; re-running

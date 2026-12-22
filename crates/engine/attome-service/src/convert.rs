@@ -16,7 +16,7 @@
 //! calculation/formula rule (D-604) or autovalue, granted no creator share,
 //! and re-implemented lookup checks by hand. The engine now does all of that,
 //! including the state-model check on `status` — which is why the
-//! `service_work_request` lifecycle in `platform-bundles/attome-service.json`
+//! `service_work_request` lifecycle in `changesets/platform/0040-attome-service.json`
 //! carries `new → converted` and `triaged → converted`.
 //!
 //! →Task and →Project both take their destination's required parent lookup

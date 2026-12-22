@@ -40,7 +40,7 @@ async fn test_db() -> Option<DbPool> {
 
 /// D-491 removed `ai_model_approval` — `model_registry::require_approved_model`
 /// now reads `approval_status` straight off `ai_model` (the AI Model
-/// catalog, `platform-bundles/attome-ai-model-catalog.json`). This fixture
+/// catalog, `changesets/platform/0014-attome-ai-model-catalog.json`). This fixture
 /// provisions only the two columns the gate and the compliance report
 /// actually read (`provider_model_id`, `approval_status`), not the full
 /// catalog schema (`provider_ref`, `model_type`, cost fields, …) — those

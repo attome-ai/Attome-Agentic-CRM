@@ -8,7 +8,7 @@
 //! (`attome_security::accounts::is_reserved_service_email`): every federated
 //! link/create path and password register/login/reset refuse it, so nothing can
 //! sign in as it. It holds exactly one role,
-//! [`METRIC_ROLE_NAME`], shipped by `platform-bundles/attome-metric.json`.
+//! [`METRIC_ROLE_NAME`], shipped by `changesets/platform/0043-attome-metric.json`.
 //!
 //! **Provisioning.** The role (and its one privilege,
 //! [`METRIC_SNAPSHOT_PRIVILEGE`]) is platform-bundle content, applied at boot
@@ -61,7 +61,7 @@ pub const METRIC_PRINCIPAL_ID: Uuid = Uuid::from_u128(0x0000_0000_0000_0000_0000
 const PRINCIPAL_USER_NAME: &str = "metric-service";
 const PRINCIPAL_EMAIL: &str = "metric-service@internal.attome";
 
-/// The role `platform-bundles/attome-metric.json` ships for the principal.
+/// The role `changesets/platform/0043-attome-metric.json` ships for the principal.
 pub const METRIC_ROLE_NAME: &str = "Metric Service";
 
 /// The privilege the role holds. A stored query whose `required_privilege` is
@@ -296,15 +296,16 @@ mod tests {
     #[test]
     fn shipped_snapshot_queries_are_single_value_aggregates() {
         let dir =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../platform-bundles");
-        let entries = std::fs::read_dir(&dir).expect("read platform-bundles");
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../changesets/platform");
+        let entries = std::fs::read_dir(&dir).expect("read changesets/platform");
         for entry in entries {
             let path = entry.expect("dir entry").path();
             if path.extension().and_then(|e| e.to_str()) != Some("json") {
                 continue;
             }
             let text = std::fs::read_to_string(&path).expect("read bundle");
-            let bundle: serde_json::Value = serde_json::from_str(&text).expect("bundle json");
+            let bundle =
+                attome_metadata::provision::platform_definition(&text).expect("a definition");
             let queries = bundle["queries"].as_array().cloned().unwrap_or_default();
             for q in queries {
                 if q["required_privilege"].as_str() != Some(METRIC_SNAPSHOT_PRIVILEGE) {

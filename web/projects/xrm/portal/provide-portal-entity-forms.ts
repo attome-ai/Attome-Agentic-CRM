@@ -3,7 +3,7 @@ import { WebportalFormComponent } from './forms/webportal-form/webportal-form.co
 import { WebportalUserFormComponent } from './forms/webportal-user-form/webportal-user-form.component';
 
 // The web portal entities' own forms (SYSTEM-CHANGES.md Topic 14: every
-// entity has one), scaffolded from platform-bundles/attome-portal.json and still
+// entity has one), scaffolded from changesets/platform/0041-attome-portal.json and still
 // to be designed by hand (D-773). Portal administration proper stays on
 // PortalAdminComponent.
 //

@@ -2868,10 +2868,10 @@ export const xrmEnRest = {
   // A22-T5 — the environments page (`@attome/xrm/core/admin/environments`).
   environments: {
     title: 'Environments',
-    subtitle: 'What was promoted into this deployment, what waits for a second administrator, and what a set of changesets would change here. Promote with attome promote.',
+    subtitle: 'What was promoted into this deployment, what waits for approval, and what a set of changesets would change here. Promote with attome promote; take a change back with attome promote undo.',
     history: 'History', waiting: 'Waiting for approval', compare: 'Compare',
     changeset: 'Changeset', layer: 'Layer', status: 'Status', source: 'Source', when: 'When',
-    operations: 'What changes',
+    operations: 'What changes', backup: 'Backup', removes: 'What is removed', undoLeaves: 'What an undo leaves behind',
     loading: 'Loading…', none: 'Nothing has been applied here yet.', noneWaiting: 'Nothing waits for approval.',
     compareHint: 'Choose the changeset files of the configuration you mean to promote. They are planned against this deployment and nothing is applied.',
     chooseFiles: 'Choose changeset files', planning: 'Planning…', notJson: 'A chosen file is not JSON.',

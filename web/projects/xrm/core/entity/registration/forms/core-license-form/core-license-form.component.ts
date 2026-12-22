@@ -8,7 +8,7 @@ import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import type { FieldSchema } from '@attome/xrm';
 
 /**
- * Hand-coded form for `license`, scaffolded from platform-bundles/attome-api-license.json's
+ * Hand-coded form for `license`, scaffolded from changesets/platform/0035-attome-api-license.json's
  * "synthesized (no authored layout)" layout by scripts/bundle-to-form-component.mjs. Same
  * field-rendering approach as the generic dispatcher (<attome-field-input> per
  * schema field), but its own component/template — edit freely; re-running

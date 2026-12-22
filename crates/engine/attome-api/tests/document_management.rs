@@ -271,7 +271,7 @@ async fn create_field(app: &axum::Router, admin_cookie: &str, entity_id: &str, b
 }
 
 /// `attome_document` with its full production shape (D-364) comes from
-/// `platform-bundles/attome-document.json`, applied when the system is built, so
+/// `changesets/platform/0025-attome-document.json`, applied when the system is built, so
 /// the test no longer provisions it (a second `POST /admin/entities` is a
 /// 409). This checks the bundle's entity is served before the write paths run.
 async fn provision_xrm_document(app: &axum::Router, admin_cookie: &str) {

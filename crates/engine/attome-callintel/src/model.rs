@@ -29,7 +29,7 @@ impl EngineModel for CallintelModel {
     }
 
     fn owned_entities(&self) -> &'static [&'static str] {
-        // D22-T2: `platform-bundles/attome-callintel.json`.
+        // D22-T2: `changesets/platform/0055-attome-callintel.json`.
         &[
             "call_analysis",
             "call_tracker",

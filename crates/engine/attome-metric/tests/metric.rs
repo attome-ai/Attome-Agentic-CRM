@@ -221,7 +221,7 @@ async fn readonly_db(db: &DbPool) -> Option<DbPool> {
 
 /// D-480 (M26 R-14): this crate has no reverse dependency on `attome-dashboard`
 /// (the dependency edge runs the other way), so this fixture seeds only what
-/// `platform-bundles/attome-metric.json` needs — `user_account` (the
+/// `changesets/platform/0043-attome-metric.json` needs — `user_account` (the
 /// `owner_ref` lookup target), via `attome_security::seed::seed_for_tests` —
 /// rather than going through `attome_dashboard::seed::seed_for_tests`'s
 /// platform-bundle walk the way the pre-split version of this file did

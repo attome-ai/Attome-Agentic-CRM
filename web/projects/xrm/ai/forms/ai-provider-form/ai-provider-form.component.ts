@@ -30,7 +30,7 @@ interface SetCredentialResponse {
 }
 
 /**
- * Hand-coded form for `ai_provider`, scaffolded from platform-bundles/attome-ai-provider.json's
+ * Hand-coded form for `ai_provider`, scaffolded from changesets/platform/0012-attome-ai-provider.json's
  * "synthesized (no authored layout)" layout by scripts/bundle-to-form-component.mjs. Same
  * field-rendering approach as the generic dispatcher (<attome-field-input> per
  * schema field), but its own component/template — edit freely; re-running

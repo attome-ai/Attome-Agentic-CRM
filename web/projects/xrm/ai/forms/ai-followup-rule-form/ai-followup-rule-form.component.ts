@@ -8,7 +8,7 @@ import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import type { FieldSchema } from '@attome/xrm';
 
 /**
- * Hand-coded form for `ai_followup_rule` (platform-bundles/attome-ai-followup.json), on the shared base
+ * Hand-coded form for `ai_followup_rule` (changesets/platform/0049-attome-ai-followup.json), on the shared base
  * form (D-773). One details section with the entity's fields in the bundle's order;
  * the bundle stays the source of truth for the fields themselves.
  */

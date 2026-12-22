@@ -8,7 +8,7 @@
 //!   entities only and never loads `state_models`, so without this the engine
 //!   would skip every lifecycle check and a conversion to a status the bundle
 //!   forbids would pass here and fail in production. [`register_bundle_state_models`]
-//!   parses `platform-bundles/attome-service.json` and `attome-project.json`
+//!   parses `changesets/platform/0040-attome-service.json` and `attome-project.json`
 //!   (compiled in, so an edit to either is what the tests see) into
 //!   `state.state_models`, exactly the snapshot boot builds from the
 //!   reconciled rows.
@@ -174,10 +174,11 @@ async fn ensure_seeded(db: &DbPool) {
 pub fn register_bundle_state_models(state: &EngineState) {
     let mut entries = Vec::new();
     for bundle in [
-        include_str!("../../../../../platform-bundles/attome-service.json"),
-        include_str!("../../../../../platform-bundles/attome-project.json"),
+        include_str!("../../../../../changesets/platform/0040-attome-service.json"),
+        include_str!("../../../../../changesets/platform/0039-attome-project.json"),
     ] {
-        let bundle: serde_json::Value = serde_json::from_str(bundle).expect("bundle is JSON");
+        let bundle =
+            attome_metadata::provision::platform_definition(bundle).expect("a platform definition");
         for model in bundle["state_models"].as_array().into_iter().flatten() {
             let model_id = Uuid::now_v7();
             let text = |v: &serde_json::Value, key: &str| {

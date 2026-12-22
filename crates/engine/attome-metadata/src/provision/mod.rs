@@ -36,6 +36,7 @@ pub mod choice_check;
 pub mod contract;
 mod ddl;
 mod default_query;
+mod definition;
 /// A26-T1: derived entities, read-only views over an anchor entity.
 pub mod derived_entity;
 /// Solution 7 Phase 2 (D-788) — rename in place, real delete with the
@@ -102,6 +103,7 @@ pub use default_query::{
     ensure_default_query, ensure_entity_list_views, ensure_secondary_view,
     reject_unsafe_default_query_sql, resync_seeded_query_sql, set_default_query_display_column,
 };
+pub use definition::{fold as fold_changesets, platform_definition};
 pub use fixture_gate::run_bundle_fixture;
 pub use grants::{backfill_readonly_grants, grant_readonly_select};
 pub use identifiers::{

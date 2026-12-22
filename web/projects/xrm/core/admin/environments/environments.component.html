@@ -42,6 +42,22 @@
         retire: counts()['retire'] ?? 0, noop: counts()['noop'] ?? 0
       } }}
     </p>
+    @if (notes().removes.length > 0) {
+      <h3>{{ 'environments.removes' | translate }}</h3>
+      <ul class="env-ops" data-testid="plan-removes">
+        @for (n of notes().removes; track n.key) {
+          <li class="env-risky">{{ n.what }}@if (n.note) { — {{ n.note }}}</li>
+        }
+      </ul>
+    }
+    @if (notes().stays.length > 0) {
+      <h3>{{ 'environments.undoLeaves' | translate }}</h3>
+      <ul class="env-ops" data-testid="plan-stays">
+        @for (n of notes().stays; track n.key) {
+          <li>{{ n.what }} — {{ n.note }}</li>
+        }
+      </ul>
+    }
     <table class="env-table">
       <caption class="env-visually-hidden">{{ 'environments.compare' | translate }}</caption>
       <thead>
@@ -94,6 +110,7 @@
         <th scope="col">{{ 'environments.layer' | translate }}</th>
         <th scope="col">{{ 'environments.status' | translate }}</th>
         <th scope="col">{{ 'environments.source' | translate }}</th>
+        <th scope="col">{{ 'environments.backup' | translate }}</th>
         <th scope="col">{{ 'environments.when' | translate }}</th>
       </tr>
     </thead>
@@ -109,6 +126,7 @@
             }
           </td>
           <td>{{ r.source }}</td>
+          <td>{{ r.backup_ref ?? '—' }}</td>
           <td>{{ (r.finished_at ?? r.created_at) | localDate: dateFmt }}</td>
         </tr>
       }

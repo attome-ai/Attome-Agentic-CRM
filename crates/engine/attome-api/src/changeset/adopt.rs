@@ -3,7 +3,7 @@
 //!
 //! A changeset closed on the development database already has its effects
 //! there — they were made through the admin API while it was recorded. Once
-//! its file is written to git (`write-closed.mjs` renumbers `seq`, so the
+//! its file is written to git (`attome changeset pull` renumbers `seq`, so the
 //! whole-document checksum no longer equals the server's), adopt marks it
 //! applied: for each document, a local closed changeset with the same `id`
 //! and the same `ops_hash` (sha256 over the JCS `operations` array, which the
@@ -174,7 +174,7 @@ mod tests {
         assert_eq!(code_of(CHANGESET_NOT_CLOSED), "changeset_not_closed");
     }
 
-    /// The renumbering `write-closed.mjs` does changes the checksum but not
+    /// The renumbering `attome changeset pull` does changes the checksum but not
     /// the operations hash adopt compares.
     #[test]
     fn renumbering_keeps_the_ops_hash() {

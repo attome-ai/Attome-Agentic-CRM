@@ -9,7 +9,7 @@ import {
   meetingRequest, safeJoinUrl,
 } from './video-meeting';
 
-/** `platform-bundles/attome-api-activity.json` — basic-units U2, D-600. */
+/** `changesets/platform/0027-attome-api-activity.json` — basic-units U2, D-600. */
 export const ACTIVITY_ENTITY = 'activity';
 
 export type ActivityType = 'task' | 'phone_call' | 'meeting';

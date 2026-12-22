@@ -15,7 +15,7 @@ use attome_types::AppError;
 use uuid::Uuid;
 
 /// The entity this module reads. Its physical table is provisioned at runtime
-/// from `platform-bundles/attome-ai-provider.json`, not by a migration (I-8).
+/// from `changesets/platform/0012-attome-ai-provider.json`, not by a migration (I-8).
 pub const ENTITY: &str = "ai_provider";
 
 /// Which HTTP API a provider speaks.
@@ -133,11 +133,11 @@ mod tests {
     /// provider an operator can select and then never fetch models for.
     #[test]
     fn the_parsed_set_matches_the_bundle_choice_list() {
-        let bundle = include_str!("../../../../platform-bundles/attome-ai-provider.json");
+        let bundle = include_str!("../../../../changesets/platform/0012-attome-ai-provider.json");
         for protocol in ApiProtocol::ALL {
             assert!(
                 bundle.contains(&format!("\"{}\"", protocol.as_str())),
-                "platform-bundles/attome-ai-provider.json is missing the api_protocol choice {:?} \
+                "changesets/platform/0012-attome-ai-provider.json is missing the api_protocol choice {:?} \
                  — the entity cannot hold a value this crate understands",
                 protocol.as_str()
             );

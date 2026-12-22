@@ -296,7 +296,7 @@ async fn seed_rollout(db: &attome_db::DbPool) -> (Uuid, String) {
             .await
             .expect(
                 "the Rollout operator platform role must be seeded \
-                 (platform-bundles/attome-security.json)",
+                 (changesets/platform/0023-attome-security.json)",
             );
     sqlx::query("INSERT INTO user_account_mm_role (id, user_ref, role_ref) VALUES ($1, $2, $3)")
         .bind(Uuid::now_v7())

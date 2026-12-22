@@ -8,7 +8,7 @@ import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import type { FieldSchema } from '@attome/xrm';
 
 /**
- * Hand-coded form for `scan_action` (platform-bundles/attome-scan.json), on the shared base
+ * Hand-coded form for `scan_action` (changesets/platform/0058-attome-scan.json), on the shared base
  * form (D-773). One details section with the entity's fields in the bundle's order;
  * the bundle stays the source of truth for the fields themselves.
  */

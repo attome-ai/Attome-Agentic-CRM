@@ -2,7 +2,7 @@
 //! amended by D-503).
 //!
 //! **The definition is persona and model configuration, never a control
-//! (D-503).** `ai_agent` (`platform-bundles/attome-ai-agent.json`: name,
+//! (D-503).** `ai_agent` (`changesets/platform/0016-attome-ai-agent.json`: name,
 //! description, status, icon/color, model refs, `system_instructions`,
 //! personality/tone, response style, language, sampling parameters) carries no
 //! ceiling, no allow-list and no permission. [`start_session`] reads a
@@ -99,7 +99,7 @@ pub struct SessionConstraints {
 }
 
 /// The agent governance policy entity (D-505), seeded by
-/// `platform-bundles/attome-ai-agent.json`.
+/// `changesets/platform/0016-attome-ai-agent.json`.
 pub const POLICY_ENTITY: &str = "ai_agent_policy";
 
 /// A lookup field's id, rendered either as the bare id or as `{ "id": ... }`.

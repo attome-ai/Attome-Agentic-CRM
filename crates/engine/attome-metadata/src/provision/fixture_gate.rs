@@ -17,8 +17,7 @@ use std::future::Future;
 /// `(entity logicalname, attribute logicalname)` pairs a bundle declares. An
 /// entity with no attributes contributes one pair with an empty attribute name.
 fn declared_pairs(bundle_json: &str) -> Result<Vec<(String, String)>, AppError> {
-    let bundle: serde_json::Value = serde_json::from_str(bundle_json)
-        .map_err(|e| AppError::internal(format!("fixture bundle is not valid JSON: {e}")))?;
+    let bundle = super::platform_definition(bundle_json)?;
     let mut pairs = Vec::new();
     for entity in bundle["entities"].as_array().into_iter().flatten() {
         let en = entity["logicalname"].as_str().unwrap_or_default();

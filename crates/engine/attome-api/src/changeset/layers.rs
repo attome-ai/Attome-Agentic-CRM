@@ -5,9 +5,8 @@
 //! Migration 0520 set every existing row to `project` (the column default).
 //! [`stamp_platform_owned`] runs after the platform definitions are applied
 //! and, per metadata table, sets `owner_layer = 'platform'` on the rows whose
-//! logical key a platform definition declares: every `platform-bundles/*.json`
-//! ([`PLATFORM_BUNDLES`], until Phase 1.5 moves them to
-//! `changesets/platform/*.json`), plus the keys the caller adds for the
+//! logical key a platform definition declares: every compiled
+//! `changesets/platform/*.json` ([`PLATFORM_CHANGESETS`]), plus the keys the caller adds for the
 //! imperative seeds (`sidebar_seed.rs`, `trd_engine::seed`,
 //! `attome_dashboard::seed`, `attome_project::seed` — [`PlatformKeys`] is filled by
 //! whoever owns them).
@@ -34,6 +33,7 @@ use attome_db::DbPool;
 use attome_types::AppError;
 use sha2::{Digest, Sha256};
 
+use super::platform_index::PLATFORM_CHANGESETS;
 use crate::bundle::model::Bundle;
 
 /// The `seed_gate` key of this step.
@@ -43,367 +43,14 @@ pub const OWNER_LAYER_STAMP_KEY: &str = "owner-layer-stamp";
 /// character no item name carries).
 const PATH_SEPARATOR: char = '\u{1f}';
 
-/// Every compiled platform bundle, `(name, json)`. A unit test keeps this
-/// equal to the `platform-bundles/` folder.
-pub const PLATFORM_BUNDLES: &[(&str, &str)] = &[
-    (
-        "attome-ai-agent",
-        include_str!("../../../../../platform-bundles/attome-ai-agent.json"),
-    ),
-    (
-        "attome-ai-agent-data",
-        include_str!("../../../../../platform-bundles/attome-ai-agent-data.json"),
-    ),
-    (
-        "attome-ai-bot-analytics",
-        include_str!("../../../../../platform-bundles/attome-ai-bot-analytics.json"),
-    ),
-    (
-        "attome-ai-bot-analytics-data",
-        include_str!("../../../../../platform-bundles/attome-ai-bot-analytics-data.json"),
-    ),
-    (
-        "attome-ai-capability-pack",
-        include_str!("../../../../../platform-bundles/attome-ai-capability-pack.json"),
-    ),
-    (
-        "attome-ai-collections",
-        include_str!("../../../../../platform-bundles/attome-ai-collections.json"),
-    ),
-    (
-        "attome-ai-collections-review",
-        include_str!("../../../../../platform-bundles/attome-ai-collections-review.json"),
-    ),
-    (
-        "attome-ai-service-agent",
-        include_str!("../../../../../platform-bundles/attome-ai-service-agent.json"),
-    ),
-    (
-        "attome-ai-lead-agent",
-        include_str!("../../../../../platform-bundles/attome-ai-lead-agent.json"),
-    ),
-    (
-        "attome-ai-inbox-agent",
-        include_str!("../../../../../platform-bundles/attome-ai-inbox-agent.json"),
-    ),
-    (
-        "attome-ai-ops-agent",
-        include_str!("../../../../../platform-bundles/attome-ai-ops-agent.json"),
-    ),
-    (
-        "attome-dashboard-decision-outcomes",
-        include_str!("../../../../../platform-bundles/attome-dashboard-decision-outcomes.json"),
-    ),
-    (
-        "attome-develop",
-        include_str!("../../../../../platform-bundles/attome-develop.json"),
-    ),
-    (
-        "attome-ai-agent-principal",
-        include_str!("../../../../../platform-bundles/attome-ai-agent-principal.json"),
-    ),
-    (
-        "attome-records-bulk-quiet",
-        include_str!("../../../../../platform-bundles/attome-records-bulk-quiet.json"),
-    ),
-    (
-        "attome-security-admin-areas",
-        include_str!("../../../../../platform-bundles/attome-security-admin-areas.json"),
-    ),
-    (
-        "attome-security-company-walls",
-        include_str!("../../../../../platform-bundles/attome-security-company-walls.json"),
-    ),
-    (
-        "attome-ops",
-        include_str!("../../../../../platform-bundles/attome-ops.json"),
-    ),
-    (
-        "attome-dashboard-variable-expression",
-        include_str!("../../../../../platform-bundles/attome-dashboard-variable-expression.json"),
-    ),
-    (
-        "attome-project-queue",
-        include_str!("../../../../../platform-bundles/attome-project-queue.json"),
-    ),
-    (
-        "attome-service-case-links",
-        include_str!("../../../../../platform-bundles/attome-service-case-links.json"),
-    ),
-    (
-        "attome-service-quality-review",
-        include_str!("../../../../../platform-bundles/attome-service-quality-review.json"),
-    ),
-    (
-        "attome-service-queue-skills",
-        include_str!("../../../../../platform-bundles/attome-service-queue-skills.json"),
-    ),
-    (
-        "attome-project-queue-alerts",
-        include_str!("../../../../../platform-bundles/attome-project-queue-alerts.json"),
-    ),
-    (
-        "attome-service-router",
-        include_str!("../../../../../platform-bundles/attome-service-router.json"),
-    ),
-    (
-        "attome-omnichannel-social-profile",
-        include_str!("../../../../../platform-bundles/attome-omnichannel-social-profile.json"),
-    ),
-    (
-        "attome-ai-followup",
-        include_str!("../../../../../platform-bundles/attome-ai-followup.json"),
-    ),
-    (
-        "attome-ai-meeting",
-        include_str!("../../../../../platform-bundles/attome-ai-meeting.json"),
-    ),
-    (
-        "attome-ai-model-catalog",
-        include_str!("../../../../../platform-bundles/attome-ai-model-catalog.json"),
-    ),
-    (
-        "attome-ai-model-catalog-data",
-        include_str!("../../../../../platform-bundles/attome-ai-model-catalog-data.json"),
-    ),
-    (
-        "attome-ai-personality",
-        include_str!("../../../../../platform-bundles/attome-ai-personality.json"),
-    ),
-    (
-        "attome-ai-provider",
-        include_str!("../../../../../platform-bundles/attome-ai-provider.json"),
-    ),
-    (
-        "attome-ai-provider-data",
-        include_str!("../../../../../platform-bundles/attome-ai-provider-data.json"),
-    ),
-    (
-        "attome-ai-quality",
-        include_str!("../../../../../platform-bundles/attome-ai-quality.json"),
-    ),
-    (
-        "attome-ai-tone",
-        include_str!("../../../../../platform-bundles/attome-ai-tone.json"),
-    ),
-    (
-        "attome-ai-tone-data",
-        include_str!("../../../../../platform-bundles/attome-ai-tone-data.json"),
-    ),
-    (
-        "attome-ai-work-share",
-        include_str!("../../../../../platform-bundles/attome-ai-work-share.json"),
-    ),
-    (
-        "attome-ai-work-share-data",
-        include_str!("../../../../../platform-bundles/attome-ai-work-share-data.json"),
-    ),
-    (
-        "attome-api-activity",
-        include_str!("../../../../../platform-bundles/attome-api-activity.json"),
-    ),
-    (
-        "attome-api-communication",
-        include_str!("../../../../../platform-bundles/attome-api-communication.json"),
-    ),
-    (
-        "attome-api-communication-event",
-        include_str!("../../../../../platform-bundles/attome-api-communication-event.json"),
-    ),
-    (
-        "attome-api-follow",
-        include_str!("../../../../../platform-bundles/attome-api-follow.json"),
-    ),
-    (
-        "attome-api-glossary",
-        include_str!("../../../../../platform-bundles/attome-api-glossary.json"),
-    ),
-    (
-        "attome-api-license",
-        include_str!("../../../../../platform-bundles/attome-api-license.json"),
-    ),
-    (
-        "attome-api-note",
-        include_str!("../../../../../platform-bundles/attome-api-note.json"),
-    ),
-    (
-        "attome-api-profiler-finding",
-        include_str!("../../../../../platform-bundles/attome-api-profiler-finding.json"),
-    ),
-    (
-        "attome-api-relationship",
-        include_str!("../../../../../platform-bundles/attome-api-relationship.json"),
-    ),
-    (
-        "attome-api-resource",
-        include_str!("../../../../../platform-bundles/attome-api-resource.json"),
-    ),
-    (
-        "attome-api-tag",
-        include_str!("../../../../../platform-bundles/attome-api-tag.json"),
-    ),
-    (
-        "attome-audit",
-        include_str!("../../../../../platform-bundles/attome-audit.json"),
-    ),
-    (
-        "attome-callintel",
-        include_str!("../../../../../platform-bundles/attome-callintel.json"),
-    ),
-    (
-        "attome-compliance-consent",
-        include_str!("../../../../../platform-bundles/attome-compliance-consent.json"),
-    ),
-    (
-        "attome-compliance-legal-matter",
-        include_str!("../../../../../platform-bundles/attome-compliance-legal-matter.json"),
-    ),
-    (
-        "attome-contract",
-        include_str!("../../../../../platform-bundles/attome-contract.json"),
-    ),
-    (
-        "attome-contract-counterparty",
-        include_str!("../../../../../platform-bundles/attome-contract-counterparty.json"),
-    ),
-    (
-        "attome-dashboard",
-        include_str!("../../../../../platform-bundles/attome-dashboard.json"),
-    ),
-    (
-        "attome-docgen",
-        include_str!("../../../../../platform-bundles/attome-docgen.json"),
-    ),
-    (
-        "attome-document",
-        include_str!("../../../../../platform-bundles/attome-document.json"),
-    ),
-    (
-        "attome-grc",
-        include_str!("../../../../../platform-bundles/attome-grc.json"),
-    ),
-    (
-        "attome-grc-regulatory-change",
-        include_str!("../../../../../platform-bundles/attome-grc-regulatory-change.json"),
-    ),
-    (
-        "attome-integration",
-        include_str!("../../../../../platform-bundles/attome-integration.json"),
-    ),
-    (
-        "attome-metadata-autovalue",
-        include_str!("../../../../../platform-bundles/attome-metadata-autovalue.json"),
-    ),
-    (
-        "attome-metric",
-        include_str!("../../../../../platform-bundles/attome-metric.json"),
-    ),
-    (
-        "attome-metric-governance",
-        include_str!("../../../../../platform-bundles/attome-metric-governance.json"),
-    ),
-    (
-        "attome-notification",
-        include_str!("../../../../../platform-bundles/attome-notification.json"),
-    ),
-    (
-        "attome-portal",
-        include_str!("../../../../../platform-bundles/attome-portal.json"),
-    ),
-    (
-        "attome-portal-service-user",
-        include_str!("../../../../../platform-bundles/attome-portal-service-user.json"),
-    ),
-    (
-        "attome-project",
-        include_str!("../../../../../platform-bundles/attome-project.json"),
-    ),
-    (
-        "attome-report",
-        include_str!("../../../../../platform-bundles/attome-report.json"),
-    ),
-    (
-        "attome-report-reports",
-        include_str!("../../../../../platform-bundles/attome-report-reports.json"),
-    ),
-    (
-        "attome-s2s",
-        include_str!("../../../../../platform-bundles/attome-s2s.json"),
-    ),
-    (
-        "attome-sales-scoring",
-        include_str!("../../../../../platform-bundles/attome-sales-scoring.json"),
-    ),
-    (
-        "attome-project-signoff",
-        include_str!("../../../../../platform-bundles/attome-project-signoff.json"),
-    ),
-    (
-        "attome-scan",
-        include_str!("../../../../../platform-bundles/attome-scan.json"),
-    ),
-    (
-        "attome-search-saved-search",
-        include_str!("../../../../../platform-bundles/attome-search-saved-search.json"),
-    ),
-    (
-        "attome-security",
-        include_str!("../../../../../platform-bundles/attome-security.json"),
-    ),
-    (
-        "attome-service",
-        include_str!("../../../../../platform-bundles/attome-service.json"),
-    ),
-    (
-        "attome-service-supplier-sla",
-        include_str!("../../../../../platform-bundles/attome-service-supplier-sla.json"),
-    ),
-    (
-        "attome-task-checklist",
-        include_str!("../../../../../platform-bundles/attome-task-checklist.json"),
-    ),
-    (
-        "attome-webcrawl",
-        include_str!("../../../../../platform-bundles/attome-webcrawl.json"),
-    ),
-    (
-        "attome-webcrawl-item-versions",
-        include_str!("../../../../../platform-bundles/attome-webcrawl-item-versions.json"),
-    ),
-    (
-        "attome-work-item",
-        include_str!("../../../../../platform-bundles/attome-work-item.json"),
-    ),
-    (
-        "attome-workflow",
-        include_str!("../../../../../platform-bundles/attome-workflow.json"),
-    ),
-    (
-        "xrm-core-api-key",
-        include_str!("../../../../../platform-bundles/xrm-core-api-key.json"),
-    ),
-    (
-        "xrm-core-authentication-type",
-        include_str!("../../../../../platform-bundles/xrm-core-authentication-type.json"),
-    ),
-    (
-        "xrm-core-authentication-type-data",
-        include_str!("../../../../../platform-bundles/xrm-core-authentication-type-data.json"),
-    ),
-    (
-        "xrm-reminder",
-        include_str!("../../../../../platform-bundles/xrm-reminder.json"),
-    ),
-];
-
-/// Y11-T10: the platform's keys, parsed once from the compiled bundles (a
-/// bundle that does not parse leaves the set empty and is logged; boot's own
+/// Y11-T10: the platform's keys, read once from the compiled changesets (one
+/// that does not fold leaves the set empty and is logged; boot's own
 /// stamp step refuses it loudly).
 pub fn platform_keys() -> &'static PlatformKeys {
     static KEYS: std::sync::OnceLock<PlatformKeys> = std::sync::OnceLock::new();
     KEYS.get_or_init(|| {
-        PlatformKeys::from_platform_bundles().unwrap_or_else(|error| {
-            tracing::error!(%error, "platform keys: a platform bundle does not parse");
+        PlatformKeys::from_platform_changesets().unwrap_or_else(|error| {
+            tracing::error!(%error, "platform keys: a platform changeset does not fold");
             PlatformKeys::default()
         })
     })
@@ -451,17 +98,6 @@ pub struct PlatformKeys {
 }
 
 impl PlatformKeys {
-    /// Adds every key one `attome-bundle/v1` document declares.
-    pub fn add_bundle(&mut self, name: &str, json: &str) -> Result<(), AppError> {
-        let bundle: Bundle = serde_json::from_str(json).map_err(|e| {
-            AppError::internal(format!(
-                "owner-layer stamp: platform bundle {name} does not parse: {e}"
-            ))
-        })?;
-        self.add(&bundle);
-        Ok(())
-    }
-
     /// Adds every key `bundle` declares.
     pub fn add(&mut self, bundle: &Bundle) {
         for entity in &bundle.entities {
@@ -550,11 +186,15 @@ impl PlatformKeys {
         }
     }
 
-    /// Every key of [`PLATFORM_BUNDLES`].
-    pub fn from_platform_bundles() -> Result<Self, AppError> {
+    /// Every key the compiled platform changesets declare.
+    pub fn from_platform_changesets() -> Result<Self, AppError> {
         let mut keys = Self::default();
-        for (name, json) in PLATFORM_BUNDLES {
-            keys.add_bundle(name, json)?;
+        for entry in PLATFORM_CHANGESETS {
+            let document = super::boot::parse_compiled(entry)?;
+            let definition = super::plan::to_bundle(&document).map_err(|error| {
+                AppError::internal(format!("platform changeset {}: {error}", entry.file))
+            })?;
+            keys.add(&definition);
         }
         Ok(keys)
     }
@@ -834,11 +474,11 @@ impl StampReport {
 }
 
 /// The boot step (design §2.2): stamps `platform` on every row
-/// [`PLATFORM_BUNDLES`] and `extra` (the imperative seeds' keys) declare,
+/// [`PLATFORM_CHANGESETS`] and `extra` (the imperative seeds' keys) declare,
 /// once per changed definition set. Call after the platform definitions have
 /// been applied, under the platform seed lock, on the provisioning pool.
 pub async fn stamp_platform_owned(db: &DbPool, extra: &PlatformKeys) -> Result<(), AppError> {
-    let mut keys = PlatformKeys::from_platform_bundles()?;
+    let mut keys = PlatformKeys::from_platform_changesets()?;
     keys.extend(extra);
     let version = keys.version();
     attome_core::seed_gate::run_if_stale(db, OWNER_LAYER_STAMP_KEY, &version, || async {
@@ -886,30 +526,10 @@ pub async fn stamp_keys(db: &DbPool, keys: &PlatformKeys) -> Result<StampReport,
 mod tests {
     use super::*;
 
-    /// `PLATFORM_BUNDLES` names every `platform-bundles/*.json`, once.
     #[test]
-    fn the_compiled_list_equals_the_folder() {
-        let dir =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../platform-bundles");
-        let mut on_disk: Vec<String> = std::fs::read_dir(&dir)
-            .expect("platform-bundles/ is readable")
-            .filter_map(|e| e.ok())
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|name| name.ends_with(".json"))
-            .map(|name| name.trim_end_matches(".json").to_owned())
-            .collect();
-        on_disk.sort();
-        let mut compiled: Vec<String> = PLATFORM_BUNDLES
-            .iter()
-            .map(|(name, _)| (*name).to_owned())
-            .collect();
-        compiled.sort();
-        assert_eq!(compiled, on_disk);
-    }
-
-    #[test]
-    fn every_platform_bundle_yields_keys() {
-        let keys = PlatformKeys::from_platform_bundles().expect("every platform bundle parses");
+    fn every_platform_changeset_yields_keys() {
+        let keys =
+            PlatformKeys::from_platform_changesets().expect("every platform changeset folds");
         assert!(
             keys.entities.contains("audit_header"),
             "{:?}",

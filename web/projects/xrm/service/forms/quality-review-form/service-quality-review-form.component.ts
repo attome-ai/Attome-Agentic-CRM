@@ -8,7 +8,7 @@ import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import type { FieldSchema } from '@attome/xrm';
 
 /**
- * Hand-coded form for `service_quality_review`, scaffolded from platform-bundles/attome-service-quality-review.json's attributes
+ * Hand-coded form for `service_quality_review`, scaffolded from changesets/platform/0090-attome-service-quality-review.json's attributes
  * (SYSTEM-CHANGES.md Topic 14: every entity has its own form on the shared
  * base form, D-773). The bundle JSON remains the source of truth for the
  * fields themselves; this file owns only their presentation.

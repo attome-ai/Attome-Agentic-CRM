@@ -31,7 +31,7 @@ export function registerServiceEntityForms(registry: EntityRouteRegistry): void 
   registry.register('service_work_request', { formComponent: ServiceWorkRequestFormComponent });
   registry.register('service_sla_policy', { formComponent: ServiceSlaPolicyFormComponent });
   // The ticket list's SLA badge: the ticket views select the SLA columns
-  // (`platform-bundles/attome-service.json`) and draw `resolution_due_at` as
+  // (`changesets/platform/0040-attome-service.json`) and draw `resolution_due_at` as
   // the badge.
   registry.register('service_ticket', {
     formComponent: ServiceTicketFormComponent,

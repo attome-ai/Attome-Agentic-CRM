@@ -13,7 +13,7 @@
 //! `service_ticket` as the entity.
 //!
 //! The status transitions come from the ticket's state model
-//! (`platform-bundles/attome-service.json`, `state_field = "status"`) like any
+//! (`changesets/platform/0040-attome-service.json`, `state_field = "status"`) like any
 //! other entity's, not from a hard-coded column.
 
 use std::collections::HashSet;

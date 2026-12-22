@@ -108,19 +108,19 @@ const UNGATED_BY_DESIGN: &[(&str, &str)] = &[
     ("tag_item", "core platform (attome-api tag_seed)"),
     (
         "reminder",
-        "core platform (platform-bundles/xrm-reminder.json, D-602)",
+        "core platform (changesets/platform/0036-xrm-reminder.json, D-602)",
     ),
     (
         "scan_action",
-        "core platform (platform-bundles/attome-scan.json, B16-T7)",
+        "core platform (changesets/platform/0058-attome-scan.json, B16-T7)",
     ),
     (
         "work_item",
-        "core platform: the Work item base other entities extend (platform-bundles/attome-work-item.json, V2-D1588)",
+        "core platform: the Work item base other entities extend (changesets/platform/0087-attome-work-item.json, V2-D1588)",
     ),
     (
         "task_checklist_item",
-        "core platform: checklists of core activity tasks (platform-bundles/attome-task-checklist.json, V2-T2)",
+        "core platform: checklists of core activity tasks (changesets/platform/0060-attome-task-checklist.json, V2-T2)",
     ),
     // Engines with no EngineModel impl and no licence gate on their routes.
     (
@@ -410,12 +410,12 @@ fn production_map() -> EntityModuleMap {
     // AI Model catalog, carrying its own `approval_status`; the separate
     // `ai_model_approval` registry entity this comment used to describe
     // is removed) is metadata-seeded by
-    // `platform-bundles/attome-ai-model-catalog.json` (no Rust seed), applied
+    // `changesets/platform/0014-attome-ai-model-catalog.json` (no Rust seed), applied
     // from `boot.rs` after `attome-ai-provider`. See `model_registry.rs`'s
     // module doc.
     map.claim("ai_model", owner("attome-ai", MODULE_AI));
     // M32 Phase 1 (AI Agent Platform, D-450) — `ai_agent` is metadata-seeded
-    // by `platform-bundles/attome-ai-agent.json`, applied from `crates/server/
+    // by `changesets/platform/0016-attome-ai-agent.json`, applied from `crates/server/
     // src/boot.rs` for the same reason as `ai_model` above.
     map.claim("ai_agent", owner("attome-ai", MODULE_AI));
     // D-505 — `ai_agent_policy`, the reusable governance policy an
@@ -423,24 +423,24 @@ fn production_map() -> EntityModuleMap {
     map.claim("ai_agent_policy", owner("attome-ai", MODULE_AI));
     // C6 (D-556) — `ai_capability_pack`, a named, versioned set of action
     // ids a policy references, metadata-seeded by
-    // `platform-bundles/attome-ai-capability-pack.json` (applied from
+    // `changesets/platform/0017-attome-ai-capability-pack.json` (applied from
     // `crates/server/src/boot.rs`). Same reason as the policy above: its raw
     // records must not stay readable/writable through the generic path on a
     // licence holding only MODULE_CORE.
     map.claim("ai_capability_pack", owner("attome-ai", MODULE_AI));
     // `ai_provider` — provider connection catalog (name, type, endpoint,
     // status/health, capabilities), metadata-seeded
-    // by `platform-bundles/attome-ai-provider.json`, applied from `boot.rs`
+    // by `changesets/platform/0012-attome-ai-provider.json`, applied from `boot.rs`
     // alongside the other attome-ai bundles for the same reason given above.
     map.claim("ai_provider", owner("attome-ai", MODULE_AI));
     // `ai_personality`/`ai_tone` — reusable persona/tone vocabulary
     // for `ai_agent`'s many-to-many relationships, metadata-seeded by
-    // `platform-bundles/attome-ai-personality.json`/`attome-ai-tone.json`, applied
+    // `changesets/platform/0007-attome-ai-personality.json`/`attome-ai-tone.json`, applied
     // from `boot.rs` alongside the other attome-ai bundles for the same reason
     // given above.
     map.claim("ai_personality", owner("attome-ai", MODULE_AI));
     map.claim("ai_tone", owner("attome-ai", MODULE_AI));
-    // The AI agents' records (platform-bundles/attome-ai-followup.json,
+    // The AI agents' records (changesets/platform/0049-attome-ai-followup.json,
     // -collections, -meeting and -work-share).
     for entity in [
         "ai_followup_rule",
@@ -476,7 +476,7 @@ fn production_map() -> EntityModuleMap {
     // D-486 (M55 Document Management) — extracted out of attome-api, and the
     // first thing in the workspace to gate on MODULE_DOCUMENT, which was
     // allocated and enforcing nothing before. Provisioned by
-    // `platform-bundles/attome-document.json`, not a `*_seed.rs`.
+    // `changesets/platform/0025-attome-document.json`, not a `*_seed.rs`.
     map.claim("attome_document", owner("attome-document", MODULE_DOCUMENT));
     map
 }
@@ -658,20 +658,20 @@ fn provisioned_entities() -> BTreeSet<String> {
     // D-478 (seeds-to-bundles): entity provisioning for a growing set of
     // modules has moved from an `ensure_entity(db, "logicalname", ...)` call
     // in a `*_seed.rs` file (scanned above) to a static
-    // `platform-bundles/<module>.json` bundle's `entities[].logicalname`
+    // `changesets/platform/*.json` changeset's `entities[].logicalname`
     // field, applied at boot via `changeset::boot::apply_platform_definition` instead of
     // the old imperative call. Scan those too, or every entity a converted
     // module owns falsely reads as "declared but no seed provisions it" —
     // the exact failure mode this extractor exists to prevent, now against
     // the wrong source of truth.
-    let bundles_dir = repo_root().join("platform-bundles");
+    let bundles_dir = repo_root().join("changesets/platform");
     if let Ok(entries) = std::fs::read_dir(&bundles_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.extension().is_some_and(|e| e == "json") {
                 let src = std::fs::read_to_string(&path)
                     .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
-                let bundle: serde_json::Value = serde_json::from_str(&src)
+                let bundle = attome_metadata::provision::platform_definition(&src)
                     .unwrap_or_else(|e| panic!("parse {}: {e}", path.display()));
                 if let Some(entities) = bundle["entities"].as_array() {
                     for entity in entities {

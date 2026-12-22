@@ -15,7 +15,7 @@ import type { EntitySchema, FieldSchema } from '@attome/xrm';
  *
  * (Original scaffold note follows.)
  *
- * Hand-coded form for `api_key`, scaffolded from platform-bundles/xrm-core-api_key.json's
+ * Hand-coded form for `api_key`, scaffolded from changesets/platform/0019-xrm-core-api-key.json's
  * "synthesized (no authored layout)" layout by scripts/bundle-to-form-component.mjs. Same
  * field-rendering approach as the generic dispatcher (<attome-field-input> per
  * schema field), but its own component/template — edit freely; re-running

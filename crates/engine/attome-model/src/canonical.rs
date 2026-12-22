@@ -7,7 +7,7 @@
 //! members sorted by the UTF-16 code units of their names, no insignificant
 //! whitespace, arrays in order, strings and numbers serialised the way
 //! ECMAScript's `JSON.stringify` serialises them. A checksum computed here and
-//! one computed by `write-closed.mjs` / `validate.mjs` over the same document
+//! one computed by `attome changeset pull` / `validate.mjs` over the same document
 //! must agree byte for byte; `tests::fixture_checksums_match_the_node_tooling`
 //! recomputes the committed fixtures to prove it.
 //!
@@ -198,7 +198,7 @@ mod tests {
         ),
     ];
 
-    /// The committed fixtures carry checksums `write-closed.mjs` computed;
+    /// The committed fixtures carry checksums `attome changeset pull` computed;
     /// this writer must reproduce each one byte for byte.
     #[test]
     fn fixture_checksums_match_the_node_tooling() {

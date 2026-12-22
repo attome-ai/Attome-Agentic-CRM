@@ -1,5 +1,5 @@
 //! Test-only seeding for this crate's metadata; production provisioning is
-//! `platform-bundles/attome-security.json`, applied from `attome-server`'s
+//! `changesets/platform/0023-attome-security.json`, applied from `attome-server`'s
 //! `system.rs`.
 //!
 //! This module used to also carry `seed(db, config)`, which granted
@@ -47,7 +47,7 @@ use crate::db::ensure_privilege;
 /// were never registered in `entity_info`, so `attome_readonly` had
 /// no access to them (`attome_metadata::provision::backfill_readonly_grants`
 /// discovers entities by reading that table). That content now lives in
-/// `platform-bundles/attome-security.json`, applied at boot by
+/// `changesets/platform/0023-attome-security.json`, applied at boot by
 /// `attome_api::changeset::boot::apply_platform_definition` — **not called from this
 /// crate**, since `attome-security` sits below `attome-server` in the dependency
 /// graph and calling up would be a cycle; the production call site is
@@ -63,7 +63,7 @@ use crate::db::ensure_privilege;
 /// `test_config()` that never sets `security.bootstrap_admin_email`, so
 /// `seed()`'s only observable effect for them was ever the two privilege
 /// rows, never a grant). One call now does both: applies
-/// `platform-bundles/attome-security.json`'s full content (privileges, entities,
+/// `changesets/platform/0023-attome-security.json`'s full content (privileges, entities,
 /// attributes, queries, views) directly via `attome_metadata::provision::*`
 /// primitives — the same "read the bundle JSON at runtime, walk it" pattern
 /// `attome_project::seed::seed_for_tests` and `attome_service::seed::seed_for_tests`
@@ -75,7 +75,11 @@ pub async fn seed_for_tests(db: &DbPool) -> Result<(), AppError> {
     };
 
     let bundle: serde_json::Value = serde_json::from_str(include_str!("../seed/security.json"))
-        .map_err(|e| AppError::internal(format!("platform-bundles/attome-security.json: {e}")))?;
+        .map_err(|e| {
+            AppError::internal(format!(
+                "changesets/platform/0023-attome-security.json: {e}"
+            ))
+        })?;
 
     if let Some(privileges) = bundle["privileges"].as_array() {
         for p in privileges {
@@ -91,7 +95,9 @@ pub async fn seed_for_tests(db: &DbPool) -> Result<(), AppError> {
     }
 
     let entities = bundle["entities"].as_array().ok_or_else(|| {
-        AppError::internal("platform-bundles/attome-security.json: \"entities\" is not an array")
+        AppError::internal(
+            "changesets/platform/0023-attome-security.json: \"entities\" is not an array",
+        )
     })?;
 
     let mut entity_ids = std::collections::HashMap::new();

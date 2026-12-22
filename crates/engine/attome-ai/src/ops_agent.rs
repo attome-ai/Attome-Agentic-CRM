@@ -653,8 +653,8 @@ mod tests {
 
     #[test]
     fn ops_agent_definition_reads_only() {
-        let bundle: Value = serde_json::from_str(include_str!(
-            "../../../../platform-bundles/attome-ai-ops-agent.json"
+        let bundle: Value = attome_metadata::provision::platform_definition(include_str!(
+            "../../../../changesets/platform/0068-attome-ai-ops-agent.json"
         ))
         .unwrap_or_default();
         let rows = |entity: &str| -> Vec<Value> {

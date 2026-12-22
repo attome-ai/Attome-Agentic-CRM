@@ -19,7 +19,7 @@
 //!   submitted (never another's, and no decide route).
 //!
 //! Declarations, not provisioning: the privilege and the role are platform
-//! definitions in `platform-bundles/attome-security.json` (compiled to
+//! definitions in `changesets/platform/0023-attome-security.json` (compiled to
 //! `changesets/platform/0023-attome-security.json`), applied at boot like every
 //! other platform privilege. The user and the S2S client are created per
 //! customer through the admin API (`deploy/ONBOARD-rollout-credential.md`).
@@ -53,7 +53,7 @@ mod tests {
 
     fn bundle() -> Value {
         serde_json::from_str(include_str!("../seed/security.json"))
-            .expect("platform-bundles/attome-security.json parses")
+            .expect("seed/security.json parses")
     }
 
     #[test]

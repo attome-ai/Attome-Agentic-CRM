@@ -39,16 +39,16 @@ impl EngineModel for ServiceModel {
         &[
             "service_work_request",
             "service_ticket",
-            // G1-T1: `platform-bundles/attome-service-case-links.json`.
+            // G1-T1: `changesets/platform/0085-attome-service-case-links.json`.
             "service_case_link",
-            // G1-T4: `platform-bundles/attome-service-quality-review.json`.
+            // G1-T4: `changesets/platform/0090-attome-service-quality-review.json`.
             "service_quality_review",
             "service_sla_policy",
             "service_offering",
             "service_sla_clock",
             // D-517 — append-only evidence of every SLA due-date calculation.
             "service_sla_calculation",
-            // G9-T3: `platform-bundles/attome-service-supplier-sla.json`.
+            // G9-T3: `changesets/platform/0061-attome-service-supplier-sla.json`.
             "supplier_sla_clock",
             // M84 Phase 1 (Queue Management, D-464).
             "service_work_queue",

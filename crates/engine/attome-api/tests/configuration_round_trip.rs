@@ -732,3 +732,80 @@ fn an_undo_puts_replaced_values_back_and_leaves_edited_ones() {
         assert_eq!(text(&export(&state).await), text(&before));
     });
 }
+
+/// Every table with an owner layer holds configuration: a promotion carries
+/// it, or it is named here with the reason it stays.
+const PORTABLE: &[&str] = &[
+    "app",
+    "attribute_info",
+    "calendar",
+    "calendar_exception",
+    "calendar_holiday",
+    "calendar_holiday_rule",
+    "calendar_season",
+    "data_domain",
+    "entity_info",
+    "field_security_profile",
+    "field_security_profile_field",
+    "metadata_label",
+    "metadata_object",
+    "permission_set",
+    "permission_set_entity_access",
+    "permission_set_privilege",
+    "privilege",
+    "process_case_def",
+    "relationship_info",
+    "role",
+    "role_bulk_field",
+    "role_mm_entity_access",
+    "role_mm_field_security_profile",
+    "role_mm_privilege",
+    "role_privilege_condition",
+    "rule",
+    "sidebar",
+    "sql_query",
+    "state_model",
+    "state_transition",
+    "view",
+    "workflow_definition",
+];
+
+const STAYS: &[(&str, &str)] = &[
+    (
+        "entity_default_share",
+        "names people and teams of one deployment",
+    ),
+    ("content_space", "content is written where it is read"),
+    ("content_template", "content is written where it is read"),
+];
+
+// feature: A22
+#[test]
+fn every_configuration_table_travels_or_says_why_not() {
+    attome_testkit::run_shared(async {
+        let system = skip_if_no_db!(build_test_system().await);
+        let tables: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT table_name::text FROM information_schema.columns \
+              WHERE column_name = 'owner_layer' AND table_schema = current_schema() ORDER BY 1",
+        )
+        .fetch_all(&system.state().base.db)
+        .await
+        .expect("tables");
+        assert!(tables.len() >= PORTABLE.len(), "{tables:?}");
+        for table in &tables {
+            let travels = PORTABLE.contains(&table.as_str());
+            let stays = STAYS.iter().any(|(name, _)| name == table);
+            assert!(
+                travels != stays,
+                "{table} has an owner layer: add it to the configuration export and PORTABLE, or \
+                 to STAYS with the reason"
+            );
+        }
+        for name in PORTABLE.iter().chain(STAYS.iter().map(|(name, _)| name)) {
+            assert!(
+                tables.iter().any(|t| t == name),
+                "{name} has no owner layer"
+            );
+        }
+    });
+}

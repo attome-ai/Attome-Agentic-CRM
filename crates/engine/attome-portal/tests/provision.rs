@@ -35,10 +35,10 @@ use tokio::sync::OnceCell;
 use uuid::Uuid;
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../apps/attome/migrations");
-const BUNDLE: &str = include_str!("../../../../platform-bundles/attome-portal.json");
+const BUNDLE: &str = include_str!("../../../../changesets/platform/0041-attome-portal.json");
 /// `webportal.service_user_ref`, added by a later platform bundle.
 const SERVICE_USER_PATCH: &str =
-    include_str!("../../../../platform-bundles/attome-portal-service-user.json");
+    include_str!("../../../../changesets/platform/0086-attome-portal-service-user.json");
 
 /// URL of this binary's migrated and seeded database, created once.
 static DB_URL: OnceCell<Option<String>> = OnceCell::const_new();
@@ -86,7 +86,8 @@ async fn test_db() -> Option<DbPool> {
 /// at boot (entities first, then attributes, so the self-bundle lookup
 /// `webportal_ref` resolves). Same shape as `attome_service::seed::seed_for_tests`.
 async fn seed_portal_entities(db: &DbPool) {
-    let bundle: serde_json::Value = serde_json::from_str(BUNDLE).expect("bundle JSON");
+    let bundle =
+        attome_metadata::provision::platform_definition(BUNDLE).expect("a platform definition");
     let entities = bundle["entities"].as_array().expect("entities");
     let mut ids = std::collections::HashMap::new();
     for e in entities {
@@ -195,7 +196,7 @@ async fn epoch(db: &DbPool, user: Uuid) -> Option<i32> {
 
 #[test]
 fn the_model_claims_exactly_the_bundle_entities() {
-    let bundle: serde_json::Value = serde_json::from_str(BUNDLE).unwrap();
+    let bundle = attome_metadata::provision::platform_definition(BUNDLE).unwrap();
     let mut in_bundle: Vec<&str> = bundle["entities"]
         .as_array()
         .unwrap()
@@ -226,7 +227,8 @@ fn the_model_claims_exactly_the_bundle_entities() {
         let mut required_and_protected = 0;
         for f in fields {
             // A field a later platform bundle adds (attribute_patches) counts.
-            let patches: serde_json::Value = serde_json::from_str(SERVICE_USER_PATCH).unwrap();
+            let patches =
+                attome_metadata::provision::platform_definition(SERVICE_USER_PATCH).unwrap();
             let patched = patches["attribute_patches"]
                 .as_array()
                 .unwrap()

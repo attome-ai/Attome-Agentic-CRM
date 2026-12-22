@@ -35,7 +35,7 @@
 //! -complete concern (no engine call needed for plain substitution).
 //!
 //! `docgen_template` is a normal runtime-provisioned entity (applied at
-//! boot from `platform-bundles/attome-docgen.json`) —
+//! boot from `changesets/platform/0004-attome-docgen.json`) —
 //! generic CRUD, per-entity privileges, audit, and record sharing all apply
 //! for free. `docgen_render` (one row per render request/job) is a
 //! migration-owned infrastructure table (`0311_xrm_docgen_render.sql`), same

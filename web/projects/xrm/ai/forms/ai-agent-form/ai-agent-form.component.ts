@@ -12,7 +12,7 @@ import { AiAgentTrialComponent } from '../../autonomy/agent-trial.component';
 import { AiAgentPermissionsComponent } from '../../autonomy/agent-permissions.component';
 
 /**
- * Hand-coded form for `ai_agent`, scaffolded from platform-bundles/attome-ai-agent.json's
+ * Hand-coded form for `ai_agent`, scaffolded from changesets/platform/0016-attome-ai-agent.json's
  * "Agent Form" layout by scripts/bundle-to-form-component.mjs. Same
  * field-rendering approach as the generic dispatcher (<attome-field-input> per
  * schema field), but its own component/template — edit freely; re-running

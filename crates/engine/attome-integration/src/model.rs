@@ -34,7 +34,7 @@ impl EngineModel for IntegrationModel {
         MODULE_INTEGRATION
     }
 
-    /// `platform-bundles/attome-integration.json` provisions these two entities —
+    /// `changesets/platform/0005-attome-integration.json` provisions these two entities —
     /// `integration_credential` (migration `0195`) is deliberately never
     /// registered as a browsable entity, same reasoning `attome-s2s` withholds
     /// `s2s_client_key`.

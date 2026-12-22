@@ -1,7 +1,7 @@
 //! Entity/attribute provisioning for `service_work_request`/`service_ticket`/
 //! `service_sla_policy`/`service_offering`/`service_sla_clock`/`service_work_queue`/
 //! `service_work_queue_member` (the Phase 8 "Work Intake & Service Management"
-//! backlog's storage layer) has moved to `platform-bundles/attome-service.json`
+//! backlog's storage layer) has moved to `changesets/platform/0040-attome-service.json`
 //! — REVIEW-2026-09-02 item 11 (seeds-to-bundles, D-478). The imperative
 //! `ensure_entity`/`ensure_attribute`/`ensure_entity_list_views` calls this
 //! file used to make are gone; `crates/engine/attome-api/src/system.rs` now
@@ -56,19 +56,20 @@ pub async fn seed_for_tests(db: &DbPool) -> Result<(), AppError> {
     attome_metadata::provision::run_bundle_fixture(
         db,
         "tests:attome-service",
-        include_str!("../../../../platform-bundles/attome-service.json"),
+        include_str!("../../../../changesets/platform/0040-attome-service.json"),
         || seed_for_tests_walk(db),
     )
     .await
 }
 
 async fn seed_for_tests_walk(db: &DbPool) -> Result<(), AppError> {
-    let bundle: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../platform-bundles/attome-service.json"
-    ))
-    .map_err(|e| AppError::internal(format!("platform-bundles/attome-service.json: {e}")))?;
+    let bundle = attome_metadata::provision::platform_definition(include_str!(
+        "../../../../changesets/platform/0040-attome-service.json"
+    ))?;
     let entities = bundle["entities"].as_array().ok_or_else(|| {
-        AppError::internal("platform-bundles/attome-service.json: \"entities\" is not an array")
+        AppError::internal(
+            "changesets/platform/0040-attome-service.json: \"entities\" is not an array",
+        )
     })?;
 
     let mut entity_ids = std::collections::HashMap::new();

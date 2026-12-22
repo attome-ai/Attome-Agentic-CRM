@@ -8,7 +8,7 @@ import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import type { FieldSchema } from '@attome/xrm';
 
 /**
- * Hand-coded form for `ai_work_measure` (platform-bundles/attome-ai-work-share.json), on the shared base
+ * Hand-coded form for `ai_work_measure` (changesets/platform/0052-attome-ai-work-share.json), on the shared base
  * form (D-773). One details section with the entity's fields in the bundle's order;
  * the bundle stays the source of truth for the fields themselves.
  */

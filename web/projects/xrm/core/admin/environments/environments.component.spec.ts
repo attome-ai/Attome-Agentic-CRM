@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LangService } from '@attome/base';
-import { EnvironmentsComponent, EnvironmentsService, planCounts } from './environments.component';
+import { EnvironmentsComponent, EnvironmentsService, planCounts, planNotes } from './environments.component';
 import type { ChangesetPlan, LedgerRow } from './environments.component';
 
 function row(id: string, status: string, approval: string | null): LedgerRow {
@@ -79,5 +79,23 @@ describe('EnvironmentsComponent', () => {
 
   it('counts what a plan would do', () => {
     expect(planCounts(PLAN)).toEqual({ create: 1, update: 1, noop: 1 });
+  });
+
+  it('names what a plan removes and what an undo leaves', () => {
+    const op = (seq: number, action: string, extra = {}) => ({
+      seq, op: 'x', phase: 'expand', target: { entity: 'a', field: 'b' }, action, risky: false, ...extra,
+    });
+    const notes = planNotes({
+      applicable: true,
+      changesets: [{
+        ...PLAN.changesets[0],
+        phases: [{
+          phase: 'expand', status: 'planned', applicable: true,
+          operations: [op(1, 'retire'), op(2, 'create', { undo_leaves: 'the privilege stays' }), op(3, 'noop')],
+        }],
+      }],
+    });
+    expect(notes.removes).toEqual([{ key: 'c1:1', what: 'x a.b', note: '' }]);
+    expect(notes.stays).toEqual([{ key: 'c1:2', what: 'x a.b', note: 'the privilege stays' }]);
   });
 });

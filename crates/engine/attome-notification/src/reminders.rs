@@ -1,7 +1,7 @@
 //! Record reminders (basic-units plan U4, D-602): delivery of due
 //! `reminder` rows on the notification poller's tick.
 //!
-//! `reminder` is a platform entity (`platform-bundles/xrm-reminder.json`):
+//! `reminder` is a platform entity (`changesets/platform/0036-xrm-reminder.json`):
 //! a user asks to be reminded about a record at `remind_at`. Who may create
 //! one for whom is the entity engine's rule (`SELF_ADDRESSED_ENTITIES`: the
 //! creator is the recipient unless an admin sets it), and who may read it is

@@ -20,7 +20,7 @@ import { NoteTextComponent } from './note-text.component';
 import { NoteThreadComponent } from './note-thread.component';
 
 /**
- * `note`'s multi-`file` field (`platform-bundles/attome-api-note.json`).
+ * `note`'s multi-`file` field (`changesets/platform/0026-attome-api-note.json`).
  * Attachment bytes go through the D-144 upload pipeline into this field;
  * `attachments` keeps only display metadata plus the resulting object `key`,
  * which is what `openAttachment` exchanges for a presigned download URL. The

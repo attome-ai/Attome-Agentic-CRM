@@ -18,7 +18,7 @@
 //!
 //! Actions come from the generic state-lifecycle registry (D-406), not a
 //! bespoke ticket-transition endpoint — `service_ticket`'s lifecycle is
-//! declared in `platform-bundles/attome-service.json`'s `state_models` block
+//! declared in `changesets/platform/0040-attome-service.json`'s `state_models` block
 //! and enforced identically whether a caller PATCHes `status` directly or
 //! calls the generic `POST /api/v1/{entity}/{id}/transition`
 //! (`attome-state::record_routes`). Each available transition becomes one

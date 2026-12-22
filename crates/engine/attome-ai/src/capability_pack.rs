@@ -17,7 +17,7 @@
 //! during dispatch has drifted into a second authorization path (I-5).
 //!
 //! The pack entity itself is ordinary metadata (`ai_capability_pack`,
-//! shipped by `platform-bundles/attome-ai-capability-pack.json`), which is why
+//! shipped by `changesets/platform/0017-attome-ai-capability-pack.json`), which is why
 //! this reads it through `entity_crud::read_record`: the caller's own read
 //! privilege is the authorization for resolving a reference, exactly as it is
 //! for the policy that names it.

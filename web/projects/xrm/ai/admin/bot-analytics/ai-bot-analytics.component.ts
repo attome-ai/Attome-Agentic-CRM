@@ -19,7 +19,7 @@ type WindowDays = (typeof WINDOWS)[number];
  * Aggregates only, administrators only, and nothing here computes a figure of
  * its own: every number is the server's, from the formulas in the plan's
  * `01` § "C10-B". The same seven-day figures are also shipped as metrics
- * (`platform-bundles/attome-ai-bot-analytics*.json`) for any dashboard's KPI
+ * (`changesets/platform/*-attome-ai-bot-analytics*.json`) for any dashboard's KPI
  * widgets, and a server test proves the two agree.
  *
  * A 403 hides the card: a supervisor who is not an administrator sees the

@@ -290,7 +290,7 @@ fn seed_key() -> String {
     }
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let mut files = Vec::new();
-    for dir in ["platform-bundles", "changesets"] {
+    for dir in ["changesets"] {
         walk(&root.join(dir), &mut files);
     }
     files.sort();

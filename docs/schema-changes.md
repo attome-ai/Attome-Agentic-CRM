@@ -67,9 +67,9 @@ field, and `map_values` `{"field", "to", "map", "on_unmapped"}` replaces each st
 names (in `field`, or in `to`), leaving the others as they are and, with `"on_unmapped": "report"`,
 counting them on the run. `convert` `{"from", "to", "from_type", "to_type", ...}` fills one
 attribute from another of a different type with the same conversion a field's type change uses; a
-value that does not convert leaves the target empty and is counted on the run. To go back, plan a rollback to an
-earlier bundle version (`POST /api/v1/admin/metadata/bundles/{name}/rollback`, which shows its plan
-first) or preview and switch to an earlier metadata version on the versions screen.
+value that does not convert leaves the target empty and is counted on the run. To go back, undo the
+changeset: `attome promote undo` puts every value a step replaced back where nobody edited it since
+([promotion](promotion.md)).
 
 ## Old columns go only when every node has moved on
 
@@ -89,8 +89,3 @@ After a metadata write, every node catches up from the change log. It is told by
 in case both were missed. The builder who made the change is pinned to it for a minute. Their
 next request on a node that has not caught up waits up to two seconds for it. If the node still
 hasn't caught up, it answers 503 so the client retries.
-
-## Not yet
-
-Rehearsing a change against a configured copy of the database, and reporting its measured
-time, is planned and not built.

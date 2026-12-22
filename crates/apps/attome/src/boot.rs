@@ -954,12 +954,6 @@ async fn init_inner(config: &AppConfig) -> Result<Boot, Box<dyn std::error::Erro
     // platform_bundle_apply.rs` before this swap.
     attome_api::changeset::boot::apply_platform_definition(&state, "attome-workflow").await?;
 
-    // D-479 (M26 R-09) gutted `platform-bundles/attome-report.json` to
-    // `entities: []`, so its boot apply was a permanent no-op and was removed
-    // (CLEANUP-REVIEW 1.5). The file stays in the repository; applying an
-    // empty bundle never touched an upgraded deployment's legacy `dashboard`
-    // table, so dropping the call changes no schema or data.
-
     // M57 Phase 1 (Document Generation, D-463) — same reasoning as the
     // workflow/report seeds above: `attome-docgen` has a real (non-dev)
     // dependency on `attome-api` (`entity_crud::read_record`/
@@ -967,7 +961,7 @@ async fn init_inner(config: &AppConfig) -> Result<Boot, Box<dyn std::error::Erro
     // attach_to_field write), so `attome-api` cannot hold a dependency back
     // on it, and its `docgen_template` entity is seeded from this binary
     // instead. No lookup attribute onto `user_account` (see
-    // `platform-bundles/attome-docgen.json`), so — unlike `attome_report::seed::
+    // `changesets/platform/0004-attome-docgen.json`), so — unlike `attome_report::seed::
     // seed_reports` below — this has no ordering dependency on
     // `attome-security`'s platform bundle and can run before `.build()`.
     // REVIEW-2026-09-02 item 11 (seeds-to-bundles, D-478): replaces
@@ -983,7 +977,7 @@ async fn init_inner(config: &AppConfig) -> Result<Boot, Box<dyn std::error::Erro
     // write, D-425), so `attome-api` cannot hold a real dependency back on
     // it, and its seed runs from this binary rather than from inside
     // `EngineSystem::build()`. Its one entity's lookup-shaped fields carry no
-    // `lookup_entity_ref` (see `platform-bundles/attome-integration.json`), so
+    // `lookup_entity_ref` (see `changesets/platform/0005-attome-integration.json`), so
     // unlike attome-project/attome-service/attome-dashboard it has no ordering
     // dependency on `user_account` being registered first.
     // REVIEW-2026-09-02 item 11 (seeds-to-bundles, D-478): replaces
@@ -1082,7 +1076,7 @@ async fn init_inner(config: &AppConfig) -> Result<Boot, Box<dyn std::error::Erro
     // XRM entity — see `crates/server/src/auth`). Used to be
     // `crate::apikey_seed::seed(&db_migrator)` right after the migrator pool
     // came up; D-478 (seeds-to-bundles, second pass) moved its content to
-    // `platform-bundles/xrm-core-api-key.json`, applied here because
+    // `changesets/platform/0019-xrm-core-api-key.json`, applied here because
     // `apply_platform_definition` needs `state`. Same `"api_key"` watermark key
     // the old seed used, so an existing deployment's history carries over.
     // No lookup onto anything provisioned inside `.build()` (`user_ref` is
@@ -1106,7 +1100,7 @@ async fn init_inner(config: &AppConfig) -> Result<Boot, Box<dyn std::error::Erro
     // just needs to land somewhere before `.build()` finishes, not
     // specifically inside it.
     let t_seeds_pre_build = std::time::Instant::now();
-    // D-478 (seeds-to-bundles, second pass): `platform-bundles/
+    // D-478 (seeds-to-bundles, second pass): `changesets/platform/
     // attome-search-saved-search.json` replaces `attome_search::saved_search::
     // seed`'s imperative calls, under the same watermark key; proven a pure
     // no-op against the old seed's output by `attome-api/tests/
@@ -1177,7 +1171,7 @@ async fn init_inner(config: &AppConfig) -> Result<Boot, Box<dyn std::error::Erro
     // same first boot instead of leaving them missing until a second one.
     //
     // REVIEW-2026-09-02 item 11 (seeds-to-bundles, D-478):
-    // `platform-bundles/attome-report-reports.json` replaces `attome_report::
+    // `changesets/platform/0046-attome-report-reports.json` replaces `attome_report::
     // seed::seed_reports`'s imperative calls -- `owner`/`run_as` reference
     // `user_account` by logical name, resolved by the bundle engine
     // itself, so the same post-`.build()` ordering requirement applies and

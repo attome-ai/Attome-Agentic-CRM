@@ -1,7 +1,7 @@
 //! REVIEW-2026-09-02 item 11 (seeds-to-bundles, D-478) — this file used to
 //! provision every `project_*` entity imperatively (`ensure_entity`/
 //! `ensure_attribute`/`ensure_entity_list_views`, one call per field, ~2,100
-//! lines). That content now lives in `platform-bundles/attome-project.json`,
+//! lines). That content now lives in `changesets/platform/0039-attome-project.json`,
 //! applied at boot by `attome-api/src/system.rs` via `bundle::
 //! apply_platform_definition` — proven a pure no-op against the old imperative
 //! seed's live output by `attome-api/tests/platform_bundle_apply.rs`
@@ -30,7 +30,7 @@
 //!
 //! The built-in `project_work_item` state model that used to be
 //! reconciled here by `seed_state_models` (REVIEW-2026-09-02 finding #7)
-//! is now `platform-bundles/attome-project.json`'s `state_models[]` entry,
+//! is now `changesets/platform/0039-attome-project.json`'s `state_models[]` entry,
 //! applied through the same `attome_state::reconcile::reconcile_state_model`
 //! (D-478 second pass; proven a pure no-op against the old call by
 //! `platform_bundle_apply.rs` first).
@@ -66,7 +66,7 @@ pub async fn seed_utilization(db: &DbPool) -> Result<(), AppError> {
 /// `attome-api`, which would be a heavier dev-dependency than these
 /// lightweight tests currently carry, and a different config shape than
 /// their existing `minimal_config()` helpers build). This walks
-/// `platform-bundles/attome-project.json`'s `entities` array directly via
+/// `changesets/platform/0039-attome-project.json`'s `entities` array directly via
 /// `attome_metadata::provision::{ensure_entity, ensure_attribute}` — the exact
 /// primitives the old imperative seed called, just driven by the bundle's
 /// JSON instead of hand-written Rust, so the bundle stays the single source
@@ -85,11 +85,11 @@ pub async fn seed_for_tests(db: &DbPool) -> Result<(), AppError> {
     for (name, json) in [
         (
             "tests:attome-api-resource",
-            include_str!("../../../../platform-bundles/attome-api-resource.json"),
+            include_str!("../../../../changesets/platform/0033-attome-api-resource.json"),
         ),
         (
             "tests:attome-project",
-            include_str!("../../../../platform-bundles/attome-project.json"),
+            include_str!("../../../../changesets/platform/0039-attome-project.json"),
         ),
     ] {
         // Skipped when this bundle's content is stamped and its entities, attribute
@@ -103,8 +103,7 @@ pub async fn seed_for_tests(db: &DbPool) -> Result<(), AppError> {
 }
 
 async fn seed_for_tests_walk(db: &DbPool, name: &str, json: &str) -> Result<(), AppError> {
-    let bundle: serde_json::Value =
-        serde_json::from_str(json).map_err(|e| AppError::internal(format!("{name}: {e}")))?;
+    let bundle = attome_metadata::provision::platform_definition(json)?;
     let entities = bundle["entities"]
         .as_array()
         .ok_or_else(|| AppError::internal(format!("{name}: \"entities\" is not an array")))?;

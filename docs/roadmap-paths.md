@@ -23,7 +23,7 @@ guess.
 | `crates/server/migrations/` | `crates/apps/attome/migrations/` |
 | `crates/server/tests/` | `crates/apps/attome/tests/` |
 | `angular/` | `web/` |
-| `platform-bundles/`, `changesets/platform/` | the same paths (bundles convert to pack changesets) |
+| `changesets/platform/` | the same path |
 | `verticals/<name>/` | `packs/<name>/changesets/` |
 | `crates/trd/` | gone (the trading engine is its own product) |
 

@@ -33,7 +33,7 @@ async fn every_entity_gets_a_default_view_and_full_privilege_set() {
     attome_security::seed::seed_for_tests(db)
         .await
         .expect("attome_security::seed::seed_for_tests");
-    // The 8 `attome_dashboard*` entities/views moved to `platform-bundles/
+    // The 8 `attome_dashboard*` entities/views moved to `changesets/platform/
     // attome-dashboard.json` (D-478), applied at boot by `bundle::
     // apply_platform_definition` before `attome_dashboard::seed::seed` runs
     // (system.rs) — this bare-`DbPool` fixture has no equivalent, so

@@ -2323,45 +2323,31 @@ mod tests {
     }
 
     /// Every compiled platform changeset parses, its checksum verifies in
-    /// Rust (JCS), and folding its operations reproduces exactly the platform
-    /// bundle it was converted from, when there is one — so applying it
-    /// applies that bundle's content (the pure half of the Phase 1.5
-    /// equivalence proof).
+    /// Rust (JCS), and its operations fold; the fixture reader of a lower
+    /// crate folds them to the same definitions.
     #[test]
-    fn every_platform_changeset_reassembles_to_its_bundle() {
+    fn every_platform_changeset_folds() {
         for entry in PLATFORM_CHANGESETS {
             let d = doc(entry.json);
             assert_eq!(d.name, entry.name, "{}", entry.file);
             assert_eq!(d.layer, Layer::Platform);
-            // A changeset written as one (not converted from a bundle) has no
-            // bundle to reproduce: it must still fold.
-            let Some((_, bundle_json)) = crate::changeset::layers::PLATFORM_BUNDLES
-                .iter()
-                .find(|(name, _)| *name == entry.name)
-            else {
-                to_bundle(&d).unwrap_or_else(|e| panic!("{}: {e}", entry.file));
-                continue;
-            };
-            let mut want =
-                crate::bundle::parse_bundle(bundle_json.as_bytes()).expect("bundle parses");
-            let mut got = to_bundle(&d).unwrap_or_else(|e| panic!("{}: {e}", entry.file));
-            // What a changeset does not carry: the bundle's identity and floor.
-            got.name.clone_from(&want.name);
-            got.version.clone_from(&want.version);
-            got.requires = want.requires.clone();
-            got.normalize();
-            want.normalize();
+            let mut folded = to_bundle(&d).unwrap_or_else(|e| panic!("{}: {e}", entry.file));
+            let read = attome_metadata::provision::platform_definition(entry.json)
+                .unwrap_or_else(|e| panic!("{}: {e}", entry.file));
+            let mut read: Bundle =
+                serde_json::from_value(read).unwrap_or_else(|e| panic!("{}: {e}", entry.file));
+            read.requires = folded.requires.clone();
+            read.name.clone_from(&folded.name);
+            read.version.clone_from(&folded.version);
+            folded.normalize();
+            read.normalize();
             assert_eq!(
-                component_counts(&got),
-                component_counts(&want),
+                component_counts(&read),
+                component_counts(&folded),
                 "{}",
                 entry.file
             );
-            assert_eq!(
-                got, want,
-                "{} does not reassemble to its bundle",
-                entry.file
-            );
+            assert_eq!(read, folded, "{} folds two ways", entry.file);
         }
     }
 

@@ -1,4 +1,4 @@
-// Shared helpers for the attome-changeset/v1 tooling (validate, summarize, write-closed).
+// Shared helpers for the attome-changeset/v1 tooling.
 // Plain Node ESM, no dependencies. The schema of record is
 // schemas/attome-changeset-v1.schema.json; this module mirrors its rules without a
 // JSON-Schema library, so the two must change together.

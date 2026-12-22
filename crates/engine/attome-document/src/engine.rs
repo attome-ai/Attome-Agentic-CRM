@@ -61,7 +61,7 @@ impl EngineModel for DocumentModel {
             .merge(crate::esign_seal::routes())
     }
 
-    /// `attome_document` is provisioned by `platform-bundles/attome-document.json`,
+    /// `attome_document` is provisioned by `changesets/platform/0025-attome-document.json`,
     /// applied at boot by `attome-api`'s `system.rs` (D-478). Declaring it
     /// here is what makes `/api/v1/attome_document` apply the same
     /// `MODULE_DOCUMENT` check `routes()` gets from `ModelRegistry` — without

@@ -3,7 +3,7 @@
 //!
 //! **No code-seeded `dashboard_metric_definition` row — same posture
 //! M73's SLA KPIs established (their report queries now ship as `is_report`
-//! rows in `platform-bundles/attome-service.json`, D-478; no metric row ships
+//! rows in `changesets/platform/0040-attome-service.json`, D-478; no metric row ships
 //! with them).** Every engine in this workspace code-seeds an
 //! entity's *schema*, never a *business record* of that entity;
 //! `dashboard_metric_definition` rows are ordinary business records, created

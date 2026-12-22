@@ -7,7 +7,7 @@
 //! `webportal_credential` infrastructure table (migration 0482), and a
 //! portal request is never authorized through a staff `SecurityContext`.
 //!
-//! Phase 1: the two entities (`platform-bundles/attome-portal.json`), the
+//! Phase 1: the two entities (`changesets/platform/0041-attome-portal.json`), the
 //! credential store, the portal admin and provisioning API ([`admin`]), and
 //! the guards that keep generic CRUD from writing the security-relevant fields
 //! ([`guard`]).

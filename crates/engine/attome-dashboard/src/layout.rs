@@ -557,7 +557,7 @@ pub(crate) async fn resolve_tree_attrs(
 /// Builds the `obj` map `validate_body` checks a written node against —
 /// `serde_json::to_value` of the Snapshot* struct itself (every field name
 /// already matches its entity's attribute logicalname 1:1, confirmed against
-/// `platform-bundles/attome-dashboard.json`) with the system-managed/nested keys
+/// `changesets/platform/0044-attome-dashboard.json`) with the system-managed/nested keys
 /// stripped and the structural lookup value (the row's own parent id, not
 /// part of the Snapshot* struct — it's supplied by the caller placing the
 /// node in the tree) inserted under `lookup_field`.
@@ -1081,7 +1081,7 @@ impl std::fmt::Debug for NewDashboardFields {
 /// validator against `attome_dashboard`'s live metadata rather than the deleted
 /// hand-maintained dashboard-type/visibility choice-list constants — one
 /// fewer hand-maintained copy of a choice list
-/// `platform-bundles/attome-dashboard.json` already owns.
+/// `changesets/platform/0044-attome-dashboard.json` already owns.
 pub async fn do_create_from_layout(
     state: &EngineState,
     fields: NewDashboardFields,

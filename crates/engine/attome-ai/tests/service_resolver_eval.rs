@@ -1,7 +1,7 @@
 //! AI2-T1: the service resolver agent's definition and its evaluation
 //! cases, checked without a database or a model.
 //!
-//! - The shipped agent (`platform-bundles/attome-ai-service-agent.json`)
+//! - The shipped agent (`changesets/platform/0065-attome-ai-service-agent.json`)
 //!   names its policy, and the policy is Reversible-capped with limits.
 //! - Every `expected_tool` case in `tests/fixtures/service_resolver.json`
 //!   names at least one tool the policy allows and the registry knows.
@@ -24,8 +24,8 @@ use attome_ai::registry::ActionRegistry;
 use serde_json::Value;
 
 fn bundle() -> Value {
-    serde_json::from_str(include_str!(
-        "../../../../platform-bundles/attome-ai-service-agent.json"
+    attome_metadata::provision::platform_definition(include_str!(
+        "../../../../changesets/platform/0065-attome-ai-service-agent.json"
     ))
     .expect("the bundle parses")
 }

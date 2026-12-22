@@ -13,7 +13,7 @@ import { ReportRunService, ReportRunStatus, isTerminalRun } from '../../services
 export type ReportRunState = 'idle' | 'running' | 'completed' | 'failed' | 'timeout';
 
 /**
- * Hand-coded form for `attome_report`, scaffolded from platform-bundles/attome-report-reports.json's
+ * Hand-coded form for `attome_report`, scaffolded from changesets/platform/0046-attome-report-reports.json's
  * "synthesized (no authored layout)" layout by scripts/bundle-to-form-component.mjs. Same
  * field-rendering approach as the generic dispatcher (<attome-field-input> per
  * schema field), but its own component/template — edit freely; re-running

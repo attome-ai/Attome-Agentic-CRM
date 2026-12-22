@@ -30,7 +30,7 @@
 //! changes to `attome-rules` itself.
 //!
 //! **Entities.** `dashboard_metric_definition` and `dashboard_metric_target` are
-//! built-in metadata (D-366) declared in `platform-bundles/attome-metric.json`
+//! built-in metadata (D-366) declared in `changesets/platform/0043-attome-metric.json`
 //! and applied at boot by `attome-api/src/system.rs` via `bundle::
 //! apply_platform_definition` (D-478 seeds-to-bundles, second pass — the old
 //! `metric_seed.rs` only ever used its `systemuser_id` parameter as
@@ -95,7 +95,7 @@ use attome_server::authz::{Authorized, Privilege};
 
 use crate::auth::{MetricRead, MetricUpdate};
 
-/// Test-fixture equivalent of applying `platform-bundles/attome-metric.json`
+/// Test-fixture equivalent of applying `changesets/platform/0043-attome-metric.json`
 /// against a bare `DbPool` — `user_account` (the `owner_ref` lookup
 /// target) must already be live, i.e. call `attome_security::seed::
 /// seed_for_tests` first. `seed_bundle_for_tests` walks entities and queries
@@ -103,11 +103,10 @@ use crate::auth::{MetricRead, MetricUpdate};
 /// here through `attome_security::reconcile::reconcile_role`, the function the
 /// real platform-bundle apply calls for a role step.
 pub async fn seed_for_tests(db: &attome_db::DbPool) -> Result<(), attome_types::AppError> {
-    let bundle_json = include_str!("../../../../platform-bundles/attome-metric.json");
+    let bundle_json = include_str!("../../../../changesets/platform/0043-attome-metric.json");
     attome_metadata::provision::seed_bundle_for_tests(db, "attome-metric", bundle_json).await?;
 
-    let bundle: serde_json::Value = serde_json::from_str(bundle_json)
-        .map_err(|e| AppError::internal(format!("platform-bundles/attome-metric.json: {e}")))?;
+    let bundle = attome_metadata::provision::platform_definition(bundle_json)?;
     for role in bundle["roles"].as_array().map(Vec::as_slice).unwrap_or(&[]) {
         let desc = attome_security::reconcile::RoleDesc {
             name: role["name"].as_str().unwrap_or_default().to_owned(),

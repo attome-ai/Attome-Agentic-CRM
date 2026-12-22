@@ -95,7 +95,7 @@ fn document_requires(stored: &Value) -> Value {
 }
 
 /// The server's own number for a changeset in its `(layer, scope)` folder:
-/// one more than the sealed changesets there. `write-closed.mjs` renumbers
+/// one more than the sealed changesets there. `attome changeset pull` renumbers
 /// it to the git folder's next number, so it only has to be in `1..=9999`.
 async fn document_seq(conn: &mut PgConnection, row: &ChangesetRow) -> Result<i64, AppError> {
     let sealed: i64 = sqlx::query_scalar(

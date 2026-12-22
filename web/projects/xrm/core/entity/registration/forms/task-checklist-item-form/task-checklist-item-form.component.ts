@@ -8,7 +8,7 @@ import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import type { FieldSchema } from '@attome/xrm';
 
 /**
- * Hand-coded form for `task_checklist_item` (platform-bundles/attome-task-checklist.json), on the shared base
+ * Hand-coded form for `task_checklist_item` (changesets/platform/0060-attome-task-checklist.json), on the shared base
  * form (D-773). One details section with the entity's fields in the bundle's order;
  * the bundle stays the source of truth for the fields themselves.
  */

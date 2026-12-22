@@ -13,7 +13,7 @@ export type BotAnalytics = ApiComponents['schemas']['BotAnalytics'];
  * One row of `ai_capability_pack`, as the ad-hoc list path returns it.
  *
  * `action_ids` is a `text` column holding a JSON array of action ids (the
- * entity ships that way in `platform-bundles/attome-ai-capability-pack.json`),
+ * entity ships that way in `changesets/platform/0017-attome-ai-capability-pack.json`),
  * so it is a string on the wire and goes through `parseJsonIdArray` here like
  * every other JSON-string id list.
  */
@@ -153,7 +153,7 @@ export class AdminAiService {
   /**
    * The assistant's analytics for `[from, to)` (C10 B2b): aggregates only,
    * administrators only. The same seven-day figures ship as metrics in
-   * `platform-bundles/attome-ai-bot-analytics*.json`.
+   * `changesets/platform/*-attome-ai-bot-analytics*.json`.
    */
   botAnalytics(from: string, to: string): Observable<BotAnalytics> {
     return this.sdk.get<BotAnalytics>('/api/v1/admin/ai/bot-analytics', { query: { from, to } });

@@ -4,7 +4,7 @@
 //! REVIEW-2026-09-02 item 11 (seeds-to-bundles, D-478): the 8 entities this
 //! file used to provision imperatively (dashboard, dashboard_version, page,
 //! section, section_breakpoint, widget, variable, parameter) now live in
-//! `platform-bundles/attome-dashboard.json`, applied by `attome-api`'s
+//! `changesets/platform/0044-attome-dashboard.json`, applied by `attome-api`'s
 //! `system.rs` via `changeset::boot::apply_platform_definition` before this crate's
 //! `seed()` runs. Proven a pure no-op against the old imperative code (save
 //! `widget_type`'s deliberately-excluded choice list, see below) by
@@ -13,9 +13,9 @@
 //!
 //! Second pass (D-478): the three sibling seeds this file used to
 //! orchestrate after the bundle — `attome_metric::metric::seed` (now
-//! `platform-bundles/attome-metric.json`, applied by `system.rs` right before
+//! `changesets/platform/0043-attome-metric.json`, applied by `system.rs` right before
 //! this crate's bundle) and `decision_seed`/`scenario_seed` (their seven
-//! entities now live in `platform-bundles/attome-dashboard.json` itself) —
+//! entities now live in `changesets/platform/0044-attome-dashboard.json` itself) —
 //! are gone. Every `Uuid` they took (`systemuser_id`,
 //! `metric_definition_id`, and the ids they threaded between their own
 //! entities) was only ever a lookup *target*, which is `AttributeDef.
@@ -46,7 +46,7 @@
 //! `user_account` — structurally incompatible with a platform
 //! bundle's query containment check, `attome_metadata::provision::
 //! reject_unsafe_default_query_sql`'s single-`FROM`-clause rule; see that
-//! function's doc comment) now live in `platform-bundles/attome-dashboard.json`
+//! function's doc comment) now live in `changesets/platform/0044-attome-dashboard.json`
 //! `queries[]`, applied through the same `reconcile_query` path every other
 //! bundled query uses — which does write a version row on create/update, so
 //! they are immediately executable. Their own inline `ORDER BY` clauses were
@@ -83,7 +83,7 @@ fn choice(choices: &[&str]) -> serde_json::Value {
     serde_json::json!({ "choices": choices, "multi": false })
 }
 
-/// Test-only equivalent of applying `platform-bundles/attome-dashboard.json` —
+/// Test-only equivalent of applying `changesets/platform/0044-attome-dashboard.json` —
 /// this crate's own `tests/seed.rs` calls it (before `seed(db)`) against a
 /// bare `DbPool`, without the full `EngineState`/license ceremony
 /// `changeset::boot::apply_platform_definition` needs (that function lives in
@@ -103,7 +103,7 @@ pub async fn seed_for_tests(db: &DbPool) -> Result<(), AppError> {
     attome_metadata::provision::run_bundle_fixture(
         db,
         "tests:attome-dashboard",
-        include_str!("../../../../platform-bundles/attome-dashboard.json"),
+        include_str!("../../../../changesets/platform/0044-attome-dashboard.json"),
         || seed_for_tests_walk(db),
     )
     .await
@@ -112,12 +112,13 @@ pub async fn seed_for_tests(db: &DbPool) -> Result<(), AppError> {
 async fn seed_for_tests_walk(db: &DbPool) -> Result<(), AppError> {
     use attome_metadata::provision::{ensure_default_query, ensure_entity, ensure_secondary_view};
 
-    let bundle: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../platform-bundles/attome-dashboard.json"
-    ))
-    .map_err(|e| AppError::internal(format!("platform-bundles/attome-dashboard.json: {e}")))?;
+    let bundle = attome_metadata::provision::platform_definition(include_str!(
+        "../../../../changesets/platform/0044-attome-dashboard.json"
+    ))?;
     let entities = bundle["entities"].as_array().ok_or_else(|| {
-        AppError::internal("platform-bundles/attome-dashboard.json: \"entities\" is not an array")
+        AppError::internal(
+            "changesets/platform/0044-attome-dashboard.json: \"entities\" is not an array",
+        )
     })?;
 
     let mut entity_ids = std::collections::HashMap::new();
@@ -227,7 +228,7 @@ async fn seed_for_tests_walk(db: &DbPool) -> Result<(), AppError> {
 /// `dashboard_widget.widget_type`'s choice list, re-synced from the live
 /// widget registry every boot (cheap: one `ensure_attribute` call, itself a
 /// no-op UPDATE when the choice list hasn't changed) — the one field
-/// `platform-bundles/attome-dashboard.json` cannot own, since new widget types
+/// `changesets/platform/0044-attome-dashboard.json` cannot own, since new widget types
 /// register themselves in `widget_registry.rs`, not in the bundle.
 async fn resync_widget_type_choices(db: &DbPool) -> Result<(), AppError> {
     let widget_id = entity_id_by_logicalname(db, "dashboard_widget").await?;

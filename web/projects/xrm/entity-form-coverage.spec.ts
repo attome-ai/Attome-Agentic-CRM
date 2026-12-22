@@ -40,7 +40,7 @@ import { registerVendorSupplierEntityForms } from '@attome/xrm/verticals/vendor-
  * as three separate files (`.ts`, `.html`, `.css`) on the shared base form
  * (D-773). This spec is that rule's enforcement:
  *
- *  1. every entity declared in `platform-bundles/*.json` gets a
+ *  1. every entity declared in `changesets/platform/*.json` gets a
  *     `formComponent` (or `loadFormComponent`) from one of the module registration functions below;
  *  2. every such entity is named in the host app's loader table
  *     (`web/src/app/attome-metadata-form-loaders.ts`) — `ensureLoaded` only runs
@@ -65,12 +65,12 @@ const REGISTRATIONS: ((r: EntityRouteRegistry) => void)[] = [
   registerVendorSupplierEntityForms,
 ];
 
-/** The repository root: the nearest ancestor of the test's cwd holding `platform-bundles/`. */
+/** The repository root: the nearest ancestor of the test's cwd holding `changesets/platform/`. */
 function repoRoot(): string {
   let dir = process.cwd();
-  while (!existsSync(join(dir, 'platform-bundles'))) {
+  while (!existsSync(join(dir, 'changesets', 'platform'))) {
     const parent = dirname(dir);
-    if (parent === dir) throw new Error(`no platform-bundles/ above ${process.cwd()}`);
+    if (parent === dir) throw new Error(`no changesets/platform/ above ${process.cwd()}`);
     dir = parent;
   }
   return dir;
@@ -79,13 +79,17 @@ function repoRoot(): string {
 interface BundleEntity { bundle: string; logicalname: string }
 
 function bundleEntities(root: string): BundleEntity[] {
-  const files = readdirSync(join(root, 'platform-bundles'))
+  const files = readdirSync(join(root, 'changesets', 'platform'))
     .filter(f => f.endsWith('.json'))
-    .map(f => join('platform-bundles', f));
+    .map(f => join('changesets', 'platform', f));
   const out: BundleEntity[] = [];
   for (const file of files) {
-    const bundle = JSON.parse(readFileSync(join(root, file), 'utf8')) as { entities?: { logicalname: string }[] };
-    for (const e of bundle.entities ?? []) out.push({ bundle: file, logicalname: e.logicalname });
+    const changeset = JSON.parse(readFileSync(join(root, file), 'utf8')) as {
+      operations: { op: string; target: { entity?: string } }[];
+    };
+    for (const o of changeset.operations) {
+      if (o.op === 'create_entity' && o.target.entity) out.push({ bundle: file, logicalname: o.target.entity });
+    }
   }
   return out;
 }
@@ -103,7 +107,7 @@ describe('entity form coverage (SYSTEM-CHANGES.md Topic 14)', () => {
   const root = repoRoot();
   const entities = bundleEntities(root);
 
-  it('reads the platform bundles', () => {
+  it('reads the platform changesets', () => {
     expect(entities.length).toBeGreaterThan(100);
   });
 

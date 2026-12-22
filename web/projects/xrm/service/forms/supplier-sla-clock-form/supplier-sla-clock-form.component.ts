@@ -8,7 +8,7 @@ import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import type { FieldSchema } from '@attome/xrm';
 
 /**
- * Hand-coded form for `supplier_sla_clock` (platform-bundles/attome-service-supplier-sla.json), on the shared base
+ * Hand-coded form for `supplier_sla_clock` (changesets/platform/0061-attome-service-supplier-sla.json), on the shared base
  * form (D-773). One details section with the entity's fields in the bundle's order;
  * the bundle stays the source of truth for the fields themselves.
  */

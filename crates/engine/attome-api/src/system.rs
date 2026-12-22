@@ -1114,14 +1114,14 @@ impl EngineSystemBuilder {
         // attome-api/tests/platform_bundle_apply.rs.
         crate::changeset::boot::apply_platform_definition(&state, "attome-audit").await?;
         // REVIEW-2026-09-02 item 11 (seeds-to-bundles, D-478) — pilot
-        // conversion. `platform-bundles/attome-s2s.json` replaces
+        // conversion. `changesets/platform/0021-attome-s2s.json` replaces
         // `attome_s2s::seed::seed`'s imperative provisioning calls; proven a
         // pure no-op against the old seed's output by
         // `attome-api/tests/platform_bundle_apply.rs` before this swap.
         crate::changeset::boot::apply_platform_definition(&state, "attome-s2s").await?;
         // REVIEW-2026-09-02 item 11 (seeds-to-bundles, D-478).
         crate::changeset::boot::apply_platform_definition(&state, "attome-notification").await?;
-        // D-478 (seeds-to-bundles, second pass): `platform-bundles/
+        // D-478 (seeds-to-bundles, second pass): `changesets/platform/
         // attome-metadata-autovalue.json` replaces `attome_metadata::autovalue::seed`,
         // same `attome-metadata-autovalue` watermark key; proven a pure no-op
         // against the old seed by `tests/platform_bundle_apply.rs` first.
@@ -1243,7 +1243,7 @@ impl EngineSystemBuilder {
         crate::changeset::boot::apply_platform_definition(&state, "attome-compliance-legal-matter")
             .await?;
         // Project Management (attome-project) — REVIEW-2026-09-02 item 11
-        // (seeds-to-bundles, D-478): `platform-bundles/attome-project.json`
+        // (seeds-to-bundles, D-478): `changesets/platform/0039-attome-project.json`
         // replaces `attome_project::seed::seed`'s ~2,100 lines of imperative
         // `ensure_entity`/`ensure_attribute`/`ensure_entity_list_views`
         // calls, proven a pure no-op against the old seed's output by
@@ -1289,7 +1289,7 @@ impl EngineSystemBuilder {
         // `risk_ref` lookup attribute onto the already-existing
         // `project_issue` entity (the risk generalization), which needs
         // that entity already registered. REVIEW-2026-09-02 item 11
-        // (seeds-to-bundles): `platform-bundles/attome-grc.json` replaces the
+        // (seeds-to-bundles): `changesets/platform/0042-attome-grc.json` replaces the
         // old imperative seed, verified a pure no-op against it (including
         // the cross-entity `risk_ref` patch) by
         // `attome-api/tests/platform_bundle_apply.rs`.
@@ -1324,7 +1324,7 @@ impl EngineSystemBuilder {
         // onto anything provisioned above, so it has no ordering dependency;
         // placed here only to keep every entity-registering seed call in one
         // block, before `entity_privileges::seed_all` below picks it up.
-        // D-478 second pass: `platform-bundles/attome-api-profiler-finding.json`
+        // D-478 second pass: `changesets/platform/0045-attome-api-profiler-finding.json`
         // replaces `profiler_finding_seed::seed` (which carried no watermark
         // of its own; this key is new).
         crate::changeset::boot::apply_platform_definition(&state, "attome-api-profiler-finding")

@@ -197,11 +197,11 @@ impl EngineModel for ActionModel {
     // D-435, simplified by D-491 — `ai_model` (the AI Model catalog,
     // carrying its own `approval_status`; there is no separate approval
     // entity any more) is metadata-seeded by
-    // `platform-bundles/attome-ai-model-catalog.json` (no Rust seed), so
+    // `changesets/platform/0014-attome-ai-model-catalog.json` (no Rust seed), so
     // generic CRUD on it (`/api/v1/ai_model`) must be gated on
     // MODULE_AI the same way this model's own routes above are (D-383).
     // `ai_agent` (M32 Phase 1, metadata-seeded by
-    // `platform-bundles/attome-ai-agent.json`, applied from `boot.rs`) and
+    // `changesets/platform/0016-attome-ai-agent.json`, applied from `boot.rs`) and
     // `ai_provider`/`ai_personality`/`ai_tone` join it for the
     // identical reason: without this, any of these entities' raw records
     // would stay readable/writable through the generic path on any license
@@ -211,17 +211,17 @@ impl EngineModel for ActionModel {
             "ai_model",
             "ai_agent",
             // D-505 governance policy, metadata-seeded by the same
-            // `platform-bundles/attome-ai-agent.json`.
+            // `changesets/platform/0016-attome-ai-agent.json`.
             "ai_agent_policy",
             // C6 (D-556) capability packs, metadata-seeded by
-            // `platform-bundles/attome-ai-capability-pack.json`. Same reason as
+            // `changesets/platform/0017-attome-ai-capability-pack.json`. Same reason as
             // the policy: a raw record must not be readable/writable through
             // the generic path on a licence holding only MODULE_CORE.
             "ai_capability_pack",
             "ai_provider",
             "ai_personality",
             "ai_tone",
-            // The AI agents' records: `platform-bundles/attome-ai-followup.json`,
+            // The AI agents' records: `changesets/platform/0049-attome-ai-followup.json`,
             // `-collections`, `-meeting` and `-work-share`.
             "ai_followup_rule",
             "ai_collection_rule",

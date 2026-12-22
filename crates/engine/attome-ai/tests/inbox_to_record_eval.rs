@@ -1,7 +1,7 @@
 //! AI3-T1: the inbox-to-record agent's definition and its evaluation cases,
 //! checked without a database or a model.
 //!
-//! - The shipped agent (`platform-bundles/attome-ai-inbox-agent.json`) names
+//! - The shipped agent (`changesets/platform/0067-attome-ai-inbox-agent.json`) names
 //!   its policy, and the policy has limits.
 //! - The only Consequential tool the policy allows is the acknowledgement
 //!   (`email.send`), which waits for a person's approval or its undo window.
@@ -30,8 +30,8 @@ use serde_json::Value;
 const CONTACT: [&str; 1] = ["email.send"];
 
 fn bundle() -> Value {
-    serde_json::from_str(include_str!(
-        "../../../../platform-bundles/attome-ai-inbox-agent.json"
+    attome_metadata::provision::platform_definition(include_str!(
+        "../../../../changesets/platform/0067-attome-ai-inbox-agent.json"
     ))
     .expect("the bundle parses")
 }

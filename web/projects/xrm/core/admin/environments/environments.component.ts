@@ -18,6 +18,7 @@ export interface LedgerRow {
   status: string;
   source: string;
   approval_ref: string | null;
+  backup_ref?: string | null;
   applied_count: number;
   error_message: string | null;
   created_at: string;
@@ -33,6 +34,8 @@ export interface PlannedOp {
   action: string;
   reason?: string;
   risky: boolean;
+  /** What stays when this operation is undone. */
+  undo_leaves?: string;
 }
 
 /** One changeset of a plan. */
@@ -88,12 +91,32 @@ export function planCounts(plan: ChangesetPlan): Record<string, number> {
   return counts;
 }
 
+/** One line of a plan's attention lists. */
+export interface PlanNote { key: string; what: string; note: string }
+
+/** The operations of `plan` that remove something, and those an undo cannot take back whole. Pure. */
+export function planNotes(plan: ChangesetPlan): { removes: PlanNote[]; stays: PlanNote[] } {
+  const removes: PlanNote[] = [];
+  const stays: PlanNote[] = [];
+  for (const cs of plan.changesets) {
+    for (const phase of cs.phases) {
+      for (const op of phase.operations) {
+        if (op.action === 'noop') continue;
+        const names = Object.values(op.target).filter(v => typeof v === 'string').join('.');
+        const line = { key: `${cs.changeset_id}:${op.seq}`, what: `${op.op} ${names}`.trim() };
+        if (op.action === 'retire' || op.phase === 'contract') removes.push({ ...line, note: op.reason ?? '' });
+        if (op.undo_leaves) stays.push({ ...line, note: op.undo_leaves });
+      }
+    }
+  }
+  return { removes, stays };
+}
+
 type Tab = 'history' | 'waiting' | 'compare';
 
 /**
  * A22-T5 — `/xrm/admin/environments`: what was promoted into this
- * deployment (the changeset ledger, newest first), what waits for a second
- * administrator's approval, and a comparison: drop the changeset files of
+ * deployment (the changeset ledger, newest first), what waits for approval, and a comparison: drop the changeset files of
  * the configuration to promote and see, without applying anything, what
  * each would create, change, retire or be blocked by here.
  */
@@ -126,6 +149,11 @@ export class EnvironmentsComponent implements OnInit {
   readonly counts = computed(() => {
     const plan = this.plan();
     return plan ? planCounts(plan) : {};
+  });
+
+  readonly notes = computed(() => {
+    const plan = this.plan();
+    return plan ? planNotes(plan) : { removes: [], stays: [] };
   });
 
   ngOnInit(): void {

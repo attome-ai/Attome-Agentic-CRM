@@ -8,7 +8,7 @@ import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import type { FieldSchema } from '@attome/xrm';
 
 /**
- * Hand-coded form for `grc_regulatory_change` (platform-bundles/attome-grc-regulatory-change.json), on the shared base
+ * Hand-coded form for `grc_regulatory_change` (changesets/platform/0057-attome-grc-regulatory-change.json), on the shared base
  * form (D-773). One details section with the entity's fields in the bundle's order;
  * the bundle stays the source of truth for the fields themselves.
  */

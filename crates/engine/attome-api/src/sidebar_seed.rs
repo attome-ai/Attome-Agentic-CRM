@@ -388,14 +388,14 @@ async fn retire_admin_link(db: &DbPool, sidebar_id: Uuid) -> Result<(), AppError
 // `ai_provider` entity, and a new top-level "Master List" group (order
 // 49, no `module_key` — reusable core reference data, not AI-specific) with
 // an "Authentication Types" child for `authentication_type`. Both
-// entities are metadata-seeded by their own `platform-bundles/*.json`, no
+// entities are metadata-seeded by their own `changesets/platform/*.json`, no
 // bespoke Angular components. Icons (`la-server`, `la-list-ul`, `la-key`)
 // already exist elsewhere in Angular source and the committed Line Awesome
 // subset.
 // Bumped 9 -> 10: added "Personalities"/"Tones" children under "ai" for the
 // new `ai_personality`/`ai_tone` entities (`ai_agent`'s
 // many-to-many persona/tone relationships, D-455 join tables). Both entities
-// are metadata-seeded by their own `platform-bundles/*.json`, no bespoke
+// are metadata-seeded by their own `changesets/platform/*.json`, no bespoke
 // Angular components. Icons (`la-user-friends`, `la-comments`) already exist
 // elsewhere in Angular source and the committed Line Awesome subset.
 // Bumped 10 -> 11: `ai_model` was renamed to `ai_model_approval`
@@ -1158,7 +1158,7 @@ async fn seed_body(db: &DbPool) -> Result<(), AppError> {
 
     // Basic Units U8 — the state-model editor. Its routes are
     // `Authorized<Admin>`, so the row is linked to `system.admin`
-    // (declared by `platform-bundles/attome-security.json`, applied before
+    // (declared by `changesets/platform/0023-attome-security.json`, applied before
     // this seed) and hidden from everyone else.
     let state_models = upsert_sidebar(
         db,
@@ -1767,7 +1767,7 @@ async fn seed_body(db: &DbPool) -> Result<(), AppError> {
     )
     .await?;
     // Points at the *generic* entity list for workflow_definition
-    // (registered by `platform-bundles/attome-workflow.json`), not a bespoke admin screen —
+    // (registered by `changesets/platform/0003-attome-workflow.json`), not a bespoke admin screen —
     // workflows browse and edit through the same metadata-driven list/form
     // pages as every other entity. Creating one still needs the node canvas,
     // so that list's "New" navigates to /xrm/admin/workflow/definitions/new

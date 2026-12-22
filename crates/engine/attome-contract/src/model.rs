@@ -32,13 +32,13 @@ impl EngineModel for ContractModel {
     }
 
     fn owned_entities(&self) -> &'static [&'static str] {
-        // `platform-bundles/attome-contract.json`.
+        // `changesets/platform/0054-attome-contract.json`.
         &[
             "contract_version",
             "contract_comparison",
             "contract_import",
             "contract_playbook_rule",
-            // `platform-bundles/attome-contract-counterparty.json`.
+            // `changesets/platform/0059-attome-contract-counterparty.json`.
             "counterparty_match_proposal",
         ]
     }

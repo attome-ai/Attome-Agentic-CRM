@@ -8,7 +8,7 @@ import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import type { FieldSchema } from '@attome/xrm';
 
 /**
- * Hand-coded form for `ai_payment_promise` (platform-bundles/attome-ai-collections.json), on the shared base
+ * Hand-coded form for `ai_payment_promise` (changesets/platform/0050-attome-ai-collections.json), on the shared base
  * form (D-773). One details section with the entity's fields in the bundle's order;
  * the bundle stays the source of truth for the fields themselves.
  */

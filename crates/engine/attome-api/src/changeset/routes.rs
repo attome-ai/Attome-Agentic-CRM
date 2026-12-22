@@ -160,7 +160,7 @@ pub struct ChangesetDetail {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct CloseResponse {
     /// The `attome-changeset/v1` document; write it into the repository with
-    /// `node scripts/changesets/write-closed.mjs --dir <folder>`.
+    /// `attome changeset pull --dir <folder>`.
     #[schema(value_type = Object)]
     pub changeset: Value,
     /// Plain-language review text (the same wording as

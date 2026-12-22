@@ -8,7 +8,7 @@ import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import type { FieldSchema } from '@attome/xrm';
 
 /**
- * Hand-coded form for `queue` (platform-bundles/attome-project-queue.json), on the shared base
+ * Hand-coded form for `queue` (changesets/platform/0075-attome-project-queue.json), on the shared base
  * form (D-773). One details section with the entity's fields in the bundle's order;
  * the bundles stay the source of truth for the fields themselves.
  */

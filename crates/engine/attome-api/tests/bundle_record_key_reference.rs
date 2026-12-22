@@ -47,22 +47,22 @@ const THROWAWAY_JWT_SECRET: &str = "test-only-throwaway-secret-do-not-use-in-pro
 const DEV_PROVIDER_ID: &str = "01a08fc8-9a40-740d-839e-63b354325dee";
 
 const MODEL_DATA: &str =
-    include_str!("../../../../platform-bundles/attome-ai-model-catalog-data.json");
+    include_str!("../../../../changesets/platform/0015-attome-ai-model-catalog-data.json");
 
 /// Every bundle the model scaffold depends on, in `boot.rs`'s order, up to
 /// and including the `attome-ai-model-catalog` schema bundle.
 const PREREQUISITES: &[(&str, &str)] = &[
     (
         "attome-ai-provider",
-        include_str!("../../../../platform-bundles/attome-ai-provider.json"),
+        include_str!("../../../../changesets/platform/0012-attome-ai-provider.json"),
     ),
     (
         "attome-ai-provider-data",
-        include_str!("../../../../platform-bundles/attome-ai-provider-data.json"),
+        include_str!("../../../../changesets/platform/0013-attome-ai-provider-data.json"),
     ),
     (
         "attome-ai-model-catalog",
-        include_str!("../../../../platform-bundles/attome-ai-model-catalog.json"),
+        include_str!("../../../../changesets/platform/0014-attome-ai-model-catalog.json"),
     ),
 ];
 
@@ -215,7 +215,9 @@ async fn test_system() -> Option<EngineSystem> {
 
 /// Applies `json` as a selection: what it leaves out stays.
 async fn apply_document(state: &EngineState, json: &str) -> Result<(), attome_types::AppError> {
-    let mut bundle: Bundle = serde_json::from_str(json).expect("bundle JSON");
+    let definition =
+        attome_metadata::provision::platform_definition(json).expect("a platform definition");
+    let mut bundle: Bundle = serde_json::from_value(definition).expect("bundle JSON");
     bundle.partial = true;
     attome_api::changeset::promotion::apply_configuration(state, &bundle, false)
         .await
@@ -233,7 +235,8 @@ async fn apply_prerequisites(state: &EngineState) {
 /// `attome-ai-model-catalog-data.json` with its one row's `provider_ref`
 /// replaced, serialized back to bundle JSON.
 fn model_data_with_provider_ref(provider_ref: Value, row_name: &str) -> String {
-    let mut bundle: Value = serde_json::from_str(MODEL_DATA).expect("model data is JSON");
+    let mut bundle =
+        attome_metadata::provision::platform_definition(MODEL_DATA).expect("model data is JSON");
     let row = &mut bundle["record_sets"][0]["rows"][0];
     row["provider_ref"] = provider_ref;
     row["name"] = json!(row_name);

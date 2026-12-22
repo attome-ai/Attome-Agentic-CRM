@@ -210,9 +210,11 @@ async fn snapshot(db: &PgPool) -> Snapshot {
 
     // Every platform record set's rows: id (derived from the key) and key.
     let mut records = BTreeMap::new();
-    for (name, json) in attome_api::changeset::layers::PLATFORM_BUNDLES {
-        let bundle: attome_api::bundle::Bundle =
-            serde_json::from_str(json).expect("platform bundle parses");
+    for entry in attome_api::changeset::platform_index::PLATFORM_CHANGESETS {
+        let name = entry.name;
+        let document =
+            attome_api::changeset::boot::parse_compiled(entry).expect("platform changeset parses");
+        let bundle = attome_api::changeset::plan::to_bundle(&document).expect("folds");
         for rs in &bundle.record_sets {
             assert!(
                 rs.entity

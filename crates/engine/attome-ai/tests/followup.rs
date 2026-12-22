@@ -96,8 +96,8 @@ async fn reminders(state: &EngineState, owner: Uuid) -> i64 {
 /// The shipped rule entity carries every field the run and the actions read.
 #[test]
 fn ai4_rule_entity_is_provisioned() {
-    let bundle: Value = serde_json::from_str(include_str!(
-        "../../../../platform-bundles/attome-ai-followup.json"
+    let bundle: Value = attome_metadata::provision::platform_definition(include_str!(
+        "../../../../changesets/platform/0049-attome-ai-followup.json"
     ))
     .expect("bundle parses");
     let entity = bundle["entities"]
