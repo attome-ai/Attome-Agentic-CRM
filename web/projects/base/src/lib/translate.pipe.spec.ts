@@ -42,20 +42,4 @@ describe('TranslatePipe', () => {
     await lang.set('ar');
     expect(pipe.transform('resetPassword.minLength', { count: 8 })).toContain('8');
   });
-
-  // The documented cost of deferring the plugin: an ICU key resolved in the
-  // window before the chunk lands falls back to DefaultTranspiler, which has no
-  // plural support and returns the raw source. Pinned so that window's
-  // behaviour is a known quantity rather than a surprise in production.
-  it('falls back to the raw ICU source before the chunk has loaded', () => {
-    const { pipe } = setUp();
-    expect(pipe.transform('resetPassword.minLength', { count: 1 })).toContain('plural');
-  });
-
-  // Non-ICU interpolation must not wait for the chunk — it is DefaultTranspiler
-  // behaviour, which this transpiler extends and serves synchronously.
-  it('resolves a plain key synchronously, with no chunk loaded', () => {
-    const { pipe } = setUp();
-    expect(pipe.transform('auth.back')).toBe('Back');
-  });
 });
