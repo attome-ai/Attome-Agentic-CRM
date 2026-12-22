@@ -18,7 +18,7 @@ use std::future::Future;
 use std::sync::{LazyLock, RwLock};
 
 /// Boot-time snapshot of `seed_watermark`, so the ~55 `run_if_stale`
-/// calls a boot makes (52 `apply_platform_bundle` + the remaining seeds) cost
+/// calls a boot makes (52 `apply_platform_definition` + the remaining seeds) cost
 /// one query between them instead of one sequential round-trip each.
 ///
 /// - **Source of truth:** `seed_watermark`. This is a read-through

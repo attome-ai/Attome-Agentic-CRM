@@ -212,12 +212,11 @@ impl EngineSystem {
             .merge(crate::exchange_rates::routes())
             .merge(crate::sandboxes::routes())
             .merge(
-                // P-environment-promotion: the bundle engine's admin surface
-                // (export / plan / apply / status / drift) and the break-glass
-                // window — `system.admin`-gated, under the one `/admin/metadata`
+                // The configuration's admin surface (export / drift / pull,
+                // packages) and the break-glass window — `system.admin`-gated, under the one `/admin/metadata`
                 // prefix the authoring gate exempts.
                 crate::bundle::routes::routes()
-                    .merge(crate::bundle::break_glass::routes())
+                    .merge(crate::break_glass::routes())
                     .layer(middleware::from_fn_with_state(
                         self.state.clone(),
                         attome_security::strict_authz::strict_authz,
@@ -1088,7 +1087,7 @@ impl EngineSystemBuilder {
 
         // Loaded here, ahead of the platform-bundle applies below, not in its
         // original later position (next to the audit-signer/security-resolver
-        // wiring): `apply_platform_bundle` checks each bundle's
+        // wiring): `apply_platform_definition` checks each bundle's
         // `requires.modules` against `state.modules.load_full()` (D-478), and
         // `EngineState::new` seeds that field with `ModuleSet::core_only()`
         // (zero module bits) until this runs. With the load left later, every
@@ -1134,7 +1133,7 @@ impl EngineSystemBuilder {
         // attributes, queries, views, and both `privilege` rows)
         // applies from here, not from inside `attome-security` itself — that
         // crate sits below `attome-api` in the dependency graph, so it cannot
-        // call `apply_platform_bundle` without creating a cycle. Nothing runs
+        // call `apply_platform_definition` without creating a cycle. Nothing runs
         // after it for this crate: `attome_security::seed::seed` is gone, its two
         // `ensure_privilege` calls having been duplicates of what this bundle
         // declares, and its bootstrap-admin grant now belonging to
@@ -2152,7 +2151,7 @@ impl EngineSystemBuilder {
         // P-environment-promotion §5 step 20 — this deployment's own
         // configuration hash, computed once here (after every seed/backfill
         // above has had its chance to change metadata) and again after every
-        // successful bundle apply (`bundle::apply::run_apply_job`). Best-
+        // successful changeset apply (`changeset::apply`). Best-
         // effort: a failed export must never fail boot over a read-only
         // diagnostic value — `/version` simply keeps its release-version
         // fallback until the next successful computation.
@@ -2168,36 +2167,35 @@ impl EngineSystemBuilder {
             ),
         }
 
-        // P-environment-promotion §5 step 23 — pull a signed bundle by
-        // reference at first boot (the F273 loader, generalized). Runs only
-        // when `deployment.bundle_ref` is configured, and only when this
-        // deployment has never successfully applied a bundle before — a
-        // restart must never silently re-apply on every boot (F273's own
-        // semantics). `sync` itself still requires approval on a
-        // production-profile deployment (it queues through the same gated
-        // apply path `POST …/import?mode=apply` uses), so this is "notice
-        // and plan", not "apply unattended", on that profile. Best-effort:
-        // a failed pull must not fail boot — logged, and the admin `POST
-        // …/metadata/sync` route (or another boot) can retry it.
+        // Pull the signed configuration `deployment.bundle_ref` names at first
+        // start only: once one was planned here, a restart never applies it
+        // again (`POST /api/v1/admin/metadata/sync` checks on demand). On the
+        // production profile it is planned, not applied: an administrator
+        // applies it like any change. Best-effort: a failed pull never fails
+        // boot.
         if state.base.config.deployment.bundle_ref.is_some() {
-            match crate::bundle::ledger::latest_succeeded(&state.base.db).await {
-                Ok(Some(row)) => tracing::info!(
-                    plan_id = %row.id,
-                    "deployment.bundle_ref is configured but a bundle has already been applied; \
-                     skipping the first-boot pull (use POST /api/v1/admin/metadata/sync to re-check)"
+            let known = crate::changeset::ledger::any_in_scope(
+                &state.base.db,
+                crate::changeset::from_state::PROMOTION_SCOPE,
+            )
+            .await;
+            match known {
+                Ok(true) => tracing::info!(
+                    "deployment.bundle_ref is set and a configuration was already planned here; \
+                     skipping the first-start pull (POST /api/v1/admin/metadata/sync checks again)"
                 ),
-                Ok(None) => match crate::bundle::pull::sync(&state, None).await {
+                Ok(false) => match crate::bundle::pull::sync(&state, None).await {
                     Ok(outcome) => {
-                        tracing::info!(?outcome, "first-boot bundle pull completed")
+                        tracing::info!(?outcome, "first-start configuration pull completed");
                     }
                     Err(error) => tracing::warn!(
                         %error,
-                        "first-boot bundle pull failed; the deployment will boot without it"
+                        "first-start configuration pull failed; the deployment starts without it"
                     ),
                 },
                 Err(error) => tracing::warn!(
                     %error,
-                    "could not check for an already-applied bundle; skipping the first-boot pull"
+                    "could not check for an earlier configuration; skipping the first-start pull"
                 ),
             }
         }

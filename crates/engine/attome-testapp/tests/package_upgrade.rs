@@ -42,19 +42,24 @@ fn package(
     package
 }
 
+/// Runs the queued changeset `accepted` names, as the worker does.
+async fn run(app: &TestApp, accepted: &Value) {
+    let ids: Vec<Uuid> = serde_json::from_value(accepted["apply_ids"].clone()).unwrap();
+    attome_api::changeset::apply::run_apply_job(&app.state, &ids)
+        .await
+        .unwrap();
+}
+
 async fn apply(app: &TestApp, plan: &Value) {
-    let plan_id: Uuid = plan["plan_id"].as_str().unwrap().parse().unwrap();
     let (status, queued) = app
         .request(
             Method::POST,
-            "/api/v1/admin/metadata/import?mode=apply",
-            Some(json!({ "plan_id": plan_id })),
+            "/api/v1/admin/packages/install",
+            Some(json!({ "install_id": plan["install_id"] })),
         )
         .await;
     assert_eq!(status, StatusCode::ACCEPTED, "{queued}");
-    attome_api::bundle::apply::run_apply_job(&app.state, plan_id)
-        .await
-        .unwrap();
+    run(app, &queued["apply"]).await;
 }
 
 // feature: T8
@@ -204,10 +209,7 @@ fn a_managed_package_upgrades_drifts_and_uninstalls() {
             .await;
         assert_eq!(status, StatusCode::OK, "{gone}");
         assert_eq!(gone["unlocked"], 1, "{gone}");
-        let plan_id: Uuid = gone["apply"]["plan_id"].as_str().unwrap().parse().unwrap();
-        attome_api::bundle::apply::run_apply_job(&app.state, plan_id)
-            .await
-            .unwrap();
+        run(&app, &gone["apply"]).await;
         let active: bool =
             sqlx::query_scalar("SELECT is_active FROM entity_info WHERE logicalname = $1")
                 .bind(&owned)

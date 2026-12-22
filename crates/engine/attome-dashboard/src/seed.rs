@@ -5,7 +5,7 @@
 //! file used to provision imperatively (dashboard, dashboard_version, page,
 //! section, section_breakpoint, widget, variable, parameter) now live in
 //! `platform-bundles/attome-dashboard.json`, applied by `attome-api`'s
-//! `system.rs` via `bundle::apply_platform_bundle` before this crate's
+//! `system.rs` via `changeset::boot::apply_platform_definition` before this crate's
 //! `seed()` runs. Proven a pure no-op against the old imperative code (save
 //! `widget_type`'s deliberately-excluded choice list, see below) by
 //! `attome-api/tests/platform_bundle_apply.rs`'s
@@ -86,7 +86,7 @@ fn choice(choices: &[&str]) -> serde_json::Value {
 /// Test-only equivalent of applying `platform-bundles/attome-dashboard.json` —
 /// this crate's own `tests/seed.rs` calls it (before `seed(db)`) against a
 /// bare `DbPool`, without the full `EngineState`/license ceremony
-/// `bundle::apply_platform_bundle` needs (that function lives in
+/// `changeset::boot::apply_platform_definition` needs (that function lives in
 /// `attome-api`, a heavier dev-dependency than this crate's existing
 /// lightweight fixtures carry — same reasoning as `attome_project::seed::
 /// seed_for_tests`'s own doc comment). Walks the bundle's `entities`/
@@ -250,7 +250,7 @@ async fn resync_widget_type_choices(db: &DbPool) -> Result<(), AppError> {
 }
 
 /// Bump whenever `seed_body` changes. Distinct from the `"attome-dashboard"`
-/// watermark key `bundle::apply_platform_bundle` now owns for this crate's
+/// watermark key `changeset::boot::apply_platform_definition` now owns for this crate's
 /// entity provisioning (`system.rs`'s call site) — this key covers only
 /// what's still imperative here: the widget_type resync. Reusing the bundle's own key would silently share one
 /// watermark row between two unrelated gates.
@@ -270,7 +270,7 @@ pub const SEED_VERSION: &str = "4";
 /// newly-registered widget type actually reach the database. Hashing the
 /// registry's `type_id`s into the watermark means registering a new widget
 /// type changes the watermark by itself, no human bump required (the same
-/// "hash the input" idea `apply_platform_bundle` uses for its own content
+/// "hash the input" idea `apply_platform_definition` uses for its own content
 /// hash). `SEED_VERSION` is still hashed in first so a deliberate human bump
 /// (e.g. a change to `seed_body`'s non-widget-registry logic) keeps working.
 fn residual_seed_version() -> String {

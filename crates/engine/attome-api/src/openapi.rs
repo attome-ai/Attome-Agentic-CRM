@@ -64,7 +64,7 @@ pub fn openapi_document() -> utoipa::openapi::OpenApi {
         (crate::exchange_rates::openapi_fragment(), "core"),
         (crate::sandboxes::openapi_fragment(), "core"),
         (crate::bundle::routes::openapi_fragment(), "core"),
-        (crate::bundle::break_glass::openapi_fragment(), "core"),
+        (crate::break_glass::openapi_fragment(), "core"),
         // Solution 7 Phase 1 (D-785) — changeset authoring.
         (crate::changeset::routes::openapi_fragment(), "core"),
         (crate::changeset::apply_routes::openapi_fragment(), "core"),

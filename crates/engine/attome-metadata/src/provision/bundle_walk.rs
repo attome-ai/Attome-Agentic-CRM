@@ -2,7 +2,7 @@
 //!
 //! D-478 moved platform-owned entity/attribute/query/view provisioning out
 //! of imperative `*_seed.rs` code and into `platform-bundles/*.json`,
-//! applied at boot by `attome_server::bundle::apply_platform_bundle`. That
+//! applied at boot by `attome_api::changeset::boot::apply_platform_definition`. That
 //! function needs a full `EngineState` (license, registry, pub/sub) and lives
 //! in `attome-server`, which every engine crate sits *below* — so an engine's
 //! own DB-backed tests, which historically called `seed(db)` against a bare

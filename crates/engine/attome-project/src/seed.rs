@@ -3,7 +3,7 @@
 //! `ensure_attribute`/`ensure_entity_list_views`, one call per field, ~2,100
 //! lines). That content now lives in `platform-bundles/attome-project.json`,
 //! applied at boot by `attome-api/src/system.rs` via `bundle::
-//! apply_platform_bundle` — proven a pure no-op against the old imperative
+//! apply_platform_definition` — proven a pure no-op against the old imperative
 //! seed's live output by `attome-api/tests/platform_bundle_apply.rs`
 //! (`project_platform_bundle_is_a_pure_noop_against_the_old_seed`)
 //! before the swap-over.
@@ -62,7 +62,7 @@ pub async fn seed_utilization(db: &DbPool) -> Result<(), AppError> {
 /// Test-only equivalent of the old `seed(db)` — this crate's own
 /// `tests/{capacity,portfolio_program,rollup,seed}.rs` call it directly
 /// against a bare `DbPool`, without the full `EngineState`/license ceremony
-/// `bundle::apply_platform_bundle` needs (that function lives in
+/// `changeset::boot::apply_platform_definition` needs (that function lives in
 /// `attome-api`, which would be a heavier dev-dependency than these
 /// lightweight tests currently carry, and a different config shape than
 /// their existing `minimal_config()` helpers build). This walks

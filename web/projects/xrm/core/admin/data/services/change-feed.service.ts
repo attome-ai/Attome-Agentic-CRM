@@ -20,7 +20,7 @@ export type ChangeFeedPage  = ApiComponents['schemas']['CursorPage_ChangeFeedEnt
 
 /** Every `ChangeKind` wire value, in the order `changes_admin.rs` lists them. */
 export const CHANGE_KINDS: readonly ChangeKind[] = [
-  'metadata', 'bundle', 'query', 'workflow', 'dashboard',
+  'metadata', 'changeset', 'query', 'workflow', 'dashboard',
   'content', 'license', 'security', 'ai', 'settings',
 ];
 

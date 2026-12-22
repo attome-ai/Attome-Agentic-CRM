@@ -28,7 +28,7 @@
 //!   customer may add fields there, as their own layer); the fields it adds
 //!   to entities it does not own are `locked`. The preview records them
 //!   against its plan ([`record_pending`]) and a successful apply of that
-//!   plan writes them to `metadata_lock` ([`install_locks`]), which the admin
+//!   plan writes them to `metadata_lock` ([`mark_installed`]), which the admin
 //!   metadata routes enforce (`attome_model::guard`). A newer version
 //!   arrives through a bundle apply, which those routes do not guard.
 //! - T8-T3: [`three_way`] merges an upgrade (the installed version, the new
@@ -233,21 +233,15 @@ fn files_digest(files: &BTreeMap<String, String>) -> Value {
     Value::Object(digests)
 }
 
-/// T3-T2: stores a previewed package's files against its plan, so the plan's
-/// apply makes them the package's served files. Replaces what the plan had.
+/// T3-T2: stores a planned package's files with its install, so they are
+/// what the package serves once it is installed.
 pub async fn stage_files(
-    db: &attome_db::DbPool,
-    plan_ref: uuid::Uuid,
+    tx: &mut attome_db::Tx<'_>,
+    install: uuid::Uuid,
     manifest: &Manifest,
     files: &[(String, Vec<u8>)],
 ) -> Result<(), attome_types::AppError> {
     use attome_types::AppError;
-    let mut tx = attome_db::tx::begin(db).await?;
-    sqlx::query("DELETE FROM package_file WHERE plan_ref = $1")
-        .bind(plan_ref)
-        .execute(&mut *tx)
-        .await
-        .map_err(AppError::internal)?;
     for (path, bytes) in files {
         let (sha256, integrity) = file_digest(bytes);
         let content_type = content_type_of(path)
@@ -256,7 +250,7 @@ pub async fn stage_files(
             "INSERT INTO package_file (plan_ref, package_id, version, path, content_type, sha256, \
                  integrity, size_bytes, body) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
-        .bind(plan_ref)
+        .bind(install)
         .bind(&manifest.id)
         .bind(&manifest.version)
         .bind(path)
@@ -265,11 +259,11 @@ pub async fn stage_files(
         .bind(&integrity)
         .bind(i32::try_from(bytes.len()).unwrap_or(i32::MAX))
         .bind(bytes)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(AppError::internal)?;
     }
-    attome_db::tx::commit(tx).await
+    Ok(())
 }
 
 /// A package file as served.
@@ -281,8 +275,8 @@ pub struct ServedFile {
     pub body: Vec<u8>,
 }
 
-/// T3-T2: `path` of package `package_id` as its newest applied plan carries
-/// it, unless that install was since uninstalled; `None` when there is none.
+/// T3-T2: `path` of package `package_id` as its installed version carries
+/// it; `None` when the package is not installed or has no such file.
 /// With `with_body` false the body is left empty (a lookup of the digest).
 pub async fn installed_file(
     db: &attome_db::DbPool,
@@ -293,11 +287,10 @@ pub async fn installed_file(
     sqlx::query_as(
         "SELECT f.content_type, f.sha256, f.integrity, \
                 CASE WHEN $3 THEN f.body ELSE ''::bytea END AS body \
-           FROM package_file f JOIN metadata_bundle_plan p ON p.id = f.plan_ref \
-          WHERE f.package_id = $1 AND f.path = $2 AND p.status = 'succeeded' \
-            AND NOT EXISTS (SELECT 1 FROM package_install i \
-                             WHERE i.plan_ref = f.plan_ref AND i.uninstalled_at IS NOT NULL) \
-          ORDER BY p.finished_at DESC NULLS LAST, p.created_at DESC LIMIT 1",
+           FROM package_file f JOIN package_install i ON i.plan_ref = f.plan_ref \
+          WHERE f.package_id = $1 AND f.path = $2 \
+            AND i.installed_at IS NOT NULL AND i.uninstalled_at IS NULL \
+          ORDER BY i.installed_at DESC LIMIT 1",
     )
     .bind(package_id)
     .bind(path)
@@ -507,20 +500,24 @@ pub fn check_extension_points(
         .collect()
 }
 
-/// Records what a managed package will lock once `plan_id` applies, with
-/// its manifest (T8-T3: upgrade, drift and uninstall read it back).
+/// Records a planned install: what a managed package will lock once it
+/// applies, its manifest and its bundle (T8-T3: upgrade, drift and uninstall
+/// read them back), and the changeset that installs it, if it needs one.
 pub async fn record_pending(
-    db: &attome_db::DbPool,
-    plan_id: uuid::Uuid,
+    tx: &mut attome_db::Tx<'_>,
+    install: uuid::Uuid,
+    changeset: Option<uuid::Uuid>,
     manifest: &Manifest,
     locks: &[PackageLock],
+    bundle: &Bundle,
 ) -> Result<(), attome_types::AppError> {
     sqlx::query(
-        "INSERT INTO package_install (plan_ref, package_id, version, mode, locks, manifest) \
-         VALUES ($1, $2, $3, $4, $5, $6) \
-         ON CONFLICT (plan_ref) DO UPDATE SET locks = EXCLUDED.locks, manifest = EXCLUDED.manifest",
+        "INSERT INTO package_install \
+             (plan_ref, changeset_id, package_id, version, mode, locks, manifest, bundle) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
-    .bind(plan_id)
+    .bind(install)
+    .bind(changeset)
     .bind(&manifest.id)
     .bind(&manifest.version)
     .bind(match manifest.mode {
@@ -529,27 +526,51 @@ pub async fn record_pending(
     })
     .bind(serde_json::to_value(locks).map_err(attome_types::AppError::internal)?)
     .bind(serde_json::to_value(manifest).map_err(attome_types::AppError::internal)?)
-    .execute(db)
+    .bind(serde_json::to_value(bundle).map_err(attome_types::AppError::internal)?)
+    .execute(&mut **tx)
     .await
     .map_err(attome_types::AppError::internal)?;
     Ok(())
 }
 
-/// After `plan_id` applied: writes its package's locks, once. A plan that
-/// is not a package's does nothing. T8-T3: an upgrade's apply supersedes
-/// the version it replaces (`data_choice = 'upgraded'`) and drops the locks
-/// that version set and this one does not.
-pub async fn install_locks(
+/// After `changeset` applied: marks the package it installs, if any,
+/// installed. Runs before the changeset is marked applied, so a failure here
+/// is retried with it.
+pub(crate) async fn changeset_applied(
     db: &attome_db::DbPool,
-    plan_id: uuid::Uuid,
-) -> Result<usize, attome_types::AppError> {
+    changeset: uuid::Uuid,
+) -> Result<(), attome_types::AppError> {
+    let pending: Option<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT plan_ref FROM package_install \
+          WHERE changeset_id = $1 AND installed_at IS NULL",
+    )
+    .bind(changeset)
+    .fetch_optional(db)
+    .await
+    .map_err(attome_types::AppError::internal)?;
+    let Some(install) = pending else {
+        return Ok(());
+    };
     let mut tx = attome_db::tx::begin(db).await?;
+    let locks = mark_installed(&mut tx, install).await?;
+    attome_db::tx::commit(tx).await?;
+    tracing::info!(%install, %changeset, locks, "package installed");
+    Ok(())
+}
+
+/// Marks `install` installed and writes its package's locks, once. The
+/// version it replaces is closed (`data_choice = 'upgraded'`) and loses the
+/// locks this one does not set.
+pub async fn mark_installed(
+    tx: &mut attome_db::Tx<'_>,
+    install: uuid::Uuid,
+) -> Result<usize, attome_types::AppError> {
     let row: Option<(serde_json::Value, String)> = sqlx::query_as(
         "UPDATE package_install SET installed_at = now() \
           WHERE plan_ref = $1 AND installed_at IS NULL RETURNING locks, package_id",
     )
-    .bind(plan_id)
-    .fetch_optional(&mut *tx)
+    .bind(install)
+    .fetch_optional(&mut **tx)
     .await
     .map_err(attome_types::AppError::internal)?;
     let Some((locks, package_id)) = row else {
@@ -564,8 +585,8 @@ pub async fn install_locks(
           RETURNING locks",
     )
     .bind(&package_id)
-    .bind(plan_id)
-    .fetch_all(&mut *tx)
+    .bind(install)
+    .fetch_all(&mut **tx)
     .await
     .map_err(attome_types::AppError::internal)?;
     for old in replaced {
@@ -578,7 +599,7 @@ pub async fn install_locks(
             sqlx::query("DELETE FROM metadata_lock WHERE object_kind = $1 AND object_key = $2")
                 .bind(kind)
                 .bind(key)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await
                 .map_err(attome_types::AppError::internal)?;
         }
@@ -593,13 +614,10 @@ pub async fn install_locks(
         .bind(kind)
         .bind(key)
         .bind(mode)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(attome_types::AppError::internal)?;
     }
-    tx.commit()
-        .await
-        .map_err(attome_types::AppError::internal)?;
     Ok(locks.len())
 }
 
@@ -793,6 +811,64 @@ pub fn three_way(installed: &Bundle, package: &Bundle, live: &Bundle) -> Result<
     }
     out.bundle.entities = entities;
     out.bundle.partial = true;
+    Ok(out)
+}
+
+/// `package` as it is planned over `live`: what the package leaves out of an
+/// object that is there keeps the deployment's value. With a `namespace`, an
+/// entity or a field that is there and not named with it belongs to someone
+/// else, so the package changes nothing on it but what it adds. Pure.
+pub fn over_live(
+    package: &Bundle,
+    live: &Bundle,
+    namespace: Option<&str>,
+) -> Result<Bundle, String> {
+    let foreign = |name: &str| namespace.is_some_and(|ns| !name.starts_with(&format!("{ns}_")));
+    // Fills `wanted` from `now`: every member when the object is foreign,
+    // otherwise the ones the package does not set.
+    let fill = |wanted: &mut Value, now: &Value, foreign: bool| {
+        let (Some(wanted), Some(now)) = (wanted.as_object_mut(), now.as_object()) else {
+            return;
+        };
+        for (key, value) in now.iter().filter(|(key, _)| *key != "attributes") {
+            if foreign || wanted.get(key).is_none_or(Value::is_null) {
+                wanted.insert(key.clone(), value.clone());
+            }
+        }
+    };
+    let mut out = package.clone();
+    for entity in &mut out.entities {
+        let Some(now) = live
+            .entities
+            .iter()
+            .find(|e| e.logicalname == entity.logicalname)
+        else {
+            continue;
+        };
+        let theirs = foreign(&entity.logicalname);
+        let mut merged = as_value(entity);
+        fill(&mut merged, &as_value(now), theirs);
+        let mut attributes = Vec::with_capacity(entity.attributes.len());
+        for attribute in &entity.attributes {
+            let mut value = as_value(attribute);
+            if let Some(live_attribute) = now
+                .attributes
+                .iter()
+                .find(|a| a.logicalname == attribute.logicalname)
+            {
+                let theirs = theirs && foreign(&attribute.logicalname);
+                fill(&mut value, &as_value(live_attribute), theirs);
+            }
+            attributes.push(value);
+        }
+        merged["attributes"] = Value::Array(attributes);
+        *entity = serde_json::from_value(merged).map_err(|e| {
+            format!(
+                "planning entity {} over the live one: {e}",
+                entity.logicalname
+            )
+        })?;
+    }
     Ok(out)
 }
 
@@ -1332,6 +1408,45 @@ mod tests {
         assert_eq!(drift[0].property.as_deref(), Some("field_type"));
         assert_eq!(drift[1].object, "account.exf_fleet_size");
         assert_eq!(drift[1].change, "missing");
+    }
+
+    #[test]
+    fn a_package_leaves_what_it_does_not_set_or_own() {
+        let read = |v: Value| -> Bundle { serde_json::from_value(v).expect("a bundle") };
+        let requires = serde_json::json!({ "platform_version": ">=0.1.0", "schema_version": 1 });
+        let live = read(serde_json::json!({
+            "format": "attome-bundle/v1", "requires": requires,
+            "entities": [
+                { "logicalname": "account", "display_name": "Customer",
+                  "primary_name_attribute": "name",
+                  "attributes": [{ "logicalname": "name", "display_name": "Our name", "field_type": "text" }] },
+                { "logicalname": "exf_vehicle", "display_name": "Vehicle",
+                  "primary_name_attribute": "plate",
+                  "attributes": [{ "logicalname": "plate", "display_name": "Plate", "field_type": "text", "max_length": 20 }] }
+            ]
+        }));
+        let package = read(serde_json::json!({
+            "format": "attome-bundle/v1", "requires": requires,
+            "entities": [
+                { "logicalname": "account", "display_name": "Account",
+                  "attributes": [
+                    { "logicalname": "name", "display_name": "Name", "field_type": "text" },
+                    { "logicalname": "exf_fleet", "display_name": "Fleet", "field_type": "number" }] },
+                { "logicalname": "exf_vehicle", "display_name": "Truck",
+                  "attributes": [{ "logicalname": "plate", "display_name": "Plate number", "field_type": "text" }] }
+            ]
+        }));
+        let out = over_live(&package, &live, Some("exf")).expect("plans");
+        let account = &out.entities[0];
+        assert_eq!(account.display_name, "Customer");
+        assert_eq!(account.primary_name_attribute.as_deref(), Some("name"));
+        assert_eq!(account.attributes[0].display_name, "Our name");
+        assert_eq!(account.attributes[1].logicalname, "exf_fleet");
+        let vehicle = &out.entities[1];
+        assert_eq!(vehicle.display_name, "Truck");
+        assert_eq!(vehicle.primary_name_attribute.as_deref(), Some("plate"));
+        assert_eq!(vehicle.attributes[0].display_name, "Plate number");
+        assert_eq!(vehicle.attributes[0].max_length, Some(20));
     }
 
     #[test]

@@ -45,7 +45,7 @@ use crate::routes::{SearchResponse, parse_audience, validate_paging, validate_qu
 // `saved_search`'s entity/attribute/view provisioning lives in
 // `platform-bundles/attome-search-saved-search.json`, applied from
 // `crates/server/src/boot.rs` via `attome_api::bundle::
-// apply_platform_bundle` BEFORE `EngineSystem::builder(state)....build()`
+// apply_platform_definition` BEFORE `EngineSystem::builder(state)....build()`
 // (D-478 seeds-to-bundles, second pass; this file's old `seed()` was
 // proven a pure no-op against that bundle first). It applies from
 // `boot.rs` rather than `system.rs` because `attome-api`'s dependency on

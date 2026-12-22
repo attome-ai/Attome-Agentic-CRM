@@ -82,7 +82,7 @@ async fn test_db() -> Option<DbPool> {
     Some(connect(&url).await)
 }
 
-/// Provisions the bundle's two entities the way `apply_platform_bundle` does
+/// Provisions the bundle's two entities the way `apply_platform_definition` does
 /// at boot (entities first, then attributes, so the self-bundle lookup
 /// `webportal_ref` resolves). Same shape as `attome_service::seed::seed_for_tests`.
 async fn seed_portal_entities(db: &DbPool) {

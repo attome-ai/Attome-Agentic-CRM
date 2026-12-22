@@ -8,10 +8,10 @@
 //! every deployment.
 //!
 //! - `pull --out <dir>` writes the folder.
-//! - `plan --dir <dir> [--allow-retire] [--replace-emergency]` shows what the folder would change
+//! - `plan --dir <dir> [--allow-retire] [--replace-local]` shows what the folder would change
 //!   and changes nothing; on the deployment the folder came from it shows
 //!   what changed there since.
-//! - `push --dir <dir> [--allow-retire] [--replace-emergency]` plans the difference as one
+//! - `push --dir <dir> [--allow-retire] [--replace-local]` plans the difference as one
 //!   changeset, shows it, and applies it (`cmd::release`), forms and flows
 //!   included.
 //!
@@ -33,7 +33,7 @@ use crate::cmd::release;
 const DEFAULT_URL: &str = "http://127.0.0.1:7865";
 pub(crate) const BUNDLE_FILE: &str = "bundle.json";
 pub(crate) const OBJECTS_DIR: &str = "objects";
-const USAGE: &str = "usage: attome config pull --out <dir>\n       attome config plan --dir <dir> [--allow-retire] [--replace-emergency]\n       attome config push --dir <dir> [--allow-retire] [--replace-emergency] [--yes] [--confirm-target <name>]\n  each with [--target <name> | --url <url>] [--json]";
+const USAGE: &str = "usage: attome config pull --out <dir>\n       attome config plan --dir <dir> [--allow-retire] [--replace-local]\n       attome config push --dir <dir> [--allow-retire] [--replace-local] [--yes] [--confirm-target <name>]\n  each with [--target <name> | --url <url>] [--json]";
 
 /// A parsed `attome config` command.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,7 +110,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let yes = take_flag(&mut args, "--yes");
     let allow = release::Allow {
         removals: take_flag(&mut args, "--allow-retire"),
-        replace_emergency: take_flag(&mut args, "--replace-emergency"),
+        replace_local: take_flag(&mut args, "--replace-local"),
     };
     let confirm_target = take_value(&mut args, "--confirm-target")?;
     let target = take_value(&mut args, "--target")?;

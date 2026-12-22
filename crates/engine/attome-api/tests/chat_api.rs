@@ -50,35 +50,14 @@ const THROWAWAY_JWT_SECRET: &str = "test-only-throwaway-secret-do-not-use-in-pro
 const ORIGIN: &str = "http://localhost:4200";
 
 /// `crates/server/src/boot.rs`'s AI bundle chain, in its order.
-const AI_BUNDLES: &[(&str, &str)] = &[
-    (
-        "attome-ai-personality",
-        include_str!("../../../../platform-bundles/attome-ai-personality.json"),
-    ),
-    (
-        "attome-ai-tone",
-        include_str!("../../../../platform-bundles/attome-ai-tone.json"),
-    ),
-    (
-        "xrm-core-authentication-type",
-        include_str!("../../../../platform-bundles/xrm-core-authentication-type.json"),
-    ),
-    (
-        "attome-ai-provider",
-        include_str!("../../../../platform-bundles/attome-ai-provider.json"),
-    ),
-    (
-        "attome-ai-model-catalog",
-        include_str!("../../../../platform-bundles/attome-ai-model-catalog.json"),
-    ),
-    (
-        "attome-ai-agent",
-        include_str!("../../../../platform-bundles/attome-ai-agent.json"),
-    ),
-    (
-        "attome-ai-agent-principal",
-        include_str!("../../../../platform-bundles/attome-ai-agent-principal.json"),
-    ),
+const AI_BUNDLES: &[&str] = &[
+    "attome-ai-personality",
+    "attome-ai-tone",
+    "xrm-core-authentication-type",
+    "attome-ai-provider",
+    "attome-ai-model-catalog",
+    "attome-ai-agent",
+    "attome-ai-agent-principal",
 ];
 
 // ---------------------------------------------------------------------------
@@ -289,8 +268,8 @@ async fn test_system(model_base_url: &str) -> Option<EngineSystem> {
     // are metadata-defined, created by platform bundles that `server`'s boot
     // applies — not by migrations or `EngineSystem::build`. Same bundles, boot's
     // order (lookup targets first), without the `-data` scaffold rows.
-    for (name, bundle) in AI_BUNDLES {
-        attome_api::bundle::apply_platform_bundle(system.state(), name, bundle)
+    for name in AI_BUNDLES {
+        attome_api::changeset::boot::apply_platform_definition(system.state(), name)
             .await
             .unwrap_or_else(|e| panic!("apply platform bundle {name}: {e}"));
     }
@@ -1632,13 +1611,9 @@ async fn a_requires_key_write_is_offered_to_the_model_and_awaits_confirmation() 
 /// A published article the fixture's (administrator) owner can read, in the
 /// knowledge entities as the real `attome-webcrawl` platform bundle defines them.
 async fn knowledge_article(fx: &Fx, marker: &str) -> Uuid {
-    attome_api::bundle::apply_platform_bundle(
-        &fx.state,
-        "attome-webcrawl",
-        include_str!("../../../../platform-bundles/attome-webcrawl.json"),
-    )
-    .await
-    .expect("apply the knowledge bundle");
+    attome_api::changeset::boot::apply_platform_definition(&fx.state, "attome-webcrawl")
+        .await
+        .expect("apply the knowledge bundle");
     let source = Uuid::now_v7();
     sqlx::query("INSERT INTO knowledge_data_source (id, name, is_active) VALUES ($1, $2, TRUE)")
         .bind(source)
@@ -4021,24 +3996,18 @@ async fn the_shipped_bot_metrics_equal_the_admin_route() {
     // a no-op rather than a duplicate-key failure.
     for _ in 0..2 {
         // D-786: the `Metric Service` role the metric principal runs under.
-        attome_api::bundle::apply_platform_bundle(
-            &fx.state,
-            "attome-metric",
-            include_str!("../../../../platform-bundles/attome-metric.json"),
-        )
-        .await
-        .expect("apply the metric bundle");
-        attome_api::bundle::apply_platform_bundle(
+        attome_api::changeset::boot::apply_platform_definition(&fx.state, "attome-metric")
+            .await
+            .expect("apply the metric bundle");
+        attome_api::changeset::boot::apply_platform_definition(
             &fx.state,
             "attome-ai-bot-analytics",
-            include_str!("../../../../platform-bundles/attome-ai-bot-analytics.json"),
         )
         .await
         .expect("apply the analytics queries");
-        attome_api::bundle::apply_platform_bundle(
+        attome_api::changeset::boot::apply_platform_definition(
             &fx.state,
             "attome-ai-bot-analytics-data",
-            include_str!("../../../../platform-bundles/attome-ai-bot-analytics-data.json"),
         )
         .await
         .expect("apply the metric definitions");

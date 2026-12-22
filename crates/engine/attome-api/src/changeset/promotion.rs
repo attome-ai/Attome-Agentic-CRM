@@ -20,6 +20,7 @@ use super::from_state::{Envelope, KeptObject, PROMOTION_SCOPE, difference, seal}
 use super::ledger::ApplySource;
 use super::plan::{self, ChangesetPlan, PlanContext, Planned};
 use crate::bundle::model::{Bundle, parse_bundle};
+use crate::bundle::plan::check_bundle_dependencies;
 use crate::bundle::{PLATFORM_VERSION, applied_schema_version, check_requires, export_bundle};
 
 /// `POST …/from-configuration`.
@@ -36,11 +37,12 @@ pub struct FromConfigurationBody {
     /// Only show the plan: nothing is stored, so it cannot be applied.
     #[serde(default)]
     pub dry_run: bool,
-    /// Replace what an administrator changed here in an emergency
-    /// (break-glass) window and the configuration does not have. Without it
-    /// such a change blocks the plan: pull it into the folder first.
+    /// Replace what an administrator changed on this production deployment
+    /// itself, or in an emergency (break-glass) window, and the configuration
+    /// does not have. Without it such a change blocks the plan: pull it into
+    /// the folder first.
     #[serde(default)]
-    pub replace_emergency_changes: bool,
+    pub replace_local_changes: bool,
     /// The review title of the changeset, when there is one to give.
     #[serde(default)]
     pub title: Option<String>,
@@ -60,34 +62,40 @@ pub struct ConfigurationPlan {
     pub kept: Vec<KeptObject>,
 }
 
-/// The targets changed here inside a break-glass window that no changeset
-/// applied since has set, among `targets`.
-async fn emergency_changes(
+/// One change made on this deployment itself.
+type LocalChange = (String, Value, String, DateTime<Utc>);
+
+/// The changes made here to `targets` that no changeset applied since has
+/// set: any on a production deployment, elsewhere only those of an emergency
+/// (break-glass) window.
+async fn local_changes(
     db: &attome_db::DbPool,
     targets: &[Value],
-) -> Result<Vec<(String, Value, DateTime<Utc>)>, AppError> {
+    production: bool,
+) -> Result<Vec<LocalChange>, AppError> {
     sqlx::query_as(
-        "SELECT o.op, o.target, max(o.recorded_at) \
+        "SELECT o.op, o.target, max(c.origin), max(o.recorded_at) \
          FROM changeset_operation o JOIN changeset c ON c.id = o.changeset_ref \
-         WHERE c.origin = 'break_glass' AND o.target = ANY($1) \
+         WHERE ($2 OR c.origin = 'break_glass') AND o.target = ANY($1) \
            AND NOT EXISTS ( \
              SELECT 1 FROM changeset_apply a \
              WHERE a.status = 'succeeded' AND a.created_at > o.recorded_at \
                AND a.document -> 'operations' @> \
                    jsonb_build_array(jsonb_build_object('target', o.target))) \
-         GROUP BY o.op, o.target ORDER BY 3 LIMIT 100",
+         GROUP BY o.op, o.target ORDER BY 4 LIMIT 100",
     )
     .bind(targets)
+    .bind(production)
     .fetch_all(db)
     .await
     .map_err(AppError::internal)
 }
 
-/// Blocks a plan that would undo an emergency change the configuration does
+/// Blocks a plan that would undo a change made here the configuration does
 /// not know about. A change that was pulled into the folder is in both, so
 /// no operation touches it and nothing is refused.
-async fn guard_emergency_changes(
-    db: &attome_db::DbPool,
+pub(crate) async fn guard_local_changes(
+    state: &EngineState,
     document: &Value,
     planned: &mut Planned,
 ) -> Result<(), AppError> {
@@ -97,14 +105,20 @@ async fn guard_emergency_changes(
         .flatten()
         .map(|op| op["target"].clone())
         .collect();
-    let found = emergency_changes(db, &targets).await?;
+    let production = state.base.config.app.deployment_profile == "production";
+    let found = local_changes(&state.base.db, &targets, production).await?;
     let Some(changeset) = planned.plan.changesets.first_mut() else {
         return Ok(());
     };
-    for (op, target, at) in found {
+    for (op, target, origin, at) in found {
+        let (code, how) = if origin == "break_glass" {
+            ("emergency_change", " in an emergency window")
+        } else {
+            ("local_change", "")
+        };
         changeset.blocked.push(format!(
-            "emergency_change: {op} {target} was made here in an emergency window at {}; pull it \
-             into the configuration, or plan with replace_emergency_changes",
+            "{code}: {op} {target} was made here{how} at {}; pull it into the configuration, or \
+             plan with replace_local_changes",
             at.to_rfc3339()
         ));
     }
@@ -128,12 +142,13 @@ pub(crate) async fn plan_configuration(
     ctx: PlanContext,
 ) -> Result<(Option<(Value, Planned)>, Vec<KeptObject>), AppError> {
     let db = &state.base.db;
-    let refused = check_requires(
+    let mut refused = check_requires(
         wanted,
         &state.modules.load(),
         applied_schema_version(db).await?,
         PLATFORM_VERSION,
     );
+    refused.extend(check_bundle_dependencies(db, wanted).await?);
     if !refused.is_empty() {
         let reasons: Vec<String> = refused
             .iter()
@@ -189,6 +204,63 @@ pub(crate) async fn plan_configuration(
     Ok((Some((document, planned)), found.kept))
 }
 
+/// Plans `wanted`, applies it here and now, additions first, and answers
+/// what it left alone. Integration tests only: a deployment goes through the
+/// apply route's gates and its worker.
+#[cfg(feature = "test-support")]
+pub async fn apply_configuration(
+    state: &EngineState,
+    wanted: &Bundle,
+    allow_removals: bool,
+) -> Result<Vec<KeptObject>, AppError> {
+    use super::ledger::ApplyPhase;
+    let ctx = PlanContext {
+        source: ApplySource::Admin,
+        requested_by: None,
+        trusted: false,
+        accept_clashes: false,
+    };
+    let (found, kept) =
+        plan_configuration(state, wanted, allow_removals, "test", None, ctx).await?;
+    let Some((_, mut planned)) = found else {
+        return Ok(kept);
+    };
+    let blocked = planned.plan.blocked_reasons();
+    if !blocked.is_empty() {
+        return Err(AppError::Validation(format!("{blocked:?}")));
+    }
+    let mut tx = attome_db::tx::begin(&state.base.db).await?;
+    plan::persist(&mut tx, &mut planned, ctx).await?;
+    attome_db::tx::commit(tx).await?;
+    for (phase, apply_ids) in [
+        (ApplyPhase::Expand, planned.plan.apply_ids),
+        (ApplyPhase::Contract, planned.plan.contract_apply_ids),
+    ] {
+        if apply_ids.is_empty() {
+            continue;
+        }
+        let body = super::apply_routes::ApplyChangesetsBody {
+            apply_ids,
+            phase,
+            backup_ref: None,
+        };
+        super::apply_routes::do_apply(state, &body, None).await?;
+        super::apply::run_apply_job(state, &body.apply_ids).await?;
+        let failed: Option<String> = sqlx::query_scalar(
+            "SELECT COALESCE(error_message, status) FROM changeset_apply \
+              WHERE id = ANY($1) AND status <> 'succeeded' LIMIT 1",
+        )
+        .bind(&body.apply_ids)
+        .fetch_optional(&state.base.db)
+        .await
+        .map_err(AppError::internal)?;
+        if let Some(reason) = failed {
+            return Err(AppError::Validation(reason));
+        }
+    }
+    Ok(kept)
+}
+
 /// Plan a configuration as a changeset
 ///
 /// Compares a whole configuration with this deployment's and plans the
@@ -236,8 +308,8 @@ async fn plan_from_configuration(
             kept,
         }));
     };
-    if !body.replace_emergency_changes {
-        guard_emergency_changes(&state.base.db, &document, &mut planned).await?;
+    if !body.replace_local_changes {
+        guard_local_changes(&state, &document, &mut planned).await?;
     }
     if !body.dry_run {
         let mut stx = SecurityTx::begin(

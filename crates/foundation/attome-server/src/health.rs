@@ -46,7 +46,7 @@ pub async fn health_check() -> Json<Value> {
 /// nodes running the identical release can legitimately hold different
 /// metadata (mid-promotion, or a customization). `state.configuration_version`
 /// is set once at the end of `XrmSystem::build()` and again after every
-/// successful bundle apply (`xrm_server::bundle::apply::run_apply_job`); this
+/// successful changeset apply (`attome_api::changeset::apply`); this
 /// is what makes `fleetctl sync`/`drift` (which already compare this field on
 /// every run) the scheduled drift check, with no scheduler inside the
 /// deployment. Falls back to `application_version` — the old value — whenever

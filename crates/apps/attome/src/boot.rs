@@ -882,7 +882,7 @@ async fn init_inner(config: &AppConfig) -> Result<Boot, Box<dyn std::error::Erro
     let platform_seed_lock = crate::platform_seed_lock::PlatformSeedLock::acquire(config).await?;
 
     // One query for every seed watermark, ahead of the ~55 `run_if_stale` calls
-    // a boot makes (52 `apply_platform_bundle` between this function and
+    // a boot makes (52 `apply_platform_definition` between this function and
     // `EngineSystem::build()`, plus the remaining seeds) — each of which used to
     // spend its own sequential round-trip just to learn nothing had changed.
     // Not fatal on failure: the snapshot stays unpopulated and every caller
@@ -906,7 +906,7 @@ async fn init_inner(config: &AppConfig) -> Result<Boot, Box<dyn std::error::Erro
     // `AppError::NotFound` — no message, indistinguishable in the logs from
     // a dozen other bare-NotFound sites — when `audit_header` isn't
     // registered yet, which it never was at this point in boot before this
-    // fix. Watermark-gated like every other `apply_platform_bundle` call
+    // fix. Watermark-gated like every other `apply_platform_definition` call
     // (D-478), so `EngineSystem::build()`'s own later application of this same
     // bundle is a cheap no-op re-read, not a second real apply.
     let t_bundles_pre_build = std::time::Instant::now();
@@ -1014,7 +1014,7 @@ async fn init_inner(config: &AppConfig) -> Result<Boot, Box<dyn std::error::Erro
     // Seed rows are a SEPARATE bundle for the same self-reference reason
     // `xrm-core-authentication-type-data` is split from its entity bundle
     // below: a bundle's plan is computed against live metadata as of the
-    // start of that one `apply_platform_bundle` call, so `record_sets` for
+    // start of that one `apply_platform_definition` call, so `record_sets` for
     // an entity this same bundle also defines always comes back "not live".
     attome_api::changeset::boot::apply_platform_definition(&state, "attome-ai-tone-data").await?;
     // `authentication_type` is core reference data (a reusable
@@ -1022,7 +1022,7 @@ async fn init_inner(config: &AppConfig) -> Result<Boot, Box<dyn std::error::Erro
     // references it. Its 8 seed rows are a SEPARATE bundle (`-data`), applied
     // right after: a bundle's
     // plan is computed against live metadata as of the start of that one
-    // `apply_platform_bundle` call, so `record_sets` for an entity this same
+    // `apply_platform_definition` call, so `record_sets` for an entity this same
     // bundle also defines always comes back "not live" — same reason
     // `trd-governance.json`'s `record_sets` target an entity defined
     // elsewhere, never its own file's `entities`.
@@ -1083,7 +1083,7 @@ async fn init_inner(config: &AppConfig) -> Result<Boot, Box<dyn std::error::Erro
     // `crate::apikey_seed::seed(&db_migrator)` right after the migrator pool
     // came up; D-478 (seeds-to-bundles, second pass) moved its content to
     // `platform-bundles/xrm-core-api-key.json`, applied here because
-    // `apply_platform_bundle` needs `state`. Same `"api_key"` watermark key
+    // `apply_platform_definition` needs `state`. Same `"api_key"` watermark key
     // the old seed used, so an existing deployment's history carries over.
     // No lookup onto anything provisioned inside `.build()` (`user_ref` is
     // a target-less lookup column), so it has no ordering dependency.

@@ -32,7 +32,7 @@
 //! **Entities.** `dashboard_metric_definition` and `dashboard_metric_target` are
 //! built-in metadata (D-366) declared in `platform-bundles/attome-metric.json`
 //! and applied at boot by `attome-api/src/system.rs` via `bundle::
-//! apply_platform_bundle` (D-478 seeds-to-bundles, second pass — the old
+//! apply_platform_definition` (D-478 seeds-to-bundles, second pass — the old
 //! `metric_seed.rs` only ever used its `systemuser_id` parameter as
 //! `owner_ref`'s lookup target, i.e. `lookup_entity` by logicalname). This
 //! crate sits below `attome-api`, so its own tests use [`seed_for_tests`].

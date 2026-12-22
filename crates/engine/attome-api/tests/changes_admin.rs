@@ -3,7 +3,7 @@
 //!
 //! Seeds rows directly into three source tables that do NOT depend on the
 //! audit chainer (`metadata_change_log`, `license`,
-//! `metadata_bundle_plan`) — a deliberate choice: `security`/`ai`/
+//! `changeset_apply`) — a deliberate choice: `security`/`ai`/
 //! `settings` read `audit_header`, which under
 //! `audit.chainer_enabled` (default `true`, unset in this test's config)
 //! only gets a row once the chainer process drains `audit_ingest`, which
@@ -260,7 +260,7 @@ async fn body_json(resp: axum::response::Response) -> serde_json::Value {
 }
 
 /// Seeds one row each into `metadata_change_log`,
-/// `license`, and `metadata_bundle_plan` (`succeeded`),
+/// `license`, and `changeset_apply` (`succeeded`),
 /// at three distinct, strictly increasing timestamps within `window_start`
 /// so the merge/sort/pagination logic under test has real cross-source data
 /// to order — not just one source repeated.
@@ -299,23 +299,24 @@ async fn seed_three_sources(
 
     let plan_id = Uuid::now_v7();
     sqlx::query(
-        "INSERT INTO metadata_bundle_plan \
-         (id, status, bundle, plan, bundle_hash, basis_hash, format_version, platform_version, \
-          applied_count, finished_at) \
-         VALUES ($1, 'succeeded', '{}'::jsonb, '{}'::jsonb, 'test-bundle-hash', 'test-basis-hash', \
-                 'attome-bundle/v1', 'test-platform', 3, $2)",
+        "INSERT INTO changeset_apply \
+         (id, changeset_id, ref, layer, scope, seq, phase, checksum, document, plan, status, \
+          source, platform_version, applied_count, finished_at) \
+         VALUES ($1, $1, 'project/feed/1-' || $1, 'project', 'feed-' || $1, 1, 'expand', \
+                 'sha256:' || repeat('0', 64), '{}'::jsonb, '{}'::jsonb, 'succeeded', 'admin', \
+                 'test-platform', 3, $2)",
     )
     .bind(plan_id)
     .bind(t_bundle)
     .execute(db)
     .await
-    .expect("insert throwaway succeeded bundle plan row");
+    .expect("insert throwaway succeeded changeset row");
 
     (entity_ref, license_id, plan_id)
 }
 
 /// The core aggregation/ordering proof: three sources (metadata, license,
-/// bundle) seeded at distinct timestamps come back in one feed, newest
+/// changeset) seeded at distinct timestamps come back in one feed, newest
 /// first, matching the DB insert order's inverse.
 #[test]
 fn feed_aggregates_and_orders_across_sources() {
@@ -353,7 +354,7 @@ fn feed_aggregates_and_orders_across_sources() {
         assert_eq!(body["total"], 3);
 
         // Newest first: bundle (t+3m), then license (t+2m), then metadata (t+1m).
-        assert_eq!(items[0]["kind"], "bundle");
+        assert_eq!(items[0]["kind"], "changeset");
         assert_eq!(items[0]["reference"], plan_id.to_string());
         assert_eq!(items[1]["kind"], "license");
         assert_eq!(items[1]["reference"], license_id.to_string());
@@ -508,17 +509,18 @@ async fn seed_interleaved(db: &attome_db::DbPool) -> (DateTime<Utc>, Uuid) {
         .await
         .expect("license row");
         sqlx::query(
-            "INSERT INTO metadata_bundle_plan \
-             (id, status, bundle, plan, bundle_hash, basis_hash, format_version, platform_version, \
-              applied_count, finished_at) \
-             VALUES ($1, 'succeeded', '{}'::jsonb, '{}'::jsonb, 'test-bundle-hash', \
-                     'test-basis-hash', 'attome-bundle/v1', 'test-platform', 1, $2)",
+            "INSERT INTO changeset_apply \
+             (id, changeset_id, ref, layer, scope, seq, phase, checksum, document, plan, status, \
+              source, platform_version, applied_count, finished_at) \
+             VALUES ($1, $1, 'project/feed/1-' || $1, 'project', 'feed-' || $1, 1, 'expand', \
+                     'sha256:' || repeat('0', 64), '{}'::jsonb, '{}'::jsonb, 'succeeded', \
+                     'admin', 'test-platform', 1, $2)",
         )
         .bind(Uuid::now_v7())
         .bind(at)
         .execute(db)
         .await
-        .expect("bundle row");
+        .expect("changeset row");
     }
     (t0, tie_ref)
 }
@@ -559,7 +561,7 @@ async fn page_all(
 fn kind_rank(kind: &str) -> usize {
     [
         "metadata",
-        "bundle",
+        "changeset",
         "query",
         "workflow",
         "dashboard",
@@ -637,7 +639,7 @@ fn cursor_paging_returns_every_row_once_in_order() {
             .iter()
             .map(|i| i["kind"].as_str().unwrap())
             .collect();
-        assert_eq!(kinds, ["metadata", "metadata", "bundle", "license"]);
+        assert_eq!(kinds, ["metadata", "metadata", "changeset", "license"]);
         assert_eq!(same_instant[0]["reference"], tie_ref.to_string());
     })
 }

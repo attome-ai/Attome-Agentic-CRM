@@ -278,27 +278,12 @@ pub enum EngineJob {
     /// it would just read back what that transaction already wrote. See
     /// `attome_metadata::provision::apply_schema_change_plan`'s doc comment.
     ApplySchemaChangePlan { plan_id: Uuid },
-    /// P-environment-promotion §5 step 12 — applies one
-    /// `metadata_bundle_plan` row: walks the plan's entries in
-    /// dependency order, one short transaction per object, advancing the
-    /// ledger's `cursor` after each so a crash-and-resume continues rather
-    /// than restarts, and fires a single metadata-change doorbell at the
-    /// end. Same bare-`plan_id`-pointer shape as `ApplySchemaChangePlan`:
-    /// the ledger row is the frozen intent (bundle + plan JSON, both
-    /// hashes), claimed by row-CAS with a stale-claim timeout
-    /// (`attome_server::bundle::ledger::claim`), so the handler re-reads it
-    /// rather than trusting anything carried in the queue payload. Enqueued
-    /// dedup-keyed on the plan id (`attome_server::bundle::ledger::enqueue_apply`)
-    /// once the plan is `queued` — directly on the development profile, or by
-    /// `approval_admin::execute_approved` for an approved
-    /// `metadata.bundle_apply` request in production.
-    ApplyMetadataBundle { plan_id: Uuid },
     /// Solution 7 Phase 1 (D-785, design §5.3) — applies
     /// `changeset_apply` rows strictly in the order given, each a
     /// claimed, cursor-resumable run through the metadata reconcile
     /// primitives (`attome_server::changeset::apply::run_apply_job`); a failure
     /// stops the run and the later rows stay `queued`. Same bare-pointer
-    /// shape as `ApplyMetadataBundle`: the ledger rows are the frozen intent
+    /// shape as `ApplySchemaChangePlan`: the ledger rows are the frozen intent
     /// (document, checksum, plan), re-read and re-checked when claimed.
     /// Enqueued dedup-keyed on the ids (`changeset::ledger::enqueue_apply`)
     /// by the apply route or an approved `metadata.changeset_apply`.
@@ -1121,7 +1106,6 @@ impl EngineJob {
             | Self::ApplyStagedImport(_)
             | Self::RewrapSecrets { .. }
             | Self::ApplySchemaChangePlan { .. }
-            | Self::ApplyMetadataBundle { .. }
             | Self::ApplyChangesets { .. }
             | Self::BackUpDatabase { .. }
             | Self::RunDataStep { .. }
@@ -1317,7 +1301,6 @@ impl EngineJob {
             EngineJob::PruneIdempotencyRecords => "PruneIdempotencyRecords",
             EngineJob::PruneAuthTokens => "PruneAuthTokens",
             EngineJob::ApplySchemaChangePlan { .. } => "ApplySchemaChangePlan",
-            EngineJob::ApplyMetadataBundle { .. } => "ApplyMetadataBundle",
             EngineJob::ApplyChangesets { .. } => "ApplyChangesets",
             EngineJob::BackUpDatabase { .. } => "BackUpDatabase",
             EngineJob::RunDataStep { .. } => "RunDataStep",
@@ -1488,7 +1471,6 @@ impl EngineJob {
             | Self::DataProfile(_)
             | Self::DataBulkTransform(_)
             | Self::ApplySchemaChangePlan { .. }
-            | Self::ApplyMetadataBundle { .. }
             | Self::ApplyChangesets { .. }
             | Self::BackUpDatabase { .. }
             | Self::RunDataStep { .. }
@@ -1669,7 +1651,6 @@ impl EngineJob {
             // handful of transient-failure attempts.
             Self::ExecuteRetentionAction { .. }
             | Self::RewrapSecrets { .. }
-            | Self::ApplyMetadataBundle { .. }
             | Self::ApplyChangesets { .. }
             | Self::BackUpDatabase { .. }
             | Self::RunDataStep { .. }
@@ -2330,13 +2311,6 @@ mod tests {
     }
 
     #[test]
-    fn apply_metadata_bundle_round_trips() {
-        assert_round_trips(EngineJob::ApplyMetadataBundle {
-            plan_id: Uuid::now_v7(),
-        });
-    }
-
-    #[test]
     fn apply_changesets_round_trips_and_is_batch() {
         let job = EngineJob::ApplyChangesets {
             apply_ids: vec![Uuid::now_v7(), Uuid::now_v7()],
@@ -2421,19 +2395,13 @@ mod tests {
             .is_batch()
         );
         assert!(
-            EngineJob::ApplyMetadataBundle {
-                plan_id: Uuid::now_v7()
-            }
-            .is_batch()
-        );
-        assert!(
             EngineJob::CrawlWebsite {
                 target_id: Uuid::now_v7()
             }
             .is_batch()
         );
 
-        // BJB-1 — the remaining 11 of the 17 batch variants (the six above
+        // BJB-1 — the remaining 11 of the batch variants (the ones above
         // plus these are the whole true set).
         assert!(
             EngineJob::CascadeDeactivateDependents {

@@ -40,10 +40,25 @@ const GATED: &[(&str, &str)] = &[
     ("rules", "/api/v1/admin/business-rules"),
 ];
 
-/// Sections deliberately left writable on production (BSV-D2): export-only
-/// deployment state (`settings`, `labels`), the fixed privilege catalogue,
-/// and reference data (`record_sets`), which flows through the record API.
-const EXEMPT: &[&str] = &["settings", "labels", "privileges", "record_sets"];
+/// Sections deliberately left writable on production (BSV-D2): deployment
+/// state (`settings`, `labels`), the fixed privilege catalogue, reference data
+/// (`record_sets`), and what business owners tune where it runs: forms, flows
+/// and case types with their own draft and publish steps, data domains, an
+/// entity's domain, and a role's bulk fields. Those edits are recorded, show
+/// as drift, and stop a promotion that would undo them until they are pulled
+/// (`changeset::promotion::guard_local_changes`).
+const EXEMPT: &[&str] = &[
+    "settings",
+    "labels",
+    "privileges",
+    "record_sets",
+    "model_objects",
+    "workflows",
+    "case_defs",
+    "data_domains",
+    "entity_settings",
+    "role_bulk_fields",
+];
 
 fn bundle_sections() -> Vec<String> {
     let minimal = serde_json::json!({

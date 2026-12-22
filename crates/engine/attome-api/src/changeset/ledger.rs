@@ -11,9 +11,7 @@
 //! Lifecycle: `planned` (plan route or boot) -> `queued` (apply route, an
 //! approved `metadata.changeset_apply`, or boot) -> `claimed` -> `applying`
 //! (cursor advanced after each committed step) -> `succeeded` | `failed`.
-//! `adopted` is terminal and written only by adopt (§5.6). The claim,
-//! advance and mark statements are the bundle ledger's, shared through
-//! [`crate::bundle::ledger::shared`] (§5.1).
+//! `adopted` is terminal and written only by adopt (§5.6).
 //!
 //! Every statement binds its values and enumerates its columns.
 
@@ -28,7 +26,12 @@ use sqlx::PgConnection;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::bundle::ledger::{LedgerTable, shared};
+/// How long a claim may sit without progress before another worker takes the
+/// row over: a crashed worker's.
+const CLAIM_TIMEOUT: &str = "30 minutes";
+
+/// Longest stored `error_message`.
+const MAX_ERROR_MESSAGE_CHARS: usize = 4_000;
 
 /// `changeset_checksum_mismatch`: a changeset id this deployment already has
 /// a ledger row for arrived with a different checksum — the file changed
@@ -495,29 +498,112 @@ pub async fn enqueue_apply(
     attome_db::tx::commit(tx).await
 }
 
-/// Row-CAS claim (the bundle ledger's scheme).
+/// `queued`, or a stale `claimed`/`applying`, -> `claimed` by `worker`: a row
+/// CAS on `status` with the [`CLAIM_TIMEOUT`] takeover, never a session lock.
+/// `None` when the row is not claimable.
 pub async fn claim(db: &DbPool, id: Uuid, worker: &str) -> Result<Option<LedgerRow>, AppError> {
-    let raw: Option<RawRow> =
-        shared::claim(db, LedgerTable::ChangesetApply, APPLY_COLUMNS, id, worker).await?;
+    let raw: Option<RawRow> = sqlx::query_as(&format!(
+        "UPDATE changeset_apply \
+            SET status = 'claimed', claimed_by = $1, claimed_at = NOW(), \
+                row_version = row_version + 1, updated_at = NOW() \
+          WHERE id = $2 \
+            AND (status = 'queued' \
+                 OR (status IN ('claimed', 'applying') \
+                     AND claimed_at < NOW() - INTERVAL '{CLAIM_TIMEOUT}' \
+                     AND updated_at < NOW() - INTERVAL '{CLAIM_TIMEOUT}')) \
+         RETURNING {APPLY_COLUMNS}"
+    ))
+    .bind(worker)
+    .bind(id)
+    .fetch_optional(db)
+    .await
+    .map_err(AppError::internal)?;
     raw.map(LedgerRow::try_from).transpose()
 }
 
-/// Progress after one committed step.
+/// Progress after one committed step; a conflict once the claim is lost.
 pub async fn advance(
     db: &DbPool,
     id: Uuid,
     cursor: i32,
     applied_count: i32,
 ) -> Result<(), AppError> {
-    shared::advance(db, LedgerTable::ChangesetApply, id, cursor, applied_count).await
+    let moved = sqlx::query(
+        "UPDATE changeset_apply \
+            SET status = 'applying', cursor = $2, applied_count = $3, \
+                row_version = row_version + 1, updated_at = NOW() \
+          WHERE id = $1 AND status IN ('claimed', 'applying')",
+    )
+    .bind(id)
+    .bind(cursor)
+    .bind(applied_count)
+    .execute(db)
+    .await
+    .map_err(AppError::internal)?;
+    if moved.rows_affected() == 1 {
+        Ok(())
+    } else {
+        Err(AppError::Conflict(
+            "changeset apply row is no longer claimed by this worker",
+        ))
+    }
 }
 
+/// `claimed|applying -> succeeded`, clearing any earlier error.
 pub async fn mark_succeeded(db: &DbPool, id: Uuid) -> Result<(), AppError> {
-    shared::mark_succeeded(db, LedgerTable::ChangesetApply, id).await
+    let moved = sqlx::query(
+        "UPDATE changeset_apply \
+            SET status = 'succeeded', error_message = NULL, finished_at = NOW(), \
+                row_version = row_version + 1, updated_at = NOW() \
+          WHERE id = $1 AND status IN ('claimed', 'applying')",
+    )
+    .bind(id)
+    .execute(db)
+    .await
+    .map_err(AppError::internal)?;
+    if moved.rows_affected() == 1 {
+        Ok(())
+    } else {
+        Err(AppError::Conflict(
+            "changeset apply row is not in a running state",
+        ))
+    }
 }
 
+/// `queued|claimed|applying -> failed`, the error text bounded.
 pub async fn mark_failed(db: &DbPool, id: Uuid, error: &str) -> Result<(), AppError> {
-    shared::mark_failed(db, LedgerTable::ChangesetApply, id, error).await
+    let error: String = error.chars().take(MAX_ERROR_MESSAGE_CHARS).collect();
+    let moved = sqlx::query(
+        "UPDATE changeset_apply \
+            SET status = 'failed', error_message = $2, finished_at = NOW(), \
+                row_version = row_version + 1, updated_at = NOW() \
+          WHERE id = $1 AND status IN ('queued', 'claimed', 'applying')",
+    )
+    .bind(id)
+    .bind(error)
+    .execute(db)
+    .await
+    .map_err(AppError::internal)?;
+    if moved.rows_affected() == 1 {
+        Ok(())
+    } else {
+        Err(AppError::Conflict(
+            "changeset apply row is not in a state that can fail",
+        ))
+    }
+}
+
+/// Whether a changeset of project scope `scope` was ever planned or applied
+/// here (a failed one does not count).
+pub async fn any_in_scope(db: &DbPool, scope: &str) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM changeset_apply \
+           WHERE layer = 'project' AND scope = $1 AND status <> 'failed')",
+    )
+    .bind(scope)
+    .fetch_one(db)
+    .await
+    .map_err(AppError::internal)
 }
 
 /// `GET …/ledger` filters.

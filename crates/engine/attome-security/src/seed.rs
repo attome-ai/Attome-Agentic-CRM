@@ -48,7 +48,7 @@ use crate::db::ensure_privilege;
 /// no access to them (`attome_metadata::provision::backfill_readonly_grants`
 /// discovers entities by reading that table). That content now lives in
 /// `platform-bundles/attome-security.json`, applied at boot by
-/// `attome_server::bundle::apply_platform_bundle` — **not called from this
+/// `attome_api::changeset::boot::apply_platform_definition` — **not called from this
 /// crate**, since `attome-security` sits below `attome-server` in the dependency
 /// graph and calling up would be a cycle; the production call site is
 /// `attome-server/src/system.rs`, immediately before this file's `seed()`.

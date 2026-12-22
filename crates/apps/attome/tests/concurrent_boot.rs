@@ -2,7 +2,7 @@
 //! and the platform seeding must run once, not once per process.
 //!
 //! `server` and `worker` both call `attome::boot::init`, and that function
-//! applies every platform bundle (`apply_platform_bundle`, D-478). Nothing
+//! applies every platform bundle (`apply_platform_definition`, D-478). Nothing
 //! serialized that across processes. Staging-smoke run 34845417412 showed the
 //! result on a split deployment: each process planned the same bundles, the
 //! other's writes invalidated the plan's basis (`Conflict("basis changed since
@@ -448,7 +448,7 @@ fn concurrent_boot_child_process() {
         .with_writer(std::io::stderr)
         .with_ansi(false)
         .with_env_filter(tracing_subscriber::EnvFilter::new(
-            "warn,attome::platform_seed_lock=info,attome_api::bundle::apply=info",
+            "warn,attome::platform_seed_lock=info,attome_api::changeset=info",
         ))
         .try_init();
 

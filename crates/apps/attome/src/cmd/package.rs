@@ -16,9 +16,9 @@
 //!   signature against `--trust <publisher>=<public key>` (or a
 //!   `--trust-file` of those pairs), checks the namespace against the
 //!   target's live metadata, and shows the target's plan for it. With
-//!   `--yes` (and `--confirm-target` on a production target) it applies the
-//!   plan through `/api/v1/admin/metadata/import`, under that route's own
-//!   permission, approval gate and audit.
+//!   `--yes` (and `--confirm-target` on a production target) it installs the
+//!   package through its changeset, backing the database up first where the
+//!   target asks for it, and waits until it is in place.
 
 #![allow(
     clippy::print_stdout,
@@ -36,6 +36,7 @@ use serde_json::{Value, json};
 
 use crate::cmd::login::{Auth, credentials};
 use crate::cmd::output::{confirm, envelope, take_flag, take_value};
+use crate::cmd::release;
 
 const DEFAULT_URL: &str = "http://127.0.0.1:7865";
 const USAGE: &str = "usage: attome package keygen --out <file>\n       attome package build <folder> --key <file> [--out <file>]\n       attome package publish <package file> --to <folder>\n       attome package install <package file> | <id>[@<version>] --from <folder>\n         --trust <publisher>=<public key> ... | --trust-file <file>\n         [--target <name> | --url <url>] [--yes] [--confirm-target <name>]\n  each with [--json]";
@@ -414,44 +415,33 @@ fn install(package: &Package, to: InstallTo) -> Result<(), String> {
         if !problems.is_empty() {
             return Err(problems.join("; "));
         }
-        // T3-T2: a package with files goes through the package preview, which
-        // checks its signature on the target and stages the files with the
-        // plan; one without keeps the plain bundle plan.
-        let plan = if package.files.is_empty() {
-            let bundle = serde_json::to_value(&package.bundle).map_err(|e| e.to_string())?;
-            send(
-                &url,
-                &auth,
-                reqwest::Method::POST,
-                "/api/v1/admin/metadata/import?mode=plan",
-                Some(json!({ "bundle": bundle })),
-            )
-            .await?
-        } else {
-            let document = serde_json::to_value(package).map_err(|e| e.to_string())?;
-            send(
-                &url,
-                &auth,
-                reqwest::Method::POST,
-                "/api/v1/admin/packages/preview",
-                Some(json!({ "package": document })),
-            )
-            .await?["plan"]
-                .clone()
-        };
-        let summary = &plan["summary"];
+        // The target checks the signature itself and plans what differs.
+        let document = serde_json::to_value(package).map_err(|e| e.to_string())?;
+        let answer = send(
+            &url,
+            &auth,
+            reqwest::Method::POST,
+            "/api/v1/admin/packages/preview",
+            Some(json!({ "package": document })),
+        )
+        .await?;
+        let (plan, shown) = (&answer["plan"], &answer["preview"]);
+        let count = |list: &str| shown[list].as_array().map_or(0, Vec::len);
         let preview = format!(
-            "{} {}: {} to create, {} to update, {} unchanged, {} blocked (plan {})",
+            "{} {}: {} to create, {} to change, {} permissions, {} blocked (install {})",
             package.manifest.id,
             package.manifest.version,
-            summary["creates"],
-            summary["updates"],
-            summary["noops"],
-            summary["blocked"],
-            plan["plan_id"].as_str().unwrap_or_default()
+            count("new_objects"),
+            count("changed_objects"),
+            count("permissions"),
+            count("blocked"),
+            plan["install_id"].as_str().unwrap_or_default()
         );
         if plan["applicable"] != true {
-            return Err(format!("{preview}; the target cannot apply it: {}", plan["blocked"]));
+            return Err(format!(
+                "{preview}; the target cannot install it: {}",
+                shown["blocked"]
+            ));
         }
         if !to.yes {
             report(
@@ -467,18 +457,16 @@ fn install(package: &Package, to: InstallTo) -> Result<(), String> {
             .as_deref()
             .map(|t| (t, crate::cmd::login::is_production(Some(t))));
         confirm("installing a package", to.yes, to.confirm_target.as_deref(), named)?;
-        let accepted = send(
-            &url,
-            &auth,
-            reqwest::Method::POST,
-            "/api/v1/admin/metadata/import?mode=apply",
-            Some(json!({ "plan_id": plan["plan_id"] })),
-        )
+        let accepted = install_planned(&url, &auth, &plan["install_id"], &|line| {
+            if !to.json {
+                println!("{line}");
+            }
+        })
         .await?;
-        let line = if accepted["approval_pending"] == true {
+        let line = if accepted["apply"]["approval_pending"] == true {
             format!("{preview}\nwaiting for a second administrator's approval")
         } else {
-            format!("{preview}\ninstall {}", accepted["status"].as_str().unwrap_or("queued"))
+            format!("{preview}\ninstalled")
         };
         report(
             to.json,
@@ -488,6 +476,44 @@ fn install(package: &Package, to: InstallTo) -> Result<(), String> {
         );
         Ok(())
     })
+}
+
+/// Installs what a preview planned and waits until it is in place, or until
+/// it waits for an approval. Backs the target up first when it asks for that.
+/// Shared with `attome dev`.
+pub(crate) async fn install_planned(
+    url: &str,
+    auth: &Auth,
+    install_id: &Value,
+    say: &dyn Fn(&str),
+) -> Result<Value, String> {
+    let request = |backup: Option<String>| {
+        send(
+            url,
+            auth,
+            reqwest::Method::POST,
+            "/api/v1/admin/packages/install",
+            Some(json!({ "install_id": install_id, "backup_ref": backup })),
+        )
+    };
+    let accepted = match request(None).await {
+        Err(error) if error.contains("backup_ref_required") => {
+            say("backing up the database first");
+            request(Some(release::back_up(url, auth).await?)).await?
+        }
+        other => other?,
+    };
+    if accepted["apply"]["approval_pending"] != true {
+        for id in accepted["apply"]["apply_ids"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            let path = format!("/changesets/ledger/{}", id.as_str().unwrap_or_default());
+            release::wait(url, auth, &path, "the install").await?;
+        }
+    }
+    Ok(accepted)
 }
 
 /// `url` is the operator's own deployment, named on the command line.

@@ -36,6 +36,8 @@ mod audit_read;
 /// composition. `pub` because `crates/server`'s CLI (the only caller) lives in
 /// a different crate.
 pub mod bootstrap_admin;
+/// The production authoring window an administrator opens in an emergency.
+pub mod break_glass;
 /// M12 — in-place bulk field transform. `pub` only for `process`.
 pub mod bulk_transform;
 /// P-environment-promotion: the `attome-bundle/v1` engine (model, canonical

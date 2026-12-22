@@ -92,20 +92,17 @@ fn a_managed_package_locks_what_it_installs() {
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{preview}");
-        let plan_id: Uuid = preview["plan"]["plan_id"]
-            .as_str()
-            .unwrap()
-            .parse()
-            .unwrap();
         let (status, queued) = app
             .request(
                 Method::POST,
-                "/api/v1/admin/metadata/import?mode=apply",
-                Some(json!({ "plan_id": plan_id })),
+                "/api/v1/admin/packages/install",
+                Some(json!({ "install_id": preview["plan"]["install_id"] })),
             )
             .await;
         assert_eq!(status, StatusCode::ACCEPTED, "{queued}");
-        attome_api::bundle::apply::run_apply_job(&app.state, plan_id)
+        assert_eq!(queued["installed"], false, "{queued}");
+        let ids: Vec<Uuid> = serde_json::from_value(queued["apply"]["apply_ids"].clone()).unwrap();
+        attome_api::changeset::apply::run_apply_job(&app.state, &ids)
             .await
             .unwrap();
 

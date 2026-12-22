@@ -1,6 +1,6 @@
 //! Proof that `seed_gate`'s boot-time watermark snapshot — the one query that
 //! replaces the ~55 sequential stamp reads a boot used to make, one per
-//! `apply_platform_bundle`/seed — can neither skip a seed body that should run
+//! `apply_platform_definition`/seed — can neither skip a seed body that should run
 //! nor re-run one that shouldn't.
 //!
 //! Its own test binary on purpose: `prefetch` populates a process-global

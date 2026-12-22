@@ -705,19 +705,10 @@ async fn dispatch_platform_job(
             )
             .await?;
         }
-        // P-environment-promotion §5 step 12: the bundle apply job. Same
-        // identity note as `ApplySchemaChangePlan` above — entity/attribute
-        // objects reach the database through attome-metadata's provisioning
-        // primitives, which issue DDL, so the handler takes the migrator
-        // pool (`attome_state.base.db_migrator`, D-117) for those and the
-        // runtime pool for the ledger and the non-DDL components.
-        EngineJob::ApplyMetadataBundle { plan_id } => {
-            attome_api::bundle::run_apply_job(&attome_state, plan_id).await?;
-        }
-        // Solution 7 (D-785, design §5.3): the changeset apply job. Same
-        // pool note as `ApplyMetadataBundle` — entity/field operations reach
-        // the database through attome-metadata's provisioning primitives on the
-        // migrator pool, the ledger through the runtime pool.
+        // Solution 7 (D-785, design §5.3): the changeset apply job.
+        // Entity/field operations reach the database through attome-metadata's
+        // provisioning primitives on the migrator pool, the ledger through the
+        // runtime pool.
         EngineJob::ApplyChangesets { apply_ids } => {
             attome_api::changeset::apply::run_apply_job(&attome_state, &apply_ids).await?;
         }

@@ -18,10 +18,8 @@
 //! DSR erasure fulfillment — same D-107 `destroy_key` call underneath as
 //! `ACTION_SECURITY_ERASURE`, wired separately since the payloads differ:
 //! one record vs. a DSR request's whole scope list), and (P-environment-
-//! promotion) `bundle::ACTION_BUNDLE_APPLY` (queue an already-planned
-//! metadata bundle for apply — payload `{plan_id}`) and
-//! `bundle::ACTION_BREAK_GLASS` (open the production authoring window —
-//! payload `{ttl_minutes}`), both on the production-mandatory floor, and
+//! promotion) `break_glass::ACTION_BREAK_GLASS` (open the production
+//! authoring window — payload `{ttl_minutes}`), and
 //! (D-432 / M13) `duplicates_admin::ACTION_MDM_AUTO_MERGE` — the one
 //! action_type this crate submits to itself (`duplicates_match::
 //! submit_auto_merge_request`, `requested_by = attome_approval::
@@ -131,10 +129,8 @@ pub const KNOWN_ACTION_TYPES: &[&str] = &[
     crate::admin::ACTION_ENTITY_HARD_DELETE,
     attome_compliance::dsr_admin::ACTION_DSR_FULFILL_ERASURE,
     attome_records::entity_crud::ACTION_RECORD_HARD_DELETE,
-    crate::bundle::ACTION_BUNDLE_APPLY,
-    crate::bundle::ACTION_BREAK_GLASS,
-    // Solution 7 Phase 1 (D-785): applying changesets, the counterpart of
-    // `metadata.bundle_apply` (production-mandatory below, like it).
+    crate::break_glass::ACTION_BREAK_GLASS,
+    // Solution 7 Phase 1 (D-785): applying changesets.
     crate::changeset::ACTION_CHANGESET_APPLY,
     ACTION_DASHBOARD_PUBLISH,
     crate::bulk_transform::ACTION_DATA_BULK_TRANSFORM,
@@ -928,24 +924,6 @@ async fn dispatch_approved(
             }
             response_json_body(response).await?
         }
-        crate::bundle::ACTION_BUNDLE_APPLY => {
-            // P-environment-promotion: the plan row was inserted by
-            // `import?mode=plan` before the approval was submitted, so the
-            // payload carries its id (plus the hashes, for the approver's
-            // eyes — the worker re-checks `basis_hash` itself when it claims
-            // the row). Same `do_apply_plan` the ungated route calls:
-            // `planned -> queued` recording THIS request as the authorizing
-            // approval, then the dedup-keyed durable job.
-            #[derive(serde::Deserialize)]
-            struct BundleApplyPayload {
-                plan_id: Uuid,
-            }
-            let payload: BundleApplyPayload =
-                serde_json::from_value(request.payload.clone()).map_err(AppError::internal)?;
-            let accepted =
-                crate::bundle::do_apply_plan(state, payload.plan_id, Some(request.id)).await?;
-            serde_json::to_value(&accepted).map_err(AppError::internal)?
-        }
         crate::changeset::governance_gate::ACTION_GOVERNED_CHANGE => {
             // L3-T5: the governed domains approved; the apply now goes the
             // way the route would have taken it.
@@ -1080,7 +1058,7 @@ async fn dispatch_approved(
                 }
             }
         }
-        crate::bundle::ACTION_BREAK_GLASS => {
+        crate::break_glass::ACTION_BREAK_GLASS => {
             // `approver_id`, not `request.requested_by`: opening the window
             // grants authoring rights on production for its whole TTL, and
             // the audit event must name who authorized that, not who asked.
@@ -1090,12 +1068,9 @@ async fn dispatch_approved(
             }
             let payload: BreakGlassPayload =
                 serde_json::from_value(request.payload.clone()).map_err(AppError::internal)?;
-            let opened = crate::bundle::break_glass::do_open_break_glass(
-                state,
-                payload.ttl_minutes,
-                approver_id,
-            )
-            .await?;
+            let opened =
+                crate::break_glass::do_open_break_glass(state, payload.ttl_minutes, approver_id)
+                    .await?;
             serde_json::to_value(&opened).map_err(AppError::internal)?
         }
         crate::duplicates_admin::ACTION_MDM_AUTO_MERGE => {

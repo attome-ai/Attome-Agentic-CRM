@@ -171,13 +171,9 @@ async fn test_system_with(config: AppConfig, ai_bundles: bool) -> Option<EngineS
     // `boot.rs::init` — `attome-integration` is `attome-api`'s dev-only
     // dependency, so its platform bundle is applied from this crate (D-478
     // deleted the old `attome_integration::seed`).
-    attome_api::bundle::apply_platform_bundle(
-        &state,
-        "attome-integration",
-        include_str!("../../../../platform-bundles/attome-integration.json"),
-    )
-    .await
-    .expect("apply attome-integration platform bundle");
+    attome_api::changeset::boot::apply_platform_definition(&state, "attome-integration")
+        .await
+        .expect("apply attome-integration platform bundle");
 
     let system = EngineSystem::builder(state)
         .register(attome_security::model::SecurityModel)
@@ -185,8 +181,8 @@ async fn test_system_with(config: AppConfig, ai_bundles: bool) -> Option<EngineS
         .await
         .expect("build EngineSystem");
     if ai_bundles {
-        for (name, bundle) in AI_BUNDLES {
-            attome_api::bundle::apply_platform_bundle(system.state(), name, bundle)
+        for name in AI_BUNDLES {
+            attome_api::changeset::boot::apply_platform_definition(system.state(), name)
                 .await
                 .unwrap_or_else(|e| panic!("apply platform bundle {name}: {e}"));
         }
@@ -610,39 +606,15 @@ async fn unlicensed_deployment_returns_not_found_not_a_working_endpoint() {
 // C9 — the assistant answers (D-558; rows A-28, A-32, A-39, A-64, A-68)
 // ===========================================================================
 
-const AI_BUNDLES: &[(&str, &str)] = &[
-    (
-        "attome-ai-personality",
-        include_str!("../../../../platform-bundles/attome-ai-personality.json"),
-    ),
-    (
-        "attome-ai-tone",
-        include_str!("../../../../platform-bundles/attome-ai-tone.json"),
-    ),
-    (
-        "xrm-core-authentication-type",
-        include_str!("../../../../platform-bundles/xrm-core-authentication-type.json"),
-    ),
-    (
-        "attome-ai-provider",
-        include_str!("../../../../platform-bundles/attome-ai-provider.json"),
-    ),
-    (
-        "attome-ai-model-catalog",
-        include_str!("../../../../platform-bundles/attome-ai-model-catalog.json"),
-    ),
-    (
-        "attome-ai-agent",
-        include_str!("../../../../platform-bundles/attome-ai-agent.json"),
-    ),
-    (
-        "attome-ai-agent-principal",
-        include_str!("../../../../platform-bundles/attome-ai-agent-principal.json"),
-    ),
-    (
-        "attome-webcrawl",
-        include_str!("../../../../platform-bundles/attome-webcrawl.json"),
-    ),
+const AI_BUNDLES: &[&str] = &[
+    "attome-ai-personality",
+    "attome-ai-tone",
+    "xrm-core-authentication-type",
+    "attome-ai-provider",
+    "attome-ai-model-catalog",
+    "attome-ai-agent",
+    "attome-ai-agent-principal",
+    "attome-webcrawl",
 ];
 
 /// A scripted OpenAI-compatible model: replies in order, and records every

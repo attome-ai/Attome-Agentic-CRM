@@ -592,13 +592,9 @@ async fn coverage_row(app: &axum::Router, cookie: &str, collection: Uuid) -> Val
 #[tokio::test]
 async fn the_knowledge_coverage_read_is_admin_only() {
     let (system, db) = skip_if_no_db!(test_system().await);
-    attome_api::bundle::apply_platform_bundle(
-        system.state(),
-        "attome-webcrawl",
-        include_str!("../../../../platform-bundles/attome-webcrawl.json"),
-    )
-    .await
-    .expect("apply the knowledge bundle");
+    attome_api::changeset::boot::apply_platform_definition(system.state(), "attome-webcrawl")
+        .await
+        .expect("apply the knowledge bundle");
     let (_, admin_cookie) = seed_admin(&db).await;
     let reader = Uuid::now_v7();
     sqlx::query("INSERT INTO user_account (id, user_name, email, is_active) VALUES ($1, $2, $2 || '@test.invalid', true)")

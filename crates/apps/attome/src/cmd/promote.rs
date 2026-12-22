@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! attome promote --dir <dir> --to <target> [--copy <target>] [--at <rfc3339>]
-//!                [--only <entity,...>] [--allow-retire] [--replace-emergency] [--report <file>]
+//!                [--only <entity,...>] [--allow-retire] [--replace-local] [--report <file>]
 //!                [--yes] [--confirm-target <name>]
 //! ```
 //!
@@ -17,9 +17,9 @@
 //! the change was not tested on a copy. `--report` writes what changed, the
 //! copy's result and how the apply ended.
 //!
-//! A change made on the target in an emergency (break-glass) window that the
+//! A change made on a production target itself, or in an emergency window, that the
 //! folder does not have blocks the plan: `attome config pull` it into the
-//! folder, or replace it with `--replace-emergency`.
+//! folder, or replace it with `--replace-local`.
 //!
 //! `--only` (A22-T3) promotes the named entities with their fields, the
 //! entities their lookups need, their queries, views, relationships, rules
@@ -42,7 +42,7 @@ use serde_json::{Value, json};
 use crate::cmd::login::{credentials, is_production};
 use crate::cmd::release;
 
-const USAGE: &str = "usage: attome promote --dir <dir> --to <target> [--copy <target>] [--at <rfc3339>] [--only <entity,...>] [--allow-retire] [--replace-emergency] [--report <file>] [--yes] [--confirm-target <name>]";
+const USAGE: &str = "usage: attome promote --dir <dir> --to <target> [--copy <target>] [--at <rfc3339>] [--only <entity,...>] [--allow-retire] [--replace-local] [--report <file>] [--yes] [--confirm-target <name>]";
 
 /// Whether a model object's document names one of `entities`. Pure.
 fn names_entity(doc: &Value, entities: &BTreeMap<String, Value>) -> bool {
@@ -140,7 +140,7 @@ pub fn parse(args: &[String]) -> Result<PromoteArgs, String> {
     let yes = take_flag(&mut args, "--yes");
     let allow = release::Allow {
         removals: take_flag(&mut args, "--allow-retire"),
-        replace_emergency: take_flag(&mut args, "--replace-emergency"),
+        replace_local: take_flag(&mut args, "--replace-local"),
     };
     let dir = take_value(&mut args, "--dir")?.ok_or(USAGE)?;
     let to = take_value(&mut args, "--to")?.ok_or(USAGE)?;

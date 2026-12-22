@@ -32,9 +32,7 @@
 )]
 
 use attome_api::EngineSystem;
-use attome_api::bundle::{
-    Bundle, PlanAction, PlanOptions, apply_platform_bundle, derived_id, plan_bundle,
-};
+use attome_api::bundle::{Bundle, PlanAction, PlanOptions, derived_id, plan_bundle};
 use attome_config::AppConfig;
 use attome_core::EngineState;
 use attome_server::AppState;
@@ -215,9 +213,18 @@ async fn test_system() -> Option<EngineSystem> {
     Some(system)
 }
 
+/// Applies `json` as a selection: what it leaves out stays.
+async fn apply_document(state: &EngineState, json: &str) -> Result<(), attome_types::AppError> {
+    let mut bundle: Bundle = serde_json::from_str(json).expect("bundle JSON");
+    bundle.partial = true;
+    attome_api::changeset::promotion::apply_configuration(state, &bundle, false)
+        .await
+        .map(|_| ())
+}
+
 async fn apply_prerequisites(state: &EngineState) {
     for (name, bytes) in PREREQUISITES {
-        apply_platform_bundle(state, name, bytes)
+        apply_document(state, bytes)
             .await
             .unwrap_or_else(|e| panic!("{name} applies: {e:?}"));
     }
@@ -271,7 +278,7 @@ async fn model_seed_resolves_a_provider_row_that_predates_derived_ids() {
 
     // The exact 2026-09-15 failure: the derived-id literal names no live row.
     let old = model_data_with_provider_ref(json!(derived_provider.to_string()), "Example Model");
-    let error = apply_platform_bundle(state, "regression-model-data-old-literal", &old)
+    let error = apply_document(state, &old)
         .await
         .expect_err("a derived-id literal must not resolve against a pre-existing provider");
     let message = format!("{error:?}");
@@ -286,7 +293,7 @@ async fn model_seed_resolves_a_provider_row_that_predates_derived_ids() {
         json!({"key": {"name": "Example Provider"}}),
         "Example Model",
     );
-    apply_platform_bundle(state, "regression-model-data-by-key", &by_key)
+    apply_document(state, &by_key)
         .await
         .unwrap_or_else(|e| panic!("model data by key applies: {e:?}"));
     let provider_ref: Uuid =
@@ -318,7 +325,7 @@ async fn model_seed_resolves_a_provider_row_that_predates_derived_ids() {
         "{:#?}",
         plan.entries
     );
-    apply_platform_bundle(state, "regression-model-data-reapply", &by_key)
+    apply_document(state, &by_key)
         .await
         .unwrap_or_else(|e| panic!("re-applying model data is a no-op: {e:?}"));
     assert_eq!(model_count(state, "Example Model").await, 1);
@@ -334,7 +341,7 @@ async fn an_unresolvable_key_reference_blocks_the_plan_without_writing() {
         json!({"key": {"name": "No Such Provider"}}),
         "Unresolvable Model",
     );
-    let error = apply_platform_bundle(state, "regression-model-data-unresolvable", &unresolvable)
+    let error = apply_document(state, &unresolvable)
         .await
         .expect_err("a key matching no live row must block");
     let message = format!("{error:?}");
@@ -348,7 +355,7 @@ async fn an_unresolvable_key_reference_blocks_the_plan_without_writing() {
         json!({"key": {"name": "Example Provider"}, "extra": true}),
         "Malformed Reference Model",
     );
-    let error = apply_platform_bundle(state, "regression-model-data-malformed", &malformed)
+    let error = apply_document(state, &malformed)
         .await
         .expect_err("a malformed key reference must block, not be written as-is");
     assert!(

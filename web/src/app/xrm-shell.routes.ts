@@ -549,14 +549,6 @@ export const xrmShellRoutes: Routes = [
             loadComponent: () => import('@attome/xrm/s2s').then(m => m.S2sClientEditorComponent),
           },
           {
-            // M92 Extension Management Phase 1 — the bundle ledger's
-            // lifecycle UI: installed named bundles, pending plans, drift,
-            // and the rollback action (`POST …/bundles/{name}/rollback`).
-            path: 'metadata/bundles',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/bundle').then(m => m.BundleLifecycleListComponent),
-          },
-          {
             // M19 gap list — the dedicated audit search surface
             // (`GET /api/v1/admin/audit/search`/`/export`), same
             // "own standalone admin page, not a per-entity list override"

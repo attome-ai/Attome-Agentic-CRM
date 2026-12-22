@@ -1346,6 +1346,34 @@ pub struct ChangesetPlan {
     pub basis_hash: String,
 }
 
+impl ChangesetPlan {
+    /// What stops this plan: the changeset or operation, and why.
+    pub fn blocked_reasons(&self) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for changeset in &self.changesets {
+            for reason in &changeset.blocked {
+                out.push((changeset.changeset_ref.clone(), reason.clone()));
+            }
+            for op in changeset.phases.iter().flat_map(|p| &p.operations) {
+                if op.action == "blocked" {
+                    let reason = op.reason.clone().unwrap_or_else(|| "blocked".to_owned());
+                    out.push((format!("{} {}", op.op, op.target), reason));
+                }
+            }
+        }
+        out
+    }
+
+    /// Everything planned is already so here.
+    pub fn is_idle(&self) -> bool {
+        self.changesets
+            .iter()
+            .flat_map(|c| &c.phases)
+            .flat_map(|p| &p.operations)
+            .all(|op| op.action == "noop")
+    }
+}
+
 /// How a plan is made.
 #[derive(Debug, Clone, Copy)]
 pub struct PlanContext {

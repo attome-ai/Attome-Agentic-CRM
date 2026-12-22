@@ -147,9 +147,10 @@ pub(crate) fn read_folder(dir: &Path) -> Result<Value, String> {
 pub struct Allow {
     /// `--allow-retire`: remove what the configuration does not have.
     pub removals: bool,
-    /// `--replace-emergency`: replace what was changed on the target in an
-    /// emergency window and never pulled into the configuration.
-    pub replace_emergency: bool,
+    /// `--replace-local`: replace what was changed on the target in an
+    /// emergency window, or on a production target itself, and never pulled
+    /// into the configuration.
+    pub replace_local: bool,
 }
 
 /// Plans `configuration` as one changeset on the server. A dry run stores
@@ -169,7 +170,7 @@ pub(crate) async fn plan(
         Some(json!({
             "configuration": configuration,
             "allow_removals": allow.removals,
-            "replace_emergency_changes": allow.replace_emergency,
+            "replace_local_changes": allow.replace_local,
             "dry_run": dry_run,
         })),
     )
@@ -338,7 +339,7 @@ pub fn finished(status: &str) -> Option<Result<(), String>> {
 }
 
 /// Reads `path` until its `status` ends.
-async fn wait(url: &str, auth: &Auth, path: &str, what: &str) -> Result<(), String> {
+pub(crate) async fn wait(url: &str, auth: &Auth, path: &str, what: &str) -> Result<(), String> {
     let deadline = tokio::time::Instant::now() + WAIT;
     loop {
         let row = send(url, auth, reqwest::Method::GET, path, None).await?;
@@ -363,7 +364,7 @@ async fn wait(url: &str, auth: &Auth, path: &str, what: &str) -> Result<(), Stri
 
 /// Asks the server for a backup and waits until it is made and checked.
 /// Answers its id.
-async fn back_up(url: &str, auth: &Auth) -> Result<String, String> {
+pub(crate) async fn back_up(url: &str, auth: &Auth) -> Result<String, String> {
     let backup = send(
         url,
         auth,

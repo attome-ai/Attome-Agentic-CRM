@@ -1,7 +1,7 @@
 //! One-time historical cleanup for `tag_item` — REVIEW-2026-09-02 item
 //! 11 (seeds-to-bundles) moved this entity pair's steady-state metadata to
 //! `platform-bundles/attome-api-tag.json`, applied via
-//! `bundle::apply_platform_bundle`. This function is the one piece of the
+//! `changeset::boot::apply_platform_definition`. This function is the one piece of the
 //! old seed body that isn't pure metadata and so cannot live in a bundle:
 //! retiring the free-text `name` attribute an earlier revision of this seed
 //! mistakenly gave `tag_item` (see the bundle file's own comment for the

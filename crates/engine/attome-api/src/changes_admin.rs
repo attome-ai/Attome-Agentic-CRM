@@ -7,7 +7,7 @@
 //! that already exist.
 //!
 //! **Sources, and how each one's "this changed" moment was actually found**
-//! (the module plan names five kinds — metadata log, bundle ledger,
+//! (the module plan names five kinds — metadata log, changeset ledger,
 //! `_version` publishes, security/AI change tracking, settings — but the
 //! *shape* each one takes on disk differs more than the plan's one-line
 //! summary suggests; this is what verifying against the code, not the plan
@@ -18,9 +18,9 @@
 //!   D-025). Append-only, `id`/`entity_ref`/`logicalname`/`change_kind`/
 //!   `created_at` only — no actor column exists on this table, so `actor` is
 //!   always `None` here.
-//! - **bundle** — `metadata_bundle_plan` (`crate::bundle::ledger`,
-//!   P-environment-promotion §4), `succeeded` rows only: a `failed` or
-//!   in-flight plan changed nothing on disk, so it is not a "change".
+//! - **changeset** — `changeset_apply` (`crate::changeset::ledger`),
+//!   `succeeded` rows only, the platform's own left out: a `failed` or
+//!   in-flight apply is not a "change".
 //! - **query** — `sql_query_version` (D-126): every row IS a publish
 //!   (`query_admin.rs` writes one on every create/update that passes its
 //!   publish-time lint), so no `status`/`published_at` filter is needed.
@@ -141,7 +141,7 @@ const CATEGORY_SECURITY: i32 = 1;
 #[serde(rename_all = "snake_case")]
 pub enum ChangeKind {
     Metadata,
-    Bundle,
+    Changeset,
     Query,
     Workflow,
     Dashboard,
@@ -157,7 +157,7 @@ pub enum ChangeKind {
 /// is part of every cursor already handed out.
 const ALL_KINDS: [ChangeKind; 10] = [
     ChangeKind::Metadata,
-    ChangeKind::Bundle,
+    ChangeKind::Changeset,
     ChangeKind::Query,
     ChangeKind::Workflow,
     ChangeKind::Dashboard,
@@ -172,7 +172,7 @@ impl ChangeKind {
     fn as_str(self) -> &'static str {
         match self {
             Self::Metadata => "metadata",
-            Self::Bundle => "bundle",
+            Self::Changeset => "changeset",
             Self::Query => "query",
             Self::Workflow => "workflow",
             Self::Dashboard => "dashboard",
@@ -354,11 +354,12 @@ fn source_sql(kind: ChangeKind) -> SourceSql {
             from_where: "FROM metadata_change_log WHERE TRUE".into(),
             ts: "created_at",
         },
-        // `succeeded` only: a failed or in-flight plan changed nothing.
-        ChangeKind::Bundle => SourceSql {
-            columns: "id, requested_by, applied_count, finished_at",
-            from_where: "FROM metadata_bundle_plan \
-                         WHERE status = 'succeeded' AND finished_at IS NOT NULL"
+        // `succeeded` only: a failed or in-flight apply is not a change.
+        ChangeKind::Changeset => SourceSql {
+            columns: "id, ref AS changeset_ref, requested_by, applied_count, finished_at",
+            from_where: "FROM changeset_apply \
+                         WHERE status = 'succeeded' AND finished_at IS NOT NULL \
+                           AND layer <> 'platform'"
                 .into(),
             ts: "finished_at",
         },
@@ -564,8 +565,9 @@ struct MetadataRow {
 }
 
 #[derive(sqlx::FromRow)]
-struct BundleRow {
+struct ChangesetRow {
     id: Uuid,
+    changeset_ref: String,
     requested_by: Option<Uuid>,
     applied_count: i32,
     finished_at: DateTime<Utc>,
@@ -685,7 +687,7 @@ async fn fetch_kind(db: &DbPool, kind: ChangeKind, w: &Window) -> Result<Vec<Fee
                 )
             })
             .collect(),
-        K::Bundle => fetch_source::<BundleRow>(db, kind, w)
+        K::Changeset => fetch_source::<ChangesetRow>(db, kind, w)
             .await?
             .into_iter()
             .map(|r| {
@@ -694,7 +696,7 @@ async fn fetch_kind(db: &DbPool, kind: ChangeKind, w: &Window) -> Result<Vec<Fee
                     r.finished_at,
                     RowId::Uuid(r.id),
                     opt_uuid(r.requested_by),
-                    format!("metadata bundle applied ({} objects)", r.applied_count),
+                    format!("{} applied ({} changes)", r.changeset_ref, r.applied_count),
                     r.id.to_string(),
                 )
             })
@@ -811,7 +813,7 @@ async fn fetch_kind(db: &DbPool, kind: ChangeKind, w: &Window) -> Result<Vec<Fee
 /// List metadata changes
 ///
 /// `GET /api/v1/admin/changes` — `system.admin` only. Unifies the metadata
-/// change log, the bundle apply ledger, every `_version`/publish-style change
+/// change log, the changeset ledger, every `_version`/publish-style change
 /// this deployment tracks, security grant changes, AI model-registry
 /// changes, and runtime settings changes into one ordered, filterable feed,
 /// paged by an opaque keyset cursor. See the module doc for exactly what each
@@ -1054,7 +1056,7 @@ mod tests {
             enc(&format!("v2:0:0:1:u{u}")),
             enc(&format!("v1:0:0:10:u{u}")), // rank out of range
             enc("v1:0:0:0:u00000000-0000-0000-0000-000000000000"), // metadata needs a bigint
-            enc("v1:0:0:1:b5"),              // bundle needs a uuid
+            enc("v1:0:0:1:b5"),              // changeset needs a uuid
             enc(&format!("v1:0:0:1:u{u}:extra")),
             enc(&format!("v1:x:0:1:u{u}")),
             "A".repeat(300),

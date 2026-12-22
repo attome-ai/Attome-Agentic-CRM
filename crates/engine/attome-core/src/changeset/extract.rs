@@ -283,7 +283,12 @@ mod tests {
         assert!(ctx.break_glass);
         // The import prefix is exempt from the gate, so it is no break-glass.
         let ctx = request_context(
-            &parts(Method::POST, "/api/v1/admin/metadata/import", None, user),
+            &parts(
+                Method::POST,
+                "/api/v1/admin/metadata/changesets/plan",
+                None,
+                user,
+            ),
             &cfg,
         )
         .expect("context");

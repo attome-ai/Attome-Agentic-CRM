@@ -21,15 +21,14 @@ use serde::Deserialize;
 /// like every other opt-in section added this session
 /// (`retention`/`idempotency`/`approval`).
 ///
-/// `bundle_ref`/`bundle_signing_public_key` (P-environment-promotion §5 step
-/// 23 — the F273 `APP_VERTICAL` loader generalized) declare a signed
-/// `attome-bundle/v1` artifact this deployment pulls and applies: `bundle_ref`
+/// `bundle_ref`/`bundle_signing_public_key` declare a signed
+/// `attome-bundle/v1` artifact this deployment pulls and plans as a
+/// changeset (applied at once except on the production profile): `bundle_ref`
 /// is a file path or `https://` URL to `{ "bundle": <canonical bundle JSON>,
 /// "signature": "<base64 Ed25519 over the canonical bundle bytes>" }`, and
 /// `bundle_signing_public_key` is the base64 Ed25519 public key that artifact
 /// must verify against (same key-format/verify primitives
-/// `xrm-license::verifier` uses, so an artifact `bundle-tool` signs verifies
-/// with the identical machinery a license does). Both `None` (the default) is
+/// `attome-license::verifier` uses). Both `None` (the default) is
 /// "not configured" — `bundle::pull::fetch_and_verify` is then a no-op and
 /// nothing changes about boot. Configuring one without the other is a boot
 /// error (`AppConfig::validate`): a bundle without a key could never be

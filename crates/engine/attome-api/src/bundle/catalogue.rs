@@ -322,8 +322,11 @@ async fn add_to_catalogue(
             let package: Package = serde_json::from_value(raw)
                 .map_err(|e| AppError::Validation(format!("the package does not read: {e}")))?;
             // V2-D1811: the platform publisher only with the release key.
-            super::package::verify_trust(&package, &super::routes::trusted_publishers(&state))
-                .map_err(AppError::Validation)?;
+            super::package::verify_trust(
+                &package,
+                &super::package_routes::trusted_publishers(&state),
+            )
+            .map_err(AppError::Validation)?;
             (package, "pushed".to_owned())
         }
         (None, Some(name)) => {
@@ -504,16 +507,16 @@ async fn review(
 ///
 /// S13-T1: previews the install of an approved catalogue version through the T8 package path:
 /// the same checks and persisted plan as `POST /api/v1/admin/packages/preview`. Installing is
-/// applying that plan (`POST /api/v1/admin/metadata/import?mode=apply`). Administrators only.
+/// `POST /api/v1/admin/packages/install` with its `install_id`. Administrators only.
 #[utoipa::path(
     post,
     path = "/api/v1/admin/packages/catalogue/{id}/install",
     operation_id = "install_catalogue_package",
     tag = "admin-metadata",
     params(("id" = Uuid, Path, description = "The catalogue entry")),
-    extensions(("x-audit-exempt" = json!(attome_audit::security::x_audit_exempt(attome_audit::security::ExemptReason::Delegated, Some("EngineJob::ApplyMetadataBundle (bundle/apply.rs::audit_entity_change)"), "only computes and persists a proposal, as packages/preview does; installing applies that plan through mode=apply, whose job audits every schema change")))),
+    extensions(("x-audit-exempt" = json!(attome_audit::security::x_audit_exempt(attome_audit::security::ExemptReason::Delegated, Some("bundle/package_routes.rs::install_package"), "only computes and stores a proposal, as packages/preview does; installing it writes the package.install event and its changeset job audits every schema change")))),
     responses(
-        (status = 200, description = "The preview and the persisted plan", body = super::routes::PackagePreviewResponse),
+        (status = 200, description = "The preview and the persisted plan", body = super::package_routes::PackagePreviewResponse),
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
         (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
         (status = 404, description = "No such entry", body = ErrorResponse),
@@ -526,7 +529,7 @@ async fn install(
     State(state): State<EngineState>,
     ctx: Authorized<Admin>,
     Path(id): Path<Uuid>,
-) -> Result<Json<super::routes::PackagePreviewResponse>, AppError> {
+) -> Result<Json<super::package_routes::PackagePreviewResponse>, AppError> {
     let row: Option<(Value, String)> =
         sqlx::query_as("SELECT package, review_status FROM package_catalogue WHERE id = $1")
             .bind(id)
@@ -540,7 +543,7 @@ async fn install(
         ));
     }
     let package: Package = serde_json::from_value(document).map_err(AppError::internal)?;
-    super::routes::preview_document(&state, package, ctx.user_id)
+    super::package_routes::preview_document(&state, package, ctx.user_id)
         .await
         .map(Json)
 }

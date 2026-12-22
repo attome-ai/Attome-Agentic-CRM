@@ -659,7 +659,7 @@ fn provisioned_entities() -> BTreeSet<String> {
     // modules has moved from an `ensure_entity(db, "logicalname", ...)` call
     // in a `*_seed.rs` file (scanned above) to a static
     // `platform-bundles/<module>.json` bundle's `entities[].logicalname`
-    // field, applied at boot via `bundle::apply_platform_bundle` instead of
+    // field, applied at boot via `changeset::boot::apply_platform_definition` instead of
     // the old imperative call. Scan those too, or every entity a converted
     // module owns falsely reads as "declared but no seed provisions it" —
     // the exact failure mode this extractor exists to prevent, now against

@@ -25,7 +25,7 @@
 //! which the gate exempts by prefix — so break-glass can always be opened
 //! even while every other metadata write is refused.
 //!
-//! Mounted by `bundle::routes()` (E2) alongside the import/plan routes; this
+//! Mounted by `system.rs` beside the configuration routes; this
 //! file only exposes [`routes`] and [`openapi_fragment`] for that merge.
 
 use std::time::Duration;
@@ -412,7 +412,7 @@ fn status_from_ttl(ttl: i64, now: DateTime<Utc>) -> BreakGlassStatus {
     }
 }
 
-/// Mounted by `bundle::routes()`; all three verbs share one path.
+/// Mounted by `system.rs`; all three verbs share one path.
 pub fn routes() -> Router<EngineState> {
     Router::new().route(
         "/api/v1/admin/metadata/break-glass",
@@ -423,7 +423,7 @@ pub fn routes() -> Router<EngineState> {
 }
 
 /// P-api-contract Phase 1 — this file's slice of the workspace OpenAPI
-/// document. Merged by `bundle`'s own fragment (E2) into the crate's
+/// document. Merged by `openapi.rs` into the crate's
 /// `openapi()`.
 #[derive(utoipa::OpenApi)]
 #[openapi(paths(open_break_glass, close_break_glass, break_glass_status))]

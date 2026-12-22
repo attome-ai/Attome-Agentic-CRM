@@ -1202,26 +1202,6 @@ async fn seed_body(db: &DbPool) -> Result<(), AppError> {
     )
     .await?;
 
-    // M92 Extension Management Phase 1 — the bundle ledger's lifecycle UI
-    // (installed named bundles, pending plans, drift, rollback). Same
-    // "own standalone admin page under Management" shape as Approval Queue
-    // just above. `la-cube` (not `la-boxes`) deliberately — the icon-subset
-    // scanner (`angular/scripts/line-awesome-subset.mjs`) only scans Angular
-    // `.ts`/`.html`/`.css` source, never this Rust file, so a sidebar icon
-    // string has to already be in the committed subset to render at all;
-    // `la-cube` already is (used elsewhere), `la-boxes` is not.
-    upsert_sidebar(
-        db,
-        "Bundle Lifecycle",
-        Some("/xrm/admin/metadata/bundles"),
-        "las la-cube",
-        "#a855f7",
-        Some(management_group),
-        55,
-        Some("core"),
-    )
-    .await?;
-
     // ── Data Protection (P-data-protection-governance, D-269): DSR request
     // tracking/fulfillment and per-record legal hold place/release. Both
     // admin surfaces existed with no sidebar entry before D-269 — same gap

@@ -1515,18 +1515,16 @@ async fn authoring_gate_never_blocks_reads() {
     }
 }
 
-/// The bundle import/apply surface is how metadata reaches production, so the
-/// gate must never stand in front of it. The route does not exist yet, so an
-/// admitted request lands on the router's bare 404 fallback — what matters is
-/// that it is NOT the gate's 403. Once the import route is mounted this
-/// naturally tightens to authn's 401.
+/// Planning and applying a configuration is how metadata reaches production,
+/// so the gate must never stand in front of it: an anonymous request gets
+/// authn's answer, not the gate's 403.
 #[tokio::test]
-async fn authoring_gate_allows_metadata_import_prefix() {
+async fn authoring_gate_allows_the_changeset_routes() {
     let (app, _state) = skip_if_no_db!(test_app(production_config()).await);
 
     let req = Request::builder()
         .method("POST")
-        .uri("/api/v1/admin/metadata/import")
+        .uri("/api/v1/admin/metadata/changesets/from-configuration")
         .header("origin", ALLOWED_ORIGIN)
         .header("content-type", "application/json")
         .body(Body::from(r#"{"format":"attome-bundle/v1"}"#))
@@ -1536,7 +1534,7 @@ async fn authoring_gate_allows_metadata_import_prefix() {
     let code = error_code(res).await;
     assert_ne!(
         code, "metadata_authoring_locked",
-        "the import prefix must be exempt from the authoring gate (got {status})"
+        "the changeset prefix must be exempt from the authoring gate (got {status})"
     );
     assert_ne!(status, StatusCode::FORBIDDEN);
 }

@@ -128,17 +128,7 @@ pub struct BundlePlan {
     pub retires: Vec<PlanEntry>,
     pub blocked: Vec<PlanEntry>,
     pub summary: PlanSummary,
-    /// Carries [`PlanOptions::additive_only`] through into the ledger's
-    /// stored `plan_json` (`apply.rs`'s `StoredPlan` reads it back out as
-    /// `ApplyContext::additive_only`) — a platform-bundle query step needs to
-    /// know at *apply* time, not just at plan time, that it should skip
-    /// `query_admin.rs`'s EXPLAIN-based containment lint the same way
-    /// `attome_metadata::provision::ensure_default_query`'s seed callers always
-    /// have (developer-authored, code-shipped content, not admin/API input —
-    /// see that function's own doc comment for the seven pre-existing call
-    /// sites sharing this trust boundary). A regular pulled/admin-uploaded
-    /// bundle plan always carries `false` here, so its queries keep the full
-    /// lint.
+    /// The wanted side was a selection ([`PlanOptions::additive_only`]).
     #[serde(default)]
     pub additive_only: bool,
 }
@@ -158,26 +148,9 @@ pub struct PlanOptions {
     /// where no approver exists (§4).
     #[serde(default)]
     pub allow_retire: bool,
-    /// A live object absent from the bundle is never even considered for
-    /// retirement — not `Retire`, not `Blocked`, no [`PlanEntry`] at all.
-    /// Set by [`super::platform::apply_platform_bundle`]: a platform bundle
-    /// is deliberately a narrow, single-module slice (`platform-bundles/
-    /// <module>.json` only lists that module's own objects), while
-    /// [`super::export::export_bundle`] — reused unchanged for this call —
-    /// always snapshots the *entire* live deployment. Without this flag,
-    /// every other module's already-provisioned objects read as "live, not
-    /// in this bundle" and the plan comes back full of `Blocked: retire
-    /// requires allow_retire` entries for entities/sidebar items/etc. this
-    /// bundle never claimed to own — a boot-time false positive, not a real
-    /// disagreement (D-478's own platform.rs doc: "a platform bundle only
-    /// ever adds or updates"). Leave `false` for a whole-deployment bundle
-    /// (`bundle::pull::sync`, the admin plan/apply/rollback routes,
-    /// `bundle-tool`) where "live but undeclared" genuinely does mean stale.
-    ///
-    /// Also selects the reconcile contract: a platform bundle applies under
-    /// `ReconcilePolicy::Seed` (`apply.rs::policy`), so here an `Option`
-    /// field the bundle leaves as `None` is dropped from the comparison
-    /// rather than read as "set it to NULL" — see [`unmanaged`].
+    /// The wanted side is a selection (a package, a changeset's own
+    /// objects): a live object it does not name gets no entry at all, and an
+    /// `Option` field it leaves out is not compared ([`unmanaged`]).
     #[serde(default)]
     pub additive_only: bool,
 }
@@ -261,8 +234,8 @@ pub async fn plan_bundle(
         PLATFORM_VERSION,
     );
 
-    // M92 Phase 1: `requires.depends_on_bundles` needs the ledger ("has
-    // bundle X ever been applied here, at what version"), so — like the
+    // `requires.depends_on_bundles` needs the installed packages (is X
+    // installed here, at what version), so — like the
     // record-set diff just below — it cannot live in `build_plan`, which
     // stays pure and DB-free for its own unit tests.
     let dep_blocked = check_bundle_dependencies(db, bundle).await?;
@@ -410,18 +383,9 @@ pub fn check_requires(
     out
 }
 
-/// M92 Phase 1 — `requires.depends_on_bundles`: for each declared
-/// dependency, the highest version of that named bundle ([`Bundle::name`])
-/// ever `succeeded` in this deployment's own ledger must meet the declared
-/// floor. DB-aware (unlike [`check_requires`]) because that question can
-/// only be answered from [`super::ledger::succeeded_bundles_by_name`]; kept
-/// as its own function, called from [`plan_bundle`] rather than folded into
-/// [`check_requires`], so [`build_plan`]/[`check_requires`] stay pure and
-/// DB-free for their own unit tests.
-///
-/// Each failure is its own `Blocked` entry under [`COMPONENT_BUNDLE`], the
-/// same convention `check_requires` uses for `requires.platform_version` /
-/// `requires.modules`.
+/// `requires.depends_on_bundles`: each named package must be installed here
+/// at the declared version or above. Reads the installs, unlike
+/// [`check_requires`], which stays pure.
 pub(crate) async fn check_bundle_dependencies(
     db: &DbPool,
     desired: &Bundle,
@@ -440,42 +404,25 @@ pub(crate) async fn check_bundle_dependencies(
             ));
             continue;
         };
-        let applied = super::ledger::succeeded_bundles_by_name(db, &dep.name).await?;
-        if applied.is_empty() {
-            out.push(PlanEntry::blocked(
-                COMPONENT_BUNDLE,
-                key,
-                format!(
-                    "bundle '{}' has never been successfully applied to this deployment",
-                    dep.name
-                ),
-            ));
-            continue;
-        }
-        let highest = applied
-            .iter()
-            .filter_map(|row| {
-                row.bundle
-                    .get("version")
-                    .and_then(serde_json::Value::as_str)
-            })
-            .filter_map(parse_semver)
-            .max();
-        match highest {
+        let versions: Vec<String> = sqlx::query_scalar(
+            "SELECT version FROM package_install \
+              WHERE package_id = $1 AND installed_at IS NOT NULL AND uninstalled_at IS NULL",
+        )
+        .bind(&dep.name)
+        .fetch_all(db)
+        .await
+        .map_err(AppError::internal)?;
+        match versions.iter().filter_map(|v| parse_semver(v)).max() {
             None => out.push(PlanEntry::blocked(
                 COMPONENT_BUNDLE,
                 key,
-                format!(
-                    "bundle '{}' has been applied, but none of its recorded versions is \
-                     MAJOR.MINOR.PATCH",
-                    dep.name
-                ),
+                format!("package '{}' is not installed here", dep.name),
             )),
             Some(v) if v < floor => out.push(PlanEntry::blocked(
                 COMPONENT_BUNDLE,
                 key,
                 format!(
-                    "requires bundle '{}' >= {} but the highest applied version is {}.{}.{}",
+                    "needs package '{}' {} but {}.{}.{} is installed",
                     dep.name, dep.min_version, v.0, v.1, v.2
                 ),
             )),
@@ -558,12 +505,9 @@ fn scalar_changes<T: Serialize>(live: &T, desired: &T, skip: &[&str]) -> Vec<Str
 }
 
 /// Create / Update / Noop for one keyed object.
-/// Platform-bundle (`additive_only`) plans apply under
-/// `ReconcilePolicy::Seed` (`apply.rs::policy`), where an `Option` field
-/// the bundle leaves as `None` means "not managed by this bundle — leave
-/// the live value alone". Drop such a key from the scalar comparison so
-/// the plan reports exactly what apply will do; a whole-deployment bundle
-/// (`Bundle` policy, `None` = NULL) keeps the raw comparison.
+/// In a selection (`additive_only`) an `Option` field left as `None` means
+/// "not managed here: leave the live value alone", so it is dropped from the
+/// comparison. A whole configuration keeps the raw comparison (`None` = NULL).
 fn unmanaged(skip: &mut Vec<&'static str>, key: &'static str, desired_is_none: bool) {
     if desired_is_none {
         skip.push(key);

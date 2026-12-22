@@ -42,10 +42,7 @@
 )]
 
 use attome_api::EngineSystem;
-use attome_api::bundle::{
-    EntityDef, PlanOptions, PlanStatus, canonical_json, export_bundle, ledger, plan_bundle,
-    run_apply_job,
-};
+use attome_api::bundle::{EntityDef, export_bundle};
 use attome_config::{AppConfig, KeyRing};
 use attome_core::EngineState;
 use attome_server::AppState;
@@ -1124,36 +1121,9 @@ fn a_bundle_using_every_u9_type_applies_to_a_fresh_deployment() {
         bundle.entities.push(child_def);
         bundle.normalize();
 
-        let license = state.modules.load_full();
-        let plan = plan_bundle(&db, &license, &bundle, PlanOptions::default())
+        attome_api::changeset::promotion::apply_configuration(&state, &bundle, false)
             .await
-            .expect("plan_bundle");
-        assert!(plan.blocked.is_empty(), "blocked: {:#?}", plan.blocked);
-        let bundle_json: Value = serde_json::from_slice(&canonical_json(&bundle)).unwrap();
-        let plan_id = ledger::insert_plan(
-            &db,
-            &bundle_json,
-            &serde_json::to_value(&plan).unwrap(),
-            &plan.bundle_hash,
-            &plan.basis_hash,
-            attome_api::bundle::BUNDLE_FORMAT,
-            attome_api::bundle::PLATFORM_VERSION,
-            false,
-            None,
-        )
-        .await
-        .expect("insert_plan");
-        assert!(
-            ledger::mark_queued(&db, plan_id, None)
-                .await
-                .expect("mark_queued")
-        );
-        run_apply_job(&state, plan_id).await.expect("run_apply_job");
-        let row = ledger::get_plan(&db, plan_id)
-            .await
-            .expect("get_plan")
-            .expect("plan row");
-        assert_eq!(row.status, PlanStatus::Succeeded, "{row:#?}");
+            .unwrap_or_else(|e| panic!("apply: {e:?}"));
 
         let types: Vec<(String, i32)> = sqlx::query_as(
             "SELECT a.logicalname, a.\"type\" FROM attribute_info a \

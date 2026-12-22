@@ -5,7 +5,7 @@
 //! — REVIEW-2026-09-02 item 11 (seeds-to-bundles, D-478). The imperative
 //! `ensure_entity`/`ensure_attribute`/`ensure_entity_list_views` calls this
 //! file used to make are gone; `crates/engine/attome-api/src/system.rs` now
-//! applies that bundle directly (`bundle::apply_platform_bundle`) instead of
+//! applies that bundle directly (`changeset::boot::apply_platform_definition`) instead of
 //! calling a `seed()` function here, since `attome-service` (a lower-layer
 //! engine, T3-2/D-477) must not gain a dependency on `attome-api` just to
 //! call the bundle-apply mechanism — the same reason the old imperative
@@ -27,7 +27,7 @@
 //! this crate's own `tests/{clock,convert,offering,portal,queue,seed,
 //! sla_severity,timeline}.rs` call it directly against a bare `DbPool`,
 //! without the full `EngineState`/license ceremony `bundle::
-//! apply_platform_bundle` needs. Same shape `attome_project::seed::
+//! apply_platform_definition` needs. Same shape `attome_project::seed::
 //! seed_for_tests` already established for its own bundle.
 //!
 use attome_db::DbPool;

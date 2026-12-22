@@ -8,7 +8,7 @@
 //!
 //! **Test fixture only (D-478).** The metadata lives in
 //! `platform-bundles/attome-report-reports.json`, which `crates/server/src/boot.rs` (after `.build()`) applies at boot through
-//! `attome_api::bundle::apply_platform_bundle`. This function walks the same
+//! `attome_api::changeset::boot::apply_platform_definition`. This function walks the same
 //! file with `attome_metadata::provision::seed_bundle_for_tests`, so a DB-backed
 //! test below `attome-api` gets identical metadata from a bare `DbPool`
 //! without a second, hand-maintained copy. Add a field in the bundle, never

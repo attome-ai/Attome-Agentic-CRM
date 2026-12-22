@@ -1,19 +1,10 @@
 //! Pull-by-reference: fetch a signed `attome-bundle/v1` artifact named by
 //! `deployment.bundle_ref`, Ed25519-verify it against
 //! `deployment.bundle_signing_public_key`, and hand it to the same plan/apply
-//! path the admin import route uses (P-environment-promotion §4 "Target
-//! operating model: source-driven, pull not push" / §5 step 23).
-//!
-//! This is the F273 `APP_VERTICAL` vertical-seed loader, generalized: instead
-//! of a hard-coded loader keyed on an env var, a deployment declares a
-//! reference to a bundle and a public key in config, and the same mechanism
-//! that already applies an operator-pushed bundle
-//! (`POST /api/v1/admin/metadata/import`) plans and — subject to approval on
-//! a production profile — applies it. [`sync`] is called from two places:
-//! `EngineSystem::build()` at first boot only (never on a restart that has
-//! already applied something — see that call site's guard), and the admin
-//! route `POST /api/v1/admin/metadata/sync` for an operator-triggered
-//! re-check.
+//! path every other change takes: the difference planned as a changeset.
+//! [`sync`] is called from two places: the first start of a deployment (never
+//! a restart once a configuration was planned here), and the admin route
+//! `POST /api/v1/admin/metadata/sync`.
 //!
 //! **The signed artifact.** `{ "bundle": <canonical bundle JSON>, "signature":
 //! "<base64 Ed25519 over the canonical bundle bytes>" }`. The signature is
@@ -21,10 +12,10 @@
 //! `bundle` field (`canonical::canonical_json`), not over the artifact's raw
 //! bytes as transmitted — so whitespace/key-order in the artifact file never
 //! matters, only the bundle's actual content does, matching what
-//! `bundle-tool` (or any signer) computed before signing. An unparseable
+//! the signer computed before signing. An unparseable
 //! bundle, a bundle declaring the wrong `format`, or a signature that does
 //! not verify is refused before any plan is computed — this module never
-//! hands an unverified bundle to `plan_bundle`/`ledger::insert_plan`.
+//! plans an unverified one.
 //!
 //! **Never apply an unverified bundle.** [`fetch_and_verify`] is the only
 //! function in this file that reads network/filesystem bytes; every other
@@ -33,6 +24,7 @@
 use std::time::Duration;
 
 use attome_core::EngineState;
+use attome_server::security::SecurityContext;
 use attome_types::AppError;
 use base64::Engine as _;
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
@@ -41,11 +33,12 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::canonical::canonical_json;
-use super::export::PLATFORM_VERSION;
-use super::ledger;
 use super::model::{BUNDLE_FORMAT, Bundle, check_format};
-use super::plan::{PlanAction, PlanOptions, plan_bundle};
-use super::routes::apply_with_gate;
+use crate::changeset::apply_routes::{ApplyChangesetsBody, do_apply, gated_apply};
+use crate::changeset::from_state::PROMOTION_SCOPE;
+use crate::changeset::ledger::{ApplyPhase, ApplySource};
+use crate::changeset::plan::{self, PlanContext};
+use crate::changeset::promotion::{guard_local_changes, plan_configuration};
 
 /// Bounded like every other outbound network call this platform makes
 /// (guidelines §10) — an unreachable/slow `https://` reference must not hang
@@ -213,7 +206,7 @@ fn verify_ed25519(
         .map_err(|_| "signature mismatch")
 }
 
-// ── Sync: fetch → plan → (no-op | persist + apply) ─────────────────────────
+// ── Sync: fetch, verify, plan, apply ───────────────────────────────────────
 
 /// What one [`sync`] call did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -221,128 +214,130 @@ fn verify_ed25519(
 pub enum SyncStatus {
     /// Neither `deployment.bundle_ref` nor `bundle_signing_public_key` is set.
     NotConfigured,
-    /// The pulled bundle plans as all-noop against live metadata — nothing
-    /// to apply.
+    /// The deployment already has the pulled configuration.
     NoChange,
-    /// The plan has blocked entries (e.g. a would-be retire — `sync` never
-    /// sets `allow_retire`) and was left `planned` for a human to review
-    /// through the ordinary `GET …/plans/{id}` / `POST …/import?mode=apply`
-    /// path; `sync` does not retry it.
+    /// Planned and left for an administrator: something is blocked, or this
+    /// is a production deployment, where a change needs its backup first.
     Planned,
-    /// The plan was queued directly (development profile, or `apply`
-    /// unconditionally allowed).
+    /// Queued.
     Queued,
-    /// `metadata.bundle_apply` is required on this profile — a second
-    /// `system.admin` must approve before the apply is queued.
+    /// Applying needs a second administrator's approval first.
     ApprovalPending,
 }
 
-/// The result of one [`sync`] call. `approval_pending` mirrors
-/// `routes::ApplyAccepted`'s field of the same name/meaning byte for byte —
-/// deliberately, so `bundle-tool`'s `render::approval_request_id` (written
-/// against `ApplyAccepted`'s shape) recognizes this reply too with no
-/// special-casing.
+/// The result of one [`sync`] call.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct SyncOutcome {
     pub status: SyncStatus,
+    /// The planned changeset, when there is one.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub plan_id: Option<Uuid>,
-    pub approval_pending: bool,
+    pub changeset: Option<String>,
+    /// Its ledger rows, to apply with
+    /// `POST /api/v1/admin/metadata/changesets/apply`.
+    pub apply_ids: Vec<Uuid>,
+    /// What blocks it.
+    pub blocked: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub approval_request_id: Option<Uuid>,
 }
 
-/// Fetch → verify → plan → (no-op, or persist and apply through the same
-/// gated path `POST …/import?mode=apply` uses). `actor` is the identity
-/// recorded as `requested_by`/the approval requester — `None` (the boot
-/// caller) records `Uuid::nil()`, the platform's established "no human
-/// actor" convention (mirrors `bundle::apply`'s own deferred-contract path
-/// and `retention.rs`'s approved-by fallback).
-///
-/// Never applies without going through [`apply_with_gate`] — on a
-/// production-profile deployment that still means `metadata.bundle_apply`'s
-/// mandatory approval; `sync` does not bypass it. `allow_retire` is always
-/// `false`: a bundle that would retire a live object is reported `Planned`
-/// (blocked) rather than silently removing something a pull-by-reference
-/// deployment never reviewed for that.
-pub async fn sync(state: &EngineState, actor: Option<Uuid>) -> Result<SyncOutcome, AppError> {
-    let Some(bundle) = fetch_and_verify(state).await? else {
-        return Ok(SyncOutcome {
-            status: SyncStatus::NotConfigured,
-            plan_id: None,
-            approval_pending: false,
+impl SyncOutcome {
+    fn nothing(status: SyncStatus) -> Self {
+        Self {
+            status,
+            changeset: None,
+            apply_ids: Vec::new(),
+            blocked: Vec::new(),
             approval_request_id: None,
-        });
+        }
+    }
+}
+
+/// Fetches, verifies and plans the configuration `deployment.bundle_ref`
+/// names, and applies it on a deployment that is not production. `ctx` is the
+/// administrator who asked; none at first start. It never removes anything,
+/// and never undoes a change made here nobody pulled.
+pub async fn sync(
+    state: &EngineState,
+    ctx: Option<&SecurityContext>,
+) -> Result<SyncOutcome, AppError> {
+    let Some(wanted) = fetch_and_verify(state).await? else {
+        return Ok(SyncOutcome::nothing(SyncStatus::NotConfigured));
     };
-
-    let license = state.modules.load_full();
-    let plan = plan_bundle(
-        &state.base.db_migrator,
-        &license,
-        &bundle,
-        PlanOptions {
-            allow_retire: false,
-            additive_only: false,
+    let plan_ctx = PlanContext {
+        source: if ctx.is_some() {
+            ApplySource::Admin
+        } else {
+            ApplySource::Boot
         },
-    )
-    .await?;
-
-    let all_noop = plan.retires.is_empty()
-        && plan.blocked.is_empty()
-        && plan.entries.iter().all(|e| e.action == PlanAction::Noop);
-    if all_noop {
-        tracing::info!(bundle_hash = %plan.bundle_hash, "bundle sync: pulled bundle matches live metadata; nothing to do");
-        return Ok(SyncOutcome {
-            status: SyncStatus::NoChange,
-            plan_id: None,
-            approval_pending: false,
-            approval_request_id: None,
-        });
-    }
-
-    let bundle_json: serde_json::Value = serde_json::from_slice(&canonical_json(&bundle))
-        .map_err(|e| AppError::internal(format!("canonical bundle is not JSON: {e}")))?;
-    let plan_json = serde_json::to_value(&plan).map_err(AppError::internal)?;
-    let plan_id = ledger::insert_plan(
-        &state.base.db,
-        &bundle_json,
-        &plan_json,
-        &plan.bundle_hash,
-        &plan.basis_hash,
-        BUNDLE_FORMAT,
-        PLATFORM_VERSION,
+        requested_by: ctx.map(|c| c.user_id),
+        trusted: false,
+        accept_clashes: false,
+    };
+    let (found, _) = plan_configuration(
+        state,
+        &wanted,
         false,
-        actor,
+        PROMOTION_SCOPE,
+        Some("Configuration from this deployment's source"),
+        plan_ctx,
     )
     .await?;
-
-    if !plan.is_applicable() {
-        tracing::warn!(
-            plan_id = %plan_id,
-            blocked = plan.blocked.len(),
-            "bundle sync: pulled bundle's plan has blocked entries; left planned for manual review"
-        );
-        return Ok(SyncOutcome {
-            status: SyncStatus::Planned,
-            plan_id: Some(plan_id),
-            approval_pending: false,
-            approval_request_id: None,
-        });
+    let Some((document, mut planned)) = found else {
+        return Ok(SyncOutcome::nothing(SyncStatus::NoChange));
+    };
+    // Reference records are planned every time; unchanged ones are no work.
+    if planned.plan.is_idle() {
+        return Ok(SyncOutcome::nothing(SyncStatus::NoChange));
     }
+    guard_local_changes(state, &document, &mut planned).await?;
+    let mut tx = attome_db::tx::begin(&state.base.db).await?;
+    plan::persist(&mut tx, &mut planned, plan_ctx).await?;
+    attome_db::tx::commit(tx).await?;
 
-    let requester = actor.unwrap_or(Uuid::nil());
-    let accepted = apply_with_gate(state, plan_id, requester).await?;
-    let status = if accepted.approval_pending {
+    let blocked: Vec<String> = planned
+        .plan
+        .blocked_reasons()
+        .into_iter()
+        .map(|(what, reason)| format!("{what}: {reason}"))
+        .collect();
+    let mut outcome = SyncOutcome {
+        status: SyncStatus::Planned,
+        changeset: planned
+            .plan
+            .changesets
+            .first()
+            .map(|c| c.changeset_ref.clone()),
+        apply_ids: planned.plan.apply_ids.clone(),
+        blocked,
+        approval_request_id: None,
+    };
+    let production = state.base.config.app.deployment_profile == "production";
+    if production || !planned.plan.applicable {
+        tracing::warn!(
+            changeset = outcome.changeset,
+            blocked = outcome.blocked.len(),
+            production,
+            "the pulled configuration is planned and waits for an administrator"
+        );
+        return Ok(outcome);
+    }
+    let body = ApplyChangesetsBody {
+        apply_ids: planned.plan.apply_ids,
+        phase: ApplyPhase::Expand,
+        backup_ref: None,
+    };
+    let accepted = match ctx {
+        Some(ctx) => gated_apply(state, ctx, body).await?,
+        None => do_apply(state, &body, None).await?,
+    };
+    outcome.status = if accepted.approval_pending {
         SyncStatus::ApprovalPending
     } else {
         SyncStatus::Queued
     };
-    Ok(SyncOutcome {
-        status,
-        plan_id: Some(plan_id),
-        approval_pending: accepted.approval_pending,
-        approval_request_id: accepted.approval_request_id,
-    })
+    outcome.approval_request_id = accepted.approval_request_id;
+    Ok(outcome)
 }
 
 #[cfg(test)]

@@ -1642,7 +1642,7 @@ mod tests {
             RouteGate::Area(AdminArea::Roles)
         );
         assert_eq!(route_gate("/xrm/admin/security/whoami"), RouteGate::Open);
-        assert_eq!(route_gate("/xrm/admin/metadata/bundles"), RouteGate::Admin);
+        assert_eq!(route_gate("/xrm/admin/secrets/rotation"), RouteGate::Admin);
         assert_eq!(route_gate("/xrm/admin/entitiesx"), RouteGate::Admin);
         assert_eq!(route_gate("/xrm/dashboard"), RouteGate::Open);
     }
@@ -1662,8 +1662,8 @@ mod tests {
         assert!(!route_visible(&ctx, "/xrm/admin/secrets"));
         assert!(route_visible(&ctx, "/xrm/entity/account/list"));
         assert!(!route_visible(&ctx, "/xrm/entity/contact/list"));
-        assert!(!route_visible(&ctx, "/xrm/admin/metadata/bundles"));
+        assert!(!route_visible(&ctx, "/xrm/admin/secrets/rotation"));
         ctx.is_admin = true;
-        assert!(route_visible(&ctx, "/xrm/admin/metadata/bundles"));
+        assert!(route_visible(&ctx, "/xrm/admin/secrets/rotation"));
     }
 }

@@ -3,8 +3,16 @@
 -p attome-api --lib
 -p attome --lib
 -p attome --test changeset_route_coverage
+-p attome --test migration_expand_only
+-p attome --test authoring_gate_bundle_coverage
+-p attome-api --test configuration_round_trip
+-p attome-api --test bundle_record_key_reference
+-p attome-api --test bundle_record_sets
+-p attome-api --test changes_admin
 -p attome-api --test changeset_apply_chaos
 -p attome-api --test changeset_routes
 -p attome-api --test rollout_privilege
--p attome-api --test bundle_apply
 -p attome-api --test bundle_export
+-p attome-testapp --test package_install
+-p attome-testapp --test package_upgrade
+-p attome-testapp --test package_catalogue

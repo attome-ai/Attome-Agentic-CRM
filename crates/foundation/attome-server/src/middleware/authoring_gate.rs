@@ -17,7 +17,7 @@
 //!
 //! Two exceptions, both narrow:
 //!
-//! - **The bundle import/apply path** (`/api/v1/admin/metadata/…`) is how
+//! - **The changeset plan/apply path** (`/api/v1/admin/metadata/…`) is how
 //!   metadata *reaches* a production deployment, so it is exempt by prefix
 //!   even though it does not exist yet — the gate must never be the thing
 //!   that blocks a promotion.
@@ -78,12 +78,12 @@ pub const METADATA_AUTHORING_PREFIXES: &[&str] = &[
     "/api/v1/admin/business-rules",
     // D-785 (Solution 7 Phase 1): changeset authoring (open, close, abandon).
     // Changesets are authored in development; production applies them through
-    // `/api/v1/admin/metadata/changesets` (the exempt import prefix).
+    // `/api/v1/admin/metadata/changesets` (the exempt metadata prefix).
     "/api/v1/admin/changesets",
 ];
 
 /// Prefixes that are ALWAYS allowed through this gate regardless of profile
-/// — the bundle import/apply surface. Checked before
+/// — the changeset plan/apply surface. Checked before
 /// `METADATA_AUTHORING_PREFIXES`, so it wins even if a future protected
 /// prefix were to overlap it.
 pub(crate) const METADATA_IMPORT_PREFIXES: &[&str] = &["/api/v1/admin/metadata"];
@@ -104,7 +104,7 @@ fn matches_prefix(path: &str, prefix: &str) -> bool {
 }
 
 /// True iff `path` is a metadata-authoring path that this gate protects
-/// (and not an import/apply path, which is always exempt).
+/// (and not a plan/apply path, which is always exempt).
 pub fn is_metadata_authoring_path(path: &str) -> bool {
     if METADATA_IMPORT_PREFIXES
         .iter()
@@ -200,7 +200,7 @@ pub async fn authoring_gate(State(state): State<AppState>, req: Request, next: N
 // `crates/server/tests/middleware_pipeline.rs`
 // (`authoring_gate_refuses_metadata_write_on_production_profile`,
 // `authoring_gate_never_blocks_reads`,
-// `authoring_gate_allows_metadata_import_prefix`), which needs live
+// `authoring_gate_allows_the_changeset_routes`), which needs live
 // Postgres + Redis per that file's header.
 #[cfg(test)]
 mod tests {
@@ -260,11 +260,13 @@ mod tests {
     #[test]
     fn import_prefix_and_unrelated_paths_are_never_authoring_paths() {
         assert!(!is_metadata_authoring_path("/api/v1/admin/metadata"));
-        assert!(!is_metadata_authoring_path("/api/v1/admin/metadata/import"));
         assert!(!is_metadata_authoring_path(
-            "/api/v1/admin/metadata/plans/123/apply"
+            "/api/v1/admin/metadata/changesets/plan"
         ));
-        // Changeset apply lives under the import prefix, so production can
+        assert!(!is_metadata_authoring_path(
+            "/api/v1/admin/metadata/changesets/apply"
+        ));
+        // Changeset apply lives under the metadata prefix, so production can
         // apply what development authored (D-785).
         assert!(!is_metadata_authoring_path(
             "/api/v1/admin/metadata/changesets/apply"
@@ -334,7 +336,7 @@ mod tests {
         assert!(!should_reject(
             PROD,
             &Method::POST,
-            "/api/v1/admin/metadata/import",
+            "/api/v1/admin/metadata/changesets/plan",
             Some(false)
         ));
         assert!(!should_reject(PROD, &Method::POST, "/api/v1/account", None));
@@ -378,7 +380,7 @@ mod tests {
         assert!(!is_gated(
             PROD,
             &Method::POST,
-            "/api/v1/admin/metadata/import"
+            "/api/v1/admin/metadata/changesets/plan"
         ));
     }
 }

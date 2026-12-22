@@ -57,11 +57,10 @@
 //! `crate::view_admin::set_view_columns`: compare-first, `columns` replaces
 //! the view's `table_definition` whole.
 //!
-//! **Not executable in this release** (planned as `op_not_supported`, see
-//! [`super::plan::unsupported`]): `data_step`, workflow and case-definition operations
-//! (their engines are not dependencies of this crate), role bulk fields,
-//! entity default shares, data domains, `publish_rule` and `clear_label`
-//! (no reusable executor exists outside their admin handlers).
+//! **Everything else** (flows, case types, role bulk fields, default shares,
+//! data domains, `publish_rule`, `clear_label`) runs through
+//! [`super::executors`]. Only the later-stage operations are refused, as
+//! `op_not_supported` ([`super::plan::unsupported`]).
 //!
 //! **Doorbell.** One `notify_metadata_change` per run, after the ledger row is
 //! terminal, and the configuration hash (D-378) is recomputed on success.
@@ -440,6 +439,15 @@ async fn run_one_row(state: &EngineState, apply_id: Uuid) -> Result<RunOutcome, 
         .await
     } else {
         apply_claimed(state, &row, &mut summary).await
+    };
+    // A package its changeset installs is installed with it.
+    let result = match result {
+        Ok(()) if row.phase == ledger::ApplyPhase::Expand => {
+            crate::bundle::package::changeset_applied(&state.base.db, row.changeset_id)
+                .await
+                .map_err(Failure::from)
+        }
+        other => other,
     };
     let result = match result {
         Ok(()) => {

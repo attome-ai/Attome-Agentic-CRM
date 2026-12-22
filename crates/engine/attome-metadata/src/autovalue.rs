@@ -993,7 +993,7 @@ pub fn split_number(format: &str, value: &str) -> Option<(String, i64)> {
 
 /// Test-fixture equivalent of applying `platform-bundles/
 /// attome-metadata-autovalue.json` — what boot does through
-/// `attome_server::bundle::apply_platform_bundle` (`system.rs`), which this
+/// `attome_api::changeset::boot::apply_platform_definition` (`system.rs`), which this
 /// crate sits below and cannot call. D-478 (seeds-to-bundles, second
 /// pass): the `ensure_entity`/`ensure_attribute`/`ensure_default_query`
 /// calls that used to live here as `seed()` are gone; the bundle is the

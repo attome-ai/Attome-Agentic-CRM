@@ -556,7 +556,7 @@ async fn list_available_apps(
 
 // ── Bundle reconcile (P-environment-promotion §5 step 13) ──────────────────
 //
-// Called from `bundle::apply::run_step`'s `Step::App`/retire arms, not from
+// Called from the changeset executors' app operations, not from
 // any HTTP route — see `view_admin::reconcile_view`'s section header for why
 // this is a parallel implementation rather than a call into
 // `create_app`/`update_app`.

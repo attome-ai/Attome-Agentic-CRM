@@ -164,13 +164,9 @@ async fn test_app() -> Option<(EngineState, axum::Router)> {
     // (`crates/server/src/boot.rs`), not by `EngineSystem::build`. Apply the same
     // platform bundle, under the licence just stored (it requires `core`), so
     // the generic routes can reach the entity.
-    attome_api::bundle::apply_platform_bundle(
-        system.state(),
-        "api_key",
-        include_str!("../../../../platform-bundles/xrm-core-api-key.json"),
-    )
-    .await
-    .expect("apply the api_key platform bundle");
+    attome_api::changeset::boot::apply_platform_definition(system.state(), "api_key")
+        .await
+        .expect("apply the api_key platform bundle");
 
     let state = system.state().clone();
     let base_state = state.base.clone();

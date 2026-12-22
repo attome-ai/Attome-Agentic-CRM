@@ -36,7 +36,7 @@ pub struct JobsSection {
     /// `PlatformJob::is_batch` returns `true` for — the open-ended,
     /// record-count-proportional kinds (`BulkEntityOperation`,
     /// `ApplyStagedImport`, `RewrapSecrets`, `ApplySchemaChangePlan`,
-    /// `ApplyMetadataBundle`, `CrawlWebsite`, `CascadeDeactivateDependents`,
+    /// `ApplyChangesets`, `CrawlWebsite`, `CascadeDeactivateDependents`,
     /// `DataExport`, `DataProfile`, `DataBulkTransform`,
     /// `RollbackMigrationRun`, `ReportRun`, `LegalMatterCollect`,
     /// `LegalMatterRelease`). That

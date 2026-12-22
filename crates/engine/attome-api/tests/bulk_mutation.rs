@@ -410,7 +410,7 @@ async fn provision_entity(
 /// `document_management.rs`'s original version asserts `201 CREATED`
 /// unconditionally — true when it was written, but `EngineSystem::build()` now
 /// unconditionally applies the `attome-document` platform bundle
-/// (`system.rs`'s D-364/D-478 `apply_platform_bundle` call, "seeds-to-
+/// (`system.rs`'s D-364/D-478 `apply_platform_definition` call, "seeds-to-
 /// bundles", REVIEW-2026-09-02 item 11), which provisions `attome_document`
 /// with this exact same field shape on every boot — including this
 /// harness's `EngineSystem::builder(..).build()` call, regardless of which

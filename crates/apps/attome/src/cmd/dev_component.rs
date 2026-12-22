@@ -13,8 +13,8 @@
 //! 2. is signed with the folder's development key, `.attome/dev.key`
 //!    (made on first use; keep `.attome/` out of version control), under
 //!    the publisher [`DEV_PUBLISHER`];
-//! 3. is installed through `POST /api/v1/admin/packages/preview` and the
-//!    plan's apply, the same checks as any package: the target must trust
+//! 3. is installed through `POST /api/v1/admin/packages/preview` and
+//!    `…/install`, the same checks as any package: the target must trust
 //!    the development key, so a deployment that has not chosen to never
 //!    runs a developer's code (the first failure prints the
 //!    `packages.trusted_publishers` entry to add, for a workspace or a
@@ -253,15 +253,8 @@ impl ComponentDev {
                 error
             }
         })?;
-        let plan_id = preview["plan"]["plan_id"].clone();
-        crate::cmd::package::send(
-            &url,
-            &auth,
-            reqwest::Method::POST,
-            "/api/v1/admin/metadata/import?mode=apply",
-            Some(json!({ "plan_id": plan_id })),
-        )
-        .await?;
+        crate::cmd::package::install_planned(&url, &auth, &preview["plan"]["install_id"], &|_| {})
+            .await?;
         // The component object, as the manifest says.
         let text = serde_json::to_string_pretty(manifest).map_err(|e| e.to_string())?;
         let path = model_path(&self.app, manifest);
