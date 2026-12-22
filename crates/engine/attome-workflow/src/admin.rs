@@ -47,6 +47,26 @@ fn valid_logicalname(s: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
 }
 
+/// The rules a definition's own row follows.
+pub(crate) fn check_definition(logicalname: &str, name: &str, kind: &str) -> Result<(), AppError> {
+    if !valid_logicalname(logicalname) {
+        return Err(AppError::Validation(
+            "logicalname must be lowercase letters, digits, hyphens, or underscores (max 100 chars)"
+                .into(),
+        ));
+    }
+    if name.trim().is_empty() {
+        return Err(AppError::Validation("name is required".into()));
+    }
+    if !crate::sequence::KINDS.contains(&kind) {
+        return Err(AppError::Validation(format!(
+            "kind must be one of {}",
+            crate::sequence::KINDS.join(", ")
+        )));
+    }
+    Ok(())
+}
+
 // ── Changeset recording (D-785) ─────────────────────────────────────────────
 
 /// A stored `owner_layer`, parsed. The column's CHECK admits only the four
@@ -61,6 +81,7 @@ struct DefinitionSnapshot {
     id: Uuid,
     logicalname: String,
     name: String,
+    kind: String,
     is_active: bool,
     is_deleted: bool,
     row_version: i64,
@@ -110,7 +131,7 @@ async fn fetch_definition_in_tx(
     id: Uuid,
 ) -> Result<DefinitionSnapshot, AppError> {
     sqlx::query_as(
-        "SELECT id, logicalname, name, is_active, is_deleted, row_version, owner_layer \
+        "SELECT id, logicalname, name, kind, is_active, is_deleted, row_version, owner_layer \
          FROM workflow_definition WHERE id = $1",
     )
     .bind(id)
@@ -288,16 +309,7 @@ async fn create_definition(
     Json(body): Json<CreateDefinitionBody>,
 ) -> Result<(StatusCode, Json<DefinitionDetail>), AppError> {
     let logicalname = body.logicalname.trim().to_lowercase();
-    if !valid_logicalname(&logicalname) {
-        return Err(AppError::Validation(
-            "logicalname must be lowercase letters, digits, hyphens, or underscores (max 100 chars)"
-                .into(),
-        ));
-    }
     let name = body.name.trim().to_owned();
-    if name.is_empty() {
-        return Err(AppError::Validation("name is required".into()));
-    }
     let kind = body
         .kind
         .as_deref()
@@ -305,12 +317,7 @@ async fn create_definition(
         .filter(|k| !k.is_empty())
         .unwrap_or("flow")
         .to_owned();
-    if !crate::sequence::KINDS.contains(&kind.as_str()) {
-        return Err(AppError::Validation(format!(
-            "kind must be one of {}",
-            crate::sequence::KINDS.join(", ")
-        )));
-    }
+    check_definition(&logicalname, &name, &kind)?;
     recording.preflight(&state.base.db).await?;
     let layer = recording.stamp()?;
 
@@ -1527,6 +1534,7 @@ mod tests {
             id: Uuid::now_v7(),
             logicalname: "lead-intake".into(),
             name: "Lead intake".into(),
+            kind: "flow".into(),
             is_active: true,
             is_deleted: false,
             row_version: 1,

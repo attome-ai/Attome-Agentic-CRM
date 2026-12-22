@@ -34,6 +34,8 @@ pub mod conformance;
 pub mod discovery;
 pub mod extraction;
 pub mod model;
+/// Case definitions as configuration: the export and the applier's writes.
+pub mod reconcile;
 pub mod stubs;
 
 use attome_core::EngineState;

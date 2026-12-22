@@ -1013,6 +1013,23 @@ impl Ctx<'_> {
         let db = &state.base.db_migrator;
         let def_err = AppError::Validation;
         Ok(match op.op {
+            other if super::executors::handles(other) => {
+                // The fields a role lists are checked against the registry,
+                // which lacks what this apply added.
+                if other == Op::SetRoleBulkFields && !self.registry_refreshed {
+                    let registry =
+                        attome_core::meta_registry::build_registry(&state.base.db).await?;
+                    state.entities.swap(registry);
+                    self.registry_refreshed = true;
+                }
+                if with_lock_retry!(
+                    super::executors::run(state, self.layer(), self.actor, op).await
+                )? {
+                    ReconcileOutcome::Updated
+                } else {
+                    ReconcileOutcome::Unchanged
+                }
+            }
             Op::CreateEntity | Op::UpdateEntity => {
                 let e: EntityDef = op.definition().map_err(def_err)?;
                 let desc = EntityDesc {

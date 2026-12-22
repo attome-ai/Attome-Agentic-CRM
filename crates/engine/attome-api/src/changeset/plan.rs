@@ -543,27 +543,7 @@ pub fn unsupported(op: Op) -> Option<&'static str> {
             "op_not_supported: an operation of a later stage; this release cannot apply it",
         );
     }
-    match op {
-        Op::UpsertWorkflow
-        | Op::SetWorkflowDraft
-        | Op::PublishWorkflow
-        | Op::RetireWorkflow
-        | Op::UpsertCaseDef
-        | Op::RetireCaseDef => Some(
-            "op_not_supported: the workflow and process engines are not reachable from the \
-             metadata applier in this release; apply it through their admin API",
-        ),
-        Op::SetRoleBulkFields
-        | Op::SetEntityDefaultShare
-        | Op::RemoveEntityDefaultShare
-        | Op::UpsertDataDomain
-        | Op::PublishRule
-        | Op::ClearLabel => Some(
-            "op_not_supported: this release has no applier executor for the operation; apply it \
-             through the admin API",
-        ),
-        _ => None,
-    }
+    None
 }
 
 // ── Order ───────────────────────────────────────────────────────────────────
@@ -1562,6 +1542,11 @@ fn removal_is_live(live: &Bundle, op: &DocOp) -> bool {
             .model_objects
             .iter()
             .any(|o| o.key() == model_object_key(op.t("kind"), op.t("app"), op.t("name"))),
+        Op::RetireWorkflow => live
+            .workflows
+            .iter()
+            .any(|w| w.logicalname == op.t("workflow")),
+        Op::RetireCaseDef => live.case_defs.iter().any(|c| c.name == op.t("case_def")),
         Op::RetireApp => live.apps.iter().any(|a| a.name == op.t("app")),
         Op::RetireCalendar => live.calendars.iter().any(|c| c.name == op.t("calendar")),
         _ => true,
@@ -1693,6 +1678,21 @@ async fn row_layer(conn: &mut PgConnection, op: &DocOp) -> Result<Option<String>
                  AND is_deleted = false LIMIT 1",
             ),
             vec![Some(op.t("profile").into())],
+        ),
+        Op::UpsertWorkflow | Op::SetWorkflowDraft | Op::PublishWorkflow | Op::RetireWorkflow => (
+            one("SELECT owner_layer FROM workflow_definition \
+                 WHERE logicalname = $1 AND is_deleted = FALSE"),
+            vec![Some(op.t("workflow").into())],
+        ),
+        Op::UpsertCaseDef | Op::RetireCaseDef => (
+            one("SELECT owner_layer FROM process_case_def \
+                 WHERE name = $1 AND is_deleted = false"),
+            vec![Some(op.t("case_def").into())],
+        ),
+        Op::UpsertDataDomain => (
+            one("SELECT owner_layer FROM data_domain \
+                 WHERE name = $1 AND is_deleted = false ORDER BY created_at LIMIT 1"),
+            vec![Some(op.t("domain").into())],
         ),
         Op::UpsertPermissionSet | Op::RetirePermissionSet => (
             one(
@@ -1978,7 +1978,7 @@ pub async fn plan(
             // with the phase's own operations in place.
             let expected = ops
                 .iter()
-                .any(|op| op.op == Op::UpsertModelObject)
+                .any(|op| op.op == Op::UpsertModelObject || super::executors::handles(op.op))
                 .then(|| {
                     let mut expected = simulated.clone();
                     merge_into(&mut expected, &fold.out);
@@ -1989,6 +1989,9 @@ pub async fn plan(
                 let model_refusal = match &expected {
                     Some(expected) if op.op == Op::UpsertModelObject => {
                         crate::bundle::model_objects::upsert_refusal(db, op, expected).await?
+                    }
+                    Some(expected) if super::executors::handles(op.op) => {
+                        super::executors::refusal(db, op, expected).await?
                     }
                     _ => None,
                 };

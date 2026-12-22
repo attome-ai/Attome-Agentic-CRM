@@ -17,7 +17,7 @@
 use attome_audit::security::x_audit;
 use attome_audit::{AuditCategory, AuditOperation};
 use attome_core::EngineState;
-use attome_core::changeset::{Op, RecordingCtx};
+use attome_core::changeset::{Layer, Op, RecordingCtx};
 use attome_server::authz::{Authorized, Privilege, area};
 use attome_types::{AppError, ErrorResponse};
 use axum::{
@@ -43,14 +43,14 @@ pub enum BulkFieldMode {
 }
 
 impl BulkFieldMode {
-    fn as_i16(self) -> i16 {
+    pub fn as_i16(self) -> i16 {
         match self {
             Self::Legacy => 0,
             Self::Listed => 1,
         }
     }
 
-    fn from_i16(v: i16) -> Self {
+    pub fn from_i16(v: i16) -> Self {
         if v == 0 { Self::Legacy } else { Self::Listed }
     }
 }
@@ -61,7 +61,7 @@ pub struct BulkField {
     pub attribute: String,
 }
 
-#[derive(Serialize, Deserialize, ToSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct RoleBulkFields {
     pub mode: BulkFieldMode,
     /// Meaningful in `listed` mode; kept as stored in `legacy` mode, so
@@ -76,7 +76,7 @@ impl std::fmt::Debug for RoleBulkFields {
 }
 
 /// Every attribute must exist on a live entity and not be sensitive.
-fn validate(state: &EngineState, fields: &[BulkField]) -> Result<(), AppError> {
+pub(super) fn validate(state: &EngineState, fields: &[BulkField]) -> Result<(), AppError> {
     let registry = state.entities.load();
     for f in fields {
         let Some(meta) = registry.get(&f.entity) else {
@@ -102,7 +102,7 @@ fn validate(state: &EngineState, fields: &[BulkField]) -> Result<(), AppError> {
     Ok(())
 }
 
-async fn load(state: &EngineState, role_id: Uuid) -> Result<RoleBulkFields, AppError> {
+pub(super) async fn load(state: &EngineState, role_id: Uuid) -> Result<RoleBulkFields, AppError> {
     let mode: Option<i16> =
         sqlx::query_scalar("SELECT bulk_field_mode FROM role WHERE id = $1 AND is_deleted = false")
             .bind(role_id)
@@ -125,6 +125,47 @@ async fn load(state: &EngineState, role_id: Uuid) -> Result<RoleBulkFields, AppE
             .map(|(entity, attribute)| BulkField { entity, attribute })
             .collect(),
     })
+}
+
+/// Replaces the role's mode and list, inside the caller's transaction that
+/// locked the role. The rows take the role's layer.
+pub(super) async fn write_fields(
+    tx: &mut attome_db::Tx<'_>,
+    role_id: Uuid,
+    mode: BulkFieldMode,
+    fields: &[BulkField],
+    owner: Layer,
+) -> Result<(), AppError> {
+    let updated: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE role SET bulk_field_mode = $2, updated_at = NOW() \
+         WHERE id = $1 AND is_deleted = false RETURNING id",
+    )
+    .bind(role_id)
+    .bind(mode.as_i16())
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    updated.ok_or(AppError::NotFound)?;
+    sqlx::query("DELETE FROM role_bulk_field WHERE role_ref = $1")
+        .bind(role_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(AppError::internal)?;
+    for f in fields {
+        sqlx::query(
+            "INSERT INTO role_bulk_field \
+               (role_ref, entity_logicalname, attribute_logicalname, owner_layer) \
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(role_id)
+        .bind(&f.entity)
+        .bind(&f.attribute)
+        .bind(owner.as_str())
+        .execute(&mut **tx)
+        .await
+        .map_err(AppError::internal)?;
+    }
+    Ok(())
 }
 
 /// A role's field access
@@ -196,35 +237,7 @@ pub(super) async fn put_role_bulk_fields(
         .await?
         .ok_or(AppError::NotFound)?;
     recording.check_owner(owner)?;
-    let updated: Option<Uuid> = sqlx::query_scalar(
-        "UPDATE role SET bulk_field_mode = $2, updated_at = NOW() \
-         WHERE id = $1 AND is_deleted = false RETURNING id",
-    )
-    .bind(role_id)
-    .bind(body.mode.as_i16())
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(AppError::internal)?;
-    updated.ok_or(AppError::NotFound)?;
-    sqlx::query("DELETE FROM role_bulk_field WHERE role_ref = $1")
-        .bind(role_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(AppError::internal)?;
-    for f in &fields {
-        sqlx::query(
-            "INSERT INTO role_bulk_field \
-               (role_ref, entity_logicalname, attribute_logicalname, owner_layer) \
-             VALUES ($1, $2, $3, $4)",
-        )
-        .bind(role_id)
-        .bind(&f.entity)
-        .bind(&f.attribute)
-        .bind(owner.as_str())
-        .execute(&mut *tx)
-        .await
-        .map_err(AppError::internal)?;
-    }
+    write_fields(&mut tx, role_id, body.mode, &fields, owner).await?;
     mark_role_customized(&mut *tx, role_id).await?;
     let snapshot = serde_json::json!({
         "id": role_id,

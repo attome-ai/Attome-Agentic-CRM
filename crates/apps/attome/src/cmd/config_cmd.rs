@@ -39,8 +39,8 @@ const USAGE: &str = "usage: attome config pull --out <dir>\n       attome config
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigCommand {
     Pull { out: PathBuf },
-    Plan { dir: PathBuf, allow_retire: bool },
-    Push { dir: PathBuf, allow_retire: bool },
+    Plan { dir: PathBuf },
+    Push { dir: PathBuf },
 }
 
 impl ConfigCommand {
@@ -54,18 +54,12 @@ impl ConfigCommand {
 }
 
 /// Parses what follows `attome config`, the shared options already taken. Pure.
-pub fn parse(words: &[String], allow_retire: bool) -> Result<ConfigCommand, String> {
+pub fn parse(words: &[String]) -> Result<ConfigCommand, String> {
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     match words.as_slice() {
         ["pull", "--out", out] => Ok(ConfigCommand::Pull { out: out.into() }),
-        ["plan", "--dir", dir] => Ok(ConfigCommand::Plan {
-            dir: dir.into(),
-            allow_retire,
-        }),
-        ["push", "--dir", dir] => Ok(ConfigCommand::Push {
-            dir: dir.into(),
-            allow_retire,
-        }),
+        ["plan", "--dir", dir] => Ok(ConfigCommand::Plan { dir: dir.into() }),
+        ["push", "--dir", dir] => Ok(ConfigCommand::Push { dir: dir.into() }),
         _ => Err(USAGE.to_owned()),
     }
 }
@@ -114,9 +108,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut args = args.to_vec();
     let json = take_flag(&mut args, "--json");
     let yes = take_flag(&mut args, "--yes");
-    let allow_retire = take_flag(&mut args, "--allow-retire");
     let allow = release::Allow {
-        removals: allow_retire,
+        removals: take_flag(&mut args, "--allow-retire"),
         replace_emergency: take_flag(&mut args, "--replace-emergency"),
     };
     let confirm_target = take_value(&mut args, "--confirm-target")?;
@@ -124,7 +117,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let url = take_value(&mut args, "--url")?
         .or_else(|| std::env::var("ATTOME_URL").ok())
         .unwrap_or_else(|| DEFAULT_URL.to_owned());
-    let command = parse(&args, allow_retire)?;
+    let command = parse(&args)?;
     if let Some(action) = command.writes() {
         let named = target
             .as_deref()
@@ -152,13 +145,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 let answer = json!({ "objects": objects, "out": out.display().to_string() });
                 ("config_pull", answer, line)
             }
-            ConfigCommand::Plan { dir, allow_retire } => {
+            ConfigCommand::Plan { dir } => {
                 let configuration = release::read_folder(&dir)?;
                 let answer = release::plan(&url, &auth, &configuration, allow, true).await?;
                 let line = release::summary(&answer);
                 ("config_plan", answer, line)
             }
-            ConfigCommand::Push { dir, allow_retire } => {
+            ConfigCommand::Push { dir } => {
                 let configuration = release::read_folder(&dir)?;
                 let planned = release::plan(&url, &auth, &configuration, allow, false).await?;
                 let summary = release::summary(&planned);
@@ -201,25 +194,22 @@ mod tests {
     #[test]
     fn config_commands_parse() {
         assert_eq!(
-            parse(&words(&["pull", "--out", "cfg"]), false),
+            parse(&words(&["pull", "--out", "cfg"])),
             Ok(ConfigCommand::Pull { out: "cfg".into() })
         );
         assert_eq!(
-            parse(&words(&["push", "--dir", "cfg"]), true),
-            Ok(ConfigCommand::Push {
-                dir: "cfg".into(),
-                allow_retire: true
-            })
+            parse(&words(&["push", "--dir", "cfg"])),
+            Ok(ConfigCommand::Push { dir: "cfg".into() })
         );
-        assert!(parse(&words(&["pull"]), false).is_err());
-        assert!(parse(&words(&["apply"]), false).is_err());
+        assert!(parse(&words(&["pull"])).is_err());
+        assert!(parse(&words(&["apply"])).is_err());
     }
 
     #[test]
     fn only_push_needs_confirming() {
-        let plan = parse(&words(&["plan", "--dir", "cfg"]), false).expect("plan");
+        let plan = parse(&words(&["plan", "--dir", "cfg"])).expect("plan");
         assert_eq!(plan.writes(), None);
-        let push = parse(&words(&["push", "--dir", "cfg"]), false).expect("push");
+        let push = parse(&words(&["push", "--dir", "cfg"])).expect("push");
         assert_eq!(push.writes(), Some("config push"));
     }
 }

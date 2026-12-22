@@ -40,6 +40,7 @@ attome-notification.workspace = true
 attome-ops.workspace          = true
 attome-outbound.workspace     = true
 attome-profiler.workspace     = true
+attome-process.workspace      = true
 attome-procurement.workspace  = true
 attome-project.workspace      = true
 attome-billing.workspace = true

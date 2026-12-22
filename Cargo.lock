@@ -760,6 +760,7 @@ dependencies = [
  "attome-notification",
  "attome-ops",
  "attome-outbound",
+ "attome-process",
  "attome-procurement",
  "attome-profiler",
  "attome-project",

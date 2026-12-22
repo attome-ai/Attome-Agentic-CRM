@@ -571,6 +571,36 @@ pub async fn write_label_in_tx(
     Ok(id)
 }
 
+/// Removes one label in the caller's transaction: `clear_label`'s executor.
+/// Answers whether there was one.
+pub(crate) async fn clear_label_in_tx(
+    tx: &mut attome_db::Tx<'_>,
+    recording: &Recording,
+    object_kind: &str,
+    object_ref: &str,
+    locale: &str,
+) -> Result<bool, AppError> {
+    acquire_label_write_lock(tx, object_kind, object_ref, locale).await?;
+    let owner_layer: Option<String> = sqlx::query_scalar(
+        "UPDATE metadata_label SET is_deleted = TRUE, updated_at = NOW() \
+         WHERE object_kind = $1 AND object_ref = $2 AND locale = $3 AND is_deleted = FALSE \
+         RETURNING owner_layer",
+    )
+    .bind(object_kind)
+    .bind(object_ref)
+    .bind(locale)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    let Some(owner_layer) = owner_layer else {
+        return Ok(false);
+    };
+    // The caller's transaction rolls back on refusal.
+    recording.check_owner(parse_layer(&owner_layer)?)?;
+    append_label_change_log(tx, object_kind, object_ref, locale, true).await?;
+    Ok(true)
+}
+
 /// Appends `set_label` / `clear_label` for the label row `id` (post-write
 /// snapshot). MUST be the last statement before commit.
 pub async fn record_label_op(

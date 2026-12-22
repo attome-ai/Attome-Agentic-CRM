@@ -335,7 +335,20 @@ pub(crate) async fn translate(
             let def: StateTransitionDef = c.parse(&[])?;
             args_definition(c.definition(&def, &[])?)
         }
-        Op::SetWorkflowDraft => Some(json!({ "graph": c.required("graph")? })),
+        Op::SetWorkflowDraft => {
+            let graph = super::executors::with_names(conn, c.required("graph")?).await?;
+            if graph
+                .pointer("/settings/run_as_user_id")
+                .is_some_and(|v| !v.is_null())
+            {
+                c.warnings.push(format!(
+                    "operation {} ({}): the workflow runs as a user of this deployment; choose \
+                     the user on the target deployment",
+                    row.seq, row.op
+                ));
+            }
+            Some(json!({ "graph": graph }))
+        }
         // B13-T7: the hook records the definition itself (scope, tokens and
         // asset references by storage key and hash), with no ids.
         // A model object's hook does the same, with names in place of ids.
@@ -426,7 +439,13 @@ pub(crate) async fn translate(
             let r: EntityAccessRow = c.parse(&extra)?;
             Some(json!({ "access": c.definition(&role_entity_access(r), &["entity"])? }))
         }
-        Op::SetRoleBulkFields => Some(json!({ "fields": c.required("fields")? })),
+        Op::SetRoleBulkFields => {
+            let mode = c.required("bulk_field_mode")?.as_i64().unwrap_or(1);
+            Some(json!({
+                "fields": c.required("fields")?,
+                "mode": if mode == 0 { "legacy" } else { "listed" },
+            }))
+        }
         Op::UpsertFieldProfile => {
             let def: FieldSecurityProfileDef = c.parse(&[])?;
             args_definition(c.definition(&def, &["fields"])?)

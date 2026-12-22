@@ -107,6 +107,7 @@ pub fn select(bundle: &Value, only: &[String]) -> Result<Value, String> {
         }),
         "rules": among("rules", &|rule| has(&rule["entity_logicalname"])),
         "state_models": among("state_models", &|model| has(&model["entity_logicalname"])),
+        "entity_settings": among("entity_settings", &|item| has(&item["entity"])),
         "model_objects": among("model_objects", &|object| names_entity(&object["doc"], &chosen)),
     });
     for key in ["name", "version"] {

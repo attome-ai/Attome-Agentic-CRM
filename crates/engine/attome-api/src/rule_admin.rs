@@ -1507,6 +1507,59 @@ fn publish_lock_busy() -> AppError {
     AppError::Conflict("this rule is being published by another request, retry shortly")
 }
 
+/// Publishes the rule `name` of `entity` for a changeset apply. Nothing
+/// changes when its newest version already is the rule as it stands. Its
+/// definition was checked when the operation before this one wrote it.
+pub(crate) async fn publish_by_name(
+    state: &EngineState,
+    actor: Option<Uuid>,
+    entity: &str,
+    name: &str,
+) -> Result<bool, AppError> {
+    let mut tx = attome_db::tx::begin(&state.base.db).await?;
+    let rule = read_rule_by_key(&mut tx, entity, name)
+        .await?
+        .ok_or_else(|| {
+            AppError::Validation(format!("rule {name} of {entity} does not exist here"))
+        })?;
+    lock_rule(&mut tx, rule.id, false).await?;
+    let newest: Option<Option<Value>> = sqlx::query_scalar(
+        "SELECT definition FROM rule_version WHERE rule_id = $1 ORDER BY version DESC LIMIT 1",
+    )
+    .bind(rule.id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
+    let current = serde_json::to_value(def_of(&rule)).map_err(AppError::internal)?;
+    if newest.flatten().as_ref() == Some(&current) {
+        return Ok(false);
+    }
+    let actor = actor.unwrap_or(Uuid::nil());
+    publish_in_tx(&mut tx, &rule, actor).await?;
+    attome_audit::security::write_security_event(
+        &mut tx,
+        &attome_audit::audit_service(state),
+        attome_audit::security::SecurityEvent::new(
+            attome_audit::security::MandatoryCategory::Configuration,
+            attome_audit::AuditOperation::Activated,
+            actor,
+            "rule",
+            Some(rule.id),
+        )
+        .named("changeset.apply.publish_rule"),
+    )
+    .await?;
+    attome_jobs::enqueue_in_tx(
+        &mut tx,
+        attome_core::jobs::EngineJob::ValidationCleanupScan { rule_id: rule.id },
+    )
+    .await
+    .map_err(AppError::internal)?;
+    attome_db::tx::commit(tx).await?;
+    invalidate(state).await;
+    Ok(true)
+}
+
 /// The publish's write: takes the per-rule publish lock (D-351 two-argument
 /// form, namespace `attome_api::ADVISORY_LOCK_NAMESPACE`), bumps `version`
 /// and snapshots `rule` (already re-validated) into `rule_version`:

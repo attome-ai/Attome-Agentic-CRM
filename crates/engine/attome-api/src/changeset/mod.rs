@@ -47,6 +47,7 @@ pub mod boot;
 pub mod business_key;
 pub mod close;
 /// A changeset from the difference of two configurations.
+pub(crate) mod executors;
 pub mod from_state;
 /// L3-T5: governed change at publish.
 pub mod governance_gate;

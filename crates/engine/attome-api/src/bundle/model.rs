@@ -202,6 +202,51 @@ pub struct Bundle {
     /// The published model objects (forms, pages, flows, navigation, ...).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub model_objects: Vec<ModelObjectDef>,
+    /// The flows of the workflow engine, each with its published graph.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workflows: Vec<attome_workflow::reconcile::WorkflowDef>,
+    /// Process-mining case types.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub case_defs: Vec<attome_process::reconcile::CaseDef>,
+    /// Data domains, without the people who look after them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub data_domains: Vec<DataDomainDef>,
+    /// Each entity's data domain and master-data settings, where one is set.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entity_settings: Vec<EntitySettingsDef>,
+    /// The bulk fields of each role that lists them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub role_bulk_fields: Vec<RoleBulkFieldsDef>,
+}
+
+/// A data domain of the accountability register.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::FromRow)]
+pub struct DataDomainDef {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+/// What governance sets on an entity.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::FromRow)]
+pub struct EntitySettingsDef {
+    pub entity: String,
+    /// The name of its data domain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain: Option<String>,
+    #[serde(default)]
+    pub is_master: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub_style: Option<String>,
+}
+
+/// The fields a role may read in bulk (exports, lists of many records).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct RoleBulkFieldsDef {
+    pub role: String,
+    pub mode: attome_security::admin::BulkFieldMode,
+    #[serde(default)]
+    pub fields: Vec<attome_security::admin::BulkField>,
 }
 
 /// One published object of the metadata object store. Ids differ per
@@ -1246,6 +1291,11 @@ impl Bundle {
             rules: Vec::new(),
             attribute_patches: Vec::new(),
             model_objects: Vec::new(),
+            workflows: Vec::new(),
+            case_defs: Vec::new(),
+            data_domains: Vec::new(),
+            entity_settings: Vec::new(),
+            role_bulk_fields: Vec::new(),
         }
     }
 
@@ -1303,6 +1353,17 @@ impl Bundle {
             sort_dedup(&mut r.field_security_profiles);
         }
         self.roles.sort_by(|a, b| a.name.cmp(&b.name));
+
+        self.workflows
+            .sort_by(|a, b| a.logicalname.cmp(&b.logicalname));
+        self.case_defs.sort_by(|a, b| a.name.cmp(&b.name));
+        self.data_domains.sort_by(|a, b| a.name.cmp(&b.name));
+        self.entity_settings.sort_by(|a, b| a.entity.cmp(&b.entity));
+        for r in &mut self.role_bulk_fields {
+            r.fields.sort();
+            r.fields.dedup();
+        }
+        self.role_bulk_fields.sort_by(|a, b| a.role.cmp(&b.role));
 
         self.privileges.sort_by(|a, b| a.key.cmp(&b.key));
 

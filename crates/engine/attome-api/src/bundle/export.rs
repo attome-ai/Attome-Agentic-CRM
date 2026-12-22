@@ -45,6 +45,7 @@
 //! disagree about what a row means. The row structs therefore derive
 //! `Deserialize` as well as `FromRow`; their field names are the column names.
 
+use attome_security::admin::{BulkField, BulkFieldMode};
 use std::collections::{BTreeSet, HashMap};
 
 use attome_db::DbPool;
@@ -343,6 +344,7 @@ pub async fn export_bundle(db: &DbPool) -> Result<Bundle, AppError> {
     export_apps(db, &mut bundle).await?;
     export_rules(db, &mut bundle).await?;
     bundle.model_objects = super::model_objects::export_model_objects(db).await?;
+    export_engines(db, &mut bundle).await?;
 
     let mut modules: BTreeSet<String> = modules;
     modules.insert("core".to_owned());
@@ -350,6 +352,66 @@ pub async fn export_bundle(db: &DbPool) -> Result<Bundle, AppError> {
 
     bundle.normalize();
     Ok(bundle)
+}
+
+/// What other engines own: workflows, case types, data domains and what is
+/// set on entities and roles from outside their definitions.
+async fn export_engines(db: &DbPool, bundle: &mut Bundle) -> Result<(), AppError> {
+    let mut workflows = attome_workflow::reconcile::export_workflows(db).await?;
+    let mut conn = db.acquire().await.map_err(AppError::internal)?;
+    for workflow in &mut workflows {
+        if let Some(graph) = workflow.graph.take() {
+            workflow.graph = Some(crate::changeset::executors::with_names(&mut conn, graph).await?);
+        }
+    }
+    bundle.workflows = workflows;
+    bundle.case_defs = attome_process::reconcile::export_case_defs(db).await?;
+    bundle.data_domains = sqlx::query_as(
+        "SELECT DISTINCT ON (name) name, description FROM data_domain \
+         WHERE is_deleted = false AND owner_layer <> 'platform' ORDER BY name, created_at",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(AppError::internal)?;
+    bundle.entity_settings = sqlx::query_as(
+        "SELECT e.logicalname AS entity, d.name AS domain, e.is_master, e.hub_style \
+         FROM entity_info e \
+         LEFT JOIN data_domain d ON d.id = e.domain_ref AND d.is_deleted = false \
+         WHERE COALESCE(e.is_active, true) AND e.logicalname IS NOT NULL \
+           AND (d.id IS NOT NULL OR e.is_master OR e.hub_style IS NOT NULL) \
+         ORDER BY e.logicalname",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(AppError::internal)?;
+    let rows: Vec<(String, i16, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT r.name, r.bulk_field_mode, f.entity_logicalname, f.attribute_logicalname \
+         FROM role r LEFT JOIN role_bulk_field f ON f.role_ref = r.id \
+         WHERE r.is_deleted = false AND (r.bulk_field_mode <> 0 OR f.role_ref IS NOT NULL) \
+         ORDER BY r.name, f.entity_logicalname, f.attribute_logicalname",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(AppError::internal)?;
+    for (role, mode, entity, attribute) in rows {
+        if bundle
+            .role_bulk_fields
+            .last()
+            .is_none_or(|last| last.role != role)
+        {
+            bundle.role_bulk_fields.push(RoleBulkFieldsDef {
+                role,
+                mode: BulkFieldMode::from_i16(mode),
+                fields: Vec::new(),
+            });
+        }
+        if let (Some(entity), Some(attribute), Some(last)) =
+            (entity, attribute, bundle.role_bulk_fields.last_mut())
+        {
+            last.fields.push(BulkField { entity, attribute });
+        }
+    }
+    Ok(())
 }
 
 /// The highest successfully-applied migration ordinal, `0` on a database

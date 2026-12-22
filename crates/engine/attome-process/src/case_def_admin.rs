@@ -136,7 +136,7 @@ async fn check_live_owner(
 /// validated here too (not just at the SQL `CHECK` constraint) so a bad value
 /// comes back as an actionable 422 instead of a masked 500 from the
 /// constraint violation.
-fn validate_body(
+pub(crate) fn validate_body(
     name: &str,
     source: &str,
 ) -> Result<(String, crate::extraction::Source), AppError> {
@@ -146,6 +146,22 @@ fn validate_body(
     }
     let parsed = crate::extraction::Source::parse(source)?;
     Ok((name, parsed))
+}
+
+/// Serialises the writes of one case definition name.
+pub(crate) async fn lock_name(tx: &mut attome_db::Tx<'_>, name: &str) -> Result<(), AppError> {
+    let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1, hashtext($2))")
+        .bind(crate::ADVISORY_LOCK_NAMESPACE)
+        .bind(format!("attome-process/case-def:{name}"))
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(AppError::internal)?;
+    if !locked {
+        return Err(AppError::Conflict(
+            "a case-def write with this name is already in progress",
+        ));
+    }
+    Ok(())
 }
 
 /// List process case definitions
@@ -245,17 +261,7 @@ async fn create_case_def(
     let layer = recording.stamp()?;
 
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
-    let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1, hashtext($2))")
-        .bind(crate::ADVISORY_LOCK_NAMESPACE)
-        .bind(format!("attome-process/case-def:{name}"))
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(AppError::internal)?;
-    if !locked {
-        return Err(AppError::Conflict(
-            "a case-def write with this name is already in progress",
-        ));
-    }
+    lock_name(&mut tx, &name).await?;
 
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO process_case_def \

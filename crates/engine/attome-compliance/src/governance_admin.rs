@@ -404,6 +404,81 @@ async fn update_domain(
     Ok(Json(row))
 }
 
+/// Creates or updates the data domain `name` for a changeset apply. Its
+/// steward and deputy are people of this deployment and stay as they are.
+/// Answers whether anything changed.
+pub async fn upsert_domain(
+    state: &EngineState,
+    actor: Option<Uuid>,
+    layer: Layer,
+    name: &str,
+    description: Option<&str>,
+) -> Result<bool, AppError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(AppError::Validation("name is required".into()));
+    }
+    let description = description.map(str::trim).filter(|s| !s.is_empty());
+    let mut tx = attome_db::tx::begin(&state.base.db).await?;
+    // The write lock of every metadata change: a domain's name is not unique
+    // in the table, so two applies must not both insert it.
+    attome_core::acquire_metadata_write_lock(&mut tx).await?;
+    let live: Option<(Uuid, Option<String>)> = sqlx::query_as(
+        "SELECT id, description FROM data_domain WHERE name = $1 AND is_deleted = false \
+         ORDER BY created_at LIMIT 1 FOR UPDATE",
+    )
+    .bind(name)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
+    let (id, operation) = match live {
+        Some((_, current)) if current.as_deref() == description => return Ok(false),
+        Some((id, _)) => {
+            sqlx::query(
+                "UPDATE data_domain SET description = $2, updated_at = NOW(), \
+                     row_version = row_version + 1 WHERE id = $1",
+            )
+            .bind(id)
+            .bind(description)
+            .execute(&mut *tx)
+            .await
+            .map_err(AppError::internal)?;
+            (id, AuditOperation::Update)
+        }
+        None => {
+            let id = Uuid::now_v7();
+            sqlx::query(
+                "INSERT INTO data_domain (id, name, description, created_by, owner_layer) \
+                 VALUES ($1, $2, $3, $4, $5)",
+            )
+            .bind(id)
+            .bind(name)
+            .bind(description)
+            .bind(actor)
+            .bind(layer.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(AppError::internal)?;
+            (id, AuditOperation::Create)
+        }
+    };
+    write_security_event(
+        &mut tx,
+        &attome_audit::audit_service(state),
+        SecurityEvent::new(
+            MandatoryCategory::Configuration,
+            operation,
+            actor.unwrap_or(Uuid::nil()),
+            "data_domain",
+            Some(id),
+        )
+        .named("changeset.apply.upsert_data_domain"),
+    )
+    .await?;
+    attome_db::tx::commit(tx).await?;
+    Ok(true)
+}
+
 // ── Entity <-> domain assignment ────────────────────────────────────────
 
 #[derive(Serialize, sqlx::FromRow, ToSchema)]

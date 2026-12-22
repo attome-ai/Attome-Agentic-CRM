@@ -188,18 +188,22 @@ pub fn difference(live: &Bundle, wanted: &Bundle, allow_removals: bool) -> Diffe
     };
 
     privileges(&mut b, &live, &wanted);
+    data_domains(&mut b, &live, &wanted);
     let retired_entities = entities(&mut b, &live, &wanted);
+    entity_settings(&mut b, &live, &wanted);
     queries_and_views(&mut b, &live, &wanted);
     calendars(&mut b, &live, &wanted);
     sidebar(&mut b, &live, &wanted);
     field_profiles(&mut b, &live, &wanted);
     roles(&mut b, &live, &wanted);
+    role_bulk_fields(&mut b, &live, &wanted);
     permission_sets(&mut b, &live, &wanted);
     state_models(&mut b, &live, &wanted);
     simple(&mut b, &live, &wanted);
     labels(&mut b, &live, &wanted);
     records(&mut b, &wanted);
     model_objects(&mut b, &live, &wanted);
+    workflows(&mut b, &live, &wanted);
 
     // Whatever uses something is removed before it: the lists above were
     // filled from the bottom up (entities first), so the reverse is a safe
@@ -890,6 +894,169 @@ fn records(b: &mut Builder, wanted: &Bundle) {
                 json!({ "values": row, "key_fields": set.key_fields }),
             );
         }
+    }
+}
+
+fn data_domains(b: &mut Builder, live: &Bundle, wanted: &Bundle) {
+    let found = matched(&live.data_domains, &wanted.data_domains, |d| d.name.clone());
+    for (old, new) in found.wanted {
+        if differs(old, new, &[]) {
+            b.add(
+                Op::UpsertDataDomain,
+                json!({ "domain": new.name }),
+                json!({ "definition": new }),
+            );
+        }
+    }
+    for gone in found.gone {
+        b.cannot_remove("data_domain", json!({ "domain": gone.name }));
+    }
+}
+
+/// An entity's data domain and master-data settings. One the wanted
+/// configuration has and sets nothing on goes back to neither.
+fn entity_settings(b: &mut Builder, live: &Bundle, wanted: &Bundle) {
+    let found = matched(&live.entity_settings, &wanted.entity_settings, |s| {
+        s.entity.clone()
+    });
+    let unset = |entity: &str| EntitySettingsDef {
+        entity: entity.to_owned(),
+        domain: None,
+        is_master: false,
+        hub_style: None,
+    };
+    let cleared: Vec<(&EntitySettingsDef, EntitySettingsDef)> = found
+        .gone
+        .iter()
+        .filter(|old| wanted.entities.iter().any(|e| e.logicalname == old.entity))
+        .map(|old| (*old, unset(&old.entity)))
+        .collect();
+    if !b.remove {
+        for (old, _) in &cleared {
+            if !b.partial {
+                b.kept.push(KeptObject {
+                    op: Op::SetEntityDomain.as_str().to_owned(),
+                    target: json!({ "entity": old.entity }),
+                    reason: "removal_not_allowed".to_owned(),
+                });
+            }
+        }
+    }
+    let changes: Vec<(EntitySettingsDef, &EntitySettingsDef)> = found
+        .wanted
+        .iter()
+        .map(|(old, new)| (old.cloned().unwrap_or_else(|| unset(&new.entity)), *new))
+        .chain(
+            cleared
+                .iter()
+                .filter(|_| b.remove)
+                .map(|(old, new)| ((*old).clone(), new)),
+        )
+        .collect();
+    for (old, new) in changes {
+        let target = json!({ "entity": new.entity });
+        let master = (old.is_master, &old.hub_style) != (new.is_master, &new.hub_style);
+        let set_master = |b: &mut Builder| {
+            b.add(
+                Op::SetEntityMasterData,
+                target.clone(),
+                json!({ "is_master": new.is_master, "hub_style": new.hub_style }),
+            );
+        };
+        // A master entity needs a domain, so it stops being one first and
+        // becomes one last.
+        if master && !new.is_master {
+            set_master(b);
+        }
+        if old.domain != new.domain {
+            b.add(
+                Op::SetEntityDomain,
+                target.clone(),
+                json!({ "domain": new.domain }),
+            );
+        }
+        if master && new.is_master {
+            set_master(b);
+        }
+    }
+}
+
+fn role_bulk_fields(b: &mut Builder, live: &Bundle, wanted: &Bundle) {
+    let found = matched(&live.role_bulk_fields, &wanted.role_bulk_fields, |r| {
+        r.role.clone()
+    });
+    for (old, new) in found.wanted {
+        if differs(old, new, &[]) {
+            b.add(
+                Op::SetRoleBulkFields,
+                json!({ "role": new.role }),
+                json!({ "fields": new.fields, "mode": new.mode }),
+            );
+        }
+    }
+    for gone in found.gone {
+        // Back to what a role starts with. That opens every field that is
+        // not sensitive, so it is a removal the caller must allow.
+        if !wanted.roles.iter().any(|r| r.name == gone.role) {
+            continue;
+        }
+        let target = json!({ "role": gone.role });
+        if b.remove {
+            b.add(
+                Op::SetRoleBulkFields,
+                target,
+                json!({ "fields": [], "mode": "legacy" }),
+            );
+        } else if !b.partial {
+            b.kept.push(KeptObject {
+                op: Op::SetRoleBulkFields.as_str().to_owned(),
+                target,
+                reason: "removal_not_allowed".to_owned(),
+            });
+        }
+    }
+}
+
+fn workflows(b: &mut Builder, live: &Bundle, wanted: &Bundle) {
+    let found = matched(&live.workflows, &wanted.workflows, |w| {
+        w.logicalname.clone()
+    });
+    for (old, new) in found.wanted {
+        let target = json!({ "workflow": new.logicalname });
+        if differs(old, new, &["graph"]) {
+            b.add(
+                Op::UpsertWorkflow,
+                target.clone(),
+                json!({ "definition": part(new, &["graph"]) }),
+            );
+        }
+        if let Some(graph) = &new.graph
+            && old.and_then(|o| o.graph.as_ref()) != Some(graph)
+        {
+            b.add(
+                Op::SetWorkflowDraft,
+                target.clone(),
+                json!({ "graph": graph }),
+            );
+            b.add_plain(Op::PublishWorkflow, target);
+        }
+    }
+    for gone in found.gone {
+        b.remove(Op::RetireWorkflow, json!({ "workflow": gone.logicalname }));
+    }
+
+    let found = matched(&live.case_defs, &wanted.case_defs, |c| c.name.clone());
+    for (old, new) in found.wanted {
+        if differs(old, new, &[]) {
+            b.add(
+                Op::UpsertCaseDef,
+                json!({ "case_def": new.name }),
+                json!({ "definition": new }),
+            );
+        }
+    }
+    for gone in found.gone {
+        b.remove(Op::RetireCaseDef, json!({ "case_def": gone.name }));
     }
 }
 

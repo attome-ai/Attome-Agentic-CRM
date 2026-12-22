@@ -94,7 +94,7 @@ fn uuid_of(text: &str) -> Option<Uuid> {
         .flatten()
 }
 
-fn collect_ids(value: &Value, out: &mut HashSet<Uuid>) {
+pub(crate) fn collect_ids(value: &Value, out: &mut HashSet<Uuid>) {
     match value {
         Value::String(text) => out.extend(uuid_of(text)),
         Value::Array(items) => items.iter().for_each(|v| collect_ids(v, out)),
@@ -105,7 +105,7 @@ fn collect_ids(value: &Value, out: &mut HashSet<Uuid>) {
 
 /// Replaces every id `names` knows. An id it does not know is the document's
 /// own (a section, a step) and stays.
-fn name_ids(value: &mut Value, names: &HashMap<Uuid, String>) {
+pub(crate) fn name_ids(value: &mut Value, names: &HashMap<Uuid, String>) {
     match value {
         Value::String(text) => {
             if let Some(name) = uuid_of(text).and_then(|id| names.get(&id)) {
@@ -120,7 +120,7 @@ fn name_ids(value: &mut Value, names: &HashMap<Uuid, String>) {
 
 /// The name reference of each id that is a live entity, field, view, query,
 /// role or model object.
-async fn names_of(
+pub(crate) async fn names_of(
     conn: &mut sqlx::PgConnection,
     ids: &[Uuid],
 ) -> Result<HashMap<Uuid, String>, AppError> {
@@ -240,7 +240,7 @@ pub(crate) async fn record_app_retired(
 // ── Check ───────────────────────────────────────────────────────────────────
 
 /// Whether `reference` names something `bundle` holds.
-fn held_by(bundle: &Bundle, reference: &str) -> bool {
+pub(crate) fn held_by(bundle: &Bundle, reference: &str) -> bool {
     let Some((prefix, rest)) = split_reference(reference) else {
         return false;
     };

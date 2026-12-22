@@ -21,6 +21,8 @@ pub mod lineage_source;
 pub mod map;
 pub mod model;
 pub mod node_types;
+/// Workflows as configuration: the export and the applier's writes.
+pub mod reconcile;
 pub mod retention;
 pub mod schedule_trigger;
 pub mod scheduler;
