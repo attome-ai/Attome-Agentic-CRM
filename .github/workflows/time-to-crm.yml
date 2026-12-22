@@ -88,6 +88,7 @@ jobs:
             --database-url postgres://postgres:postgres@localhost:5432/attome \
             --out "$RUNNER_TEMP/attome/config.json" \
             --app all \
+            --pack crm --pack sales --pack field-service \
             --admin time-to-crm@example.invalid > "$RUNNER_TEMP/init.log" 2>&1
           password=$(grep -A1 'ONE-TIME PASSWORD' "$RUNNER_TEMP/init.log" | tail -n 1 | tr -d '[:space:]')
           test -n "$password"
@@ -113,11 +114,11 @@ jobs:
         run: |
           CONFIG_FILE="$RUNNER_TEMP/attome/config.json" nohup ./target/debug/attome serve \
             > "$RUNNER_TEMP/serve.log" 2>&1 &
-          for i in $(seq 1 300); do
+          for i in $(seq 1 900); do
             curl -fsS "$ATTOME_URL/health/ready" > /dev/null && exit 0
             sleep 1
           done
-          echo "attome did not answer ready in 5 minutes"
+          echo "attome did not answer ready in 15 minutes"
           tail -n 100 "$RUNNER_TEMP/serve.log"
           exit 1
       # Sign in, enrol the authenticator administrators must have, step up,
