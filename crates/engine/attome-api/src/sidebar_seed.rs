@@ -59,6 +59,23 @@ async fn upsert_sidebar(
     .await
 }
 
+/// Where a built-in top-level group stands. A person's working day comes
+/// first: the dashboard, then the apps the packs bring (their groups are
+/// ordered below 1000), then the platform's own everyday groups, and the
+/// administration groups last. `order` keeps its order within its band.
+fn group_order(name: &str, order: i32) -> i32 {
+    match name {
+        "Dashboard" => order,
+        "Projects & Delivery"
+        | "Knowledge Base"
+        | "Document"
+        | "Tags"
+        | "Master List"
+        | "Content Management" => 1_000 + order,
+        _ => 2_000 + order,
+    }
+}
+
 /// Same as `upsert_sidebar`, with an explicit `is_disabled` — used by the
 /// "Coming Soon" placeholders (`is_disabled: true`, greyed out but still
 /// listed) so a module with no engine crate/route yet doesn't have to fake
@@ -76,6 +93,11 @@ async fn upsert_sidebar_item(
     module_key: Option<&str>,
     is_disabled: bool,
 ) -> Result<Uuid, AppError> {
+    let display_order = if parent_id.is_none() {
+        group_order(name, display_order)
+    } else {
+        display_order
+    };
     let existing: Option<(Uuid, bool)> = sqlx::query_as(
         "SELECT id, is_customized FROM sidebar \
          WHERE name = $1 AND (($2::uuid IS NULL AND parent_ref IS NULL) OR parent_ref = $2) \
@@ -442,7 +464,8 @@ async fn retire_admin_link(db: &DbPool, sidebar_id: Uuid) -> Result<(), AppError
 // Management and "My Timesheet" (V3-T1) under Projects.
 // Bumped 19 -> 20: the admin-only "Dependencies" page (AB6-T9) under
 // Management. Its icon is in the subset.
-const SEED_VERSION: &str = "20";
+// Bumped 20 -> 21: the business groups stand before the administration ones.
+const SEED_VERSION: &str = "21";
 
 pub async fn seed(db: &DbPool) -> Result<(), AppError> {
     attome_core::seed_gate::run_if_stale(db, "sidebar", SEED_VERSION, || seed_body(db)).await

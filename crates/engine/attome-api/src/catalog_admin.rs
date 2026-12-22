@@ -1197,20 +1197,29 @@ pub struct UsageRollupStats {
 /// (`api_usage`'s rollup) — never on the request path.
 pub async fn run_usage_rollup(db: &DbPool) -> Result<UsageRollupStats, AppError> {
     let mut stats = UsageRollupStats::default();
-    let entities: Vec<String> = sqlx::query_scalar(
-        "SELECT logicalname FROM entity_info WHERE is_active IS NULL OR is_active = true",
+    // A log table (`s2s_access_log`) has no `is_active`: every row counts.
+    let entities: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT e.logicalname, EXISTS (SELECT 1 FROM information_schema.columns c \
+                 WHERE c.table_schema = current_schema() \
+                   AND c.table_name = e.logicalname AND c.column_name = 'is_active') \
+           FROM entity_info e WHERE e.is_active IS NULL OR e.is_active = true",
     )
     .fetch_all(db)
     .await
     .map_err(AppError::internal)?;
 
-    for entity in &entities {
+    for (entity, has_is_active) in &entities {
         // Metadata-sourced identifier (just read from entity_info
         // above), quoted through the established helper before reaching
         // dynamic SQL — guidelines §4.
         let table = attome_core::quote_ident(entity);
+        let live = if *has_is_active {
+            "WHERE is_active = true"
+        } else {
+            ""
+        };
         let usage_row: Result<(i64, Option<DateTime<Utc>>), sqlx::Error> = sqlx::query_as(
-            &format!("SELECT COUNT(*), MAX(modified_at) FROM {table} WHERE is_active = true"),
+            &format!("SELECT COUNT(*), MAX(modified_at) FROM {table} {live}"),
         )
         .fetch_one(db)
         .await;

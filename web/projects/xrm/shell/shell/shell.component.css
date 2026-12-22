@@ -69,7 +69,12 @@
   .header-left { display: none; }
   .header-right { flex: 1; min-width: 0; justify-content: flex-end; gap: 4px; }
   .header-tools-placeholder { inline-size: 120px; }
-  .qs-trigger kbd { display: none; }
+  /* Room for the everyday tools only: search, copilot, alerts and the
+     person's own menu. The rest stay a wider screen, or the sidebar, away. */
+  .qs-trigger { min-block-size: 2.5rem; min-inline-size: 2.5rem; justify-content: center; padding: 6px; }
+  .qs-trigger kbd, .qs-trigger span,
+  .header-right > xrm-workspace-picker, .header-right > xrm-changeset-indicator,
+  .header-right > xrm-softphone-launcher, .header-right > xrm-favourites { display: none; }
 }
 .xrm-main:has(xrm-page-editor) {
   padding: 0;
@@ -85,7 +90,7 @@
   display: flex; align-items: flex-start; justify-content: center; padding-top: 80px;
 }
 .qs-container {
-  width: 100%; max-width: 560px; background: #1e2129;
+  width: 100%; max-width: 560px; background: var(--color-bg-alt);
   border: 1px solid var(--color-border); border-radius: 12px; overflow: hidden;
   box-shadow: 0 25px 50px rgba(0,0,0,0.5);
 }

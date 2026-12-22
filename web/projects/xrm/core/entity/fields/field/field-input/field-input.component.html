@@ -4,7 +4,7 @@
 <div class="xf-field" [class.xf-field-locked]="policyDisabled()">
   <div class="xf-label-row">
     <label [for]="field().name">{{ field().display_name || field().name }}</label>
-    @if (field().is_required) { <span class="xf-required">Required</span> }
+    @if (field().is_required) { <span class="xf-required">{{ 'fieldInput.required' | translate }}</span> }
     @if (hasHistory() && !policyDisabled()) {
       <attome-field-history [entityName]="entityName()!" [recordId]="recordId()!" [field]="field()"
                             (restored)="restoreValue($event)" />
@@ -75,7 +75,7 @@
       }
       </div>
       @if (showRequiredError()) {
-        <p class="field-error" role="alert">{{ field().display_name || field().name }} is required.</p>
+        <p class="field-error" role="alert">{{ 'fieldInput.isRequired' | translate: { field: field().display_name || field().name } }}</p>
       }
     }
 
@@ -117,11 +117,14 @@
           <span class="currency-code">{{ currencyCode() }}</span>
         }
       </div>
+      @if (currencyReadable(); as amount) {
+        <p class="field-hint" data-testid="amount-readable">{{ amount }}</p>
+      }
       @if (currencyBaseHint(); as hint) {
         <p class="field-hint">{{ hint }}</p>
       }
       @if (showRequiredError()) {
-        <p class="field-error" role="alert">{{ field().display_name || field().name }} is required.</p>
+        <p class="field-error" role="alert">{{ 'fieldInput.isRequired' | translate: { field: field().display_name || field().name } }}</p>
       }
     }
 
@@ -156,8 +159,13 @@
     }
 
     @case ('date_time') {
-      <input [id]="field().name" type="datetime-local" class="xf-input"
-             [value]="localDateTime()" (change)="setDateTime($any($event.target).value)" />
+      @if (holdsDay()) {
+        <input [id]="field().name" type="date" class="xf-input"
+               [value]="dayValue()" (change)="setDay($any($event.target).value)" />
+      } @else {
+        <input [id]="field().name" type="datetime-local" class="xf-input"
+               [value]="localDateTime()" (change)="setDateTime($any($event.target).value)" />
+      }
     }
 
     @case ('date') {
@@ -188,7 +196,7 @@
     @case ('bool') {
       <label class="bool-label">
         <input type="checkbox" [formControlName]="field().name" />
-        <span>Yes</span>
+        <span>{{ 'fieldInput.formulaTrue' | translate }}</span>
       </label>
     }
 
@@ -206,7 +214,7 @@
       } @else {
         <div class="xf-select-wrap">
           <select [id]="field().name" class="xf-input" [formControlName]="field().name">
-            <option value="">-- select --</option>
+            <option value="">{{ 'fieldInput.choose' | translate }}</option>
             @for (c of choices(); track c) {
               <option [value]="c">{{ choiceLabel(c) }}</option>
             }
@@ -227,7 +235,7 @@
           </div>
         } @else {
           <button type="button" class="btn-lookup" (click)="openLookup()">
-            Select {{ field().name }}…
+            {{ 'fieldInput.selectNamed' | translate: { field: field().display_name || field().name } }}
           </button>
         }
 
@@ -258,7 +266,7 @@
           </div>
         }
         @if (showRequiredError()) {
-          <p class="field-error" role="alert">{{ field().display_name || field().name }} is required.</p>
+          <p class="field-error" role="alert">{{ 'fieldInput.isRequired' | translate: { field: field().display_name || field().name } }}</p>
         }
       </div>
     }
@@ -275,7 +283,7 @@
         }
       </div>
       @if (showRequiredError()) {
-        <p class="field-error" role="alert">{{ field().display_name || field().name }} is required.</p>
+        <p class="field-error" role="alert">{{ 'fieldInput.isRequired' | translate: { field: field().display_name || field().name } }}</p>
       }
     }
 
@@ -288,7 +296,7 @@
                placeholder="#8b5cf6" />
       </div>
       @if (showRequiredError()) {
-        <p class="field-error" role="alert">{{ field().display_name || field().name }} is required.</p>
+        <p class="field-error" role="alert">{{ 'fieldInput.isRequired' | translate: { field: field().display_name || field().name } }}</p>
       }
     }
 
@@ -301,17 +309,17 @@
       } @else {
       <div class="file-field">
         @if (!recordId() || !entityName()) {
-          <p class="file-hint">Save the record before attaching a file.</p>
+          <p class="file-hint">{{ 'fieldInput.saveBeforeAttach' | translate }}</p>
         } @else {
           @if (hasFileValue() && fileState() === 'idle') {
             <div class="file-current">
               <span class="file-name">{{ fileDisplayName() }}</span>
               @if (canDownload()) {
                 <button type="button" class="btn-icon" (click)="downloadFile()" [disabled]="downloading()">
-                  {{ downloading() ? 'Preparing…' : 'Download' }}
+                  {{ (downloading() ? 'fieldInput.preparing' : 'fieldInput.download') | translate }}
                 </button>
               } @else {
-                <span class="file-pending-note">Save the record to keep this file</span>
+                <span class="file-pending-note">{{ 'fieldInput.saveToKeep' | translate }}</span>
               }
               <button type="button" class="btn-icon btn-clear" [title]="'fieldInput.remove' | translate" (click)="clearFile()">×</button>
             </div>
@@ -330,10 +338,10 @@
               <div class="file-progress">
                 <div class="file-progress-bar" [style.width.%]="fileProgress()"></div>
               </div>
-              <p class="file-status">Uploading… {{ fileProgress() }}%</p>
+              <p class="file-status">{{ 'fieldInput.uploading' | translate: { percent: fileProgress() } }}</p>
             }
             @case ('processing') {
-              <p class="file-status">Scanning for malware…</p>
+              <p class="file-status">{{ 'fieldInput.scanning' | translate }}</p>
             }
             @case ('rejected') {
               <p class="file-status file-status-error">{{ fileMessage() }}</p>
@@ -384,7 +392,7 @@
       <xrm-rich-text-editor [fieldName]="field().name"
                             [label]="field().display_name || field().name" />
       @if (showRequiredError()) {
-        <p class="field-error" role="alert">{{ field().display_name || field().name }} is required.</p>
+        <p class="field-error" role="alert">{{ 'fieldInput.isRequired' | translate: { field: field().display_name || field().name } }}</p>
       }
     }
 

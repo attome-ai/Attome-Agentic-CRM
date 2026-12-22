@@ -306,6 +306,7 @@ export class LangService {
     const load = layer.en as () => Promise<Translation>;
     if (layer.deferred) {
       this.deferredStarts.push(() => this.loadEn(load, work => this.trackDeferred(work)));
+      this.registry.expectDeferred(() => this.startDeferred());
       this.scheduleDeferred();
       return;
     }
@@ -320,6 +321,8 @@ export class LangService {
       },
       (error: unknown) => {
         console.error(`[attome] a layer's 'en' catalog failed to load.`, error);
+        // Text held empty for this catalog reads again, as its key.
+        setTimeout(() => this.catalogVersion.update(v => v + 1));
       },
     ));
   }
@@ -369,7 +372,7 @@ export class LangService {
 
   private trackDeferred<T>(work: Promise<T>): Promise<T> {
     this.deferredInflight.add(work);
-    const done = () => { this.deferredInflight.delete(work); };
+    const done = () => { this.deferredInflight.delete(work); this.registry.deferredSettled(); };
     work.then(done, done);
     return work;
   }

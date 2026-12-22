@@ -137,7 +137,8 @@ export class CommissionStatementComponent {
         const current = periods.find(p => p.startsOn <= today && today <= p.endsOn) ?? periods[0];
         if (current) this.choose(current.id);
       },
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(e.status === 404
+        ? this.lang.translate('appNotInstalled') : this.lang.errorText(e)),
     });
   }
 

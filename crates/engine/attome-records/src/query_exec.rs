@@ -11,7 +11,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use attome_core::filter::{FieldCastError, FilterSchema};
-use attome_core::{EngineState, Filter, parameter_cast, quote_ident};
+use attome_core::{EngineState, FieldType, Filter, parameter_cast, quote_ident};
 use attome_db::DbPool;
 use attome_security::SecurityContextExt;
 use attome_server::security::{AccessLevel, SecurityContext};
@@ -483,6 +483,105 @@ fn entity_list_sql(
         "SELECT {columns} FROM {} WHERE is_active = true",
         quote_ident(&meta.logicalname)
     ))
+}
+
+/// The most fields a search over a view with no text column of its own reads.
+const MAX_ROW_SEARCH_COLUMNS: usize = 8;
+
+/// The fields of `entity_id` the caller may read in full on this surface, as
+/// columns a filter or a search may name although the query does not select
+/// them, with the multi-select ones. Sensitive fields are left out: a filter
+/// on a value the view does not show would tell the caller about it, and the
+/// read-only role cannot read them. Empty with no entity.
+fn row_attributes(
+    state: &EngineState,
+    ctx: &SecurityContext,
+    entity_id: Option<Uuid>,
+    interactive: bool,
+) -> (Vec<ColumnDef>, std::collections::HashSet<String>) {
+    let registry = state.entities.load();
+    let Some(entity) = entity_id.and_then(|id| registry.get_by_id(id)) else {
+        return Default::default();
+    };
+    let surface = if interactive {
+        attome_security::field_gate::Surface::Interactive
+    } else {
+        attome_security::field_gate::Surface::Bulk
+    };
+    let primary = entity.primary_name_attribute.as_deref();
+    let names: Vec<String> = entity
+        .attrs
+        .iter()
+        .filter(|a| {
+            !a.is_sensitive
+                // A formula computed when read has no column to compare.
+                && a.field_type_int != FieldType::Formula.to_int()
+                && matches!(
+                    attome_security::field_gate::projection(
+                        ctx,
+                        &entity.logicalname,
+                        a,
+                        primary,
+                        surface,
+                    ),
+                    attome_core::field_mask::ColumnAccess::Full
+                )
+        })
+        .map(|a| a.logicalname.clone())
+        .collect();
+    let mut columns = infer_columns(&names);
+    // The name first, so a search always covers it.
+    columns.sort_by_key(|c| Some(c.name.as_str()) != primary);
+    let multi_choice = enrich_columns_from_entity(&mut columns, entity, |target| {
+        registry.get_by_id(target).map(|m| m.logicalname.clone())
+    });
+    (columns, multi_choice)
+}
+
+/// Whether `word` is an identifier `sql` names. Pure.
+fn names_identifier(sql: &str, word: &str) -> bool {
+    sql.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .any(|token| token.eq_ignore_ascii_case(word))
+}
+
+/// Whether a query over `entity` must run on the runtime pool, because the
+/// read-only role would refuse it or answer it wrongly: it names a sensitive
+/// field, which that role is not granted (the audit list's `user_email`), or
+/// it reads archived rows, which that role's row policy hides (every
+/// "Inactive" list was empty). The field gate and the record scope decide
+/// what the caller sees either way.
+///
+/// `generated` SQL is the engine's own. A stored text qualifies only when it
+/// reads nothing but the entity's table and no credential column, so the
+/// read-only role stays the boundary for every other stored query. Pure.
+fn needs_runtime_pool(entity: &attome_core::EntityMeta, sql: &str, generated: bool) -> bool {
+    let sensitive = entity
+        .attrs
+        .iter()
+        .any(|a| a.is_sensitive && names_identifier(sql, &a.logicalname));
+    if generated {
+        return sensitive;
+    }
+    let compact = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !(sensitive || compact.to_ascii_lowercase().contains("is_active = false")) {
+        return false;
+    }
+    let own_table = compact
+        .to_ascii_uppercase()
+        .find(" FROM ")
+        .and_then(|at| compact.get(at + " FROM ".len()..))
+        .is_some_and(|rest| {
+            let mut words = rest.split(' ');
+            words.next().map(|t| t.trim_matches('"')) == Some(entity.logicalname.as_str())
+                && words.next().is_none_or(|w| w.eq_ignore_ascii_case("where"))
+        });
+    let credential = attome_core::credential_columns::CREDENTIAL_ENTITY_EXCLUDED_COLUMNS
+        .iter()
+        .flat_map(|(_, columns)| columns.iter())
+        .any(|column| names_identifier(sql, column));
+    own_table
+        && !credential
+        && attome_metadata::provision::reject_unsafe_default_query_sql(sql).is_ok()
 }
 
 /// V2-D1808: the columns of the filtered row (alias `t`) that `fragments`
@@ -2919,7 +3018,18 @@ pub async fn execute_stored_query_with_definition(
     // AB6-T6: a report runs on the long pool (the same read-only role, on
     // the primary, so a just-written row is visible), never taking one of
     // the interactive pool's connections for its seconds-long statement.
-    let db = if qrow.is_report {
+    // A query over one entity that the read-only role cannot answer (it reads
+    // a sensitive field, or archived rows) runs on the runtime pool, in a
+    // transaction that cannot write (`needs_runtime_pool`).
+    let on_runtime = qrow.entity_logical_name.is_some_and(|id| {
+        let registry = state.entities.load();
+        registry
+            .get_by_id(id)
+            .is_some_and(|entity| needs_runtime_pool(entity, base_sql, list_sql.is_some()))
+    });
+    let db = if on_runtime {
+        &state.base.db
+    } else if qrow.is_report {
         state.base.long_pool(db)
     } else {
         db
@@ -2929,6 +3039,12 @@ pub async fn execute_stored_query_with_definition(
     // LOCAL statement_timeout — a fast-read 500ms default, 5s for queries
     // flagged is_report (guidelines §14.1).
     let mut tx = attome_db::tx::begin(db).await?;
+    if on_runtime {
+        sqlx::query("SET TRANSACTION READ ONLY")
+            .execute(&mut *tx)
+            .await
+            .map_err(AppError::internal)?;
+    }
     // AA4-T7: the deployment's limits, by kind of request.
     // AA9-T3: a stored runtime setting wins over the boot value.
     let limits = state.base.config.query.timeouts_ms;
@@ -3234,6 +3350,17 @@ pub async fn execute_stored_query_with_definition(
         ));
     }
 
+    // The entity's fields this caller may read in full, whether or not the
+    // query selects them: a view shows a few of them, and is still filtered
+    // and searched by the others (a record's consents, by the record).
+    let (row_columns, row_multi_choice) = row_attributes(
+        state,
+        ctx,
+        qrow.entity_logical_name
+            .filter(|_| whitelist.iter().any(|w| w == "id")),
+        entity_list,
+    );
+
     // ── WHERE conditions ──────────────────────────────────────────────────────
 
     // Global search across isSearchable columns
@@ -3243,13 +3370,32 @@ pub async fn execute_stored_query_with_definition(
             .filter(|c| c.is_searchable && parameter_cast(&c.data_type) == Some("text"))
             .map(|c| format!("{} ILIKE ${}", quote_ident(&c.name), params.len() + 1))
             .collect();
-        if searchable.is_empty() {
-            return Err(AppError::Validation(
-                "search requested but the query has no searchable text columns".into(),
-            ));
+        // A view that declares no columns, or no text one, is searched by the
+        // record's own text fields.
+        let own: Vec<String> = if searchable.is_empty() {
+            row_columns
+                .iter()
+                .filter(|c| c.data_type == "text")
+                .take(MAX_ROW_SEARCH_COLUMNS)
+                .map(|c| format!("e.{} ILIKE ${}", quote_ident(&c.name), params.len() + 1))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        match linked_entity_logical_name.as_deref() {
+            _ if !searchable.is_empty() => conds.push(format!("({})", searchable.join(" OR "))),
+            Some(entity) if !own.is_empty() => conds.push(format!(
+                "id IN (SELECT e.id FROM {} e WHERE {})",
+                quote_ident(entity),
+                own.join(" OR ")
+            )),
+            _ => {
+                return Err(AppError::Validation(
+                    "search requested but the query has no searchable text columns".into(),
+                ));
+            }
         }
         params.push(format!("%{}%", body.search));
-        conds.push(format!("({})", searchable.join(" OR ")));
     }
 
     // Column-level filters (field must be in the whitelist) — C-15 (M01 §7):
@@ -3273,6 +3419,13 @@ pub async fn execute_stored_query_with_definition(
                 })
         }),
     };
+    let row_schema = QueryExecFilterSchema {
+        blind: blind_columns(state, qrow.entity_logical_name),
+        columns: &row_columns,
+        multi_choice: &row_multi_choice,
+        hierarchies: lookup_hierarchies(&row_columns, &state.entities.load()),
+        tag_scope: None,
+    };
     // A13-T1: `@me`, `@my_team`, `@this_month` and the like, for this caller
     // today.
     let dynamic = attome_core::filter::DynamicValues {
@@ -3284,10 +3437,12 @@ pub async fn execute_stored_query_with_definition(
     for f in &body.filters {
         // A1-T6: a system column the SQL does not select (a high-volume
         // entity's `created_at` window over a view that selects only `id`)
-        // is read from the record's own row, on a query over one entity.
+        // is read from the record's own row, on a query over one entity. So
+        // is a field of the entity the view does not show.
+        let row_attribute = row_columns.iter().any(|c| c.name == f.field);
         let row_entity = (!whitelist.contains(&f.field)
             && whitelist.iter().any(|w| w == "id")
-            && system_column_data_type(&f.field).is_some())
+            && (row_attribute || system_column_data_type(&f.field).is_some()))
         .then_some(linked_entity_logical_name.as_deref())
         .flatten();
         if !whitelist.contains(&f.field) && row_entity.is_none() {
@@ -3299,8 +3454,11 @@ pub async fn execute_stored_query_with_definition(
         for f in attome_core::filter::expand_dynamic(f, &dynamic)? {
             match row_entity {
                 Some(entity) => {
-                    let (cond, binds) =
-                        attome_core::filter::compile(&f, &SystemColumns, params.len() + 1)?;
+                    let (cond, binds) = if row_attribute {
+                        attome_core::filter::compile(&f, &row_schema, params.len() + 1)?
+                    } else {
+                        attome_core::filter::compile(&f, &SystemColumns, params.len() + 1)?
+                    };
                     conds.push(format!(
                         "id IN (SELECT e.id FROM {} e WHERE {cond})",
                         quote_ident(entity)
@@ -4022,6 +4180,48 @@ mod contract_tests {
              update this assertion (and add schema_with) once it is, rather \
              than leaving a stale comment"
         );
+    }
+
+    #[test]
+    fn only_a_plain_query_over_its_own_table_leaves_the_read_only_role() {
+        use crate::query_spec::compile::fixtures::{attr, entity};
+        use attome_core::FieldType;
+        let audit = entity(
+            1,
+            "audit_header",
+            vec![
+                attr("operation", FieldType::Number, false),
+                attr("user_email", FieldType::Text, true),
+            ],
+        );
+        let runtime = |sql: &str| needs_runtime_pool(&audit, sql, false);
+
+        assert!(runtime("SELECT id, user_email FROM audit_header"));
+        assert!(runtime(
+            r#"SELECT id FROM "audit_header" WHERE is_active = false"#
+        ));
+        // Nothing the role lacks.
+        assert!(!runtime("SELECT id, operation FROM audit_header"));
+        // Another table, a second one, a credential, a subquery.
+        assert!(!runtime("SELECT id, user_email FROM user_account"));
+        assert!(!runtime(
+            "SELECT user_email FROM audit_header , user_account"
+        ));
+        assert!(!runtime(
+            "SELECT user_email FROM audit_header h JOIN user_account u ON true"
+        ));
+        assert!(!runtime(
+            "SELECT user_email, password_hash FROM audit_header"
+        ));
+        assert!(!runtime(
+            "SELECT user_email FROM audit_header WHERE id IN (SELECT id FROM user_account)"
+        ));
+        // The engine's own list SQL is judged by the fields it reads only.
+        assert!(needs_runtime_pool(
+            &audit,
+            "SELECT \"user_email\" FROM x",
+            true
+        ));
     }
 
     // `parameter_cast`'s own coverage moved to `attome_core::filter`

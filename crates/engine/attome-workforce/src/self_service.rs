@@ -88,6 +88,15 @@ async fn my_schedule(
     period: &Period,
 ) -> Result<Vec<AssignmentView>, AppError> {
     let (from, to) = range(period.from, period.to)?;
+    // Without the workforce pack nobody has shifts.
+    let present: bool =
+        sqlx::query_scalar("SELECT to_regclass('wfm_shift_assignment') IS NOT NULL")
+            .fetch_one(db)
+            .await
+            .map_err(AppError::internal)?;
+    if !present {
+        return Ok(Vec::new());
+    }
     sqlx::query_as(
         "SELECT a.id, a.user_ref AS user_id, a.start_at::timestamptz AS start_at, \
                 a.end_at::timestamptz AS end_at, a.activity::text AS activity, a.booking_id, \

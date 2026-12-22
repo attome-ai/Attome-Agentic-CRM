@@ -89,23 +89,23 @@
             <div class="setting-control">
               @switch (row.kind) {
                 @case ('boolean') {
-                  <input type="checkbox" [(ngModel)]="row.draft" (change)="saveMine(row)" />
+                  <input type="checkbox" [attr.aria-label]="row.view.key" [(ngModel)]="row.draft" (change)="saveMine(row)" />
                 }
                 @case ('number') {
-                  <input type="number" [(ngModel)]="row.draft"
+                  <input type="number" [attr.aria-label]="row.view.key" [(ngModel)]="row.draft"
                          [attr.min]="row.view.schema['minimum'] ?? null"
                          [attr.max]="row.view.schema['maximum'] ?? null"
                          (change)="saveMine(row)" />
                 }
                 @case ('select') {
-                  <select [(ngModel)]="row.draft" (change)="saveMine(row)">
+                  <select [attr.aria-label]="row.view.key" [(ngModel)]="row.draft" (change)="saveMine(row)">
                     @for (opt of row.options; track opt) {
                       <option [value]="opt">{{ opt }}</option>
                     }
                   </select>
                 }
                 @default {
-                  <input type="text" [(ngModel)]="row.draft" (change)="saveMine(row)" />
+                  <input type="text" [attr.aria-label]="row.view.key" [(ngModel)]="row.draft" (change)="saveMine(row)" />
                 }
               }
               <span class="row-status" [class.error]="row.status() === 'error'">
@@ -141,23 +141,23 @@
             <div class="setting-control">
               @switch (row.kind) {
                 @case ('boolean') {
-                  <input type="checkbox" [(ngModel)]="row.draft" (change)="saveDeploymentDefault(row)" />
+                  <input type="checkbox" [attr.aria-label]="row.view.key" [(ngModel)]="row.draft" (change)="saveDeploymentDefault(row)" />
                 }
                 @case ('number') {
-                  <input type="number" [(ngModel)]="row.draft"
+                  <input type="number" [attr.aria-label]="row.view.key" [(ngModel)]="row.draft"
                          [attr.min]="row.view.schema['minimum'] ?? null"
                          [attr.max]="row.view.schema['maximum'] ?? null"
                          (change)="saveDeploymentDefault(row)" />
                 }
                 @case ('select') {
-                  <select [(ngModel)]="row.draft" (change)="saveDeploymentDefault(row)">
+                  <select [attr.aria-label]="row.view.key" [(ngModel)]="row.draft" (change)="saveDeploymentDefault(row)">
                     @for (opt of row.options; track opt) {
                       <option [value]="opt">{{ opt }}</option>
                     }
                   </select>
                 }
                 @default {
-                  <input type="text" [(ngModel)]="row.draft" (change)="saveDeploymentDefault(row)" />
+                  <input type="text" [attr.aria-label]="row.view.key" [(ngModel)]="row.draft" (change)="saveDeploymentDefault(row)" />
                 }
               }
               <span class="row-status" [class.error]="row.status() === 'error'">

@@ -1648,7 +1648,9 @@ pub(crate) async fn do_update_attribute_recorded(
         attome_field::number_range(current_ft, cur.options.as_ref()),
         attome_field::strict_required(cur.required.unwrap_or(false), cur.options.as_ref()),
     ) != new_constraints;
-    if unique_changed && new_unique {
+    // Saving a field that is already unique repairs its index when a pack
+    // could not build it over the duplicates it found, so check again.
+    if new_unique && (unique_changed || body.options.is_some()) {
         let duplicates = provision::count_duplicate_values(
             &state.base.db_migrator,
             &entity_logicalname,
@@ -1959,7 +1961,7 @@ pub(crate) async fn do_update_attribute_recorded(
         )
         .await?;
     }
-    if unique_changed {
+    if unique_changed || (new_unique && body.options.is_some()) {
         provision::sync_external_id_index(
             state.base.config.as_ref(),
             &entity_logicalname,

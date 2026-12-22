@@ -1,4 +1,5 @@
 <div class="list-container" [class.list-container--compact]="compact()">
+  @if (heading() && entityTitle()) { <h1 class="list-heading">{{ entityTitle() }}</h1> }
   @if (newRows() > 0 || liveOverflow()) {
   <div class="live-bar" role="status" data-live-rows>
     <span>{{ liveOverflow() ? ('entityList.liveChanged' | translate) : ('entityList.liveNewRows' | translate: { count: newRows() }) }}</span>
@@ -85,7 +86,7 @@
           <button type="button" class="view-picker-trigger" (click)="toggleViewMenu($event)"
             [attr.aria-expanded]="viewMenuOpen()" aria-haspopup="listbox">
             <i [class]="activeView()?.icon || 'las la-table'"></i>
-            <span>{{ activeView()?.name || ('entityList.selectView' | translate) }}</span>
+            <span>{{ viewName(activeView()?.name ?? '') || ('entityList.selectView' | translate) }}</span>
             <i class="las la-angle-down view-picker-chevron"></i>
           </button>
           @if (viewMenuOpen()) {
@@ -94,7 +95,7 @@
             <button type="button" class="view-picker-option" role="option"
               [class.selected]="view.id === viewId()" [attr.aria-selected]="view.id === viewId()"
               (click)="selectView(view.id)">
-              <i [class]="view.icon || 'las la-table'"></i><span>{{ view.name }}</span>
+              <i [class]="view.icon || 'las la-table'"></i><span>{{ viewName(view.name) }}</span>
               @if (view.id === viewId()) { <i class="las la-check view-picker-check"></i> }
             </button>
             }
@@ -119,7 +120,12 @@
         </button>
         }
       </div>
-      <div class="toolbar-actions">
+      <div class="toolbar-actions" [class.tools-open]="toolsOpen()">
+        <button type="button" class="btn btn-secondary tools-toggle" data-testid="list-tools"
+          [attr.aria-expanded]="toolsOpen()" (click)="toolsOpen.set(!toolsOpen())">
+          <i class="las la-ellipsis-h" aria-hidden="true"></i>
+          {{ 'entityList.moreTools' | translate }}
+        </button>
         @if (showViewSelection() && canEditView() && viewId(); as activeViewId) {
         <a class="btn btn-secondary edit-query-btn"
           [routerLink]="['/xrm/admin/views', activeViewId]">
@@ -146,7 +152,7 @@
           @if (advancedFilters().length) { <span class="summary-chip">{{ advancedFilters().length }}</span> }
         </button>
         }
-        @if (!isPhone()) {
+        @if (!isPhone() && can('update')) {
         <button type="button" class="btn btn-secondary" data-testid="grid-edit-toggle"
           [class.active]="gridEdit()" [attr.aria-pressed]="gridEdit()" (click)="gridEdit.set(!gridEdit())">
           <i class="las la-pen"></i>
@@ -238,7 +244,7 @@
         <tr>
           <th class="w-checkbox">
             <div class="custom-checkbox-wrapper">
-              <input type="checkbox" id="check-all" [checked]="isAllOnPageSelected()"
+              <input type="checkbox" id="check-all" [attr.aria-label]="'entityList.selectAll' | translate" [checked]="isAllOnPageSelected()"
                 (change)="isAllOnPageSelected() ? deselectAllOnPage() : selectAllOnPage()" />
               <label for="check-all"></label>
             </div>
@@ -406,7 +412,7 @@
         } @else if (!loading() && records().length === 0) {
         <tr>
           <td [attr.colspan]="columns().length + 1">
-            <xrm-empty-state [reason]="emptyReason()" [canCreate]="allowCreate()"
+            <xrm-empty-state [reason]="emptyReason()" [canCreate]="allowCreate() && can('create')"
               (create)="handleAdd()" (clearFilters)="clearEmptyFilters()" />
           </td>
         </tr>
@@ -421,7 +427,7 @@
           [attr.data-record-id]="row.id">
           <td class="w-checkbox">
             <div class="custom-checkbox-wrapper">
-              <input type="checkbox" [id]="'check-' + row.id"
+              <input type="checkbox" [id]="'check-' + row.id" [attr.aria-label]="'entityList.selectRow' | translate"
                 [checked]="selectedRecordIds().has(row.id)" (change)="toggleRecordSelection(row)" />
               <label [for]="'check-' + row.id"></label>
             </div>
@@ -455,7 +461,7 @@
             } @else if (col.type === 'choice' && !isCellLinked(col, colIndex, row)) {
             <span class="cell-choices">
               @for (value of choiceCellValues(row, col); track value) {
-              <xrm-choice-pill [value]="value" [style]="col.choice_styles?.[value]" />
+              <xrm-choice-pill [value]="value" [label]="choiceLabel(col, value)" [style]="col.choice_styles?.[value]" />
               }
             </span>
             } @else if (isCellLinked(col, colIndex, row)) {

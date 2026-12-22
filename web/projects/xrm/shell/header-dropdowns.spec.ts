@@ -49,7 +49,7 @@ function mount(): {
         // (EntityService.get -> SdkService.get) needs this mocked too.
         get: () => of({ data: {} }),
       }) },
-      { provide: AuthService, useValue: { userId: signal('user-id'), logout: () => of(undefined) } },
+      { provide: AuthService, useValue: { userId: signal('user-id'), profile: signal(null), bootstrapSession: () => of(null), logout: () => of(undefined) } },
       {
         provide: ThemeService,
         useValue: { mode: signal('light'), setMode: vi.fn() },

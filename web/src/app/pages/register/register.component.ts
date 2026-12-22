@@ -124,7 +124,7 @@ export class RegisterComponent implements OnInit {
       password: password!,
       ...(this.mode() === 'invite' && invitation_token ? { invitation_token } : {}),
     }).subscribe({
-      next: () => this.router.navigateByUrl('/dashboard'),
+      next: () => this.router.navigateByUrl('/xrm/dashboard'),
       error: (err: ApiError) => {
         this.loading.set(false);
         this.error.set(

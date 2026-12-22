@@ -1,5 +1,6 @@
 <button class="avatar-btn" (click)="toggle()"
-        [class.active]="isOpen()" [title]="shortId()">
+        [class.active]="isOpen()" [title]="personName()"
+        [attr.aria-label]="'shell.profileMenu' | translate" [attr.aria-expanded]="isOpen()">
   {{ initial() }}
 </button>
 
@@ -7,8 +8,8 @@
   <div class="panel-header profile-panel-header">
     <div class="pp-avatar">{{ initial() }}</div>
     <div class="pp-info">
-      <span class="pp-id">{{ shortId() }}</span>
-      <span class="pp-role">System User</span>
+      <span class="pp-id">{{ personName() }}</span>
+      @if (email() && email() !== personName()) { <span class="pp-role" dir="ltr">{{ email() }}</span> }
     </div>
   </div>
   <!-- U15 — the approver's own inbox. -->

@@ -92,6 +92,10 @@ struct EntitySchemaDef {
     /// button only when the API would admit the operation (a particular
     /// record can still be out of reach).
     allowed_actions: Vec<&'static str>,
+    /// The attribute that names a record of this entity (`name`, `subject`),
+    /// for a form's heading. Absent when the entity has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    primary_name_attribute: Option<String>,
     /// L1-T9: the entity is master data (it has golden records built from
     /// source systems), so its form shows the golden record panel. Sent only
     /// when true.
@@ -379,6 +383,9 @@ async fn build_schema(
                     &dep_locale,
                 )
                 .map(|r| r.display_name.clone())
+                .or_else(|| {
+                    attome_core::common_labels::common_label(&base_display_name, requested_locale)
+                })
                 .unwrap_or(base_display_name);
             // A lookup's options are synthesized from its target, not stored
             // (`lookup_entity_ref` is its own column); every other type
@@ -441,12 +448,17 @@ async fn build_schema(
             }
         })
         .collect();
+    let primary_name_attribute = registry
+        .get(logicalname)
+        .and_then(|meta| meta.primary_name_attribute.clone())
+        .filter(|name| fields.iter().any(|f| &f.name == name));
     drop(registry);
 
     let base_display = facts.display_name.unwrap_or_default();
     let display = labels
         .resolve("entity", logicalname, requested_locale, &dep_locale)
         .map(|r| r.display_name.clone())
+        .or_else(|| attome_core::common_labels::common_label(&base_display, requested_locale))
         .unwrap_or(base_display);
 
     // M01 Core P3 gap (D-455) — an arc-swap registry read, no extra query.
@@ -485,13 +497,57 @@ async fn build_schema(
     Ok(EntitySchemaDef {
         id: entity_id,
         name: display.clone(),
-        plural_name: format!("{display}s"),
+        plural_name: plural(&display),
         fields,
         relationships,
         business_rules,
         allowed_actions,
+        primary_name_attribute,
         is_master,
     })
+}
+
+/// The plural of an entity's display name: English spelling rules for a name
+/// in Latin letters, the name itself in any other script. Pure.
+fn plural(name: &str) -> String {
+    let lower = name.to_ascii_lowercase();
+    if name.is_empty() || !name.is_ascii() || lower.ends_with("ware") {
+        return name.to_owned();
+    }
+    let mut last_two = lower.chars().rev();
+    let (last, before) = (last_two.next(), last_two.next());
+    match (last, before) {
+        (Some('y'), Some(b)) if !matches!(b, 'a' | 'e' | 'i' | 'o' | 'u') => {
+            format!("{}ies", name.get(..name.len() - 1).unwrap_or(name))
+        }
+        (Some('s'), Some('s' | 'u')) | (Some('x'), _) => format!("{name}es"),
+        (Some('h'), Some('c' | 's')) => format!("{name}es"),
+        // Already plural ("Settings").
+        (Some('s'), _) => name.to_owned(),
+        _ => format!("{name}s"),
+    }
+}
+
+#[cfg(test)]
+mod plural_tests {
+    use super::plural;
+
+    #[test]
+    fn names_are_pluralised_in_english_only() {
+        for (one, many) in [
+            ("Account", "Accounts"),
+            ("Activity", "Activities"),
+            ("Survey", "Surveys"),
+            ("Address", "Addresses"),
+            ("Tax", "Taxes"),
+            ("Batch", "Batches"),
+            ("Settings", "Settings"),
+            ("الحساب", "الحساب"),
+            ("", ""),
+        ] {
+            assert_eq!(plural(one), many);
+        }
+    }
 }
 
 pub fn routes() -> Router<EngineState> {

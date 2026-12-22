@@ -95,7 +95,7 @@
   flex: 1 1 auto;
   min-width: 0;
   justify-content: flex-end;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 
 .footer-meta {
@@ -118,8 +118,8 @@
   border-radius: 999px;
   font-size: 0.76rem;
   font-weight: 700;
-  background: rgba(59, 130, 246, 0.13);
-  color: #2563eb;
+  background: color-mix(in srgb, var(--color-accent) 14%, var(--color-bg-alt));
+  color: var(--color-text-primary);
 }
 
 .summary-chip-button {
@@ -793,4 +793,12 @@
   border: 1px solid var(--color-border);
   border-radius: 6px;
   font-size: 0.875rem;
+}
+
+.list-heading { margin: 0; font-size: 1.15rem; line-height: 1.2; }
+.tools-toggle { display: none; }
+@media (max-width: 720px) {
+  .list-container { padding: 0; }
+  .tools-toggle { display: inline-flex; }
+  .toolbar-actions:not(.tools-open) > :not(.search-box, .tools-toggle, xrm-record-type-picker) { display: none; }
 }

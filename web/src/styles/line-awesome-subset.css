@@ -1,9 +1,11 @@
 /* GENERATED — do not edit. Run `npm run generate:icons` from angular/. */
-/* 185 of 1659 Line Awesome icons; weights: lab, las. */
-/* Source of truth: the la-* classes referenced under projects/ and src/. */
-@font-face{font-family:'Line Awesome Brands';font-style:normal;font-weight:400;font-display:swap;src:url(./fonts/la-brands-400-subset.woff2?v=c7d51e4a7703) format("woff2")}
-@font-face{font-family:'Line Awesome Free';font-style:normal;font-weight:900;font-display:swap;src:url(./fonts/la-solid-900-subset.woff2?v=c7d51e4a7703) format("woff2")}
+/* 245 of 1659 Line Awesome icons; weights: lab, las. */
+/* Source of truth: the la-* classes named in web/, packs/ and crates/. */
+@font-face{font-family:'Line Awesome Brands';font-style:normal;font-weight:400;font-display:swap;src:url(./fonts/la-brands-400-subset.woff2?v=1093856efb50) format("woff2")}
+@font-face{font-family:'Line Awesome Free';font-style:normal;font-weight:900;font-display:swap;src:url(./fonts/la-solid-900-subset.woff2?v=1093856efb50) format("woff2")}
 .la,.lab,.lad,.lal,.lar,.las{-moz-osx-font-smoothing:grayscale;-webkit-font-smoothing:antialiased;display:inline-block;font-style:normal;font-variant:normal;text-rendering:auto;line-height:1}.la-lg{font-size:1.33333em;line-height:.75em;vertical-align:-.0667em}.la-xs{font-size:.75em}.la-sm{font-size:.875em}.la-1x{font-size:1em}.la-2x{font-size:2em}.la-3x{font-size:3em}.la-4x{font-size:4em}.la-5x{font-size:5em}.la-6x{font-size:6em}.la-7x{font-size:7em}.la-8x{font-size:8em}.la-9x{font-size:9em}.la-10x{font-size:10em}.la-fw{text-align:center;width:1.25em}.la-ul{list-style-type:none;margin-left:2.5em;padding-left:0}.la-ul>li{position:relative}.la-li{left:-2em;position:absolute;text-align:center;width:2em;line-height:inherit}.la-border{border:solid .08em #eee;border-radius:.1em;padding:.2em .25em .15em}.la-pull-left{float:left}.la-pull-right{float:right}.la.la-pull-left,.lab.la-pull-left,.lal.la-pull-left,.lar.la-pull-left,.las.la-pull-left{margin-right:.3em}.la.la-pull-right,.lab.la-pull-right,.lal.la-pull-right,.lar.la-pull-right,.las.la-pull-right{margin-left:.3em}.la-spin{-webkit-animation:la-spin 2s infinite linear;animation:la-spin 2s infinite linear}.la-pulse{-webkit-animation:la-spin 1s infinite steps(8);animation:la-spin 1s infinite steps(8)}@-webkit-keyframes la-spin{0%{-webkit-transform:rotate(0);transform:rotate(0)}100%{-webkit-transform:rotate(360deg);transform:rotate(360deg)}}@keyframes la-spin{0%{-webkit-transform:rotate(0);transform:rotate(0)}100%{-webkit-transform:rotate(360deg);transform:rotate(360deg)}}.la-rotate-90{-webkit-transform:rotate(90deg);transform:rotate(90deg)}.la-rotate-180{-webkit-transform:rotate(180deg);transform:rotate(180deg)}.la-rotate-270{-webkit-transform:rotate(270deg);transform:rotate(270deg)}.la-flip-horizontal{-webkit-transform:scale(-1,1);transform:scale(-1,1)}.la-flip-vertical{-webkit-transform:scale(1,-1);transform:scale(1,-1)}.la-flip-both,.la-flip-horizontal.la-flip-vertical{-webkit-transform:scale(-1,-1);transform:scale(-1,-1)}:root .la-flip-both,:root .la-flip-horizontal,:root .la-flip-vertical,:root .la-rotate-180,:root .la-rotate-270,:root .la-rotate-90{-webkit-filter:none;filter:none}.la-stack{display:inline-block;height:2em;line-height:2em;position:relative;vertical-align:middle;width:2.5em}.la-stack-1x,.la-stack-2x{left:0;position:absolute;text-align:center;width:100%}.la-stack-1x{line-height:inherit}.la-stack-2x{font-size:2em}.la-inverse{color:#fff}.sr-only{border:0;clip:rect(0,0,0,0);height:1px;margin:-1px;overflow:hidden;padding:0;position:absolute;width:1px}.sr-only-focusable:active,.sr-only-focusable:focus{clip:auto;height:auto;margin:0;overflow:visible;position:static;width:auto}.lab{font-family:'Line Awesome Brands'}.lar{font-family:'Line Awesome Free';font-weight:400}.la,.las{font-family:'Line Awesome Free';font-weight:900}.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la.la
+.la-address-book:before{content:"\f2b9"}
+.la-address-card:before{content:"\f2bb"}
 .la-adjust:before{content:"\f042"}
 .la-align-left:before{content:"\f036"}
 .la-angle-down:before{content:"\f107"}
@@ -21,14 +23,22 @@
 .la-bell:before{content:"\f0f3"}
 .la-bell-slash:before{content:"\f1f6"}
 .la-bold:before{content:"\f032"}
+.la-bolt:before{content:"\f0e7"}
 .la-book:before{content:"\f02d"}
 .la-book-open:before{content:"\f518"}
+.la-box:before{content:"\f466"}
+.la-boxes:before{content:"\f468"}
+.la-braille:before{content:"\f2a1"}
 .la-brain:before{content:"\f5dc"}
 .la-briefcase:before{content:"\f0b1"}
 .la-broadcast-tower:before{content:"\f519"}
 .la-building:before{content:"\f1ad"}
+.la-bullhorn:before{content:"\f0a1"}
 .la-calendar:before{content:"\f073"}
 .la-calendar-alt:before{content:"\f073"}
+.la-calendar-check:before{content:"\f274"}
+.la-calendar-day:before{content:"\f783"}
+.la-calendar-times:before{content:"\f273"}
 .la-camera:before{content:"\f030"}
 .la-caret-down:before{content:"\f0d7"}
 .la-caret-right:before{content:"\f0da"}
@@ -42,6 +52,7 @@
 .la-chevron-up:before{content:"\f077"}
 .la-circle:before{content:"\f111"}
 .la-circle-notch:before{content:"\f1ce"}
+.la-clinic-medical:before{content:"\f7f2"}
 .la-clipboard-check:before{content:"\f46c"}
 .la-clock:before{content:"\f017"}
 .la-clone:before{content:"\f24d"}
@@ -50,6 +61,7 @@
 .la-code-branch:before{content:"\f126"}
 .la-cog:before{content:"\f013"}
 .la-cogs:before{content:"\f085"}
+.la-coins:before{content:"\f51e"}
 .la-columns:before{content:"\f0db"}
 .la-comment:before{content:"\f075"}
 .la-comment-dots:before{content:"\f4ad"}
@@ -61,9 +73,14 @@
 .la-cut:before{content:"\f0c4"}
 .la-database:before{content:"\f1c0"}
 .la-desktop:before{content:"\f108"}
+.la-dollar-sign:before{content:"\f155"}
+.la-donate:before{content:"\f4b9"}
 .la-download:before{content:"\f019"}
 .la-edit:before{content:"\f044"}
+.la-ellipsis-h:before{content:"\f141"}
 .la-envelope:before{content:"\f0e0"}
+.la-envelope-open-text:before{content:"\f658"}
+.la-exchange-alt:before{content:"\f362"}
 .la-exclamation-circle:before{content:"\f06a"}
 .la-exclamation-triangle:before{content:"\f071"}
 .la-eye:before{content:"\f06e"}
@@ -73,12 +90,16 @@
 .la-file-archive:before{content:"\f1c6"}
 .la-file-audio:before{content:"\f1c7"}
 .la-file-code:before{content:"\f1c9"}
+.la-file-contract:before{content:"\f56c"}
 .la-file-csv:before{content:"\f6dd"}
 .la-file-download:before{content:"\f56d"}
 .la-file-excel:before{content:"\f1c3"}
 .la-file-image:before{content:"\f1c5"}
+.la-file-invoice-dollar:before{content:"\f571"}
+.la-file-medical:before{content:"\f477"}
 .la-file-pdf:before{content:"\f1c1"}
 .la-file-powerpoint:before{content:"\f1c4"}
+.la-file-signature:before{content:"\f573"}
 .la-file-video:before{content:"\f1c8"}
 .la-file-word:before{content:"\f1c2"}
 .la-filter:before{content:"\f0b0"}
@@ -89,19 +110,28 @@
 .la-folder-open:before{content:"\f07c"}
 .la-gavel:before{content:"\f0e3"}
 .la-globe:before{content:"\f0ac"}
+.la-graduation-cap:before{content:"\f19d"}
 .la-grip-lines:before{content:"\f7a4"}
+.la-hand-holding-heart:before{content:"\f4be"}
+.la-hand-holding-usd:before{content:"\f4c0"}
+.la-hands-helping:before{content:"\f4c4"}
+.la-handshake:before{content:"\f2b5"}
 .la-hashtag:before{content:"\f292"}
 .la-heading:before{content:"\f1dc"}
+.la-headset:before{content:"\f590"}
 .la-heartbeat:before{content:"\f21e"}
 .la-history:before{content:"\f1da"}
 .la-home:before{content:"\f015"}
+.la-hourglass-half:before{content:"\f252"}
 .la-id-badge:before{content:"\f2c1"}
 .la-id-card:before{content:"\f2c2"}
 .la-image:before{content:"\f03e"}
 .la-inbox:before{content:"\f01c"}
+.la-industry:before{content:"\f275"}
 .la-info-circle:before{content:"\f05a"}
 .la-italic:before{content:"\f033"}
 .la-key:before{content:"\f084"}
+.la-landmark:before{content:"\f66f"}
 .la-language:before{content:"\f1ab"}
 .la-layer-group:before{content:"\f5fd"}
 .la-life-ring:before{content:"\f1cd"}
@@ -113,16 +143,24 @@
 .la-lock:before{content:"\f023"}
 .la-long-arrow-alt-right:before{content:"\f30b"}
 .la-magic:before{content:"\f0d0"}
+.la-map-marked-alt:before{content:"\f5a0"}
+.la-map-marker:before{content:"\f3c5"}
+.la-map-marker-alt:before{content:"\f3c5"}
+.la-microchip:before{content:"\f2db"}
 .la-mobile:before{content:"\f3cd"}
+.la-money-bill:before{content:"\f0d6"}
 .la-moon:before{content:"\f186"}
 .la-network-wired:before{content:"\f6ff"}
 .la-object-group:before{content:"\f247"}
 .la-paper-plane:before{content:"\f1d8"}
 .la-paperclip:before{content:"\f0c6"}
 .la-paste:before{content:"\f328"}
+.la-pause-circle:before{content:"\f28b"}
 .la-pen:before{content:"\f304"}
 .la-pencil-ruler:before{content:"\f5ae"}
+.la-percent:before{content:"\f295"}
 .la-phone:before{content:"\f095"}
+.la-piggy-bank:before{content:"\f4d3"}
 .la-play:before{content:"\f04b"}
 .la-play-circle:before{content:"\f144"}
 .la-plug:before{content:"\f1e6"}
@@ -133,15 +171,23 @@
 .la-puzzle-piece:before{content:"\f12e"}
 .la-qrcode:before{content:"\f029"}
 .la-question-circle:before{content:"\f059"}
+.la-random:before{content:"\f074"}
+.la-receipt:before{content:"\f543"}
 .la-redo:before{content:"\f01e"}
 .la-remove-format:before{content:"\f87d"}
+.la-road:before{content:"\f018"}
 .la-robot:before{content:"\f544"}
+.la-route:before{content:"\f4d7"}
 .la-save:before{content:"\f0c7"}
 .la-search:before{content:"\f002"}
+.la-search-dollar:before{content:"\f688"}
 .la-server:before{content:"\f233"}
 .la-share:before{content:"\f064"}
 .la-share-alt:before{content:"\f1e0"}
+.la-share-square:before{content:"\f14d"}
 .la-shield-alt:before{content:"\f3ed"}
+.la-shipping-fast:before{content:"\f48b"}
+.la-shopping-cart:before{content:"\f07a"}
 .la-sign-in-alt:before{content:"\f2f6"}
 .la-sign-out-alt:before{content:"\f2f5"}
 .la-sitemap:before{content:"\f0e8"}
@@ -154,11 +200,14 @@
 .la-sticky-note:before{content:"\f249"}
 .la-stop-circle:before{content:"\f28d"}
 .la-stopwatch:before{content:"\f2f2"}
+.la-store:before{content:"\f54e"}
+.la-store-alt:before{content:"\f54f"}
 .la-stream:before{content:"\f550"}
 .la-sun:before{content:"\f185"}
 .la-sync:before{content:"\f021"}
 .la-table:before{content:"\f0ce"}
 .la-tachometer-alt:before{content:"\f3fd"}
+.la-tag:before{content:"\f02b"}
 .la-tags:before{content:"\f02c"}
 .la-tasks:before{content:"\f0ae"}
 .la-th:before{content:"\f00a"}
@@ -167,27 +216,38 @@
 .la-thumbs-down:before{content:"\f165"}
 .la-thumbs-up:before{content:"\f164"}
 .la-thumbtack:before{content:"\f08d"}
+.la-ticket-alt:before{content:"\f3ff"}
 .la-times:before{content:"\f00d"}
 .la-times-circle:before{content:"\f057"}
+.la-tools:before{content:"\f7d9"}
 .la-trash:before{content:"\f2ed"}
 .la-trash-alt:before{content:"\f2ed"}
 .la-trophy:before{content:"\f091"}
 .la-truck:before{content:"\f0d1"}
 .la-underline:before{content:"\f0cd"}
 .la-undo:before{content:"\f0e2"}
+.la-university:before{content:"\f19c"}
 .la-unlink:before{content:"\f127"}
 .la-upload:before{content:"\f093"}
 .la-user:before{content:"\f007"}
+.la-user-astronaut:before{content:"\f4fb"}
 .la-user-check:before{content:"\f4fc"}
 .la-user-friends:before{content:"\f500"}
+.la-user-graduate:before{content:"\f501"}
+.la-user-injured:before{content:"\f728"}
 .la-user-lock:before{content:"\f502"}
+.la-user-md:before{content:"\f0f0"}
+.la-user-plus:before{content:"\f234"}
 .la-user-secret:before{content:"\f21b"}
 .la-user-shield:before{content:"\f505"}
 .la-user-times:before{content:"\f235"}
 .la-users:before{content:"\f0c0"}
 .la-users-cog:before{content:"\f509"}
 .la-vial:before{content:"\f492"}
+.la-wallet:before{content:"\f555"}
+.la-warehouse:before{content:"\f494"}
 .la-water:before{content:"\f773"}
+.la-window-restore:before{content:"\f2d2"}
 .la-wpforms:before{content:"\f298"}
 .la.la-clone{font-family:'Line Awesome Free';font-weight:400}
 .la.la-eye-slash{font-family:'Line Awesome Free';font-weight:400}
@@ -198,4 +258,5 @@
 .la.la-list-alt{font-family:'Line Awesome Free';font-weight:400}
 .la.la-object-group{font-family:'Line Awesome Free';font-weight:400}
 .la.la-paste{font-family:'Line Awesome Free';font-weight:400}
+.la.la-window-restore{font-family:'Line Awesome Free';font-weight:400}
 .la.la-wpforms{font-family:'Line Awesome Brands';font-weight:400}

@@ -1,0 +1,78 @@
+{
+  "author": "packs",
+  "checksum": "sha256:4e5bb5781ba9d192fbc0739f5245d5949ad6400fba2f978b0b5ccccfeff023da",
+  "closed_at": "2026-12-22T00:00:00Z",
+  "description": "A quote or order saved without a number gets the next one of the year (Q-2026-00001, SO-2026-00001). One that brings its own number, such as a new version of a quote or an order from an outside shop, keeps it.",
+  "format": "attome-changeset/v1",
+  "id": "01a1ff00-0000-7f08-8000-000000000039",
+  "layer": "product",
+  "name": "sales-document-numbers",
+  "opened_at": "2026-12-22T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "key_fields": [
+          "name"
+        ],
+        "values": {
+          "assign_when": "empty",
+          "attribute_logicalname": "quote_number",
+          "entity_logicalname": "quote",
+          "fast_mode": false,
+          "format": "Q-{YYYY}-{DDDDD}",
+          "initial_value": 1,
+          "name": "Quote number",
+          "next_value": 1,
+          "reset_scope": "yearly",
+          "sequence_key": "quote"
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "autovalue",
+        "key": {
+          "name": "Quote number"
+        }
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "name"
+        ],
+        "values": {
+          "assign_when": "empty",
+          "attribute_logicalname": "order_number",
+          "entity_logicalname": "order",
+          "fast_mode": false,
+          "format": "SO-{YYYY}-{DDDDD}",
+          "initial_value": 1,
+          "name": "Order number",
+          "next_value": 1,
+          "reset_scope": "yearly",
+          "sequence_key": "order"
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "entity": "autovalue",
+        "key": {
+          "name": "Order number"
+        }
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "sales",
+  "seq": 39,
+  "title": "Pack: quote and order numbers"
+}

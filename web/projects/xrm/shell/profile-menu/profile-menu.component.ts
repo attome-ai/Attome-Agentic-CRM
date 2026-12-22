@@ -1,5 +1,5 @@
 import {
-  ChangeDetectionStrategy, Component, effect, ElementRef, inject, signal, viewChild,
+  ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, signal, viewChild,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import {
@@ -7,7 +7,6 @@ import {
   UserPreferencesService,
 } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
-import { EntityService } from '@attome/xrm/core/entity/data';
 import { PersonalSettingsService } from '../settings/personal-settings.service';
 
 /**
@@ -44,7 +43,6 @@ export class ProfileMenuComponent {
   private readonly themeService  = inject(ThemeService);
   private readonly langService   = inject(LangService);
   private readonly host          = inject(ElementRef<HTMLElement>);
-  private readonly entityService = inject(EntityService);
   private readonly userPrefs     = inject(UserPreferencesService);
   private readonly dialog        = inject(DialogService);
   private readonly personal      = inject(PersonalSettingsService);
@@ -60,7 +58,7 @@ export class ProfileMenuComponent {
   readonly currentLang = this.langService.current;
   readonly languages = this.langService.languages;
 
-  private lastTimezoneFetchFor: string | null = null;
+  private profileFetchedFor: string | null = null;
 
   /** B14-T1: shows this page's guided tour again. */
   replayTour(): void {
@@ -69,32 +67,33 @@ export class ProfileMenuComponent {
   }
 
   constructor() {
-    // Fetches the current user's own record once per login (`auth.userId()`
-    // changing is exactly "a new session started" — `restoreSession`/
-    // `bootstrapSession`/`logout` are the only writers). A failed fetch
-    // (network, not-yet-authorized) just leaves the preference unset —
-    // `LocalDatePipe` already falls back to the browser timezone.
+    // The session endpoint carries the person's name and time zone, so this
+    // needs no right to read account records (it answered 403 to everyone
+    // but an administrator). Without a zone, `LocalDatePipe` falls back to
+    // the browser's.
     effect(() => {
       const userId = this.auth.userId();
-      if (!userId || userId === this.lastTimezoneFetchFor) {
-        if (!userId) this.userPrefs.setTimezone(null);
+      const profile = this.auth.profile();
+      if (!userId) {
+        this.userPrefs.setTimezone(null);
         return;
       }
-      this.lastTimezoneFetchFor = userId;
-      this.entityService.get('user_account', userId).subscribe({
+      if (profile) {
         // B11: a time zone chosen in Settings wins over the account's own.
-        next: record => {
-          if (!this.personal.isSet('core.time_zone')) {
-            this.userPrefs.setTimezone(record.data['timezone'] as string | undefined);
-          }
-        },
-        error: () => this.userPrefs.setTimezone(null),
-      });
+        if (!this.personal.isSet('core.time_zone')) this.userPrefs.setTimezone(profile.timezone ?? null);
+        return;
+      }
+      // A fresh sign-in answers with the user id only.
+      if (userId === this.profileFetchedFor) return;
+      this.profileFetchedFor = userId;
+      this.auth.bootstrapSession().subscribe();
     });
   }
 
-  initial(): string { return (this.auth.userId() ?? 'U').slice(0, 1).toUpperCase(); }
-  shortId(): string { return (this.auth.userId() ?? '').slice(0, 14); }
+  /** The person's name, else their email. */
+  readonly personName = computed(() => this.auth.profile()?.user_name || this.auth.profile()?.email || '');
+  readonly email = computed(() => this.auth.profile()?.email ?? '');
+  readonly initial = computed(() => (this.personName() || 'U').slice(0, 1).toUpperCase());
   /**
    * NGB-1.1: a failed sign-out is never silent — on a shared machine the user
    * would walk away from a live session. Say so, and offer a retry.

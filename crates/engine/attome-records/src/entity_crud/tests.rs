@@ -185,6 +185,45 @@ fn validation_reports_every_failing_field_at_once() {
     );
 }
 
+/// A blank name is a missing one, and a NUL character is the caller's
+/// mistake: PostgreSQL refuses it, which used to answer 500.
+#[test]
+fn a_blank_required_field_and_a_nul_character_are_refused() {
+    let mut name = attr(3, None);
+    name.logicalname = "name".to_owned();
+    name.is_required = true;
+    let mut note = attr(3, None);
+    note.logicalname = "note".to_owned();
+    let refused = |body: serde_json::Value| match validate_body(
+        &[name.clone(), note.clone()],
+        body.as_object().unwrap(),
+        true,
+    ) {
+        Err(AppError::FieldValidation(f)) => {
+            f.into_iter().map(|f| (f.field, f.code)).collect::<Vec<_>>()
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    };
+    assert_eq!(
+        refused(serde_json::json!({"name": "   "})),
+        [("name".to_owned(), "required".to_owned())]
+    );
+    assert_eq!(
+        refused(serde_json::json!({"name": "a", "note": "b\u{0}c"})),
+        [("note".to_owned(), "invalid".to_owned())]
+    );
+    // An optional field may be blank.
+    let blank = serde_json::json!({"name": "a", "note": " "});
+    assert!(
+        validate_body(
+            &[name.clone(), note.clone()],
+            blank.as_object().unwrap(),
+            true
+        )
+        .is_ok()
+    );
+}
+
 #[test]
 fn update_requires_if_match() {
     // D-079: PATCH requires If-Match unconditionally â€” a missing header

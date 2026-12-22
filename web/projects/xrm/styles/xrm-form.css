@@ -12,6 +12,7 @@
   display: flex;
   flex-direction: column;
   width: 100%;
+  min-width: 0;
 }
 
 /* ── Page header ─────────────────────────────────────────────────────────── */
@@ -79,7 +80,9 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 10px;
-  flex-shrink: 0;
+  /* May shrink, so its buttons wrap instead of pushing Save off the page. */
+  flex: 0 1 auto;
+  min-width: 0;
   padding-top: 4px;
 }
 

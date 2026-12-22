@@ -81,6 +81,8 @@ pub mod change_log;
 /// operation catalogue, `Recording`/`RecordingCtx`, and the changeset store.
 pub mod changeset;
 pub mod chart_view_metadata;
+/// Arabic for the names the platform's own entities and fields share.
+pub mod common_labels;
 /// E27-T2: the marketing consent rule, shared by every sender.
 pub mod consent_rules;
 /// ARCH-1a-i — generic metadata-driven record insert, moved here from

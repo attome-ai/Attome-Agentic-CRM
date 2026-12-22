@@ -30,7 +30,7 @@ use attome_metadata::provision::{
     ensure_attribute, ensure_default_query, ensure_entity, ensure_entity_list_views,
     lookup_columns_without_index, resync_seeded_query_sql, set_default_query_display_column,
     sync_attribute_index_on_connection, sync_trigram_index_on_connection, trigram_index_candidates,
-    trigram_index_name,
+    trigram_index_name, widen_seeded_lists,
 };
 use attome_testkit::skip_if_no_db;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -1528,5 +1528,57 @@ async fn no_trigram_index_below_threshold() {
     assert!(
         !index_exists(&db, &logicalname, &index_name).await,
         "no index while the table is small"
+    );
+}
+
+/// A pack creates the entity first and its attributes afterwards, so its
+/// lists were seeded with only the id; the repair gives them their columns,
+/// and leaves a customized list alone.
+#[tokio::test]
+async fn seeded_lists_get_their_columns_once_the_attributes_exist() {
+    let db = skip_if_no_db!(test_db().await);
+    let logicalname = format!("test_prov_{}", Uuid::now_v7().simple());
+    let entity_id = ensure_entity(&db, &logicalname, "Widened", Some("name"), false)
+        .await
+        .expect("ensure_entity");
+    ensure_entity_list_views(&db, entity_id, &logicalname, "Widened")
+        .await
+        .expect("seed the lists");
+    for (field, kind, sensitive) in [
+        ("name", "text", false),
+        ("amount", "number", false),
+        ("secret", "text", true),
+    ] {
+        ensure_attribute(
+            &db, entity_id, field, field, kind, false, sensitive, false, false, None, None,
+        )
+        .await
+        .expect("ensure_attribute");
+    }
+    sqlx::query(
+        "UPDATE sql_query SET is_customized = true \
+          WHERE entity_logical_name = $1 AND sql_query LIKE '%is_active = false'",
+    )
+    .bind(entity_id)
+    .execute(&db)
+    .await
+    .expect("customize the inactive list");
+
+    widen_seeded_lists(&db).await.expect("widen");
+    widen_seeded_lists(&db).await.expect("widen again");
+
+    let mut lists: Vec<String> =
+        sqlx::query_scalar("SELECT sql_query FROM sql_query WHERE entity_logical_name = $1")
+            .bind(entity_id)
+            .fetch_all(&db)
+            .await
+            .expect("read the lists");
+    lists.sort_by_key(|sql| sql.ends_with("true"));
+    assert_eq!(
+        lists,
+        [
+            format!(r#"SELECT id FROM "{logicalname}" WHERE is_active = false"#),
+            format!(r#"SELECT id, "name", "amount" FROM "{logicalname}" WHERE is_active = true"#),
+        ]
     );
 }

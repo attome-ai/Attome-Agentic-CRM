@@ -233,9 +233,6 @@
               "src/styles.css"
             ],
             "scripts": [],
-            "allowedCommonJsDependencies": [
-              "@messageformat/core"
-            ],
             "define": {
               "ATTOME_FLEET_CONSOLE": "false"
             }

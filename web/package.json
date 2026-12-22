@@ -52,7 +52,6 @@
     "@fontsource/inter": "^5.0.0",
     "@fontsource/playfair-display": "^5.0.0",
     "@jsverse/transloco": "^8.4.0",
-    "@jsverse/transloco-messageformat": "^8.4.0",
     "bwip-js": "4.11.4",
     "country-flag-emoji-polyfill": "^0.1.10",
     "echarts": "6.1.0",

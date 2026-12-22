@@ -92,7 +92,8 @@ export interface ViewDetail {
   entity_name: string;
   sql_query_ref: string;
   query_name: string;
-  table_definition: QueryColumnDef[];
+  /** Null for a board or chart view, which has no columns. */
+  table_definition: QueryColumnDef[] | null;
   is_default: boolean;
   is_active: boolean;
   kind: ViewKind;

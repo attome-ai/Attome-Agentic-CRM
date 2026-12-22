@@ -64,7 +64,7 @@
 
 .console-desc {
   font-size: 13px;
-  opacity: 0.8;
+  color: var(--color-text-secondary);
 }
 
 .console-history {

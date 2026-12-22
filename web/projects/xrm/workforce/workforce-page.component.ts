@@ -81,7 +81,10 @@ export class WorkforcePageComponent implements OnInit {
         this.users.set(r.users);
         if (r.groups[0]) this.pickGroup(r.groups[0].id);
       },
-      error: (e: ApiError) => this.fail(e),
+      error: (e: ApiError) => {
+        if (e.status === 404) this.error.set(this.lang.translate('appNotInstalled'));
+        else this.fail(e);
+      },
     });
   }
 

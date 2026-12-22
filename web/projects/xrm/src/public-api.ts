@@ -5,6 +5,7 @@
 // whole library (see DECISIONS.md — packaging: xrm barrel splitting).
 // Import a specific secondary entry point, not this one, unless you genuinely
 // only need these framework-agnostic types.
+export { choiceText, dayOf, isDayField } from './lib/choice-label';
 export type {
   FieldType, FieldSchema, EntitySchema, RelationshipSchema,
   ChoiceOptions, ChoiceStyle, LookupOptions, FileOptions, TextOptions, DateOptions,

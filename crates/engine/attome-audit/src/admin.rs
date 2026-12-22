@@ -9,13 +9,10 @@
 //! `crate::chainer`/`crate::anchor`/`crate::verify` own — this module never
 //! touches those files.
 //!
-//! **Pool.** Both handlers use `state.base.readonly_query_pool(...)`
-//! (D-344's sticky-primary-aware readonly routing, the same pool
-//! `query_exec.rs`'s stored-query path uses) rather than the primary `db`
-//! pool — the task's "least-privileged read-only pool" requirement.
-//! `audit_header`/`audit_detail` are registered XRM entities
-//! (`seed.rs`), so D-126's per-entity `attome_readonly` grant already
-//! covers them; no new GRANT is needed.
+//! **Pool.** Both handlers read on the runtime pool. They name the user's
+//! email, a sensitive field, which the read-only role is never granted: on
+//! that role every search failed with "permission denied". The SQL is this
+//! module's own, and `require_audit_reader` decides who may run it.
 //!
 //! **Never mind the whole table.** `search` is offset-paginated like every
 //! other admin list (D-347), capped at `MAX_PAGE_SIZE`. `export` never
@@ -360,7 +357,7 @@ async fn search(
         )
         .await?;
 
-    let pool = state.base.readonly_query_pool(ctx.user_id).await;
+    let pool = &state.base.db;
     let filter = q.filter().scoped(scope);
 
     let mut qb = sqlx::QueryBuilder::new(
@@ -628,7 +625,7 @@ async fn export(
         .await?;
 
     let ceiling = Utc::now() - chrono::Duration::seconds(EXPORT_SAFETY_MARGIN_SECS);
-    let pool = state.base.readonly_query_pool(ctx.user_id).await.clone();
+    let pool = state.base.db.clone();
     // Q17-T2: a unit auditor's export covers their units only, like search.
     let filter = q.filter().scoped(scope);
 

@@ -2,23 +2,11 @@
   font-family: ui-monospace, monospace;
   font-size: 14px;
   letter-spacing: 0.5px;
-  background: var(--color-surface-alt, #f3f4f6);
+  background: var(--color-bg);
   border-radius: 8px;
   padding: 10px 14px;
   margin-bottom: 12px;
   word-break: break-all;
-}
-.mfa-recovery-codes {
-  list-style: none;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  font-family: ui-monospace, monospace;
-  font-size: 14px;
-  background: var(--color-surface-alt, #f3f4f6);
-  border-radius: 8px;
-  padding: 14px;
-  margin: 0 0 16px;
 }
 .mfa-actions {
   display: flex;

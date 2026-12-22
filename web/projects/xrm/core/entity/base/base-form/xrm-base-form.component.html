@@ -22,7 +22,10 @@
             <span class="xf-breadcrumb-sep">›</span>
             <span>{{ (f.isEdit() ? 'xrmForm.editRecord' : 'xrmForm.newRecord') | translate }}</span>
           </div>
-          <h1 class="xf-title">{{ (f.isEdit() ? 'xrmForm.edit' : 'xrmForm.new') | translate }} {{ schema.name }}</h1>
+          <h1 class="xf-title" dir="auto">
+            @if (recordTitle(); as title) { {{ title }} }
+            @else { {{ (f.isEdit() ? 'xrmForm.edit' : 'xrmForm.new') | translate }} {{ schema.name }} }
+          </h1>
         }
         <!-- A17-T5 — where the record sits in its entity's tree. -->
         @if (f.isEdit() && f.id(); as treeRecordId) {
@@ -160,7 +163,18 @@
       } @else if (f.error()) {
         <div class="xf-error-banner" role="alert">
           <i class="las la-exclamation-circle" aria-hidden="true"></i>
-          {{ f.error() }}
+          @if (fieldFailures().length) {
+            <div data-testid="field-failures">
+              {{ 'xrmForm.fixFields' | translate }}
+              <ul class="xf-warning-list">
+                @for (failure of fieldFailures(); track failure.label) {
+                  <li><strong>{{ failure.label }}:</strong> {{ failure.message }}</li>
+                }
+              </ul>
+            </div>
+          } @else {
+            {{ f.error() }}
+          }
         </div>
       } @else if (f.validationError()) {
         <div class="xf-error-banner" role="alert" data-testid="entity-validation-alert">

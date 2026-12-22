@@ -1,8 +1,9 @@
-import { ChangeDetectionStrategy, Component, Type, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, TemplateRef, Type, computed, inject, signal, viewChild } from '@angular/core';
 import { NgComponentOutlet } from '@angular/common';
 import { TranslatePipe } from '@attome/base';
 import type { DashboardEmbedComponent } from '@attome/xrm/dashboard/embed';
 import { AppContextService } from '../services/app-context.service';
+import { HomeStartComponent } from './home-start/home-start.component';
 
 /**
  * The home page (`/xrm/dashboard`) — resolves the caller's currently
@@ -16,7 +17,7 @@ import { AppContextService } from '../services/app-context.service';
   selector:   'attome-dashboard',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [NgComponentOutlet, TranslatePipe],
+  imports:    [NgComponentOutlet, TranslatePipe, HomeStartComponent],
   styleUrls:  ['./dashboard.component.css'],
   templateUrl: './dashboard.component.html',
 })
@@ -36,6 +37,11 @@ export class DashboardComponent {
       ? { dashboardId: ref, embedded: false }
       : { tags: ['general'], embedded: false };
   });
+
+  private readonly start = viewChild<TemplateRef<unknown>>('start');
+
+  /** `embedInputs`, and the page to show where there is no home dashboard yet. */
+  readonly outletInputs = computed(() => ({ ...this.embedInputs(), emptyTemplate: this.start() ?? null }));
 
   constructor() {
     import('@attome/xrm/dashboard/embed')

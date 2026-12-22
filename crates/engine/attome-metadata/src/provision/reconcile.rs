@@ -98,6 +98,7 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use super::changeset::{self, ObjectKind, RecordAs};
+use super::grants::refresh_readonly_grant;
 use super::identifiers::{
     is_multi_valued, physical_field_type, type_to_int, valid_field_type, valid_identifier,
 };
@@ -1076,7 +1077,7 @@ pub(super) async fn reconcile_attribute_inner(
             // Self-healing physical half, same as every `ensure_attribute`
             // call has always done — a catalog pre-check, no DDL once the
             // column exists.
-            provision_column(
+            let added = provision_column(
                 db,
                 &entity_logicalname,
                 logicalname,
@@ -1094,6 +1095,9 @@ pub(super) async fn reconcile_attribute_inner(
                     hierarchy_top,
                 )
                 .await?;
+            }
+            if added {
+                refresh_readonly_grant(db, &entity_logicalname).await?;
             }
             let outcome = match step {
                 WriteStep::SkippedCustomized => ReconcileOutcome::SkippedCustomized,
@@ -1136,6 +1140,15 @@ pub(super) async fn reconcile_attribute_inner(
                     hierarchy_top,
                 )
                 .await?;
+            }
+            // Once the row says whether the field is sensitive, and before
+            // anything can write a value to a new column.
+            if step == WriteStep::Create
+                || current
+                    .as_ref()
+                    .is_none_or(|r| r.is_sensitive != desired.is_sensitive)
+            {
+                refresh_readonly_grant(db, &entity_logicalname).await?;
             }
 
             // A brand-new column's contract is installed after the row is

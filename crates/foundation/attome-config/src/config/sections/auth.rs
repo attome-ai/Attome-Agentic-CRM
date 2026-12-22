@@ -408,8 +408,8 @@ pub struct RateLimitSection {
     /// signatures gets rejected before burning crypto + a Redis
     /// denylist/nonce lookup per request. Deliberately looser than
     /// `anonymous_rpm` (a blunt pre-crypto backstop, not a business-logic
-    /// limit) — an unmeasured starting guess; tune against real traffic once
-    /// available.
+    /// limit): everyone behind one office address shares it, at about 30
+    /// requests a page load.
     #[serde(default = "default_pre_auth_rpm")]
     pub pre_auth_rpm: u32,
     /// BSV-F16 (B6) — both per-IP limiters bucket an IPv6 client by this
@@ -433,8 +433,13 @@ impl RateLimitSection {
     }
 }
 
+/// An office shares one address, and one page load is about 30 requests: room
+/// for some 300 page loads a minute behind it. Signed-in people have their own
+/// per-person budget, and anonymous callers their own, much lower, per-address one.
+pub const DEFAULT_PRE_AUTH_RPM: u32 = 10_000;
+
 fn default_pre_auth_rpm() -> u32 {
-    1000
+    DEFAULT_PRE_AUTH_RPM
 }
 
 pub(crate) fn default_ipv6_bucket_prefix() -> u8 {

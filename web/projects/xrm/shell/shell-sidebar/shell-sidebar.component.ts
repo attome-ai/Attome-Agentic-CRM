@@ -1,3 +1,4 @@
+import { menuLabel } from './menu-label';
 import {
   ChangeDetectionStrategy, Component, computed, effect, inject, input, OnDestroy, OnInit,
   signal, untracked,
@@ -193,38 +194,10 @@ export class ShellSidebarComponent implements OnInit, OnDestroy {
 
   /** Localise built-in navigation labels while preserving names created by admins. */
   displayName(name: string): string {
-    if (this.lang.current() !== 'ar') return name;
-    return ARABIC_SIDEBAR_LABELS[name] ?? name;
+    return menuLabel(name, this.lang.current());
   }
 
-  initial(): string { return (this.auth.userId() ?? 'U').slice(0, 1).toUpperCase(); }
-  shortId(): string { return (this.auth.userId() ?? '').slice(0, 14); }
+  /** The person's name, else their email. */
+  readonly personName = computed(() => this.auth.profile()?.user_name || this.auth.profile()?.email || '');
+  readonly initial = computed(() => (this.personName() || 'U').slice(0, 1).toUpperCase());
 }
-
-const ARABIC_SIDEBAR_LABELS: Readonly<Record<string, string>> = {
-  'Dashboard': 'لوحة التحكم',
-  'Access & Identity': 'الوصول والهوية',
-  'Users': 'المستخدمون', 'Teams': 'الفرق', 'Organizations': 'المؤسسات', 'API Keys': 'مفاتيح واجهة البرمجة',
-  'Security': 'الأمان', 'My Access': 'صلاحياتي', 'MFA Settings': 'إعدادات التحقق متعدد العوامل',
-  'Privilege Grants': 'منح الصلاحيات', 'Role Privileges': 'صلاحيات الأدوار', 'Role Entity Access': 'وصول الأدوار للكيانات',
-  'Field Security Profiles': 'ملفات أمان الحقول', 'User Access': 'وصول المستخدمين', 'Record Shares': 'مشاركة السجلات',
-  'Management': 'الإدارة', 'Entity Manager': 'إدارة الكيانات', 'SQL Queries': 'استعلامات SQL', 'Views': 'العروض',
-  'Sidebar Manager': 'إدارة الشريط الجانبي', 'Auto Value': 'القيم التلقائية', 'System Settings': 'إعدادات النظام',
-  'Approval Queue': 'قائمة الموافقات', 'Data Protection': 'حماية البيانات', 'DSR Requests': 'طلبات حقوق البيانات',
-  'Legal Holds': 'الحجوزات القانونية', 'Data Domains': 'مجالات البيانات', 'Master List': 'القائمة الرئيسية',
-  'Knowledge Base': 'قاعدة المعرفة', 'Data Sources': 'مصادر البيانات', 'Data Items': 'عناصر البيانات',
-  'System API': 'واجهة برمجة النظام', 'Clients': 'العملاء', 'S2S Clients (list)': 'عملاء خدمة إلى خدمة',
-  'S2S Permissions': 'صلاحيات خدمة إلى خدمة', 'S2S Access Log': 'سجل وصول خدمة إلى خدمة',
-  'Audit': 'التدقيق', 'Audit Log': 'سجل التدقيق', 'Audit Config': 'إعدادات التدقيق',
-  'Audit Detail': 'تفاصيل التدقيق', 'Audit Snapshot': 'لقطة التدقيق', 'License': 'الترخيص',
-  'Licenses': 'التراخيص', 'Import License': 'استيراد ترخيص', 'Module Management': 'إدارة الوحدات',
-  'Feature Flags': 'أعلام الميزات', 'License Usage': 'استخدام الترخيص',
-  'Notifications': 'الإشعارات', 'Templates': 'القوالب', 'Profiler': 'محلل الأداء', 'Failed Jobs': 'المهام الفاشلة',
-  'Workflow': 'سير العمل', 'Definitions': 'التعريفات', 'Instances': 'المثيلات', 'State': 'الحالة', 'Search Lab': 'مختبر البحث',
-  'Search': 'البحث', 'Report': 'التقارير', 'Document': 'المستندات', 'AI': 'الذكاء الاصطناعي',
-  'Integration': 'التكامل', 'Localization': 'التوطين', 'View': 'العروض', 'Config': 'الإعدادات',
-  'Bot': 'الروبوتات', 'Automation': 'الأتمتة', 'Generator': 'المولّد', 'Filter': 'تصفية',
-  // SYSTEM-CHANGES.md Topic 15 #9 — the junction-table (`*_mm_*`) group,
-  // seeded server-side by `sidebar_seed.rs`.
-  'Relationships': 'العلاقات', 'User Teams': 'فرق المستخدمين', 'User Privileges': 'صلاحيات المستخدمين',
-};

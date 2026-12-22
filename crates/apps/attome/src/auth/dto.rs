@@ -382,6 +382,13 @@ impl std::fmt::Debug for Ack {
 pub struct SessionInfo {
     pub user_id: Uuid,
     pub email: String,
+    /// The name the person chose, for the app's header; absent without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_name: Option<String>,
+    /// The account's own time zone (IANA name). Here because a person may not
+    /// be allowed to read the account records, their own included.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timezone: Option<String>,
     /// Q8-T9: seconds without activity before the app signs the person
     /// out, from their roles (`role_auth_policy.idle_timeout_secs`) or the
     /// deployment default; the app warns a minute ahead.

@@ -1,0 +1,50 @@
+{
+  "author": "packs",
+  "checksum": "sha256:0be1c89dfd79e174ec3b483b09df6f301b02484cf313ef1a1e354978e4a9d5a3",
+  "closed_at": "2026-12-22T00:00:00Z",
+  "description": "A work order saved without a number gets the next one of the year (WO-2026-00001). One that brings its own number keeps it.",
+  "format": "attome-changeset/v1",
+  "id": "01a1ff00-0000-7f0b-8000-000000000013",
+  "layer": "product",
+  "name": "field-service-work-order-numbers",
+  "opened_at": "2026-12-22T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "key_fields": [
+          "name"
+        ],
+        "values": {
+          "assign_when": "empty",
+          "attribute_logicalname": "work_order_number",
+          "entity_logicalname": "work_order",
+          "fast_mode": false,
+          "format": "WO-{YYYY}-{DDDDD}",
+          "initial_value": 1,
+          "name": "Work order number",
+          "next_value": 1,
+          "reset_scope": "yearly",
+          "sequence_key": "work_order"
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "autovalue",
+        "key": {
+          "name": "Work order number"
+        }
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "field-service",
+  "seq": 13,
+  "title": "Pack: work order numbers"
+}

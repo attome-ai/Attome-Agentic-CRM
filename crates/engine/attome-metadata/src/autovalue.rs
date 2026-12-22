@@ -43,7 +43,9 @@
 //! `autovalue_counter`. A rule without one keeps its single counter on the
 //! rule row. `assign_when` (`status = issued`) holds the number back until
 //! the record meets it: a create that does not is left unnumbered, and the
-//! update that makes it true numbers it. Set `options.unique` on the numbered
+//! update that makes it true numbers it. `assign_when = empty` numbers only a
+//! record that brings no number of its own (a quote's new version, an order
+//! from an outside shop); every other rule refuses a caller's number. Set `options.unique` on the numbered
 //! field (A3-T6) so the database refuses a repeated number too.
 //!
 //! A rule in `fast_mode` (A4-T4) takes its number in a statement of its own,
@@ -180,6 +182,11 @@ pub struct AutoValue {
 pub type TokenValues = std::collections::HashMap<String, String>;
 
 impl AutoValue {
+    /// Whether a record may bring its own number (`WHEN_EMPTY`).
+    fn fills_only_empty(&self) -> bool {
+        self.assign_when.as_deref().map(str::trim) == Some(WHEN_EMPTY)
+    }
+
     /// Renders this rule's format with `seq` and `now`. Pure — no I/O.
     pub fn render(&self, seq: i64, now: DateTime<FixedOffset>) -> String {
         render_format(&self.format, seq, now)
@@ -545,7 +552,7 @@ pub async fn generate_for_create(
             // A4-T2: a number the system issues is not the caller's to pick.
             // A data migration (an approved staged import, a bundle record
             // set) keeps the numbers it brings.
-            if allow_supplied {
+            if allow_supplied || rule.fills_only_empty() {
                 continue;
             }
             return Err(AppError::Validation(format!(
@@ -778,11 +785,18 @@ async fn token_values(
     Ok(values)
 }
 
+/// The `assign_when` of a rule that leaves a caller's own number alone.
+pub const WHEN_EMPTY: &str = "empty";
+
 /// A4-T3: whether `record` meets an `assign_when` condition: `field = value`
 /// (quotes around the value optional). A condition that does not parse is
 /// never met, so a mistyped one holds numbers back rather than numbering
 /// every record.
 pub fn condition_met(condition: &str, record: &serde_json::Map<String, Value>) -> bool {
+    // The callers have already passed over a record that has its number.
+    if condition.trim() == WHEN_EMPTY {
+        return true;
+    }
     let Some((field, wanted)) = condition.split_once('=') else {
         return false;
     };
@@ -1076,6 +1090,7 @@ mod tests {
         assert!(condition_met("status = issued", issued));
         assert!(condition_met("status = 'issued'", issued));
         assert!(condition_met("total=5", issued));
+        assert!(condition_met(" empty ", issued));
         assert!(!condition_met("status = draft", issued));
         assert!(!condition_met("status issued", issued));
     }

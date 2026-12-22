@@ -83,7 +83,14 @@ export const xrmAr = {
     none: 'لا توجد سجلات مطابقة.',
     clear: 'مسح',
   },
+  homeStart: {
+    hello: 'مرحبًا', helloName: 'مرحبًا، {name}', lead: 'ابدأ من حيث يوجد العمل.',
+    pickFromMenu: 'اختر من القائمة من أين تبدأ.', dashboards: 'أنشئ لوحة رئيسية',
+  },
+  playgroundSend: 'إرسال',
+  appNotInstalled: 'هذه الصفحة تخص تطبيقًا غير مثبّت هنا. يمكن للمسؤول تثبيته.',
   entityList: {
+    moreTools: 'المزيد', selectAll: 'تحديد كل صفوف هذه الصفحة', selectRow: 'تحديد هذا الصف', activeRecords: 'السجلات النشطة', inactiveRecords: 'السجلات غير النشطة',
     filterOpNotEquals: 'لا يساوي', filterOpIsEmpty: 'فارغ',
     filterOpIsNotEmpty: 'غير فارغ', filterOpBetween: 'بين',
     filterRangeFrom: 'من', filterRangeTo: 'إلى',
@@ -108,7 +115,7 @@ export const xrmAr = {
     activateRecordConfirm: '{count, plural, one {تنشيط السجل المحدد؟} two {تنشيط السجلين المحددين؟} other {تنشيط # سجلات محددة؟}}',
     hardDeleteConfirm: '{count, plural, one {حذف السجل المحدد نهائياً؟ لا يمكن التراجع عن هذا الإجراء.} two {حذف السجلين المحددين نهائياً؟ لا يمكن التراجع عن هذا الإجراء.} other {حذف # سجلات محددة نهائياً؟ لا يمكن التراجع عن هذا الإجراء.}}',
     duplicateNotImplemented: 'الاستنساخ غير متاح حالياً.',
-    noAccessibleViews: 'لا توجد عروض متاحة لهذا الكيان.',
+    noAccessibleViews: 'ليس لديك وصول إلى هذه السجلات. اطلب من المسؤول دورًا يشملها.',
     // العروض الشخصية — إجراء "حفظ كعرض خاص بي" (saveAsMyView)
     saveAsMyView: 'حفظ كعرض خاص بي',
     myViewNamePlaceholder: 'اسم العرض',
@@ -180,6 +187,7 @@ export const xrmAr = {
 
   // ── FE-2 (2026-08-25): انظر en.catalog.ts — نفس المفاتيح مفتاحاً بمفتاح ──
   xrmForm: {
+    fixFields: 'بعض الحقول تحتاج إلى انتباهك:',
     duplicate: 'تكرار',
     duplicateWithChildren: 'لهذا السجل سجلات مرتبطة: {details}. هل تُنسخ معه؟',
     duplicateCopyChildren: 'انسخها أيضًا', duplicateRecordOnly: 'هذا السجل فقط',
@@ -1707,6 +1715,10 @@ export const xrmAr = {
     dropzone: 'أفلت الملفات هنا أو انقر للتصفح',
   },
   fieldInput: {
+    required: 'مطلوب', isRequired: 'حقل {field} مطلوب.', choose: 'اختر…', selectNamed: 'اختر {field}…',
+    phonePlaceholder: 'مع رمز الدولة', saveBeforeAttach: 'احفظ السجل قبل إرفاق ملف.',
+    saveToKeep: 'احفظ السجل للاحتفاظ بهذا الملف', preparing: 'جاري التجهيز…', download: 'تنزيل',
+    uploading: 'جاري الرفع… {percent}%', scanning: 'جاري الفحص من البرامج الضارة…',
     // B17-T7 — the call and WhatsApp buttons of a phone field.
     checkIn: 'استخدم موقعي', checkInFailed: 'تعذّرت قراءة موقعك.',
     showValue: 'إظهار القيمة', hideValue: 'إخفاء القيمة',
@@ -1835,6 +1847,7 @@ export const xrmAr = {
 
   },
   shell: {
+    profileMenu: 'حسابك',
     brand: 'Attome XRM', collapseSidebar: 'طي الشريط الجانبي', expandSidebar: 'توسيع الشريط الجانبي',
     filterPlaceholder: 'تصفية…', closeSection: 'إغلاق القسم',
     quickSearch: 'بحث سريع (Shift مرتين)', search: 'بحث', searchEntities: 'البحث في الكيانات…',

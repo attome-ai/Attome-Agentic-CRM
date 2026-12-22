@@ -14,7 +14,7 @@ import { workspaceInterceptor } from './workspace-state';
 import { AuthService } from './auth.service';
 import { InMemoryTranslocoLoader } from './i18n/transloco.loader';
 import { WarnOnceMissingHandler } from './i18n/missing-handler';
-import { LazyMessageFormatTranspiler } from './i18n/lazy-messageformat.transpiler';
+import { IcuTranspiler } from './i18n/icu.transpiler';
 import { LangService } from './lang.service';
 import { ATTOME_LANGUAGES, DEFAULT_LANGUAGES, LanguageDef } from './i18n/languages';
 
@@ -52,21 +52,9 @@ export function provideAttomeI18n(languages: readonly LanguageDef[] = DEFAULT_LA
       loader: InMemoryTranslocoLoader,
     }),
     { provide: TRANSLOCO_MISSING_HANDLER, useClass: WarnOnceMissingHandler },
-    // ICU MessageFormat plugin (plurals/gender/select) — see
-    // resetPassword.minLength in i18n/en.catalog.ts / base/i18n-ar/ar.catalog.ts for the
-    // real, shipped example this plan's §3 goal requires.
-    // biDiSupport: true — this catalog mixes an LTR (en) and RTL (ar)
-    // locale, unlike the plugin's own LTR-only default example.
-    //
-    // Deliberately NOT `provideTranslocoMessageformat()`: that references the
-    // plugin eagerly, which drags `@messageformat/core` (CommonJS, so no
-    // tree-shaking) into the initial bundle for every visitor. The wrapper
-    // below `import()`s it instead — same ICU behaviour, off the critical
-    // path. See lazy-messageformat.transpiler.ts for the swap mechanics.
-    {
-      provide: TRANSLOCO_TRANSPILER,
-      useFactory: () => new LazyMessageFormatTranspiler({ locales: codes, biDiSupport: true }),
-    },
+    // ICU messages (plurals, select, `{param}`), formatted without `eval`: the
+    // Content-Security-Policy forbids it (i18n/icu.transpiler.ts).
+    { provide: TRANSLOCO_TRANSPILER, useFactory: () => new IcuTranspiler() },
     // The Arabic catalog is a lazy chunk (i18n/catalogs.ts). When the saved
     // language is Arabic, hold the first render until it has landed — a few
     // milliseconds from the same origin — so an Arabic user never sees the

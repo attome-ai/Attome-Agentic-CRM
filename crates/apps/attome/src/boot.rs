@@ -338,7 +338,16 @@ async fn apply_configured_packs(
     state: &attome_core::EngineState,
     config: &AppConfig,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    for pack in &config.app.packs {
+    let total = config.app.packs.len();
+    if total > 0 {
+        tracing::info!(
+            packs = total,
+            "checking the configured packs; installing them for the first time takes \
+             several minutes, and the app opens once they are in"
+        );
+    }
+    for (index, pack) in config.app.packs.iter().enumerate() {
+        tracing::info!(pack, "pack {} of {total}", index + 1);
         for document in attome_api::changeset::boot::read_pack_documents(config, pack)? {
             attome_api::changeset::boot::apply_pack_document(state, &document).await?;
         }
@@ -1336,6 +1345,8 @@ async fn init_inner(config: &AppConfig) -> Result<Boot, Box<dyn std::error::Erro
         attome_metadata::provision::backfill_readonly_grants(db_migrator).await?;
         attome_metadata::provision::backfill_rls_columns(db_migrator).await?;
         attome_metadata::provision::backfill_entity_category(db_migrator).await?;
+        // Lists seeded before their entity had attributes get their columns.
+        attome_metadata::provision::widen_seeded_lists(db_migrator).await?;
     }
     // Solution 7 (D-785, design §2.2 step 2): mark every row a platform
     // definition declares `owner_layer = 'platform'` — the compiled platform
@@ -1985,6 +1996,7 @@ pub fn register_engines(
         });
     // D24-T7: a new account or lead queues its enrichment rules.
     let builder = builder.register_record_hook(attome_sales::enrichment::rules::EnrichOnCreate);
+    let builder = builder.register_record_hook(attome_sales::line_totals::TotalsFollowLines);
     // Y10-T2: published extensions, at each record write hook stage.
     attome_api::extension_hooks::ExtensionHooks::all()
         .into_iter()

@@ -130,7 +130,7 @@ export class AdvancedFindPanelComponent {
 
   choices(condition: AdvancedCondition): { value: string; label: string }[] {
     const field = this.field(condition.field);
-    return field ? choiceOptions(field) : [];
+    return field ? choiceOptions(field, this.lang.current()) : [];
   }
 
   needsValue(condition: AdvancedCondition): boolean {

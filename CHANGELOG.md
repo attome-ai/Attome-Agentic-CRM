@@ -8,6 +8,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
 ## [Unreleased]
 
 ### Breaking
+- `rate_limit.pre_auth_rpm` defaults to 10,000 requests a minute per address (was 1,000), so an office behind one address no longer reaches it; the per-person and anonymous budgets are unchanged.
 - A view that declares its columns returns only those (AA4-T8): `POST /api/v1/query/execute` with a `view_id`, or on an entity's default view, leaves out the entity's attributes that the view's query reads but the view does not show, and the list no longer offers them as extra columns. The system columns, the primary name, an amount's currency, the fields a column's link or the view's settings name, and the columns the query computes still come back; name any other attribute in `select`. A view with no declared columns is unchanged. Each view's query is now described once and reused until the view, its query or the entity changes.
 - Entities whose pack ships their form open on it (A12-T5): `GET /api/v1/model/entities/{entity}/runtime-form` now answers the entity's own published main form (named after it, untargeted) when `forms.runtime_entities` names none, and its answer gains `source` (`setting` or `published`); the web app opens a `published` form only for an entity with no hand-written form, in the new `PlanFormComponent` (`@attome/xrm/core/entity/plan-form`) on the shared base form. The 30 hand-written forms those packs replace are deleted, and with them the entries `@attome/xrm/verticals/asset-management`, `customer-service` and `enterprise-architecture`; the crm account, contact and opportunity forms stay for their panels. `FormRendererComponent` loses its `creates` input and `ModelService.createRecord`: the renderer is the designer's preview only.
 - `DashboardEmbedComponent` moved from `@attome/xrm/dashboard` to the new entry `@attome/xrm/dashboard/embed`, which loads the viewer only once there is a dashboard to show, so the home page's empty state renders without the viewer, the charts and the record form code (AA14-T6).
@@ -981,6 +982,30 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- The web app goes blank no more a few seconds after sign-in: plural messages are read by a small
+  interpreter of our own, which needs no `eval`, so the server's content security policy allows it.
+  Text that has not arrived yet stays empty instead of showing its code.
+- A new column of an entity with sensitive fields is readable through the read-only role at once.
+  Before, the first start of a fresh install could stop with "permission denied", and a field added to
+  a lead or contact stayed unreadable until a restart.
+- The default list of an entity a pack brings shows its main fields; it used to show empty rows.
+- An account's, contact's or lead's page no longer asks for ancestors it cannot have; the entity's
+  hierarchy lookup (`options.hierarchy`) is used where there are several self-lookups.
+- Draft quotes and orders made through the API get their subtotal, VAT and total from their lines, and a
+  quote, order or work order saved without a number gets the next one of the year.
+- A field set to unique on an existing entity gets its unique index, from a changeset and from the
+  entity manager; saving the field again repairs one that is missing.
+- A required text of blanks only, a NUL character and an unknown currency code are validation errors.
+- Fields, entities and choices show their Arabic names (a label stored as `ar` now answers `ar-SA`), and
+  names the platform ships have built-in Arabic.
+- Record pages are headed by the record's name, a refused save lists each field by its label, dates that
+  hold a day are entered without a time, and Save stays in view at every width. Lists keep their toolbar
+  clear of the view picker and fold it on a phone.
+- The home page shows the everyday lists until a home dashboard exists, the apps' menus come before the
+  administration ones, and every menu icon the packs name is in the icon font.
+- Two-step setup shows a QR code, and recovery codes can be copied and downloaded.
+- Pages that ask for more than 200 rows (the pipeline board, calendar and booking) read them in parts;
+  the workforce, on-call and commission pages say when their app is not installed.
 - A route of a module that is switched off answers "module '<name>' is turned off; an administrator
   can turn it on in Module Management" instead of "not included in your license": there is no
   licence (D-778), and the old text sent operators looking for one. The module `PUT` documents that

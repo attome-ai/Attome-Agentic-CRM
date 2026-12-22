@@ -99,7 +99,11 @@ impl LabelSnapshot {
 
     /// Resolves a display name + description for `(object_kind, object_ref)`
     /// through the fallback chain (D-426): `requested_locale` first (when
-    /// given and a row exists for it), then `deployment_locale`. Returns
+    /// given and a row exists for it), then `deployment_locale`. A row for the
+    /// language alone answers for its regions: the packs label in `ar`, the
+    /// app asks for `ar-AE`. English is the base names' own language, so a
+    /// person reading English never gets a deployment's Arabic row that way.
+    /// Returns
     /// `None` when neither has a row — the caller falls back to the object's
     /// own base `display_name`/`name` column, which this module never sees.
     pub fn resolve<'a>(
@@ -110,13 +114,24 @@ impl LabelSnapshot {
         deployment_locale: &str,
     ) -> Option<&'a LabelRow> {
         let rows = self.rows_for(object_kind, object_ref);
-        if let Some(loc) = requested_locale
-            && let Some(row) = rows.iter().find(|r| r.locale == loc)
-        {
+        let exact = |locale: &str| rows.iter().find(|r| r.locale == locale);
+        let by_language = |locale: &str| {
+            let language = language_of(locale);
+            exact(language).filter(|_| language != locale)
+        };
+        if let Some(row) = requested_locale.and_then(|l| exact(l).or_else(|| by_language(l))) {
             return Some(row);
         }
-        rows.iter().find(|r| r.locale == deployment_locale)
+        exact(deployment_locale).or_else(|| {
+            by_language(deployment_locale)
+                .filter(|_| requested_locale.is_none_or(|l| language_of(l) != "en"))
+        })
     }
+}
+
+/// The language of a locale tag: `ar` of `ar-AE`. Pure.
+pub fn language_of(locale: &str) -> &str {
+    locale.split(['-', '_']).next().unwrap_or(locale)
 }
 
 /// Full reload from `metadata_label` — see the module doc for why
@@ -238,6 +253,26 @@ mod tests {
             .resolve("entity", "account", Some("ar-AE"), "en-US")
             .unwrap();
         assert_eq!(resolved.display_name, "حساب");
+    }
+
+    /// The packs label in `ar`; the app asks for `ar-AE`.
+    #[test]
+    fn a_language_row_answers_for_its_regions_but_not_for_english_readers() {
+        let mut by_object = HashMap::new();
+        by_object.insert(
+            ("entity".to_owned(), "account".to_owned()),
+            vec![row("entity", "account", "ar", "حساب")],
+        );
+        let snapshot = LabelSnapshot { by_object };
+        let name = |requested: Option<&str>, deployment: &str| {
+            snapshot
+                .resolve("entity", "account", requested, deployment)
+                .map(|r| r.display_name.as_str())
+        };
+        assert_eq!(name(Some("ar-AE"), "en-US"), Some("حساب"));
+        assert_eq!(name(None, "ar-SA"), Some("حساب"));
+        // English is the base names' language: no row means the base name.
+        assert_eq!(name(Some("en-US"), "ar-SA"), None);
     }
 
     #[test]

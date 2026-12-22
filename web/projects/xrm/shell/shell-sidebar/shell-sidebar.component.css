@@ -131,7 +131,7 @@
 }
 .item-text { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
 .badge {
-  font-size: 10px; background: var(--color-border); color: var(--color-text-secondary);
+  font-size: 10px; background: var(--color-border); color: var(--color-text-primary);
   padding: 1px 6px; border-radius: 999px; margin-inline-end: 4px; flex-shrink: 0;
 }
 .chevron { font-size: 0.72rem; flex-shrink: 0; transition: transform 0.3s; }

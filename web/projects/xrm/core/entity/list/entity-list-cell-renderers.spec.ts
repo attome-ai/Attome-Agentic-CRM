@@ -54,7 +54,7 @@ describe('EntityListComponent — registered cell renderers', () => {
       imports: [EntityListComponent],
       providers: [
         { provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } },
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US', isRtl: () => false } },
+        { provide: LangService, useValue: { translate: (key: string) => key, current: () => 'en', intlLocale: () => 'en-US', isRtl: () => false } },
         { provide: QueryService, useValue: { execute } },
         { provide: ViewAdminService, useValue: { listAvailable: vi.fn(() => of([VIEW])) } },
         { provide: EntityService, useValue: { getSchema: vi.fn(() => of(null)) } },

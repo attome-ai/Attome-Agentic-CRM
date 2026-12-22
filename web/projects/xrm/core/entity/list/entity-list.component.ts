@@ -11,7 +11,7 @@ import type { Observable, Subscription } from 'rxjs';
 import { Announcer, ApiError, CurrencyService, LangService, LiveChannel, TranslatePipe } from '@attome/base';
 import type { LiveRecords } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
-import { EntityRecord, FieldType, ListFilter, LookupMeta } from '@attome/xrm';
+import { ChoiceOptions, EntityRecord, EntitySchema, FieldType, ListFilter, LookupMeta, choiceText, dayOf, isDayField } from '@attome/xrm';
 import { EntityService, type DeleteImpact } from '@attome/xrm/core/entity/data';
 import { logicalToUrlPath } from '@attome/xrm/core/entity/data';
 import { actionAllowed } from '@attome/xrm/core/entity/kit';
@@ -122,6 +122,8 @@ export interface Col {
    * absent for every other column, or a choice column with no configured
    * styles. Drives `xrm-choice-pill`'s decorated rendering in the template. */
   choice_styles?: Record<string, ChoicePillStyle> | null;
+  /** The field's own labels for its choice values, from the entity schema. */
+  option_labels?: Record<string, string> | null;
 }
 
 /** Expands an internal route template from a query result row. */
@@ -242,7 +244,13 @@ export class EntityListComponent extends ListBase<EntityRecord> implements OnDes
   /** Creating records is opt-in so relationship grids do not offer the wrong action. */
   readonly allowCreate = input(false);
   /** Q10-T11: the schema's `allowed_actions` for this entity (null until known). */
-  private readonly allowedActions = signal<readonly string[] | null>(null);
+  private readonly allowedActions = computed<readonly string[] | null>(() => this.schema()?.allowed_actions ?? null);
+  private readonly schema = signal<EntitySchema | null>(null);
+  /** Whether this list is the page's own content, which then needs a heading. */
+  readonly heading = input(false);
+  readonly entityTitle = computed(() => this.schema()?.plural_name ?? '');
+  /** On a phone the toolbar's less used actions fold away. */
+  readonly toolsOpen = signal(false);
   protected can(action: string): boolean {
     return actionAllowed(this.allowedActions(), action);
   }
@@ -330,7 +338,35 @@ export class EntityListComponent extends ListBase<EntityRecord> implements OnDes
 
   // ── Computed ───────────────────────────────────────────────────────────────
 
-  readonly columns = computed<Col[]>(() => this.columns_());
+  readonly columns = computed<Col[]>(() => {
+    const fields = new Map((this.schema()?.fields ?? []).map(f => [f.name, f]));
+    return this.columns_().map(col => {
+      const field = fields.get(col.name);
+      // A heading an administrator wrote stays; one made from the column's
+      // own name gives way to the field's label, in the reader's language.
+      const generated = col.display_name === col.name || col.display_name === col.name.replaceAll('_', ' ');
+      return {
+        ...col,
+        display_name: !generated ? col.display_name
+          : field?.display_name || choiceText(col.name, null, 'en'),
+        option_labels: col.type === 'choice'
+          ? (field?.options as ChoiceOptions | null)?.option_labels ?? null : null,
+      };
+    });
+  });
+
+  /** What a view is called: a default list ("Active Account") is named in the
+   * reader's language, a list someone named keeps its name. */
+  viewName(name: string): string {
+    const kind = /^(Active|Inactive) \S/.exec(name)?.[1];
+    if (!kind || this.lang.current() !== 'ar') return name;
+    return this.lang.translate(kind === 'Active' ? 'entityList.activeRecords' : 'entityList.inactiveRecords');
+  }
+
+  /** A stored choice value as a person reads it. */
+  choiceLabel(col: Col, value: string): string {
+    return choiceText(value, col.option_labels, this.lang.current());
+  }
 
   /** B17-T6: a phone-sized screen shows the list as cards. */
   readonly isPhone = signal(phoneQuery()?.matches ?? false);
@@ -493,10 +529,11 @@ export class EntityListComponent extends ListBase<EntityRecord> implements OnDes
     // Q10-T11: buttons follow the operations the API admits for this entity.
     effect(onCleanup => {
       const entity = this.entityName();
+      this.lang.current(); // its labels come in the reader's language
       untracked(() => {
-        this.allowedActions.set(null);
+        this.schema.set(null);
         const sub = this.entitySvc.getSchema(entity).pipe(catchError(() => of(null)))
-          .subscribe(schema => this.allowedActions.set(schema?.allowed_actions ?? null));
+          .subscribe(schema => this.schema.set(schema));
         onCleanup(() => sub.unsubscribe());
       });
     });
@@ -1503,10 +1540,18 @@ export class EntityListComponent extends ListBase<EntityRecord> implements OnDes
       if (s === 'true'  || s === '1' || s === 't') return yes;
       if (s === 'false' || s === '0' || s === 'f') return no;
     }
+    if (col.type === 'choice') {
+      return (Array.isArray(value) ? value : [value]).map(v => this.choiceLabel(col, String(v))).join(', ');
+    }
     if (Array.isArray(value)) return value.join(', ');
+    // A due date is a day, not midnight somewhere.
+    const day = isDayField(col.name) ? dayOf(value) : null;
+    if (day) return formatDateCell(day) ?? day;
     const asDate = formatDateCell(String(value).trim());
     if (asDate !== null) return asDate;
     const s = String(value);
+    // An id nothing resolved to a name: enough of it to compare two rows.
+    if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(s)) return `${s.slice(0, 13)}…`;
     return s.length > 80 ? s.slice(0, 77) + '…' : s;
   }
 

@@ -60,6 +60,8 @@ export class AuthService {
 
   readonly session    = this._session.asReadonly();
   readonly isLoggedIn = computed(() => this._session()?.loggedIn === true);
+  /** The signed-in person as the server last described them; `null` until it has. */
+  readonly profile = signal<SessionInfo | null>(null);
   readonly userId     = computed(() => this._session()?.userId ?? null);
 
   // The single session bootstrap of this page load, shared by `provide.ts`'s
@@ -315,6 +317,7 @@ export class AuthService {
       map(res => {
         const session: Session = { userId: res.user_id, loggedIn: true };
         this._session.set(session);
+        this.profile.set(res);
         return session;
       }),
       catchError(() => {
@@ -365,6 +368,7 @@ export class AuthService {
 
   clearSession(): void {
     this._session.set(null);
+    this.profile.set(null);
     // AA7-T11: no remembered answer outlives the user it was fetched for.
     this.conditional.clear();
   }
@@ -372,6 +376,7 @@ export class AuthService {
   // ── Private ───────────────────────────────────────────────────────────────
 
   private setSession(userId: string): void {
+    if (this.profile()?.user_id !== userId) this.profile.set(null);
     this._session.set({ userId, loggedIn: true });
   }
 }

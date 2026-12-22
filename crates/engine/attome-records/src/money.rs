@@ -54,6 +54,22 @@ pub fn money_fields(attrs: &[AttrInfo]) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The text field in which a document names the currency of its amounts.
+const DOCUMENT_CURRENCY: &str = "currency";
+
+/// The currency code `obj` gives its document, when the entity has money and
+/// a plain text field for it. Pure.
+fn document_currency<'a>(attrs: &[AttrInfo], obj: &'a Map<String, Value>) -> Option<&'a str> {
+    let has_money = attrs.iter().any(|a| a.field_type() == FieldType::Currency);
+    let has_field = attrs
+        .iter()
+        .any(|a| a.logicalname == DOCUMENT_CURRENCY && a.field_type() == FieldType::Text);
+    (has_money && has_field)
+        .then(|| obj.get(DOCUMENT_CURRENCY).and_then(Value::as_str))
+        .flatten()
+        .filter(|c| !c.is_empty())
+}
+
 /// The deployment's base currency.
 pub fn base_currency(state: &EngineState) -> String {
     attome_core::setting_registry()
@@ -90,6 +106,17 @@ pub async fn apply(
                     .is_some_and(|d| obj.contains_key(d))
         })
         .collect();
+    // A document's own currency (`quote.currency`) is a plain text field, so
+    // nothing else would notice "XXX" or "riyal".
+    if let Some(code) = document_currency(attrs, obj)
+        && !(is_code(code) && currency_decimals(conn, &[code]).await?.contains_key(code))
+    {
+        return Err(AppError::FieldValidation(vec![FieldError {
+            field: DOCUMENT_CURRENCY.to_owned(),
+            code: "invalid".to_owned(),
+            message: format!("{DOCUMENT_CURRENCY}: '{code}' is not a known currency code"),
+        }]));
+    }
     if fields.is_empty() && converting.is_empty() {
         return Ok(None);
     }

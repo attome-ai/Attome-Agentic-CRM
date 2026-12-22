@@ -92,7 +92,7 @@
           name="message"
           [disabled]="busy() || !selectedAgentId()"
         ></textarea>
-        <button type="submit" class="pg__send" [disabled]="busy() || !selectedAgentId() || !message().trim()">
+        <button type="submit" class="pg__send" [attr.aria-label]="'playgroundSend' | translate" [disabled]="busy() || !selectedAgentId() || !message().trim()">
           <i class="las la-paper-plane"></i>
         </button>
       </form>

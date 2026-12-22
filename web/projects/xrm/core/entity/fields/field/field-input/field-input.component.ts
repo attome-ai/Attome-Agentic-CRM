@@ -15,7 +15,7 @@ import {
   fromHijri, hijriMonthName, toHijri,
 } from '@attome/base';
 import {
-  ChoiceOptions, DateOptions, FieldSchema, FileOptions, FormulaOptions, LookupOptions, TextOptions,
+  choiceText, dayOf, isDayField, ChoiceOptions, DateOptions, FieldSchema, FileOptions, FormulaOptions, LookupOptions, TextOptions,
 } from '@attome/xrm';
 import { XRM_FIELD_POLICY, isEmptyFieldValue } from '@attome/xrm/core/entity/rules';
 import { EntityService } from '@attome/xrm/core/entity/data';
@@ -225,6 +225,22 @@ export class FieldInputComponent implements OnInit, OnDestroy {
     const value = fromLocalDateTimeInput(raw);
     if (value === undefined) return;
     this.ctrl.setValue(value);
+    this.ctrl.markAsDirty();
+  }
+
+  /** Whether this date-and-time field holds a day (`due_date`): it is
+   * entered without a time, unless a stored value already carries one. */
+  holdsDay(): boolean {
+    const value: unknown = this.ctrl.value;
+    return isDayField(this.field().name) && (!value || dayOf(value) !== null);
+  }
+
+  dayValue(): string {
+    return dayOf(this.ctrl.value) ?? '';
+  }
+
+  setDay(raw: string): void {
+    this.ctrl.setValue(raw ? `${raw}T00:00:00Z` : null);
     this.ctrl.markAsDirty();
   }
 
@@ -494,12 +510,11 @@ export class FieldInputComponent implements OnInit, OnDestroy {
     this.policy?.undoClear?.(this.field().name);
   }
 
-  /** M05/D-426 — `c`'s resolved label, falling back to the raw stored value
-   * when no translation exists (untouched behavior for an untranslated
-   * deployment). The submitted form value stays the raw choice value either
+  /** M05/D-426 — `c`'s resolved label, falling back to the stored code
+   * written as words when no translation exists (`choiceText`). The submitted form value stays the raw choice value either
    * way — only the on-screen text changes. */
   choiceLabel(c: string): string {
-    return this.choiceOpts?.option_labels?.[c] ?? c;
+    return choiceText(c, this.choiceOpts?.option_labels, this.lang.current());
   }
 
   isSelected(c: string): boolean {
@@ -568,7 +583,7 @@ export class FieldInputComponent implements OnInit, OnDestroy {
   textPlaceholder(): string {
     switch (this.textType()) {
       case 'email': return 'name@example.com';
-      case 'tel':   return '+1...';
+      case 'tel':   return this.lang.translate('fieldInput.phonePlaceholder');
       case 'url':   return 'https://...';
       default:      return '';
     }
@@ -587,6 +602,13 @@ export class FieldInputComponent implements OnInit, OnDestroy {
   currencyCode(): string { return this.currencyCodeValue() || this.currency.baseCurrency(); }
 
   currencySymbol(): string { return this.currency.info(this.currencyCode()).symbol; }
+
+  /** A large amount with its separators, which a number input cannot show. */
+  currencyReadable(): string {
+    const amount = Number(this.currencyCtrlValue());
+    return Number.isFinite(amount) && Math.abs(amount) >= 1000
+      ? this.currency.format(amount, this.currencyCode()) : '';
+  }
 
   currencyStep(): string { return amountStep(this.currency.decimals(this.currencyCode())); }
 

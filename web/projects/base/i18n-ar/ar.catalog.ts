@@ -3,6 +3,8 @@
 // their own Arabic catalogs beside their English ones.
 
 export const ar = {
+  qrImage: { alt: 'رمز QR لمسحه بتطبيق المصادقة' },
+  recoveryCodes: { copy: 'نسخ الرموز', copied: 'تم النسخ', download: 'تنزيل الرموز' },
   // NGB-3.2/3.3 — mirrors the `dialog` namespace in en.catalog.ts key-for-key.
   dialog: {
     confirmTitle: 'تأكيد الإجراء',
@@ -67,8 +69,8 @@ export const ar = {
     passwordLabel: 'كلمة المرور الجديدة',
     confirmLabel:  'تأكيد كلمة المرور',
     // Full CLDR Arabic plural categories (zero/one/two/few/many/other) —
-    // deliberately not just "other", to actually exercise the messageformat
-    // plugin's Arabic plural-rule handling, not just parse a passthrough.
+    // deliberately not just "other", to actually exercise the formatter
+    // and its Arabic plural-rule handling, not just parse a passthrough.
     minLength: '{count, plural, zero {لا حاجة لأي حرف} one {حرف واحد على الأقل} two {حرفان على الأقل} few {# أحرف على الأقل} many {# حرفًا على الأقل} other {# حرف على الأقل}}',
     submit:        'إعادة تعيين كلمة المرور',
     submitting:    'جاري إعادة التعيين…',

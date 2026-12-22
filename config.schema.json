@@ -2925,8 +2925,8 @@
           "type": "integer"
         },
         "pre_auth_rpm": {
-          "default": 1000,
-          "description": "Coarse, IP-only limit applied by `pre_auth_rate_limit` — the layer that\nruns before `s2s_authn`/`authn` so a flood of garbage JWTs/HMAC\nsignatures gets rejected before burning crypto + a Redis\ndenylist/nonce lookup per request. Deliberately looser than\n`anonymous_rpm` (a blunt pre-crypto backstop, not a business-logic\nlimit) — an unmeasured starting guess; tune against real traffic once\navailable.",
+          "default": 10000,
+          "description": "Coarse, IP-only limit applied by `pre_auth_rate_limit` — the layer that\nruns before `s2s_authn`/`authn` so a flood of garbage JWTs/HMAC\nsignatures gets rejected before burning crypto + a Redis\ndenylist/nonce lookup per request. Deliberately looser than\n`anonymous_rpm` (a blunt pre-crypto backstop, not a business-logic\nlimit): everyone behind one office address shares it, at about 30\nrequests a page load.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"

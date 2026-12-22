@@ -421,7 +421,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         value["app"]["packs"] = json!(args.packs);
         text = serde_json::to_string_pretty(&value)?;
         say(&format!(
-            "packs to install at the first start: {}",
+            "packs to install at the first start: {} (this takes several minutes; the log names each pack as it goes)",
             args.packs.join(", ")
         ));
     }

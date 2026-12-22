@@ -169,6 +169,8 @@ export interface EntitySchema {
    * error) under a structured condition. UX only; the server enforces.
    */
   business_rules?: BusinessRuleClient[];
+  /** The field that names a record (`name`, `subject`); absent when the entity has none. */
+  primary_name_attribute?: string;
   /** L1-T9: master data (golden records from source systems); absent when not. */
   is_master?: boolean;
   /**
