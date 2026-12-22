@@ -1,0 +1,164 @@
+name: promotion
+
+# The promotion path on two real deployments (e2e/promotion.mjs): a change made
+# on a development server goes to a production-profile server with `attome
+# promote` and comes back with `attome promote undo`. Production runs with its
+# own rules on: PostgreSQL and Redis over verified TLS, a separate worker and
+# audit chainer, migrations before the start, a checked backup before an apply.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [db-promotion]
+  schedule:
+    # Tuesdays, after the nightly release-check.
+    - cron: "30 9 * * 2"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promotion-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  run:
+    name: promote and undo
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_PROFILE_DEV_DEBUG: 0
+      DEV_URL: http://127.0.0.1:7865
+      PROD_URL: http://127.0.0.1:7866
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - name: build attome
+        run: cargo build --locked -p attome --bin attome
+      - name: PostgreSQL 18 client tools (pg_dump, pg_restore)
+        shell: bash
+        run: |
+          sudo apt-get install -y -q postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q postgresql-client-18
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: PostgreSQL and Redis over TLS
+        shell: bash
+        run: |
+          set -euo pipefail
+          tls="$RUNNER_TEMP/tls"; mkdir -p "$tls"; cd "$tls"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=promotion test CA" \
+            -keyout ca.key -out ca.crt
+          openssl req -newkey rsa:2048 -nodes -subj "/CN=localhost" -keyout server.key -out server.csr
+          printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nbasicConstraints=CA:FALSE\n' > ext
+          openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 2 \
+            -extfile ext -out server.crt
+          mkdir pg redis; cp server.crt server.key pg/; cp server.crt server.key ca.crt redis/
+          sudo chown -R 999:999 pg; sudo chmod 600 pg/server.key; chmod 644 redis/*
+          docker run -d --name pg -p 5432:5432 -e POSTGRES_PASSWORD=postgres -v "$tls/pg:/tls:ro" \
+            pgvector/pgvector:pg18 -c ssl=on -c ssl_cert_file=/tls/server.crt -c ssl_key_file=/tls/server.key
+          docker run -d --name redis -p 6379:6379 -v "$tls/redis:/tls:ro" redis:7 \
+            redis-server --port 0 --tls-port 6379 --tls-cert-file /tls/server.crt --tls-key-file /tls/server.key \
+            --tls-ca-cert-file /tls/ca.crt --tls-auth-clients no --requirepass "promotion-test-cache" --appendonly yes
+          for i in $(seq 1 60); do
+            PGPASSWORD=postgres psql -h localhost -U postgres -c 'select 1' > /dev/null 2>&1 && break
+            sleep 1
+          done
+          PGPASSWORD=postgres psql -h localhost -U postgres -c 'CREATE DATABASE dev' -c 'CREATE DATABASE prod'
+      - name: install both deployments (attome init)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dev" "$RUNNER_TEMP/prod" "$RUNNER_TEMP/work"
+          install() { # name port
+            ./target/debug/attome init --database-url "postgres://postgres:postgres@localhost:5432/$1" \
+              --port "$2" --out "$RUNNER_TEMP/$1/config.json" --app all \
+              --admin "$1@example.invalid" > "$RUNNER_TEMP/init.log" 2>&1 || { cat "$RUNNER_TEMP/init.log"; exit 1; }
+            local password
+            password=$(grep -A1 'ONE-TIME PASSWORD' "$RUNNER_TEMP/init.log" | tail -n 1 | tr -d '[:space:]')
+            test -n "$password"
+            echo "::add-mask::$password"
+            grep -v -F "$password" "$RUNNER_TEMP/init.log"
+            rm -f "$RUNNER_TEMP/init.log"
+            echo "${1^^}_PASSWORD=$password" >> "$GITHUB_ENV"
+          }
+          install dev 7865
+          # One PostgreSQL server holds both databases, and roles belong to
+          # the server: production's own configuration sets the passwords the
+          # development one must use too.
+          install prod 7866
+          jq --slurpfile p "$RUNNER_TEMP/prod/config.json" --arg erase "$(openssl rand -hex 32)" \
+            '.database.runtime = $p[0].database.runtime | .database.migrator = $p[0].database.migrator
+             | .database.readonly = $p[0].database.readonly
+             | .metadata.recovery_archive_key_encryption_key = {"keys": {"a": $erase}, "active_key_id": "a"}' \
+            "$RUNNER_TEMP/dev/config.json" > "$RUNNER_TEMP/next.json"
+          mv "$RUNNER_TEMP/next.json" "$RUNNER_TEMP/dev/config.json"
+          jq --arg ca "$RUNNER_TEMP/tls/ca.crt" --arg sign "$(openssl rand -hex 32)" \
+            --arg erase "$(openssl rand -hex 32)" --arg archive "$(openssl rand -hex 32)" '
+              .app.deployment_profile = "production"
+              | .database.host = "localhost" | .database.ssl_mode = "verify-full" | .database.ssl_root_cert = $ca
+              | .database.migrate_on_boot = false
+              | .cache = {"backend": "redis", "host": "localhost", "port": 6379, "password": "promotion-test-cache",
+                          "tls_enabled": true, "tls_ca_path": $ca, "metadata_registry_enabled": true}
+              | .jobs.run_worker_inline = false
+              | .auth.apikey_default_expiry_days = 1
+              | .cors.allowed_origins = ["https://localhost:7866"]
+              | .security.hsts_max_age_secs = 31536000
+              | .audit = {"signing_enabled": true, "signing_key_id": "promotion", "signing_private_key": $sign,
+                          "chainer_enabled": true,
+                          "erasure_key_encryption_key": {"keys": {"e": $erase}, "active_key_id": "e"}}
+              | .metadata.recovery_archive_key_encryption_key = {"keys": {"a": $archive}, "active_key_id": "a"}
+              | .idempotency.mandatory_operations = ["POST /api/v1/{entity}/bulk", "POST /api/v1/{entity}/staged-import/{id}/approve"]
+              | .approval.required_actions = ["security.erasure", "retention.approve_action", "dsr.fulfill_erasure", "schema.entity_hard_delete"]' \
+            "$RUNNER_TEMP/prod/config.json" > "$RUNNER_TEMP/next.json"
+          mv "$RUNNER_TEMP/next.json" "$RUNNER_TEMP/prod/config.json"
+      - name: start both deployments
+        shell: bash
+        run: |
+          set -euo pipefail
+          run() { # name command
+            CONFIG_FILE="$RUNNER_TEMP/$1/config.json" nohup ./target/debug/attome "$2" > "$RUNNER_TEMP/$1-$2.log" 2>&1 &
+          }
+          CONFIG_FILE="$RUNNER_TEMP/prod/config.json" ./target/debug/attome migrate
+          run dev serve
+          run prod serve
+          run prod worker
+          run prod audit-chainer
+          for url in "$DEV_URL" "$PROD_URL"; do
+            ok=
+            for i in $(seq 1 300); do
+              curl -fsS "$url/health/ready" > /dev/null 2>&1 && ok=1 && break
+              sleep 1
+            done
+            test -n "$ok" || { echo "$url did not answer ready"; tail -n 80 "$RUNNER_TEMP"/*-*.log; exit 1; }
+          done
+      - name: promote and undo
+        shell: bash
+        run: |
+          set -euo pipefail
+          key() { # name url password
+            ATTOME_URL="$2" ATTOME_ADMIN_EMAIL="$1@example.invalid" ATTOME_ADMIN_PASSWORD="$3" \
+              ATTOME_STORAGE_STATE="$RUNNER_TEMP/$1-session.json" node e2e/first-admin-key.mjs
+          }
+          DEV_KEY=$(key dev "$DEV_URL" "$DEV_PASSWORD"); echo "::add-mask::${DEV_KEY##*:}"
+          PROD_KEY=$(key prod "$PROD_URL" "$PROD_PASSWORD"); echo "::add-mask::${PROD_KEY##*:}"
+          export DEV_KEY PROD_KEY
+          DEV_STATE="$RUNNER_TEMP/dev-session.json" PROD_STATE="$RUNNER_TEMP/prod-session.json" \
+          ATTOME_BIN="$PWD/target/debug/attome" WORK="$RUNNER_TEMP/work" RESULTS="$RUNNER_TEMP/promotion.json" \
+            node e2e/promotion.mjs
+      - name: server logs
+        if: failure()
+        shell: bash
+        run: |
+          for log in "$RUNNER_TEMP"/*-*.log; do echo "== $log"; grep -E 'WARN|ERROR|panicked' "$log" | tail -n 60 || true; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: promotion
+          path: ${{ runner.temp }}/promotion.json
+          if-no-files-found: ignore
+          retention-days: 90
