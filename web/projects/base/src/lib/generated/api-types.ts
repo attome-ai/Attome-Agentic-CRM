@@ -46161,6 +46161,11 @@ export interface components {
             is_master?: boolean;
             name: string;
             plural_name: string;
+            /**
+             * @description The attribute that names a record of this entity (`name`, `subject`),
+             *     for a form's heading. Absent when the entity has none.
+             */
+            primary_name_attribute?: string | null;
             relationships: components["schemas"]["RelationshipSchemaEntry"][];
         };
         EntitySearchQuality: {
