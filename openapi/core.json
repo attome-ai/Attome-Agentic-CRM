@@ -27244,7 +27244,7 @@
           "admin"
         ],
         "summary": "Turn modules on or off",
-        "description": "Turn modules on or off. Administrators only. Audited.",
+        "description": "Turn modules on or off. `modules` replaces the whole list of modules that\nare on: read it first and send every module to keep on, or the ones left\nout are turned off. Administrators only. Audited.",
         "operationId": "update_module_configuration",
         "requestBody": {
           "content": {
@@ -142043,7 +142043,8 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Every module that is to be on: the list replaces the stored one, so a\nmodule left out is turned off."
           }
         }
       },

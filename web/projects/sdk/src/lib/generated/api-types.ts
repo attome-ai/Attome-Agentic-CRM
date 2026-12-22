@@ -7809,7 +7809,9 @@ export interface paths {
         get: operations["get_module_configuration"];
         /**
          * Turn modules on or off
-         * @description Turn modules on or off. Administrators only. Audited.
+         * @description Turn modules on or off. `modules` replaces the whole list of modules that
+         *     are on: read it first and send every module to keep on, or the ones left
+         *     out are turned off. Administrators only. Audited.
          */
         put: operations["update_module_configuration"];
         post?: never;
@@ -74781,6 +74783,10 @@ export interface components {
         };
         UpdateModuleConfiguration: {
             enabled: boolean;
+            /**
+             * @description Every module that is to be on: the list replaces the stored one, so a
+             *     module left out is turned off.
+             */
             modules: string[];
         };
         /**
