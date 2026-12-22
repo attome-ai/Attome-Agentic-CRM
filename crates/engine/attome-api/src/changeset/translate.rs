@@ -518,7 +518,8 @@ pub(crate) async fn translate(
         | Op::ClearPermissionSetEntityAccess
         | Op::GrantPermissionSetPrivilege
         | Op::RevokePermissionSetPrivilege
-        | Op::DeleteField => None,
+        | Op::DeleteField
+        | Op::RetireModelObject => None,
         // Phase 2 (design §4.3): the executors record `args` as the snapshot,
         // so translation is the identity. TODO(P2-E): name-at-seq for
         // snapshots of earlier ops that carry an attribute UUID resolved at

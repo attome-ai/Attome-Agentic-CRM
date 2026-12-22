@@ -649,7 +649,7 @@ async fn plan_undo(
             "a platform changeset is part of the server; it is not undone".to_owned(),
         ));
     }
-    if first.scope == PACKAGE_SCOPE {
+    if first.scope == crate::bundle::package_routes::PACKAGE_SCOPE {
         let installs: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM package_install WHERE changeset_id = $1)",
         )

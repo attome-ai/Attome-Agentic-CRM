@@ -32,7 +32,7 @@ use uuid::Uuid;
 use super::export::export_bundle;
 use super::install_preview::{InstallPreview, install_preview};
 use super::model::Bundle;
-use super::package::{self, Manifest, Package, PackageLock, PackageMode, Trust};
+use super::package::{self, Manifest, Package, PackageLock, Trust};
 use super::plan::{PlanEntry, PlanOptions, plan_bundle};
 use crate::changeset::apply_routes::{ApplyChangesetsAccepted, ApplyChangesetsBody, gated_apply};
 use crate::changeset::ledger::{ApplyPhase, ApplySource};

@@ -518,7 +518,7 @@ async fn retire(
                 state,
                 &mut tx,
                 actor,
-                AuditOperation::Delete,
+                AuditOperation::SoftDelete,
                 id,
                 "changeset.apply.retire_model_object",
                 format!("{} retired", model_object_key(kind, app, name)),

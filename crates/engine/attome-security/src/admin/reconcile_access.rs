@@ -73,7 +73,7 @@ pub async fn set_role_bulk_fields(
     let (_, owner) = lock_live_role(&mut tx, role_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    write_fields(&mut tx, role_id, mode, &wanted, owner).await?;
+    write_fields(tx.tx(), role_id, mode, &wanted, owner).await?;
     mark_role_customized(&mut *tx, role_id).await?;
     tx.commit().await?;
     invalidate_sync_all(

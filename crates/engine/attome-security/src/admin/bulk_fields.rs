@@ -237,7 +237,7 @@ pub(super) async fn put_role_bulk_fields(
         .await?
         .ok_or(AppError::NotFound)?;
     recording.check_owner(owner)?;
-    write_fields(&mut tx, role_id, body.mode, &fields, owner).await?;
+    write_fields(tx.tx(), role_id, body.mode, &fields, owner).await?;
     mark_role_customized(&mut *tx, role_id).await?;
     let snapshot = serde_json::json!({
         "id": role_id,
