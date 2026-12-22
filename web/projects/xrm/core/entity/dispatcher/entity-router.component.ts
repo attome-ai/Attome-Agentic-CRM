@@ -34,14 +34,12 @@ const warnedAmbiguousPaths = new Set<string>();
   styleUrls:  ['../../../styles/xrm-form.css'],
   styles: [':host { display: block; width: 100%; height: 100%; position: relative; }'],
   template: `
-    @if (resolved(); as r) {
-      @for (page of [r]; track pageKey()) {
-        <ng-container
-          [ngComponentOutlet]="page.component"
-          [ngComponentOutletInputs]="page.inputs"
-        />
-      }
-    } @else {
+    @for (page of pages(); track page.key) {
+      <ng-container
+        [ngComponentOutlet]="page.component"
+        [ngComponentOutletInputs]="page.inputs"
+      />
+    } @empty {
       <div class="xf-loading">
         <i class="las la-circle-notch" style="animation:xf-spin .9s linear infinite"></i>
       </div>
@@ -214,5 +212,15 @@ export class EntityRouterComponent {
       component: (form ?? MissingFormPageComponent) as Type<unknown>,
       inputs:    { name: logicalname, id: editId },
     };
+  });
+
+  /**
+   * The page on screen with its instance key, or none while it loads. The key
+   * is part of the item because Angular reads the key of the shown item again
+   * when it compares: `track pageKey()` would always match itself.
+   */
+  protected readonly pages = computed(() => {
+    const page = this.resolved();
+    return page ? [{ ...page, key: this.pageKey() }] : [];
   });
 }
