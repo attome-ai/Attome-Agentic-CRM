@@ -1,6 +1,6 @@
 {
   "author": "packs",
-  "checksum": "sha256:4e5bb5781ba9d192fbc0739f5245d5949ad6400fba2f978b0b5ccccfeff023da",
+  "checksum": "sha256:cd191ef747074d8638e3486b82c8917c1befef630f780d03ff8db2d385efafb8",
   "closed_at": "2026-12-22T00:00:00Z",
   "description": "A quote or order saved without a number gets the next one of the year (Q-2026-00001, SO-2026-00001). One that brings its own number, such as a new version of a quote or an order from an outside shop, keeps it.",
   "format": "attome-changeset/v1",
@@ -11,8 +11,32 @@
   "operations": [
     {
       "args": {
+        "changed": [
+          "business_key"
+        ],
+        "definition": {
+          "business_key": [
+            "entity_logicalname",
+            "attribute_logicalname"
+          ],
+          "display_name": "Auto Value",
+          "is_append_only": false,
+          "logicalname": "autovalue",
+          "primary_name_attribute": "name"
+        }
+      },
+      "op": "update_entity",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "autovalue"
+      }
+    },
+    {
+      "args": {
         "key_fields": [
-          "name"
+          "entity_logicalname",
+          "attribute_logicalname"
         ],
         "values": {
           "assign_when": "empty",
@@ -29,18 +53,20 @@
       },
       "op": "upsert_record",
       "phase": "expand",
-      "seq": 1,
+      "seq": 2,
       "target": {
         "entity": "autovalue",
         "key": {
-          "name": "Quote number"
+          "attribute_logicalname": "quote_number",
+          "entity_logicalname": "quote"
         }
       }
     },
     {
       "args": {
         "key_fields": [
-          "name"
+          "entity_logicalname",
+          "attribute_logicalname"
         ],
         "values": {
           "assign_when": "empty",
@@ -57,11 +83,12 @@
       },
       "op": "upsert_record",
       "phase": "expand",
-      "seq": 2,
+      "seq": 3,
       "target": {
         "entity": "autovalue",
         "key": {
-          "name": "Order number"
+          "attribute_logicalname": "order_number",
+          "entity_logicalname": "order"
         }
       }
     }

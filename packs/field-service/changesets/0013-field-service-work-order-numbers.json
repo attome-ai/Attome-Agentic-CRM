@@ -1,6 +1,6 @@
 {
   "author": "packs",
-  "checksum": "sha256:0be1c89dfd79e174ec3b483b09df6f301b02484cf313ef1a1e354978e4a9d5a3",
+  "checksum": "sha256:545237837bd6016521dfd27310fb5947a39365ea3f4ee58a413e13d37e26e653",
   "closed_at": "2026-12-22T00:00:00Z",
   "description": "A work order saved without a number gets the next one of the year (WO-2026-00001). One that brings its own number keeps it.",
   "format": "attome-changeset/v1",
@@ -11,8 +11,32 @@
   "operations": [
     {
       "args": {
+        "changed": [
+          "business_key"
+        ],
+        "definition": {
+          "business_key": [
+            "entity_logicalname",
+            "attribute_logicalname"
+          ],
+          "display_name": "Auto Value",
+          "is_append_only": false,
+          "logicalname": "autovalue",
+          "primary_name_attribute": "name"
+        }
+      },
+      "op": "update_entity",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "autovalue"
+      }
+    },
+    {
+      "args": {
         "key_fields": [
-          "name"
+          "entity_logicalname",
+          "attribute_logicalname"
         ],
         "values": {
           "assign_when": "empty",
@@ -29,11 +53,12 @@
       },
       "op": "upsert_record",
       "phase": "expand",
-      "seq": 1,
+      "seq": 2,
       "target": {
         "entity": "autovalue",
         "key": {
-          "name": "Work order number"
+          "attribute_logicalname": "work_order_number",
+          "entity_logicalname": "work_order"
         }
       }
     }
