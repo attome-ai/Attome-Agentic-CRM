@@ -1052,6 +1052,14 @@ async fn is_flaky(db: &attome_db::DbPool, test: Uuid, run: Uuid) -> Result<bool,
 /// the production profile runs the guard whatever it says.
 pub const REQUIRE_PASS_SETTING: &str = "customer_tests.require_pass_before_publish";
 
+/// How many active customer tests can stop a change.
+pub async fn blocking_count(db: &attome_db::DbPool) -> Result<i64, AppError> {
+    sqlx::query_scalar("SELECT count(*) FROM customer_test WHERE is_active AND blocking")
+        .fetch_one(db)
+        .await
+        .map_err(AppError::internal)
+}
+
 /// Whether publishing must first pass the blocking tests.
 pub fn require_pass(state: &EngineState) -> bool {
     if state.base.config.app.deployment_profile == "production" {

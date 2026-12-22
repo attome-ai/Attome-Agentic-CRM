@@ -113,6 +113,10 @@ Usage:
                   its held-back removals
   attome promote --dir <dir> --to <target>
                   plan, rehearse on a copy and apply configuration
+  attome promote undo --to <target> [--changeset <id>]
+                  take an applied change back
+  attome changeset pull|validate|adopt|verify --dir <dir>
+                  keep recorded changesets as files in a repository
   attome app export|install|remove
                   move one app's metadata objects as a unit
   attome upgrade --plan <nodes.json>
@@ -335,6 +339,13 @@ fn main() -> ExitCode {
         ["status", rest @ ..] => {
             let rest: Vec<String> = rest.iter().map(|arg| (*arg).to_owned()).collect();
             attome::cmd::status::run(&rest)
+        }
+        ["changeset", rest @ ..] => {
+            let rest: Vec<String> = rest.iter().map(|arg| (*arg).to_owned()).collect();
+            match attome::cmd::changeset_cmd::run(&rest) {
+                Ok(code) => code,
+                Err(error) => outcome(Err(error.into())),
+            }
         }
         ["changeset-replay", ..] => attome::cmd::changeset_replay::run(),
         ["verify", rest @ ..] => {

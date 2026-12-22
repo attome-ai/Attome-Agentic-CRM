@@ -78,9 +78,35 @@ pub(crate) async fn send(
     path: &str,
     body: Option<Value>,
 ) -> Result<Value, String> {
-    let mut request = crate::cmd::login::in_workspace(
-        client(url)?.request(method, format!("{url}/api/v1/admin/metadata{path}")),
-    );
+    request(
+        url,
+        auth,
+        method,
+        &format!("/api/v1/admin/metadata{path}"),
+        body,
+    )
+    .await
+}
+
+/// A call of any path of the server.
+pub(crate) async fn call(
+    url: &str,
+    auth: &Auth,
+    method: reqwest::Method,
+    path: &str,
+) -> Result<Value, String> {
+    request(url, auth, method, path, None).await
+}
+
+pub(crate) async fn request(
+    url: &str,
+    auth: &Auth,
+    method: reqwest::Method,
+    path: &str,
+    body: Option<Value>,
+) -> Result<Value, String> {
+    let mut request =
+        crate::cmd::login::in_workspace(client(url)?.request(method, format!("{url}{path}")));
     if let Some(value) = auth {
         request = request.header("authorization", value);
     }

@@ -40280,7 +40280,7 @@ export interface components {
          *     entry's own `kind` field) is this variant's snake_case name.
          * @enum {string}
          */
-        ChangeKind: "metadata" | "bundle" | "query" | "workflow" | "dashboard" | "content" | "license" | "security" | "ai" | "settings";
+        ChangeKind: "metadata" | "changeset" | "query" | "workflow" | "dashboard" | "content" | "license" | "security" | "ai" | "settings";
         /** @description Q7-T3: the body of `POST /api/v1/auth/password`. */
         ChangePasswordBody: {
             current_password: string;

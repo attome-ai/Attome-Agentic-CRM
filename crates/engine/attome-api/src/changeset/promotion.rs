@@ -19,7 +19,7 @@ use utoipa::ToSchema;
 use super::from_state::{Envelope, KeptObject, PROMOTION_SCOPE, difference, seal};
 use super::ledger::ApplySource;
 use super::plan::{self, ChangesetPlan, PlanContext, Planned};
-use crate::bundle::model::{Bundle, parse_bundle};
+use crate::bundle::model::{Bundle, Requires, parse_bundle};
 use crate::bundle::plan::check_bundle_dependencies;
 use crate::bundle::{PLATFORM_VERSION, applied_schema_version, check_requires, export_bundle};
 
@@ -60,6 +60,10 @@ pub struct ConfigurationPlan {
     /// What this deployment has and the configuration does not, left as it
     /// is.
     pub kept: Vec<KeptObject>,
+    /// How many blocking customer tests guard the deployment: on the
+    /// production profile they run before an apply. None means nothing but
+    /// the plan's own checks stands in the way of a broken change.
+    pub blocking_tests: i64,
 }
 
 /// One change made on this deployment itself.
@@ -167,41 +171,65 @@ pub(crate) async fn plan_configuration(
     if found.operations.is_empty() {
         return Ok((None, found.kept));
     }
-    let seq: i32 = sqlx::query_scalar(
-        "SELECT COALESCE(max(seq), 0) + 1 FROM changeset_apply \
-         WHERE layer = 'project' AND scope = $1",
-    )
-    .bind(scope)
-    .fetch_one(db)
-    .await
-    .map_err(AppError::internal)?;
-    let at: DateTime<Utc> = Utc::now();
-    let author = match ctx.requested_by {
-        Some(user) => super::routes::author_label(state, user).await?,
-        None => "attome".to_owned(),
-    };
     let title = match title.map(str::trim).filter(|t| !t.is_empty()) {
-        Some(title) => title.chars().take(MAX_TITLE_CHARS).collect(),
+        Some(title) => title.to_owned(),
         None => format!(
             "Configuration change: {} operations",
             found.operations.len()
         ),
     };
+    let name = Utc::now().format("config-%Y%m%d-%H%M%S").to_string();
+    let planned = seal_and_plan(
+        state,
+        &wanted.requires,
+        found.operations,
+        scope,
+        &name,
+        title,
+        ctx,
+    )
+    .await?;
+    Ok((Some(planned), found.kept))
+}
+
+/// Seals `operations` as the next changeset of `scope` and plans it, without
+/// writing anything.
+pub(super) async fn seal_and_plan(
+    state: &EngineState,
+    requires: &Requires,
+    operations: Vec<Value>,
+    scope: &str,
+    name: &str,
+    title: String,
+    ctx: PlanContext,
+) -> Result<(Value, Planned), AppError> {
+    let seq: i32 = sqlx::query_scalar(
+        "SELECT COALESCE(max(seq), 0) + 1 FROM changeset_apply \
+         WHERE layer = 'project' AND scope = $1",
+    )
+    .bind(scope)
+    .fetch_one(&state.base.db)
+    .await
+    .map_err(AppError::internal)?;
+    let author = match ctx.requested_by {
+        Some(user) => super::routes::author_label(state, user).await?,
+        None => "attome".to_owned(),
+    };
     let document = seal(
         &Envelope {
             scope,
             seq,
-            name: at.format("config-%Y%m%d-%H%M%S").to_string(),
-            title,
+            name: name.to_owned(),
+            title: title.chars().take(MAX_TITLE_CHARS).collect(),
             author,
-            at,
+            at: Utc::now(),
         },
-        &wanted.requires,
-        found.operations,
+        requires,
+        operations,
     )
     .map_err(AppError::Validation)?;
     let planned = plan::plan(state, std::slice::from_ref(&document), ctx).await?;
-    Ok((Some((document, planned)), found.kept))
+    Ok((document, planned))
 }
 
 /// Plans `wanted`, applies it here and now, additions first, and answers
@@ -213,7 +241,6 @@ pub async fn apply_configuration(
     wanted: &Bundle,
     allow_removals: bool,
 ) -> Result<Vec<KeptObject>, AppError> {
-    use super::ledger::ApplyPhase;
     let ctx = PlanContext {
         source: ApplySource::Admin,
         requested_by: None,
@@ -222,9 +249,52 @@ pub async fn apply_configuration(
     };
     let (found, kept) =
         plan_configuration(state, wanted, allow_removals, "test", None, ctx).await?;
-    let Some((_, mut planned)) = found else {
-        return Ok(kept);
+    if let Some((_, planned)) = found {
+        apply_now(state, planned, ctx).await?;
+    }
+    Ok(kept)
+}
+
+/// Applies `operations` as one changeset and answers its id. Integration
+/// tests only.
+#[cfg(feature = "test-support")]
+pub async fn apply_operations(
+    state: &EngineState,
+    operations: Vec<Value>,
+) -> Result<uuid::Uuid, AppError> {
+    let ctx = PlanContext {
+        source: ApplySource::Admin,
+        requested_by: None,
+        trusted: false,
+        accept_clashes: false,
     };
+    let requires = crate::bundle::export_bundle(&state.base.db).await?.requires;
+    let (document, planned) = seal_and_plan(
+        state,
+        &requires,
+        operations,
+        "test",
+        "operations",
+        "Test operations".to_owned(),
+        ctx,
+    )
+    .await?;
+    apply_now(state, planned, ctx).await?;
+    document["id"]
+        .as_str()
+        .and_then(|id| id.parse().ok())
+        .ok_or_else(|| AppError::internal("a sealed document has an id"))
+}
+
+/// Stores `planned` and applies it here and now, additions first.
+/// Integration tests only.
+#[cfg(feature = "test-support")]
+pub async fn apply_now(
+    state: &EngineState,
+    mut planned: Planned,
+    ctx: PlanContext,
+) -> Result<(), AppError> {
+    use super::ledger::ApplyPhase;
     let blocked = planned.plan.blocked_reasons();
     if !blocked.is_empty() {
         return Err(AppError::Validation(format!("{blocked:?}")));
@@ -258,7 +328,7 @@ pub async fn apply_configuration(
             return Err(AppError::Validation(reason));
         }
     }
-    Ok(kept)
+    Ok(())
 }
 
 /// Plan a configuration as a changeset
@@ -301,11 +371,13 @@ async fn plan_from_configuration(
         plan_ctx,
     )
     .await?;
+    let blocking_tests = attome_records::customer_tests::blocking_count(&state.base.db).await?;
     let Some((document, mut planned)) = found else {
         return Ok(Json(ConfigurationPlan {
             changeset: None,
             plan: None,
             kept,
+            blocking_tests,
         }));
     };
     if !body.replace_local_changes {
@@ -331,6 +403,7 @@ async fn plan_from_configuration(
         changeset: Some(document),
         plan: Some(planned.plan),
         kept,
+        blocking_tests,
     }))
 }
 

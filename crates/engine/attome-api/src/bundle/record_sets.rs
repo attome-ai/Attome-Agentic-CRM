@@ -934,6 +934,29 @@ pub async fn apply_upsert_record(
     .await?;
     let ctx = system_security_context(actor);
 
+    // For an undo: what stands there now, under the key this write leaves it
+    // with. Sensitive values are not copied.
+    let before = current.as_ref().map(|record| {
+        record
+            .values
+            .iter()
+            .filter(|(field, value)| {
+                resolved.get(*field) != Some(*value)
+                    && attrs_by_name
+                        .get(field.as_str())
+                        .is_some_and(|a| !a.is_sensitive)
+            })
+            .map(|(field, value)| (field.clone(), value.clone()))
+            .collect::<serde_json::Map<_, _>>()
+    });
+    if before.as_ref().is_none_or(|changed| !changed.is_empty()) {
+        let key_after = key_fields
+            .iter()
+            .filter_map(|f| Some((f.clone(), authored.get(f)?.clone())))
+            .collect();
+        crate::changeset::undo::remember_record(db, op, &entity_name, &key_after, before).await?;
+    }
+
     let Some(current) = current else {
         let (_, org_ref) = attome_records::entity_crud::fetch_audit_ctx(state, actor).await;
         // Same id on every deployment for the same key (D-374 amendment),

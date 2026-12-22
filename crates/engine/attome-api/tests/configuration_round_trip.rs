@@ -20,12 +20,14 @@ use attome_api::bundle::{
     QueryDef, QueryRef, RoleDef, RoleEntityAccess, RoleGrant, SidebarDef, ViewDef, canonical_json,
     export_bundle,
 };
-use attome_api::changeset::promotion::apply_configuration;
+use attome_api::changeset::promotion::{apply_configuration, apply_operations};
+use attome_api::changeset::undo::undo_now;
 use attome_config::AppConfig;
 use attome_core::EngineState;
 use attome_server::AppState;
 use attome_testkit::{DbUrlParts, skip_if_no_db};
-use serde_json::Value;
+use serde_json::{Value, json};
+use uuid::Uuid;
 
 const THROWAWAY_JWT_SECRET: &str = "test-only-throwaway-secret-do-not-use-in-prod";
 
@@ -126,7 +128,11 @@ fn test_config() -> AppConfig {
         redis_port = std::env::var("TEST_REDIS_PORT").unwrap_or_else(|_| "6379".into()),
         jwt_secret = THROWAWAY_JWT_SECRET,
     );
-    serde_json::from_str(&json).expect("test_config JSON must deserialize into AppConfig")
+    let mut config: AppConfig =
+        serde_json::from_str(&json).expect("test_config JSON must deserialize into AppConfig");
+    config.metadata.recovery_archive_key_encryption_key =
+        attome_config::KeyRing::single("12".repeat(32));
+    config
 }
 
 async fn build_test_system() -> Option<EngineSystem> {
@@ -505,5 +511,224 @@ fn a_configuration_goes_in_out_and_in_again_unchanged() {
             String::from_utf8(canonical_json(&exported_full)).unwrap(),
             "all of it is back as it was"
         );
+    });
+}
+
+async fn last_changeset(state: &EngineState) -> Uuid {
+    sqlx::query_scalar(
+        "SELECT changeset_id FROM changeset_apply WHERE layer = 'project' \
+          ORDER BY created_at DESC, id DESC LIMIT 1",
+    )
+    .fetch_one(&state.base.db)
+    .await
+    .expect("an applied changeset")
+}
+
+fn text(bundle: &Bundle) -> String {
+    String::from_utf8(canonical_json(bundle)).expect("utf-8")
+}
+
+// feature: A22
+#[test]
+fn an_undo_returns_the_starting_configuration_and_can_itself_be_undone() {
+    attome_testkit::run_shared(async {
+        let system = skip_if_no_db!(build_test_system().await);
+        let state = system.state().clone();
+        let graph = Graph::new();
+        let before = export(&state).await;
+        apply(&state, &graph.bundle_on(&before), false).await;
+        let full = export(&state).await;
+        let changeset = last_changeset(&state).await;
+
+        let undone = undo_now(&state, changeset, false, false)
+            .await
+            .expect("undone");
+        assert!(undone.changed_since.is_empty(), "{undone:?}");
+        assert!(undone.holds_data.is_empty(), "{undone:?}");
+        // Privileges stay, granted to nobody, and the answer says so.
+        assert!(
+            undone.stays.iter().any(|s| s.contains("ensure_privilege")),
+            "{:?}",
+            undone.stays
+        );
+        let mut after = export(&state).await;
+        after
+            .privileges
+            .retain(|p| !p.key.starts_with(&format!("{}.", graph.entity)));
+        assert_eq!(text(&after), text(&before), "back to the start");
+
+        let again = undo_now(&state, changeset, false, false).await;
+        assert!(again.is_err(), "once is enough: {again:?}");
+
+        let undo = last_changeset(&state).await;
+        undo_now(&state, undo, false, false)
+            .await
+            .expect("the undo is undone");
+        assert_eq!(text(&export(&state).await), text(&full), "all of it again");
+    });
+}
+
+// feature: A22
+#[test]
+fn an_undo_is_refused_for_later_changes_and_for_data_it_would_hide() {
+    attome_testkit::run_shared(async {
+        let system = skip_if_no_db!(build_test_system().await);
+        let state = system.state().clone();
+        let graph = Graph::new();
+        apply(&state, &graph.bundle_on(&export(&state).await), false).await;
+        let entity = json!({ "entity": graph.entity });
+        let relabel = |label: &str| {
+            vec![json!({
+                "seq": 1, "op": "update_entity", "phase": "expand", "target": entity,
+                "args": { "definition": { "display_name": label } }
+            })]
+        };
+        let first = apply_operations(&state, relabel("First")).await.unwrap();
+        apply_operations(&state, relabel("Second")).await.unwrap();
+
+        let refused = undo_now(&state, first, false, false)
+            .await
+            .expect("planned");
+        assert!(!refused.applicable);
+        assert_eq!(refused.changed_since.len(), 1, "{refused:?}");
+        assert!(refused.changed_since[0].ends_with("display_name"));
+
+        let added = apply_operations(
+            &state,
+            vec![json!({
+                "seq": 1, "op": "add_field", "phase": "expand",
+                "target": { "entity": graph.entity, "field": "extra" },
+                "args": { "definition": { "display_name": "Extra", "field_type": "text" } }
+            })],
+        )
+        .await
+        .unwrap();
+        sqlx::query(&format!(
+            "INSERT INTO {} (id, name, extra, is_active, row_version) \
+             VALUES (uuidv7(), 'a', 'in use', true, 1)",
+            graph.entity
+        ))
+        .execute(&state.base.db)
+        .await
+        .expect("a record");
+        let refused = undo_now(&state, added, false, false)
+            .await
+            .expect("planned");
+        assert!(!refused.applicable);
+        assert_eq!(refused.holds_data, [format!("{}.extra", graph.entity)]);
+        undo_now(&state, added, false, true).await.expect("hidden");
+        let (live, has_column) = attribute_state(&state, &graph.entity, "extra")
+            .await
+            .expect("the field's row stays");
+        assert!(!live && has_column, "hidden, its data kept");
+    });
+}
+
+// feature: A22
+#[test]
+fn an_undo_puts_replaced_values_back_and_leaves_edited_ones() {
+    attome_testkit::run_shared(async {
+        let system = skip_if_no_db!(build_test_system().await);
+        let state = system.state().clone();
+        let graph = Graph::new();
+        let mut wanted = graph.bundle_on(&export(&state).await);
+        let entity = wanted
+            .entities
+            .iter_mut()
+            .find(|e| e.logicalname == graph.entity)
+            .unwrap();
+        entity.attributes.push(Graph::attr("code", "text"));
+        entity.attributes.push(Graph::attr("stage", "text"));
+        wanted.normalize();
+        apply(&state, &wanted, false).await;
+        let before = export(&state).await;
+
+        let table = &graph.entity;
+        let mut ids = Vec::new();
+        for (code, stage) in [("007", "open"), ("abc", "open"), ("5", "closed")] {
+            let id: Uuid = sqlx::query_scalar(&format!(
+                "INSERT INTO {table} (id, name, code, stage, is_active, row_version) \
+                 VALUES (uuidv7(), 'r', $1, $2, true, 1) RETURNING id"
+            ))
+            .bind(code)
+            .bind(stage)
+            .fetch_one(&state.base.db)
+            .await
+            .expect("a record");
+            ids.push(id);
+        }
+
+        let changeset = apply_operations(
+            &state,
+            vec![
+                json!({ "seq": 1, "op": "rename_field", "phase": "expand",
+                        "target": { "entity": table, "field": "stage" },
+                        "args": { "new_name": "step_name" } }),
+                json!({ "seq": 2, "op": "data_step", "phase": "expand",
+                        "target": { "entity": table },
+                        "args": { "kind": "map_values", "field": "step_name",
+                                  "map": { "open": "started" } } }),
+                json!({ "seq": 3, "op": "change_field_type", "phase": "expand",
+                        "target": { "entity": table, "field": "code" },
+                        "args": { "field_type": "number",
+                                  "conversion": { "from_type": "text" } } }),
+            ],
+        )
+        .await
+        .expect("applied");
+        let changed: Vec<(Option<String>, Option<String>)> = sqlx::query_as(&format!(
+            "SELECT code::float8::text, step_name FROM {table} ORDER BY id"
+        ))
+        .fetch_all(&state.base.db)
+        .await
+        .expect("rows");
+        let row =
+            |code: Option<&str>, stage: &str| (code.map(str::to_owned), Some(stage.to_owned()));
+        assert_eq!(
+            changed,
+            [
+                row(Some("7"), "started"),
+                row(None, "started"),
+                row(Some("5"), "closed")
+            ]
+        );
+
+        // Somebody works on the first record before the undo.
+        sqlx::query(&format!(
+            "UPDATE {table} SET step_name = 'won', modified_at = now(), \
+                    row_version = row_version + 1 WHERE id = $1"
+        ))
+        .bind(ids[0])
+        .execute(&state.base.db)
+        .await
+        .expect("an edit");
+
+        undo_now(&state, changeset, false, false)
+            .await
+            .expect("undone");
+        let back: Vec<(Option<String>, Option<String>)> =
+            sqlx::query_as(&format!("SELECT code, stage FROM {table} ORDER BY id"))
+                .fetch_all(&state.base.db)
+                .await
+                .expect("rows");
+        assert_eq!(
+            back,
+            [
+                row(Some("007"), "won"),
+                row(Some("abc"), "open"),
+                row(Some("5"), "closed")
+            ],
+            "every value is back but the edited one"
+        );
+        let left: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT record_id FROM recovery_archive \
+              WHERE changeset_id = $1 AND restored_at IS NULL",
+        )
+        .bind(changeset)
+        .fetch_all(&state.base.db)
+        .await
+        .expect("what is left");
+        assert_eq!(left, [ids[0]], "the edited value is listed");
+        assert_eq!(text(&export(&state).await), text(&before));
     });
 }

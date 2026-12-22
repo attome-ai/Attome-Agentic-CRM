@@ -57,7 +57,7 @@ jobs:
       - name: clippy
         run: |
           set -o pipefail
-          cargo clippy -p attome -p attome-api -p attome-core -p attome-records -p attome-testapp --all-targets --keep-going -- -D warnings 2>&1 | tee check.log
+          cargo clippy -p attome -p attome-api -p attome-core -p attome-metadata -p attome-records -p attome-testapp --all-targets --keep-going -- -D warnings 2>&1 | tee check.log
       - name: tests
         run: |
           set -o pipefail

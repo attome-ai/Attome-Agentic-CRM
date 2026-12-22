@@ -449,6 +449,16 @@ async fn run_one_row(state: &EngineState, apply_id: Uuid) -> Result<RunOutcome, 
         }
         other => other,
     };
+    // What the undo of this phase goes back to; a claim another worker took
+    // over is that worker's to settle.
+    if !matches!(&result, Err(failure) if failure.lost_claim)
+        && let Err(error) = keep_for_undo(state, &row).await
+    {
+        tracing::error!(
+            apply_id = %apply_id, %error,
+            "changeset apply: what it replaced was not kept; this changeset cannot be undone"
+        );
+    }
     let result = match result {
         Ok(()) => {
             #[cfg(feature = "test-support")]
@@ -470,6 +480,12 @@ async fn run_one_row(state: &EngineState, apply_id: Uuid) -> Result<RunOutcome, 
                     %error,
                     "changeset apply succeeded but re-computing the configuration hash failed"
                 ),
+            }
+            if let Err(error) = super::undo::finished(&state.base.db, &row).await {
+                tracing::error!(
+                    apply_id = %apply_id, %error,
+                    "changeset apply: the undo applied, but what it undid is not marked"
+                );
             }
             tracing::info!(
                 apply_id = %apply_id,
@@ -508,6 +524,14 @@ async fn run_one_row(state: &EngineState, apply_id: Uuid) -> Result<RunOutcome, 
         crate::admin::notify_metadata_change(&state.base.redis).await;
     }
     result
+}
+
+async fn keep_for_undo(state: &EngineState, row: &LedgerRow) -> Result<(), AppError> {
+    if row.layer == Layer::Platform.as_str() {
+        return Ok(());
+    }
+    let live = export_bundle(&state.base.db_migrator).await?;
+    super::undo::settle(&state.base.db, row.id, &live).await
 }
 
 /// The blocked operations of a stored plan, `seq op: reason`, for the
@@ -588,6 +612,9 @@ async fn apply_claimed(
     let steps = steps_of(&ops);
     let start = usize::try_from(row.cursor).unwrap_or(0);
     let live = export_bundle(&state.base.db_migrator).await?;
+    if doc.layer != Layer::Platform {
+        super::undo::remember(&state.base.db, row.id, &live).await?;
+    }
     let mut ctx = Ctx {
         state,
         doc: &doc,
@@ -1474,7 +1501,17 @@ impl Ctx<'_> {
                     self.registry_refreshed = true;
                 }
                 let actor = self.actor.unwrap_or(Uuid::nil());
-                if op.arg("kind").and_then(Value::as_str) == Some("split") {
+                let kind = op.arg("kind").and_then(Value::as_str);
+                if kind == Some("restore") {
+                    crate::admin::restore_step::restore_from_changeset(
+                        state,
+                        actor,
+                        (self.doc.id, op.seq),
+                        op.t("entity"),
+                        op.args.as_ref(),
+                    )
+                    .await?;
+                } else if kind == Some("split") {
                     crate::admin::refactor::queue_split_from_changeset(
                         state,
                         actor,

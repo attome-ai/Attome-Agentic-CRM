@@ -160,7 +160,7 @@ fn json_files(dir: &Path, into: &mut Vec<PathBuf>) -> Result<(), String> {
 
 /// Reads, checks and orders every changeset document under `dirs`. Returns
 /// the documents' JSON in apply order.
-fn ordered_documents(dirs: &[PathBuf]) -> Result<Vec<Value>, String> {
+pub(crate) fn ordered_documents(dirs: &[PathBuf]) -> Result<Vec<Value>, String> {
     let mut files = Vec::new();
     for dir in dirs {
         json_files(dir, &mut files)?;
@@ -227,6 +227,12 @@ const SECTION_KEYS: &[(&str, &[&str])] = &[
     ("apps", &["name"]),
     ("rules", &["entity_logicalname", "name"]),
     ("attribute_patches", &["entity", "attribute"]),
+    ("model_objects", &["kind", "app", "name"]),
+    ("workflows", &["logicalname"]),
+    ("case_defs", &["name"]),
+    ("data_domains", &["name"]),
+    ("entity_settings", &["entity"]),
+    ("role_bulk_fields", &["role"]),
 ];
 
 /// Bundle sections that are deployment state, not configuration (design §6
@@ -694,7 +700,12 @@ async fn replay(args: Args) -> Result<bool, BoxError> {
 }
 
 pub fn run() -> ExitCode {
-    let args = match parse_args(std::env::args().skip(2)) {
+    run_with(std::env::args().skip(2))
+}
+
+/// The replay with its arguments given (`attome changeset verify`).
+pub(crate) fn run_with(args: impl IntoIterator<Item = String>) -> ExitCode {
+    let args = match parse_args(args) {
         Ok(args) => args,
         Err(message) => {
             eprintln!("{message}");
@@ -757,25 +768,28 @@ mod tests {
 
     #[test]
     fn every_bundle_section_has_a_key_or_is_not_compared() {
-        let minimal = json!({
-            "format": "attome-bundle/v1",
-            "requires": { "platform_version": ">=0.0.0", "schema_version": 0 }
-        });
-        let bundle: attome_api::bundle::Bundle =
-            serde_json::from_value(minimal).expect("a minimal bundle deserializes");
-        let value = serde_json::to_value(&bundle).expect("serializes");
-        for (name, v) in value.as_object().expect("object") {
-            if v.is_array() {
-                assert!(
-                    SECTION_KEYS.iter().any(|(s, _)| s == name)
-                        != NOT_COMPARED.contains(&name.as_str()),
-                    "bundle section `{name}` needs exactly one of a SECTION_KEYS entry or NOT_COMPARED"
-                );
-            }
+        // The schema, not a value: an empty section is left out of an export.
+        let schema =
+            serde_json::to_value(<attome_api::bundle::Bundle as utoipa::PartialSchema>::schema())
+                .expect("a schema");
+        let sections: Vec<&String> = schema["properties"]
+            .as_object()
+            .expect("properties")
+            .iter()
+            .filter(|(_, property)| property["type"] == "array")
+            .map(|(name, _)| name)
+            .collect();
+        assert!(sections.len() > 15, "{sections:?}");
+        for name in &sections {
+            assert!(
+                SECTION_KEYS.iter().any(|(s, _)| s == name)
+                    != NOT_COMPARED.contains(&name.as_str()),
+                "bundle section `{name}` needs exactly one of a SECTION_KEYS entry or NOT_COMPARED"
+            );
         }
         for (name, _) in SECTION_KEYS {
             assert!(
-                value.get(*name).is_some_and(Value::is_array),
+                sections.iter().any(|section| section == name),
                 "SECTION_KEYS names `{name}`, not a bundle section"
             );
         }

@@ -5,6 +5,8 @@ pub mod ai_pack;
 pub mod app_cmd;
 pub mod audit_chainer;
 pub mod bundle_offline;
+/// Recorded changesets as files in the repository.
+pub mod changeset_cmd;
 pub mod changeset_replay;
 /// AB9-T2: `attome drill chaos run`, a catalogue fault injected and undone.
 pub mod chaos;
@@ -58,6 +60,8 @@ pub mod package;
 pub mod partner_cmd;
 pub mod preflight;
 pub mod promote;
+/// Taking an applied change back.
+pub mod promote_undo;
 pub mod release;
 pub mod runbook;
 pub mod secrets;

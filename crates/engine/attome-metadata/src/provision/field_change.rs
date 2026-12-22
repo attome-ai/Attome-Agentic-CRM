@@ -1003,6 +1003,65 @@ impl Conversion {
         )
     }
 
+    /// The conversion that goes back, when there is one. `options` are the
+    /// field's own before this conversion (a choice going back needs its
+    /// choices).
+    pub fn reverse(&self, options: Option<&Value>) -> Option<Self> {
+        let mut back = Self {
+            from_type: self.to_type.clone(),
+            to_type: self.from_type.clone(),
+            format: self.format.clone(),
+            ..Self::default()
+        };
+        if back.to_type == "choice" {
+            back.map = Some(
+                choices_of(options)
+                    .into_iter()
+                    .map(|v| (v.clone(), v))
+                    .collect(),
+            );
+        }
+        back.check().ok()?;
+        Some(back)
+    }
+
+    /// The SQL text of what going back makes of `new` (the expression or
+    /// column holding this conversion's result); `None` when no conversion
+    /// goes back.
+    async fn returned(
+        &self,
+        conn: &mut PgConnection,
+        new: &str,
+        options: Option<&Value>,
+    ) -> Result<Option<String>, AppError> {
+        match self.reverse(options) {
+            Some(back) => Ok(Some(back.expression(conn, new).await?)),
+            None => Ok(None),
+        }
+    }
+
+    /// The SQL predicate of a value of `old` (a quoted column) that `new`
+    /// (the expression or column holding its conversion) does not give back:
+    /// `001` read as a number comes back as `1`. `None` when every value
+    /// comes back, or no conversion goes back at all.
+    async fn altered(
+        &self,
+        conn: &mut PgConnection,
+        old: &str,
+        new: &str,
+        options: Option<&Value>,
+    ) -> Result<Option<String>, AppError> {
+        if !self.changes_values() {
+            return Ok(None);
+        }
+        let Some(back) = self.returned(conn, new, options).await? else {
+            return Ok(None);
+        };
+        Ok(Some(format!(
+            "({new}) IS NOT NULL AND ({back})::text IS DISTINCT FROM ({old})::text"
+        )))
+    }
+
     /// The target type's `options` (a choice target's `choices` are the
     /// map's distinct values, in first-seen order of the sorted map).
     pub fn target_options(&self) -> Option<Value> {
@@ -1148,12 +1207,24 @@ pub async fn archive_not_convertible(
     row: &FieldRow,
     expr: &str,
 ) -> Result<u64, AppError> {
+    archive_where(conn, ring, event, row, &format!("({expr}) IS NULL")).await
+}
+
+/// Archives every value of the column `predicate` holds for, in batches, in
+/// the caller's transaction. Returns the count archived.
+async fn archive_where(
+    conn: &mut PgConnection,
+    ring: Option<&KeyRing>,
+    event: &ArchiveEvent<'_>,
+    row: &FieldRow,
+    predicate: &str,
+) -> Result<u64, AppError> {
     let mut cursor: Option<Uuid> = None;
     let mut total = 0;
     loop {
         let batch: Vec<(Uuid, Value)> = sqlx::query_as(&format!(
             "SELECT id, to_jsonb({col}) FROM {table} \
-             WHERE {col} IS NOT NULL AND ({expr}) IS NULL AND ($1::uuid IS NULL OR id > $1) \
+             WHERE {col} IS NOT NULL AND ({predicate}) AND ($1::uuid IS NULL OR id > $1) \
              ORDER BY id LIMIT $2",
             col = row.column(),
             table = row.table()
@@ -1242,6 +1313,21 @@ pub async fn retype_inline_in_tx(
         let expr = conv.expression(tx, &col).await?;
         if conv.can_null() {
             nulled = archive_not_convertible(tx, ring, event, row, &expr).await?;
+        }
+        // Kept for an undo; without an archive key there is nowhere to.
+        if ring.is_some()
+            && let Some(altered) = conv.altered(tx, &col, &expr, row.options.as_ref()).await?
+        {
+            let event = ArchiveEvent {
+                reason: ArchiveReason::ValueReplaced,
+                ..event.clone()
+            };
+            archive_where(tx, ring, &event, row, &altered).await?;
+            let own = format!("t.{col}");
+            let converted = conv.expression(tx, &own).await?;
+            if let Some(back) = conv.returned(tx, &converted, row.options.as_ref()).await? {
+                recovery_archive::digest_event(tx, &event, &table, &back).await?;
+            }
         }
         if conv.changes_column() {
             let length_ck = format!("ck_{}_{}_length", row.entity, row.field);
@@ -1379,11 +1465,21 @@ pub async fn retype_batch_sized_in_tx(
     let table = row.table();
     let col = row.column();
     let expr = conv.expression(tx, &format!("t.{col}")).await?;
-    let updated: Vec<(Uuid, bool, Value)> = sqlx::query_as(&format!(
+    let shadow_col = format!("t.{}", quote_ident(&shadow));
+    let altered = match ring {
+        Some(_) => {
+            conv.altered(tx, &format!("t.{col}"), &shadow_col, row.options.as_ref())
+                .await?
+        }
+        None => None,
+    }
+    .unwrap_or_else(|| "false".to_owned());
+    let updated: Vec<(Uuid, bool, bool, Value)> = sqlx::query_as(&format!(
         "WITH b AS (SELECT id FROM {table} WHERE ($1::uuid IS NULL OR id > $1) \
                     ORDER BY id LIMIT $2 FOR UPDATE) \
          UPDATE {table} t SET {shadow} = {expr} FROM b WHERE t.id = b.id \
-         RETURNING t.id, (t.{col} IS NOT NULL AND t.{shadow} IS NULL), to_jsonb(t.{col})",
+         RETURNING t.id, (t.{col} IS NOT NULL AND t.{shadow} IS NULL), \
+                   (t.{col} IS NOT NULL AND {altered}), to_jsonb(t.{col})",
         shadow = quote_ident(&shadow)
     ))
     .bind(cursor)
@@ -1392,12 +1488,25 @@ pub async fn retype_batch_sized_in_tx(
     .await
     .map_err(AppError::internal)?;
     let rows = updated.len() as u64;
-    let last = updated.iter().map(|(id, _, _)| *id).max().or(cursor);
-    let nulled: Vec<(Uuid, Value)> = updated
-        .into_iter()
-        .filter(|(_, n, _)| *n)
-        .map(|(id, _, v)| (id, v))
-        .collect();
+    let last = updated.iter().map(|(id, _, _, _)| *id).max().or(cursor);
+    let mut nulled: Vec<(Uuid, Value)> = Vec::new();
+    let mut replaced: Vec<(Uuid, Value)> = Vec::new();
+    for (id, is_nulled, is_altered, value) in updated {
+        if is_nulled {
+            nulled.push((id, value));
+        } else if is_altered {
+            replaced.push((id, value));
+        }
+    }
+    if let Some(ring) = ring {
+        let event = ArchiveEvent {
+            reason: ArchiveReason::ValueReplaced,
+            ..event.clone()
+        };
+        for chunk in replaced.chunks(500) {
+            recovery_archive::insert_batch(tx, ring, &event, chunk).await?;
+        }
+    }
     if !nulled.is_empty() {
         let ring = ring.ok_or(AppError::Conflict(recovery_archive::ARCHIVE_KEY_MISSING))?;
         for chunk in nulled.chunks(500) {
@@ -1420,37 +1529,73 @@ pub async fn retype_catch_up_in_tx(
     ring: Option<&KeyRing>,
     event: &ArchiveEvent<'_>,
     row: &FieldRow,
+    conv: &Conversion,
     suffix: &str,
 ) -> Result<u64, AppError> {
     let (shadow, _) = shadow_names(suffix);
     let table = row.table();
     let col = row.column();
     let shadow_q = quote_ident(&shadow);
+    let altered = match ring {
+        Some(_) => {
+            conv.altered(
+                tx,
+                &format!("t.{col}"),
+                &format!("t.{shadow_q}"),
+                row.options.as_ref(),
+            )
+            .await?
+        }
+        None => None,
+    }
+    .unwrap_or_else(|| "false".to_owned());
+    let replaced_event = ArchiveEvent {
+        reason: ArchiveReason::ValueReplaced,
+        ..event.clone()
+    };
     lock_table_share_in_tx(tx, row).await?;
     let mut archived = 0;
     let mut cursor: Option<Uuid> = None;
     loop {
-        let batch: Vec<(Uuid, Option<Value>)> = sqlx::query_as(&format!(
+        // A replaced value its batch archived is archived again only when the
+        // record was written since.
+        let batch: Vec<(Uuid, Option<Value>, bool)> = sqlx::query_as(&format!(
             "WITH b AS (SELECT id FROM {table} WHERE ($1::uuid IS NULL OR id > $1) \
                         ORDER BY id LIMIT $2) \
-             SELECT t.id, CASE WHEN t.{col} IS NOT NULL AND t.{shadow_q} IS NULL \
-                           THEN to_jsonb(t.{col}) END \
-             FROM {table} t JOIN b ON b.id = t.id ORDER BY t.id"
+             SELECT t.id, \
+                    CASE WHEN t.{col} IS NOT NULL AND (t.{shadow_q} IS NULL OR (({altered}) \
+                              AND (a.id IS NULL OR t.modified_at >= a.archived_at))) \
+                         THEN to_jsonb(t.{col}) END, \
+                    t.{shadow_q} IS NOT NULL \
+             FROM {table} t JOIN b ON b.id = t.id \
+             LEFT JOIN recovery_archive a ON a.run_ref = $3 AND a.record_id = t.id \
+             ORDER BY t.id"
         ))
         .bind(cursor)
         .bind(FIELD_CHANGE_BATCH)
+        .bind(event.run_ref)
         .fetch_all(&mut **tx)
         .await
         .map_err(AppError::internal)?;
-        let Some((last, _)) = batch.last() else {
+        let Some((last, _, _)) = batch.last() else {
             break;
         };
         cursor = Some(*last);
         let scanned = batch.len();
-        let pending: Vec<(Uuid, Value)> = batch
-            .into_iter()
-            .filter_map(|(id, v)| v.map(|v| (id, v)))
-            .collect();
+        let mut pending: Vec<(Uuid, Value)> = Vec::new();
+        let mut replaced: Vec<(Uuid, Value)> = Vec::new();
+        for (id, value, converted) in batch {
+            match value {
+                Some(value) if converted => replaced.push((id, value)),
+                Some(value) => pending.push((id, value)),
+                None => {}
+            }
+        }
+        if let Some(ring) = ring {
+            for chunk in replaced.chunks(500) {
+                recovery_archive::insert_batch(tx, ring, &replaced_event, chunk).await?;
+            }
+        }
         if !pending.is_empty() {
             let ring = ring.ok_or(AppError::Conflict(recovery_archive::ARCHIVE_KEY_MISSING))?;
             for chunk in pending.chunks(500) {
@@ -1462,8 +1607,15 @@ pub async fn retype_catch_up_in_tx(
         }
     }
     if let Some(run_id) = event.run_ref {
-        let still_lost = format!("t.{col} IS NOT NULL AND t.{shadow_q} IS NULL");
+        let still_lost = format!("t.{col} IS NOT NULL AND (t.{shadow_q} IS NULL OR ({altered}))");
         prune_run_archive(tx, run_id, row, &still_lost).await?;
+    }
+    if ring.is_some()
+        && let Some(back) = conv
+            .returned(tx, &format!("t.{shadow_q}"), row.options.as_ref())
+            .await?
+    {
+        recovery_archive::digest_event(tx, event, &table, &back).await?;
     }
     Ok(archived)
 }

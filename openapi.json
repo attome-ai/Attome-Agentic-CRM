@@ -181091,7 +181091,7 @@
         "description": "One source this feed aggregates. The wire value (`kind` filter and each\nentry's own `kind` field) is this variant's snake_case name.",
         "enum": [
           "metadata",
-          "bundle",
+          "changeset",
           "query",
           "workflow",
           "dashboard",

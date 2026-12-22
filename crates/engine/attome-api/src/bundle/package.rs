@@ -604,7 +604,114 @@ pub async fn mark_installed(
                 .map_err(attome_types::AppError::internal)?;
         }
     }
-    for (kind, key, mode) in &locks {
+    set_locks(tx, &locks).await?;
+    Ok(locks.len())
+}
+
+/// After the changeset that installed a package version was undone: closes
+/// that install and lets the version it replaced, if any, stand again.
+pub(crate) async fn install_undone(
+    tx: &mut attome_db::Tx<'_>,
+    changeset: uuid::Uuid,
+) -> Result<(), attome_types::AppError> {
+    let closed: Option<(uuid::Uuid, String, serde_json::Value)> = sqlx::query_as(
+        "UPDATE package_install SET uninstalled_at = now(), data_choice = 'undone' \
+          WHERE changeset_id = $1 AND installed_at IS NOT NULL AND uninstalled_at IS NULL \
+          RETURNING plan_ref, package_id, locks",
+    )
+    .bind(changeset)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(attome_types::AppError::internal)?;
+    let Some((install, package_id, locks)) = closed else {
+        return Ok(());
+    };
+    let earlier: Option<serde_json::Value> = sqlx::query_scalar(
+        "UPDATE package_install SET uninstalled_at = NULL, data_choice = NULL \
+          WHERE plan_ref = (SELECT plan_ref FROM package_install \
+                             WHERE package_id = $1 AND plan_ref <> $2 \
+                               AND data_choice = 'upgraded' \
+                             ORDER BY uninstalled_at DESC LIMIT 1) \
+          RETURNING locks",
+    )
+    .bind(&package_id)
+    .bind(install)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(attome_types::AppError::internal)?;
+    replace_locks(tx, locks, earlier).await
+}
+
+/// After an undo of `changeset` was itself undone: the package version it
+/// installed stands again.
+pub(crate) async fn install_standing(
+    tx: &mut attome_db::Tx<'_>,
+    changeset: uuid::Uuid,
+) -> Result<(), attome_types::AppError> {
+    let reopened: Option<(uuid::Uuid, String, serde_json::Value)> = sqlx::query_as(
+        "SELECT plan_ref, package_id, locks FROM package_install \
+          WHERE changeset_id = $1 AND data_choice = 'undone'",
+    )
+    .bind(changeset)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(attome_types::AppError::internal)?;
+    let Some((install, package_id, locks)) = reopened else {
+        return Ok(());
+    };
+    let earlier: Option<serde_json::Value> = sqlx::query_scalar(
+        "UPDATE package_install SET uninstalled_at = now(), data_choice = 'upgraded' \
+          WHERE package_id = $1 AND installed_at IS NOT NULL AND uninstalled_at IS NULL \
+          RETURNING locks",
+    )
+    .bind(&package_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(attome_types::AppError::internal)?;
+    sqlx::query(
+        "UPDATE package_install SET uninstalled_at = NULL, data_choice = NULL \
+          WHERE plan_ref = $1",
+    )
+    .bind(install)
+    .execute(&mut **tx)
+    .await
+    .map_err(attome_types::AppError::internal)?;
+    replace_locks(
+        tx,
+        earlier.unwrap_or_else(|| serde_json::json!([])),
+        Some(locks),
+    )
+    .await
+}
+
+/// Takes the locks `old` set away and sets those of `new`.
+async fn replace_locks(
+    tx: &mut attome_db::Tx<'_>,
+    old: serde_json::Value,
+    new: Option<serde_json::Value>,
+) -> Result<(), attome_types::AppError> {
+    let old: Vec<PackageLock> =
+        serde_json::from_value(old).map_err(attome_types::AppError::internal)?;
+    let new: Vec<PackageLock> = match new {
+        Some(new) => serde_json::from_value(new).map_err(attome_types::AppError::internal)?,
+        None => Vec::new(),
+    };
+    for (kind, key, _) in &old {
+        sqlx::query("DELETE FROM metadata_lock WHERE object_kind = $1 AND object_key = $2")
+            .bind(kind)
+            .bind(key)
+            .execute(&mut **tx)
+            .await
+            .map_err(attome_types::AppError::internal)?;
+    }
+    set_locks(tx, &new).await
+}
+
+async fn set_locks(
+    tx: &mut attome_db::Tx<'_>,
+    locks: &[PackageLock],
+) -> Result<(), attome_types::AppError> {
+    for (kind, key, mode) in locks {
         sqlx::query(
             "INSERT INTO metadata_lock (object_kind, object_key, mode, set_by_layer) \
              VALUES ($1, $2, $3, 'product') \
@@ -618,7 +725,7 @@ pub async fn mark_installed(
         .await
         .map_err(attome_types::AppError::internal)?;
     }
-    Ok(locks.len())
+    Ok(())
 }
 
 /// T8-T3: one property an upgrade cannot merge on its own: the package's

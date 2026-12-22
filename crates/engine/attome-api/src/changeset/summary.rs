@@ -499,6 +499,12 @@ fn data_step_sentence(c: &Ctx<'_>) -> String {
                 })
                 .unwrap_or_default()
         ),
+        Some("restore") => format!(
+            "Put back the values of \"{}\" that changeset {} replaced, where nobody edited them \
+             since {BYPASS}.",
+            js(c.t("entity")),
+            js(c.a("changeset_id"))
+        ),
         Some("copy") => format!(
             "Copy {} into {}{} {BYPASS}.",
             f(c.a("from")),

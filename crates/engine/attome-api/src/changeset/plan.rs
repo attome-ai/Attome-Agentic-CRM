@@ -1212,15 +1212,16 @@ impl<'a> Fold<'a> {
                 });
             }
             // A22-T4: every data step kind runs: `split` (A1-T8), `copy`,
-            // `set_default`, `map_values` and `convert`.
+            // `set_default`, `map_values` and `convert`; `restore` is what an
+            // undo carries (`super::undo`).
             Op::DataStep => {
                 if !matches!(
                     op.arg("kind").and_then(Value::as_str),
-                    Some("split" | "copy" | "set_default" | "map_values" | "convert")
+                    Some("split" | "copy" | "set_default" | "map_values" | "convert" | "restore")
                 ) {
                     return Err(format!(
                         "operation {} (data_step): op_not_supported: the data step kinds are `split`, `copy`, `set_default`, \
-                         `map_values` and `convert`",
+                         `map_values`, `convert` and `restore`",
                         op.seq
                     ));
                 }
@@ -1292,6 +1293,10 @@ pub struct PlannedOp {
     pub reason: Option<String>,
     /// Phase 1 criteria: a contract operation, or a field made required.
     pub risky: bool,
+    /// What an undo of the changeset would leave in place, when it cannot
+    /// take all of this operation back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub undo_leaves: Option<String>,
 }
 
 /// One (changeset, phase)'s plan.
@@ -1864,6 +1869,7 @@ pub async fn plan(
         return Err(AppError::Validation(problems.join("; ")));
     }
 
+    let keeps_values = attome_core::recovery_archive::ring(state.base.config.as_ref()).is_some();
     let db = &state.base.db_migrator;
     let mut conn = db.acquire().await.map_err(AppError::internal)?;
 
@@ -2135,6 +2141,10 @@ pub async fn plan(
                     phase,
                     target: Value::Object(op.target.clone()),
                     risky: risky(op),
+                    undo_leaves: (doc.layer != Layer::Platform)
+                        .then(|| super::undo::stays(op, keeps_values))
+                        .flatten()
+                        .map(str::to_owned),
                     action,
                     reason,
                 });

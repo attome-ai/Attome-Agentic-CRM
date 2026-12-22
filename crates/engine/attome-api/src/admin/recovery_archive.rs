@@ -79,7 +79,7 @@ pub(super) struct ArchiveFilter {
     entity: Option<String>,
     /// Field logical name (as archived).
     field: Option<String>,
-    /// `field_deleted | conversion_nulled`.
+    /// `field_deleted | conversion_nulled | value_replaced`.
     reason: Option<String>,
     /// Include restored rows (default false).
     #[serde(default)]
@@ -176,7 +176,7 @@ pub(super) async fn list_archive(
         && recovery_archive::ArchiveReason::parse(r).is_none()
     {
         return Err(AppError::Validation(
-            "reason: must be field_deleted or conversion_nulled".into(),
+            "reason: must be field_deleted, conversion_nulled or value_replaced".into(),
         ));
     }
     let PageWindow {
@@ -588,6 +588,7 @@ pub(super) async fn restore_field(
         let ids: Vec<Uuid> = sqlx::query_scalar(
             "SELECT id FROM recovery_archive \
              WHERE entity_logicalname = $1 AND field_logicalname = $2 AND restored_at IS NULL \
+               AND reason <> 'value_replaced' \
                AND expires_at > now() AND ($3::timestamptz IS NULL OR archived_at >= $3) \
                AND ($4::uuid IS NULL OR id > $4) \
              ORDER BY id LIMIT 500",
@@ -615,6 +616,7 @@ pub(super) async fn restore_field(
     counts.remaining = sqlx::query_scalar(
         "SELECT COUNT(*) FROM recovery_archive \
          WHERE entity_logicalname = $1 AND field_logicalname = $2 AND restored_at IS NULL \
+           AND reason <> 'value_replaced' \
            AND expires_at > now() AND ($3::timestamptz IS NULL OR archived_at >= $3) \
            AND ($4::uuid IS NULL OR id > $4)",
     )

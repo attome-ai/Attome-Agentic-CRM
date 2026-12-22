@@ -23,6 +23,10 @@
 //! pausing and cancelling go through `/api/v1/admin/data-step-runs/{id}`.
 //! Rows are written directly, as the other data step runs write theirs,
 //! with `row_version` raised; business rules and workflows do not run.
+//!
+//! Each value a batch replaces goes to the recovery archive in the same
+//! transaction (when the deployment has an archive key), so an undo of the
+//! changeset puts it back ([`super::restore_step`]).
 
 use attome_core::{EngineState, FieldType, quote_ident};
 use attome_metadata::provision::field_change as fc;
@@ -390,6 +394,20 @@ pub(crate) async fn continue_fill(state: &EngineState, run: &fc::RunRow) -> Resu
         )),
         _ => None,
     };
+    // What the step replaces is kept for an undo, when there is a key to
+    // seal it with.
+    let ring = attome_core::recovery_archive::ring(state.base.config.as_ref());
+    let kept_update = format!(
+        "{update} RETURNING new.id, COALESCE(to_jsonb(old.{target}), 'null'::jsonb), \
+                  COALESCE(md5(new.{target}::text), '')"
+    );
+    let field = {
+        let mut tx = attome_db::tx::begin(db).await?;
+        let (entity_id, attribute_id) = fc::resolve_field(&mut tx, &plan.entity, &plan.target)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        fc::lock_field_in_tx(&mut tx, entity_id, attribute_id).await?
+    };
     let mut cursor = run.cursor;
     loop {
         if fc::run_stopped(db, run.id).await? {
@@ -406,17 +424,35 @@ pub(crate) async fn continue_fill(state: &EngineState, run: &fc::RunRow) -> Resu
         .fetch_all(&mut *tx)
         .await
         .map_err(AppError::internal)?;
-        let mut query = sqlx::query(&update).bind(&ids);
-        if plan.kind == "map_values" {
-            query = query.bind(&olds).bind(&news);
-        } else if plan.source.is_none() {
-            query = query.bind(plan.value.as_deref());
-        }
-        let written = query
-            .execute(&mut *tx)
-            .await
-            .map_err(AppError::internal)?
-            .rows_affected();
+        let written = match ring {
+            Some(ring) => {
+                let mut query = sqlx::query_as(&kept_update).bind(&ids);
+                if plan.kind == "map_values" {
+                    query = query.bind(&olds).bind(&news);
+                } else if plan.source.is_none() {
+                    query = query.bind(plan.value.as_deref());
+                }
+                let replaced: Vec<(Uuid, Value, String)> = query
+                    .fetch_all(&mut *tx)
+                    .await
+                    .map_err(AppError::internal)?;
+                keep_replaced(&mut tx, ring, run, &field, &replaced).await?;
+                replaced.len() as u64
+            }
+            None => {
+                let mut query = sqlx::query(&update).bind(&ids);
+                if plan.kind == "map_values" {
+                    query = query.bind(&olds).bind(&news);
+                } else if plan.source.is_none() {
+                    query = query.bind(plan.value.as_deref());
+                }
+                query
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(AppError::internal)?
+                    .rows_affected()
+            }
+        };
         let unmapped: i64 = match &unmapped_sql {
             Some(sql) => sqlx::query_scalar(sql)
                 .bind(&ids)
@@ -447,6 +483,35 @@ pub(crate) async fn continue_fill(state: &EngineState, run: &fc::RunRow) -> Resu
     fc::finish_run(&mut conn, run.id, None).await?;
     tracing::info!(run_id = %run.id, kind = %plan.kind, entity = %plan.entity, "data step: finished");
     Ok(())
+}
+
+/// Archives the values one batch replaced, each with the digest of the value
+/// now in its place.
+async fn keep_replaced(
+    tx: &mut attome_db::Tx<'_>,
+    ring: &attome_config::KeyRing,
+    run: &fc::RunRow,
+    field: &fc::FieldRow,
+    replaced: &[(Uuid, Value, String)],
+) -> Result<(), AppError> {
+    let event = fc::archive_event(
+        attome_core::recovery_archive::ArchiveReason::ValueReplaced,
+        field,
+        run.changeset_id.zip(run.op_seq),
+        Some(run.id),
+    );
+    for chunk in replaced.chunks(500) {
+        let values: Vec<(Uuid, Value)> = chunk
+            .iter()
+            .map(|(id, value, _)| (*id, value.clone()))
+            .collect();
+        attome_core::recovery_archive::insert_batch(tx, ring, &event, &values).await?;
+    }
+    let (ids, digests): (Vec<Uuid>, Vec<String>) = replaced
+        .iter()
+        .map(|(id, _, digest)| (*id, digest.clone()))
+        .unzip();
+    attome_core::recovery_archive::set_new_digests(tx, run.id, &ids, &digests).await
 }
 
 #[cfg(test)]

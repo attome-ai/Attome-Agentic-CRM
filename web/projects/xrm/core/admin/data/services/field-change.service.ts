@@ -130,8 +130,8 @@ export type AbandonedFieldRun = ApiComponents['schemas']['AbandonedFieldRun'];
 /** Y12-T5: a data step run's progress. */
 export type DataStepRunStatus = ApiComponents['schemas']['DataStepRunStatus'];
 
-/** `field_deleted | conversion_nulled`. */
-export const ARCHIVE_REASONS = ['field_deleted', 'conversion_nulled'] as const;
+/** `field_deleted | conversion_nulled | value_replaced`. */
+export const ARCHIVE_REASONS = ['field_deleted', 'conversion_nulled', 'value_replaced'] as const;
 export type ArchiveReason = typeof ARCHIVE_REASONS[number];
 
 /** One archived value's row (the value itself is not listed); `reason` is an `ArchiveReason`. */

@@ -572,6 +572,7 @@ pub fn routes() -> Router<EngineState> {
         .merge(super::rollout_status::routes())
         .merge(super::backup::routes())
         .merge(super::promotion::routes())
+        .merge(super::undo::routes())
 }
 
 #[derive(utoipa::OpenApi)]
@@ -589,6 +590,7 @@ pub fn openapi_fragment() -> utoipa::openapi::OpenApi {
     doc.merge(super::rollout_status::openapi_fragment());
     doc.merge(super::backup::openapi_fragment());
     doc.merge(super::promotion::openapi_fragment());
+    doc.merge(super::undo::openapi_fragment());
     doc
 }
 

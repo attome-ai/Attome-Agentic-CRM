@@ -3147,7 +3147,7 @@ export const xrmEnRest = {
       field: 'Field',
       allFields: 'All fields',
       reason: 'Why',
-      reasons: { field_deleted: 'Field deleted', conversion_nulled: 'Emptied by a type change' },
+      reasons: { field_deleted: 'Field deleted', conversion_nulled: 'Emptied by a type change', value_replaced: 'Replaced by a changeset' },
       record: 'Record',
       archivedAt: 'Saved on',
       expiresAt: 'Kept until',

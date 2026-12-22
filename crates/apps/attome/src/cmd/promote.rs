@@ -21,6 +21,12 @@
 //! folder does not have blocks the plan: `attome config pull` it into the
 //! folder, or replace it with `--replace-local`.
 //!
+//! After the apply it checks the target: the server is ready, nothing is left
+//! to change, every entity the change touched can be read, and the customer
+//! tests pass. A failure is reported with the command that takes the change
+//! back (`attome promote undo`, [`super::promote_undo`]); nothing is undone
+//! on its own.
+//!
 //! `--only` (A22-T3) promotes the named entities with their fields, the
 //! entities their lookups need, their queries, views, relationships, rules
 //! and state models, and the forms, pages and flows built on them, and
@@ -202,6 +208,13 @@ async fn promote(args: &PromoteArgs) -> Result<Value, String> {
     if !release::applicable(&shown) {
         return Err("not promoted: the plan has blocked entries".to_owned());
     }
+    if shown["blocking_tests"] == 0 {
+        println!(
+            "no blocking customer test guards {}: only the plan's own checks stand in the way of a \
+             broken change",
+            args.to
+        );
+    }
     if args.copy.is_none() {
         println!("not tested on a copy; --copy <target> applies it to one first");
     }
@@ -270,11 +283,39 @@ async fn promote(args: &PromoteArgs) -> Result<Value, String> {
     println!("{}: {}", args.to, applied.line());
     report["changeset"] = planned["changeset"]["id"].clone();
     report["apply"] = applied.json();
+    if matches!(applied, release::Applied::Done { .. }) {
+        let left = release::plan(&url, &auth, &configuration, args.allow, true).await?;
+        let mut problems = release::check(&url, &auth, &planned).await;
+        if !release::settled(&left) {
+            problems.push(format!(
+                "it still differs from the folder\n{}",
+                release::summary(&left)
+            ));
+        }
+        report["problems"] = json!(problems);
+        if problems.is_empty() {
+            println!(
+                "checked: ready, nothing left to change, its entities and customer tests pass"
+            );
+        } else {
+            // Told, never undone here: an undo could take new work with it.
+            println!(
+                "CHECK FAILED on {to}: the change is applied, but\n  {}\nTo take it back: attome \
+                 promote undo --to {to} --changeset {}",
+                problems.join("\n  "),
+                planned["changeset"]["id"].as_str().unwrap_or_default(),
+                to = args.to,
+            );
+        }
+    }
     Ok(report)
 }
 
 /// `attome promote`.
 pub fn run(args: &[String]) -> Result<(), String> {
+    if args.first().is_some_and(|word| word == "undo") {
+        return crate::cmd::promote_undo::run(&args[1..]);
+    }
     let args = parse(args)?;
     if args.yes {
         crate::cmd::output::confirm(
@@ -294,6 +335,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
         std::fs::write(path, text + "\n")
             .map_err(|error| format!("write {}: {error}", path.display()))?;
         println!("report: {}", path.display());
+    }
+    if report["problems"].as_array().is_some_and(|p| !p.is_empty()) {
+        return Err("applied, but the check after it failed".to_owned());
     }
     Ok(())
 }

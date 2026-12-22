@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::cmd::config_cmd::{BUNDLE_FILE, OBJECTS_DIR, send};
+use crate::cmd::config_cmd::{BUNDLE_FILE, OBJECTS_DIR, call, send};
 use crate::cmd::login::Auth;
 
 /// How long an apply, or the backup before it, may take before the command
@@ -231,14 +231,18 @@ fn target_text(target: &Value) -> String {
 /// One planned operation as a line. Pure.
 fn line(op: &Value) -> String {
     format!(
-        "  {} {}{}",
+        "  {} {}{}{}",
         op["op"].as_str().unwrap_or("?"),
         target_text(&op["target"]),
         if op["risky"] == true {
             "  [check this one]"
         } else {
             ""
-        }
+        },
+        op["undo_leaves"]
+            .as_str()
+            .map(|left| format!("  [undo: {left}]"))
+            .unwrap_or_default()
     )
 }
 
@@ -453,6 +457,57 @@ pub(crate) async fn apply(
         }
     }
     Ok(Applied::Done { backup })
+}
+
+/// Checks a deployment after `planned` was applied: it is ready, the
+/// entities the change touched can be read, and the customer tests pass.
+/// Answers what is wrong; a check that cannot run is wrong too.
+pub(crate) async fn check(url: &str, auth: &Auth, planned: &Value) -> Vec<String> {
+    let mut problems = Vec::new();
+    if let Err(error) = call(url, auth, reqwest::Method::GET, "/health/ready").await {
+        problems.push(format!("it is not ready: {error}"));
+    }
+    let entities: BTreeSet<&str> = operations(planned)
+        .iter()
+        .filter(|(phase, op)| *phase == "expand" && op["action"] != "noop")
+        .filter_map(|(_, op)| op["target"]["entity"].as_str())
+        .collect();
+    let gone: BTreeSet<&str> = operations(planned)
+        .iter()
+        .filter(|(_, op)| op["op"] == "retire_entity")
+        .filter_map(|(_, op)| op["target"]["entity"].as_str())
+        .collect();
+    for entity in entities.difference(&gone) {
+        let path = format!("/api/v1/{entity}?page_size=1");
+        if let Err(error) = call(url, auth, reqwest::Method::GET, &path).await {
+            problems.push(format!("reading {entity} failed: {error}"));
+        }
+    }
+    match call(
+        url,
+        auth,
+        reqwest::Method::POST,
+        "/api/v1/admin/customer-tests/run-all",
+    )
+    .await
+    {
+        Ok(run) => problems.extend(
+            run["results"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|result| result["passed"] != true)
+                .map(|result| {
+                    format!(
+                        "customer test {} failed: {}",
+                        result["name"].as_str().unwrap_or("?"),
+                        result["failures"]
+                    )
+                }),
+        ),
+        Err(error) => problems.push(format!("the customer tests did not run: {error}")),
+    }
+    problems
 }
 
 impl Applied {

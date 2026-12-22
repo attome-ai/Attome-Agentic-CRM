@@ -1327,6 +1327,7 @@ pub async fn run_field_run(state: &EngineState, run_id: Uuid) -> Result<(), AppE
         "copy" | "set_default" | "map_values" | "convert" => {
             crate::admin::fill_steps::continue_fill(state, &run).await
         }
+        "restore" => crate::admin::restore_step::continue_restore(state, &run).await,
         other => Err(AppError::internal(format!(
             "field run {run_id}: kind {other} has no executor in this release"
         ))),
@@ -1520,7 +1521,7 @@ async fn continue_retype(state: &EngineState, run: &fc::RunRow) -> Result<(), Ap
         run_op(run),
         Some(run.id),
     );
-    let caught_up = fc::retype_catch_up_in_tx(&mut tx, ring, &event, &row, &suffix).await?;
+    let caught_up = fc::retype_catch_up_in_tx(&mut tx, ring, &event, &row, &conv, &suffix).await?;
     attome_core::acquire_metadata_write_lock(&mut tx).await?;
     fc::retype_swap_in_tx(&mut tx, &row, &conv, &suffix).await?;
     fc::advance_run(&mut tx, run.id, cursor, 0, 0, caught_up).await?;

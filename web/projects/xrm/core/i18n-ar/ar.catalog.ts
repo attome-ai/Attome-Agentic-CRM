@@ -5021,7 +5021,7 @@ export const xrmAr = {
       field: 'الحقل',
       allFields: 'كل الحقول',
       reason: 'السبب',
-      reasons: { field_deleted: 'حقل محذوف', conversion_nulled: 'أُفرغ بسبب تغيير النوع' },
+      reasons: { field_deleted: 'حقل محذوف', conversion_nulled: 'أُفرغ بسبب تغيير النوع', value_replaced: 'استبدلته مجموعة تغييرات' },
       record: 'السجل',
       archivedAt: 'حُفظ في',
       expiresAt: 'محفوظ حتى',

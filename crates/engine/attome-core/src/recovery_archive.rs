@@ -62,6 +62,9 @@ pub const PURGE_BATCH: i64 = 5_000;
 pub enum ArchiveReason {
     FieldDeleted,
     ConversionNulled,
+    /// A data step or a type change wrote another value over it; an undo of
+    /// the changeset puts it back.
+    ValueReplaced,
 }
 
 impl ArchiveReason {
@@ -69,13 +72,18 @@ impl ArchiveReason {
         match self {
             Self::FieldDeleted => "field_deleted",
             Self::ConversionNulled => "conversion_nulled",
+            Self::ValueReplaced => "value_replaced",
         }
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        [Self::FieldDeleted, Self::ConversionNulled]
-            .into_iter()
-            .find(|r| r.as_str() == value)
+        [
+            Self::FieldDeleted,
+            Self::ConversionNulled,
+            Self::ValueReplaced,
+        ]
+        .into_iter()
+        .find(|r| r.as_str() == value)
     }
 }
 
@@ -223,7 +231,8 @@ pub async fn insert_batch(
     // A re-archive never shortens a row's retention.
     let conflict = if event.run_ref.is_some() {
         "ON CONFLICT (run_ref, record_id) WHERE run_ref IS NOT NULL \
-         DO UPDATE SET value_enc = EXCLUDED.value_enc, archived_at = now(), \
+         DO UPDATE SET value_enc = EXCLUDED.value_enc, reason = EXCLUDED.reason, \
+                       archived_at = now(), \
                        expires_at = GREATEST(recovery_archive.expires_at, EXCLUDED.expires_at)"
     } else {
         "ON CONFLICT ON CONSTRAINT uq_core_recovery_archive_event DO NOTHING"
@@ -299,6 +308,57 @@ pub async fn get_with_value(
         .await
         .map_err(AppError::internal)?;
     Ok(row.map(|r| (r.row, r.value_enc)))
+}
+
+/// Notes for every value `event`'s change archived what its record holds once
+/// the change is taken back unedited: `value` is that text, an SQL
+/// expression over the record `t` of `table`, both built from metadata.
+/// Nothing for a change outside a changeset, which nothing undoes.
+pub async fn digest_event(
+    conn: &mut PgConnection,
+    event: &ArchiveEvent<'_>,
+    table: &str,
+    value: &str,
+) -> Result<(), AppError> {
+    let Some((changeset, seq)) = event.op else {
+        return Ok(());
+    };
+    sqlx::query(&format!(
+        "UPDATE recovery_archive a SET new_digest = COALESCE(md5(({value})::text), '') \
+           FROM {table} t \
+          WHERE a.changeset_id = $1 AND a.op_seq = $2 AND a.attribute_id = $3 \
+            AND a.run_ref IS NOT DISTINCT FROM $4 AND t.id = a.record_id"
+    ))
+    .bind(changeset)
+    .bind(seq)
+    .bind(event.attribute_id)
+    .bind(event.run_ref)
+    .execute(&mut *conn)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(())
+}
+
+/// Notes what replaced each value `run` just archived, as the digest of its
+/// text (`''` for no value), so an undo can tell a value edited since.
+pub async fn set_new_digests(
+    conn: &mut PgConnection,
+    run: Uuid,
+    ids: &[Uuid],
+    digests: &[String],
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE recovery_archive a SET new_digest = r.digest \
+           FROM unnest($2::uuid[], $3::text[]) AS r(record_id, digest) \
+          WHERE a.run_ref = $1 AND a.record_id = r.record_id",
+    )
+    .bind(run)
+    .bind(ids)
+    .bind(digests)
+    .execute(&mut *conn)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(())
 }
 
 /// Marks one row restored (idempotent: an already restored row is left).
@@ -474,7 +534,11 @@ mod tests {
 
     #[test]
     fn reasons_round_trip() {
-        for r in [ArchiveReason::FieldDeleted, ArchiveReason::ConversionNulled] {
+        for r in [
+            ArchiveReason::FieldDeleted,
+            ArchiveReason::ConversionNulled,
+            ArchiveReason::ValueReplaced,
+        ] {
             assert_eq!(ArchiveReason::parse(r.as_str()), Some(r));
         }
     }

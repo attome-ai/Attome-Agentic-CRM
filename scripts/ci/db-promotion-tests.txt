@@ -16,3 +16,6 @@
 -p attome-testapp --test package_install
 -p attome-testapp --test package_upgrade
 -p attome-testapp --test package_catalogue
+-p attome-api --test changeset_replay
+-p attome-core --lib recovery_archive
+-p attome-metadata --lib field_change

@@ -45,6 +45,8 @@ pub(crate) mod refactor_child;
 /// Y12-T11: rehearse a field change on the copy database.
 mod rehearse;
 mod release_report;
+/// The changeset undo's data step: archived values back in place.
+pub(crate) mod restore_step;
 /// A1-T7: the "free on creation" set of an entity.
 mod scaffold;
 
