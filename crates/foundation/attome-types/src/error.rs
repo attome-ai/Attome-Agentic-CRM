@@ -145,7 +145,7 @@ pub enum AppError {
     /// model is single-tenant/on-premise (D-002), so there's no multi-tenant
     /// traffic for stealth to protect, and an unnamed 404 was a real,
     /// ongoing support cost for enterprise API integrators.
-    #[error("module '{0}' is not included in your license")]
+    #[error("module '{0}' is turned off; an administrator can turn it on in Module Management")]
     FeatureHidden(String),
 
     #[error("rate limit exceeded")]
@@ -879,7 +879,7 @@ mod tests {
         assert_eq!(body["error"], "feature_hidden");
         assert_eq!(
             body["message"],
-            "module 'advanced_audit' is not included in your license"
+            "module 'advanced_audit' is turned off; an administrator can turn it on in Module Management"
         );
     }
 

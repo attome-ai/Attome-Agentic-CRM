@@ -255,7 +255,9 @@ fn widget_error(error: &AppError) -> WidgetError {
         AppError::FeatureHidden(module) => (
             403,
             "feature_hidden",
-            format!("module '{module}' is not included in your license"),
+            format!(
+                "module '{module}' is turned off; an administrator can turn it on in Module Management"
+            ),
         ),
         _ => (500, "internal_error", "internal error".to_owned()),
     };

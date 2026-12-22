@@ -78,8 +78,10 @@ every key.
   they would create, change, retire or be blocked by there, without applying anything.
 - **Applying an upgrade**: from the installed binary, `attome upgrade apply --manifest <file>
   --new-binary <path> --restart <command> --ready-url <url> --base-url <url> --admin-key-file
-  <path> --no-role-key-file <path> --yes`. The restart command receives the binary to start in
-  `ATTOME_BINARY`. After the restart it checks the migration count, the audit chain, a first page of
+  <path> --no-role-key-file <path> --yes`. `--new-binary` is the `attome` binary unpacked from the
+  release archive: apply accepts it when its SHA-256 is one the signed manifest lists (from v0.1.2
+  on; for v0.1.1 pass `--allow-unsigned --reason <text>`, which is logged). The restart command
+  receives the binary to start in `ATTOME_BINARY`. After the restart it checks the migration count, the audit chain, a first page of
   up to 50 entities, sampled encrypted values, metadata drift, and that the no-role key is refused,
   then stores a signed report and marks the upgrade verified or failed. It needs
   `ops.drill_signing_key_path`, a manifest with `migration_count`, and a key made by an account with

@@ -59,25 +59,36 @@ jobs:
           dl="$RUNNER_TEMP/release"
           mkdir -p "$dl"
           gh release download "$TAG" --dir "$dl" --pattern 'attome-*.sha256' \
-            --pattern 'attome-linux-x86_64.tar.gz'
-          (cd "$dl" && sha256sum -c attome-linux-x86_64.tar.gz.sha256)
+            --pattern 'attome-linux-x86_64.tar.gz' --pattern 'attome-windows-x86_64.zip'
+          (cd "$dl" && sha256sum -c attome-linux-x86_64.tar.gz.sha256 \
+            attome-windows-x86_64.zip.sha256)
           artifacts=$(for f in "$dl"/attome-*.sha256; do
               jq -n --arg name "$(basename "$f" .sha256)" --arg sha256 "$(cut -c1-64 "$f")" \
                 '{name: $name, sha256: $sha256}'
             done | jq -s 'sort_by(.name)')
 
-          jq -n --arg v "$version" --arg from "$from" --argjson n "$migrations" \
-            --argjson artifacts "$artifacts" \
-            '{schema: "attome-release-manifest/v1", version: $v, min_from_version: $from,
-              max_skip_minor: 1, requires_pause: false, migration_count: $n,
-              deprecated: [], contract_sql: [], artifacts: $artifacts, impact: []}' \
-            > "$RUNNER_TEMP/manifest.json"
-          cat "$RUNNER_TEMP/manifest.json"
-
-          mkdir -p "$RUNNER_TEMP/bin"
+          # The binary inside each archive: `upgrade apply --new-binary` is
+          # checked against these, as the release signs archives, not binaries.
+          mkdir -p "$RUNNER_TEMP/bin" "$RUNNER_TEMP/win"
           tar -xzf "$dl/attome-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/bin"
           bin=$(find "$RUNNER_TEMP/bin" -type f -name attome | head -n 1)
           [ -n "$bin" ] || { echo '::error::no attome binary in the Linux archive'; exit 1; }
+          unzip -q "$dl/attome-windows-x86_64.zip" -d "$RUNNER_TEMP/win"
+          exe=$(find "$RUNNER_TEMP/win" -type f -name attome.exe | head -n 1)
+          [ -n "$exe" ] || { echo '::error::no attome.exe in the Windows archive'; exit 1; }
+          binaries=$(jq -n \
+            --arg l "$(sha256sum "$bin" | cut -c1-64)" --arg w "$(sha256sum "$exe" | cut -c1-64)" \
+            '[{name: "attome-linux-x86_64.tar.gz", sha256: $l},
+              {name: "attome-windows-x86_64.zip", sha256: $w}]')
+
+          jq -n --arg v "$version" --arg from "$from" --argjson n "$migrations" \
+            --argjson artifacts "$artifacts" --argjson binaries "$binaries" \
+            '{schema: "attome-release-manifest/v1", version: $v, min_from_version: $from,
+              max_skip_minor: 1, requires_pause: false, migration_count: $n,
+              deprecated: [], contract_sql: [], artifacts: $artifacts, binaries: $binaries,
+              impact: []}' \
+            > "$RUNNER_TEMP/manifest.json"
+          cat "$RUNNER_TEMP/manifest.json"
           umask 077
           printf '%s' "$RELEASE_MANIFEST_KEY" > "$RUNNER_TEMP/release.key"
           "$bin" upgrade sign-manifest --in "$RUNNER_TEMP/manifest.json" \

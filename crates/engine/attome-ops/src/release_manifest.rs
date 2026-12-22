@@ -95,6 +95,12 @@ pub struct ReleaseManifest {
     pub contract_sql: Vec<ContractSql>,
     #[serde(default)]
     pub artifacts: Vec<Artifact>,
+    /// The `attome` binary inside each archive, named by its archive: what
+    /// `upgrade apply --new-binary` is checked against, since the release
+    /// signs the archives, not the binary (v0.1.0 -> v0.1.1 rehearsal). Left
+    /// out of the signed bytes when empty, so older manifests still verify.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub binaries: Vec<Artifact>,
     #[serde(default)]
     pub impact: Vec<Impact>,
 }
@@ -259,6 +265,7 @@ mod tests {
                 name: "attome-windows-x64.zip".into(),
                 sha256: "b".repeat(64),
             }],
+            binaries: Vec::new(),
             impact: vec![Impact {
                 module: "sales".into(),
                 en: "Splits move to the deal team".into(),
@@ -313,5 +320,20 @@ mod tests {
         bad.impact[0].ar = String::new();
         assert_eq!(check(&bad).len(), 3, "{:?}", check(&bad));
         assert!(sign(&bad, &key(7)).is_err());
+    }
+
+    /// The binary hashes are signed when present and left out of the signed
+    /// bytes when absent, so a manifest made before the field still verifies.
+    #[test]
+    fn binaries_are_signed_only_when_present() {
+        let without = canonical_json(&manifest()).unwrap();
+        assert!(!String::from_utf8(without).unwrap().contains("binaries"));
+        let mut with = manifest();
+        with.binaries.push(Artifact {
+            name: "attome-windows-x64.zip".into(),
+            sha256: "c".repeat(64),
+        });
+        let bytes = String::from_utf8(canonical_json(&with).unwrap()).unwrap();
+        assert!(bytes.contains("binaries") && bytes.contains(&"c".repeat(64)));
     }
 }

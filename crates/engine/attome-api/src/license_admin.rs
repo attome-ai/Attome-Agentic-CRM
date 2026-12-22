@@ -261,6 +261,8 @@ async fn module_usage(state: &EngineState) -> Option<std::collections::HashMap<&
 #[derive(Deserialize, ToSchema)]
 struct UpdateModuleConfiguration {
     enabled: bool,
+    /// Every module that is to be on: the list replaces the stored one, so a
+    /// module left out is turned off.
     modules: Vec<String>,
 }
 
@@ -345,7 +347,9 @@ async fn get_module_configuration(
 
 /// Turn modules on or off
 ///
-/// Turn modules on or off. Administrators only. Audited.
+/// Turn modules on or off. `modules` replaces the whole list of modules that
+/// are on: read it first and send every module to keep on, or the ones left
+/// out are turned off. Administrators only. Audited.
 #[utoipa::path(
     put,
     path = "/api/v1/admin/license/modules",

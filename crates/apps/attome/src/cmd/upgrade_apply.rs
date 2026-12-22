@@ -349,25 +349,32 @@ fn apply(args: &[String]) -> Result<ExitCode, String> {
     if !args.is_empty() || !yes {
         return Err(USAGE.to_owned());
     }
-    // AC7-T8: the new binary is the release's own, signed with the release
-    // key, before anything runs it; an override is logged with its reason.
-    let verified = crate::cmd::verify::check_file(
-        &crate::cmd::verify::System,
-        std::path::Path::new(&new_binary),
-        crate::cmd::verify::key_path(verify_key.as_deref()).as_deref(),
-    );
-    if crate::cmd::verify::decide(
-        &verified,
-        &new_binary,
-        unsigned_reason.as_deref(),
-        &crate::cmd::verify::install_dir(),
-    )? != 0
-    {
-        return Ok(ExitCode::from(REFUSED));
-    }
     let bytes = std::fs::read(&manifest).map_err(|error| format!("read {manifest}: {error}"))?;
     let release = verify_manifest(&bytes, crate::release_keys::RELEASE_PUBLIC_KEYS)
         .map_err(|error| format!("{manifest}: {error}"))?;
+    // AC7-T8: the new binary is the release's own before anything runs it:
+    // its SHA-256 is one the signed manifest lists for a release archive's
+    // binary, else `<binary>.sig` verifies with the release key; an override
+    // is logged with its reason.
+    let binary_sha256 = file_sha256(std::path::Path::new(&new_binary))?;
+    if let Some(listed) = listed_binary(&release, &binary_sha256) {
+        println!("verified: {new_binary} is the binary of {listed} in the signed manifest");
+    } else {
+        let verified = crate::cmd::verify::check_file(
+            &crate::cmd::verify::System,
+            std::path::Path::new(&new_binary),
+            crate::cmd::verify::key_path(verify_key.as_deref()).as_deref(),
+        );
+        if crate::cmd::verify::decide(
+            &verified,
+            &new_binary,
+            unsigned_reason.as_deref(),
+            &crate::cmd::verify::install_dir(),
+        )? != 0
+        {
+            return Ok(ExitCode::from(REFUSED));
+        }
+    }
     let migrations = release
         .migration_count
         .ok_or("the manifest names no migration_count, so the upgrade could not be verified")?;
@@ -490,6 +497,38 @@ fn record_failed(
         .block_on(rules::record_status(db, id, "started", "failed"))
         .map(|_| ())
         .map_err(|error| format!("record the outcome: {error}"))
+}
+
+/// Lowercase hex SHA-256 of the file at `path`, read in chunks.
+fn file_sha256(path: &std::path::Path) -> Result<String, String> {
+    use sha2::Digest;
+    use std::io::Read;
+    let mut file =
+        std::fs::File::open(path).map_err(|error| format!("read {}: {error}", path.display()))?;
+    let mut hasher = sha2::Sha256::new();
+    let mut buffer = vec![0u8; 1 << 16];
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|error| format!("read {}: {error}", path.display()))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
+/// The archive whose binary the signed manifest lists with `sha256`. Pure.
+fn listed_binary<'a>(
+    release: &'a attome_ops::release_manifest::ReleaseManifest,
+    sha256: &str,
+) -> Option<&'a str> {
+    release
+        .binaries
+        .iter()
+        .find(|binary| binary.sha256.eq_ignore_ascii_case(sha256))
+        .map(|binary| binary.name.as_str())
 }
 
 fn rollback(args: &[String]) -> Result<ExitCode, String> {

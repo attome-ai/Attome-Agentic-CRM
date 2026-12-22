@@ -981,6 +981,15 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- A route of a module that is switched off answers "module '<name>' is turned off; an administrator
+  can turn it on in Module Management" instead of "not included in your license": there is no
+  licence (D-778), and the old text sent operators looking for one. The module `PUT` documents that
+  its list replaces the modules that are on.
+- `attome upgrade apply` accepts the `attome` binary unpacked from a release archive: the signed
+  release manifest now lists each archive's binary SHA-256 (`binaries`), since the release signs
+  the archives, not the binary, and v0.1.1's apply could only proceed with `--allow-unsigned`.
+- `attome upgrade check` reads with a one-minute statement timeout; on a cold cache the table-size
+  read hit the runtime role's 500 ms and the check failed.
 - A record list or `query/run` query that reads a sensitive field (a contact's mobile phone or national
   id, a lead's mobile phone, an API key list, the audit header and consent lists) no longer fails
   with 500 "permission denied" when `database.readonly` is configured, as `attome init` configures

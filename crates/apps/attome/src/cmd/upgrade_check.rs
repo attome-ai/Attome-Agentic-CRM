@@ -63,6 +63,10 @@ pub fn parse_check(args: &[String]) -> Result<CheckArgs, String> {
     })
 }
 
+/// The statement timeout of `upgrade check`'s reads: a minute, not the
+/// runtime role's 500 ms.
+const CHECK_STATEMENT_TIMEOUT_MS: u64 = 60_000;
+
 /// The table `how_to_check` asks about, for a check this binary has. Pure.
 fn table_check(how_to_check: &str) -> Option<&str> {
     how_to_check
@@ -99,9 +103,13 @@ async fn database_findings(
     let config = crate::secret_sources::load_config_from(path)
         .await
         .map_err(|error| format!("load the configuration: {error}"))?;
-    let db = attome_db::create_pool(&config)
-        .await
-        .map_err(|error| format!("connect the database: {error}"))?;
+    // A one-shot read-only command: the runtime role's 500 ms default cut the
+    // table-size read off on a cold cache (v0.1.0 -> v0.1.1 rehearsal), so
+    // its statements get a minute, as the audit chainer's do.
+    let db =
+        attome_db::create_runtime_session_pool_with_timeout(&config, 2, CHECK_STATEMENT_TIMEOUT_MS)
+            .await
+            .map_err(|error| format!("connect the database: {error}"))?;
     let largest: i64 = sqlx::query_scalar(
         "SELECT COALESCE(max(pg_total_relation_size(c.oid)), 0)::bigint FROM pg_class c \
            JOIN pg_namespace n ON n.oid = c.relnamespace \
