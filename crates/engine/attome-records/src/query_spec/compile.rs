@@ -72,6 +72,11 @@ pub struct Compiled {
     /// The sort, as `field` or `-field`, ending with the id.
     pub sort: Vec<String>,
     pub page_size: i64,
+    /// Whether a sensitive field is selected, filtered or sorted on. The
+    /// read-only role cannot read those columns (`grant_readonly_select`
+    /// leaves them out), so such a query runs on the runtime pool; the field
+    /// gate has already decided the caller may see them.
+    pub reads_sensitive: bool,
 }
 
 /// The caller's record-read depth per entity id
@@ -231,6 +236,8 @@ pub(super) struct Builder<'a> {
     /// `(path prefix, alias, LEFT JOIN …)`, in the order made.
     joins: RefCell<Vec<(String, String, String)>>,
     subqueries: RefCell<usize>,
+    /// Set once a sensitive field is read ([`Compiled::reads_sensitive`]).
+    reads_sensitive: std::cell::Cell<bool>,
 }
 
 impl<'a> Builder<'a> {
@@ -240,7 +247,13 @@ impl<'a> Builder<'a> {
             binds: RefCell::new(Vec::new()),
             joins: RefCell::new(Vec::new()),
             subqueries: RefCell::new(0),
+            reads_sensitive: std::cell::Cell::new(false),
         }
+    }
+
+    /// Whether the query read a sensitive field so far.
+    pub(super) fn reads_sensitive(&self) -> bool {
+        self.reads_sensitive.get()
     }
 
     pub(super) fn env(&self) -> &'a Env<'a> {
@@ -325,14 +338,17 @@ impl<'a> Builder<'a> {
 
     fn readable_attr(&self, entity: &'a EntityMeta, name: &str) -> Option<&'a AttrInfo> {
         let attr = entity.attrs.iter().find(|a| a.logicalname == name)?;
-        field_gate::readable(
+        let readable = field_gate::readable(
             self.env.ctx,
             &entity.logicalname,
             attr,
             entity.primary_name_attribute.as_deref(),
             self.env.surface,
-        )
-        .then_some(attr)
+        );
+        if readable && attr.is_sensitive {
+            self.reads_sensitive.set(true);
+        }
+        readable.then_some(attr)
     }
 
     /// S4-T12: the masked expression of a root field `ctx` may see only
@@ -352,6 +368,10 @@ impl<'a> Builder<'a> {
             Surface::Interactive,
         ) {
             attome_core::field_mask::ColumnAccess::Masked(format) => {
+                // The mask is computed from the column, so it is read too.
+                if attr.is_sensitive {
+                    self.reads_sensitive.set(true);
+                }
                 Some(format.sql(&format!("{}.{}", scope.alias, quote_ident(name))))
             }
             _ => None,
@@ -1000,6 +1020,8 @@ pub fn compile(spec: &QuerySpec, env: &Env<'_>) -> Result<Compiled, AppError> {
 
     Ok(Compiled {
         sql,
+        // Before `into_binds`, which consumes the builder.
+        reads_sensitive: b.reads_sensitive(),
         binds: b.into_binds(),
         columns: columns.into_iter().map(|(n, _)| n).collect(),
         sort: sort_names,
@@ -1802,6 +1824,34 @@ mod related {
         check("primary_contact.ssn", &reader());
         // A field that is not a lookup cannot be followed.
         check("name.name", &reader());
+    }
+
+    /// The read-only role cannot read a sensitive column, so a query that
+    /// reads one says so and runs on the runtime pool (found verifying the
+    /// v0.1.1 upgrade: an administrator's contact list failed).
+    #[test]
+    fn a_query_reading_a_sensitive_field_says_so() {
+        let mut admin = reader();
+        admin.is_admin = true;
+        let reads = |doc: serde_json::Value| run(doc, &admin, &global()).unwrap().reads_sensitive;
+        assert!(reads(
+            json!({"entity": "contact", "select": ["name", "ssn"]})
+        ));
+        assert!(reads(
+            json!({"entity": "account", "select": ["primary_contact.ssn"]})
+        ));
+        assert!(reads(json!({"entity": "contact", "select": ["name"],
+            "where": {"kind": "compare", "field": "ssn", "op": "eq", "value": "1"}})));
+        assert!(!reads(json!({"entity": "contact", "select": ["name"]})));
+        // A caller without the grant never reads it: the query is refused.
+        assert!(
+            run(
+                json!({"entity": "contact", "select": ["name"]}),
+                &reader(),
+                &global()
+            )
+            .is_ok_and(|c| !c.reads_sensitive)
+        );
     }
 }
 

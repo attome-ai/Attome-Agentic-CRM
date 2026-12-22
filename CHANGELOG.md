@@ -981,6 +981,15 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- A record list or `query/run` query that reads a sensitive field (a contact's mobile phone or national
+  id, a lead's mobile phone, an API key list, the audit header and consent lists) no longer fails
+  with 500 "permission denied" when `database.readonly` is configured, as `attome init` configures
+  it. The read-only role is deliberately not granted sensitive columns; a query the field gate lets
+  read one now runs on the runtime pool. Found verifying the v0.1.0 to v0.1.1 upgrade; v0.1.0 and
+  v0.1.1 both have it.
+- `attome upgrade rollback` refuses while `database.migrate_on_boot` is `true`: the previous binary
+  restarted on the upgraded schema would otherwise refuse to start on migrations it does not know.
+  The failed-upgrade hint says `--to` names the upgrade to undo.
 - Every release ships its signed upgrade manifest, `attome-release-manifest.json` (version, the version it upgrades from, its migration count and the SHA-256 of every file), which `attome upgrade check`, `rehearse` and `apply` need. v0.1.0 and v0.1.1 were published without one; the `release-manifest` workflow adds it to a release by hand. The upgrade drill's manifest gains the `migration_count` that `apply` requires.
 - Search stays on its index while the index drain is reading but behind. It turns to the table fallback only when the drain has stopped (unread events and no read for 2 minutes) or is more than an hour behind, instead of ten minutes. Under an hour of mixed load the drain fell ten minutes behind, the fallback's title scans loaded the database further and 1.5% of searches answered 503 (scale run 50826958024).
 - A change-feed consumer's lag is the age of its next unread event, read with one index probe, instead of the oldest over every unread event: that scan took 8 to 14 s under load, every 15 s.

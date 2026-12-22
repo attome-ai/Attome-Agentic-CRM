@@ -84,9 +84,16 @@ every key.
   then stores a signed report and marks the upgrade verified or failed. It needs
   `ops.drill_signing_key_path`, a manifest with `migration_count`, and a key made by an account with
   no roles; lacking any of these it refuses before changing anything. `--pgbackrest-stanza <name>`
-  also takes an incremental backup at the safety point. `attome upgrade rollback --to <version> --restart <command>
-  --yes` goes back until `attome upgrade contract --manifest <file> --dir <dir> --yes` has removed
-  old structure; after that only a point-in-time restore to the recorded safety point does.
+  also takes an incremental backup at the safety point. The key files hold `<public id>:<secret>`,
+  the two halves an API key is shown as when it is made. The Ops module must be on (Settings, Module Management), and
+  a passing restore drill must be stored first (`attome drill restore`); on a v0.1.0 Solo install,
+  run `attome audit-chainer` once before that drill, or its audit-chain check finds nothing sealed.
+  `attome upgrade rollback --to <version> --restart <command> --yes` undoes the upgrade to
+  `<version>` (name the version you upgraded to) by restarting the previous binary on the upgraded
+  schema. Set `database.migrate_on_boot` to `false` first: the previous binary does not know the
+  newer migrations and would refuse to start, and rollback refuses while it is `true`. Rollback works
+  until `attome upgrade contract --manifest <file> --dir <dir> --yes` has removed old structure;
+  after that only a point-in-time restore to the recorded safety point does.
 - **Before an upgrade**: `attome upgrade check --manifest <file> --free-bytes <n>` verifies the
   signed release manifest (`attome-release-manifest.json`, attached to every release from v0.1.1 on,
   which every `attome upgrade` command's `--manifest` takes) and reports the version path, the dependencies, free disk against twice

@@ -455,7 +455,13 @@ fn apply(args: &[String]) -> Result<ExitCode, String> {
             Ok::<_, String>(verified)
         })
     });
-    let rollback_hint = format!("Run `attome upgrade rollback --to {}`", report.to_version);
+    // `--to` names the upgrade to undo (its target version), not the version
+    // to return to.
+    let rollback_hint = format!(
+        "Run `attome upgrade rollback --to {}` (undoes this upgrade) with \
+         database.migrate_on_boot set to false",
+        report.to_version
+    );
     match outcome {
         Ok(true) => {
             println!("upgraded to {}", report.to_version);
@@ -496,7 +502,7 @@ fn rollback(args: &[String]) -> Result<ExitCode, String> {
         return Err(USAGE.to_owned());
     }
     let runtime = runtime()?;
-    let (db, upgrade) = runtime.block_on(async {
+    let (db, upgrade, migrate_on_boot) = runtime.block_on(async {
         let settings = config_at(config.as_deref()).await?;
         let db = attome_db::create_pool(&settings)
             .await
@@ -505,8 +511,19 @@ fn rollback(args: &[String]) -> Result<ExitCode, String> {
             .await
             .map_err(|error| format!("read the upgrade: {error}"))?
             .ok_or_else(|| format!("no upgrade to {version} is recorded"))?;
-        Ok::<_, String>((db, upgrade))
+        Ok::<_, String>((db, upgrade, settings.database.migrate_on_boot))
     })?;
+    // The previous binary runs on the upgraded schema (expand/contract), so
+    // it must not migrate on boot: it would find migrations it does not know
+    // and refuse to start. Found rehearsing the v0.1.0 -> v0.1.1 rollback.
+    if migrate_on_boot {
+        println!(
+            "refused: set database.migrate_on_boot to false in the config first; the \
+             previous binary runs on the upgraded schema and would refuse to start on \
+             its newer migrations"
+        );
+        return Ok(ExitCode::from(REFUSED));
+    }
     if let Err(message) = rules::rollback_allowed(&upgrade, chrono::Utc::now()) {
         println!("refused: {message}");
         return Ok(ExitCode::from(REFUSED));

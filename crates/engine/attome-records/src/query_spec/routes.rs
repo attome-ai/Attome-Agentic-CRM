@@ -423,12 +423,21 @@ pub async fn execute_spec_restricted(
             Plan::Aggregate(aggregate::compile(&spec, &env)?)
         }
     };
-    let (sql, binds) = match &plan {
-        Plan::Rows(c) => (&c.sql, &c.binds),
-        Plan::Aggregate(c) => (&c.sql, &c.binds),
+    let (sql, binds, reads_sensitive) = match &plan {
+        Plan::Rows(c) => (&c.sql, &c.binds, c.reads_sensitive),
+        Plan::Aggregate(c) => (&c.sql, &c.binds, c.reads_sensitive),
     };
 
-    let db = state.base.readonly_query_pool(ctx.user_id).await;
+    // The read-only role cannot read a sensitive column, so a query the
+    // field gate let read one runs on the runtime pool, on the primary. Every
+    // other query keeps the read-only role (and a replica when there is one).
+    // Before this an administrator's list of contacts or leads failed with
+    // "permission denied" (found verifying the v0.1.1 upgrade).
+    let db = if reads_sensitive {
+        &state.base.db
+    } else {
+        state.base.readonly_query_pool(ctx.user_id).await
+    };
     let mut tx = attome_db::tx::begin(db).await?;
     // AA4-T7: the deployment's interactive limit; a stored runtime setting
     // wins over the boot value (AA9-T3).

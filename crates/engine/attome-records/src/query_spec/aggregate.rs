@@ -41,6 +41,8 @@ pub struct CompiledAggregate {
     pub aliases: Vec<String>,
     /// P1-T2: the rows carry `GROUPING()` flags as `r1…rN`.
     pub totals: bool,
+    /// As [`super::compile::Compiled::reads_sensitive`].
+    pub reads_sensitive: bool,
 }
 
 /// One group of an aggregate result.
@@ -360,6 +362,8 @@ pub fn compile(spec: &QuerySpec, env: &Env<'_>) -> Result<CompiledAggregate, App
     sql.push_str(&format!(" LIMIT {}", MAX_GROUPS + 1));
     Ok(CompiledAggregate {
         sql,
+        // Before `into_binds`, which consumes the builder.
+        reads_sensitive: b.reads_sensitive(),
         binds: b.into_binds(),
         keys,
         aliases,
