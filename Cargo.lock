@@ -539,7 +539,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "attome"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "apalis",
  "arc-swap",
@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "attome-ai"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "arc-swap",
  "attome-approval",
@@ -722,7 +722,7 @@ dependencies = [
 
 [[package]]
 name = "attome-api"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "arc-swap",
  "arrow-array",
@@ -811,7 +811,7 @@ dependencies = [
 
 [[package]]
 name = "attome-approval"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-db",
  "attome-testkit",
@@ -828,7 +828,7 @@ dependencies = [
 
 [[package]]
 name = "attome-audit"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-approval",
  "attome-auth",
@@ -866,7 +866,7 @@ dependencies = [
 
 [[package]]
 name = "attome-auth"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aes-gcm",
  "arc-swap",
@@ -912,7 +912,7 @@ dependencies = [
 
 [[package]]
 name = "attome-billing"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aes-gcm",
  "attome-audit",
@@ -959,7 +959,7 @@ dependencies = [
 
 [[package]]
 name = "attome-cache"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "arc-swap",
  "attome-config",
@@ -979,7 +979,7 @@ dependencies = [
 
 [[package]]
 name = "attome-calendar"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -989,7 +989,7 @@ dependencies = [
 
 [[package]]
 name = "attome-callintel"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-ai",
  "attome-audit",
@@ -1017,7 +1017,7 @@ dependencies = [
 
 [[package]]
 name = "attome-chat"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-audit",
  "attome-core",
@@ -1039,7 +1039,7 @@ dependencies = [
 
 [[package]]
 name = "attome-commission"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-approval",
  "attome-audit",
@@ -1068,7 +1068,7 @@ dependencies = [
 
 [[package]]
 name = "attome-compliance"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -1111,7 +1111,7 @@ dependencies = [
 
 [[package]]
 name = "attome-config"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dotenvy",
  "schemars",
@@ -1128,7 +1128,7 @@ dependencies = [
 
 [[package]]
 name = "attome-content"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-audit",
  "attome-auth",
@@ -1161,7 +1161,7 @@ dependencies = [
 
 [[package]]
 name = "attome-contract"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-audit",
  "attome-auth",
@@ -1199,7 +1199,7 @@ dependencies = [
 
 [[package]]
 name = "attome-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "arc-swap",
  "attome-approval",
@@ -1241,7 +1241,7 @@ dependencies = [
 
 [[package]]
 name = "attome-dashboard"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-audit",
  "attome-auth",
@@ -1277,7 +1277,7 @@ dependencies = [
 
 [[package]]
 name = "attome-db"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-config",
  "attome-testkit",
@@ -1293,7 +1293,7 @@ dependencies = [
 
 [[package]]
 name = "attome-docgen"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-audit",
  "attome-cache",
@@ -1335,7 +1335,7 @@ dependencies = [
 
 [[package]]
 name = "attome-document"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-audit",
  "attome-auth",
@@ -1383,7 +1383,7 @@ dependencies = [
 
 [[package]]
 name = "attome-einvoice"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-audit",
  "attome-auth",
@@ -1415,7 +1415,7 @@ dependencies = [
 
 [[package]]
 name = "attome-email"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-config",
  "attome-db",
@@ -1444,7 +1444,7 @@ dependencies = [
 
 [[package]]
 name = "attome-events"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-audit",
  "attome-auth",
@@ -1483,7 +1483,7 @@ dependencies = [
 
 [[package]]
 name = "attome-extension"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-config",
  "serde",
@@ -1496,7 +1496,7 @@ dependencies = [
 
 [[package]]
 name = "attome-field"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-core",
  "attome-rules",
@@ -1512,7 +1512,7 @@ dependencies = [
 
 [[package]]
 name = "attome-fleet"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-api",
  "attome-audit",
@@ -1543,7 +1543,7 @@ dependencies = [
 
 [[package]]
 name = "attome-fulfilment"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-audit",
  "attome-billing",
@@ -1575,7 +1575,7 @@ dependencies = [
 
 [[package]]
 name = "attome-grc"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-audit",
  "attome-cache",
@@ -1605,7 +1605,7 @@ dependencies = [
 
 [[package]]
 name = "attome-hr"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-approval",
  "attome-audit",
@@ -1629,7 +1629,7 @@ dependencies = [
 
 [[package]]
 name = "attome-html"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ammonia",
  "attome-calendar",
@@ -1642,7 +1642,7 @@ dependencies = [
 
 [[package]]
 name = "attome-html-wasm"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-html",
  "attome-rules",
@@ -1654,7 +1654,7 @@ dependencies = [
 
 [[package]]
 name = "attome-inference"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-config",
  "attome-inference",
@@ -1676,7 +1676,7 @@ dependencies = [
 
 [[package]]
 name = "attome-integration"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -1727,7 +1727,7 @@ dependencies = [
 
 [[package]]
 name = "attome-jobs"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "apalis",
  "apalis-sql",
@@ -1749,7 +1749,7 @@ dependencies = [
 
 [[package]]
 name = "attome-ledger"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-approval",
  "attome-audit",
@@ -1774,7 +1774,7 @@ dependencies = [
 
 [[package]]
 name = "attome-marketing"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-audit",
  "attome-auth",
@@ -1816,7 +1816,7 @@ dependencies = [
 
 [[package]]
 name = "attome-metadata"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-cache",
  "attome-config",
@@ -1842,7 +1842,7 @@ dependencies = [
 
 [[package]]
 name = "attome-metric"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-audit",
  "attome-cache",
@@ -1878,7 +1878,7 @@ dependencies = [
 
 [[package]]
 name = "attome-model"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "arc-swap",
  "attome-db",
@@ -1900,14 +1900,14 @@ dependencies = [
 
 [[package]]
 name = "attome-modules"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "attome-notification"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-approval",
  "attome-audit",
@@ -1948,7 +1948,7 @@ dependencies = [
 
 [[package]]
 name = "attome-offline"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-audit",
  "attome-core",
@@ -1971,7 +1971,7 @@ dependencies = [
 
 [[package]]
 name = "attome-ops"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-approval",
  "attome-audit",
@@ -2012,7 +2012,7 @@ dependencies = [
 
 [[package]]
 name = "attome-outbound"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-types",
  "metrics",
@@ -2024,7 +2024,7 @@ dependencies = [
 
 [[package]]
 name = "attome-partner"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-audit",
  "attome-core",
@@ -2048,7 +2048,7 @@ dependencies = [
 
 [[package]]
 name = "attome-portal"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-audit",
  "attome-auth",
@@ -2091,7 +2091,7 @@ dependencies = [
 
 [[package]]
 name = "attome-predict"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-audit",
  "attome-cache",
@@ -2122,7 +2122,7 @@ dependencies = [
 
 [[package]]
 name = "attome-process"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-audit",
  "attome-core",
@@ -2144,7 +2144,7 @@ dependencies = [
 
 [[package]]
 name = "attome-procurement"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-approval",
  "attome-audit",
@@ -2170,7 +2170,7 @@ dependencies = [
 
 [[package]]
 name = "attome-profiler"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-cache",
  "attome-testkit",
@@ -2187,7 +2187,7 @@ dependencies = [
 
 [[package]]
 name = "attome-project"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-api",
  "attome-audit",
@@ -2228,7 +2228,7 @@ dependencies = [
 
 [[package]]
 name = "attome-records"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-approval",
  "attome-audit",
@@ -2271,7 +2271,7 @@ dependencies = [
 
 [[package]]
 name = "attome-release"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2279,7 +2279,7 @@ dependencies = [
 
 [[package]]
 name = "attome-report"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-api",
  "attome-audit",
@@ -2318,7 +2318,7 @@ dependencies = [
 
 [[package]]
 name = "attome-rules"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-calendar",
  "chrono",
@@ -2332,7 +2332,7 @@ dependencies = [
 
 [[package]]
 name = "attome-rules-wasm"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-calendar",
  "attome-rules",
@@ -2345,7 +2345,7 @@ dependencies = [
 
 [[package]]
 name = "attome-s2s"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aes-gcm",
  "attome-audit",
@@ -2384,7 +2384,7 @@ dependencies = [
 
 [[package]]
 name = "attome-sales"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-approval",
  "attome-audit",
@@ -2424,11 +2424,11 @@ dependencies = [
 
 [[package]]
 name = "attome-sdk"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "attome-search"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "arc-swap",
  "attome-audit",
@@ -2465,7 +2465,7 @@ dependencies = [
 
 [[package]]
 name = "attome-security"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-approval",
  "attome-audit",
@@ -2503,7 +2503,7 @@ dependencies = [
 
 [[package]]
 name = "attome-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "arc-swap",
  "attome-auth",
@@ -2546,7 +2546,7 @@ dependencies = [
 
 [[package]]
 name = "attome-service"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-audit",
  "attome-auth",
@@ -2589,7 +2589,7 @@ dependencies = [
 
 [[package]]
 name = "attome-sqlgateway"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "attome-audit",
@@ -2610,7 +2610,7 @@ dependencies = [
 
 [[package]]
 name = "attome-state"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-approval",
  "attome-audit",
@@ -2640,7 +2640,7 @@ dependencies = [
 
 [[package]]
 name = "attome-storage"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aes-gcm",
  "async-trait",
@@ -2667,7 +2667,7 @@ dependencies = [
 
 [[package]]
 name = "attome-testapp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-ai",
  "attome-api",
@@ -2739,7 +2739,7 @@ dependencies = [
 
 [[package]]
 name = "attome-testkit"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-config",
  "attome-jobs",
@@ -2760,7 +2760,7 @@ dependencies = [
 
 [[package]]
 name = "attome-types"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2780,7 +2780,7 @@ dependencies = [
 
 [[package]]
 name = "attome-webcrawl"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-audit",
  "attome-core",
@@ -2813,7 +2813,7 @@ dependencies = [
 
 [[package]]
 name = "attome-workflow"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-ai",
  "attome-approval",
@@ -2855,7 +2855,7 @@ dependencies = [
 
 [[package]]
 name = "attome-workforce"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attome-audit",
  "attome-calendar",
