@@ -572,6 +572,13 @@ pub const PLATFORM_CHANGESETS: &[PlatformChangeset] = &[
             "../../../../../changesets/platform/0096-attome-service-kpi-queryspec.json"
         ),
     },
+    PlatformChangeset {
+        file: "0097-attome-service-ticket-numbers.json",
+        name: "attome-service-ticket-numbers",
+        json: include_str!(
+            "../../../../../changesets/platform/0097-attome-service-ticket-numbers.json"
+        ),
+    },
 ];
 
 #[cfg(test)]
