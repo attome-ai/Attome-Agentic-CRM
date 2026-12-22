@@ -47,7 +47,7 @@ describe('ServiceTicketFormComponent', () => {
         { provide: ServiceHandoffService, useValue: { forTicket: () => of({ items: [], total: 0, page: 1, page_size: 20 }), personName: (id: string) => of(id) } },
         { provide: Router, useValue: { navigate: vi.fn(), parseUrl: () => ({ queryParamMap: { get: () => null } }), url: '/' } },
         { provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } },
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
+        { provide: LangService, useValue: { current: () => 'en', translate: (key: string) => key, intlLocale: () => 'en-US' } },
         { provide: UserPreferencesService, useValue: { timezone: signal<string | null>(null), calendar: () => null, digits: () => null } },
       ],
     });

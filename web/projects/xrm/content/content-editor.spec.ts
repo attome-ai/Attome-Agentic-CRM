@@ -1,3 +1,4 @@
+import { LangService } from '@attome/base';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 import { of, throwError } from 'rxjs';
@@ -52,6 +53,7 @@ describe('ContentPageEditorComponent', () => {
     svc.getPage.mockReturnValue(of(loaded));
     TestBed.configureTestingModule({
       providers: [
+        { provide: LangService, useValue: { current: () => 'en', translate: (key: string) => key } },
         { provide: ContentAdminService, useValue: svc },
         {
           provide: ActivatedRoute,
@@ -184,7 +186,7 @@ describe('ContentPageEditorComponent', () => {
       3,
     );
     expect(c.page()?.row_version).toBe(4);
-    expect(c.statusMessage()).toBe('Draft saved.');
+    expect(c.statusMessage()).toBe('recordTools.draftSaved');
   });
 
   it('publish saves the draft first, then publishes, then reloads the page', () => {

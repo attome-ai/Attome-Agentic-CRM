@@ -104,7 +104,7 @@ describe('ImageUploadComponent', () => {
     // The resting card carries no copy; the instructions live in the tooltip.
     expect(fixture.nativeElement.querySelector('.xiu-hint')).toBeNull();
     expect(fixture.nativeElement.querySelector('.xiu-drop').getAttribute('title'))
-      .toContain('Drag & drop or click to browse');
+      .toContain('recordTools.imageHint');
   });
 
   it('pins the prompt layer over a photo that is uploaded but not yet saved', async () => {
@@ -157,7 +157,7 @@ describe('ImageUploadComponent', () => {
 
     expect(fileSvc.createSession).not.toHaveBeenCalled();
     expect(cmp.state()).toBe('error');
-    expect(cmp.message()).toContain('not an image');
+    expect(cmp.message()).toContain('recordTools.notImage');
   });
 
   it('rejects an oversized image before any session is created', async () => {
@@ -171,7 +171,7 @@ describe('ImageUploadComponent', () => {
 
     expect(fileSvc.createSession).not.toHaveBeenCalled();
     expect(cmp.state()).toBe('error');
-    expect(cmp.message()).toContain('too large');
+    expect(cmp.message()).toContain('recordTools.imageTooLarge');
   });
 
   it('surfaces the scan job reject_reason and drops the local preview', async () => {

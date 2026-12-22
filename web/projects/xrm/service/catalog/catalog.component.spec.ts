@@ -52,7 +52,7 @@ describe('CatalogComponent', () => {
       providers: [
         { provide: ServiceAdminService, useValue: svc },
         { provide: AuthService, useValue: { userId: () => 'u1' } },
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
+        { provide: LangService, useValue: { current: () => 'en', translate: (key: string) => key, intlLocale: () => 'en-US' } },
       ],
     });
   });

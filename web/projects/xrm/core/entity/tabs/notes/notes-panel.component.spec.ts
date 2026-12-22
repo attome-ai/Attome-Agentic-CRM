@@ -124,7 +124,7 @@ describe('NotesPanelComponent', () => {
         { provide: FileUploadService, useValue: fileService },
         { provide: SdkService, useValue: sdkFromApi({}) },
         { provide: AuthService, useValue: { userId: () => 'user-1' } },
-        { provide: LangService, useValue: { translate: (key: string) => key } },
+        { provide: LangService, useValue: { current: () => 'en', intlLocale: () => 'en-US', translate: (key: string, values?: object) => [key, ...Object.values(values ?? {})].join(' ') } },
       ],
     }).compileComponents();
 
@@ -403,7 +403,7 @@ describe('NotesPanelComponent', () => {
       component.sendReply();
 
       expect(component.sendingReply()).toBe(false);
-      expect(component.errorMessage()).toContain('Someone else updated this note');
+      expect(component.errorMessage()).toContain('recordTools.noteConflict');
       // fetchNotes re-lists note — called once on init, once on conflict recovery.
       expect(entityService.list.mock.calls.filter(c => c[0] === 'note').length).toBeGreaterThanOrEqual(2);
     });
@@ -415,7 +415,7 @@ describe('NotesPanelComponent', () => {
       component.editingReplyText = 'An edit that will conflict';
       component.saveEditReply(note, 'reply-1');
 
-      expect(component.errorMessage()).toContain('Someone else updated this note');
+      expect(component.errorMessage()).toContain('recordTools.noteConflict');
     });
 
     it('deleteReply sets errorMessage and refetches on conflict', async () => {
@@ -424,7 +424,7 @@ describe('NotesPanelComponent', () => {
       component.deleteReply(note, 'reply-1');
       await Promise.resolve();
 
-      expect(component.errorMessage()).toContain('Someone else updated this note');
+      expect(component.errorMessage()).toContain('recordTools.noteConflict');
     });
   });
 });

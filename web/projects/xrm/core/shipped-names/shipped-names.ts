@@ -1,4 +1,4 @@
-import { Injectable, Pipe, PipeTransform, inject, signal } from '@angular/core';
+import { Injectable, Injector, Pipe, PipeTransform, inject, signal } from '@angular/core';
 import { LangService } from '@attome/base';
 import { ARABIC_SIDEBAR_LABELS, AdminService } from '@attome/xrm/core/admin/data';
 import { SCREEN_TEXTS_AR } from './screen-texts.ar';
@@ -113,7 +113,7 @@ export function shippedArabic(name: string, type?: { english: string; label: str
 /** Names of the record types by id and by API name, loaded once when first needed. */
 @Injectable({ providedIn: 'root' })
 export class EntityNames {
-  private readonly admin = inject(AdminService);
+  private readonly injector = inject(Injector);
   private readonly lang = inject(LangService);
   private readonly byRef = signal<ReadonlyMap<string, { english: string; label: string }>>(new Map());
   private asked = '';
@@ -123,7 +123,7 @@ export class EntityNames {
     if (this.asked !== lang) {
       this.asked = lang;
       // Not while the screen is being drawn: the answer writes a signal.
-      queueMicrotask(() => this.admin.listEntities().subscribe({
+      queueMicrotask(() => this.injector.get(AdminService).listEntities().subscribe({
         next: all => this.byRef.set(new Map(all.flatMap(e => {
           const names = { english: e.stored_name ?? e.name, label: e.name };
           return [[e.id, names], [e.logicalname, names]] as const;

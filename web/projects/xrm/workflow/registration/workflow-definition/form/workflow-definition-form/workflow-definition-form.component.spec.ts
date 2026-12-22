@@ -107,7 +107,7 @@ describe('WorkflowDefinitionFormComponent — version-conflict surfacing', () =>
         { provide: SdkService, useValue: sdkFromApi({ get: vi.fn().mockReturnValue(EMPTY), post: vi.fn().mockReturnValue(EMPTY), put: vi.fn().mockReturnValue(EMPTY), patch: vi.fn().mockReturnValue(EMPTY), delete: vi.fn().mockReturnValue(EMPTY) }) },
         { provide: Router, useValue: { navigate: vi.fn(), parseUrl: () => ({ queryParamMap: { get: () => null } }), url: '/' } },
         { provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } },
-        { provide: LangService, useValue: { translate: (key: string) => key } },
+        { provide: LangService, useValue: { current: () => 'en', translate: (key: string) => key } },
       ],
     });
   });

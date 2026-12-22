@@ -48,7 +48,7 @@ describe('RulesManagerComponent (D-789 section 10)', () => {
           useValue: { list, get: vi.fn(), staffRoles: () => of([]), portalRoles: () => of([]) },
         },
         { provide: AdminService, useValue: { listEntities: () => of([]), getEntity: () => of({ attributes: [] }) } },
-        { provide: LangService, useValue: { translate: (k: string) => k, errorText: () => 'error' } },
+        { provide: LangService, useValue: { current: () => 'en', translate: (k: string) => k, errorText: () => 'error' } },
         // The owner-layer badge reads the editing layer.
         { provide: ChangesetContextService, useValue: { editingLayer: signal<string | null>(null) } },
       ],

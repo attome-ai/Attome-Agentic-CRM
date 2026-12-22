@@ -43,7 +43,7 @@ describe('StateModelsManagerComponent', () => {
         { provide: ConfirmService, useValue: confirm },
         // The owner-layer badge (D-785) reads the editing layer from here.
         { provide: ChangesetContextService, useValue: { editingLayer: signal(null) } },
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
+        { provide: LangService, useValue: { current: () => 'en', translate: (key: string) => key, intlLocale: () => 'en-US' } },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(StateModelsManagerComponent);

@@ -7,7 +7,7 @@
   <div class="xiu" [class.xiu-filled]="previewUrl()">
     <div class="xiu-drop"
          role="button" tabindex="0"
-         [attr.aria-label]="(previewUrl() ? 'recordTools.changeNamed' : 'recordTools.uploadNamed') | translate: { name: label() }"
+         [attr.aria-label]="(previewUrl() ? 'recordTools.changeNamed' : 'recordTools.uploadNamed') | translate: { name: shownLabel() }"
          [attr.aria-busy]="busy()"
          [title]="tooltip()"
          [class.xiu-drop-active]="dragging()"
@@ -22,7 +22,7 @@
       <!-- A chosen image fills the card; the copy below sits on a scrim
            over it, revealed on hover unless something must be said now. -->
       @if (previewUrl()) {
-        <img class="xiu-photo" [src]="previewUrl()" [alt]="label()" />
+        <img class="xiu-photo" [src]="previewUrl()" [alt]="shownLabel()" />
       }
 
       <!-- Square, a circle inside it, the glyph inside that. No copy in
@@ -67,7 +67,7 @@
          button's click would bubble up and reopen the file dialog. -->
     @if (hasValue() && !busy()) {
       <button type="button" class="xiu-remove"
-              [attr.aria-label]="'fieldInput.removeNamed' | translate: { label: label() }" [title]="'fieldInput.removeImage' | translate"
+              [attr.aria-label]="'fieldInput.removeNamed' | translate: { label: shownLabel() }" [title]="'fieldInput.removeImage' | translate"
               (click)="clear()">
         <i class="las la-times"></i>
       </button>

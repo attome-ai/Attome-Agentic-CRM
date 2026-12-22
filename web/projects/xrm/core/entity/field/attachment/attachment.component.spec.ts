@@ -97,7 +97,7 @@ describe('AttachmentComponent', () => {
 
   it('gates uploading until the record exists (the upload routes are record-scoped)', () => {
     const { fixture } = createFixture(null, null);
-    expect(fixture.nativeElement.textContent).toContain('Save the record before attaching a file.');
+    expect(fixture.nativeElement.textContent).toContain('recordTools.saveBeforeFile');
     expect(fixture.nativeElement.querySelector('.xat-drop')).toBeNull();
   });
 
@@ -105,8 +105,8 @@ describe('AttachmentComponent', () => {
     const { fixture } = createFixture();
     expect(fixture.nativeElement.querySelector('.xat-label').textContent).toContain('Passport scan');
     expect(fixture.nativeElement.querySelector('.xat-drop').textContent)
-      .toContain('Drag document or click to browse');
-    expect(fixture.nativeElement.querySelector('.xat-browse').textContent).toContain('Browse');
+      .toContain('recordTools.dropFile');
+    expect(fixture.nativeElement.querySelector('.xat-browse').textContent).toContain('recordTools.browse');
   });
 
   it('runs create-session -> PUT -> finalize -> poll and writes final_key onto the control', async () => {
@@ -180,7 +180,7 @@ describe('AttachmentComponent', () => {
 
     expect(fileSvc.createSession).not.toHaveBeenCalled();
     expect(cmp.state()).toBe('error');
-    expect(cmp.message()).toContain('not accepted');
+    expect(cmp.message()).toContain('recordTools.fileType');
   });
 
   it('rejects an oversized file before any session is created', async () => {
@@ -194,7 +194,7 @@ describe('AttachmentComponent', () => {
 
     expect(fileSvc.createSession).not.toHaveBeenCalled();
     expect(cmp.state()).toBe('error');
-    expect(cmp.message()).toContain('too large');
+    expect(cmp.message()).toContain('recordTools.fileTooLarge');
   });
 
   it('surfaces the scan job reject_reason', async () => {

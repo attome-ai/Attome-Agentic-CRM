@@ -69,7 +69,7 @@ describe('XrmBaseFormComponent (D-773)', () => {
         { provide: Router, useValue: { navigate: vi.fn(), parseUrl: () => ({ queryParamMap: { get: () => null } }), url: '/' } },
         { provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } },
         // Echoes the key, so assertions target catalog keys (FE-2).
-        { provide: LangService, useValue: { translate: (key: string) => key } },
+        { provide: LangService, useValue: { current: () => 'en', translate: (key: string) => key } },
       ],
     });
   });

@@ -51,8 +51,8 @@ export class ImageUploadComponent implements OnInit, OnDestroy {
   readonly entityName = input<string | null>(null);
   readonly recordId   = input<string | null>(null);
 
-  readonly caption = input<string | null>(null, { alias: 'label' });
-  readonly label   = computed(() => this.caption() ?? this.lang.translate('recordTools.profileImage'));
+  readonly label = input<string | null>(null);
+  protected readonly shownLabel = computed(() => this.label() ?? this.lang.translate('recordTools.profileImage'));
   /** Client-side guard; the server enforces `storage.max_upload_size_bytes` too. */
   readonly maxSizeBytes = input(5 * 1024 * 1024);
 

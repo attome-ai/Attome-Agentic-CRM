@@ -48,7 +48,7 @@ describe('MetadataExplorerComponent', () => {
       imports: [MetadataExplorerComponent],
       providers: [
         { provide: ModelService, useValue: svc },
-        { provide: LangService, useValue: { translate } },
+        { provide: LangService, useValue: { current: () => 'en', translate } },
       ],
     });
     const fixture = TestBed.createComponent(MetadataExplorerComponent);

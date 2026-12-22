@@ -1,3 +1,4 @@
+import { LangService } from '@attome/base';
 import { TestBed } from '@angular/core/testing';
 import { HttpEventType, type HttpEvent } from '@angular/common/http';
 import { of, throwError } from 'rxjs';
@@ -31,6 +32,7 @@ describe('UploadPipeline multipart (AB7-T6)', () => {
       },
     } as unknown as FileUploadService;
 
+    TestBed.configureTestingModule({ providers: [{ provide: LangService, useValue: { current: () => 'en', translate: (key: string) => key } }] });
     const pipeline = TestBed.runInInjectionContext(() => new UploadPipeline(svc));
     const session = await pipeline.uploadInParts(
       { entityName: 'contact', recordId: 'r1', fieldName: 'video' },

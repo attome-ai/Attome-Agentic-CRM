@@ -54,7 +54,7 @@ function setup(graph: Graph | GraphDoc = FLOW, status = 'draft') {
       provideRouter([]),
       { provide: WorkflowAdminService, useValue: svc },
       { provide: AdminService, useValue: { listEntities: vi.fn(() => of([{ logicalname: 'account' }])) } },
-      { provide: LangService, useValue: { translate: (key: string) => key } },
+      { provide: LangService, useValue: { current: () => 'en', translate: (key: string) => key } },
     ],
   });
   const fixture = TestBed.createComponent(WorkflowDesignerComponent);
