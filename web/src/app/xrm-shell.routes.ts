@@ -1027,6 +1027,12 @@ export const xrmShellRoutes: Routes = [
               import('@attome/xrm/core/approvals').then(m => m.MyApprovalsPageComponent),
           },
           {
+            // The shared inbox lives under admin; its natural address would
+            // otherwise reach the entity wildcard below.
+            path: 'service/inbox',
+            redirectTo: '/xrm/admin/service/inbox',
+          },
+          {
             // T7-T4 — acceptance scripts any signed-in user runs. Literal
             // segment, ahead of the entity wildcard below.
             path: 'acceptance-scripts',

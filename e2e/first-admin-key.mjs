@@ -12,6 +12,9 @@
 // 5. with `ATTOME_MODEL_ID`, point the platform's placeholder "Example Model"
 //    at that model and approve it, as an administrator does before the
 //    first AI action (a model that is not approved is refused, D-435).
+// 6. with `ATTOME_STORAGE_STATE`, write the signed-in session to that file as
+//    a Playwright storage state, for the browser run (`live.config.ts`). The
+//    file holds a live session: keep it out of the checkout and artifacts.
 //
 //   ATTOME_URL=... ATTOME_ADMIN_EMAIL=... ATTOME_ADMIN_PASSWORD=... node first-admin-key.mjs
 //
@@ -19,6 +22,7 @@
 // output; every step's outcome goes to standard error, without secrets.
 
 import { createHmac } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 
 const base = process.env.ATTOME_URL ?? 'http://127.0.0.1:7865';
 const email = process.env.ATTOME_ADMIN_EMAIL ?? '';
@@ -29,6 +33,8 @@ if (!email || !password) {
 }
 
 const cookies = new Map();
+/** The same cookies with their attributes, as a browser keeps them. */
+const browserCookies = new Map();
 
 /** One JSON call with the session's cookies; fails loudly on a non-2xx. */
 async function call(method, path, body, extra = {}) {
@@ -36,9 +42,24 @@ async function call(method, path, body, extra = {}) {
   if (cookies.size) headers.cookie = [...cookies].map(([k, v]) => `${k}=${v}`).join('; ');
   const res = await fetch(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   for (const line of res.headers.getSetCookie?.() ?? []) {
-    const [pair] = line.split(';');
+    const [pair, ...attributes] = line.split(';').map(part => part.trim());
     const at = pair.indexOf('=');
-    if (at > 0) cookies.set(pair.slice(0, at).trim(), pair.slice(at + 1).trim());
+    if (at <= 0) continue;
+    const name = pair.slice(0, at).trim();
+    const value = pair.slice(at + 1).trim();
+    cookies.set(name, value);
+    const attribute = key => attributes.find(a => a.toLowerCase().split('=')[0] === key);
+    const sameSite = (attribute('samesite')?.split('=')[1] ?? 'lax').toLowerCase();
+    browserCookies.set(name, {
+      name,
+      value,
+      domain: new URL(base).hostname,
+      path: attribute('path')?.split('=')[1] || '/',
+      expires: -1,
+      httpOnly: !!attribute('httponly'),
+      secure: !!attribute('secure'),
+      sameSite: { strict: 'Strict', none: 'None' }[sameSite] ?? 'Lax',
+    });
   }
   const text = await res.text();
   console.error(`${method} ${path} -> ${res.status}`);
@@ -110,5 +131,10 @@ if (modelId) {
   }
   await call('PATCH', `/api/v1/ai_model/${model.id}`, { provider_model_id: modelId, approval_status: 'approved' },
     { 'if-match': `"${model.row_version}"` });
+}
+const storageState = process.env.ATTOME_STORAGE_STATE ?? '';
+if (storageState) {
+  const live = [...browserCookies.values()].filter(c => c.value);
+  writeFileSync(storageState, JSON.stringify({ cookies: live, origins: [] }), { mode: 0o600 });
 }
 process.stdout.write(`ApiKey ${key.public_key}:${key.secret}\n`);

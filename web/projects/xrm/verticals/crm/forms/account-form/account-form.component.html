@@ -7,7 +7,7 @@
       </div>
       <div class="xf-section-body">
         <div class="xf-grid-2">
-          @for (field of fieldsIn(['annual_revenue', 'email_domain', 'industry', 'name', 'parent_account_ref', 'phone', 'website']); track field.id) {
+          @for (field of fieldsIn(['name', 'legal_name_ar', 'cr_number', 'vat_number', 'account_type', 'industry', 'phone', 'website', 'annual_revenue', 'email_domain', 'parent_account_ref']); track field.id) {
             <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
           }
         </div>

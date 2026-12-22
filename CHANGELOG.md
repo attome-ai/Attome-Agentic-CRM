@@ -36,6 +36,17 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `attome_metric.certify`.
 
 ### Added
+- An entity with no form of its own opens in a **default form**: every field the person may see, the
+  name and the required fields first. Before, its records could not be opened or created ("No form is
+  registered"). A published form or a form in code still comes first.
+- The packs' roles can do the work they are named for. **Sales Representative** and **Sales Manager**
+  work accounts, contacts, leads, deals, activities, quotes and orders (a representative their own and
+  their team's, a manager the business unit's); **Service Agent** can open tickets; **Marketing
+  Manager** covers events, journeys, forms and email designs; and the field service pack adds **Field
+  Technician** (only the jobs assigned to them) and **Field Dispatcher**. On upgrade, people who
+  already hold one of these roles gain that access: review who holds them first.
+- A browser test of the built web app on a real server (`e2e/live-screens.spec.ts`), in the
+  time-to-CRM workflow: it fails on a blank page, a script error or a content security policy violation.
 - An import's dry run lists `ignored_columns`: the file's columns whose values would go nowhere. Before, a column that named no field (`telephone1` on an account, whose field is `phone`) was dropped without a word, and the customer's data with it. Found installing v0.1.0.
 - `POST /api/v1/auth/password`: a signed-in person changes their own password with the current one (Q7-T3). The same rules as a reset (policy, no recent reuse), and every session ends. Until now the only way was the emailed reset link, which a fresh install (email off) cannot send, so the one-time administrator password `attome init` prints stayed valid.
 - Enrichment runs on its own (D24-T7): the setting `enrichment.rules` queues a new account's free sources and a new lead's contact providers (only while contact data is on), and a daily `enrich_refresh` job asks active records again, accounts after 365 days and people after 182. Each lookup is recorded in `enrichment_lookup` (migration 0415); a record never looked up is a backfill a person queues with its estimate.
@@ -1006,6 +1017,14 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - Two-step setup shows a QR code, and recovery codes can be copied and downloaded.
 - Pages that ask for more than 200 rows (the pipeline board, calendar and booking) read them in parts;
   the workforce, on-call and commission pages say when their app is not installed.
+- `/xrm/service/inbox` opens the shared inbox instead of "No form is registered".
+- Moving from one record's form to another entity's, or to another record, loads that record. A form
+  shared by both kept showing the first one's data.
+- The account form starts with the name, Arabic legal name, CR number and VAT number; on the pack's
+  form those three were in a section hidden until one of them had a value.
+- The packs refuse a quote that expires before it is valid, a contract that ends before it starts and
+  a deal amount below zero (422). An old quote or contract with such dates is refused at its next
+  save until they are corrected.
 - A route of a module that is switched off answers "module '<name>' is turned off; an administrator
   can turn it on in Module Management" instead of "not included in your license": there is no
   licence (D-778), and the old text sent operators looking for one. The module `PUT` documents that

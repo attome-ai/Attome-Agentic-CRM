@@ -2,7 +2,7 @@
   "format": "attome-pack/v1",
   "name": "field-service",
   "title": "Field service",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "level": "starter",
   "depends": [
     "asset-management",

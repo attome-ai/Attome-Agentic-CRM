@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { FormPlanShape, gridClass, isLabelKey, layOut, rejectionText, sectionShown } from './plan';
+import { FormPlanShape, defaultPlan, gridClass, isLabelKey, layOut, rejectionText, sectionShown } from './plan';
 
 const plan = (tabs?: FormPlanShape['tabs']): FormPlanShape => ({
   id: 'f1',
@@ -12,6 +12,30 @@ const plan = (tabs?: FormPlanShape['tabs']): FormPlanShape => ({
     { label: 'Enrichment', visible_when: 'any_filled', fields: [{ attribute: 'industry' }] },
   ],
   tabs,
+});
+
+describe('the default form', () => {
+  const field = (name: string, sort_order: number, field_type = 'text', is_required = false) =>
+    ({ name, sort_order, field_type, is_required });
+
+  it('puts the name first, then required fields, then the rest in the entity order', () => {
+    const { sections } = defaultPlan('job', [
+      field('city', 2), field('code', 9, 'text', true), field('active', 1, 'bool'), field('name', 5),
+    ]);
+    expect(sections).toHaveLength(1);
+    expect(sections[0].fields.map(f => f.attribute)).toEqual(['name', 'code', 'active', 'city']);
+    expect(sections[0].columns).toBe(2);
+  });
+
+  it('gives fields that need the full width their own section', () => {
+    const { sections } = defaultPlan('job', [field('body', 1, 'rich_text'), field('name', 2), field('scan', 3, 'file')]);
+    expect(sections.map(s => s.fields.map(f => f.attribute))).toEqual([['name'], ['body', 'scan']]);
+    expect(sections[1]).toMatchObject({ label: 'xrmForm.moreDetails', columns: 1 });
+  });
+
+  it('has no section for an entity with no field to show', () => {
+    expect(defaultPlan('job', []).sections).toEqual([]);
+  });
 });
 
 describe('plan layout (A12-T5)', () => {

@@ -233,11 +233,12 @@ export const xrmEnFirst = {
     validationRequired: 'Complete the required fields before saving.',
     schemaFailed: 'Failed to load the form for "{name}".',
     unsavedChanges: 'Unsaved changes',
-    // FORMS-IN-CODE-PLAN §6 step 2 — EntityRouterComponent's page for an
-    // entity with no registered form (there is no generic form fallback).
-    noFormTitle: 'No form registered',
-    noFormMessage: 'No form is registered for "{name}", so this record cannot be opened.',
-    noFormHint: 'Scaffold one with scripts/bundle-to-form-component.mjs and register it (FORMS-IN-CODE-PLAN.md).',
+    // EntityRouterComponent's page for an entity whose own form did not load.
+    noFormTitle: 'The form did not load',
+    noFormMessage: 'The form for "{name}" could not be loaded, so this record cannot be opened. Reload the page to try again.',
+    noFormHint: 'The error is in the browser console.',
+    // The default form's section for fields that need the full width.
+    moreDetails: 'More details',
     backToList: 'Back to list',
     sections: '{name} form sections',
     // C-29 (M01 §7) — the layout-driven subgrid/panel "save the record

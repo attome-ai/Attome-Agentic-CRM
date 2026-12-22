@@ -1,0 +1,581 @@
+{
+  "author": "packs",
+  "checksum": "sha256:858099740ed3204ede12684c7676f6d8d4d203c9a06159e2ea56ba7f5d9e3232",
+  "closed_at": "2026-12-22T00:00:00Z",
+  "description": "The Marketing Manager role covers the rest of the pack: events, nurture programmes, forms, journeys, social posts, email designs and tracked sites, and reads the accounts and the business unit's deals its results are measured by. Changing the deliverability policy stays with administrators.",
+  "format": "attome-changeset/v1",
+  "id": "01a4e986-79db-761c-8279-aad61e58e211",
+  "layer": "product",
+  "name": "marketing-manager-role",
+  "opened_at": "2026-12-22T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "access": {
+          "delete_access_level": 0,
+          "delete_owner_visible": false,
+          "read_access_level": 2,
+          "read_owner_visible": true,
+          "write_access_level": 0,
+          "write_owner_visible": true
+        }
+      },
+      "op": "set_role_entity_access",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "opportunity",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "privilege": "marketing_event.read",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "privilege": "marketing_event.create",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "privilege": "marketing_event.update",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 5,
+      "target": {
+        "privilege": "marketing_event_session.read",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 6,
+      "target": {
+        "privilege": "marketing_event_session.create",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 7,
+      "target": {
+        "privilege": "marketing_event_session.update",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 8,
+      "target": {
+        "privilege": "marketing_event_registration.read",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 9,
+      "target": {
+        "privilege": "marketing_event_registration.create",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 10,
+      "target": {
+        "privilege": "marketing_event_registration.update",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 11,
+      "target": {
+        "privilege": "marketing_nurture_program.read",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 12,
+      "target": {
+        "privilege": "marketing_nurture_program.create",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 13,
+      "target": {
+        "privilege": "marketing_nurture_program.update",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 14,
+      "target": {
+        "privilege": "marketing_nurture_track.read",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 15,
+      "target": {
+        "privilege": "marketing_nurture_track.create",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 16,
+      "target": {
+        "privilege": "marketing_nurture_track.update",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 17,
+      "target": {
+        "privilege": "marketing_nurture_content.read",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 18,
+      "target": {
+        "privilege": "marketing_nurture_content.create",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 19,
+      "target": {
+        "privilege": "marketing_nurture_content.update",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 20,
+      "target": {
+        "privilege": "marketing_form.read",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 21,
+      "target": {
+        "privilege": "marketing_form.create",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 22,
+      "target": {
+        "privilege": "marketing_form.update",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 23,
+      "target": {
+        "privilege": "marketing_journey.read",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 24,
+      "target": {
+        "privilege": "marketing_journey.create",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 25,
+      "target": {
+        "privilege": "marketing_journey.update",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 26,
+      "target": {
+        "privilege": "marketing_social_post.read",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 27,
+      "target": {
+        "privilege": "marketing_social_post.create",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 28,
+      "target": {
+        "privilege": "marketing_social_post.update",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 29,
+      "target": {
+        "privilege": "marketing_email_design.read",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 30,
+      "target": {
+        "privilege": "marketing_email_design.create",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 31,
+      "target": {
+        "privilege": "marketing_email_design.update",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 32,
+      "target": {
+        "privilege": "marketing_list_combination.read",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 33,
+      "target": {
+        "privilege": "marketing_list_combination.create",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 34,
+      "target": {
+        "privilege": "marketing_list_combination.update",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 35,
+      "target": {
+        "privilege": "marketing_tracked_site.read",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 36,
+      "target": {
+        "privilege": "marketing_tracked_site.create",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 37,
+      "target": {
+        "privilege": "marketing_tracked_site.update",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 38,
+      "target": {
+        "privilege": "marketing_watched_page.read",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 39,
+      "target": {
+        "privilege": "marketing_watched_page.create",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 40,
+      "target": {
+        "privilege": "marketing_watched_page.update",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 41,
+      "target": {
+        "privilege": "marketing_event_attendance.read",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 42,
+      "target": {
+        "privilege": "marketing_form_submission.read",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 43,
+      "target": {
+        "privilege": "marketing_visit_summary.read",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 44,
+      "target": {
+        "privilege": "marketing_deliverability_policy.read",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 45,
+      "target": {
+        "privilege": "account.read",
+        "role": "Marketing Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 46,
+      "target": {
+        "privilege": "opportunity.read",
+        "role": "Marketing Manager"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "marketing",
+  "seq": 22,
+  "title": "Pack: marketing, working manager role"
+}

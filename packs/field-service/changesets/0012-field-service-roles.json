@@ -1,0 +1,1056 @@
+{
+  "author": "packs",
+  "checksum": "sha256:a8f616d8a69cafbac1d25d1e4eded1914810bd7d195a0dd7cad5c34eff8bbadb",
+  "closed_at": "2026-12-22T00:00:00Z",
+  "description": "Two roles to start from: the Field Technician sees and completes only the work orders assigned to them, with those jobs' tasks, parts and time entries; the Field Dispatcher raises and assigns work orders and keeps maintenance plans, technicians and returns. Neither is given to anyone by this changeset.",
+  "format": "attome-changeset/v1",
+  "id": "01a4969f-951d-7c9b-8665-641f12a9cc11",
+  "layer": "product",
+  "name": "field-service-roles",
+  "opened_at": "2026-12-22T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "access_level": 0,
+          "description": "Works the jobs assigned to them: reads and completes their own work orders, with their tasks, parts and time.",
+          "is_customized": false,
+          "name": "Field Technician",
+          "position_hierarchy_enabled": false
+        }
+      },
+      "op": "upsert_role",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "privilege": "work_order.read",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "privilege": "work_order.update",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "field": "assigned_to",
+          "operator": 0,
+          "value": "@me"
+        }
+      },
+      "op": "add_role_grant_condition",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "condition": "assigned_to|0|\"@me\"",
+        "privilege": "work_order.read",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "field": "assigned_to",
+          "operator": 0,
+          "value": "@me"
+        }
+      },
+      "op": "add_role_grant_condition",
+      "phase": "expand",
+      "seq": 5,
+      "target": {
+        "condition": "assigned_to|0|\"@me\"",
+        "privilege": "work_order.update",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 6,
+      "target": {
+        "privilege": "work_order_task.read",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 7,
+      "target": {
+        "privilege": "work_order_task.create",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 8,
+      "target": {
+        "privilege": "work_order_task.update",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 9,
+      "target": {
+        "privilege": "work_order_line.read",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 10,
+      "target": {
+        "privilege": "work_order_line.create",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 11,
+      "target": {
+        "privilege": "work_order_line.update",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 12,
+      "target": {
+        "privilege": "work_order_time.read",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 13,
+      "target": {
+        "privilege": "work_order_time.create",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 14,
+      "target": {
+        "privilege": "work_order_time.update",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "field": "work_order_ref.assigned_to",
+          "operator": 0,
+          "value": "@me"
+        }
+      },
+      "op": "add_role_grant_condition",
+      "phase": "expand",
+      "seq": 15,
+      "target": {
+        "condition": "work_order_ref.assigned_to|0|\"@me\"",
+        "privilege": "work_order_task.read",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "field": "work_order_ref.assigned_to",
+          "operator": 0,
+          "value": "@me"
+        }
+      },
+      "op": "add_role_grant_condition",
+      "phase": "expand",
+      "seq": 16,
+      "target": {
+        "condition": "work_order_ref.assigned_to|0|\"@me\"",
+        "privilege": "work_order_task.update",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "field": "work_order_ref.assigned_to",
+          "operator": 0,
+          "value": "@me"
+        }
+      },
+      "op": "add_role_grant_condition",
+      "phase": "expand",
+      "seq": 17,
+      "target": {
+        "condition": "work_order_ref.assigned_to|0|\"@me\"",
+        "privilege": "work_order_line.read",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "field": "work_order_ref.assigned_to",
+          "operator": 0,
+          "value": "@me"
+        }
+      },
+      "op": "add_role_grant_condition",
+      "phase": "expand",
+      "seq": 18,
+      "target": {
+        "condition": "work_order_ref.assigned_to|0|\"@me\"",
+        "privilege": "work_order_line.update",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "field": "work_order_ref.assigned_to",
+          "operator": 0,
+          "value": "@me"
+        }
+      },
+      "op": "add_role_grant_condition",
+      "phase": "expand",
+      "seq": 19,
+      "target": {
+        "condition": "work_order_ref.assigned_to|0|\"@me\"",
+        "privilege": "work_order_time.read",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "field": "work_order_ref.assigned_to",
+          "operator": 0,
+          "value": "@me"
+        }
+      },
+      "op": "add_role_grant_condition",
+      "phase": "expand",
+      "seq": 20,
+      "target": {
+        "condition": "work_order_ref.assigned_to|0|\"@me\"",
+        "privilege": "work_order_time.update",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 21,
+      "target": {
+        "privilege": "work_order_type.read",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 22,
+      "target": {
+        "privilege": "incident_type.read",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 23,
+      "target": {
+        "privilege": "maintenance_task_template.read",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 24,
+      "target": {
+        "privilege": "warranty_term.read",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 25,
+      "target": {
+        "privilege": "product.read",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 26,
+      "target": {
+        "privilege": "asset.read",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 27,
+      "target": {
+        "privilege": "asset_type.read",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 28,
+      "target": {
+        "privilege": "location.read",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 29,
+      "target": {
+        "privilege": "stock_balance.read",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 30,
+      "target": {
+        "privilege": "stock_serial.read",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 31,
+      "target": {
+        "privilege": "stock_lot.read",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 32,
+      "target": {
+        "privilege": "technician_profile.read",
+        "role": "Field Technician"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "access_level": 2,
+          "description": "Plans the field work: raises and assigns work orders, keeps maintenance plans, technicians and returns, and reads stock.",
+          "is_customized": false,
+          "name": "Field Dispatcher",
+          "position_hierarchy_enabled": false
+        }
+      },
+      "op": "upsert_role",
+      "phase": "expand",
+      "seq": 33,
+      "target": {
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 34,
+      "target": {
+        "privilege": "work_order.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 35,
+      "target": {
+        "privilege": "work_order.create",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 36,
+      "target": {
+        "privilege": "work_order.update",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 37,
+      "target": {
+        "privilege": "work_order_task.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 38,
+      "target": {
+        "privilege": "work_order_task.create",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 39,
+      "target": {
+        "privilege": "work_order_task.update",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 40,
+      "target": {
+        "privilege": "work_order_line.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 41,
+      "target": {
+        "privilege": "work_order_line.create",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 42,
+      "target": {
+        "privilege": "work_order_line.update",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 43,
+      "target": {
+        "privilege": "work_order_time.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 44,
+      "target": {
+        "privilege": "work_order_time.create",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 45,
+      "target": {
+        "privilege": "work_order_time.update",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 46,
+      "target": {
+        "privilege": "maintenance_plan.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 47,
+      "target": {
+        "privilege": "maintenance_plan.create",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 48,
+      "target": {
+        "privilege": "maintenance_plan.update",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 49,
+      "target": {
+        "privilege": "maintenance_task_template.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 50,
+      "target": {
+        "privilege": "maintenance_task_template.create",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 51,
+      "target": {
+        "privilege": "maintenance_task_template.update",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 52,
+      "target": {
+        "privilege": "technician_profile.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 53,
+      "target": {
+        "privilege": "technician_profile.create",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 54,
+      "target": {
+        "privilege": "technician_profile.update",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 55,
+      "target": {
+        "privilege": "return_request.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 56,
+      "target": {
+        "privilege": "return_request.create",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 57,
+      "target": {
+        "privilege": "return_request.update",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 58,
+      "target": {
+        "privilege": "return_line.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 59,
+      "target": {
+        "privilege": "return_line.create",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 60,
+      "target": {
+        "privilege": "return_line.update",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 61,
+      "target": {
+        "privilege": "stock_reservation.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 62,
+      "target": {
+        "privilege": "stock_reservation.create",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 63,
+      "target": {
+        "privilege": "stock_reservation.update",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 64,
+      "target": {
+        "privilege": "warranty_claim.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 65,
+      "target": {
+        "privilege": "warranty_claim.create",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 66,
+      "target": {
+        "privilege": "warranty_claim.update",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 67,
+      "target": {
+        "privilege": "work_order_type.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 68,
+      "target": {
+        "privilege": "incident_type.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 69,
+      "target": {
+        "privilege": "warranty_term.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 70,
+      "target": {
+        "privilege": "device_rule.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 71,
+      "target": {
+        "privilege": "product.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 72,
+      "target": {
+        "privilege": "asset.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 73,
+      "target": {
+        "privilege": "asset_type.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 74,
+      "target": {
+        "privilege": "location.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 75,
+      "target": {
+        "privilege": "stock_balance.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 76,
+      "target": {
+        "privilege": "stock_serial.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 77,
+      "target": {
+        "privilege": "stock_lot.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 78,
+      "target": {
+        "privilege": "stock_movement.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 79,
+      "target": {
+        "privilege": "account.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 80,
+      "target": {
+        "privilege": "contact.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 81,
+      "target": {
+        "privilege": "service_ticket.read",
+        "role": "Field Dispatcher"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 82,
+      "target": {
+        "privilege": "entitlement.read",
+        "role": "Field Dispatcher"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "field-service",
+  "seq": 12,
+  "title": "Pack: field service roles"
+}

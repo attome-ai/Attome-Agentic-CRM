@@ -231,9 +231,10 @@ export const xrmAr = {
     validationRequired: 'أكمل الحقول المطلوبة قبل الحفظ.',
     schemaFailed: 'تعذّر تحميل النموذج لـ "{name}".',
     unsavedChanges: 'تغييرات غير محفوظة',
-    noFormTitle: 'لا يوجد نموذج مسجّل',
-    noFormMessage: 'لا يوجد نموذج مسجّل لـ "{name}"، لذا لا يمكن فتح هذا السجل.',
-    noFormHint: 'أنشئ نموذجًا باستخدام scripts/bundle-to-form-component.mjs وسجّله (FORMS-IN-CODE-PLAN.md).',
+    noFormTitle: 'تعذّر تحميل النموذج',
+    noFormMessage: 'تعذّر تحميل نموذج "{name}"، لذا لا يمكن فتح هذا السجل. أعد تحميل الصفحة للمحاولة مرة أخرى.',
+    noFormHint: 'الخطأ مسجّل في وحدة تحكم المتصفح.',
+    moreDetails: 'مزيد من التفاصيل',
     backToList: 'العودة إلى القائمة',
     sections: 'أقسام نموذج {name}',
     // C-29 — انظر en.catalog.ts

@@ -1,5 +1,5 @@
 import { NgComponentOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, Type, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, linkedSignal, signal, Type, untracked } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { combineLatest } from 'rxjs';
@@ -35,10 +35,12 @@ const warnedAmbiguousPaths = new Set<string>();
   styles: [':host { display: block; width: 100%; height: 100%; position: relative; }'],
   template: `
     @if (resolved(); as r) {
-      <ng-container
-        [ngComponentOutlet]="r.component"
-        [ngComponentOutletInputs]="r.inputs"
-      />
+      @for (page of [r]; track pageKey()) {
+        <ng-container
+          [ngComponentOutlet]="page.component"
+          [ngComponentOutletInputs]="page.inputs"
+        />
+      }
     } @else {
       <div class="xf-loading">
         <i class="las la-circle-notch" style="animation:xf-spin .9s linear infinite"></i>
@@ -72,6 +74,31 @@ export class EntityRouterComponent {
   });
 
   private readonly logicalname = computed(() => this.resolution().logicalname);
+
+  /**
+   * Which page instance is on screen. A form reads its schema and record once,
+   * when it is created, and entities share one form component (the plan form),
+   * so another entity or another record gets a new instance. A new record that
+   * has just been saved (no id, then its id) keeps its form.
+   */
+  protected readonly pageKey = linkedSignal<{ form: boolean; name: string; id: string | null }, number>({
+    source: () => {
+      const [urlSegments, queryParams] = this.routeState();
+      return {
+        form: urlSegments.at(-1)?.path === 'form',
+        name: this.logicalname(),
+        id: (queryParams['id'] as string | undefined) ?? null,
+      };
+    },
+    computation: (now, before) => {
+      if (!before) return 0;
+      const was = before.source;
+      const same = now.form
+        ? was.form && was.name === now.name && (was.id === now.id || was.id === null)
+        : !was.form;
+      return same ? before.value : before.value + 1;
+    },
+  });
 
   // Side-effecting (triggers `EntityRouteRegistry`'s lazy `import()`, and
   // logs an ambiguous path), so it's a constructor effect rather than folded
@@ -169,10 +196,18 @@ export class EntityRouterComponent {
         inputs:    { name: logicalname, id: editId, formId: runtimeForm.formId },
       };
     }
-    // No generic form fallback (SYSTEM-CHANGES.md Topic 14,
-    // FORMS-IN-CODE-PLAN.md §6 step 2): every entity has its own form in
-    // code, so an entity without a registered formComponent gets the explicit
-    // "no form registered" page. Lists stay generic.
+    // Neither a published form nor one in code: the default form, every field
+    // the person's schema has, on the same base form.
+    if (!ownForm) {
+      this.runtimeForms.loadRenderer();
+      const renderer = this.runtimeForms.renderer();
+      if (!renderer) return null;
+      return {
+        component: renderer,
+        inputs:    { name: logicalname, id: editId, formId: null },
+      };
+    }
+    // The missing-form page is left for a form in code that failed to load.
     const form = this.registry.formComponent(logicalname);
     if (form === undefined) return null;
     return {

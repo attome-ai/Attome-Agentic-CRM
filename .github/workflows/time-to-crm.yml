@@ -10,6 +10,10 @@ name: time-to-crm
 # a model from a spreadsheet, importing it and opening the records. Each
 # step's time goes to the log and the `time-to-crm` artifact; the run fails
 # above 60 minutes, model latency excluded.
+#
+# Then the built web app in a real browser against the same server
+# (e2e/live-screens.spec.ts): the one run where the pages, the server and its
+# content security policy meet.
 
 on:
   workflow_dispatch:
@@ -57,10 +61,15 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: e2e/package-lock.json
+          cache-dependency-path: |
+            e2e/package-lock.json
+            web/package-lock.json
+      - name: build the web app
+        working-directory: web
+        run: npm ci && npm run build:all
       - name: install the test runner
         working-directory: e2e
-        run: npm ci
+        run: npm ci && npx playwright install --with-deps chromium
       - name: start the fake model
         run: |
           nohup node e2e/fake-model.mjs 8099 > "$RUNNER_TEMP/fake-model.log" 2>&1 &
@@ -90,7 +99,8 @@ jobs:
           echo "ATTOME_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
           # The deployment's AI on the fake model, and the packs from this
           # checkout (an install ships them beside the program).
-          jq --arg packs "$GITHUB_WORKSPACE/packs" '.app.packs_root = $packs
+          jq --arg packs "$GITHUB_WORKSPACE/packs" --arg web "$GITHUB_WORKSPACE/web/dist/attome-website/browser" '.app.packs_root = $packs
+              | .app.web_root = $web
               | .inference.ai.enabled = true
               | .inference.ai.chat = true
               | .inference.ai.fields = true
@@ -119,6 +129,7 @@ jobs:
         env:
           ATTOME_ADMIN_EMAIL: time-to-crm@example.invalid
           ATTOME_MODEL_ID: fake-ad4
+          ATTOME_STORAGE_STATE: ${{ runner.temp }}/live-session.json
         run: |
           set -euo pipefail
           auth=$(node e2e/first-admin-key.mjs)
@@ -130,6 +141,13 @@ jobs:
         env:
           ATTOME_E2E_URL: ${{ env.ATTOME_URL }}
         run: npx playwright test -c time-to-crm.config.ts
+      - name: the web app against this server
+        if: ${{ !cancelled() }}
+        working-directory: e2e
+        env:
+          ATTOME_E2E_URL: ${{ env.ATTOME_URL }}
+          ATTOME_STORAGE_STATE: ${{ runner.temp }}/live-session.json
+        run: npx playwright test -c live.config.ts
       - name: results
         if: always()
         shell: bash

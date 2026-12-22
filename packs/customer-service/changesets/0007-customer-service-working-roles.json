@@ -1,0 +1,334 @@
+{
+  "author": "packs",
+  "checksum": "sha256:ad4d85c43c0b3c8c12ec3539669416bc46e84096b13fa1c808c9170f258d6672",
+  "closed_at": "2026-12-22T00:00:00Z",
+  "description": "A Service Agent can open a ticket, not only work one, log activities, and read who the ticket is about: the account, contact, entitlement, asset and contract. A Service Manager also keeps customers and entitlements. Confidential contracts stay hidden from both.",
+  "format": "attome-changeset/v1",
+  "id": "01a4c3f6-9980-7d3e-80ca-d4c4d9f43cce",
+  "layer": "product",
+  "name": "customer-service-working-roles",
+  "opened_at": "2026-12-22T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "access": {
+          "delete_access_level": 0,
+          "delete_owner_visible": false,
+          "read_access_level": 1,
+          "read_owner_visible": true,
+          "write_access_level": 1,
+          "write_owner_visible": true
+        }
+      },
+      "op": "set_role_entity_access",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "activity",
+        "role": "Service Agent"
+      }
+    },
+    {
+      "args": {
+        "access": {
+          "delete_access_level": 0,
+          "delete_owner_visible": false,
+          "read_access_level": 2,
+          "read_owner_visible": true,
+          "write_access_level": 2,
+          "write_owner_visible": true
+        }
+      },
+      "op": "set_role_entity_access",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "entity": "activity",
+        "role": "Service Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "privilege": "service_ticket.create",
+        "role": "Service Agent"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "privilege": "activity.create",
+        "role": "Service Agent"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 5,
+      "target": {
+        "privilege": "activity.read",
+        "role": "Service Agent"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 6,
+      "target": {
+        "privilege": "activity.update",
+        "role": "Service Agent"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 7,
+      "target": {
+        "privilege": "account.read",
+        "role": "Service Agent"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 8,
+      "target": {
+        "privilege": "contact.read",
+        "role": "Service Agent"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 9,
+      "target": {
+        "privilege": "entitlement.read",
+        "role": "Service Agent"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 10,
+      "target": {
+        "privilege": "asset.read",
+        "role": "Service Agent"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 11,
+      "target": {
+        "privilege": "contract.read",
+        "role": "Service Agent"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 12,
+      "target": {
+        "privilege": "activity.read",
+        "role": "Service Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 13,
+      "target": {
+        "privilege": "activity.create",
+        "role": "Service Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 14,
+      "target": {
+        "privilege": "activity.update",
+        "role": "Service Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 15,
+      "target": {
+        "privilege": "account.read",
+        "role": "Service Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 16,
+      "target": {
+        "privilege": "contact.read",
+        "role": "Service Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 17,
+      "target": {
+        "privilege": "asset.read",
+        "role": "Service Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 18,
+      "target": {
+        "privilege": "contract.read",
+        "role": "Service Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 19,
+      "target": {
+        "privilege": "customer.create",
+        "role": "Service Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 20,
+      "target": {
+        "privilege": "customer.update",
+        "role": "Service Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 21,
+      "target": {
+        "privilege": "entitlement.create",
+        "role": "Service Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 22,
+      "target": {
+        "privilege": "entitlement.update",
+        "role": "Service Manager"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "field": "is_confidential",
+          "operator": 0,
+          "value": false
+        }
+      },
+      "op": "add_role_grant_condition",
+      "phase": "expand",
+      "seq": 23,
+      "target": {
+        "condition": "is_confidential|0|false",
+        "privilege": "contract.read",
+        "role": "Service Agent"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "field": "is_confidential",
+          "operator": 0,
+          "value": false
+        }
+      },
+      "op": "add_role_grant_condition",
+      "phase": "expand",
+      "seq": 24,
+      "target": {
+        "condition": "is_confidential|0|false",
+        "privilege": "contract.read",
+        "role": "Service Manager"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "customer-service",
+  "seq": 7,
+  "title": "Pack: customer service, working service roles"
+}

@@ -11,6 +11,20 @@ npx playwright test
 
 The config starts the web app on port 4199, or uses one already running there.
 
+`live-screens.spec.ts` is the one browser run against the real server and its built web app rather than
+a stand-in, so it sees what only the two together show: the server's content security policy, and
+pages that go blank a few seconds after sign-in. It fails on any policy violation, script error or
+empty page. The time-to-CRM workflow runs it; to run it against a deployment of your own:
+
+```
+ATTOME_URL=http://127.0.0.1:7865 ATTOME_ADMIN_EMAIL=... ATTOME_ADMIN_PASSWORD=... \
+  ATTOME_STORAGE_STATE=/tmp/live-session.json node first-admin-key.mjs > /dev/null
+ATTOME_E2E_URL=http://127.0.0.1:7865 ATTOME_STORAGE_STATE=/tmp/live-session.json \
+  npx playwright test -c live.config.ts
+```
+
+The state file is a signed-in administrator's session: delete it afterwards.
+
 The specs under `tests/mobile` run only in the `phone` project (a Pixel 7): the record list as cards,
 a swipe that completes a task, and the Arabic phone layout right to left, with axe on the cards
 (`npx playwright test --project=phone`). `tests/mobile/offline/offline-sync.spec.ts` runs the app as the

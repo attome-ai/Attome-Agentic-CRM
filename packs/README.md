@@ -102,7 +102,9 @@ first touch source over 180 days (attribution) and campaign return (won revenue 
 campaign's leads became, each opportunity counted once, against the budget). Pages `marketing-campaigns`,
 `marketing-funnel`, `marketing-attribution` and `marketing-roi` chart them and the
 lifecycle queries; campaign and lead lists open their records. The **Marketing** menu lands Marketing
-Managers on the campaigns page.
+Managers on the campaigns page. `0022` extends the role to the rest of the pack (events, nurture,
+forms, journeys, social posts, email designs, tracked sites); the deliverability policy stays with
+administrators.
 
 ## offline
 
@@ -227,8 +229,12 @@ Today (my work orders scheduled for today, those completed today) and Job (open 
 over the views `0011` adds; a work order's signature (`customer_signature`, `signed_by`) and its
 completion are on the work order itself. `model/entity_settings/field-service/` marks the work order,
 its tasks, lines and time entries offline (B18). What a device takes offline is the technician role's
-offline profile (the offline pack's `offline_profile`, with these entities): roles differ per
-deployment, so the administrator creates it.
+offline profile (the offline pack's `offline_profile`, with these entities), which the administrator
+creates.
+
+`0012` adds two roles: **Field Technician** reads and updates only the work orders assigned to them
+(`assigned_to eq @me`) and those jobs' tasks, parts and time entries; **Field Dispatcher** raises and
+assigns work orders and keeps maintenance plans, technicians, returns and warranty claims.
 
 The human-resources pack's `0002` adds positions, leave types and balances and labelled HR documents
 (a health document is special-category data); the customer-service pack's `0002` adds entitlements
@@ -259,6 +265,11 @@ deals the viewer's role reaches, at risk and open). Every list opens the record 
 The pack's **Sales** menu (`model/navigation/sales/sales.json`) lists them and lands Sales
 Representatives and Territory Sales Reps on the pipeline and Sales Managers on the team page; a pack
 file names a role as `@role:<role name>`.
+
+`0038` gives those roles the work they are named for. A **Sales Representative** creates and updates
+accounts, contacts, leads, deals, activities, quotes and orders, reaching their own and their team's,
+and reads the catalogue; a **Sales Manager** reaches the business unit's and deletes within the team.
+Neither changes the catalogue. It also refuses a quote that expires before its valid-from date.
 
 ## community
 
@@ -381,7 +392,7 @@ nothing else widens, and being on an account's team still grants nothing by itse
 `model/form/crm/account.json`, `contact.json` and `lead.json` (D24-T11) are metadata forms for the
 three CRM entities: their main fields, then a section shown only when filled (`visible_when:
 any_filled`) with the enrichment fields from `0003`: **Company details** on the account, **Profile** on
-contacts and leads. They name only the CRM pack's own attributes. The lead opens on its pack form; the
+contacts and leads. The account's Arabic legal name, CR number and VAT number are main fields. They name only the CRM pack's own attributes. The lead opens on its pack form; the
 account and contact keep their hand-written forms for the customer 360 panel unless the deployment
 lists them in `forms.runtime_entities`.
 
@@ -402,6 +413,10 @@ in hours) and SLA attainment by customer. The pack's pages `service-manager` (op
 tickets, first contact resolution, average CSAT, backlog age, SLA attainment by customer, handle time,
 tickets past their SLA) and `service-agent` (the team's open tickets, those past their SLA first) open a
 ticket from any list, and its **Service** menu lands each role on its page.
+
+`0007` lets a Service Agent open tickets, log activities and read the account, contact, entitlement,
+asset and contract a ticket is about, and a Service Manager keep customers and entitlements. Neither
+reads a confidential contract.
 
 ## KPI queries as QuerySpecs
 
