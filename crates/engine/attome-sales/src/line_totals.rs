@@ -209,6 +209,11 @@ mod tests {
         Some(s.to_owned())
     }
 
+    /// The amount a patch writes; its text may carry any number of zeros.
+    fn written(patch: &Map<String, Value>, field: &str) -> Option<Decimal> {
+        amount(patch[field].as_str())
+    }
+
     #[test]
     fn totals_are_written_once_and_only_when_they_differ() {
         let lines = vec![
@@ -217,8 +222,8 @@ mod tests {
         ];
         let empty: Head = (1, None, None, None, None, None, None);
         let patch = changed("vat_estimate", &empty, &lines).expect("the totals are empty");
-        assert_eq!(patch["subtotal"], json!("250.50"));
-        assert_eq!(patch["grand_total"], json!("280.00"));
+        assert_eq!(written(&patch, "subtotal"), amount(Some("250.5")));
+        assert_eq!(written(&patch, "grand_total"), amount(Some("280")));
 
         let stored: Head = (
             2,
@@ -237,7 +242,7 @@ mod tests {
         let lines = vec![(text("1"), text("100"), None, text("15"))];
         let head: Head = (1, None, text("20"), None, None, None, None);
         let patch = changed("tax_total", &head, &lines).expect("the totals are empty");
-        assert_eq!(patch["tax_total"], json!("15"));
-        assert_eq!(patch["grand_total"], json!("135"));
+        assert_eq!(written(&patch, "tax_total"), amount(Some("15")));
+        assert_eq!(written(&patch, "grand_total"), amount(Some("135")));
     }
 }
