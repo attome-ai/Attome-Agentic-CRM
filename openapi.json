@@ -10,7 +10,7 @@
       "name": "AGPL-3.0-only",
       "identifier": "AGPL-3.0-only"
     },
-    "version": "0.1.1"
+    "version": "0.1.2"
   },
   "paths": {
     "/.well-known/jwks.json": {
@@ -195990,6 +195990,13 @@
           "plural_name": {
             "type": "string"
           },
+          "primary_name_attribute": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The attribute that names a record of this entity (`name`, `subject`),\nfor a form's heading. Absent when the entity has none."
+          },
           "relationships": {
             "type": "array",
             "items": {
@@ -260008,9 +260015,23 @@
             "format": "int64",
             "description": "Q8-T9: seconds without activity before the app signs the person\nout, from their roles (`role_auth_policy.idle_timeout_secs`) or the\ndeployment default; the app warns a minute ahead."
           },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The account's own time zone (IANA name). Here because a person may not\nbe allowed to read the account records, their own included."
+          },
           "user_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "user_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name the person chose, for the app's header; absent without one."
           }
         }
       },

@@ -8,8 +8,6 @@ name: promotion
 
 on:
   workflow_dispatch:
-  push:
-    branches: [db-promotion]
   schedule:
     # Tuesdays, after the nightly release-check.
     - cron: "30 9 * * 2"
