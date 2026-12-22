@@ -67,10 +67,32 @@ const EXTRA_ROUTES: &[&str] = &[
     // (`set_label` / `clear_label`), though the path is not an authoring
     // prefix the production gate guards.
     "/api/v1/admin/i18n/overrides",
+    // Forms, pages, flows and the other model objects: publishing one is the
+    // change a changeset carries (drafts, checks and previews are not).
+    "/api/v1/admin/model/{kind}/{id}/publish",
+    "/api/v1/admin/model/blueprint/apply",
+    "/api/v1/admin/model/blueprint/rollback",
+    "/api/v1/admin/model/apps/{app}/retire",
 ];
 
 /// Recorded routes and the op(s) each records (design §1.1).
 const RECORDED: &[(&str, &[&str])] = &[
+    (
+        "POST /api/v1/admin/model/{kind}/{id}/publish",
+        &["upsert_model_object"],
+    ),
+    (
+        "POST /api/v1/admin/model/blueprint/apply",
+        &["upsert_model_object"],
+    ),
+    (
+        "POST /api/v1/admin/model/blueprint/rollback",
+        &["upsert_model_object"],
+    ),
+    (
+        "POST /api/v1/admin/model/apps/{app}/retire",
+        &["retire_model_object"],
+    ),
     // A1-T4: scaffolding an entity creates it with its fields.
     (
         "POST /api/v1/admin/entities/{entity_id}/scaffold",

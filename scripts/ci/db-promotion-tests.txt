@@ -1,6 +1,10 @@
--p attome-api --lib changeset
+-p attome-core --lib changeset
+-p attome-model --lib
+-p attome-api --lib
+-p attome --lib
+-p attome --test changeset_route_coverage
 -p attome-api --test changeset_apply_chaos
 -p attome-api --test changeset_routes
 -p attome-api --test rollout_privilege
--p attome --lib boot
--p attome --lib backup
+-p attome-api --test bundle_apply
+-p attome-api --test bundle_export

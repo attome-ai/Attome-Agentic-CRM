@@ -32,6 +32,7 @@ use std::sync::{Arc, OnceLock};
 use attome_audit::security::{MandatoryCategory, SecurityEvent, write_security_event};
 use attome_audit::{AuditOperation, audit_service};
 use attome_core::EngineState;
+use attome_core::changeset::RecordingCtx;
 use attome_model::store::{self, ObjectSpec};
 use attome_model::{Issue, Kind, KindRegistry, Layer, ObjectId, ObjectRef};
 use attome_security::SecurityContextExt;
@@ -1292,9 +1293,11 @@ async fn publish_impact_report(
 async fn publish(
     State(state): State<EngineState>,
     ctx: Authorized<Privilege<area::DataModel>>,
+    recording: RecordingCtx,
     Path((kind_name, id)): Path<(String, Uuid)>,
 ) -> Result<Json<ModelPublishResponse>, AppError> {
     crate::workspace::build_tools::require_authoring_open(&state).await?;
+    recording.preflight(&state.base.db).await?;
     let kind = kind(&kind_name)?;
     // An object with no version at all is a 404 here; one with no open draft,
     // in the publish below.
@@ -1338,6 +1341,7 @@ async fn publish(
         )),
     )
     .await?;
+    crate::bundle::model_objects::record_published(&mut tx, &recording, id).await?;
     attome_db::tx::commit(tx).await?;
     refresh_cooked(&state).await?;
     // L4-T2: the catalog index follows the published metadata; a failure is
@@ -2053,9 +2057,11 @@ async fn blueprint_plan(
 async fn blueprint_apply(
     State(state): State<EngineState>,
     ctx: Authorized<Privilege<area::DataModel>>,
+    recording: RecordingCtx,
     Json(request): Json<ModelFiles>,
 ) -> Result<Json<BlueprintApplied>, AppError> {
     crate::workspace::build_tools::require_authoring_open(&state).await?;
+    recording.preflight(&state.base.db).await?;
     let objects = read_blueprint(&request)?;
     // Z15-T14: with the guard on, blocking customer tests pass first.
     attome_records::customer_tests::publish_guard(&state, &ctx).await?;
@@ -2135,6 +2141,9 @@ async fn blueprint_apply(
         )),
     )
     .await?;
+    for item in &items {
+        crate::bundle::model_objects::record_published(&mut tx, &recording, item.id).await?;
+    }
     attome_db::tx::commit(tx).await?;
     refresh_cooked(&state).await?;
     Ok(Json(BlueprintApplied { items }))
@@ -2163,9 +2172,11 @@ async fn blueprint_apply(
 async fn blueprint_rollback(
     State(state): State<EngineState>,
     ctx: Authorized<Privilege<area::DataModel>>,
+    recording: RecordingCtx,
     Json(request): Json<BlueprintRollback>,
 ) -> Result<Json<BlueprintApplied>, AppError> {
     crate::workspace::build_tools::require_authoring_open(&state).await?;
+    recording.preflight(&state.base.db).await?;
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
     let mut items = Vec::new();
     for item in &request.items {
@@ -2222,6 +2233,9 @@ async fn blueprint_rollback(
         .comment(format!("{} object(s) rolled back", items.len())),
     )
     .await?;
+    for item in &items {
+        crate::bundle::model_objects::record_published(&mut tx, &recording, item.id).await?;
+    }
     attome_db::tx::commit(tx).await?;
     refresh_cooked(&state).await?;
     Ok(Json(BlueprintApplied { items }))
@@ -2699,10 +2713,13 @@ async fn export_files(
 async fn retire_app(
     State(state): State<EngineState>,
     ctx: Authorized<Privilege<area::DataModel>>,
+    recording: RecordingCtx,
     Path(app): Path<String>,
 ) -> Result<Json<RetireAppResponse>, AppError> {
     crate::workspace::build_tools::require_authoring_open(&state).await?;
+    recording.preflight(&state.base.db).await?;
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
+    crate::bundle::model_objects::record_app_retired(&mut tx, &recording, &app).await?;
     let retired = store::retire_app(&mut tx, &app).await?;
     write_security_event(
         &mut tx,

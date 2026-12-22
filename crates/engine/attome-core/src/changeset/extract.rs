@@ -50,6 +50,13 @@ fn is_mutating(method: &Method) -> bool {
     )
 }
 
+/// The model API's writes are refused on production outside a break-glass
+/// window by their handlers, not by the authoring gate's prefixes (its
+/// checks and previews are `POST`s too).
+fn is_model_path(path: &str) -> bool {
+    path.starts_with("/api/v1/admin/model/")
+}
+
 /// The pure half of the extractor, split out so it is testable without an
 /// `AppState`.
 fn request_context(
@@ -105,7 +112,7 @@ fn request_context(
     let changesets = &config.metadata.changesets;
     let break_glass = profile == "production"
         && is_mutating(&parts.method)
-        && is_metadata_authoring_path(parts.uri.path());
+        && (is_metadata_authoring_path(parts.uri.path()) || is_model_path(parts.uri.path()));
 
     Ok(RequestContext {
         header,

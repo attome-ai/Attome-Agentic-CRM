@@ -338,7 +338,8 @@ pub(crate) async fn translate(
         Op::SetWorkflowDraft => Some(json!({ "graph": c.required("graph")? })),
         // B13-T7: the hook records the definition itself (scope, tokens and
         // asset references by storage key and hash), with no ids.
-        Op::UpsertTheme => args_definition(Value::Object(c.snap.clone())),
+        // A model object's hook does the same, with names in place of ids.
+        Op::UpsertTheme | Op::UpsertModelObject => args_definition(Value::Object(c.snap.clone())),
         Op::UpsertWorkflow
         | Op::UpsertCaseDef
         | Op::SetEntityDefaultShare

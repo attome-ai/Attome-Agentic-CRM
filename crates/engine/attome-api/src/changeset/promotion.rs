@@ -36,6 +36,11 @@ pub struct FromConfigurationBody {
     /// Only show the plan: nothing is stored, so it cannot be applied.
     #[serde(default)]
     pub dry_run: bool,
+    /// Replace what an administrator changed here in an emergency
+    /// (break-glass) window and the configuration does not have. Without it
+    /// such a change blocks the plan: pull it into the folder first.
+    #[serde(default)]
+    pub replace_emergency_changes: bool,
     /// The review title of the changeset, when there is one to give.
     #[serde(default)]
     pub title: Option<String>,
@@ -53,6 +58,61 @@ pub struct ConfigurationPlan {
     /// What this deployment has and the configuration does not, left as it
     /// is.
     pub kept: Vec<KeptObject>,
+}
+
+/// The targets changed here inside a break-glass window that no changeset
+/// applied since has set, among `targets`.
+async fn emergency_changes(
+    db: &attome_db::DbPool,
+    targets: &[Value],
+) -> Result<Vec<(String, Value, DateTime<Utc>)>, AppError> {
+    sqlx::query_as(
+        "SELECT o.op, o.target, max(o.recorded_at) \
+         FROM changeset_operation o JOIN changeset c ON c.id = o.changeset_ref \
+         WHERE c.origin = 'break_glass' AND o.target = ANY($1) \
+           AND NOT EXISTS ( \
+             SELECT 1 FROM changeset_apply a \
+             WHERE a.status = 'succeeded' AND a.created_at > o.recorded_at \
+               AND a.document -> 'operations' @> \
+                   jsonb_build_array(jsonb_build_object('target', o.target))) \
+         GROUP BY o.op, o.target ORDER BY 3 LIMIT 100",
+    )
+    .bind(targets)
+    .fetch_all(db)
+    .await
+    .map_err(AppError::internal)
+}
+
+/// Blocks a plan that would undo an emergency change the configuration does
+/// not know about. A change that was pulled into the folder is in both, so
+/// no operation touches it and nothing is refused.
+async fn guard_emergency_changes(
+    db: &attome_db::DbPool,
+    document: &Value,
+    planned: &mut Planned,
+) -> Result<(), AppError> {
+    let targets: Vec<Value> = document["operations"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|op| op["target"].clone())
+        .collect();
+    let found = emergency_changes(db, &targets).await?;
+    let Some(changeset) = planned.plan.changesets.first_mut() else {
+        return Ok(());
+    };
+    for (op, target, at) in found {
+        changeset.blocked.push(format!(
+            "emergency_change: {op} {target} was made here in an emergency window at {}; pull it \
+             into the configuration, or plan with replace_emergency_changes",
+            at.to_rfc3339()
+        ));
+    }
+    if !changeset.blocked.is_empty() {
+        changeset.status = "blocked".to_owned();
+        planned.plan.applicable = false;
+    }
+    Ok(())
 }
 
 /// Longest accepted title (the document's own limit).
@@ -176,6 +236,9 @@ async fn plan_from_configuration(
             kept,
         }));
     };
+    if !body.replace_emergency_changes {
+        guard_emergency_changes(&state.base.db, &document, &mut planned).await?;
+    }
     if !body.dry_run {
         let mut stx = SecurityTx::begin(
             &state,

@@ -15,12 +15,12 @@ use std::collections::{HashMap, HashSet};
 use attome_audit::AuditOperation;
 use attome_audit::security::{MandatoryCategory, SecurityEvent, write_security_event};
 use attome_core::EngineState;
-use attome_core::changeset::{Layer as RecordLayer, Op};
+use attome_core::changeset::{Layer as RecordLayer, Op, RecordedOp, Recording};
 use attome_db::DbPool;
 use attome_model::store::{self, ObjectSpec};
 use attome_model::{Kind, Layer, ObjectId};
 use attome_types::AppError;
-use serde_json::Value;
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::derived_id;
@@ -70,7 +70,8 @@ pub(crate) async fn export_model_objects(db: &DbPool) -> Result<Vec<ModelObjectD
     for row in &rows {
         collect_ids(&row.doc, &mut ids);
     }
-    let names = names_of(db, &ids.into_iter().collect::<Vec<_>>()).await?;
+    let mut conn = db.acquire().await.map_err(AppError::internal)?;
+    let names = names_of(&mut conn, &ids.into_iter().collect::<Vec<_>>()).await?;
     Ok(rows
         .into_iter()
         .map(|row| {
@@ -119,7 +120,10 @@ fn name_ids(value: &mut Value, names: &HashMap<Uuid, String>) {
 
 /// The name reference of each id that is a live entity, field, view, query,
 /// role or model object.
-async fn names_of(db: &DbPool, ids: &[Uuid]) -> Result<HashMap<Uuid, String>, AppError> {
+async fn names_of(
+    conn: &mut sqlx::PgConnection,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, String>, AppError> {
     if ids.is_empty() {
         return Ok(HashMap::new());
     }
@@ -147,10 +151,90 @@ async fn names_of(db: &DbPool, ids: &[Uuid]) -> Result<HashMap<Uuid, String>, Ap
           WHERE id = ANY($1) AND is_active",
     )
     .bind(ids)
-    .fetch_all(db)
+    .fetch_all(conn)
     .await
     .map_err(AppError::internal)?;
     Ok(rows.into_iter().collect())
+}
+
+// ── Record ──────────────────────────────────────────────────────────────────
+
+/// Records the publish of object `id` into the request's changeset: its
+/// newest published version, as an export writes it. Run in the publish's
+/// transaction, after the last object it publishes, so objects published
+/// together are named in each other's documents.
+pub(crate) async fn record_published(
+    tx: &mut attome_db::Tx<'_>,
+    recording: &Recording,
+    id: Uuid,
+) -> Result<(), AppError> {
+    let row: ObjectRow = sqlx::query_as(
+        "SELECT o.kind, o.app, o.name, v.kind_schema_version, v.doc \
+         FROM metadata_object o \
+         JOIN metadata_object_version v ON v.object_id = o.id AND v.state = 'published' \
+         WHERE o.id = $1 ORDER BY v.version_no DESC LIMIT 1",
+    )
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    let mut ids = HashSet::new();
+    collect_ids(&row.doc, &mut ids);
+    let names = names_of(&mut *tx, &ids.into_iter().collect::<Vec<_>>()).await?;
+    let mut doc = row.doc;
+    name_ids(&mut doc, &names);
+    let def = ModelObjectDef {
+        kind: row.kind,
+        app: row.app,
+        name: row.name,
+        schema_version: row.kind_schema_version,
+        doc,
+    };
+    recording
+        .record(
+            tx,
+            RecordedOp {
+                op: Op::UpsertModelObject,
+                object_kind: "metadata_object",
+                object_ref: Some(id),
+                target: json!({ "kind": def.kind, "app": def.app, "name": def.name }),
+                snapshot: serde_json::to_value(&def).map_err(AppError::internal)?,
+                changed: Vec::new(),
+            },
+        )
+        .await
+}
+
+/// Records the retirement of every active object of `app`; run before it.
+pub(crate) async fn record_app_retired(
+    tx: &mut attome_db::Tx<'_>,
+    recording: &Recording,
+    app: &str,
+) -> Result<(), AppError> {
+    let objects: Vec<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT id, kind, name FROM metadata_object \
+         WHERE app = $1 AND is_active ORDER BY kind, name",
+    )
+    .bind(app)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    for (id, kind, name) in objects {
+        recording
+            .record(
+                tx,
+                RecordedOp {
+                    op: Op::RetireModelObject,
+                    object_kind: "metadata_object",
+                    object_ref: Some(id),
+                    target: json!({ "kind": kind, "app": app, "name": name }),
+                    snapshot: json!({}),
+                    changed: Vec::new(),
+                },
+            )
+            .await?;
+    }
+    Ok(())
 }
 
 // ── Check ───────────────────────────────────────────────────────────────────
@@ -477,7 +561,6 @@ async fn audit(
 mod tests {
     use super::*;
     use crate::bundle::model::Requires;
-    use serde_json::json;
 
     fn empty() -> Bundle {
         Bundle::empty(Requires {

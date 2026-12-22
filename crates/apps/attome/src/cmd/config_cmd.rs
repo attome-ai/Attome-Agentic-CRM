@@ -8,10 +8,10 @@
 //! every deployment.
 //!
 //! - `pull --out <dir>` writes the folder.
-//! - `plan --dir <dir> [--allow-retire]` shows what the folder would change
+//! - `plan --dir <dir> [--allow-retire] [--replace-emergency]` shows what the folder would change
 //!   and changes nothing; on the deployment the folder came from it shows
 //!   what changed there since.
-//! - `push --dir <dir> [--allow-retire]` plans the difference as one
+//! - `push --dir <dir> [--allow-retire] [--replace-emergency]` plans the difference as one
 //!   changeset, shows it, and applies it (`cmd::release`), forms and flows
 //!   included.
 //!
@@ -33,7 +33,7 @@ use crate::cmd::release;
 const DEFAULT_URL: &str = "http://127.0.0.1:7865";
 pub(crate) const BUNDLE_FILE: &str = "bundle.json";
 pub(crate) const OBJECTS_DIR: &str = "objects";
-const USAGE: &str = "usage: attome config pull --out <dir>\n       attome config plan --dir <dir> [--allow-retire]\n       attome config push --dir <dir> [--allow-retire] [--yes] [--confirm-target <name>]\n  each with [--target <name> | --url <url>] [--json]";
+const USAGE: &str = "usage: attome config pull --out <dir>\n       attome config plan --dir <dir> [--allow-retire] [--replace-emergency]\n       attome config push --dir <dir> [--allow-retire] [--replace-emergency] [--yes] [--confirm-target <name>]\n  each with [--target <name> | --url <url>] [--json]";
 
 /// A parsed `attome config` command.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,6 +115,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let json = take_flag(&mut args, "--json");
     let yes = take_flag(&mut args, "--yes");
     let allow_retire = take_flag(&mut args, "--allow-retire");
+    let allow = release::Allow {
+        removals: allow_retire,
+        replace_emergency: take_flag(&mut args, "--replace-emergency"),
+    };
     let confirm_target = take_value(&mut args, "--confirm-target")?;
     let target = take_value(&mut args, "--target")?;
     let url = take_value(&mut args, "--url")?
@@ -150,14 +154,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
             ConfigCommand::Plan { dir, allow_retire } => {
                 let configuration = release::read_folder(&dir)?;
-                let answer = release::plan(&url, &auth, &configuration, allow_retire, true).await?;
+                let answer = release::plan(&url, &auth, &configuration, allow, true).await?;
                 let line = release::summary(&answer);
                 ("config_plan", answer, line)
             }
             ConfigCommand::Push { dir, allow_retire } => {
                 let configuration = release::read_folder(&dir)?;
-                let planned =
-                    release::plan(&url, &auth, &configuration, allow_retire, false).await?;
+                let planned = release::plan(&url, &auth, &configuration, allow, false).await?;
                 let summary = release::summary(&planned);
                 if release::is_empty(&planned) {
                     ("config_push", json!({ "plan": planned }), summary)

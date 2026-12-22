@@ -142,13 +142,23 @@ pub(crate) fn read_folder(dir: &Path) -> Result<Value, String> {
 
 // ── Plan ────────────────────────────────────────────────────────────────────
 
+/// What a plan may do beyond adding and changing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Allow {
+    /// `--allow-retire`: remove what the configuration does not have.
+    pub removals: bool,
+    /// `--replace-emergency`: replace what was changed on the target in an
+    /// emergency window and never pulled into the configuration.
+    pub replace_emergency: bool,
+}
+
 /// Plans `configuration` as one changeset on the server. A dry run stores
 /// nothing, so its plan cannot be applied.
 pub(crate) async fn plan(
     url: &str,
     auth: &Auth,
     configuration: &Value,
-    allow_removals: bool,
+    allow: Allow,
     dry_run: bool,
 ) -> Result<Value, String> {
     send(
@@ -158,7 +168,8 @@ pub(crate) async fn plan(
         "/changesets/from-configuration",
         Some(json!({
             "configuration": configuration,
-            "allow_removals": allow_removals,
+            "allow_removals": allow.removals,
+            "replace_emergency_changes": allow.replace_emergency,
             "dry_run": dry_run,
         })),
     )

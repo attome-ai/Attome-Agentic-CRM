@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! attome promote --dir <dir> --to <target> [--copy <target>] [--at <rfc3339>]
-//!                [--only <entity,...>] [--allow-retire] [--report <file>]
+//!                [--only <entity,...>] [--allow-retire] [--replace-emergency] [--report <file>]
 //!                [--yes] [--confirm-target <name>]
 //! ```
 //!
@@ -16,6 +16,10 @@
 //! nothing a person did not see planned. Without `--copy` the summary says
 //! the change was not tested on a copy. `--report` writes what changed, the
 //! copy's result and how the apply ended.
+//!
+//! A change made on the target in an emergency (break-glass) window that the
+//! folder does not have blocks the plan: `attome config pull` it into the
+//! folder, or replace it with `--replace-emergency`.
 //!
 //! `--only` (A22-T3) promotes the named entities with their fields, the
 //! entities their lookups need, their queries, views, relationships, rules
@@ -38,7 +42,7 @@ use serde_json::{Value, json};
 use crate::cmd::login::{credentials, is_production};
 use crate::cmd::release;
 
-const USAGE: &str = "usage: attome promote --dir <dir> --to <target> [--copy <target>] [--at <rfc3339>] [--only <entity,...>] [--allow-retire] [--report <file>] [--yes] [--confirm-target <name>]";
+const USAGE: &str = "usage: attome promote --dir <dir> --to <target> [--copy <target>] [--at <rfc3339>] [--only <entity,...>] [--allow-retire] [--replace-emergency] [--report <file>] [--yes] [--confirm-target <name>]";
 
 /// Whether a model object's document names one of `entities`. Pure.
 fn names_entity(doc: &Value, entities: &BTreeMap<String, Value>) -> bool {
@@ -120,7 +124,7 @@ pub struct PromoteArgs {
     pub to: String,
     pub copy: Option<String>,
     pub at: Option<DateTime<Utc>>,
-    pub allow_retire: bool,
+    pub allow: release::Allow,
     /// A22-T3: the entities to promote; empty promotes the whole folder.
     pub only: Vec<String>,
     pub report: Option<PathBuf>,
@@ -133,7 +137,10 @@ pub fn parse(args: &[String]) -> Result<PromoteArgs, String> {
     use crate::cmd::output::{take_flag, take_value};
     let mut args = args.to_vec();
     let yes = take_flag(&mut args, "--yes");
-    let allow_retire = take_flag(&mut args, "--allow-retire");
+    let allow = release::Allow {
+        removals: take_flag(&mut args, "--allow-retire"),
+        replace_emergency: take_flag(&mut args, "--replace-emergency"),
+    };
     let dir = take_value(&mut args, "--dir")?.ok_or(USAGE)?;
     let to = take_value(&mut args, "--to")?.ok_or(USAGE)?;
     let copy = take_value(&mut args, "--copy")?;
@@ -166,7 +173,7 @@ pub fn parse(args: &[String]) -> Result<PromoteArgs, String> {
         to,
         copy,
         at,
-        allow_retire,
+        allow,
         only,
         report,
         yes,
@@ -180,7 +187,7 @@ async fn promote(args: &PromoteArgs) -> Result<Value, String> {
         configuration = select(&configuration, &args.only)?;
     }
     let (url, auth) = credentials(String::new(), None, Some(args.to.clone())).await?;
-    let shown = release::plan(&url, &auth, &configuration, args.allow_retire, true).await?;
+    let shown = release::plan(&url, &auth, &configuration, args.allow, true).await?;
     println!("{}:\n{}", args.to, release::summary(&shown));
     let mut report = json!({
         "to": args.to,
@@ -204,14 +211,8 @@ async fn promote(args: &PromoteArgs) -> Result<Value, String> {
     let say = |text: &str| println!("{text}");
     if let Some(copy) = &args.copy {
         let (copy_url, copy_auth) = credentials(String::new(), None, Some(copy.clone())).await?;
-        let planned = release::plan(
-            &copy_url,
-            &copy_auth,
-            &configuration,
-            args.allow_retire,
-            false,
-        )
-        .await?;
+        let planned =
+            release::plan(&copy_url, &copy_auth, &configuration, args.allow, false).await?;
         if !release::is_empty(&planned) {
             if !release::applicable(&planned) {
                 return Err(format!(
@@ -234,14 +235,7 @@ async fn promote(args: &PromoteArgs) -> Result<Value, String> {
             }
         }
         // What the copy now has must be what was asked for.
-        let after = release::plan(
-            &copy_url,
-            &copy_auth,
-            &configuration,
-            args.allow_retire,
-            true,
-        )
-        .await?;
+        let after = release::plan(&copy_url, &copy_auth, &configuration, args.allow, true).await?;
         if !release::settled(&after) {
             return Err(format!(
                 "not promoted: after the apply {copy} still differs\n{}",
@@ -260,7 +254,7 @@ async fn promote(args: &PromoteArgs) -> Result<Value, String> {
     // Planned again, stored this time. It must be the change that was shown:
     // the target may have moved while the copy was tested.
     let (url, auth) = credentials(String::new(), None, Some(args.to.clone())).await?;
-    let planned = release::plan(&url, &auth, &configuration, args.allow_retire, false).await?;
+    let planned = release::plan(&url, &auth, &configuration, args.allow, false).await?;
     if planned["changeset"]["operations"] != shown["changeset"]["operations"]
         || !release::applicable(&planned)
     {
