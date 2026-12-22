@@ -3,7 +3,7 @@ import { TranslatePipe } from '@attome/base';
 
 /** One-time recovery codes with buttons to copy them or save them as a text file. */
 @Component({
-  selector: 'attome-recovery-codes',
+  selector: 'base-recovery-codes',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [TranslatePipe],

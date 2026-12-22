@@ -215,7 +215,7 @@ const DAY_MS = 86_400_000;
               Each code can be used once if you lose access to your authenticator app. Store them somewhere safe — they won't be shown again.
             </p>
 
-            <attome-recovery-codes [codes]="codes" />
+            <base-recovery-codes [codes]="codes" />
 
             <button type="button" class="btn-submit" (click)="continueToDashboard()">Continue</button>
           } @else {
@@ -223,7 +223,7 @@ const DAY_MS = 86_400_000;
             <p class="subtitle">Your organization requires a second factor. Scan this into an authenticator app (Google Authenticator, 1Password, Authy…), or enter the key manually.</p>
 
             @if (enrollInfo(); as info) {
-              <attome-qr-image [text]="info.otpauth_uri" />
+              <base-qr-image [text]="info.otpauth_uri" />
               <div class="mfa-secret">{{ info.secret_base32 }}</div>
               <p class="auth-link"><a [href]="info.otpauth_uri">Open in authenticator app</a></p>
             }

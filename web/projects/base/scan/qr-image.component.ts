@@ -8,7 +8,7 @@ import { renderCode } from './code-render';
  * cannot be drawn: the page keeps its written alternative beside it.
  */
 @Component({
-  selector: 'attome-qr-image',
+  selector: 'base-qr-image',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [TranslatePipe],
