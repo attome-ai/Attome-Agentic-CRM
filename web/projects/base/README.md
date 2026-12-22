@@ -58,8 +58,8 @@ import `ListResponse` from this package.
 ## Peers
 
 `@angular/common`, `@angular/core`, `@angular/router`, `rxjs`,
-`@jsverse/transloco` and `@jsverse/transloco-messageformat` (`^8.4.0`). All
-six are injected or imported unconditionally, so none is marked optional
+`@jsverse/transloco` (`^8.4.0`). All
+five are injected or imported unconditionally, so none is marked optional
 (NGB-0.1).
 
 ## Conventions
