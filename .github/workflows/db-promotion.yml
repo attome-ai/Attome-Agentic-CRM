@@ -9,7 +9,62 @@ concurrency:
   group: db-promotion
   cancel-in-progress: true
 jobs:
-  check:
+  clippy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUST_MIN_STACK: "33554432"
+    steps:
+      - name: free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/powershell \
+            /usr/local/share/chromium
+      - uses: actions/checkout@v5
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - name: clippy
+        run: |
+          set -o pipefail
+          cargo clippy -p attome -p attome-api -p attome-core -p attome-metadata -p attome-records -p attome-testapp -p attome-ai -p attome-compliance -p attome-dashboard -p attome-grc -p attome-metric -p attome-notification -p attome-portal -p attome-project -p attome-report -p attome-security -p attome-service --all-targets --keep-going -- -D warnings 2>&1 | tee check.log
+      - name: keep the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: log-clippy
+          path: check.log
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUST_MIN_STACK: "33554432"
+    steps:
+      - name: free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/powershell \
+            /usr/local/share/chromium
+      - uses: actions/checkout@v5
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: API contract
+        run: |
+          (cd web && npm ci && npm run generate:api)
+          git diff --binary -- openapi.json openapi.ar.json openapi docs/api web/projects > contract.patch
+      - uses: actions/upload-artifact@v4
+        with:
+          name: contract
+          path: contract.patch
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [api-lib, api-tests, server, packages, engines]
     runs-on: ubuntu-latest
     timeout-minutes: 240
     services:
@@ -54,30 +109,11 @@ jobs:
             /usr/local/share/chromium
       - uses: actions/checkout@v5
       - uses: actions-rust-lang/setup-rust-toolchain@v1
-      - name: clippy
-        run: |
-          set -o pipefail
-          cargo clippy -p attome -p attome-api -p attome-core -p attome-metadata -p attome-records -p attome-testapp -p attome-ai -p attome-compliance -p attome-dashboard -p attome-grc -p attome-metric -p attome-notification -p attome-portal -p attome-project -p attome-report -p attome-security -p attome-service --all-targets --keep-going -- -D warnings 2>&1 | tee check.log
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-      - name: API contract
-        if: ${{ !cancelled() }}
-        run: |
-          (cd web && npm ci && npm run generate:api)
-          git diff --binary -- openapi.json openapi.ar.json openapi docs/api web/projects > contract.patch
-      - name: keep the contract
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: contract
-          path: contract.patch
       - name: tests
-        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          while read -r line; do
-            [ -z "$line" ] && continue
+          while read -r group line; do
+            [ "$group" = "${{ matrix.group }}" ] || continue
             echo "== cargo test $line" | tee -a check.log
             cargo test --no-fail-fast $line 2>&1 | tee -a check.log || echo failed >> failed.txt
           done < scripts/ci/db-promotion-tests.txt
@@ -86,5 +122,5 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: db-promotion-log
+          name: log-${{ matrix.group }}
           path: check.log

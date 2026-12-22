@@ -1,31 +1,28 @@
--p attome-core --lib changeset
--p attome-model --lib
--p attome-api --lib
--p attome --lib
--p attome --test changeset_route_coverage
--p attome --test migration_expand_only
--p attome --test authoring_gate_bundle_coverage
--p attome-api --test configuration_round_trip
--p attome-api --test bundle_record_key_reference
--p attome-api --test bundle_record_sets
--p attome-api --test changes_admin
--p attome-api --test changeset_apply_chaos
--p attome-api --test changeset_routes
--p attome-api --test rollout_privilege
--p attome-api --test bundle_export
--p attome-testapp --test package_install
--p attome-testapp --test package_upgrade
--p attome-testapp --test package_catalogue
--p attome-api --test changeset_replay
--p attome-core --lib recovery_archive
--p attome-metadata --lib field_change
--p attome-metadata --lib provision
--p attome-api --lib changeset
--p attome-api --test bundle_record_key_reference --test entity_module_gate
--p attome-metric --lib principal
--p attome-ai --test agent_policy_bundle --test followup --test inbox_to_record_eval --test lead_qualifier_eval --test service_resolver_eval
--p attome-ai --lib ops_agent
--p attome-portal --test provision
--p attome-dashboard --test seed
--p attome --test changeset_platform_boot --test migration_expand_only
--p attome --test audit_coverage_emission
+api-lib -p attome-api --lib
+api-tests -p attome-api --test bundle_export
+api-tests -p attome-api --test bundle_record_key_reference --test entity_module_gate
+api-tests -p attome-api --test bundle_record_sets
+api-tests -p attome-api --test changes_admin
+api-tests -p attome-api --test changeset_apply_chaos
+api-tests -p attome-api --test changeset_replay
+api-tests -p attome-api --test changeset_routes
+api-tests -p attome-api --test configuration_round_trip
+api-tests -p attome-api --test rollout_privilege
+engines -p attome-ai --lib ops_agent
+engines -p attome-ai --test agent_policy_bundle --test followup --test inbox_to_record_eval --test lead_qualifier_eval --test service_resolver_eval
+engines -p attome-core --lib changeset
+engines -p attome-core --lib recovery_archive
+engines -p attome-dashboard --test seed
+engines -p attome-metadata --lib provision
+engines -p attome-metric --lib principal
+engines -p attome-model --lib
+engines -p attome-portal --test provision
+packages -p attome-testapp --test package_catalogue
+packages -p attome-testapp --test package_install
+packages -p attome-testapp --test package_upgrade
+server -p attome --lib
+server -p attome --test audit_coverage_emission
+server -p attome --test authoring_gate_bundle_coverage
+server -p attome --test changeset_platform_boot --test migration_expand_only
+server -p attome --test changeset_route_coverage
+server -p attome --test migration_expand_only
