@@ -1,12 +1,7 @@
 name: release-check
 
 # The release gate (`attome release --check`: format, clippy with warnings as
-# errors, tests and the rest) on Linux and Windows: every night on main, on
-# pull requests, and on demand (Actions > release-check > Run workflow, or
-# `gh workflow run release-check.yml`). Not on every push: a run takes about two
-# hours, and pushes made while one waited replaced it, so frequent pushes to
-# main kept any run from finishing; web-check and web-vitals still run on every
-# push. The gate's `tests` step is split out (`--skip tests`): eight Linux
+# errors, tests and the rest) on Linux and Windows, started by hand only. The gate's `tests` step is split out (`--skip tests`): eight Linux
 # shards run the workspace's tests with cargo-nextest, each against its own
 # PostgreSQL, Redis and object store, so a run takes about an hour instead of
 # the four the single job took. Windows has no database, so its database
@@ -14,10 +9,7 @@ name: release-check
 # gate a release is cut from.
 
 on:
-  schedule:
-    # 01:30 UTC, on the default branch.
-    - cron: "30 1 * * *"
-  pull_request:
+  # Started by hand only: builds and tests run on our own machines.
   workflow_dispatch:
 
 permissions:

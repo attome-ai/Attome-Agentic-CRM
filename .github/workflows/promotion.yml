@@ -7,10 +7,8 @@ name: promotion
 # audit chainer, migrations before the start, a checked backup before an apply.
 
 on:
+  # Started by hand only: builds and tests run on our own machines.
   workflow_dispatch:
-  schedule:
-    # Tuesdays, after the nightly release-check.
-    - cron: "30 9 * * 2"
 
 permissions:
   contents: read

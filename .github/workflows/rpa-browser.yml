@@ -7,10 +7,7 @@ name: rpa-browser
 # token is refused.
 
 on:
-  push:
-    paths:
-      - "deploy/rpa-browser/**"
-      - ".github/workflows/rpa-browser.yml"
+  # Started by hand only: builds and tests run on our own machines.
   workflow_dispatch:
 
 permissions:

@@ -1,7 +1,7 @@
 name: release
 
 # Builds the downloads the one-command install fetches (scripts/install.sh,
-# scripts/install.ps1) when a version tag is pushed (`attome release tag`
+# scripts/install.ps1) when started by hand on a version tag (`attome release tag`
 # makes one once both OS gate reports are green): one archive per OS holding
 # the `attome` binary and the built web app in `web/`, which `attome serve`
 # serves itself. Attached to the GitHub release of that tag with a SHA-256
@@ -13,8 +13,7 @@ name: release
 # packages for Linux (packaging/linux, nfpm).
 
 on:
-  push:
-    tags: ["v*"]
+  # Started by hand only: builds and tests run on our own machines.
   workflow_dispatch:
 
 permissions:

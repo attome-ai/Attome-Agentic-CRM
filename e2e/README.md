@@ -80,7 +80,7 @@ without the URL it is skipped. Run the deployment on the fake model so the answe
 deterministic. Each step's time, and the model's share of it, goes to `results/time-to-crm.json`;
 the run fails above 60 minutes in all, model latency excluded.
 
-The `time-to-crm` workflow (`.github/workflows/time-to-crm.yml`, on demand and every Monday) runs
+The `time-to-crm` workflow (`.github/workflows/time-to-crm.yml`, started by hand) runs
 it on a real install: it builds `attome`, runs `attome init --admin` against a fresh PostgreSQL,
 points the AI at `fake-model.mjs` (an OpenAI-compatible server with fixed answers for the
 draft, plan and labelling prompts), signs in with the printed one-time password, makes an API

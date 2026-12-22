@@ -51,7 +51,7 @@ on and the data set, a p95 more than 10% slower than the previous release in bol
 the next release compares with. `--dry-run` prints it without writing.
 
 Each run writes `target/release-gate/gate-<os>.json`: the commit, the OS, the toolchain and every
-step's outcome. CI does the same on every push and keeps the report as the `release-gate-<os>`
+step's outcome. The `release-check` workflow does the same when started by hand and keeps the report as the `release-gate-<os>`
 artifact of the run.
 
 A failing step that must not block this release can be overridden only by a named person with a
@@ -118,7 +118,7 @@ version` in `Cargo.toml`, moves `[Unreleased]` under `## [2.0.0] - <date>`, adds
 `docs/releases/stability.json`, commits `release: v2.0.0` and creates the annotated tag `v2.0.0`.
 It never pushes: push the branch and the tag yourself once you are satisfied.
 
-Pushing the tag starts `.github/workflows/release.yml`, which builds the web app and the `attome`
+Pushing the tag builds nothing. `.github/workflows/release.yml`, started by hand on the tag, builds the web app and the `attome`
 binary for Linux and Windows, packs each with the web app as `attome-<os>-x86_64.(tar.gz|zip)` plus
 a `.sha256` file, signs each with cosign when the key secrets are set (AC7-T5; see [release
 signing](release-signing.md)), and attaches them and their `.sig` files to the GitHub release of

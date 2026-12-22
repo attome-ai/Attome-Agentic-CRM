@@ -16,10 +16,8 @@ name: time-to-crm
 # content security policy meet.
 
 on:
+  # Started by hand only: builds and tests run on our own machines.
   workflow_dispatch:
-  schedule:
-    # Mondays, after the nightly release-check.
-    - cron: "30 9 * * 1"
 
 permissions:
   contents: read

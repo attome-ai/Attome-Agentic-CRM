@@ -8,12 +8,7 @@ name: web-vitals
 # log and kept as an artifact.
 
 on:
-  push:
-    paths:
-      - "web/**"
-      - "e2e/perf/**"
-      - "e2e/perf.config.ts"
-      - ".github/workflows/web-vitals.yml"
+  # Started by hand only: builds and tests run on our own machines.
   workflow_dispatch:
 
 permissions:

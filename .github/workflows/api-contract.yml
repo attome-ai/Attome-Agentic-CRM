@@ -3,17 +3,11 @@ name: api-contract
 # Regenerates the API contract from the Rust handlers' `#[utoipa::path]`
 # annotations (`npm run generate:api`: `attome serve --print-openapi`, then
 # openapi-typescript) and commits `openapi.json` and both `api-types.ts` back
-# to main when they changed, so the committed contract never lags the code.
-# A push made with GITHUB_TOKEN starts no other workflow, so this cannot loop;
-# the next ordinary push runs the gate over the regenerated files.
+# to main when they changed, when started by hand. A change to a
+# route or a wire type runs `npm run generate:api` in web/ and commits the files.
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "crates/**"
-      - "web/scripts/generate-api-types.mjs"
-      - ".github/workflows/api-contract.yml"
+  # Started by hand only: builds and tests run on our own machines.
   workflow_dispatch:
 
 permissions:

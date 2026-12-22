@@ -4,20 +4,10 @@ name: sdk-check
 # openapi.json (sdks/subset.mjs), generates its language with OpenAPI
 # Generator, adds Attome's layer (auth, retries, idempotency keys, paging),
 # builds it, and runs its smoke test against a Prism mock of the document.
-# The bot's openapi.json regeneration starts no workflow, so this runs on a
-# change under sdks/, by hand, and weekly.
+# Started by hand only.
 
 on:
-  push:
-    paths:
-      - "sdks/**"
-      - ".github/workflows/sdk-check.yml"
-  pull_request:
-    paths:
-      - "sdks/**"
-      - ".github/workflows/sdk-check.yml"
-  schedule:
-    - cron: "17 3 * * 1"
+  # Started by hand only: builds and tests run on our own machines.
   workflow_dispatch:
 
 permissions:
