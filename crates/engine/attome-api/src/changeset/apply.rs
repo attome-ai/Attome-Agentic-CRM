@@ -423,6 +423,14 @@ async fn run_one_row(state: &EngineState, apply_id: Uuid) -> Result<RunOutcome, 
     };
 
     let mut summary = RunSummary::default();
+    // The configuration may have moved while the row waited in the queue.
+    let basis = row.basis().map(str::to_owned);
+    if let Some(basis) = &basis
+        && super::apply_routes::configuration_hash(&state.base.db).await? != *basis
+    {
+        ledger::mark_failed(&state.base.db, apply_id, ledger::CHANGESET_PLAN_STALE).await?;
+        return Err(AppError::Conflict(ledger::CHANGESET_PLAN_STALE));
+    }
     // Y11-T11: an app's changeset writes its layer rows under its name.
     let result = if row.layer == Layer::Product.as_str() {
         attome_metadata::provision::app_layers::with_app(
@@ -439,10 +447,16 @@ async fn run_one_row(state: &EngineState, apply_id: Uuid) -> Result<RunOutcome, 
             crash::hit(apply_id, crash::Window::BeforeLedger);
             ledger::mark_succeeded(&state.base.db, apply_id).await?;
             match export_bundle(&state.base.db).await {
-                Ok(bundle) => state
-                    .base
-                    .configuration_version
-                    .store(Some(std::sync::Arc::new(bundle_hash(&bundle)))),
+                Ok(bundle) => {
+                    let hash = bundle_hash(&bundle);
+                    if let Some(from) = row.plan.get(ledger::BASIS_KEY).and_then(Value::as_str) {
+                        ledger::rebase(&state.base.db, from, &hash).await?;
+                    }
+                    state
+                        .base
+                        .configuration_version
+                        .store(Some(std::sync::Arc::new(hash)));
+                }
                 Err(error) => tracing::warn!(
                     apply_id = %apply_id,
                     %error,

@@ -721,6 +721,9 @@ async fn dispatch_platform_job(
         EngineJob::ApplyChangesets { apply_ids } => {
             attome_api::changeset::apply::run_apply_job(&attome_state, &apply_ids).await?;
         }
+        EngineJob::BackUpDatabase { backup_id } => {
+            crate::backup::run_requested(&attome_state, backup_id).await?;
+        }
         // Solution 7 Phase 2 (D-788): a large structure change's batched
         // run (archive copy + drop, or shadow-column backfill + swap). Same
         // pool note as `ApplyChangesets`: its DDL runs on the migrator pool.

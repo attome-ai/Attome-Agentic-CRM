@@ -303,6 +303,11 @@ pub enum EngineJob {
     /// Enqueued dedup-keyed on the ids (`changeset::ledger::enqueue_apply`)
     /// by the apply route or an approved `metadata.changeset_apply`.
     ApplyChangesets { apply_ids: Vec<Uuid> },
+    /// Runs one `deployment_backup` row: `pg_dump` into the backup folder,
+    /// then the archive's check, size and SHA-256 (`attome::backup`). A
+    /// configuration change on the production profile names the row.
+    /// Enqueued dedup-keyed on the id by `POST /api/v1/admin/metadata/backups`.
+    BackUpDatabase { backup_id: Uuid },
     /// Solution 7 Phase 2 (D-788; SOLUTION-7-PHASE-2-DESIGN.md §6) — runs one
     /// `data_step_run` row: the batched half of a structure change
     /// above the size gate (a large in-place type change's shadow-column
@@ -1118,6 +1123,7 @@ impl EngineJob {
             | Self::ApplySchemaChangePlan { .. }
             | Self::ApplyMetadataBundle { .. }
             | Self::ApplyChangesets { .. }
+            | Self::BackUpDatabase { .. }
             | Self::RunDataStep { .. }
             | Self::CrawlWebsite { .. }
             | Self::CrawlDocument { .. }
@@ -1313,6 +1319,7 @@ impl EngineJob {
             EngineJob::ApplySchemaChangePlan { .. } => "ApplySchemaChangePlan",
             EngineJob::ApplyMetadataBundle { .. } => "ApplyMetadataBundle",
             EngineJob::ApplyChangesets { .. } => "ApplyChangesets",
+            EngineJob::BackUpDatabase { .. } => "BackUpDatabase",
             EngineJob::RunDataStep { .. } => "RunDataStep",
             EngineJob::PruneRecoveryArchive => "PruneRecoveryArchive",
             EngineJob::RevalidateFieldSecurityProfiles => "RevalidateFieldSecurityProfiles",
@@ -1483,6 +1490,7 @@ impl EngineJob {
             | Self::ApplySchemaChangePlan { .. }
             | Self::ApplyMetadataBundle { .. }
             | Self::ApplyChangesets { .. }
+            | Self::BackUpDatabase { .. }
             | Self::RunDataStep { .. }
             | Self::ReportRun { .. }
             | Self::LegalMatterCollect { .. }
@@ -1663,6 +1671,7 @@ impl EngineJob {
             | Self::RewrapSecrets { .. }
             | Self::ApplyMetadataBundle { .. }
             | Self::ApplyChangesets { .. }
+            | Self::BackUpDatabase { .. }
             | Self::RunDataStep { .. }
             | Self::ApplySchemaChangePlan { .. }
             | Self::LegalMatterCollect { .. }

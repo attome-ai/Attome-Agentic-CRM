@@ -1048,11 +1048,15 @@ async fn is_flaky(db: &attome_db::DbPool, test: Uuid, run: Uuid) -> Result<bool,
 
 // ── The publish guard (roadmap Z15-T14) ────────────────────────────────────
 
-/// The deployment setting that turns the publish guard on (off by default).
+/// The deployment setting that turns the publish guard on. Off by default;
+/// the production profile runs the guard whatever it says.
 pub const REQUIRE_PASS_SETTING: &str = "customer_tests.require_pass_before_publish";
 
 /// Whether publishing must first pass the blocking tests.
 pub fn require_pass(state: &EngineState) -> bool {
+    if state.base.config.app.deployment_profile == "production" {
+        return true;
+    }
     let Some(descriptor) = attome_core::setting_registry().get(REQUIRE_PASS_SETTING) else {
         return false;
     };

@@ -579,6 +579,81 @@ pub async fn run_once(config: &AppConfig) -> Result<PathBuf, String> {
     Ok(file)
 }
 
+/// Reads an archive back: `pg_restore --list` must understand it, and its
+/// size and SHA-256 are what a restore will find.
+async fn check_archive(config: &AppConfig, file: &Path) -> Result<(i64, String), String> {
+    use sha2::{Digest, Sha256};
+    use tokio::io::AsyncReadExt;
+    let program = pg_restore_program(config);
+    let output = tokio::process::Command::new(&program)
+        .arg("--list")
+        .arg(file)
+        .kill_on_drop(true)
+        .output()
+        .await
+        .map_err(|e| format!("cannot run {program}: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "the archive cannot be read back: {}",
+            tool_reason(&String::from_utf8_lossy(&output.stderr))
+        ));
+    }
+    let mut reader = tokio::fs::File::open(file)
+        .await
+        .map_err(|e| format!("cannot open the archive: {e}"))?;
+    let mut hasher = Sha256::new();
+    let mut size: i64 = 0;
+    let mut buffer = vec![0_u8; 1 << 20];
+    loop {
+        let read = reader
+            .read(&mut buffer)
+            .await
+            .map_err(|e| format!("cannot read the archive: {e}"))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+        size += i64::try_from(read).unwrap_or(0);
+    }
+    Ok((size, hex::encode(hasher.finalize())))
+}
+
+/// `EngineJob::BackUpDatabase`: makes the requested backup, checks it and
+/// records it. A failed backup is the row's result, not a job to retry: the
+/// person asking sees why and asks again.
+pub async fn run_requested(
+    state: &attome_core::EngineState,
+    id: uuid::Uuid,
+) -> Result<(), attome_types::AppError> {
+    use attome_api::changeset::backup as record;
+    let db = &state.base.db;
+    if !record::mark_running(db, id).await? {
+        return Ok(());
+    }
+    let config = &state.base.config;
+    let made = match run_once(config).await {
+        Ok(file) => check_archive(config, &file)
+            .await
+            .map(|checked| (file, checked)),
+        Err(error) => Err(error),
+    };
+    match made {
+        Ok((file, (size, sha256))) => {
+            let name = file
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            record::mark_ready(db, id, &name, size, &sha256).await?;
+            tracing::info!(backup = %id, archive = %name, size, "backup before a change: ready");
+        }
+        Err(error) => {
+            tracing::error!(backup = %id, %error, "backup before a change failed");
+            record::mark_failed(db, id, &error).await?;
+        }
+    }
+    Ok(())
+}
+
 async fn prune(dir: &Path, keep: usize) {
     let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
         return;

@@ -22,18 +22,22 @@
 //! | `GET  /api/v1/admin/metadata/rollout/status` | the fleet poll's one call ([`super::rollout_status`]) | — |
 //!
 //! **Approval.** `apply` goes through `approval_admin::gate` with
-//! [`super::ACTION_CHANGESET_APPLY`], production-mandatory like
-//! `metadata.bundle_apply` (D-376): a second `system.admin` approves before
-//! the rows are queued. The rollout credential can request an apply but never
+//! [`super::ACTION_CHANGESET_APPLY`]: with it in `approval.required_actions`
+//! (off by default) a second `system.admin` approves before the rows are
+//! queued. The rollout credential can request an apply but never
 //! approve one: the decide route is `system.admin` only, and
 //! `attome_approval::decide` refuses the requester itself (separation of
 //! duties). [`do_apply`] is the one queueing path, called by this
 //! route when no approval is required and by `approval_admin::
 //! execute_approved` once one is granted (D-195).
 //!
-//! **Snapshot.** On the production profile an apply must name the verified
-//! backup taken before it (`backup_ref`, 422 `backup_ref_required`, §5.5);
-//! the reference is recorded on every ledger row it queues.
+//! **Backup.** On the production profile an apply names a backup row the
+//! server checks (`backup_ref`, [`super::backup`]); the reference is recorded
+//! on every ledger row it queues.
+//!
+//! **Stale plans.** A plan stores the hash of the configuration it was made
+//! against; an apply is refused (409 `changeset_plan_stale`) once that moved,
+//! when it is queued and again before its first step.
 
 use attome_audit::AuditOperation;
 use attome_audit::security::{MandatoryCategory, SecurityEvent, SecurityTx};
@@ -83,8 +87,9 @@ pub struct ApplyChangesetsBody {
     pub apply_ids: Vec<Uuid>,
     /// The phase every row covers.
     pub phase: ApplyPhase,
-    /// The verified backup taken before this apply; required on the
-    /// production profile.
+    /// The id of the backup taken before this apply
+    /// (`POST /api/v1/admin/metadata/backups`); required on the production
+    /// profile.
     #[serde(default)]
     pub backup_ref: Option<String>,
 }
@@ -176,10 +181,18 @@ fn is_production(state: &EngineState) -> bool {
     state.base.config.app.deployment_profile == "production"
 }
 
+/// The hash of the configuration as it is now, the same one a plan stores.
+pub(crate) async fn configuration_hash(db: &attome_db::DbPool) -> Result<String, AppError> {
+    Ok(crate::bundle::bundle_hash(
+        &crate::bundle::export_bundle(db).await?,
+    ))
+}
+
 /// Checks an apply request against the ledger without writing: ids present,
 /// distinct and bounded; every row of `phase`, queueable (`planned`,
 /// `failed`, or already `queued`) and planned applicable; a contract row's
-/// expand row done; `backup_ref` present on the production profile.
+/// expand row done; the configuration unchanged since the plan; a checked
+/// backup named on the production profile ([`super::backup`]).
 async fn check_apply(state: &EngineState, body: &ApplyChangesetsBody) -> Result<(), AppError> {
     if body.apply_ids.is_empty() || body.apply_ids.len() > MAX_APPLY_IDS {
         return Err(AppError::Validation(format!(
@@ -192,17 +205,24 @@ async fn check_apply(state: &EngineState, body: &ApplyChangesetsBody) -> Result<
             "apply_ids: an id appears twice".into(),
         ));
     }
-    match body.backup_ref.as_deref().map(str::trim) {
-        Some(r) if r.chars().count() > MAX_BACKUP_REF_CHARS => {
-            return Err(AppError::Validation(format!(
-                "backup_ref: at most {MAX_BACKUP_REF_CHARS} characters"
-            )));
-        }
-        Some("") | None if is_production(state) => {
-            return Err(AppError::Validation(ledger::BACKUP_REF_REQUIRED.into()));
-        }
-        _ => {}
+    if body
+        .backup_ref
+        .as_deref()
+        .is_some_and(|r| r.chars().count() > MAX_BACKUP_REF_CHARS)
+    {
+        return Err(AppError::Validation(format!(
+            "backup_ref: at most {MAX_BACKUP_REF_CHARS} characters"
+        )));
     }
+    super::backup::require(
+        &state.base.db,
+        is_production(state),
+        body.backup_ref.as_deref(),
+    )
+    .await?;
+    // What the plan showed must still be what is there. Rows planned together
+    // share one basis, so the export runs once.
+    let mut live_hash: Option<String> = None;
     let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
     for id in &body.apply_ids {
         let row = ledger::get(&state.base.db, *id)
@@ -228,6 +248,15 @@ async fn check_apply(state: &EngineState, body: &ApplyChangesetsBody) -> Result<
                 "apply_ids: the plan of row {id} ({}) has blocked operations",
                 row.changeset_ref
             )));
+        }
+        if let Some(basis) = row.basis() {
+            let live = match &live_hash {
+                Some(hash) => hash,
+                None => live_hash.insert(configuration_hash(&state.base.db).await?),
+            };
+            if live != basis {
+                return Err(AppError::Conflict(ledger::CHANGESET_PLAN_STALE));
+            }
         }
         if row.phase == ApplyPhase::Contract {
             let expand = ledger::find(&mut conn, row.changeset_id, ApplyPhase::Expand).await?;
@@ -337,8 +366,8 @@ async fn plan_changesets(
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
         (status = 403, description = "Caller lacks system.admin and metadata.rollout", body = ErrorResponse),
         (status = 404, description = "An apply id is not in the ledger", body = ErrorResponse),
-        (status = 409, description = "A row is running or finished, or a contract row's expand phase has not succeeded", body = ErrorResponse),
-        (status = 422, description = "backup_ref_required on the production profile, a phase mismatch, a blocked plan, or customer_tests_failed (blocking customer tests failed while customer_tests.require_pass_before_publish is on)", body = ErrorResponse),
+        (status = 409, description = "A row is running or finished, a contract row's expand phase has not succeeded, or changeset_plan_stale", body = ErrorResponse),
+        (status = 422, description = "backup_ref_required or backup_ref_invalid on the production profile, a phase mismatch, a blocked plan, or customer_tests_failed (blocking customer tests failed while customer_tests.require_pass_before_publish is on)", body = ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
 )]
@@ -541,6 +570,7 @@ pub fn routes() -> Router<EngineState> {
         )
         // D-792: the fleet poll's one call, same bundle and layer.
         .merge(super::rollout_status::routes())
+        .merge(super::backup::routes())
 }
 
 #[derive(utoipa::OpenApi)]
@@ -556,6 +586,7 @@ struct ApiDocFragment;
 pub fn openapi_fragment() -> utoipa::openapi::OpenApi {
     let mut doc = <ApiDocFragment as utoipa::OpenApi>::openapi();
     doc.merge(super::rollout_status::openapi_fragment());
+    doc.merge(super::backup::openapi_fragment());
     doc
 }
 

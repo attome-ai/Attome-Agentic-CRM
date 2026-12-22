@@ -1356,6 +1356,9 @@ pub struct ChangesetPlan {
     pub contract_apply_ids: Vec<Uuid>,
     /// Nothing is blocked anywhere.
     pub applicable: bool,
+    /// The hash of the configuration the plan was made against; an apply is
+    /// refused (`changeset_plan_stale`) once it moved.
+    pub basis_hash: String,
 }
 
 /// How a plan is made.
@@ -1768,6 +1771,7 @@ fn merge_into(into: &mut Bundle, desired: &Bundle) {
     merge!(sidebar, |s: &SidebarDef| s.path.clone());
     merge!(roles, |r: &RoleDef| r.name.clone());
     merge!(privileges, |p: &PrivilegeDef| p.key.clone());
+    merge!(permission_sets, |p: &PermissionSetDef| p.name.clone());
     merge!(field_security_profiles, |p: &FieldSecurityProfileDef| p
         .name
         .clone());
@@ -1862,6 +1866,7 @@ pub async fn plan(
 
     // Step 4: per operation, against live metadata as the batch changes it.
     let mut simulated = export_bundle(db).await?;
+    let basis_hash = crate::bundle::bundle_hash(&simulated);
     let full_license = attome_modules::ModuleSet::from_bits([u64::MAX; 4]);
 
     // D-787 rule 7: declared business keys as the batch changes them.
@@ -2121,6 +2126,7 @@ pub async fn plan(
             apply_ids: Vec::new(),
             contract_apply_ids: Vec::new(),
             applicable,
+            basis_hash,
         },
     })
 }
@@ -2144,6 +2150,7 @@ pub async fn persist(
                 "blocked": cs.blocked,
                 "applicable": phase.applicable && cs.blocked.is_empty(),
                 "operations": phase.operations,
+                (ledger::BASIS_KEY): planned.plan.basis_hash,
             });
             let id = ledger::upsert_planned(
                 tx,

@@ -37,6 +37,8 @@
 pub mod adopt;
 pub mod apply;
 pub mod apply_routes;
+/// The backup a production apply names.
+pub mod backup;
 pub mod boot;
 /// Solution 7 Phase 2 (D-787 rule 7) — business keys in the planner and applier.
 pub mod business_key;
@@ -61,8 +63,7 @@ pub(crate) mod translate;
 pub const FORMAT: &str = "attome-changeset/v1";
 
 /// The approval action that gates applying changesets on the production
-/// profile — the changeset counterpart of `metadata.bundle_apply` (D-376,
-/// design §5.3). Registered in `approval_admin::KNOWN_ACTION_TYPES` and
-/// `PRODUCTION_MANDATORY_ACTIONS`; `execute_approved` runs
+/// profile when `approval.required_actions` names it (off by default).
+/// Registered in `approval_admin::KNOWN_ACTION_TYPES`; `execute_approved` runs
 /// [`apply_routes::do_apply`] with the approved payload.
 pub const ACTION_CHANGESET_APPLY: &str = "metadata.changeset_apply";

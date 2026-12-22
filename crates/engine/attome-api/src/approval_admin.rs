@@ -203,16 +203,11 @@ fn has_execution_handler(action_type: &str) -> bool {
 /// posture; this baseline is the floor every `deployment_profile =
 /// "production"` boot must clear, not a ceiling.
 ///
-/// P-environment-promotion (§4 "Production change control") widens the
-/// criterion by one deliberate case: the two actions that ARE the production
-/// change-control mechanism. On the production profile the authoring gate
-/// refuses every direct metadata write, so `metadata.bundle_apply` is the
-/// one sanctioned way configuration changes reach production at all — the
-/// plan requires a second person on it by default, enforced at boot like the
-/// rest of this floor. `metadata.break_glass` suspends that gate for a
-/// bounded window; an action that switches the control itself off must sit
-/// behind the same dual control as the writes it unlocks, or the gate is
-/// only as strong as one admin's judgement.
+/// Applying configuration (`metadata.changeset_apply`) and opening a
+/// break-glass window (`metadata.break_glass`) are not on the floor: both are
+/// reversible, and a deployment run by one person must be able to promote. A
+/// deployment that wants a second person on them names them in
+/// `approval.required_actions`.
 pub const PRODUCTION_MANDATORY_ACTIONS: &[&str] = &[
     attome_compliance::erasure_admin::ACTION_SECURITY_ERASURE,
     attome_compliance::retention_admin::ACTION_RETENTION_APPROVE,
@@ -223,15 +218,6 @@ pub const PRODUCTION_MANDATORY_ACTIONS: &[&str] = &[
     // (`schema.entity_delete`) is reversible by flipping `is_active` back and
     // so stays opt-in, which is why the two are separate action types.
     crate::admin::ACTION_ENTITY_HARD_DELETE,
-    // P-environment-promotion — see the doc comment above for why these two
-    // join the floor despite being reversible (re-apply the previous bundle;
-    // close the window).
-    crate::bundle::ACTION_BUNDLE_APPLY,
-    crate::bundle::ACTION_BREAK_GLASS,
-    // Solution 7 (D-785, design §5.3): applying changesets is the other
-    // sanctioned way production metadata changes, so it sits behind the same
-    // dual control as `metadata.bundle_apply`.
-    crate::changeset::ACTION_CHANGESET_APPLY,
 ];
 
 /// `do_create_attribute`/`do_update_attribute` return a full axum `Response`

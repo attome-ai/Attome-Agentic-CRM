@@ -38,10 +38,40 @@ pub const CHANGESET_CHECKSUM_MISMATCH: &str = "changeset_checksum_mismatch: a ch
      id is already in this deployment's ledger with a different checksum; a changeset is \
      immutable once planned or applied — make the change in a new changeset";
 
-/// `backup_ref_required`: the production profile applies only against a
-/// verified backup the operator names (design §5.5).
-pub const BACKUP_REF_REQUIRED: &str = "backup_ref_required: on the production profile an apply \
-     must name the verified backup taken before it (backup_ref)";
+/// `changeset_plan_stale`: the configuration moved after the plan was made.
+pub const CHANGESET_PLAN_STALE: &str = "changeset_plan_stale: the configuration changed after \
+     this plan was made; plan again and review it";
+
+/// The plan's key holding the hash of the configuration it was made against.
+pub const BASIS_KEY: &str = "basis_hash";
+
+impl LedgerRow {
+    /// The configuration hash this row was planned against; none for a boot
+    /// or adopted row, and none once its first step ran (a resumed run goes
+    /// on from its cursor).
+    pub fn basis(&self) -> Option<&str> {
+        (self.cursor == 0)
+            .then(|| self.plan.get(BASIS_KEY).and_then(Value::as_str))
+            .flatten()
+    }
+}
+
+/// A finished row moves the rows planned with it onto the configuration it
+/// left: what it changed is what their plan already expected.
+pub async fn rebase(db: &DbPool, from: &str, to: &str) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE changeset_apply \
+            SET plan = jsonb_set(plan, ARRAY[$1], to_jsonb($3::text)), updated_at = now() \
+          WHERE plan ->> $1 = $2 AND status IN ('planned', 'queued', 'failed')",
+    )
+    .bind(BASIS_KEY)
+    .bind(from)
+    .bind(to)
+    .execute(db)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(())
+}
 
 /// The phase a ledger row covers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
@@ -581,6 +611,6 @@ mod tests {
             code_of(CHANGESET_CHECKSUM_MISMATCH),
             "changeset_checksum_mismatch"
         );
-        assert_eq!(code_of(BACKUP_REF_REQUIRED), "backup_ref_required");
+        assert_eq!(code_of(CHANGESET_PLAN_STALE), "changeset_plan_stale");
     }
 }
