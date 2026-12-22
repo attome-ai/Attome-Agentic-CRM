@@ -338,36 +338,34 @@ pub fn apply_outer_layers(router: Router, config: &AppConfig) -> Router {
     let router = router
         .layer(middleware::from_fn(json_shape::reject_oversized_json_shape))
         .layer(mark(config, "json_shape"));
+    // In groups, innermost first, each its own `Router::layer`, which erases
+    // the types inside it. As one `ServiceBuilder` this stack took the
+    // compiler over 18 minutes; in groups the crate checks in seconds. Keep a
+    // group to about six layers, and the order as `PIPELINE_ORDER` has it.
     let router = router.layer(
         ServiceBuilder::new()
-            .layer(mark(config, "request_id"))
-            .layer(middleware::from_fn(drop_unsafe_request_id))
-            .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
-            // Pure capture (request id/IP/UA into an ambient task-local for
-            // `xrm_audit::request_ctx` to read, see request_meta's module
-            // doc) — placed right after `SetRequestIdLayer` sets the
-            // `RequestId` extension this reads, and before anything that
-            // could reject the request, so it never changes what a caller
-            // observes.
-            .layer(middleware::from_fn(move |req, next| {
-                request_meta::capture_request_meta(request_meta_config.clone(), req, next)
-            }))
-            .layer(middleware::from_fn(
-                request_id_body::attach_request_id_to_error_body,
+            .layer(mark(config, "timeout"))
+            .layer(HandleErrorLayer::new(timeout_response))
+            .layer(TimeoutLayer::new(config.request_timeout()))
+            // AB6-T2: inside the timeout, so the deadline outside calls see
+            // always ends before it.
+            .layer(crate::middleware::deadline::DeadlineLayer::new(
+                request_timeout,
             ))
-            .layer(middleware::from_fn(deprecation::deprecation_headers))
-            .layer(TraceLayer::new_for_http().make_span_with(request_span))
+            .layer(compression_layer()),
+    );
+    let router = router.layer(
+        ServiceBuilder::new()
+            .layer(mark(config, "catch_panic"))
+            .layer(CatchPanicLayer::custom(panic_response))
+            .layer(mark(config, "body_limit"))
             .layer(middleware::from_fn(move |req, next| {
-                trace_context::trace_context(trace_context_config.clone(), req, next)
+                body_limit::reject_declared_oversized_body(max_bytes, req, next)
             }))
-            .layer(PropagateRequestIdLayer::x_request_id())
-            // AA1-T5: times everything inside it; see `server_timing`.
-            .layer(middleware::from_fn({
-                let mode = crate::middleware::server_timing::Mode::from_config(config);
-                move |req, next| crate::middleware::server_timing::server_timing(mode, req, next)
-            }))
-            .layer(mark(config, "cors"))
-            .layer(cors_layer(config))
+            .layer(RequestBodyLimitLayer::new(max_bytes)),
+    );
+    let router = router.layer(
+        ServiceBuilder::new()
             // Z5-T4: before body limits, rate limits and authentication;
             // after CORS so a refused browser request can read its 400.
             .layer(mark(config, "waf"))
@@ -387,23 +385,44 @@ pub fn apply_outer_layers(router: Router, config: &AppConfig) -> Router {
                         next,
                     )
                 }
+            })),
+    );
+    let router = router.layer(
+        ServiceBuilder::new()
+            .layer(PropagateRequestIdLayer::x_request_id())
+            // AA1-T5: times everything inside it; see `server_timing`.
+            .layer(middleware::from_fn({
+                let mode = crate::middleware::server_timing::Mode::from_config(config);
+                move |req, next| crate::middleware::server_timing::server_timing(mode, req, next)
             }))
-            .layer(mark(config, "catch_panic"))
-            .layer(CatchPanicLayer::custom(panic_response))
-            .layer(mark(config, "body_limit"))
-            .layer(middleware::from_fn(move |req, next| {
-                body_limit::reject_declared_oversized_body(max_bytes, req, next)
-            }))
-            .layer(RequestBodyLimitLayer::new(max_bytes))
-            .layer(mark(config, "timeout"))
-            .layer(HandleErrorLayer::new(timeout_response))
-            .layer(TimeoutLayer::new(config.request_timeout()))
-            // AB6-T2: inside the timeout, so the deadline outside calls see
-            // always ends before it.
-            .layer(crate::middleware::deadline::DeadlineLayer::new(
-                request_timeout,
+            .layer(mark(config, "cors"))
+            .layer(cors_layer(config)),
+    );
+    let router = router.layer(
+        ServiceBuilder::new()
+            .layer(middleware::from_fn(
+                request_id_body::attach_request_id_to_error_body,
             ))
-            .layer(compression_layer()),
+            .layer(middleware::from_fn(deprecation::deprecation_headers))
+            .layer(TraceLayer::new_for_http().make_span_with(request_span))
+            .layer(middleware::from_fn(move |req, next| {
+                trace_context::trace_context(trace_context_config.clone(), req, next)
+            })),
+    );
+    let router = router.layer(
+        ServiceBuilder::new()
+            .layer(mark(config, "request_id"))
+            .layer(middleware::from_fn(drop_unsafe_request_id))
+            .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
+            // Pure capture (request id/IP/UA into an ambient task-local for
+            // `xrm_audit::request_ctx` to read, see request_meta's module
+            // doc) — placed right after `SetRequestIdLayer` sets the
+            // `RequestId` extension this reads, and before anything that
+            // could reject the request, so it never changes what a caller
+            // observes.
+            .layer(middleware::from_fn(move |req, next| {
+                request_meta::capture_request_meta(request_meta_config.clone(), req, next)
+            })),
     );
     // AA7-T9: outside compression, so it sees the bytes compression sends.
     // A layer of its own: the router has turned the compressed response into
