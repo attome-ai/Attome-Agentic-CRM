@@ -88,7 +88,8 @@ every key.
   --yes` goes back until `attome upgrade contract --manifest <file> --dir <dir> --yes` has removed
   old structure; after that only a point-in-time restore to the recorded safety point does.
 - **Before an upgrade**: `attome upgrade check --manifest <file> --free-bytes <n>` verifies the
-  signed release manifest and reports the version path, the dependencies, free disk against twice
+  signed release manifest (`attome-release-manifest.json`, attached to every release from v0.1.1 on,
+  which every `attome upgrade` command's `--manifest` takes) and reports the version path, the dependencies, free disk against twice
   the largest table, the last proven restore and the deprecated features in use. It reads the
   database directly and writes nothing; any fail exits 5.
 - **Rehearsing an upgrade**: `attome upgrade rehearse --manifest <file> --old-binary <path>

@@ -201,9 +201,12 @@ jobs:
         run: |
           set -euo pipefail
           from="${FROM_TAG#v}"
-          jq -n --arg v "$TO_VERSION" --arg from "$from" \
+          # `upgrade apply` refuses a manifest without migration_count.
+          migrations=$(git ls-files 'crates/apps/attome/migrations/*.sql' | wc -l)
+          jq -n --arg v "$TO_VERSION" --arg from "$from" --argjson n "$migrations" \
             '{schema: "attome-release-manifest/v1", version: $v, min_from_version: $from,
-              max_skip_minor: 1, requires_pause: false, deprecated: [], contract_sql: [],
+              max_skip_minor: 1, requires_pause: false, migration_count: $n,
+              deprecated: [], contract_sql: [],
               artifacts: [], impact: []}' > "$OUT/manifest.json"
           umask 077
           printf '%s' "$RELEASE_MANIFEST_KEY" > "$RUNNER_TEMP/release.key"

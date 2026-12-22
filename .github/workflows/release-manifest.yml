@@ -1,0 +1,86 @@
+name: release-manifest
+
+# AB8-T1: every release ships its signed upgrade manifest,
+# attome-release-manifest.json, which `attome upgrade check`, `rehearse` and
+# `apply` read (docs/content/admin.md). It names the version, the oldest
+# version it upgrades from (the release tag before it), the migrations its
+# binary holds (`apply` checks the ledger against them), and the SHA-256 of
+# every published file, and is signed with the release manifest key
+# (RELEASE_MANIFEST_KEY, an Actions secret only) by the release's own Linux
+# binary. release.yml calls this after publishing; run it by hand with a tag
+# to add the manifest to a release that has none (v0.1.0 and v0.1.1 shipped
+# without one).
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, for example v0.1.1"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  manifest:
+    name: sign and attach the upgrade manifest
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0
+      - name: build, sign and attach
+        env:
+          RELEASE_MANIFEST_KEY: ${{ secrets.RELEASE_MANIFEST_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RELEASE_MANIFEST_KEY" ]; then
+            echo '::error::RELEASE_MANIFEST_KEY is not set: the release cannot ship its upgrade manifest.'
+            exit 1
+          fi
+          version="${TAG#v}"
+          # The oldest version this one upgrades from: the release tag just
+          # before it, or itself for the first release.
+          from=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=v:refname \
+            | awk -v t="$TAG" '$0 == t { print prev; exit } { prev = $0 }')
+          from="${from#v}"
+          [ -n "$from" ] || from="$version"
+          migrations=$(git ls-files 'crates/apps/attome/migrations/*.sql' | wc -l)
+
+          dl="$RUNNER_TEMP/release"
+          mkdir -p "$dl"
+          gh release download "$TAG" --dir "$dl" --pattern 'attome-*.sha256' \
+            --pattern 'attome-linux-x86_64.tar.gz'
+          (cd "$dl" && sha256sum -c attome-linux-x86_64.tar.gz.sha256)
+          artifacts=$(for f in "$dl"/attome-*.sha256; do
+              jq -n --arg name "$(basename "$f" .sha256)" --arg sha256 "$(cut -c1-64 "$f")" \
+                '{name: $name, sha256: $sha256}'
+            done | jq -s 'sort_by(.name)')
+
+          jq -n --arg v "$version" --arg from "$from" --argjson n "$migrations" \
+            --argjson artifacts "$artifacts" \
+            '{schema: "attome-release-manifest/v1", version: $v, min_from_version: $from,
+              max_skip_minor: 1, requires_pause: false, migration_count: $n,
+              deprecated: [], contract_sql: [], artifacts: $artifacts, impact: []}' \
+            > "$RUNNER_TEMP/manifest.json"
+          cat "$RUNNER_TEMP/manifest.json"
+
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$dl/attome-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/bin"
+          bin=$(find "$RUNNER_TEMP/bin" -type f -name attome | head -n 1)
+          [ -n "$bin" ] || { echo '::error::no attome binary in the Linux archive'; exit 1; }
+          umask 077
+          printf '%s' "$RELEASE_MANIFEST_KEY" > "$RUNNER_TEMP/release.key"
+          "$bin" upgrade sign-manifest --in "$RUNNER_TEMP/manifest.json" \
+            --key "$RUNNER_TEMP/release.key" --out attome-release-manifest.json
+          rm -f "$RUNNER_TEMP/release.key"
+          gh release upload "$TAG" attome-release-manifest.json --clobber
