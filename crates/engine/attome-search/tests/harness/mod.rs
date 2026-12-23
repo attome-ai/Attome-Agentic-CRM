@@ -13,22 +13,24 @@ pub const GOLDEN: &str = include_str!("../fixtures/golden.json");
 pub const K: usize = 10;
 
 use attome_db::DbPool;
+use attome_search::controls::FusedRow;
 use attome_search::eval::GoldenSet;
-use attome_search::legs::stage1::{ExactKeyLeg, FuzzyLeg, LexicalLeg, PrefixLeg};
-use attome_search::{Candidate, LegPhase, LinearRanker, Ranker, SqlLeg, build_phase, extract_all};
+use attome_search::legs::fuse::{any_leg_full, build_phase_with_shape};
+use attome_search::legs::set_limits;
+use attome_search::routes::{QueryForms, add_closest, only_close, spelling_legs};
+use attome_search::{Audience, LegPhase, SqlLeg, VisibilityShape};
 use attome_security::rls::FastTierColumns;
 use attome_security::visibility::PolymorphicVisibility;
 use attome_server::security::{AccessLevel, SecurityContext};
 use sqlx::Executor;
-use sqlx::Row;
 use sqlx::postgres::PgPoolOptions;
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
-/// Candidates pulled from the fused statement before reranking. Wider than `K`
-/// on purpose: a ranker that can only reorder ten results cannot recover a
-/// relevant document sitting at fused rank 30, and a harness that fetched only
-/// ten would measure the fusion rather than the ranking.
+/// Candidates pulled from the fused statement. Wider than `K` on purpose: a
+/// relevant document at rank 30 is a ranking problem and one that is nowhere is
+/// a retrieval problem, and a harness that fetched only ten could not tell the
+/// two apart.
 pub const CANDIDATE_DEPTH: i64 = 50;
 
 pub fn golden() -> GoldenSet {
@@ -75,7 +77,6 @@ pub async fn test_db() -> Option<DbPool> {
 pub struct Seeded {
     pub by_key: HashMap<String, Uuid>,
     pub by_id: HashMap<Uuid, String>,
-    pub age_days: HashMap<Uuid, f64>,
     pub entities: Vec<String>,
     pub org_main: Uuid,
     pub org_restricted: Uuid,
@@ -120,7 +121,6 @@ pub async fn seed(db: &DbPool, set: &GoldenSet) -> Seeded {
     let org_restricted = Uuid::now_v7();
     let mut by_key = HashMap::new();
     let mut by_id = HashMap::new();
-    let mut age_days = HashMap::new();
     let mut entities: Vec<String> = Vec::new();
 
     for doc in &set.corpus {
@@ -136,7 +136,6 @@ pub async fn seed(db: &DbPool, set: &GoldenSet) -> Seeded {
             .expect("seed corpus document");
         by_key.insert(doc.key.clone(), id);
         by_id.insert(id, doc.key.clone());
-        age_days.insert(id, doc.age_days as f64);
         if !entities.contains(&doc.entity) {
             entities.push(doc.entity.clone());
         }
@@ -149,31 +148,38 @@ pub async fn seed(db: &DbPool, set: &GoldenSet) -> Seeded {
         let mut ids = Vec::with_capacity(spec.count);
         let mut titles = Vec::with_capacity(spec.count);
         let mut norms = Vec::with_capacity(spec.count);
+        let mut titles_indexed = Vec::with_capacity(spec.count);
         let mut bodies = Vec::with_capacity(spec.count);
         for n in 0..spec.count {
-            let id = Uuid::now_v7();
-            let title = spec.title.replace("{n}", &n.to_string());
-            ids.push(id);
-            norms.push(attome_search::normalize_ar(&title));
-            titles.push(title);
-            bodies.push(attome_search::index_text(&spec.body));
-            age_days.insert(id, spec.age_days as f64);
+            let row = attome_search::project(
+                &spec.title.replace("{n}", &n.to_string()),
+                None,
+                &spec.body,
+                Vec::new(),
+            );
+            ids.push(Uuid::now_v7());
+            titles.push(row.title);
+            norms.push(row.title_norm);
+            titles_indexed.push(row.title_indexed);
+            bodies.push(row.body_indexed);
         }
         let modified = chrono::Utc::now() - chrono::Duration::days(spec.age_days);
-        sqlx::query(
+        sqlx::query(&format!(
             "INSERT INTO search_index \
                 (corpus, entity_logicalname, record_id, title, title_norm, \
                  body_display, body_indexed, exact_keys, tsv, organization_ref, \
                  source_modifiedon, indexed_at) \
-             SELECT 'record', $1, u.id, u.title, u.norm, u.title, u.body, ARRAY[]::text[], \
-                    to_tsvector('attome_search', u.norm || ' ' || u.body), $6, $7, NOW() \
-               FROM UNNEST($2::uuid[], $3::text[], $4::text[], $5::text[]) \
-                    AS u(id, title, norm, body)",
-        )
+             SELECT 'record', $1, u.id, u.title, u.norm, u.title, u.body_indexed, \
+                    ARRAY[]::text[], {}, $7, $8, NOW() \
+               FROM UNNEST($2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[]) \
+                    AS u(id, title, norm, title_indexed, body_indexed)",
+            attome_search::TSV_SQL
+        ))
         .bind(&spec.entity)
         .bind(&ids)
         .bind(&titles)
         .bind(&norms)
+        .bind(&titles_indexed)
         .bind(&bodies)
         .bind(org_main)
         .bind(modified)
@@ -188,36 +194,27 @@ pub async fn seed(db: &DbPool, set: &GoldenSet) -> Seeded {
     Seeded {
         by_key,
         by_id,
-        age_days,
         entities,
         org_main,
         org_restricted,
     }
 }
 
-/// The legs, built from one query exactly as the query route builds them.
-///
-/// Normalization and stemming come from `lang::` and are applied here, not
-/// inside a leg — the same functions the drain ran at index time. A leg that
-/// normalized its own input would be a second implementation of the one
-/// symmetry the whole engine rests on.
+/// The legs the search route runs for `query`, typed by a person: its own
+/// function builds them, so a leg added or changed there is scored here.
 pub fn legs_for(query: &str) -> Vec<Box<dyn SqlLeg>> {
-    let norm = attome_search::normalize_ar(query);
-    vec![
-        Box::new(ExactKeyLeg {
-            normalized_query: norm.clone(),
-        }),
-        Box::new(PrefixLeg {
-            normalized_query: norm.clone(),
-        }),
-        Box::new(LexicalLeg {
-            stemmed_query: attome_search::index_text(query),
-        }),
-        Box::new(FuzzyLeg {
-            normalized_query: norm,
-            ..FuzzyLeg::default()
-        }),
-    ]
+    let normalized = attome_search::normalize_ar(query);
+    let stemmed = attome_search::index_text(query);
+    attome_search::routes::legs_for(
+        &attome_search::route(query, Audience::Human),
+        &QueryForms {
+            text: query,
+            normalized: &normalized,
+            stemmed: &stemmed,
+            synonyms: &[],
+            phone: None,
+        },
+    )
 }
 
 /// A context for an explicit user id — the share-only caller's counterpart to
@@ -226,6 +223,37 @@ pub fn ctx_for(user_id: Uuid, orgs: Vec<Uuid>) -> SecurityContext {
     let mut built = ctx(orgs);
     built.user_id = user_id;
     built
+}
+
+/// Runs one phase of `legs` as the route does: one fused statement, under the
+/// limits the route sets (its time is not what is measured here).
+async fn run_phase(
+    db: &DbPool,
+    legs: &[&dyn SqlLeg],
+    phase: LegPhase,
+    vis: &PolymorphicVisibility<'_>,
+    shape: VisibilityShape,
+    query: &str,
+) -> Vec<FusedRow> {
+    let Some(mut qb) = build_phase_with_shape(
+        legs,
+        phase,
+        vis,
+        shape,
+        "t.entity_logicalname",
+        "t.record_id",
+        CANDIDATE_DEPTH,
+    ) else {
+        return Vec::new();
+    };
+    let mut tx = attome_db::tx::begin(db)
+        .await
+        .expect("a transaction for the search");
+    set_limits(&mut tx, 30_000).await.expect("the limits");
+    qb.build_query_as()
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap_or_else(|e| panic!("query '{query}', {phase:?} under {shape:?}, failed: {e}"))
 }
 
 /// [`run_query`] against an already-built visibility, with an explicit shape.
@@ -237,56 +265,42 @@ pub async fn run_query_with_shape(
     db: &DbPool,
     seeded: &Seeded,
     vis: &PolymorphicVisibility<'_>,
-    shape: attome_search::VisibilityShape,
+    shape: VisibilityShape,
     query: &str,
 ) -> Vec<String> {
+    run_rows(db, vis, shape, query)
+        .await
+        .iter()
+        .filter_map(|row| seeded.by_id.get(&row.0).cloned())
+        .collect()
+}
+
+/// Every record a query finds, the filler included, in the order the route
+/// would show them.
+pub async fn run_rows(
+    db: &DbPool,
+    vis: &PolymorphicVisibility<'_>,
+    shape: VisibilityShape,
+    query: &str,
+) -> Vec<FusedRow> {
     let boxed = legs_for(query);
     let legs: Vec<&dyn SqlLeg> = boxed.iter().map(|l| l.as_ref()).collect();
-    let Some(mut qb) = attome_search::legs::fuse::build_phase_with_shape(
-        &legs,
-        LegPhase::Immediate,
-        vis,
-        shape,
-        "t.entity_logicalname",
-        "t.record_id",
-        CANDIDATE_DEPTH,
-    ) else {
-        return Vec::new();
-    };
-
-    let rows = qb
-        .build()
-        .fetch_all(db)
-        .await
-        .unwrap_or_else(|e| panic!("query '{query}' under {shape:?} failed: {e}"));
-
-    rank(seeded, rows)
+    let mut found = run_phase(db, &legs, LegPhase::Immediate, vis, shape, query).await;
+    // The route's own rules: what is only close is looked up when no record has
+    // the query itself, and after that what may be misspelt.
+    if found.iter().all(|row| only_close(&row.3)) {
+        let closest = run_phase(db, &legs, LegPhase::Closest, vis, shape, query).await;
+        let common_word = closest.first().is_some_and(|row| any_leg_full(&row.4));
+        add_closest(&mut found, closest);
+        let spelling = spelling_legs(&legs, &found, common_word);
+        let alike = run_phase(db, &spelling, LegPhase::Spelling, vis, shape, query).await;
+        add_closest(&mut found, alike);
+    }
+    found
 }
 
-/// Applies the shipped ranker to a fused result set.
-fn rank(seeded: &Seeded, rows: Vec<sqlx::postgres::PgRow>) -> Vec<String> {
-    let ranker = LinearRanker;
-    let mut scored: Vec<(f64, String)> = rows
-        .iter()
-        .filter_map(|row| {
-            let id: Uuid = row.get("record_id");
-            let key = seeded.by_id.get(&id)?;
-            let matched: Vec<String> = row.get("matched_legs");
-            let features = extract_all(&Candidate {
-                rrf: row.get::<f64, _>("rrf"),
-                matched_legs: &matched,
-                age_days: seeded.age_days.get(&id).copied().unwrap_or(0.0),
-                caller_owns: false,
-                caller_last_viewed_days: None,
-            });
-            Some((ranker.score(&features), key.clone()))
-        })
-        .collect();
-    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    scored.into_iter().map(|(_, key)| key).collect()
-}
-
-/// Runs one query end to end and returns the ranked document keys.
+/// Runs one query end to end and returns the document keys in the order the
+/// route would show them.
 pub async fn run_query(
     db: &DbPool,
     seeded: &Seeded,
@@ -302,45 +316,5 @@ pub async fn run_query(
          the visibility fragment entirely and measures a query the product \
          never executes"
     );
-
-    let boxed = legs_for(query);
-    let legs: Vec<&dyn SqlLeg> = boxed.iter().map(|l| l.as_ref()).collect();
-    let Some(mut qb) = build_phase(
-        &legs,
-        LegPhase::Immediate,
-        &vis,
-        "t.entity_logicalname",
-        "t.record_id",
-        CANDIDATE_DEPTH,
-    ) else {
-        return Vec::new();
-    };
-
-    let rows = qb
-        .build()
-        .fetch_all(db)
-        .await
-        .unwrap_or_else(|e| panic!("query '{query}' failed: {e}"));
-
-    // Rerank the fused candidates with the shipped ranker. This is what makes
-    // the harness measure ranking rather than fusion.
-    let ranker = LinearRanker;
-    let mut scored: Vec<(f64, String)> = rows
-        .iter()
-        .filter_map(|row| {
-            let id: Uuid = row.get("record_id");
-            let key = seeded.by_id.get(&id)?;
-            let matched: Vec<String> = row.get("matched_legs");
-            let features = extract_all(&Candidate {
-                rrf: row.get::<f64, _>("rrf"),
-                matched_legs: &matched,
-                age_days: seeded.age_days.get(&id).copied().unwrap_or(0.0),
-                caller_owns: false,
-                caller_last_viewed_days: None,
-            });
-            Some((ranker.score(&features), key.clone()))
-        })
-        .collect();
-    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    scored.into_iter().map(|(_, key)| key).collect()
+    run_query_with_shape(db, seeded, &vis, VisibilityShape::PerRow, query).await
 }

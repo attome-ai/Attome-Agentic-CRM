@@ -113,9 +113,7 @@ async fn run(
     entity: &str,
     query: &str,
 ) -> Vec<Uuid> {
-    let leg = LexicalLeg {
-        stemmed_query: attome_search::index_text(query),
-    };
+    let leg = LexicalLeg::all_words(&attome_search::index_text(query));
     let mut qb: QueryBuilder<Postgres> = QueryBuilder::new("");
     push_leg_with_shape(
         &mut qb,

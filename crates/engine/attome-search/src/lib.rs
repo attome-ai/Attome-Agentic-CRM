@@ -62,6 +62,8 @@ pub mod quality;
 pub mod ranking;
 /// N16-T1: records found by meaning.
 pub mod record_vectors;
+/// Preparing indexed rows again after the word rules change.
+pub mod refresh;
 pub mod router;
 pub mod routes;
 pub mod saved_search;
@@ -109,7 +111,7 @@ pub use lang::{normalize_ar, stem_ar, stem_en};
 pub use legs::fuse::{FusedOutcome, build_phase, interpret_counts};
 pub use legs::stage1::{ExactKeyLeg, FuzzyLeg, LexicalLeg, PrefixLeg};
 pub use legs::{Completeness, LegPhase, SqlLeg, VisibilityShape, census, push_leg};
-pub use project::{ProjectedRow, content_hash, index_text, project};
+pub use project::{ProjectedRow, TEXT_VERSION, TSV_SQL, content_hash, index_text, project};
 pub use ranking::{Candidate, FeatureVector, LinearRanker, Ranker, RankingSignal, extract_all};
 pub use router::{Audience, Route, RouteHint, Tuning, route};
 pub use routes::{SearchHit, SearchResponse, Total, execute_search};

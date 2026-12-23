@@ -3,7 +3,7 @@ import { RouterLink } from '@angular/router';
 import { LangService, TranslatePipe } from '@attome/base';
 import type { ApiError } from '@attome/base';
 import { entityFormRoute } from '@attome/xrm/core/entity';
-import { groupHits, isRelaxed } from '@attome/xrm/search/omni';
+import { groupHits } from '@attome/xrm/search/omni';
 import type { HitGroup } from '@attome/xrm/search/omni';
 import {
   AskResult,
@@ -93,7 +93,7 @@ export class SearchPageComponent {
   });
   protected readonly facets = computed(() => this.response()?.facets ?? null);
   protected readonly askResult = computed<AskResult | null>(() => this.response()?.ask ?? null);
-  protected readonly relaxed = computed(() => isRelaxed(this.response()?.items ?? []));
+  protected readonly relaxed = computed(() => this.response()?.relaxed ?? false);
   protected readonly activeEntity = computed(() => {
     const m = /(?:^|\s)(?:entity|type):(\S+)/i.exec(this.query());
     return m ? m[1] : null;

@@ -14,8 +14,8 @@ use axum::http::{Method, StatusCode};
 use serde_json::json;
 use uuid::Uuid;
 
-/// A unique tag of letters only: a word with a digit in it is routed as an
-/// identifier, to the exact leg alone, and these tests search as text.
+/// A unique tag of letters only: a word with a digit in it is looked up as an
+/// identifier, and these tests search as text.
 fn word_tag() -> String {
     Uuid::now_v7().simple().to_string()[24..]
         .chars()
@@ -79,7 +79,9 @@ fn synonym_cr_finds_commercial_registration() {
         let title = format!("Commercial registration filed {tag}");
         let (_entity, ids) = indexed(&app, &[&title]).await;
         let admin = app.state.base.security.resolve(app.admin.id).await.unwrap();
-        let short = format!("cr{tag}");
+        // With letters of its own: one that held a word of the title would be
+        // taken for a misspelling of it.
+        let short = format!("cr{}", word_tag());
         let long = format!("commercial registration filed {tag}");
 
         let before = execute_search(&app.state, &admin, &short, 1, 20, Audience::Human)
@@ -231,6 +233,44 @@ fn alert_sends_once_for_new_match() {
     });
 }
 
+/// A saved search says what its owner is looking for. A record with only some
+/// of its words is shown to someone who searches and reads the list, and is no
+/// news to someone who does not.
+// feature: A25
+#[test]
+fn no_alert_for_a_record_that_is_only_close() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        let tag = &word_tag();
+        let word = format!("closeword{tag}");
+        indexed(&app, &[&format!("{word} first")]).await;
+        let query = format!("{word} unmatched");
+        let admin = app.state.base.security.resolve(app.admin.id).await.unwrap();
+        let found = execute_search(&app.state, &admin, &query, 1, 20, Audience::Human)
+            .await
+            .unwrap();
+        assert!(!found.items.is_empty() && found.relaxed, "{found:?}");
+
+        let name = format!("Close {tag}");
+        sqlx::query(
+            "INSERT INTO saved_search (name, query_text, alert_enabled, owner_ref) \
+             VALUES ($1, $2, true, $3)",
+        )
+        .bind(&name)
+        .bind(&query)
+        .bind(app.admin.id)
+        .execute(app.db())
+        .await
+        .unwrap();
+        attome_search::saved_search::sweep_alerts(&app.state)
+            .await
+            .unwrap();
+        assert_eq!(alerts_for(&app, app.admin.id, &name).await, 0);
+    });
+}
+
 /// A25-T9: the search administration routes answer administrators only.
 // feature: A25
 // negative: list_synonyms
@@ -327,8 +367,8 @@ fn facet_counts_exclude_hidden_records() {
         let reader = app.state.base.security.resolve(reader.id).await.unwrap();
 
         let options = attome_search::routes::SearchOptions {
-            explain: false,
             facets: true,
+            ..Default::default()
         };
         let answer = attome_search::routes::execute_search_with(
             &app.state,
@@ -337,7 +377,7 @@ fn facet_counts_exclude_hidden_records() {
             1,
             20,
             Audience::Human,
-            options,
+            options.clone(),
         )
         .await
         .unwrap();
@@ -458,9 +498,8 @@ fn attachment_result_requires_parent_access() {
         let tag = &word_tag();
         let (seen, seen_ids) = indexed(&app, &[&format!("Seen parent {tag}")]).await;
         let (hidden, hidden_ids) = indexed(&app, &[&format!("Hidden parent {tag}")]).await;
-        // Three words: a person's one or two are a name lookup, which never reads
-        // the text of a file.
-        let word = format!("attachword{tag} signed copy");
+        // One word, which only the files' text has: a short search reads it too.
+        let word = format!("attachword{tag}");
         let on_seen =
             attached_document(&app, &format!("Contract {tag}"), &word, &seen, seen_ids[0]).await;
         let on_hidden = attached_document(

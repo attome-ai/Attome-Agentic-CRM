@@ -672,7 +672,7 @@ export const xrmEnFirst = {
     restored: 'Version {version} is now the current file.', purged: 'Version {version} was deleted.',
   },
   omniSearch: {
-    relaxed: 'No exact matches — relaxed to closest spellings.',
+    relaxed: 'Nothing has every word you typed. These are the closest results.',
     degraded: 'Some results may be missing; part of the search did not complete.',
     searching: 'Searching…', noMatches: 'No matches.', untitled: '(untitled)',
   },

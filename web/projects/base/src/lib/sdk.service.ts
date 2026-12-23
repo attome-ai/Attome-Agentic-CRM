@@ -42,7 +42,9 @@ export function httpClientFetch(http: HttpClient): typeof fetch {
     // ApiService sends, so interceptors and specs read them the same way.
     const at = full.indexOf('?');
     const url = at < 0 ? full : full.slice(0, at);
-    const params = new HttpParams({ fromString: at < 0 ? '' : full.slice(at + 1) });
+    // The SDK writes a space as `+`, which HttpParams takes for a plus sign.
+    const query = at < 0 ? '' : full.slice(at + 1).replace(/\+/g, '%20');
+    const params = new HttpParams({ fromString: query });
     const method = (init?.method ?? 'GET').toUpperCase();
     let headers = new HttpHeaders();
     new Headers(init?.headers).forEach((value, name) => {

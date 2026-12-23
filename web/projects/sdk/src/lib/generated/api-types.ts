@@ -47116,7 +47116,7 @@ export interface components {
             item_id: string;
             /** @description Terms found in the title, headings or passage. */
             matched_terms: string[];
-            /** @description 1 is the strongest (ranked by `ts_rank_cd`). */
+            /** @description 1 is the strongest (ranked by `ts_rank`). */
             rank: number;
             title: string;
             unmatched_terms: string[];
@@ -70570,6 +70570,12 @@ export interface components {
             page: number;
             /** Format: int64 */
             page_size: number;
+            /**
+             * @description Nothing found has every word of the query, so these are only the
+             *     closest: spelled alike, about the same thing, or with some of its
+             *     words. Sent only when true.
+             */
+            relaxed?: boolean;
             /**
              * @description Which route the query took. Exposed deliberately: "why did this query
              *     return that" is the single most common search support question, and the

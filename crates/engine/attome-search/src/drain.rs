@@ -18,13 +18,19 @@
 //!
 //! `WHERE content_hash IS DISTINCT FROM $new` turns all of that into one cheap
 //! comparison. Sixteen bytes per row and microseconds to compute.
+//!
+//! Three more columns open the gate, because none of them is in the hash and
+//! each decides what a search answers: the organization, which access is
+//! checked by; the owner, whose own records rank higher and are counted; and
+//! the version of the word rules the row was prepared with
+//! ([`crate::project::TEXT_VERSION`]).
 
 use attome_core::change_feed::{self, ChangeEvent, ChangeOperation};
 use attome_types::AppError;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::project::ProjectedRow;
+use crate::project::{ProjectedRow, TEXT_VERSION, TSV_SQL};
 
 /// This consumer's cursor name. A stable, code-owned constant — a typo would
 /// silently create a second cursor that re-reads the entire retained feed.
@@ -179,6 +185,11 @@ pub struct DrainStats {
 /// old hash to compare in the application would be a second round trip per
 /// event, which on a re-read window of twelve is worse than the write it
 /// avoids.
+///
+/// The vector is kept while the text it was made from is the same: a new key
+/// or new word rules must not send every record back to the embedding model.
+/// `source_modifiedon` is when the record last changed; `None` keeps the one
+/// the row has.
 pub async fn upsert_row(
     db: &PgPool,
     entity_logicalname: &str,
@@ -188,14 +199,18 @@ pub async fn upsert_row(
     owner_id: Option<Uuid>,
     source_modifiedon: Option<chrono::DateTime<chrono::Utc>>,
 ) -> Result<bool, AppError> {
-    let affected = sqlx::query(
+    /// Whether the row there is made of the text of the new one.
+    const SAME_TEXT: &str = "\
+        (search_index.title, search_index.subtitle, search_index.body_display) \
+        IS NOT DISTINCT FROM (EXCLUDED.title, EXCLUDED.subtitle, EXCLUDED.body_display)";
+    let affected = sqlx::query(&format!(
         "INSERT INTO search_index \
             (corpus, entity_logicalname, record_id, title, title_norm, subtitle, \
              body_display, body_indexed, exact_keys, tsv, organization_ref, \
-             owner_id, source_modifiedon, indexed_at, content_hash) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, \
-                 to_tsvector('attome_search', coalesce($5, '') || ' ' || coalesce($8, '')), \
-                 $10, $11, $12, NOW(), $13) \
+             owner_id, source_modifiedon, indexed_at, content_hash, text_version) \
+         SELECT $1, $2, $3, $4, $5, $6, $7, u.body_indexed, $9, {TSV_SQL}, \
+                $10, $11, $12, NOW(), $13, $15 \
+           FROM (SELECT $14 AS title_indexed, $8 AS body_indexed) AS u \
          ON CONFLICT (corpus, entity_logicalname, record_id) DO UPDATE SET \
              title = EXCLUDED.title, \
              title_norm = EXCLUDED.title_norm, \
@@ -206,13 +221,18 @@ pub async fn upsert_row(
              tsv = EXCLUDED.tsv, \
              organization_ref = EXCLUDED.organization_ref, \
              owner_id = EXCLUDED.owner_id, \
-             source_modifiedon = EXCLUDED.source_modifiedon, \
+             source_modifiedon = \
+                 COALESCE(EXCLUDED.source_modifiedon, search_index.source_modifiedon), \
              indexed_at = NOW(), \
              content_hash = EXCLUDED.content_hash, \
-             embedding = NULL, \
-             embedding_model = NULL \
-         WHERE search_index.content_hash IS DISTINCT FROM EXCLUDED.content_hash",
-    )
+             text_version = EXCLUDED.text_version, \
+             embedding = CASE WHEN {SAME_TEXT} THEN search_index.embedding END, \
+             embedding_model = CASE WHEN {SAME_TEXT} THEN search_index.embedding_model END \
+         WHERE search_index.content_hash IS DISTINCT FROM EXCLUDED.content_hash \
+            OR search_index.organization_ref IS DISTINCT FROM EXCLUDED.organization_ref \
+            OR search_index.owner_id IS DISTINCT FROM EXCLUDED.owner_id \
+            OR search_index.text_version IS DISTINCT FROM EXCLUDED.text_version"
+    ))
     .bind(CORPUS_RECORD)
     .bind(entity_logicalname)
     .bind(record_id)
@@ -226,6 +246,8 @@ pub async fn upsert_row(
     .bind(owner_id)
     .bind(source_modifiedon)
     .bind(&row.content_hash)
+    .bind(&row.title_indexed)
+    .bind(TEXT_VERSION)
     .execute(db)
     .await
     .map_err(AppError::internal)?

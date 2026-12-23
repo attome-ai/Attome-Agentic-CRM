@@ -42,11 +42,12 @@ use uuid::Uuid;
 
 use crate::access_cache::AccessMapCache;
 use crate::knowledge::{DEFAULT_KNOWLEDGE_LIMIT, KnowledgeCitation, MAX_KNOWLEDGE_LIMIT};
-use crate::legs::fuse::{build_phase_with_shape, interpret_counts};
+use crate::legs::fuse::{any_leg_full, build_phase_with_shape, interpret_counts};
 use crate::legs::stage1::{
-    ExactKeyLeg, FuzzyLeg, LexicalLeg, PhoneKeyLeg, PrefixLeg, TranslitKeyLeg,
+    ExactKeyLeg, FuzzyLeg, LexicalLeg, PhoneKeyLeg, PrefixLeg, SynonymLeg, TranslitKeyLeg,
+    word_legs,
 };
-use crate::legs::{LegPhase, SqlLeg};
+use crate::legs::{Completeness, LegPhase, SqlLeg, Within};
 use crate::router::{Audience, Route};
 use crate::telemetry::GapTopic;
 
@@ -64,120 +65,171 @@ static ACCESS_MAPS: LazyLock<AccessMapCache> = LazyLock::new(AccessMapCache::new
 /// two — every later comparison silently averages across a change nobody can
 /// see in the data. Bump this whenever the ordering logic changes in a way
 /// that could move results.
-const RANKER_ID: &str = "rrf/v2";
+const RANKER_ID: &str = "rrf/v3";
 
 /// Per-route statement timeout.
 ///
 /// Tightened from the pool's 500 ms baseline rather than replacing it —
-/// `pool.rs` records what removing that baseline cost last time. Typeahead
-/// gets less than a full search because a keystroke that takes 400 ms is worse
-/// than one that returns nothing.
+/// `pool.rs` records what removing that baseline cost last time. An identifier
+/// is a few index probes; anything else reads the text of what it matches.
 fn statement_timeout_ms(route: &Route) -> i64 {
     match route {
-        Route::Exact | Route::NameLookup => 250,
+        Route::Exact => 250,
         _ => 500,
     }
 }
 
-/// The legs a route runs.
+/// A query in the forms its legs look it up in.
+#[derive(Debug, Clone, Copy)]
+pub struct QueryForms<'a> {
+    /// What the caller typed, without the query syntax and the stop words.
+    pub text: &'a str,
+    /// [`crate::normalize_ar`] of it: how titles and keys are kept.
+    pub normalized: &'a str,
+    /// [`crate::project::index_text`] of it: how text is kept.
+    pub stemmed: &'a str,
+    /// Other names for what it names, in index form.
+    pub synonyms: &'a [String],
+    /// Its international form, when it is a phone number.
+    pub phone: Option<&'a str>,
+}
+
+/// The legs a route runs: those that look for the query itself, then those
+/// that look for what comes closest when it is nowhere
+/// ([`LegPhase::Closest`], [`LegPhase::Spelling`]).
 ///
 /// Building them here, from the route, is what makes "the router selects among
 /// strategies" concrete — a leg set assembled anywhere else would be a second
-/// routing decision.
-fn legs_for(
-    route: &Route,
-    normalized: &str,
-    stemmed: &str,
-    synonyms: &[String],
-    phone: Option<&str>,
-) -> Vec<Box<dyn SqlLeg>> {
-    let mut legs = legs_for_route(route, normalized, stemmed, synonyms);
+/// routing decision. Public, with [`only_close`], [`spelling_legs`] and
+/// [`add_closest`], for the retrieval tests, which score what the route runs.
+pub fn legs_for(route: &Route, query: &QueryForms<'_>) -> Vec<Box<dyn SqlLeg>> {
+    // A user who quotes has said they mean these words in this order. Relaxing
+    // that is the most irritating thing a search box does.
+    if matches!(route, Route::Phrase) {
+        return vec![Box::new(LexicalLeg::in_order(query.stemmed))];
+    }
+    let normalized = query.normalized;
+    let mut legs: Vec<Box<dyn SqlLeg>> = vec![
+        Box::new(ExactKeyLeg {
+            normalized_query: normalized.to_owned(),
+        }),
+        Box::new(PrefixLeg {
+            normalized_query: normalized.to_owned(),
+        }),
+    ];
     // A25-T2: a phone typed locally also finds its international key.
-    if let Some(phone) = phone.filter(|p| *p != normalized)
-        && legs.iter().any(|l| l.id() == "R1.exact")
-    {
+    if let Some(phone) = query.phone.filter(|p| *p != normalized) {
         legs.push(Box::new(PhoneKeyLeg {
             phone_key: phone.to_owned(),
         }));
     }
+    // The parts of an identifier belong together, and one that is nowhere is
+    // not a typo for another.
+    if matches!(route, Route::Exact) {
+        legs.push(Box::new(LexicalLeg::in_order(query.stemmed)));
+        return legs;
+    }
+    legs.push(Box::new(LexicalLeg::all_words(query.stemmed)));
     // A25-T12: a name typed in the other script finds its record.
-    if !matches!(route, Route::Exact | Route::Phrase)
-        && legs.iter().any(|l| l.id() == "R1.exact")
-        && let Some(key) = crate::corpus::translit_query_key(normalized)
-    {
+    if let Some(key) = crate::corpus::translit_query_key(normalized) {
         legs.push(Box::new(TranslitKeyLeg { key }));
     }
+    // C10-T1, A25-T3: the other names for what the query names.
+    if !query.synonyms.is_empty() {
+        legs.push(Box::new(SynonymLeg {
+            stemmed_alternatives: query.synonyms.to_vec(),
+        }));
+    }
+    // With some of the words, or spelt alike.
+    legs.extend(word_legs(query.text));
+    legs.push(Box::new(FuzzyLeg {
+        normalized_query: normalized.to_owned(),
+        deferred: true,
+        ..FuzzyLeg::default()
+    }));
     legs
 }
 
-fn legs_for_route(
-    route: &Route,
-    normalized: &str,
-    stemmed: &str,
-    synonyms: &[String],
-) -> Vec<Box<dyn SqlLeg>> {
-    match route {
-        // An exact hit short-circuits ranking entirely: someone who pastes an
-        // invoice number wants that invoice, not the best textual match.
-        Route::Exact => vec![Box::new(ExactKeyLeg {
-            normalized_query: normalized.to_owned(),
-        })],
-        // A user who quotes has said they mean these words in this order.
-        // Relaxing that with a fuzzy leg is the most irritating thing a search
-        // box does.
-        Route::Phrase => vec![Box::new(LexicalLeg {
-            stemmed_query: stemmed.to_owned(),
-        })],
-        Route::NameLookup => {
-            let mut legs: Vec<Box<dyn SqlLeg>> = vec![
-                Box::new(ExactKeyLeg {
-                    normalized_query: normalized.to_owned(),
-                }),
-                Box::new(PrefixLeg {
-                    normalized_query: normalized.to_owned(),
-                }),
-                Box::new(FuzzyLeg {
-                    normalized_query: normalized.to_owned(),
-                    deferred: true,
-                    ..FuzzyLeg::default()
-                }),
-            ];
-            // A25-T3: an abbreviation is what people type, so a synonym of a
-            // word or two applies here as well as in a full search.
-            if !synonyms.is_empty() {
-                legs.push(Box::new(crate::legs::stage1::SynonymLeg {
-                    stemmed_alternatives: synonyms.to_vec(),
-                }));
-            }
-            legs
-        }
-        Route::Aggregation { .. } => Vec::new(),
-        Route::Hybrid => {
-            let mut legs: Vec<Box<dyn SqlLeg>> = vec![
-                Box::new(ExactKeyLeg {
-                    normalized_query: normalized.to_owned(),
-                }),
-                Box::new(PrefixLeg {
-                    normalized_query: normalized.to_owned(),
-                }),
-                Box::new(LexicalLeg {
-                    stemmed_query: stemmed.to_owned(),
-                }),
-                Box::new(FuzzyLeg {
-                    normalized_query: normalized.to_owned(),
-                    deferred: true,
-                    ..FuzzyLeg::default()
-                }),
-            ];
-            // C10-T1: the glossary's other names for what the query names.
-            if !synonyms.is_empty() {
-                legs.push(Box::new(crate::legs::stage1::SynonymLeg {
-                    stemmed_alternatives: synonyms.to_vec(),
-                }));
-            }
-            legs
+/// The entities a search looks among: the ones its caller is limited to, and
+/// of those the one its `type:` filter names. `None` is every entity. Pure.
+fn entities_searched(
+    filter: Option<&str>,
+    limit: Option<&std::collections::HashSet<String>>,
+) -> Option<Vec<String>> {
+    match (filter, limit) {
+        (None, None) => None,
+        (Some(only), None) => Some(vec![only.to_owned()]),
+        (filter, Some(limit)) => Some(
+            limit
+                .iter()
+                .filter(|entity| filter.is_none_or(|only| only == entity.as_str()))
+                .cloned()
+                .collect(),
+        ),
+    }
+}
+
+/// Whether the legs that found a record only looked for what is close to the
+/// query: by meaning, by spelling, or by one of its words. A pinned record is
+/// an administrator's own answer, so it is not.
+pub fn only_close(matched_legs: &[String]) -> bool {
+    matched_legs
+        .iter()
+        .all(|leg| leg.starts_with("R4.") || leg.starts_with("R5."))
+}
+
+/// The [`LegPhase::Spelling`] legs worth running for a query, once its words
+/// have been looked up. `found` is what the caller may see of the records that
+/// have some of them.
+///
+/// A word nobody uses may be misspelt; one in use is not. A record the caller
+/// may not see does not count as use, or what comes back would tell them that
+/// it exists.
+///
+/// The query as a whole is compared only when it has no such word: those of
+/// `al ayn` are too short to look up one by one. It reads every title that is
+/// somewhat like the query, and that takes too long when one of its words is
+/// in very many records (`common_word`) or is a misspelling of such a word.
+pub fn spelling_legs<'a>(
+    legs: &[&'a dyn SqlLeg],
+    found: &[crate::controls::FusedRow],
+    common_word: bool,
+) -> Vec<&'a dyn SqlLeg> {
+    let in_use = |word: &str| found.iter().any(|row| row.3.iter().any(|leg| leg == word));
+    let mut words = Vec::new();
+    let mut whole = Vec::new();
+    for leg in legs.iter().copied() {
+        match leg.second_try_for() {
+            _ if leg.phase() != LegPhase::Spelling => {}
+            Some(word) if in_use(word) => {}
+            Some(_) => words.push(leg),
+            None => whole.push(leg),
         }
     }
+    if words.is_empty() && !common_word {
+        whole
+    } else {
+        words
+    }
+}
+
+/// Adds what a later statement found to what is found already, a record both
+/// found counting for both, best first.
+pub fn add_closest(
+    fused: &mut Vec<crate::controls::FusedRow>,
+    closest: Vec<crate::controls::FusedRow>,
+) {
+    for row in closest {
+        match fused.iter_mut().find(|r| r.0 == row.0 && r.1 == row.1) {
+            Some(known) => {
+                known.2 += row.2;
+                known.3.extend(row.3);
+            }
+            None => fused.push(row),
+        }
+    }
+    // Ties in the order the statements themselves put them.
+    fused.sort_by(|a, b| b.2.total_cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
 }
 
 /// Longest query accepted, in bytes.
@@ -241,14 +293,19 @@ pub struct SearchParams {
     pub mode: Option<String>,
 }
 
-/// A25-T9: what a search computes beside its page.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// A25-T9: what a search computes beside its page, and what it may answer
+/// with.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SearchOptions {
     /// Each hit's [`crate::explain::ScoreParts`] (the caller checked
     /// [`crate::explain::may_explain`]).
     pub explain: bool,
     /// The response's [`SearchFacets`].
     pub facets: bool,
+    /// Only records of these entities, when set: an outside agent is shown
+    /// less than its caller may read. Everything the response says (total,
+    /// facets, whether something was found) is then about these alone.
+    pub entities: Option<std::collections::HashSet<String>>,
 }
 
 /// One facet value and how many results have it.
@@ -463,8 +520,14 @@ pub struct SearchResponse {
     /// result set silently missing a leg looks like "no more matches", which
     /// is indistinguishable from a correct empty answer.
     pub degraded: Vec<String>,
-    /// Set when the query was routed away from retrieval — an aggregation
-    /// question, which retrieval answers badly (see `router::Route`).
+    /// Nothing found has every word of the query, so these are only the
+    /// closest: spelled alike, about the same thing, or with some of its
+    /// words. Sent only when true.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub relaxed: bool,
+    /// Set when the query asks for a count or a total, which a page of results
+    /// answers badly: the tool that counts. The results are still here, because
+    /// a name can hold a counting word.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub route_hint: Option<RouteHintDto>,
     /// The handle a later interaction is reported against (TODO-021). `None`
@@ -488,6 +551,18 @@ pub struct SearchResponse {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RouteHintDto {
     pub tool: String,
+}
+
+impl RouteHintDto {
+    /// The hint `route` carries, if any.
+    pub fn of(route: &Route) -> Option<Self> {
+        match route {
+            Route::Aggregation { hint } => Some(Self {
+                tool: hint.tool.to_owned(),
+            }),
+            _ => None,
+        }
+    }
 }
 
 /// Validates and normalizes the caller's query.
@@ -548,11 +623,12 @@ pub fn parse_audience(raw: Option<&str>) -> Result<Audience, AppError> {
 
 /// Decides whether a count is exact or a floor.
 ///
-/// The rule is mechanical on purpose: if the candidate set filled the ceiling,
-/// there may be more and we do not know how many. Anything cleverer would be
-/// guessing, and a guess presented as a total is worse than an honest floor.
-pub fn total_for(found: u64, ceiling: u64) -> Total {
-    if found >= ceiling {
+/// The rule is mechanical on purpose: if a statement was `cut` at its ceiling,
+/// there may be more and we do not know how many, however few of what it
+/// returned are left to show. Anything cleverer would be guessing, and a guess
+/// presented as a total is worse than an honest floor.
+pub fn total_for(found: u64, cut: bool) -> Total {
+    if cut {
         Total::AtLeast { value: found }
     } else {
         Total::Exact { value: found }
@@ -622,6 +698,7 @@ async fn search(
     let options = SearchOptions {
         explain: params.explain && crate::explain::may_explain(&ctx),
         facets: params.facets,
+        entities: None,
     };
     if ask {
         let response = crate::ask::ask_search(
@@ -694,29 +771,6 @@ pub async fn execute_search_with(
 ) -> Result<SearchResponse, AppError> {
     let explain = options.explain;
     let route = crate::router::route(q, audience);
-
-    // An aggregation question is answered by a stored query, not by retrieval.
-    // Returning the hint rather than ten plausible rows is the whole point of
-    // rule 4 — see `router::Route::Aggregation`.
-    if let Route::Aggregation { hint } = &route {
-        return Ok(SearchResponse {
-            items: Vec::new(),
-            total: Total::Exact { value: 0 },
-            page,
-            page_size,
-            has_more: false,
-            route: route_name(&route).to_owned(),
-            degraded: Vec::new(),
-            route_hint: Some(RouteHintDto {
-                tool: hint.tool.to_owned(),
-            }),
-            impression_id: None,
-            limited: false,
-            facets: None,
-            ask: None,
-        });
-    }
-
     let started = std::time::Instant::now();
     let tuning = audience.tuning(&route);
 
@@ -821,13 +875,39 @@ pub async fn execute_search_with(
         .and_then(|v| v.as_str().map(str::to_owned))
         .unwrap_or_default();
     let phone = crate::corpus::phone_query_key(text_for_pipeline, &default_country);
-    let mut owned_legs = legs_for(&route, &normalized, &stemmed, &synonyms, phone.as_deref());
+    let mut owned_legs = legs_for(
+        &route,
+        &QueryForms {
+            text: text_for_pipeline,
+            normalized: &normalized,
+            stemmed: &stemmed,
+            synonyms: &synonyms,
+            phone: phone.as_deref(),
+        },
+    );
+    let searched = entities_searched(parsed.entity_filter.as_deref(), options.entities.as_ref());
     // N16-T1: a full search of entities set up for it also finds records by
     // meaning. The query is embedded here, before any transaction opens.
-    if matches!(route, Route::Hybrid)
-        && let Some(leg) = crate::record_vectors::query_leg(state, text_for_pipeline).await
+    if matches!(route, Route::Hybrid | Route::Aggregation { .. })
+        && let Some(mut leg) = crate::record_vectors::query_leg(state, text_for_pipeline).await
     {
+        // It takes the nearest few before anything filters them, so they have
+        // to be of the right entities from the start.
+        if let Some(entities) = &searched {
+            leg.entities.retain(|entity| entities.contains(entity));
+        }
         owned_legs.push(Box::new(leg));
+    }
+    if let Some(entities) = &searched {
+        owned_legs = owned_legs
+            .into_iter()
+            .map(|leg| -> Box<dyn SqlLeg> {
+                Box::new(Within {
+                    leg,
+                    entities: entities.clone(),
+                })
+            })
+            .collect();
     }
     let leg_refs: Vec<&dyn SqlLeg> = owned_legs.iter().map(|l| l.as_ref()).collect();
 
@@ -847,100 +927,28 @@ pub async fn execute_search_with(
     )
     .await;
 
-    let offset = (page - 1) * page_size;
-    let Some(mut qb) = build_phase_with_shape(
-        &leg_refs,
-        LegPhase::Immediate,
-        &visibility,
+    let retrieval = Retrieval {
+        state,
+        ctx,
+        visibility: &visibility,
         shape,
-        "t.entity_logicalname",
-        "t.record_id",
-        tuning.ceiling,
-    ) else {
-        // A route with no legs returns an empty page rather than an error —
-        // it is a correct answer to a query nothing can match.
-        return Ok(empty_response(&route, page, page_size));
+        legs: &leg_refs,
+        route: &route,
+        ceiling: tuning.ceiling,
+        query: &parsed,
+        entities: searched.as_deref(),
     };
-
-    // The fused statement runs inside a transaction so `SET LOCAL` bounds it.
-    // Read-only, on the pinned-aware read pool: a caller who just wrote must
-    // not be sent to a replica that has not caught up.
-    let pool = state.base.read_pool(ctx.user_id).await;
-    let mut tx = attome_db::tx::begin(pool).await?;
-    sqlx::query(&format!(
-        "SET LOCAL statement_timeout = {}",
-        statement_timeout_ms(&route)
-    ))
-    .execute(&mut *tx)
-    .await
-    .map_err(AppError::internal)?;
-
-    let mut fused: Vec<(Uuid, String, f64, Vec<String>, serde_json::Value)> =
-        qb.build_query_as().fetch_all(&mut *tx).await.map_err(|e| {
-            tracing::warn!(error = %e, route = route_name(&route), "search query failed");
-            AppError::internal("search failed")
-        })?;
-    let leg_counts = fused
-        .first()
-        .map(|(_, _, _, _, counts)| counts.clone())
-        .unwrap_or_else(|| serde_json::json!({}));
-    let mut per_leg = interpret_counts(&leg_refs, LegPhase::Immediate, &leg_counts);
-    // AA6-T1: the deferred legs (the fuzzy typo leg) run only when the exact,
-    // prefix and lexical legs found nothing, in the same transaction.
-    if fused.is_empty()
-        && let Some(mut later) = build_phase_with_shape(
-            &leg_refs,
-            LegPhase::AfterEmbedding,
-            &visibility,
-            shape,
-            "t.entity_logicalname",
-            "t.record_id",
-            tuning.ceiling,
-        )
-    {
-        fused = later.build_query_as().fetch_all(&mut *tx).await.map_err(|e| {
-            tracing::warn!(error = %e, route = route_name(&route), "search fallback query failed");
-            AppError::internal("search failed")
-        })?;
-        let later_counts = fused
-            .first()
-            .map(|(_, _, _, _, counts)| counts.clone())
-            .unwrap_or_else(|| serde_json::json!({}));
-        per_leg.extend(interpret_counts(
-            &leg_refs,
-            LegPhase::AfterEmbedding,
-            &later_counts,
-        ));
-    }
-    tx.commit().await.map_err(AppError::internal)?;
+    let Found {
+        rows: mut fused,
+        per_leg,
+        cut,
+        ..
+    } = retrieval.find().await?;
     let degraded: Vec<String> = per_leg
         .iter()
-        .filter(|(_, c)| **c != crate::Completeness::Complete)
+        .filter(|(_, c)| **c != Completeness::Complete)
         .map(|(id, _)| (*id).to_owned())
         .collect();
-
-    // DSL post-fusion narrowing (`dsl`'s module doc explains why this is safe
-    // and why it is *not* a second enforcement path): `entity_filter` is a
-    // pure in-memory comparison against a column the fused statement already
-    // projected — no SQL, no visibility question at all. Required
-    // phrases/excluded terms need one extra bounded read of already-fetched,
-    // already visibility-filtered candidates — `apply_text_narrowing`
-    // re-applies the SAME visibility fragment, never a looser one.
-    if let Some(entity_name) = &parsed.entity_filter {
-        fused.retain(|(_, entity_logicalname, ..)| entity_logicalname == entity_name);
-    }
-    if !parsed.required_phrases.is_empty() || !parsed.excluded_terms.is_empty() {
-        fused = apply_text_narrowing(
-            state,
-            ctx,
-            &access_map,
-            &default_shares,
-            fused,
-            &parsed.required_phrases,
-            &parsed.excluded_terms,
-        )
-        .await;
-    }
 
     // A25-T3: boosts and personal ranking re-order what the caller may see,
     // then the query's pins take their places (each one read through the
@@ -974,32 +982,30 @@ pub async fn execute_search_with(
             })
             .collect();
         let readable = fetch_display_text(state, ctx, &access_map, &default_shares, &missing).await;
-        let mut visible: std::collections::HashSet<(String, Uuid)> =
-            fused.iter().map(|r| (r.1.clone(), r.0)).collect();
-        visible.extend(readable.keys().cloned());
+        let readable: Vec<crate::controls::FusedRow> = missing
+            .into_iter()
+            .filter(|r| readable.contains_key(&(r.1.clone(), r.0)))
+            .collect();
+        // A pin brings back nothing that a search would leave out.
+        let readable = retrieval.admitted(readable).await;
+        let visible: std::collections::HashSet<(String, Uuid)> = fused
+            .iter()
+            .chain(&readable)
+            .map(|r| (r.1.clone(), r.0))
+            .collect();
         crate::controls::place_pins(&mut fused, pins, &visible);
     }
-    // A25-T6: a document is shown only to a caller who can read the record
-    // it is attached to; after the pins, so a pin cannot bring one back.
-    let fused = without_hidden_documents(state, ctx, fused).await;
-    // D-369: a hit on an entity whose read grant carries a condition stays
-    // only when its record meets it (the index holds no record fields);
-    // before the count, so the total and facets name no hidden record.
-    let fused =
-        crate::condition_filter::retain_admitted(state, ctx, fused, |row| (row.1.as_str(), row.0))
-            .await;
 
+    let relaxed = !fused.is_empty() && fused.iter().all(|row| only_close(&row.3));
     let found = fused.len() as u64;
     let facets = if options.facets {
         Some(facets_of(state, &fused).await)
     } else {
         None
     };
-    // The score floor is the crude half of the abstention contract: a human
-    // ignores an irrelevant fourth result, a model cites it.
+    let offset = (page - 1) * page_size;
     let page_rows: Vec<_> = fused
         .into_iter()
-        .filter(|(_, _, score, _, _)| *score >= tuning.score_floor)
         .skip(offset as usize)
         .take(page_size as usize)
         .collect();
@@ -1089,13 +1095,14 @@ pub async fn execute_search_with(
     );
 
     Ok(SearchResponse {
-        total: total_for(found, tuning.ceiling as u64),
+        total: total_for(found, cut),
         page,
         page_size,
         has_more,
         route: route_name(&route).to_owned(),
         degraded,
-        route_hint: None,
+        relaxed,
+        route_hint: RouteHintDto::of(&route),
         impression_id,
         limited: false,
         facets,
@@ -1215,64 +1222,255 @@ async fn personal_signals(
     out
 }
 
-/// DSL post-fusion narrowing (`dsl`'s module doc) — required phrases and
-/// excluded terms, checked against `title`/`subtitle` only. Same two columns
-/// [`fetch_display_text`] reads, for the same cost reason: reading the full
-/// `body_indexed` for the whole candidate set (rather than one page) is the
-/// read-amplification that function's doc comment explains why it avoids —
-/// this is real, but it is a real, disclosed scope limit: a phrase appearing
-/// only in a document's body, not its title/subtitle, is not caught here.
-///
-/// Runs over the FULL candidate set (up to `tuning.ceiling`), before
-/// pagination — a required phrase must be able to promote a row from beyond
-/// the page cut, and an excluded term must be able to remove one without
-/// leaving a page short. **The visibility fragment is applied again here**,
-/// same discipline as `fetch_display_text` — these ids came out of a
-/// filtered fused query moments ago, but re-filtering is what keeps this from
-/// quietly becoming a second, unaudited way to read `title`/`subtitle`.
-///
-/// A failure here degrades to "no narrowing applied" (the unfiltered
-/// candidate set), not to a failed search — same reasoning as
-/// `fetch_display_text`: the fused query's own visibility filtering already
-/// ran and is unaffected either way.
-async fn apply_text_narrowing(
-    state: &EngineState,
-    ctx: &SecurityContext,
-    access_map: &std::collections::HashMap<String, (Uuid, AccessLevel)>,
-    default_shares: &std::collections::HashSet<Uuid>,
-    candidates: Vec<(Uuid, String, f64, Vec<String>, serde_json::Value)>,
-    required_phrases: &[String],
-    excluded_terms: &[String],
-) -> Vec<(Uuid, String, f64, Vec<String>, serde_json::Value)> {
-    if candidates.is_empty() {
-        return candidates;
+/// One search's retrieval: the legs, the statement a phase of them runs in,
+/// and every check a record they find has to pass.
+struct Retrieval<'a> {
+    state: &'a EngineState,
+    ctx: &'a SecurityContext,
+    visibility: &'a attome_security::visibility::PolymorphicVisibility<'a>,
+    shape: crate::VisibilityShape,
+    legs: &'a [&'a dyn SqlLeg],
+    route: &'a Route,
+    ceiling: i64,
+    query: &'a crate::dsl::ParsedQuery,
+    /// [`entities_searched`].
+    entities: Option<&'a [String]>,
+}
+
+/// What one phase found.
+#[derive(Default)]
+struct Found {
+    /// Best first, and only what may be shown.
+    rows: Vec<crate::controls::FusedRow>,
+    per_leg: std::collections::BTreeMap<&'static str, Completeness>,
+    /// The statement stopped at its ceiling, so there may be more.
+    cut: bool,
+    /// One of its legs found as many records as a leg may list.
+    leg_full: bool,
+}
+
+impl<'a> Retrieval<'a> {
+    /// Looks for the query itself and, only when no record has it, for what
+    /// comes closest to it: some of its words, then titles spelt like it
+    /// (AA6-T1). A record found by meaning alone is no more than close, so it
+    /// does not hold the rest back.
+    async fn find(&self) -> Result<Found, AppError> {
+        let mut open = None;
+        let mut found = self.run(self.legs, LegPhase::Immediate, &mut open).await?;
+        if found.rows.iter().all(|row| only_close(&row.3))
+            && let Some(common_word) = self
+                .add(self.legs, LegPhase::Closest, &mut found, &mut open)
+                .await
+        {
+            let legs = spelling_legs(self.legs, &found.rows, common_word);
+            self.add(&legs, LegPhase::Spelling, &mut found, &mut open)
+                .await;
+        }
+        if let Some(tx) = open {
+            attome_db::tx::commit(tx).await?;
+        }
+        Ok(found)
     }
-    let display = fetch_display_text(state, ctx, access_map, default_shares, &candidates).await;
 
-    candidates
-        .into_iter()
-        .filter(|(record_id, entity_logicalname, ..)| {
-            let (title, subtitle) = display
-                .get(&(entity_logicalname.clone(), *record_id))
-                .cloned()
-                .unwrap_or((None, None));
-            let haystack = format!(
-                "{} {}",
-                title.unwrap_or_default(),
-                subtitle.unwrap_or_default()
-            )
-            .to_lowercase();
+    /// Adds what the `legs` of `phase` find to `found`, and answers whether one
+    /// of them found all it may list. `None` when they failed, which is
+    /// reported in `degraded` and takes nothing away that was found before.
+    async fn add(
+        &self,
+        legs: &[&dyn SqlLeg],
+        phase: LegPhase,
+        found: &mut Found,
+        open: &mut Option<attome_db::Tx<'a>>,
+    ) -> Option<bool> {
+        match self.run(legs, phase, open).await {
+            Ok(more) => {
+                add_closest(&mut found.rows, more.rows);
+                found.per_leg.extend(more.per_leg);
+                found.cut |= more.cut;
+                Some(more.leg_full)
+            }
+            Err(error) => {
+                tracing::warn!(
+                    ?error,
+                    ?phase,
+                    "search: not all close matches were looked up"
+                );
+                found.per_leg.extend(
+                    legs.iter()
+                        .filter(|leg| leg.phase() == phase)
+                        .map(|leg| (leg.id(), Completeness::Failed)),
+                );
+                None
+            }
+        }
+    }
 
-            let has_all_required = required_phrases
-                .iter()
-                .all(|phrase| haystack.contains(&phrase.to_lowercase()));
-            let has_none_excluded = excluded_terms
-                .iter()
-                .all(|term| !haystack.contains(&term.to_lowercase()));
+    /// Runs the `legs` of `phase` as one statement. None of them, and nothing
+    /// is found.
+    ///
+    /// Every check that can take a record away is made here, before anyone
+    /// asks whether something was found. A match the caller did not ask for or
+    /// may not see is no answer, and one that kept the next phase from running
+    /// would show that it exists.
+    ///
+    /// A statement that finds nothing leaves its transaction in `open` for the
+    /// next one, which most searches for a half-typed word go straight on to.
+    /// One that finds something ends it first: the checks take a connection of
+    /// their own, and waiting for a second one while holding the first is how
+    /// a busy pool locks up.
+    async fn run(
+        &self,
+        legs: &[&dyn SqlLeg],
+        phase: LegPhase,
+        open: &mut Option<attome_db::Tx<'a>>,
+    ) -> Result<Found, AppError> {
+        let Some(mut qb) = build_phase_with_shape(
+            legs,
+            phase,
+            self.visibility,
+            self.shape,
+            "t.entity_logicalname",
+            "t.record_id",
+            self.ceiling,
+        ) else {
+            return Ok(Found::default());
+        };
 
-            has_all_required && has_none_excluded
+        let mut tx = match open.take() {
+            Some(tx) => tx,
+            None => self.begin().await?,
+        };
+        let rows: Vec<crate::controls::FusedRow> = qb
+            .build_query_as()
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|error| {
+                tracing::warn!(
+                    %error,
+                    route = route_name(self.route),
+                    ?phase,
+                    "search query failed"
+                );
+                AppError::internal("search failed")
+            })?;
+        // Every row carries the same counts.
+        let Some(counts) = rows.first().map(|row| row.4.clone()) else {
+            *open = Some(tx);
+            return Ok(Found {
+                per_leg: interpret_counts(legs, phase, &serde_json::json!({})),
+                ..Found::default()
+            });
+        };
+        attome_db::tx::commit(tx).await?;
+        let cut = rows.len() as i64 >= self.ceiling;
+        let rows = self.admitted(rows).await;
+        Ok(Found {
+            rows: self.with_words(rows).await?,
+            per_leg: interpret_counts(legs, phase, &counts),
+            cut,
+            leg_full: any_leg_full(&counts),
         })
-        .collect()
+    }
+
+    /// Begins the transaction the statements run in, which is what keeps their
+    /// limits to them ([`crate::legs::set_limits`]). Read-only, on the
+    /// pinned-aware read pool: a caller who just wrote must not be sent to a
+    /// replica that has not caught up.
+    async fn begin(&self) -> Result<attome_db::Tx<'a>, AppError> {
+        let pool = self.state.base.read_pool(self.ctx.user_id).await;
+        let mut tx = attome_db::tx::begin(pool).await?;
+        crate::legs::set_limits(&mut tx, statement_timeout_ms(self.route))
+            .await
+            .map_err(AppError::internal)?;
+        Ok(tx)
+    }
+
+    /// Of `rows`, those of an entity this search is for that the caller may
+    /// see. Their visibility is checked already, in the statement they came
+    /// from; these are the checks it cannot make. (The legs look among the
+    /// right entities themselves. A pinned record did not come from a leg.)
+    async fn admitted(
+        &self,
+        mut rows: Vec<crate::controls::FusedRow>,
+    ) -> Vec<crate::controls::FusedRow> {
+        rows.retain(|(_, entity, ..)| self.entities.is_none_or(|only| only.contains(entity)));
+        // A25-T6: a document is shown only to a caller who can read the record
+        // it is attached to.
+        let rows = without_hidden_documents(self.state, self.ctx, rows).await;
+        // D-369: a hit on an entity whose read grant carries a condition stays
+        // only when its record meets it (the index holds no record fields).
+        crate::condition_filter::retain_admitted(self.state, self.ctx, rows, |row| {
+            (row.1.as_str(), row.0)
+        })
+        .await
+    }
+
+    /// Of `rows`, those with every quoted phrase of the query and none of its
+    /// `-excluded` words, in the title or anywhere in the text (`dsl`'s module
+    /// doc). Both are matched as the search itself matches, by word and not by
+    /// letters: a phrase is its words together and in order.
+    ///
+    /// Reads the whole candidate set, not a page of it: a required phrase must
+    /// be able to promote a row from beyond the page cut, and an excluded word
+    /// must be able to remove one without leaving a page short. **The
+    /// visibility fragment is applied again here**, same discipline as
+    /// `fetch_display_text`: these ids came out of a filtered statement
+    /// moments ago, but re-filtering is what keeps this from quietly becoming
+    /// a second, unaudited way to ask what a record says.
+    ///
+    /// A failure is an error. Results that ignored the quotes would look like
+    /// an answer to them.
+    async fn with_words(
+        &self,
+        mut rows: Vec<crate::controls::FusedRow>,
+    ) -> Result<Vec<crate::controls::FusedRow>, AppError> {
+        // One with no letter or digit in it asks for nothing.
+        let in_index_form = |texts: &[String]| -> Vec<String> {
+            texts
+                .iter()
+                .map(|text| crate::project::index_text(text))
+                .filter(|text| !text.is_empty())
+                .collect()
+        };
+        let required = in_index_form(&self.query.required_phrases);
+        let excluded = in_index_form(&self.query.excluded_terms);
+        if rows.is_empty() || (required.is_empty() && excluded.is_empty()) {
+            return Ok(rows);
+        }
+
+        let ids: Vec<Uuid> = rows.iter().map(|(id, ..)| *id).collect();
+        let mut qb: sqlx::QueryBuilder<sqlx::Postgres> = sqlx::QueryBuilder::new(
+            "SELECT t.record_id, t.entity_logicalname FROM search_index t \
+             WHERE t.corpus = 'record' AND t.record_id = ANY(",
+        );
+        qb.push_bind(ids);
+        qb.push("::uuid[])");
+        for phrase in required {
+            qb.push(" AND t.tsv @@ phraseto_tsquery('attome_search', ");
+            qb.push_bind(phrase);
+            qb.push(")");
+        }
+        for term in excluded {
+            qb.push(" AND NOT t.tsv @@ phraseto_tsquery('attome_search', ");
+            qb.push_bind(term);
+            qb.push(")");
+        }
+        self.visibility
+            .push(&mut qb, "t.entity_logicalname", "t.record_id");
+
+        let kept: std::collections::HashSet<(Uuid, String)> = qb
+            .build_query_as::<(Uuid, String)>()
+            .fetch_all(&self.state.base.db)
+            .await
+            .map_err(|error| {
+                tracing::warn!(%error, "search: quoted and excluded words were not checked");
+                AppError::internal("search failed")
+            })?
+            .into_iter()
+            .collect();
+        rows.retain(|row| kept.contains(&(row.0, row.1.clone())));
+        Ok(rows)
+    }
 }
 
 /// Fetches `title`/`subtitle` for one page of hits, re-applying visibility.
@@ -1445,23 +1643,6 @@ fn spawn_impression(state: &EngineState, inputs: ImpressionInputs<'_>) -> Option
     });
 
     Some(impression_id)
-}
-
-fn empty_response(route: &Route, page: i64, page_size: i64) -> SearchResponse {
-    SearchResponse {
-        items: Vec::new(),
-        total: Total::Exact { value: 0 },
-        page,
-        page_size,
-        has_more: false,
-        route: route_name(route).to_owned(),
-        degraded: Vec::new(),
-        route_hint: None,
-        impression_id: None,
-        limited: false,
-        facets: None,
-        ask: None,
-    }
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -1948,13 +2129,165 @@ mod tests {
 
     /// The contract the whole file exists for: a count that filled the ceiling
     /// is a FLOOR, not a total. A UI rendering "500" because that is where the
-    /// cut fell is lying to someone making a decision on the number.
+    /// cut fell is lying to someone making a decision on the number. So is one
+    /// rendering "3" because a filter left three of the 500.
     #[test]
     fn a_count_at_the_ceiling_is_reported_as_a_floor() {
-        assert_eq!(total_for(10, 500), Total::Exact { value: 10 });
-        assert_eq!(total_for(499, 500), Total::Exact { value: 499 });
-        assert_eq!(total_for(500, 500), Total::AtLeast { value: 500 });
-        assert_eq!(total_for(1_000, 500), Total::AtLeast { value: 1_000 });
+        assert_eq!(total_for(499, false), Total::Exact { value: 499 });
+        assert_eq!(total_for(500, true), Total::AtLeast { value: 500 });
+        assert_eq!(total_for(3, true), Total::AtLeast { value: 3 });
+    }
+
+    fn legs_of(route: &Route, query: &str) -> Vec<(&'static str, LegPhase)> {
+        let normalized = crate::normalize_ar(query);
+        let stemmed = crate::project::index_text(query);
+        let legs = legs_for(
+            route,
+            &QueryForms {
+                text: query,
+                normalized: &normalized,
+                stemmed: &stemmed,
+                synonyms: &["depot".to_owned()],
+                phone: None,
+            },
+        );
+        legs.iter().map(|leg| (leg.id(), leg.phase())).collect()
+    }
+
+    /// Every query looks for itself first, in keys, titles and text. Only one
+    /// that is neither quoted nor an identifier may fall back on what is close.
+    #[test]
+    fn each_route_looks_for_the_query_and_then_for_what_is_close() {
+        use LegPhase::{Closest, Immediate, Spelling};
+        assert_eq!(
+            legs_of(&Route::Phrase, "annual review"),
+            [("R3.lexical", Immediate)]
+        );
+        assert_eq!(
+            legs_of(&Route::Exact, "CR-90017-3"),
+            [
+                ("R1.exact", Immediate),
+                ("R2.prefix", Immediate),
+                ("R3.lexical", Immediate),
+            ]
+        );
+        let counting = crate::router::route("average falcon", Audience::Agent);
+        assert!(matches!(counting, Route::Aggregation { .. }));
+        for route in [Route::NameLookup, Route::Hybrid, counting] {
+            assert_eq!(
+                legs_of(&route, "average falcon"),
+                [
+                    ("R1.exact", Immediate),
+                    ("R2.prefix", Immediate),
+                    ("R3.lexical", Immediate),
+                    ("R1.translit", Immediate),
+                    ("R3.synonym", Immediate),
+                    ("R4.word1", Closest),
+                    ("R4.word2", Closest),
+                    ("R5.word1", Spelling),
+                    ("R5.word2", Spelling),
+                    ("R5.fuzzy", Spelling),
+                ],
+                "{route:?}"
+            );
+        }
+    }
+
+    /// Close by meaning, by spelling or by one word is still only close. A
+    /// record found any other way, or put there by an administrator, is not.
+    #[test]
+    fn a_record_is_only_close_when_every_leg_that_found_it_is() {
+        let found = |legs: &[&str]| -> Vec<String> { legs.iter().map(|l| (*l).into()).collect() };
+        assert!(only_close(&found(&["R5.fuzzy"])));
+        assert!(only_close(&found(&["R4.vector", "R4.word1", "R5.word2"])));
+        assert!(!only_close(&found(&["R3.lexical", "R4.vector"])));
+        assert!(!only_close(&found(&["R1.exact"])));
+        assert!(!only_close(&found(&["pin"])));
+    }
+
+    /// Titles are compared with the words nobody uses, and with the query as a
+    /// whole when there is none and that is cheap. A question whose words are
+    /// all in use, one of them everywhere, is not held up by any of it.
+    #[test]
+    fn only_a_word_nobody_uses_is_taken_for_a_typo() {
+        let legs = word_legs("falcn customers");
+        let mut legs: Vec<&dyn SqlLeg> = legs.iter().map(|leg| leg.as_ref()).collect();
+        let whole = FuzzyLeg {
+            deferred: true,
+            ..FuzzyLeg::default()
+        };
+        legs.push(&whole);
+        let compared = |found: &[&str], common_word: bool| -> Vec<&'static str> {
+            let found: Vec<crate::controls::FusedRow> = found
+                .iter()
+                .map(|leg| {
+                    let legs = vec![(*leg).to_owned()];
+                    (
+                        Uuid::now_v7(),
+                        "account".into(),
+                        0.5,
+                        legs,
+                        serde_json::Value::Null,
+                    )
+                })
+                .collect();
+            spelling_legs(&legs, &found, common_word)
+                .iter()
+                .map(|leg| leg.id())
+                .collect()
+        };
+        assert_eq!(compared(&[], false), ["R5.word1", "R5.word2"]);
+        assert_eq!(compared(&["R4.word2"], false), ["R5.word1"]);
+        assert_eq!(compared(&["R4.word2"], true), ["R5.word1"]);
+        // Found by meaning says nothing about how it is spelt.
+        assert_eq!(compared(&["R4.vector", "R4.word2"], true), ["R5.word1"]);
+        assert_eq!(compared(&["R4.word1", "R4.word2"], false), ["R5.fuzzy"]);
+        assert!(compared(&["R4.word1", "R4.word2"], true).is_empty());
+    }
+
+    /// A record both statements found counts for both, and the list stays in
+    /// order of score.
+    #[test]
+    fn what_comes_closest_joins_what_was_found_by_meaning() {
+        let (a, b, c) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let row = |id: Uuid, score: f64, leg: &str| -> crate::controls::FusedRow {
+            (
+                id,
+                "account".into(),
+                score,
+                vec![leg.into()],
+                serde_json::Value::Null,
+            )
+        };
+        let mut fused = vec![row(a, 0.5, "R4.vector"), row(b, 0.25, "R4.vector")];
+        add_closest(
+            &mut fused,
+            vec![row(b, 0.5, "R4.word1"), row(c, 0.125, "R5.fuzzy")],
+        );
+        let order: Vec<(Uuid, f64)> = fused.iter().map(|r| (r.0, r.2)).collect();
+        assert_eq!(order, [(b, 0.75), (a, 0.5), (c, 0.125)]);
+        assert_eq!(fused[0].3, ["R4.vector", "R4.word1"]);
+    }
+
+    /// A `type:` filter narrows what the caller is limited to and never widens
+    /// it: one that names another entity leaves nothing to look among.
+    #[test]
+    fn a_type_filter_stays_within_the_callers_limit() {
+        let limit = std::collections::HashSet::from(["account".to_owned(), "contact".to_owned()]);
+        assert_eq!(entities_searched(None, None), None);
+        assert_eq!(
+            entities_searched(Some("lead"), None),
+            Some(vec!["lead".to_owned()])
+        );
+        assert_eq!(
+            entities_searched(Some("contact"), Some(&limit)),
+            Some(vec!["contact".to_owned()])
+        );
+        assert_eq!(entities_searched(Some("lead"), Some(&limit)), Some(vec![]));
+        assert_eq!(
+            entities_searched(None, Some(&limit)).map(|e| e.len()),
+            Some(2)
+        );
     }
 
     /// `Total` serialises as a tagged union, so a client cannot read a floor
@@ -1987,7 +2320,7 @@ mod tests {
         assert_eq!(
             route_name(&Route::Aggregation {
                 hint: crate::router::RouteHint {
-                    tool: "query_records"
+                    tool: "query.execute"
                 }
             }),
             "aggregation"

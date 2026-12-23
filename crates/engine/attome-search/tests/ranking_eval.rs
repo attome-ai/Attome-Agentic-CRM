@@ -1,9 +1,11 @@
 //! The retrieval evaluation harness (TODO-023).
 //!
 //! Seeds the golden corpus into a real PostgreSQL, runs every fixture query
-//! through the **shipped** retrieval path — the four Stage 1 legs, RRF fusion,
-//! and `LinearRanker` — and scores the result with recall@10, MRR@10 and
-//! nDCG@10, broken down by query kind, against a committed baseline.
+//! through the **shipped** retrieval path — the legs the search route picks for
+//! it, their fusion, and the second look for what comes closest — and scores
+//! the order with recall@10, MRR@10 and nDCG@10, broken down by query kind,
+//! against a committed baseline. What an administrator adds on top (boosts,
+//! pins, personal ranking) is off, as it is until someone sets it.
 //!
 //! Three properties this harness has that a naive one would not:
 //!
@@ -38,9 +40,10 @@
     reason = "test helpers: a failed setup step should panic with its message"
 )]
 
+use attome_search::VisibilityShape;
 use attome_search::eval::{
-    Baseline, CaseResult, EvalReport, QueryCase, QueryKind, check_regression, fixture_fingerprint,
-    ndcg_at_k, recall_at_k, reciprocal_rank,
+    Baseline, CaseResult, EvalReport, GoldenSet, QueryCase, QueryKind, check_regression,
+    fixture_fingerprint, ndcg_at_k, recall_at_k, reciprocal_rank,
 };
 use attome_testkit::skip_if_no_db;
 use std::collections::{BTreeMap, HashSet};
@@ -295,13 +298,11 @@ async fn the_recency_case_is_reported_as_never_retrieved_not_as_a_low_score() {
 ///
 /// The golden set's own share-only case. `share_inversion.rs` proves the two
 /// visibility shapes agree at the level of one leg; this proves it survives the
-/// whole pipeline — four legs, RRF fusion, the ranker, and paging — because an
+/// whole pipeline — every leg, their fusion and the second look — because an
 /// optimization that changes retrieval *ordering* is as damaging as one that
 /// changes membership, and neither shows up as an error.
 #[tokio::test]
 async fn a_share_only_caller_gets_the_same_ranked_list_under_both_shapes() {
-    use attome_search::VisibilityShape;
-
     let db = skip_if_no_db!(test_db().await);
     let set = golden();
     let seeded = seed(&db, &set).await;
@@ -381,4 +382,61 @@ async fn a_share_only_caller_gets_the_same_ranked_list_under_both_shapes() {
             q.id
         );
     }
+}
+
+/// One wrong letter in a name still finds it beside a word that is everywhere:
+/// here `customer` is in 600 other records, more than a leg lists. And a query
+/// with nothing wrong in it is not compared with titles, which for a word this
+/// common means with all of them.
+#[tokio::test]
+async fn a_misspelt_name_is_found_beside_a_common_word() {
+    let db = skip_if_no_db!(test_db().await);
+    let set = GoldenSet::parse(
+        r#"{
+            "corpus": [
+                { "key": "falcon", "entity": "account", "title": "Gulf Falcon Logistics",
+                  "body": "Cold storage in Hidd." },
+                { "key": "khaleej", "entity": "account", "title": "شركة الخليج للمقاولات",
+                  "body": "Contractor." }
+            ],
+            "filler": [
+                { "key_prefix": "visit", "entity": "ticket", "title": "Customer visit {n}",
+                  "body": "زيارة عميل", "count": 600, "age_days": 1 }
+            ],
+            "queries": []
+        }"#,
+    )
+    .expect("the records of this test");
+    let seeded = seed(&db, &set).await;
+    let caller = ctx(vec![seeded.org_main]);
+    let access = harness::access_map(&seeded);
+    let shares = HashSet::new();
+    let vis = harness::visibility(&caller, &access, &shares);
+
+    for (query, meant) in [
+        ("falcn customers", "falcon"),
+        ("customer visit gulf falcom", "falcon"),
+        ("which customer is Falcn", "falcon"),
+        ("عميل الخليح", "khaleej"),
+    ] {
+        let found = harness::run_rows(&db, &vis, VisibilityShape::PerRow, query).await;
+        let place = found.iter().position(|row| row.0 == seeded.by_key[meant]);
+        assert!(
+            place.is_some_and(|place| place < 3),
+            "{query:?} has {meant} at {place:?}: {:?}",
+            &found[..found.len().min(5)]
+        );
+    }
+
+    let found = harness::run_rows(&db, &vis, VisibilityShape::PerRow, "falcon customers").await;
+    assert!(
+        found.iter().any(|row| row.0 == seeded.by_key["falcon"]),
+        "{found:?}"
+    );
+    assert!(
+        found
+            .iter()
+            .all(|row| row.3.iter().all(|leg| leg.starts_with("R4."))),
+        "words that are in use are not taken for typos: {found:?}"
+    );
 }

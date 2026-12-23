@@ -235,7 +235,7 @@ async fn the_swapped_table_has_its_indexes_and_primary_key() {
     .await
     .expect("count indexes");
     assert!(
-        index_count >= 6,
+        index_count >= 8,
         "the swapped table must carry every index the migration defines, not \
          just exist — got {index_count}"
     );

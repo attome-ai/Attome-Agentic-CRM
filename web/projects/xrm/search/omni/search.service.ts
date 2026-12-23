@@ -49,11 +49,11 @@ export class SearchService {
 /**
  * Which leg found this hit, reduced to something a user can be told.
  *
- * Leg ids are stable (`R1.exact_key`, `R2.prefix`, `R3.lexical`, `R5.fuzzy`)
- * and are matched by prefix rather than equality, so adding `R3.lexical_v2`
- * does not silently reclassify every hit as `approximate` — the failure mode
- * of an equality check here is that the UI starts telling users their exact
- * matches are guesses.
+ * Leg ids are stable (`R1.exact`, `R2.prefix`, `R3.lexical`, `R4.word1`,
+ * `R5.fuzzy`) and are matched by prefix rather than equality, so adding
+ * `R3.lexical_v2` does not silently reclassify every hit as `approximate` —
+ * the failure mode of an equality check here is that the UI starts telling
+ * users their exact matches are guesses.
  */
 export function matchQuality(hit: SearchHit): MatchQuality {
   const legs = hit.matched_legs ?? [];
@@ -61,19 +61,6 @@ export function matchQuality(hit: SearchHit): MatchQuality {
   if (legs.some((l) => l.startsWith('R3.'))) return 'lexical';
   if (legs.some((l) => l.startsWith('R2.'))) return 'prefix';
   return 'approximate';
-}
-
-/**
- * Whether the whole result set is approximate — every hit came from fuzzy
- * matching alone.
- *
- * This is what the "relaxed to…" marker reports. Stating it matters: a user
- * who typed a name and got a *near* match with no indication will read it as
- * an exact one and act on the wrong record. Per-hit badges are not a
- * substitute, because the reflex is to click the first row, not to read it.
- */
-export function isRelaxed(hits: SearchHit[]): boolean {
-  return hits.length > 0 && hits.every((h) => matchQuality(h) === 'approximate');
 }
 
 /** Groups hits by entity, preserving backend rank order within and between groups. */

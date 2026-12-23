@@ -31,6 +31,20 @@
 const MIN_ARABIC_STEM: usize = 3;
 const MIN_ENGLISH_STEM: usize = 3;
 
+/// The definite article, alone and joined to the conjunction or preposition
+/// before it. Longest first, so that `وال` is not mistaken for a bare `و`.
+pub(crate) const ARABIC_ARTICLES: [&str; 6] = ["وال", "بال", "كال", "فال", "ال", "لل"];
+
+/// An Arabic word without its article. It keeps the article when too little
+/// would remain: `الف` (a thousand) must not become `ف`.
+pub(crate) fn without_article(word: &str) -> &str {
+    ARABIC_ARTICLES
+        .iter()
+        .find_map(|article| word.strip_prefix(article))
+        .filter(|rest| rest.chars().count() >= MIN_ARABIC_STEM)
+        .unwrap_or(word)
+}
+
 /// Arabic light stemmer.
 ///
 /// The ISRI/Khoja family reduced to the affixes that actually matter for names
@@ -41,26 +55,8 @@ const MIN_ENGLISH_STEM: usize = 3;
 /// Expects [`super::normalize_ar`]-normalized input: the folds there mean this
 /// only has to reason about one spelling of each letter.
 pub fn stem_ar(word: &str) -> String {
-    let chars: Vec<char> = word.chars().collect();
-    if chars.len() <= MIN_ARABIC_STEM {
-        return word.to_owned();
-    }
-
-    let mut start = 0usize;
+    let chars: Vec<char> = without_article(word).chars().collect();
     let mut end = chars.len();
-
-    // Definite article and conjunction/preposition prefixes, longest first so
-    // "وال" is not mistaken for a bare "و". Only stripped when enough stem
-    // remains — "الف" (a thousand) must not become "ف".
-    for prefix in ["وال", "بال", "كال", "فال", "ال", "لل"] {
-        let plen = prefix.chars().count();
-        if end - start > plen + MIN_ARABIC_STEM - 1
-            && chars[start..].starts_with(&prefix.chars().collect::<Vec<_>>()[..])
-        {
-            start += plen;
-            break;
-        }
-    }
 
     // Suffixes: plural/dual endings and attached pronouns, longest first —
     // "ات" must be tried before any shorter ending.
@@ -76,15 +72,15 @@ pub fn stem_ar(word: &str) -> String {
         "تمام", "كمام", "هما", "كما", "تها", "نا", "ها", "ان", "ات", "ون", "ين", "ية",
     ] {
         let slen = suffix.chars().count();
-        if end - start > slen + MIN_ARABIC_STEM - 1
-            && chars[start..end].ends_with(&suffix.chars().collect::<Vec<_>>()[..])
+        if end > slen + MIN_ARABIC_STEM - 1
+            && chars[..end].ends_with(&suffix.chars().collect::<Vec<_>>()[..])
         {
             end -= slen;
             break;
         }
     }
 
-    chars[start..end].iter().collect()
+    chars[..end].iter().collect()
 }
 
 /// English light stemmer — roughly Porter's step 1, and deliberately no

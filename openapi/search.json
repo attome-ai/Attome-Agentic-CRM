@@ -2557,7 +2557,7 @@
           },
           "rank": {
             "type": "integer",
-            "description": "1 is the strongest (ranked by `ts_rank_cd`).",
+            "description": "1 is the strongest (ranked by `ts_rank`).",
             "minimum": 0
           },
           "title": {
@@ -4058,6 +4058,10 @@
             "type": "integer",
             "format": "int64"
           },
+          "relaxed": {
+            "type": "boolean",
+            "description": "Nothing found has every word of the query, so these are only the\nclosest: spelled alike, about the same thing, or with some of its\nwords. Sent only when true."
+          },
           "route": {
             "type": "string",
             "description": "Which route the query took. Exposed deliberately: \"why did this query\nreturn that\" is the single most common search support question, and the\nanswer is almost always the route."
@@ -4069,7 +4073,7 @@
               },
               {
                 "$ref": "#/components/schemas/RouteHintDto",
-                "description": "Set when the query was routed away from retrieval — an aggregation\nquestion, which retrieval answers badly (see `router::Route`)."
+                "description": "Set when the query asks for a count or a total, which a page of results\nanswers badly: the tool that counts. The results are still here, because\na name can hold a counting word."
               }
             ]
           },

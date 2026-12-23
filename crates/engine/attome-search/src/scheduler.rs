@@ -144,9 +144,8 @@ pub async fn drain_tick(state: &EngineState) -> Result<Option<DrainStats>, AppEr
     if backlog.events >= crate::drain::HEAVY_BACKLOG {
         warn_heavy_backlog(backlog);
     }
-    let stats =
-        crate::drain::drain_once_batch(db, &project, crate::drain::batch_for(backlog.events))
-            .await?;
+    let batch = crate::drain::batch_for(backlog.events);
+    let stats = crate::drain::drain_once_batch(db, &project, batch).await?;
     // N15-T2: the same tick re-chunks changed records, timelines and
     // documents, through its own cursor.
     let chunks = crate::corpus::record_chunks::drain_once(db, &registry).await?;
@@ -156,6 +155,27 @@ pub async fn drain_tick(state: &EngineState) -> Result<Option<DrainStats>, AppEr
             removed = chunks.removed,
             "record chunk pass"
         );
+    }
+
+    // Rows prepared under earlier word rules, once the changes are caught up.
+    // A failure here is not the drain's: what changed is already indexed.
+    if stats.read < batch.unsigned_abs() {
+        match crate::refresh::refresh_text(db, &registry, &project, crate::refresh::BUDGET).await {
+            Ok(pass) if pass.refreshed + pass.skipped == 0 => {}
+            Ok(pass) if pass.finished => tracing::info!(
+                refreshed = pass.refreshed,
+                skipped = pass.skipped,
+                "every indexed row now uses the current word rules"
+            ),
+            Ok(pass) => tracing::debug!(
+                refreshed = pass.refreshed,
+                skipped = pass.skipped,
+                "indexed rows prepared again; more are left"
+            ),
+            Err(error) => {
+                tracing::warn!(%error, "indexed rows could not be prepared again; retrying next tick");
+            }
+        }
     }
 
     // Committed even on an empty batch: the transaction exists to scope the

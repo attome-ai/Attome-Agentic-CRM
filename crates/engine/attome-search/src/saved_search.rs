@@ -314,6 +314,9 @@ async fn check_and_notify(
     let response =
         crate::routes::execute_search(state, &owner_ctx, &q, 1, 1, Audience::Human).await?;
     let new_count = match response.total {
+        // Records that only come close are no news: the owner asked to hear
+        // of what matches.
+        _ if response.relaxed => 0,
         crate::routes::Total::Exact { value } | crate::routes::Total::AtLeast { value } => {
             value as i64
         }

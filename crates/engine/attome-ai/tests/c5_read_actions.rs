@@ -5,8 +5,8 @@
 //! What is proven:
 //! - `search.records` runs the real `execute_search` path for an agent with
 //!   no confirmation, even in a tainted context (it is a `Read`), applies the
-//!   route's own validation, and hands an aggregation question back to
-//!   `query.execute` rather than returning rows;
+//!   route's own validation, points a counting question at `query.execute`
+//!   beside what it found, and says when what it found is only close;
 //! - `approval.status` follows an agent's approval through pending →
 //!   approved → executed, and answers `NotFound` for another person's agent
 //!   approval, for a non-agent approval the caller requested, and for an id
@@ -28,6 +28,7 @@
 mod common;
 
 use attome_ai::execute::ActionOutcome;
+use attome_ai::registry::ActionRegistry;
 use attome_testkit::skip_if_no_db;
 use attome_types::AppError;
 use serde_json::{Value, json};
@@ -65,24 +66,105 @@ async fn an_agent_search_executes_through_the_search_route_path() {
     assert!(result["route"].is_string(), "{result}");
 }
 
-/// Rule 4 of the search router reaches the agent: a counting question comes
-/// back with a hint to use the query tool and no rows to add up.
+/// Indexes one row of the fixture's entity as the drain would.
+async fn index(f: &Fixture, title: &str, body: &str) -> Uuid {
+    let id = f.insert_record("open").await;
+    let row = attome_search::project(title, None, body, Vec::new());
+    attome_search::upsert_row(f.db(), &f.entity, id, &row, None, None, None)
+        .await
+        .expect("index a record");
+    id
+}
+
+/// The ids `result` shows, of the fixture's own entity.
+fn shown(f: &Fixture, result: &Value) -> Vec<Uuid> {
+    result["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .filter(|hit| hit["entity_logicalname"] == json!(f.entity))
+        .map(|hit| hit["record_id"].as_str().unwrap().parse().unwrap())
+        .collect()
+}
+
+/// A letters-only word nothing else in the database has: one with a digit in
+/// it would be looked up as an identifier.
+fn word() -> String {
+    Uuid::now_v7().simple().to_string()[20..]
+        .chars()
+        .map(|c| match c.to_digit(10) {
+            Some(digit) => char::from(b'g' + digit as u8),
+            None => c,
+        })
+        .collect()
+}
+
+/// Rule 4 of the search router reaches the agent: a counting question names
+/// the tool that counts and says not to add the rows up. The records are there
+/// all the same, because the words that count also name things.
 #[tokio::test]
-async fn a_counting_question_is_handed_to_query_execute() {
+async fn a_counting_question_names_query_execute_beside_what_it_found() {
     let f = skip_if_no_db!(fixture().await);
+    let word = word();
+    let id = index(&f, &format!("Average {word} Fitness"), "").await;
     let ctx = f.agent_ctx("s-2").await;
     let result = completed(
         f.dispatch(
             &ctx,
             "search.records",
-            json!({"query": "how many open cases"}),
+            json!({"query": format!("Average {word} Fitness")}),
         )
         .await
         .expect("dispatch"),
     );
     assert_eq!(result["route"], "aggregation", "{result}");
-    assert_eq!(result["items"], json!([]));
-    assert!(result["route_hint"]["tool"].is_string(), "{result}");
+    assert_eq!(result["route_hint"]["tool"], "query.execute", "{result}");
+    assert_eq!(shown(&f, &result), vec![id], "{result}");
+    assert!(
+        result["note"]
+            .as_str()
+            .is_some_and(|note| note.contains("query.execute")),
+        "{result}"
+    );
+    // The hint is worth nothing if it names a tool the agent cannot call.
+    assert!(ActionRegistry::new().resolve("query.execute").is_some());
+}
+
+/// An agent asks in sentences. The record it means comes back, marked as only
+/// close, so the agent checks it instead of taking it for the answer.
+#[tokio::test]
+async fn a_question_finds_the_record_it_is_about_and_says_it_is_only_close() {
+    let f = skip_if_no_db!(fixture().await);
+    let word = word();
+    let id = index(&f, "Gulf Falcon Logistics", &format!("{word} scanners")).await;
+    let ctx = f.agent_ctx("s-5").await;
+    let result = completed(
+        f.dispatch(
+            &ctx,
+            "search.records",
+            json!({"query": format!("which customer uses {word} scanners")}),
+        )
+        .await
+        .expect("dispatch"),
+    );
+    assert_eq!(shown(&f, &result).first(), Some(&id), "{result}");
+    assert_eq!(result["relaxed"], json!(true), "{result}");
+    assert!(result["note"].is_string(), "{result}");
+
+    // With the words the record has, it is an answer, and nothing is said.
+    let ctx = f.agent_ctx("s-6").await;
+    let result = completed(
+        f.dispatch(
+            &ctx,
+            "search.records",
+            json!({"query": format!("{word} scanners")}),
+        )
+        .await
+        .expect("dispatch"),
+    );
+    assert_eq!(shown(&f, &result), vec![id], "{result}");
+    assert!(result.get("relaxed").is_none(), "{result}");
+    assert!(result.get("note").is_none(), "{result}");
 }
 
 /// The route's own validation, not a looser copy: an empty query and a page
@@ -129,8 +211,8 @@ async fn search_records_returns_facets() {
         10,
         attome_search::router::Audience::Agent,
         attome_search::routes::SearchOptions {
-            explain: false,
             facets: true,
+            ..Default::default()
         },
     )
     .await

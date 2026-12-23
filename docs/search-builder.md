@@ -15,12 +15,35 @@ time):
 | `enabled` | Whether the entity is searched at all (default yes). |
 | `max_age_days` | Leave out records not changed for this many days (default: none). |
 | `boost` | How much the entity's results weigh against others (default 1). |
-| `attributes` | Each attribute's `mode` and `weight` (0 to 10): `key` (matched exactly in its normalised form, as well as being text), `text` (full text) or `off` (not searched). |
+| `attributes` | Each attribute's `mode` and `weight` (0 to 10): `key` (its whole value also names the record, below), `text` (full text) or `off` (not searched). |
 | `document_embedding`, `image_embedding` | Meaning search over the files attached to the entity's records, and over images; off by default. With `document_embedding` on, the passages of attached files are embedded and `POST /api/v1/search/similar` can return them. With `image_embedding` on and an image-text model configured, the image files of documents attached to the entity's records are embedded for image search (below). |
 
-Without a setting, a phone, email, identity number, code or reference attribute is a `key` and
-every other searchable attribute is `text`. A phone is kept in its international form, so `0501234567`
-finds `+966501234567` when the deployment's `core.default_country` is `SA`.
+Without a setting, a phone, email, identity number, code, number or reference attribute is a `key`,
+as is any attribute the platform fills from a numbering rule, and every other searchable attribute is
+`text`. A key is compared without its spaces, hyphens, dots and capitals: `CS-2026-00001`,
+`cs202600001` and `CS ٢٠٢٦ ٠٠٠٠١` find the same ticket, and it comes first. A phone is kept in its
+international form, so `0501234567` finds `+966501234567` when the deployment's
+`core.default_country` is `SA`.
+
+## How a query is matched
+
+- **All its words first.** A record that has every word, in its title, its text or its keys, comes
+  before one that has some of them. One in the title counts for more than one in the text.
+- **Then what is closest.** When no record has them all, the search returns the records that have
+  some of the words, those with more of them higher. A word of four letters or more that is in none of
+  them may be misspelt or half typed, so titles come back too that have a word one letter away from it
+  or beginning with it: `Falcn customers` and `Logis customers` find `Gulf Falcon Logistics`. In a long
+  word two wrong letters do no harm either. The answer then says `"relaxed": true`, and the results page
+  says that these are the closest results. A saved search never alerts on such a result.
+- **An identifier is never guessed at.** `INV-2042` that is nowhere finds nothing, not `INV-2043`.
+- **Quotes** ask for the words in that order, in the title or the text: `"net 30 days"`.
+- **A minus** leaves a word out: `compressor -rental`.
+- **`type:`** searches one entity: `type:account falcon`.
+- **A question that asks for a number** (`how many open tickets`, `كم عدد العملاء`) is searched like
+  any other, and its answer carries `route_hint.tool` = `query.execute`: the results are one page of
+  records, not the number. The assistant is told the same.
+
+People and the assistant are searched for in the same way; the assistant is given fewer results.
 
 ## Arabic and English
 
@@ -30,8 +53,14 @@ from its spelling in the other script: `Abdullah`, `Abdallah` and `Abd Allah` fi
 `Mohammed` finds `محمد` (A25-T12). The title's words are kept as transliteration skeletons, the
 consonants of the name in Latin letters; a skeleton under four letters (`Ali`) is left out, since it
 would match too many names. A query of one name, or one name written as two words, is looked up
-this way. Records indexed before this change gain their keys when they are next indexed (any change
-to them, or a search backfill).
+this way.
+
+## After an upgrade
+
+An upgrade can change the rules that prepare text for search. The search indexer then prepares every
+indexed record, passage and article again in the background, a little at a time, and nothing has to be
+started for it. Until its turn comes, a record may not be found by a word the new rules prepare
+differently.
 
 ## Synonyms, stop words and pins
 

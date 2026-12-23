@@ -13,8 +13,9 @@
 //! - a non-MCP agent session is not governed at all;
 //! - the read tools that reach entities without an `entity` argument are
 //!   governed too: `query.execute` runs only when every entity the stored
-//!   query touches is admitted for read, `search.records` returns and counts
-//!   admitted hits only, and `graph.traverse` refuses an unadmitted start and
+//!   query touches is admitted for read, `search.records` searches admitted
+//!   entities only, so nothing it says depends on a record of another one, and
+//!   `graph.traverse` refuses an unadmitted start and
 //!   never walks through an unadmitted node — excluded entities stay
 //!   invisible to all three even when admitted.
 //! - an admitted row's lookup display name into an unadmitted entity is
@@ -503,6 +504,19 @@ async fn query_execute_needs_every_touched_entity_admitted() {
     );
 }
 
+/// Letters only: with a digit in it a word is looked up as an identifier,
+/// which nothing comes close to.
+fn search_word() -> String {
+    let tail: String = Uuid::now_v7().simple().to_string()[20..]
+        .chars()
+        .map(|c| match c.to_digit(10) {
+            Some(d) => char::from(b'g' + u8::try_from(d).unwrap_or(0)),
+            None => c,
+        })
+        .collect();
+    format!("zq{tail}")
+}
+
 /// Indexes one search row for `(entity, id)` titled with `token`.
 async fn index_row(state: &EngineState, entity: &str, id: Uuid, token: &str) {
     let row = attome_search::project::project(
@@ -540,16 +554,7 @@ fn hit_ids(result: &serde_json::Value) -> Vec<(String, String)> {
 async fn search_records_returns_admitted_entities_only() {
     let f = skip_if_no_db!(fixture().await);
     let other = common::provision_entity(&f.state, false).await;
-    // Letters only, so an agent's query takes the hybrid route (a digit
-    // would make it an identifier lookup).
-    let token: String = Uuid::now_v7().simple().to_string()[20..]
-        .chars()
-        .map(|c| match c.to_digit(10) {
-            Some(d) => char::from(b'g' + u8::try_from(d).unwrap_or(0)),
-            None => c,
-        })
-        .collect();
-    let token = format!("zq{token}");
+    let token = search_word();
     let mine = f.insert_record("open").await;
     let hidden = insert_row(&f.state, &other).await;
     index_row(&f.state, &f.entity, mine, &token).await;
@@ -642,6 +647,80 @@ async fn search_records_returns_admitted_entities_only() {
     );
     assert_eq!(hit_ids(&page2).len(), 1, "{page2}");
     assert_eq!(page2["has_more"], false, "{page2}");
+}
+
+/// Nothing an outside agent is told may depend on a record it may not see.
+/// The only record with every word of the query is of an entity it was not
+/// admitted to, which must not keep the closest one of its own from it. So the
+/// answer is the same, word for word, once that record is gone.
+#[tokio::test]
+async fn a_match_the_agent_may_not_see_changes_nothing_it_is_told() {
+    let f = skip_if_no_db!(fixture().await);
+    let other = common::provision_entity(&f.state, false).await;
+    let token = search_word();
+    let mine = f.insert_record("open").await;
+    let hidden = insert_row(&f.state, &other).await;
+    // Every row holds the token and `Nimbrel`; only the hidden one is pinned
+    // for the query and has its last word.
+    index_row(&f.state, &f.entity, mine, &token).await;
+    index_row(&f.state, &other, hidden, &format!("Obsidian {token}")).await;
+    let query = format!("{token} obsidian");
+    sqlx::query(
+        "INSERT INTO search_pin (query_norm, entity_logicalname, record_id, position) \
+         VALUES ($1, $2, $3, 1)",
+    )
+    .bind(attome_search::normalize_ar(&query))
+    .bind(&other)
+    .bind(hidden)
+    .execute(f.db())
+    .await
+    .expect("pin the hidden record");
+    attome_search::controls::invalidate();
+
+    // Positive control: an in-product agent gets the real match, and only it.
+    let internal = f.agent_ctx("o-internal").await;
+    let all = completed(
+        f.dispatch(&internal, "search.records", json!({ "query": query }))
+            .await,
+    );
+    assert_eq!(hit_ids(&all), vec![(other.clone(), hidden.to_string())]);
+    assert!(all.get("relaxed").is_none(), "{all}");
+
+    admit(&f.state, &f.entity, &["read"]).await;
+    let session = mcp_session(&f, f.owner).await;
+    let mut answers = Vec::new();
+    for key in ["o-with", "o-without"] {
+        let ctx = mcp_ctx(&f, &session, key).await;
+        let mut answer = completed(
+            f.dispatch(
+                &ctx,
+                "search.records",
+                json!({ "query": query, "facets": true }),
+            )
+            .await,
+        );
+        assert_eq!(
+            hit_ids(&answer),
+            vec![(f.entity.clone(), mine.to_string())],
+            "{key}: {answer}"
+        );
+        assert_eq!(answer["relaxed"], json!(true), "{key}: {answer}");
+        assert_eq!(answer["total"]["value"], 1, "{key}: {answer}");
+        assert_eq!(
+            answer["facets"]["entity"],
+            json!([{ "value": f.entity, "count": 1 }]),
+            "{key}: {answer}"
+        );
+        answer
+            .as_object_mut()
+            .expect("an object")
+            .remove("impression_id");
+        answers.push(answer);
+        attome_search::drain::delete_row(f.db(), &other, hidden)
+            .await
+            .expect("the hidden record leaves the index");
+    }
+    assert_eq!(answers[0], answers[1]);
 }
 
 /// A throwaway entity under an explicit name (with the fixture's `status`

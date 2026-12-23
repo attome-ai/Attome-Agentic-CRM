@@ -666,3 +666,69 @@ async fn an_embedding_is_cleared_when_its_text_changes_and_kept_when_only_its_so
     })
     .await;
 }
+
+/// An article nobody edits is prepared again when the word rules change, and
+/// keeps its vectors: the text they were made from is the same.
+#[tokio::test]
+async fn an_article_is_prepared_again_when_the_word_rules_change() {
+    use attome_core::{EntityMeta, EntityMetaRegistry};
+
+    let db = skip_if_no_db!(test_db().await);
+    provision_kb(&db).await;
+    let source = insert_source(&db, &format!("Policy {}", Uuid::now_v7().simple())).await;
+    let item = insert_item(&db, source, "published").await;
+    attome_search::reindex_item(&db, item)
+        .await
+        .expect("reindex");
+    set_all_embeddings(&db, item).await;
+    sqlx::query(
+        "UPDATE knowledge_chunk SET text_version = 0, tsv = ''::tsvector WHERE source_id = $1",
+    )
+    .bind(item)
+    .execute(&db)
+    .await
+    .expect("make it an old article");
+
+    let finds_it = async || {
+        attome_search::search_knowledge(&db, &admin_ctx(), "non-refundable", 5)
+            .await
+            .expect("knowledge search")
+            .iter()
+            .any(|hit| hit.citation.item_id == item)
+    };
+    let registry = EntityMetaRegistry::from_entities(vec![EntityMeta {
+        entity_id: Uuid::now_v7(),
+        logicalname: "knowledge_data_item".into(),
+        attrs: Vec::new(),
+        is_append_only: false,
+        primary_name_attribute: None,
+    }]);
+    let no_records = |_: &str, _: Uuid| {
+        Box::pin(async { Ok(None) })
+            as std::pin::Pin<Box<dyn std::future::Future<Output = _> + Send>>
+    };
+    let found_before = finds_it().await;
+    let pass = attome_search::refresh::refresh_text(
+        &db,
+        &registry,
+        &no_records,
+        std::time::Duration::from_secs(60),
+    )
+    .await;
+    let found_after = finds_it().await;
+    let states = embedding_states(&db, item).await;
+    cleanup(&db, source, item).await;
+
+    assert!(!found_before, "its words are not the ones looked up");
+    let pass = pass.expect("refresh");
+    assert_eq!(
+        (pass.refreshed, pass.skipped, pass.finished),
+        (1, 0, true),
+        "{pass:?}"
+    );
+    assert!(found_after);
+    assert!(
+        !states.is_empty() && states.iter().all(|(_, embedded)| *embedded),
+        "no text changed, so every vector must be kept: {states:?}"
+    );
+}

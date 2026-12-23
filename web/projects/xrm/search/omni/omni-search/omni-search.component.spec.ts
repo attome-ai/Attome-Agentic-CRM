@@ -9,7 +9,6 @@ import {
   SearchService,
   formatTotal,
   groupHits,
-  isRelaxed,
   matchQuality,
 } from '../search.service';
 
@@ -147,19 +146,20 @@ describe('OmniSearchComponent', () => {
     vi.advanceTimersByTime(DEBOUNCE_MS);
   });
 
-  it('marks a result set that was relaxed to fuzzy matching', () => {
-    ctx.api.responder = () => of(response({ items: [hit({ matched_legs: ['R5.fuzzy'] })] }));
+  it('says when the server found only what is closest, and stops saying it', () => {
+    const notice = () => (ctx.fixture.nativeElement as HTMLElement).textContent ?? '';
+    ctx.api.responder = () =>
+      of(response({ relaxed: true, items: [hit({ matched_legs: ['R5.fuzzy'] })] }));
     ctx.component.onInput('acne');
     vi.advanceTimersByTime(DEBOUNCE_MS);
-    expect(ctx.component.relaxed()).toBe(true);
-  });
+    ctx.fixture.detectChanges();
+    expect(notice()).toContain('omniSearch.relaxed');
 
-  it('does not mark a set relaxed when any hit matched exactly', () => {
-    ctx.api.responder = () =>
-      of(response({ items: [hit({ matched_legs: ['R1.exact_key'] }), hit({ matched_legs: ['R5.fuzzy'] })] }));
+    ctx.api.responder = () => of(response({ items: [hit({ matched_legs: ['R1.exact'] })] }));
     ctx.component.onInput('inv-9001');
     vi.advanceTimersByTime(DEBOUNCE_MS);
-    expect(ctx.component.relaxed()).toBe(false);
+    ctx.fixture.detectChanges();
+    expect(notice()).not.toContain('omniSearch.relaxed');
   });
 
   it('surfaces degradation rather than swallowing it', () => {
@@ -269,15 +269,11 @@ describe('search helpers', () => {
     // every lexical hit as approximate — which would have the UI telling users
     // their exact matches are guesses.
     expect(matchQuality(hit({ matched_legs: ['R3.lexical_v2'] }))).toBe('lexical');
-    expect(matchQuality(hit({ matched_legs: ['R1.exact_key', 'R5.fuzzy'] }))).toBe('exact');
+    expect(matchQuality(hit({ matched_legs: ['R1.exact', 'R5.fuzzy'] }))).toBe('exact');
+    expect(matchQuality(hit({ matched_legs: ['R4.word1'] }))).toBe('approximate');
+    expect(matchQuality(hit({ matched_legs: ['R5.word2'] }))).toBe('approximate');
     expect(matchQuality(hit({ matched_legs: ['R5.fuzzy'] }))).toBe('approximate');
     expect(matchQuality(hit({ matched_legs: [] }))).toBe('approximate');
-  });
-
-  it('never reports an empty result set as relaxed', () => {
-    // "No exact matches — relaxed to closest spellings" over zero results
-    // states something false about a search that simply found nothing.
-    expect(isRelaxed([])).toBe(false);
   });
 
   it('orders groups by their best hit, never alphabetically', () => {

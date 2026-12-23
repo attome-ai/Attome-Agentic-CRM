@@ -8,7 +8,7 @@
 //! `GET /api/v1/search` handler, a saved search's run and the saved-search
 //! alert sweep all call — with the caller's own `SecurityContext`, after the
 //! same `validate_query`/`validate_paging` the handler runs. Record-level
-//! visibility, the access-map cache and the aggregation short-circuit are one
+//! visibility, the access-map cache and the counting hint are one
 //! implementation, not two that must keep agreeing (I-1).
 //!
 //! ## Licensed as search, not as AI
@@ -28,14 +28,29 @@
 //! which is why a write proposed after a search is confirmed or approved,
 //! never executed on the model's word alone.
 //!
+//! ## Counting questions and close matches
+//!
+//! Two kinds of result look like an answer and are not, so `note` says so in
+//! words. A question that asks for a count gets the records that match it,
+//! which are one page of them and not a number (`route_hint` names the tool
+//! that counts). And when no record has every word of the query, the results
+//! are only the closest ones (`relaxed`).
+//!
+//! ## An outside agent searches the entities it was admitted to
+//!
+//! D-769 / M3.4: for an MCP agent the search itself is limited to the entities
+//! admitted for read ([`SearchOptions::entities`]), so the page, the total and
+//! the facets are about those alone, and never count, name or number a hidden
+//! one. A `type:` filter naming any other entity finds nothing, as if that
+//! entity had no match.
+//!
 //! ## Facets and the next page (A25-T10)
 //!
 //! `facets: true` adds the route's own facets (entity, owner, month
 //! changed, over every result the caller may see), the same counts a person
-//! with the same permissions gets from `GET /api/v1/search?facets=true`. An
-//! MCP agent whose admission narrows the entities it may read gets no facets:
-//! they count hits it is not shown. A result with more pages carries
-//! `next_cursor`, which the next call passes as `cursor`.
+//! with the same permissions gets from `GET /api/v1/search?facets=true`. A
+//! result with more pages carries `next_cursor`, which the next call passes as
+//! `cursor`.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -44,8 +59,7 @@ use attome_core::EngineState;
 use attome_modules::MODULE_SEARCH;
 use attome_search::router::Audience;
 use attome_search::routes::{
-    SearchOptions, SearchResponse, Total, execute_search, execute_search_with, route_name,
-    validate_paging, validate_query,
+    SearchOptions, SearchResponse, execute_search_with, validate_paging, validate_query,
 };
 use attome_types::AppError;
 use serde::Deserialize;
@@ -62,6 +76,27 @@ pub const SEARCH_RECORDS: &str = "search.records";
 /// context spent on rows the model will not use, so the published schema caps
 /// lower and the default is a first page, not a dump.
 const DEFAULT_PAGE_SIZE: i64 = 10;
+
+/// What the model is told when it asked for a number.
+const COUNT_NOTE: &str = "This asks for a count or a total. These are the best matches, not all \
+     of them: use query.execute for the number.";
+
+/// What the model is told when nothing found has every word it asked for.
+const CLOSE_MATCHES_NOTE: &str = "No record has every word of the query. These are the closest: \
+     some have only some of the words, others a similar spelling. Check that one is the right \
+     record before you use it.";
+
+/// What the model must know about these results before it uses them.
+fn note(response: &SearchResponse) -> Option<String> {
+    let notes: Vec<&str> = [
+        response.route_hint.is_some().then_some(COUNT_NOTE),
+        response.relaxed.then_some(CLOSE_MATCHES_NOTE),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!notes.is_empty()).then(|| notes.join(" "))
+}
 
 const SEARCH_RECORDS_SCHEMA: &str = r#"{
   "type": "object",
@@ -183,180 +218,48 @@ impl Action for SearchRecords {
             } else {
                 Audience::Human
             };
+            let admission = crate::mcp::admission::ReadAdmission::for_caller(state, ctx)?;
+            if let Some(admission) = &admission
+                && let Some(entity) = attome_search::dsl::parse(&q).entity_filter
+                && !admission.admits(&entity)
+            {
+                tracing::info!(
+                    action = SEARCH_RECORDS,
+                    entity = entity.as_str(),
+                    agent_session_id = ?ctx.agent_session_id,
+                    "MCP search filter names an entity not admitted for read; it finds nothing"
+                );
+            }
             let options = SearchOptions {
                 explain: false,
                 facets: args.facets,
+                entities: admission.map(|admission| admission.admitted_entities()),
             };
-            let response = match crate::mcp::admission::ReadAdmission::for_caller(state, ctx)? {
-                None => {
-                    execute_search_with(
-                        state,
-                        &ctx.security,
-                        &q,
-                        page,
-                        page_size,
-                        audience,
-                        options,
-                    )
-                    .await?
-                }
-                Some(admission) => {
-                    admitted_search(state, ctx, &admission, &q, page, page_size, audience).await?
-                }
-            };
-            let has_more = response.has_more;
+            let response =
+                execute_search_with(state, &ctx.security, &q, page, page_size, audience, options)
+                    .await?;
             let mut value = serde_json::to_value(&response)
                 .map_err(|e| AppError::internal(format!("search serialization failed: {e}")))?;
-            if has_more && let Some(object) = value.as_object_mut() {
-                object.insert(
-                    "next_cursor".to_owned(),
-                    Value::String(page_cursor(page.saturating_add(1))),
-                );
+            if let Some(object) = value.as_object_mut() {
+                if response.has_more {
+                    object.insert(
+                        "next_cursor".to_owned(),
+                        Value::String(page_cursor(page.saturating_add(1))),
+                    );
+                }
+                if let Some(note) = note(&response) {
+                    object.insert("note".to_owned(), Value::String(note));
+                }
             }
             Ok(ActionResult::plain(value))
         })
     }
 }
 
-/// Candidates fetched per underlying search page when MCP admission filters
-/// the result (the route's own maximum page size).
-const ADMITTED_CANDIDATE_PAGE: i64 = 100;
-
-/// Underlying pages scanned at most for one MCP call. Bounds the extra cost
-/// of filtering to five route-sized searches; an admitted hit deeper than
-/// that is not reached, and the total says `at_least`.
-const ADMITTED_CANDIDATE_PAGES: i64 = 5;
-
-/// D-769 / M3.4: `search.records` for an MCP agent. The same
-/// `execute_search`, but a hit of an entity not admitted for read is dropped
-/// **before** paging, so `page`, `page_size`, `has_more` and `total` describe
-/// admitted hits only and never count, name or number a hidden one:
-///
-/// - a `type:`/`entity:` filter naming an unadmitted (or excluded) entity is
-///   an empty page, as if that entity had no match;
-/// - otherwise route-sized candidate pages are scanned, in rank order, until
-///   the requested admitted page plus one look-ahead hit is filled, the
-///   candidates run out, or [`ADMITTED_CANDIDATE_PAGES`] is spent;
-/// - `total` is exact only when every candidate was scanned and the route's
-///   own total was exact, otherwise `at_least` the admitted hits seen;
-/// - `impression_id` is withheld: the logged impression lists hits the agent
-///   was never shown.
-async fn admitted_search(
-    state: &EngineState,
-    ctx: &ActionContext,
-    admission: &crate::mcp::admission::ReadAdmission,
-    q: &str,
-    page: i64,
-    page_size: i64,
-    audience: Audience,
-) -> Result<SearchResponse, AppError> {
-    let route = attome_search::router::route(q, audience);
-    let is_aggregation = matches!(route, attome_search::router::Route::Aggregation { .. });
-    if !is_aggregation
-        && let Some(entity) = attome_search::dsl::parse(q).entity_filter
-        && !admission.admits(&entity)
-    {
-        tracing::info!(
-            action = SEARCH_RECORDS,
-            entity = entity.as_str(),
-            agent_session_id = ?ctx.agent_session_id,
-            "MCP search filter names an entity not admitted for read; answered empty"
-        );
-        return Ok(SearchResponse {
-            items: Vec::new(),
-            total: Total::Exact { value: 0 },
-            page,
-            page_size,
-            has_more: false,
-            route: route_name(&route).to_owned(),
-            degraded: Vec::new(),
-            route_hint: None,
-            impression_id: None,
-            limited: false,
-            facets: None,
-            ask: None,
-        });
-    }
-
-    let page_len = usize::try_from(page_size).unwrap_or(0);
-    let skip = usize::try_from((page - 1).saturating_mul(page_size)).unwrap_or(usize::MAX);
-    let mut items = Vec::with_capacity(page_len + 1);
-    let mut admitted_seen: u64 = 0;
-    let mut scanned_all = false;
-    let mut route_exact = true;
-    let mut first: Option<SearchResponse> = None;
-    let mut degraded: Vec<String> = Vec::new();
-
-    for candidate_page in 1..=ADMITTED_CANDIDATE_PAGES {
-        let mut response = execute_search(
-            state,
-            &ctx.security,
-            q,
-            candidate_page,
-            ADMITTED_CANDIDATE_PAGE,
-            audience,
-        )
-        .await?;
-        route_exact &= matches!(response.total, Total::Exact { .. });
-        for name in response.degraded.drain(..) {
-            if !degraded.contains(&name) {
-                degraded.push(name);
-            }
-        }
-        let more = response.has_more;
-        for hit in response.items.drain(..) {
-            if !admission.admits(&hit.entity_logicalname) {
-                continue;
-            }
-            admitted_seen += 1;
-            if usize::try_from(admitted_seen).unwrap_or(usize::MAX) > skip
-                && items.len() <= page_len
-            {
-                items.push(hit);
-            }
-        }
-        if first.is_none() {
-            first = Some(response);
-        }
-        if !more {
-            scanned_all = true;
-            break;
-        }
-        if items.len() > page_len {
-            break;
-        }
-    }
-
-    let has_more = items.len() > page_len;
-    items.truncate(page_len);
-    let total = if scanned_all && route_exact {
-        Total::Exact {
-            value: admitted_seen,
-        }
-    } else {
-        Total::AtLeast {
-            value: admitted_seen,
-        }
-    };
-    let first = first.ok_or_else(|| AppError::internal("search returned no page"))?;
-    Ok(SearchResponse {
-        items,
-        total,
-        page,
-        page_size,
-        has_more,
-        route: first.route,
-        degraded,
-        route_hint: first.route_hint,
-        impression_id: None,
-        limited: false,
-        facets: None,
-        ask: None,
-    })
-}
-
 #[cfg(test)]
 mod tests {
+    use attome_search::routes::{RouteHintDto, Total};
+
     use super::*;
 
     /// A read with no outside effect, which keeps it in the chatbot's
@@ -384,6 +287,46 @@ mod tests {
             crate::turn::describe_for_model(&descriptor()),
             descriptor().description
         );
+    }
+
+    /// The router names the counting tool by its id, and a model can only call
+    /// a tool that exists.
+    #[test]
+    fn the_counting_hint_names_the_tool_that_counts() {
+        let route = attome_search::router::route("how many open cases", Audience::Agent);
+        let hint = RouteHintDto::of(&route).expect("a counting question");
+        assert_eq!(hint.tool, crate::actions::read::QUERY_EXECUTE);
+        assert!(COUNT_NOTE.contains(crate::actions::read::QUERY_EXECUTE));
+    }
+
+    /// A page of matches is not a number, and a close match is not a match.
+    #[test]
+    fn results_that_are_no_answer_say_so() {
+        let response = |counting: bool, relaxed: bool| SearchResponse {
+            items: Vec::new(),
+            total: Total::Exact { value: 0 },
+            page: 1,
+            page_size: DEFAULT_PAGE_SIZE,
+            has_more: false,
+            route: "hybrid".into(),
+            degraded: Vec::new(),
+            relaxed,
+            route_hint: counting.then(|| RouteHintDto {
+                tool: "query.execute".into(),
+            }),
+            impression_id: None,
+            limited: false,
+            facets: None,
+            ask: None,
+        };
+        assert_eq!(note(&response(false, false)), None);
+        assert_eq!(note(&response(true, false)).as_deref(), Some(COUNT_NOTE));
+        assert_eq!(
+            note(&response(false, true)).as_deref(),
+            Some(CLOSE_MATCHES_NOTE)
+        );
+        let both = note(&response(true, true)).expect("both notes");
+        assert!(both.contains(COUNT_NOTE) && both.contains(CLOSE_MATCHES_NOTE));
     }
 
     #[test]

@@ -1,12 +1,11 @@
-//! Stage 1's immediate legs: R1 exact, R2 prefix, R3 lexical, R5 fuzzy
-//! (TODO-012).
+//! Stage 1's legs: R1 exact, R2 prefix, R3 lexical, and the two that run only
+//! when those find nothing, R4 one word and R5 fuzzy (TODO-012).
 //!
-//! All four are `LegPhase::Immediate` — none needs an embedding — so they fuse
-//! into **one** statement. `P-search-and-retrieval` §11.2 is emphatic about
-//! why: "parallel legs" would mean one pooled connection per leg, and under
-//! concurrency the POOL becomes the ceiling long before PostgreSQL does. Four
-//! legs at four connections apiece is a connection-starvation incident waiting
-//! for a busy morning.
+//! None needs an embedding, so a phase's legs fuse into **one** statement.
+//! `P-search-and-retrieval` §11.2 is emphatic about why: "parallel legs" would
+//! mean one pooled connection per leg, and under concurrency the POOL becomes
+//! the ceiling long before PostgreSQL does. Four legs at four connections
+//! apiece is a connection-starvation incident waiting for a busy morning.
 //!
 //! Every leg here selects `(record_id, entity_logicalname, score)` and nothing
 //! else. Ranking fuses them afterwards; a leg that tried to return display
@@ -24,11 +23,25 @@ use super::{LegPhase, SqlLeg};
 /// fused statement shares one timeout domain.
 pub const LEG_CEILING: i64 = 500;
 
+/// The most matches a full-text leg scores ([`SqlLeg::candidate_cap`]). A
+/// person's search runs as they type, and a word like "invoice" can be in most
+/// of a large index: ranking all of it would take seconds to say nothing.
+pub const LEXICAL_CANDIDATE_CAP: i64 = 5_000;
+
+/// What a place among the exact hits counts ([`SqlLeg::weight`]): more than
+/// the first place in every other list together.
+pub const EXACT_WEIGHT: f64 = 8.0;
+
 /// R1 — exact key lookup.
 ///
 /// Ranked above everything else, and deliberately: someone who pastes an
 /// invoice number wants *that invoice*, not the best textual match for its
-/// digits. An exact hit short-circuits ranking rather than competing in it.
+/// digits. Records that only mention the number come after it
+/// ([`EXACT_WEIGHT`]).
+///
+/// The query is looked up as typed and as an identifier
+/// ([`crate::corpus::identifier_key`]), so a number is found however it is
+/// spaced or hyphenated.
 pub struct ExactKeyLeg {
     pub normalized_query: String,
 }
@@ -46,12 +59,17 @@ impl SqlLeg for ExactKeyLeg {
     fn phase(&self) -> LegPhase {
         LegPhase::Immediate
     }
+    fn weight(&self) -> f64 {
+        EXACT_WEIGHT
+    }
     fn push_candidates(&self, qb: &mut QueryBuilder<'_, Postgres>) {
         qb.push(
             "SELECT t.record_id, t.entity_logicalname, 1.0::real AS score \
-             FROM search_index t WHERE t.exact_keys @> ARRAY[",
+             FROM search_index t WHERE t.exact_keys && ARRAY[",
         );
         qb.push_bind(self.normalized_query.clone());
+        qb.push(", ");
+        qb.push_bind(crate::corpus::identifier_key(&self.normalized_query));
         qb.push("]::text[]");
     }
 }
@@ -75,6 +93,9 @@ impl SqlLeg for PhoneKeyLeg {
     }
     fn phase(&self) -> LegPhase {
         LegPhase::Immediate
+    }
+    fn weight(&self) -> f64 {
+        EXACT_WEIGHT
     }
     fn push_candidates(&self, qb: &mut QueryBuilder<'_, Postgres>) {
         qb.push(
@@ -152,21 +173,22 @@ impl SqlLeg for PrefixLeg {
 }
 
 /// Appends the platform's one full-text predicate:
-/// `plainto_tsquery('attome_search', <stemmed_query>) AS q(query)`.
+/// `plainto_tsquery('attome_search', <stemmed_query>) AS q(query)`, every word
+/// in any order.
 ///
-/// Meant to be followed by `WHERE <alias>.tsv @@ q.query` and ranked with
-/// `ts_rank_cd(<alias>.tsv, q.query, 32)`. Shared by every caller that ranks
-/// against a `tsvector` column — this leg and `knowledge.rs`'s chunk
-/// retrieval — so the configuration name and the query itself are bound in
-/// exactly one place rather than two copies a future change has to find and
-/// keep in sync by hand.
+/// Meant to be followed by `WHERE <alias>.tsv @@ q.query` and ranked by
+/// `q.query`. Shared by every caller that ranks against a `tsvector` column —
+/// these legs and `knowledge.rs`'s chunk retrieval — so the configuration name
+/// and the query itself are bound in exactly one place rather than two copies
+/// a future change has to find and keep in sync by hand.
 pub fn push_lexical_tsquery(qb: &mut QueryBuilder<'_, Postgres>, stemmed_query: &str) {
     qb.push("plainto_tsquery('attome_search', ");
     qb.push_bind(stemmed_query.to_owned());
     qb.push(") AS q(query)");
 }
 
-/// R3 — lexical full-text over the `simple`-configuration tsvector.
+/// R3 — lexical full-text over the `simple`-configuration tsvector: every word
+/// of the query, in the title or the text.
 ///
 /// `ts_rank_cd` with normalization flag 32 (`rank / (rank + 1)`), which bounds
 /// the score into `[0,1)` so it is commensurable with the other legs' scores
@@ -179,6 +201,27 @@ pub struct LexicalLeg {
     /// own input would be a second stemming implementation — see `lang`'s
     /// module doc for why that is the failure this design exists to avoid.
     pub stemmed_query: String,
+    /// The words must also stand together, in this order: a quoted query, or
+    /// the parts of one identifier (`CR-90017-3`).
+    pub in_order: bool,
+}
+
+impl LexicalLeg {
+    /// Every word, in any order.
+    pub fn all_words(stemmed_query: &str) -> Self {
+        Self {
+            stemmed_query: stemmed_query.to_owned(),
+            in_order: false,
+        }
+    }
+
+    /// Every word, together and in this order.
+    pub fn in_order(stemmed_query: &str) -> Self {
+        Self {
+            stemmed_query: stemmed_query.to_owned(),
+            in_order: true,
+        }
+    }
 }
 
 impl std::fmt::Debug for LexicalLeg {
@@ -194,15 +237,131 @@ impl SqlLeg for LexicalLeg {
     fn phase(&self) -> LegPhase {
         LegPhase::Immediate
     }
+    fn candidate_cap(&self) -> Option<i64> {
+        Some(LEXICAL_CANDIDATE_CAP)
+    }
     fn push_candidates(&self, qb: &mut QueryBuilder<'_, Postgres>) {
         qb.push(
             "SELECT t.record_id, t.entity_logicalname, \
              ts_rank_cd(t.tsv, q.query, 32)::real AS score \
              FROM search_index t, ",
         );
-        push_lexical_tsquery(qb, &self.stemmed_query);
+        if self.in_order {
+            qb.push("phraseto_tsquery('attome_search', ");
+            qb.push_bind(self.stemmed_query.clone());
+            qb.push(") AS q(query)");
+        } else {
+            push_lexical_tsquery(qb, &self.stemmed_query);
+        }
         qb.push(" WHERE t.tsv @@ q.query");
     }
+}
+
+/// The most words of one query that get a leg of their own.
+pub const MAX_WORD_LEGS: usize = 8;
+
+/// The ids of the legs that look up a word, by its number in the query. One
+/// each, so that a record found says which of the words it has.
+const WORD_LEG_IDS: [&str; MAX_WORD_LEGS] = [
+    "R4.word1", "R4.word2", "R4.word3", "R4.word4", "R4.word5", "R4.word6", "R4.word7", "R4.word8",
+];
+
+/// The ids of the legs that look for what a word may be a misspelling of.
+const MISSPELT_LEG_IDS: [&str; MAX_WORD_LEGS] = [
+    "R5.word1", "R5.word2", "R5.word3", "R5.word4", "R5.word5", "R5.word6", "R5.word7", "R5.word8",
+];
+
+/// R4 — one word of a query no record has every word of.
+///
+/// Such a query gets one of these legs per word that says something
+/// ([`word_legs`]), so a question ("which customer uses Zebra scanners")
+/// still finds the record it is about. Separate lists, and not one "any of
+/// these words" query, because fusing ranks is what tells a rare word from a
+/// common one: the three records with `zebra` all have a place near the top of
+/// its list, while the thousands with `customer` share out theirs, and a record
+/// with two of the words has a place in both.
+///
+/// `ts_rank`, which weighs the title above the text, with flag 1, which marks
+/// a long text down a little for the words it has by chance.
+pub struct WordLeg {
+    /// Which word of the query it is, from 0 and below [`MAX_WORD_LEGS`].
+    pub number: usize,
+    /// The word in index form. A hyphenated one is several words, and all of
+    /// them must match.
+    pub stemmed_word: String,
+}
+
+impl std::fmt::Debug for WordLeg {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WordLeg").finish_non_exhaustive()
+    }
+}
+
+impl SqlLeg for WordLeg {
+    fn id(&self) -> &'static str {
+        WORD_LEG_IDS[self.number]
+    }
+    /// The second statement: a record with every word is a better answer, and
+    /// when there is one these are only noise around it.
+    fn phase(&self) -> LegPhase {
+        LegPhase::Closest
+    }
+    fn candidate_cap(&self) -> Option<i64> {
+        Some(LEXICAL_CANDIDATE_CAP)
+    }
+    fn push_candidates(&self, qb: &mut QueryBuilder<'_, Postgres>) {
+        qb.push(
+            "SELECT t.record_id, t.entity_logicalname, \
+             ts_rank(t.tsv, q.query, 1)::real AS score \
+             FROM search_index t, ",
+        );
+        push_lexical_tsquery(qb, &self.stemmed_word);
+        qb.push(" WHERE t.tsv @@ q.query");
+    }
+}
+
+/// The words of `text` worth looking up one at a time
+/// ([`crate::project::content_words`]), at most [`MAX_WORD_LEGS`]. Past that
+/// the longest are kept, since a long word tends to say more. Pure.
+fn looked_up_words(text: &str) -> Vec<crate::project::ContentWord> {
+    let mut words = crate::project::content_words(text);
+    if words.len() > MAX_WORD_LEGS {
+        // Stable, so words of one length stay in the order they were typed.
+        words.sort_by_key(|w| std::cmp::Reverse(w.stemmed.chars().count()));
+        words.truncate(MAX_WORD_LEGS);
+    }
+    words
+}
+
+/// The legs that look up the words of `text` one at a time: each as it is, and
+/// then as what it may be a misspelling of. Pure.
+///
+/// A query of one word gets only the second kind. The first would repeat the
+/// search for every word of it.
+pub fn word_legs(text: &str) -> Vec<Box<dyn SqlLeg>> {
+    let words = looked_up_words(text);
+    let mut legs: Vec<Box<dyn SqlLeg>> = Vec::new();
+    if words.len() > 1
+        || words
+            .iter()
+            .any(|w| w.stemmed != crate::project::index_text(text))
+    {
+        for (number, word) in words.iter().enumerate() {
+            legs.push(Box::new(WordLeg {
+                number,
+                stemmed_word: word.stemmed.clone(),
+            }));
+        }
+    }
+    for (number, word) in words.into_iter().enumerate() {
+        if MisspeltWordLeg::applies_to(&word.normalized) {
+            legs.push(Box::new(MisspeltWordLeg {
+                number,
+                normalized_word: word.normalized,
+            }));
+        }
+    }
+    legs
 }
 
 /// C10-T1 — the query's glossary synonyms, full-text, as one leg: a record
@@ -225,6 +384,9 @@ impl SqlLeg for SynonymLeg {
     }
     fn phase(&self) -> LegPhase {
         LegPhase::Immediate
+    }
+    fn candidate_cap(&self) -> Option<i64> {
+        Some(LEXICAL_CANDIDATE_CAP)
     }
     fn push_candidates(&self, qb: &mut QueryBuilder<'_, Postgres>) {
         qb.push(
@@ -262,9 +424,9 @@ pub struct FuzzyLeg {
     /// threshold; it is named here rather than relying on the session GUC,
     /// which a pooled connection may carry over from another caller.
     pub threshold: f32,
-    /// AA6-T1: run in the second statement, only when the first found
-    /// nothing (a typo is the fallback, not a contender). Off by default, so
-    /// a caller that fuses everything at once keeps doing so.
+    /// AA6-T1: wait for [`LegPhase::Spelling`] (a typo is the fallback, not a
+    /// contender). Off by default, so a caller that fuses everything at once
+    /// keeps doing so.
     pub deferred: bool,
 }
 
@@ -290,7 +452,7 @@ impl SqlLeg for FuzzyLeg {
     }
     fn phase(&self) -> LegPhase {
         if self.deferred {
-            LegPhase::AfterEmbedding
+            LegPhase::Spelling
         } else {
             LegPhase::Immediate
         }
@@ -329,6 +491,147 @@ impl SqlLeg for FuzzyLeg {
     }
 }
 
+/// How much of a word's spelling a title has to share before
+/// [`MisspeltWordLeg`] compares them, from 0 to 1: the setting the `%>`
+/// operator reads. PostgreSQL's own 0.6 misses `nortwind` for `northwind`.
+/// Much lower, and the titles with some other very common word are all read for
+/// the few letters they share.
+pub const SHARED_SPELLING: f32 = 0.35;
+
+/// How alike two words are, from 0 to 1, when one is taken for a misspelling of
+/// the other although they are more than a letter apart. Lower, and `accordion`
+/// finds `accommodation`; at 0.5, half as many words with two slips are found.
+const ALIKE: f32 = 0.4;
+
+/// The shortest word taken for a misspelling. One of three letters is a letter
+/// away from too many others.
+const LEAST_CORRECTED: usize = 4;
+
+/// The longest word whose near misses are written out ([`near_misses`]). One
+/// slip in a longer word leaves the two [`ALIKE`] in any case.
+const LONGEST_WRITTEN_OUT: usize = 12;
+
+/// The regular expression for a title with a word that begins with `word`,
+/// which somebody may still be typing, or is one slip away from it: a letter
+/// left out, wrong or too many, or two neighbours swapped. The `s` of a plural
+/// is no slip, and an Arabic word may have another article there. Pure.
+///
+/// How alike two words are ([`ALIKE`]) does not tell this for short ones:
+/// `tokyo` has more in common with `token` than `acne` has with `acme`.
+fn near_misses(word: &str) -> String {
+    let (article, word, ending) = if word.chars().any(crate::project::is_arabic) {
+        (
+            format!("(?:{})?", crate::lang::stem::ARABIC_ARTICLES.join("|")),
+            crate::lang::stem::without_article(word),
+            "",
+        )
+    } else {
+        (String::new(), word, "s?")
+    };
+    // A letter stands for itself. Any other sign, such as the hyphen in
+    // `al-khalifa`, stands for any sign, so nothing that somebody types is an
+    // instruction here.
+    let written = |text: &str| -> Vec<String> {
+        text.chars()
+            .map(|c| {
+                if c.is_alphanumeric() {
+                    c.to_string()
+                } else {
+                    r"\W".to_owned()
+                }
+            })
+            .collect()
+    };
+    let mut ways = vec![written(word).concat()];
+    let singular = word
+        .strip_suffix('s')
+        .filter(|one| one.chars().count() >= LEAST_CORRECTED && !one.ends_with('s'));
+    let letters = written(singular.unwrap_or(word));
+    if letters.len() <= LONGEST_WRITTEN_OUT {
+        for at in 0..=letters.len() {
+            let (before, after) = letters.split_at(at);
+            let before = before.concat();
+            ways.push(format!(r"{before}\w{}{ending}\M", after.concat()));
+            if let [_, rest @ ..] = after {
+                ways.push(format!(r"{before}\w?{}{ending}\M", rest.concat()));
+            }
+            if let [letter, next, rest @ ..] = after {
+                ways.push(format!(
+                    r"{before}{next}{letter}{}{ending}\M",
+                    rest.concat()
+                ));
+            }
+        }
+    }
+    format!(r"\m{article}(?:{})", ways.join("|"))
+}
+
+/// R5, for one word: titles with a word spelt nearly like it.
+///
+/// Comparing the whole query with a title ([`FuzzyLeg`]) says little when one
+/// of its words is common. `falcn customers` is closer to every title with
+/// `customer` in it than to `Gulf Falcon Logistics`, and a large index has tens
+/// of thousands of those to compare. The one wrong word finds its title, and
+/// only the few titles that share enough of its letters are read for it.
+///
+/// Most words that nobody uses are not misspelt: they are about something that
+/// is not there, and `tokyo` should not bring back `Bearer Token`. So the
+/// letters only pick the titles to look at. What counts is that a word there
+/// begins with this one or is one slip away from it ([`near_misses`]), or that
+/// the two are [`ALIKE`] all the same, as long words with two slips are.
+pub struct MisspeltWordLeg {
+    /// Which word of the query it is, as in [`WordLeg::number`].
+    pub number: usize,
+    /// The word in the form titles are kept in, not stemmed: a title keeps the
+    /// article of an Arabic word, and most of a short word is its ending.
+    pub normalized_word: String,
+}
+
+impl std::fmt::Debug for MisspeltWordLeg {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MisspeltWordLeg").finish_non_exhaustive()
+    }
+}
+
+impl MisspeltWordLeg {
+    /// A number that is nowhere is not a typo for another.
+    fn applies_to(word: &str) -> bool {
+        word.chars().count() >= LEAST_CORRECTED && !word.chars().any(char::is_numeric)
+    }
+}
+
+impl SqlLeg for MisspeltWordLeg {
+    fn id(&self) -> &'static str {
+        MISSPELT_LEG_IDS[self.number]
+    }
+    fn phase(&self) -> LegPhase {
+        LegPhase::Spelling
+    }
+    fn candidate_cap(&self) -> Option<i64> {
+        Some(FUZZY_CANDIDATE_CAP)
+    }
+    /// A word that somebody uses is not misspelt.
+    fn second_try_for(&self) -> Option<&'static str> {
+        Some(WORD_LEG_IDS[self.number])
+    }
+    fn push_candidates(&self, qb: &mut QueryBuilder<'_, Postgres>) {
+        qb.push(
+            "SELECT t.record_id, t.entity_logicalname, \
+             strict_word_similarity(",
+        );
+        qb.push_bind(self.normalized_word.clone());
+        qb.push(", t.title_norm)::real AS score FROM search_index t WHERE t.title_norm %> ");
+        qb.push_bind(self.normalized_word.clone());
+        qb.push(" AND (t.title_norm ~ ");
+        qb.push_bind(near_misses(&self.normalized_word));
+        qb.push(" OR strict_word_similarity(");
+        qb.push_bind(self.normalized_word.clone());
+        qb.push(", t.title_norm) >= ");
+        qb.push_bind(ALIKE);
+        qb.push("::real)");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -360,14 +663,26 @@ mod tests {
             Box::new(PrefixLeg {
                 normalized_query: "acme".into(),
             }),
-            Box::new(LexicalLeg {
-                stemmed_query: "acme invoic".into(),
-            }),
+            Box::new(LexicalLeg::all_words("acme invoic")),
             Box::new(FuzzyLeg {
                 normalized_query: "acme".into(),
                 ..FuzzyLeg::default()
             }),
+            Box::new(WordLeg {
+                number: 0,
+                stemmed_word: "acme".into(),
+            }),
+            Box::new(MisspeltWordLeg {
+                number: 0,
+                normalized_word: "acne".into(),
+            }),
         ]
+    }
+
+    fn sql_of(leg: &dyn SqlLeg) -> String {
+        let mut qb: QueryBuilder<Postgres> = QueryBuilder::new("");
+        leg.push_candidates(&mut qb);
+        qb.into_sql()
     }
 
     /// **The** test for this file. Every Stage 1 leg, pushed the sanctioned
@@ -386,19 +701,152 @@ mod tests {
             .expect("every Stage 1 leg must carry visibility");
     }
 
-    /// All four are Immediate, so all four fuse into one statement. A leg
-    /// mis-phased as `AfterEmbedding` would silently move to the second round
-    /// trip and be absent from the first page of results.
+    /// Only the one-word legs wait: a leg in the wrong phase would silently
+    /// move to a later round trip and be absent from the first page of
+    /// results.
     #[test]
-    fn every_stage_one_leg_is_immediate() {
+    fn every_leg_but_one_word_is_immediate() {
         for leg in all_legs() {
-            assert_eq!(
-                leg.phase(),
-                LegPhase::Immediate,
-                "{} needs no embedding and must fuse into the first statement",
-                leg.id()
-            );
+            let expected = match leg.id() {
+                "R4.word1" => LegPhase::Closest,
+                "R5.word1" => LegPhase::Spelling,
+                _ => LegPhase::Immediate,
+            };
+            assert_eq!(leg.phase(), expected, "{}", leg.id());
         }
+    }
+
+    /// Someone who pastes a number wants that record, so one exact hit counts
+    /// more than the first place in every other list of its statement, and no
+    /// other list counts more than another.
+    #[test]
+    fn an_exact_hit_outranks_a_first_place_everywhere_else() {
+        let others: f64 = all_legs()
+            .iter()
+            .filter(|leg| leg.id() != "R1.exact")
+            .map(|leg| {
+                assert_eq!(leg.weight(), 1.0, "{}", leg.id());
+                leg.weight()
+            })
+            .sum();
+        let phone = PhoneKeyLeg {
+            phone_key: "+12025550142".into(),
+        };
+        assert!(EXACT_WEIGHT > others);
+        assert_eq!(phone.weight(), EXACT_WEIGHT);
+    }
+
+    /// Quoted words and the parts of one identifier must stand together; the
+    /// words of an ordinary query may stand anywhere.
+    #[test]
+    fn a_quoted_query_keeps_its_order() {
+        let quoted = sql_of(&LexicalLeg::in_order("compressor trip"));
+        assert!(
+            quoted.contains("phraseto_tsquery('attome_search'"),
+            "{quoted}"
+        );
+        let plain = sql_of(&LexicalLeg::all_words("compressor trip"));
+        assert!(plain.contains("plainto_tsquery('attome_search'"), "{plain}");
+    }
+
+    /// What a question is about gets looked up a word at a time.
+    #[test]
+    fn a_question_is_looked_up_by_the_words_that_say_something() {
+        let words = |text: &str| -> Vec<String> {
+            looked_up_words(text)
+                .into_iter()
+                .map(|word| word.stemmed)
+                .collect()
+        };
+        assert_eq!(
+            words("Which customer uses Zebra scanners?"),
+            ["customer", "use", "zebra", "scanner"]
+        );
+        // A code is one thing, and all of it must match.
+        assert_eq!(words("status of BH-204"), ["status", "bh 204"]);
+        assert!(words("what is the").is_empty());
+        let long = "one three fourteen seventeen a1 b2 c3 d4 e5 f6 g7 h8";
+        let kept = words(long);
+        assert_eq!(kept.len(), MAX_WORD_LEGS);
+        assert_eq!(kept[0], "seventeen", "the longest are kept: {kept:?}");
+    }
+
+    /// Every word is looked up as it is, and one that may be a typo as what it
+    /// may be a typo of as well.
+    #[test]
+    fn each_word_gets_the_legs_that_can_find_it() {
+        let ids = |text: &str| -> Vec<&'static str> {
+            word_legs(text).iter().map(|leg| leg.id()).collect()
+        };
+        // Three letters or a number are not taken for a typo.
+        assert_eq!(
+            ids("Falcn visit BH-204 hub"),
+            [
+                "R4.word1", "R4.word2", "R4.word3", "R4.word4", "R5.word1", "R5.word2"
+            ]
+        );
+        // One word left of several is still worth a look.
+        assert_eq!(ids("who is Falcon"), ["R4.word1", "R5.word1"]);
+        // One word alone was looked for already, and may still be a typo.
+        assert_eq!(ids("Falcn"), ["R5.word1"]);
+        assert!(ids("90017").is_empty());
+        assert!(ids("what is the").is_empty());
+        let numbers: Vec<Option<&str>> = word_legs("Falcn visit")
+            .iter()
+            .map(|leg| leg.second_try_for())
+            .collect();
+        assert_eq!(
+            numbers,
+            [None, None, Some("R4.word1"), Some("R4.word2")],
+            "a word is only a typo when its own leg finds nothing"
+        );
+    }
+
+    /// The title index answers `%>`, and the score is how alike the words are.
+    #[test]
+    fn a_misspelt_word_is_compared_with_titles_through_the_index() {
+        let leg = |word: &str| MisspeltWordLeg {
+            number: 0,
+            normalized_word: word.into(),
+        };
+        let sql = sql_of(&leg("falcn"));
+        assert!(sql.contains("t.title_norm %> "), "{sql}");
+        assert!(sql.contains("strict_word_similarity("), "{sql}");
+        assert!(!sql.contains("body"), "{sql}");
+        assert_eq!(leg("falcn").candidate_cap(), Some(FUZZY_CANDIDATE_CAP));
+    }
+
+    /// Every slip of one letter, whatever somebody types, and no more text than
+    /// a long word needs. What it finds is tested against a database
+    /// (`tests/legs_execute.rs`).
+    #[test]
+    fn near_misses_are_written_out_for_short_words_only() {
+        assert_eq!(
+            near_misses("abc"),
+            r"\m(?:abc|\wabcs?\M|\w?bcs?\M|bacs?\M|a\wbcs?\M|a\w?cs?\M|acbs?\M|ab\wcs?\M|ab\w?s?\M|abc\ws?\M)"
+        );
+        // A plural is written out as the word it is one of, and still finds
+        // what begins with it whole.
+        let singular = near_misses("custmer");
+        let slips = singular
+            .strip_prefix(r"\m(?:custmer")
+            .expect("the word first");
+        assert_eq!(near_misses("custmers"), format!(r"\m(?:custmers{slips}"));
+        assert_eq!(
+            near_misses("internationalisation"),
+            r"\m(?:internationalisation)"
+        );
+        for typed in ["o'(b.*", r"a\\m[b", "x{9}|y?"] {
+            let pattern = near_misses(typed);
+            for sign in ["(b", ".*", "[", "{", "}", "|y", "'"] {
+                assert!(!pattern.contains(sign), "{typed:?} gives {pattern}");
+            }
+        }
+        let arabic = near_misses("المقاولت");
+        assert!(
+            arabic.starts_with(r"\m(?:وال|بال|كال|فال|ال|لل)?(?:مقاولت|"),
+            "{arabic}"
+        );
     }
 
     #[test]
@@ -437,7 +885,7 @@ mod tests {
     /// query — so this would turn a typo corrector into a random-result
     /// generator.
     /// AA6-T1: the fuzzy leg filters with the indexed `%` operator, and a
-    /// deferred one waits for the second statement.
+    /// deferred one waits for a statement of its own.
     #[test]
     fn the_fuzzy_leg_uses_the_trigram_index_and_can_wait() {
         let mut qb: QueryBuilder<Postgres> = QueryBuilder::new("");
@@ -456,7 +904,7 @@ mod tests {
             deferred: true,
             ..FuzzyLeg::default()
         };
-        assert_eq!(deferred.phase(), LegPhase::AfterEmbedding);
+        assert_eq!(deferred.phase(), LegPhase::Spelling);
     }
 
     #[test]
@@ -478,12 +926,7 @@ mod tests {
     /// RRF fusion for reasons unrelated to relevance.
     #[test]
     fn the_lexical_leg_normalizes_its_rank() {
-        let mut qb: QueryBuilder<Postgres> = QueryBuilder::new("");
-        LexicalLeg {
-            stemmed_query: "acme".into(),
-        }
-        .push_candidates(&mut qb);
-        let sql = qb.into_sql();
+        let sql = sql_of(&LexicalLeg::all_words("acme"));
         assert!(sql.contains("ts_rank_cd"), "{sql}");
         assert!(
             sql.contains(", 32)"),
@@ -508,8 +951,15 @@ mod tests {
             Box::new(PrefixLeg {
                 normalized_query: marker.into(),
             }),
-            Box::new(LexicalLeg {
-                stemmed_query: marker.into(),
+            Box::new(LexicalLeg::all_words(marker)),
+            Box::new(LexicalLeg::in_order(marker)),
+            Box::new(WordLeg {
+                number: 0,
+                stemmed_word: marker.into(),
+            }),
+            Box::new(MisspeltWordLeg {
+                number: 0,
+                normalized_word: marker.into(),
             }),
             Box::new(FuzzyLeg {
                 normalized_query: marker.into(),

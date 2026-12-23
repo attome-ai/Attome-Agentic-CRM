@@ -13,10 +13,11 @@
 //! [`CONSUMER`] reads `entity_change_event` through its own cursor (Y7,
 //! D-358), beside the record drain and on the same tick, so a changed record
 //! is re-chunked within the drain interval. A source whose chunks did not
-//! change is not rewritten (content hash per chunk). A chunk whose text
-//! changed has its vector cleared, and [`embed_pending`] fills it in outside
-//! any transaction. A source that is gone, deactivated or no longer long
-//! enough has its chunks removed; a purge removes them too.
+//! change is not rewritten (content hash per chunk, and the version of the
+//! word rules it was prepared with). A chunk whose text changed has its
+//! vector cleared, and [`embed_pending`] fills it in outside any transaction.
+//! A source that is gone, deactivated or no longer long enough has its chunks
+//! removed; a purge removes them too.
 //!
 //! ## Access
 //!
@@ -51,6 +52,7 @@ use super::{
     DOCUMENT_ENTITY, PAGE_BREAK, POLYMORPHIC_CHILD_ENTITIES, document_attachment, index_value,
     indexable_attributes,
 };
+use crate::project::TEXT_VERSION;
 
 /// A passage to write and the file page it came from.
 pub type PagedChunk = (ArticleChunk, Option<i32>);
@@ -252,8 +254,8 @@ pub async fn reindex_source(
 }
 
 /// Upserts `chunks` for a source and removes the ones past the new end, in
-/// one short transaction. A chunk whose text, owner and page are unchanged is
-/// not rewritten; one that changed loses its vector.
+/// one short transaction. A chunk whose text, owner, page and word rules are
+/// unchanged is not rewritten; one whose text changed loses its vector.
 async fn write_chunks(
     db: &PgPool,
     entity: &str,
@@ -267,8 +269,8 @@ async fn write_chunks(
         written += sqlx::query(
             "INSERT INTO record_chunk \
                  (entity_logicalname, record_id, source_entity, source_id, ordinal, heading_path, \
-                  text_display, tsv, content_hash, page) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, to_tsvector('attome_search', $8), $9, $10) \
+                  text_display, tsv, content_hash, page, text_version) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, to_tsvector('attome_search', $8), $9, $10, $11) \
              ON CONFLICT (source_entity, source_id, ordinal) DO UPDATE SET \
                  entity_logicalname = EXCLUDED.entity_logicalname, \
                  record_id = EXCLUDED.record_id, \
@@ -277,12 +279,22 @@ async fn write_chunks(
                  tsv = EXCLUDED.tsv, \
                  content_hash = EXCLUDED.content_hash, \
                  page = EXCLUDED.page, \
-                 embedding = NULL, embedding_model = NULL, embedding_locality = NULL, \
+                 text_version = EXCLUDED.text_version, \
+                 embedding = CASE \
+                     WHEN record_chunk.content_hash IS DISTINCT FROM EXCLUDED.content_hash \
+                     THEN NULL ELSE record_chunk.embedding END, \
+                 embedding_model = CASE \
+                     WHEN record_chunk.content_hash IS DISTINCT FROM EXCLUDED.content_hash \
+                     THEN NULL ELSE record_chunk.embedding_model END, \
+                 embedding_locality = CASE \
+                     WHEN record_chunk.content_hash IS DISTINCT FROM EXCLUDED.content_hash \
+                     THEN NULL ELSE record_chunk.embedding_locality END, \
                  indexed_at = now() \
              WHERE record_chunk.content_hash IS DISTINCT FROM EXCLUDED.content_hash \
                 OR record_chunk.entity_logicalname IS DISTINCT FROM EXCLUDED.entity_logicalname \
                 OR record_chunk.record_id IS DISTINCT FROM EXCLUDED.record_id \
-                OR record_chunk.page IS DISTINCT FROM EXCLUDED.page",
+                OR record_chunk.page IS DISTINCT FROM EXCLUDED.page \
+                OR record_chunk.text_version IS DISTINCT FROM EXCLUDED.text_version",
         )
         .bind(&owner.0)
         .bind(owner.1)
@@ -294,6 +306,7 @@ async fn write_chunks(
         .bind(&chunk.text_indexed)
         .bind(&chunk.content_hash)
         .bind(page)
+        .bind(TEXT_VERSION)
         .execute(&mut *tx)
         .await
         .map_err(AppError::internal)?

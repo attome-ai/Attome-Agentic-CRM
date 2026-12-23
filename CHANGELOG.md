@@ -8,6 +8,11 @@ that makes it; the release gate's contract step refuses a release that breaks th
 ## [Unreleased]
 
 ### Breaking
+- A search that asks for a number (`how many open tickets`) returns the records it matches beside
+  `route_hint`; it returned an empty page. `route_hint.tool` is now `query.execute`: `query_records`,
+  the name it gave, was never a tool.
+- `@attome/xrm/search` and `@attome/xrm/search/omni` no longer export `isRelaxed`. The search answer
+  says it itself: `relaxed` is `true` when no record has the whole query and the results are the closest.
 - Configuration has one way in, the changeset engine; the bundle apply path is gone. Removed: `POST /api/v1/admin/metadata/import`, `/api/v1/admin/metadata/bundles*` (ledger, rollback) and the Bundles screen, `attome config diff|rollback`, and `attome promote`'s two-step bundle and draft import. Use `POST /api/v1/admin/metadata/changesets/from-configuration`, `/changesets/apply` and `/changesets/undo`, or `attome promote`, `attome promote undo` and `attome config push`. Packages install through `POST /api/v1/admin/packages/install`; `packages/{id}/uninstall` takes a `backup_ref`. `ChangeKind` `bundle` is now `changeset`.
 - On the production profile a changeset apply names a backup the server knows (`POST /api/v1/admin/metadata/backups`): `backup_ref` is its id, and it is checked, not only present. Blocking customer tests always run there, and a plan is refused once the configuration changed after it.
 - `platform-bundles/` is gone: `changesets/platform/*.json` is the one place the platform's own metadata is written.
@@ -1000,6 +1005,34 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- Search finds what people type, and the assistant finds the same records as they do
+  (`docs/search-builder.md`, "How a query is matched"):
+  - The assistant's record search threw away every record that only one part of the search had found,
+    which was most of them.
+  - A word inside a record finds it, for a search of one or two words too. When no record has every word,
+    the ones closest to it come back, marked `relaxed`, so a question (`which customer uses Zebra
+    scanners`) or a name with a typo has an answer.
+  - A typo is corrected word by word, beside a common word too (`Falcn customers`), and only for a word
+    nobody uses; half a word finds the title it is in (`Logis`). Comparing the whole query with every title
+    took longer the more records there were.
+  - A title is found by its own words when they are plurals or end in "-ing" (`Northwind Traders`,
+    `Manama Trading`), and the same in Arabic.
+  - A word like `average` or `total` in a name, or inside another word (`discount`, `مجموعة`), no longer
+    turns the search off.
+  - A record is found by its own number (`CS-2026-00001`), with or without hyphens and spaces: numbers a
+    numbering rule gives, and attributes named `number`, `*_number` or `*_no`, are keys now.
+  - Quoted words are looked for in a record's text and not only in its title, and `-word` leaves out that
+    word, not every word it is part of.
+  - `type:` and the entities an outside agent is limited to apply before the search is cut to size, so
+    other records no longer take their places.
+  - An index made by an earlier version is prepared again in the background (migration 0421).
+- The web app sends a space in what somebody types as a space. It sent a `+`, so a search of more than
+  one word found less there than the same search did through the API.
+- A saved search alerts only for a record that has the whole query.
+- The search index follows a record that only changes its organization or its owner. It kept the old ones
+  until the record's text changed, and search checks access by the organization.
+- Uploads work when files are kept on local disk (`storage.backend` `local`, what `attome init` sets up).
+  Every one failed at its last step, after the virus scan.
 - `attome init --pack` also installs the packs that pack needs, in the right order, and names them;
   before, the first start stopped at the first missing one. The sales and field-service packs install
   again, and a command that stops on an internal error prints the reason.

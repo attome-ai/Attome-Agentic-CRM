@@ -100,6 +100,15 @@ describe('SearchPageComponent', () => {
     expect(api.search).toHaveBeenLastCalledWith('faisal', expect.anything());
   });
 
+  it('says when the results are only the closest ones', () => {
+    const fixture = mount();
+    type(fixture, 'faisal');
+    expect(fixture.nativeElement.textContent).not.toContain('omniSearch.relaxed');
+    api.search.mockReturnValue(of(response({ relaxed: true })));
+    type(fixture, 'faisl trading');
+    expect(fixture.nativeElement.textContent).toContain('omniSearch.relaxed');
+  });
+
   it('shows the parsed filter and the direct answer in ask mode', () => {
     api.search.mockReturnValue(of(response({
       ask: {

@@ -1428,11 +1428,11 @@ fn question_text(user_text: &str) -> &str {
 
 /// Whether knowledge retrieval is the right path for this question (A-62).
 ///
-/// Decided by the search router's own classification — the rule that already
-/// sends "how many …" and its Arabic equivalents away from retrieval for
-/// `search.records` — not by any hint text: a counting question is answered by
-/// a stored query (`query.execute`), and retrieving passages for it only
-/// produces plausible rows to add up wrongly.
+/// Decided by the search router's own classification — the rule that tells
+/// `search.records` that "how many …" and its Arabic equivalents ask for a
+/// number — not by any hint text: a counting question is answered by a stored
+/// query (`query.execute`), and retrieving passages for it only produces
+/// plausible rows to add up wrongly.
 pub(crate) fn is_knowledge_question(text: &str) -> bool {
     !text.trim().is_empty()
         && !matches!(

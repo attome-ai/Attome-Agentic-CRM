@@ -34,7 +34,9 @@
 //! without changing its text; a hash-only gate would skip the update and leave
 //! the chunk readable under the *old* source. That is a disclosure with no
 //! symptom, so the gate is `content_hash IS DISTINCT FROM ... OR
-//! collection_ref IS DISTINCT FROM ...`.
+//! collection_ref IS DISTINCT FROM ...`, and `text_version` beside them: a
+//! chunk prepared under earlier word rules is not found by a query made today
+//! (`crate::refresh`).
 
 use attome_types::AppError;
 use sqlx::PgPool;
@@ -170,9 +172,9 @@ pub async fn reindex_item(db: &PgPool, item_id: Uuid) -> Result<ReindexStats, Ap
             r#"INSERT INTO knowledge_chunk
                    (collection_ref, source_type, source_id, parent_entity, parent_record_id,
                     lifecycle, ordinal, heading_path, text_display, text_indexed, tsv,
-                    content_hash, indexed_at)
+                    content_hash, indexed_at, text_version)
                VALUES ($1, $2, $3, NULL, NULL, $4, $5, $6, $7, $8,
-                       to_tsvector('attome_search', $8), $9, NOW())
+                       to_tsvector('attome_search', $8), $9, NOW(), $10)
                ON CONFLICT (source_type, source_id, ordinal) DO UPDATE SET
                    collection_ref = EXCLUDED.collection_ref,
                    lifecycle = EXCLUDED.lifecycle,
@@ -181,6 +183,7 @@ pub async fn reindex_item(db: &PgPool, item_id: Uuid) -> Result<ReindexStats, Ap
                    text_indexed = EXCLUDED.text_indexed,
                    tsv = EXCLUDED.tsv,
                    content_hash = EXCLUDED.content_hash,
+                   text_version = EXCLUDED.text_version,
                    embedding = CASE
                        WHEN knowledge_chunk.content_hash IS DISTINCT FROM EXCLUDED.content_hash
                        THEN NULL ELSE knowledge_chunk.embedding END,
@@ -192,7 +195,8 @@ pub async fn reindex_item(db: &PgPool, item_id: Uuid) -> Result<ReindexStats, Ap
                        THEN NULL ELSE knowledge_chunk.embedding_locality END,
                    indexed_at = NOW()
                WHERE knowledge_chunk.content_hash IS DISTINCT FROM EXCLUDED.content_hash
-                  OR knowledge_chunk.collection_ref IS DISTINCT FROM EXCLUDED.collection_ref"#,
+                  OR knowledge_chunk.collection_ref IS DISTINCT FROM EXCLUDED.collection_ref
+                  OR knowledge_chunk.text_version IS DISTINCT FROM EXCLUDED.text_version"#,
         )
         .bind(collection_ref)
         .bind(SOURCE_TYPE)
@@ -203,6 +207,7 @@ pub async fn reindex_item(db: &PgPool, item_id: Uuid) -> Result<ReindexStats, Ap
         .bind(&chunk.text_display)
         .bind(&chunk.text_indexed)
         .bind(&chunk.content_hash)
+        .bind(crate::project::TEXT_VERSION)
         .execute(&mut *tx)
         .await
         .map_err(AppError::internal)?

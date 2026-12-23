@@ -7,7 +7,6 @@ import {
   SearchService,
   formatTotal,
   groupHits,
-  isRelaxed,
   matchQuality,
 } from '@attome/xrm/search/omni';
 import { PredictedRoute, predictRoute } from '../route-preview';
@@ -146,7 +145,7 @@ export class SearchLabComponent {
       key: 'exact',
       label: 'R1 exact key',
       query: 'INV-9001',
-      expect: 'Rank 1, legs include R1.exact_key, route "exact". Fastest path — §11 budgets it under 5 ms server-side.',
+      expect: 'Rank 1, legs include R1.exact, route "exact". Fastest path — §11 budgets it under 5 ms server-side.',
     },
     {
       key: 'prefix',
@@ -158,13 +157,19 @@ export class SearchLabComponent {
       key: 'lexical',
       label: 'R3 lexical (full text)',
       query: 'wholesale electronics distributor',
-      expect: 'Legs include R3.lexical. Matches body text, not just titles. Three tokens on purpose — one or two would route to name lookup instead.',
+      expect: 'Legs include R3.lexical: a record with every word, in its title or its text.',
+    },
+    {
+      key: 'word',
+      label: 'R4 some of the words',
+      query: 'which customer uses Zebra scanners',
+      expect: 'No record has every word of a question, so legs are R4.word1, R4.word2 and so on, one for each word it has, and the row is marked "closest results only". The record with the rarest words comes first.',
     },
     {
       key: 'fuzzy',
       label: 'R5 fuzzy / typo',
       query: 'Zenth Logistcs',
-      expect: 'Legs include R5.fuzzy and the row is marked "relaxed" — a misspelling should still find the record.',
+      expect: 'Legs start with R5: R5.word1 and up for a word nobody uses, R5.fuzzy for the whole query when it has no such word. The row is marked "closest results only" — a misspelling should still find the record.',
     },
     {
       key: 'arabic-taa',
@@ -195,7 +200,7 @@ export class SearchLabComponent {
       label: 'Rule 4 — aggregation routing',
       query: 'how many invoices are open',
       audience: 'agent',
-      expect: 'Route should be "aggregation" with ZERO hits and a tool hint. Returning ten plausible rows here is the bug — the model would add them up wrong.',
+      expect: 'Route should be "aggregation" with a tool hint beside the hits. Hits without the hint is the bug — the model would add them up wrong.',
     },
     {
       key: 'aggregation-ar',
@@ -208,14 +213,14 @@ export class SearchLabComponent {
       key: 'phrase',
       label: 'Quoted phrase',
       query: '"ACME Trading LLC"',
-      expect: 'Route "phrase", no fuzzy relaxation — quoting means these words in this order.',
+      expect: 'Route "phrase", no relaxation — quoting means these words together, in this order, in the title or the text.',
     },
     {
-      key: 'agent-floor',
-      label: 'Agent tuning (score floor)',
+      key: 'agent',
+      label: 'Agent audience',
       query: 'invoice',
       audience: 'agent',
-      expect: 'Should return FEWER hits than the same query as human — flip the audience select and compare. A human ignores an irrelevant fourth result; a model cites it.',
+      expect: 'Should find what the same query finds as human — flip the audience select and compare. An agent that is shown nothing tells its user there is nothing.',
     },
     {
       key: 'broad',
@@ -341,7 +346,7 @@ export class SearchLabComponent {
           route: response.route,
           routeHint: response.route_hint?.tool ?? null,
           degraded: response.degraded ?? [],
-          relaxed: isRelaxed(response.items ?? []),
+          relaxed: response.relaxed ?? false,
           impressionId: response.impression_id ?? null,
           // A card that declares an expected rejection and got a 200 has failed
           // — the guard it exists to prove did not fire.
@@ -387,8 +392,8 @@ export class SearchLabComponent {
    * Runs every card in sequence, not in parallel, using whatever each one
    * currently holds — edits included.
    *
-   * Parallel would be faster and the timings would be worthless: fifteen
-   * concurrent searches contend for the same pool and the same GIN indexes, so
+   * Parallel would be faster and the timings would be worthless: a page of
+   * concurrent searches contends for the same pool and the same GIN indexes, so
    * every number would measure the batch rather than the feature.
    */
   async runAll(): Promise<void> {

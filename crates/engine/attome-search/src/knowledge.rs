@@ -485,8 +485,10 @@ struct MatchedItem {
 /// "what is our refund policy" found only a chunk containing *what*, *is*,
 /// *our*, *refund* and *policy* together, which is almost none. Function words
 /// are dropped and the remaining terms are OR-ed (`knowledge_query_terms`,
-/// `push_any_term_tsquery`). The permission fragment and the `ts_rank_cd`
-/// ordering are unchanged — this changes which chunks match, not how they rank.
+/// `push_any_term_tsquery`). The best passage is the one with the most of them
+/// (`ts_rank`, a long one marked down a little), wherever in it they stand.
+/// `ts_rank_cd` rewards words standing close together, which says little when
+/// any one of them is a match, and finds far fewer of the right passages.
 ///
 /// An empty result is a correct answer and is what the caller logs a gap for;
 /// this function does not decide that, it only retrieves.
@@ -569,7 +571,7 @@ type ChunkRow = (
 );
 
 /// The lexical leg: caller-visible chunks matching any content term, best
-/// `ts_rank_cd` first (D-498 step 2).
+/// `ts_rank` first (D-498 step 2; see [`search_knowledge`]).
 async fn lexical_candidates(
     db: &sqlx::PgPool,
     visibility: &KnowledgeVisibility<'_>,
@@ -584,7 +586,7 @@ async fn lexical_candidates(
     push_any_term_tsquery(&mut qb, terms);
     qb.push(" AS query) AS q WHERE k.tsv @@ q.query");
     visibility.push(&mut qb, "k");
-    qb.push(" ORDER BY ts_rank_cd(k.tsv, q.query, 32) DESC, k.source_id, k.ordinal LIMIT ");
+    qb.push(" ORDER BY ts_rank(k.tsv, q.query, 1) DESC, k.source_id, k.ordinal LIMIT ");
     qb.push_bind(limit);
     qb.build_query_as()
         .fetch_all(db)
@@ -1030,7 +1032,7 @@ pub struct KnowledgeExplanation {
 /// One retrieved passage and the terms that brought it.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ExplainedPassage {
-    /// 1 is the strongest (ranked by `ts_rank_cd`).
+    /// 1 is the strongest (ranked by `ts_rank`).
     pub rank: usize,
     pub item_id: Uuid,
     pub title: String,
@@ -1041,24 +1043,15 @@ pub struct ExplainedPassage {
 }
 
 /// Splits `terms` into those `text` contains (compared as the index compares
-/// them: Arabic-normalised and stemmed) and those it does not.
+/// them: Arabic-normalised and stemmed) and those it does not. A term of
+/// several words (`non-refundable`) needs them all.
 pub fn match_terms(terms: &[String], text: &str) -> (Vec<String>, Vec<String>) {
-    // Letters and digits only: a query term keeps any punctuation it was
-    // typed with (`policy?`), a passage word is split on it.
-    let key = |t: &str| {
-        t.chars()
-            .filter(|c| c.is_alphanumeric())
-            .collect::<String>()
-    };
-    let words: std::collections::HashSet<String> = crate::lang::normalize_ar(text)
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .map(|w| key(&crate::project::index_text(w)))
-        .collect();
+    let indexed = crate::project::index_text(text);
+    let words: std::collections::HashSet<&str> = indexed.split_whitespace().collect();
     terms
         .iter()
         .cloned()
-        .partition(|term| words.contains(&key(term)))
+        .partition(|term| term.split_whitespace().all(|word| words.contains(word)))
 }
 
 /// See [`KnowledgeExplanation`].
@@ -1071,6 +1064,7 @@ pub async fn explain(
     let terms = knowledge_query_terms(query);
     let dropped: Vec<String> = crate::lang::normalize_ar(query)
         .split_whitespace()
+        .map(|token| token.trim_matches(|c: char| !c.is_alphanumeric()))
         .filter(|token| crate::telemetry::is_function_word(token))
         .map(str::to_owned)
         .collect();
@@ -1197,31 +1191,27 @@ async fn rerank_rows(
 /// GIN lookup.
 const MAX_KNOWLEDGE_QUERY_TERMS: usize = crate::routes::MAX_QUERY_TERMS;
 
-/// The content terms of a knowledge query, each normalized and stemmed by the
-/// same function the producer applied to `text_indexed`.
+/// The content terms of a knowledge query
+/// ([`content_terms`](crate::project::content_terms)), prepared by the same
+/// function the producer applied to `text_indexed`.
 ///
-/// Function words (`telemetry::is_function_word`, D-452's list) are dropped
-/// first, before stemming, because the list holds surface forms. That drop is
-/// what keeps "any term may match" from matching nearly everything: without
-/// it "how do I calibrate the flux capacitor" retrieves any article containing
-/// "the", an empty result stops meaning "not covered", and the gap queue goes
-/// quiet exactly when it should not.
+/// Dropping the function words is what keeps "any term may match" from
+/// matching nearly everything: without it "how do I calibrate the flux
+/// capacitor" retrieves any article containing "the", an empty result stops
+/// meaning "not covered", and the gap queue goes quiet exactly when it should
+/// not.
 fn knowledge_query_terms(query: &str) -> Vec<String> {
-    crate::lang::normalize_ar(query)
-        .split_whitespace()
-        .filter(|token| !crate::telemetry::is_function_word(token))
-        .take(MAX_KNOWLEDGE_QUERY_TERMS)
-        .map(crate::project::index_text)
-        .collect()
+    let mut terms = crate::project::content_terms(query);
+    terms.truncate(MAX_KNOWLEDGE_QUERY_TERMS);
+    terms
 }
 
 /// Pushes `(plainto_tsquery(t1) || plainto_tsquery(t2) || …)` — a match on
 /// **any** term, where one `plainto_tsquery` over the whole query ANDs them.
 ///
 /// Each term is its own `plainto_tsquery` over a bound value, so no query text
-/// is ever parsed as tsquery syntax, and a term the parser splits further
-/// (`non-refundable`) keeps exactly the meaning it had before. A term that is
-/// only punctuation yields an empty tsquery, which `||` ignores.
+/// is ever parsed as tsquery syntax, and a term of several words
+/// (`non-refundable`) still needs all of them.
 ///
 /// Knowledge-only on purpose: `legs::stage1::push_lexical_tsquery` is shared
 /// with record search's lexical leg, whose semantics this does not change.
@@ -1342,6 +1332,13 @@ mod tests {
         let (matched, unmatched) = match_terms(&terms, "Shipping times");
         assert!(matched.is_empty());
         assert_eq!(unmatched.len(), terms.len());
+
+        // A hyphenated word is one term, found where all of it is, and the
+        // question's own punctuation is no part of a word.
+        let terms = knowledge_query_terms("Is it non-refundable?");
+        assert_eq!(terms, vec!["it".to_owned(), "non refundable".to_owned()]);
+        let (matched, _) = match_terms(&terms, "Deposits are non-refundable.");
+        assert_eq!(matched, vec!["non refundable".to_owned()]);
     }
     use attome_server::security::{AccessLevel, SecurityContext};
     use std::collections::HashSet;

@@ -1,4 +1,4 @@
-//! Every Stage 1 leg's generated SQL must actually **execute** (TODO-012).
+//! Every leg's generated SQL must actually **execute** (TODO-012).
 //!
 //! The unit tests in `legs::stage1` assert the SQL's *shape*: that the fragment
 //! is present, that values are bound, that fuzzy matching stays on titles. None
@@ -25,8 +25,15 @@
 )]
 
 use attome_db::DbPool;
-use attome_search::legs::stage1::{ExactKeyLeg, FuzzyLeg, LexicalLeg, PrefixLeg, TranslitKeyLeg};
-use attome_search::{SqlLeg, normalize_ar, push_leg};
+use attome_search::legs::set_limits;
+use attome_search::legs::stage1::{
+    ExactKeyLeg, FuzzyLeg, LexicalLeg, MisspeltWordLeg, PhoneKeyLeg, PrefixLeg, SynonymLeg,
+    TranslitKeyLeg, WordLeg,
+};
+use attome_search::routes::{QueryForms, legs_for};
+use attome_search::{
+    Audience, LegPhase, SqlLeg, index_text, normalize_ar, project, push_leg, upsert_row,
+};
 use attome_security::visibility::PolymorphicVisibility;
 use attome_server::security::{AccessLevel, SecurityContext};
 use attome_testkit::skip_if_no_db;
@@ -55,52 +62,102 @@ fn ctx(is_admin: bool, orgs: Vec<Uuid>) -> SecurityContext {
     built
 }
 
-/// Seeds one indexed row for a throwaway entity name, so assertions can be
-/// exact rather than "at least one row somewhere".
+/// The key a name is found by from its spelling in the other script.
+fn name_key() -> String {
+    attome_search::corpus::translit_query_key("Abdullah").expect("a transliteration key")
+}
+
+/// Seeds one row for a throwaway entity name, so assertions can be exact
+/// rather than "at least one row somewhere". Written as the drain writes it.
 async fn seed_row(db: &DbPool, entity: &str, org: Option<Uuid>) -> Uuid {
     let record_id = Uuid::now_v7();
-    let title = "ACME Trading LLC";
-    sqlx::query(
-        "INSERT INTO search_index \
-            (corpus, entity_logicalname, record_id, title, title_norm, \
-             body_display, body_indexed, exact_keys, tsv, organization_ref) \
-         VALUES ('record', $1, $2, $3, $4, $5, $6, $7, \
-                 to_tsvector('attome_search', $6), $8)",
-    )
-    .bind(entity)
-    .bind(record_id)
-    .bind(title)
-    .bind(normalize_ar(title))
-    .bind("Invoice for ACME Trading")
-    .bind(normalize_ar("Invoice for ACME Trading"))
-    .bind(vec!["inv-9001".to_string()])
-    .bind(org)
-    .execute(db)
-    .await
-    .expect("seed a search index row");
+    let row = project(
+        "ACME Trading LLC",
+        None,
+        "Invoice for the depot BH-204 in Hidd",
+        vec![
+            attome_search::corpus::identifier_key("INV-9001"),
+            "+12025550142".to_string(),
+            name_key(),
+        ],
+    );
+    upsert_row(db, entity, record_id, &row, org, None, None)
+        .await
+        .expect("seed a search index row");
     record_id
 }
 
-fn legs_for(query: &str) -> Vec<Box<dyn SqlLeg>> {
-    let norm = normalize_ar(query);
+/// Every kind of leg, each asking for something the seeded row has.
+fn legs_that_find_it() -> Vec<(Box<dyn SqlLeg>, &'static str)> {
     vec![
-        Box::new(ExactKeyLeg {
-            normalized_query: norm.clone(),
-        }),
-        Box::new(PrefixLeg {
-            normalized_query: norm.clone(),
-        }),
-        Box::new(LexicalLeg {
-            stemmed_query: norm.clone(),
-        }),
-        Box::new(FuzzyLeg {
-            normalized_query: norm,
-            ..FuzzyLeg::default()
-        }),
+        (
+            Box::new(ExactKeyLeg {
+                normalized_query: "inv-9001".into(),
+            }),
+            "its number",
+        ),
+        (
+            Box::new(ExactKeyLeg {
+                normalized_query: "inv 9001".into(),
+            }),
+            "its number, written differently",
+        ),
+        (
+            Box::new(PhoneKeyLeg {
+                phone_key: "+12025550142".into(),
+            }),
+            "its phone",
+        ),
+        (
+            Box::new(TranslitKeyLeg { key: name_key() }),
+            "a name in the other script",
+        ),
+        (
+            Box::new(PrefixLeg {
+                normalized_query: "acme".into(),
+            }),
+            "the start of its title",
+        ),
+        (
+            Box::new(LexicalLeg::all_words(&index_text("invoices acme"))),
+            "a word of its text and one of its title",
+        ),
+        (
+            Box::new(LexicalLeg::in_order(&index_text("depot BH-204"))),
+            "words that stand together",
+        ),
+        (
+            Box::new(SynonymLeg {
+                stemmed_alternatives: vec![index_text("warehouse"), index_text("depot")],
+            }),
+            "another name for the query",
+        ),
+        (
+            Box::new(WordLeg {
+                number: 0,
+                stemmed_word: index_text("trading"),
+            }),
+            "one word",
+        ),
+        (
+            Box::new(MisspeltWordLeg {
+                number: 0,
+                normalized_word: "tradng".into(),
+            }),
+            "one word misspelled",
+        ),
+        (
+            Box::new(FuzzyLeg {
+                normalized_query: "acme tradng llc".into(),
+                ..FuzzyLeg::default()
+            }),
+            "its title misspelled",
+        ),
     ]
 }
 
-/// Runs one leg and returns the record ids it found for `entity`.
+/// Runs one leg, under the limits the route sets, and returns the record ids it
+/// found for `entity`.
 async fn run_leg(
     db: &DbPool,
     leg: &dyn SqlLeg,
@@ -112,8 +169,12 @@ async fn run_leg(
     qb.push(" AND t.entity_logicalname = ");
     qb.push_bind(entity.to_string());
 
+    let mut tx = attome_db::tx::begin(db)
+        .await
+        .expect("a transaction for the leg");
+    set_limits(&mut tx, 30_000).await.expect("the limits");
     qb.build_query_scalar::<Uuid>()
-        .fetch_all(db)
+        .fetch_all(&mut *tx)
         .await
         .unwrap_or_else(|e| panic!("leg '{}' failed to execute: {e}", leg.id()))
 }
@@ -122,7 +183,7 @@ async fn run_leg(
 /// visibility fragment spliced in. This is the half the shape tests cannot
 /// reach.
 #[tokio::test]
-async fn every_stage_one_leg_executes_as_admin() {
+async fn every_leg_executes_as_admin() {
     let db = skip_if_no_db!(test_db().await);
     let entity = format!("test_legs_{}", Uuid::now_v7().simple());
     let record_id = seed_row(&db, &entity, None).await;
@@ -133,42 +194,79 @@ async fn every_stage_one_leg_executes_as_admin() {
     let vis = PolymorphicVisibility::new(&c, &HashMap::new(), &HashSet::new(), None);
     assert!(vis.is_unfiltered());
 
-    // Each leg is matched with a query it should find the seeded row by.
-    let cases: Vec<(Box<dyn SqlLeg>, &str)> = vec![
-        (
-            Box::new(ExactKeyLeg {
-                normalized_query: "inv-9001".into(),
-            }),
-            "exact key",
-        ),
-        (
-            Box::new(PrefixLeg {
-                normalized_query: "acme".into(),
-            }),
-            "title prefix",
-        ),
-        (
-            Box::new(LexicalLeg {
-                stemmed_query: "invoice".into(),
-            }),
-            "lexical body match",
-        ),
-        (
-            Box::new(FuzzyLeg {
-                normalized_query: "acme trading llc".into(),
-                ..FuzzyLeg::default()
-            }),
-            "trigram title similarity",
-        ),
-    ];
-
-    for (leg, what) in cases {
+    for (leg, what) in legs_that_find_it() {
         let found = run_leg(&db, leg.as_ref(), &vis, &entity).await;
         assert!(
             found.contains(&record_id),
             "leg '{}' ({what}) did not find the seeded row — found {found:?}",
             leg.id()
         );
+    }
+}
+
+/// A word that nobody uses is taken for a word half typed, one with a slip in
+/// it, or a long one with two. Mostly it is none of those but about something
+/// that is not there, and a title that only shares some of its letters is no
+/// answer then.
+#[tokio::test]
+async fn a_misspelt_word_finds_what_was_meant_and_no_look_alike() {
+    let db = skip_if_no_db!(test_db().await);
+    let entity = format!("test_spelling_{}", Uuid::now_v7().simple());
+    let mut titles = HashMap::new();
+    for title in [
+        "Gulf Falcon Logistics",
+        "Acme Trading",
+        "Al-Khalifa Maintenance",
+        "Bearer Token",
+        "Legal activities",
+        "مؤسسة الخليج للمقاولات",
+    ] {
+        let record_id = Uuid::now_v7();
+        let row = project(title, None, "", Vec::new());
+        upsert_row(&db, &entity, record_id, &row, None, None, None)
+            .await
+            .expect("seed a title");
+        titles.insert(record_id, title);
+    }
+    let c = ctx(true, Vec::new());
+    let vis = PolymorphicVisibility::new(&c, &HashMap::new(), &HashSet::new(), None);
+
+    for (typed, meant) in [
+        // A letter left out, one too many, one wrong, two swapped.
+        ("falcn", Some("Gulf Falcon Logistics")),
+        ("falconn", Some("Gulf Falcon Logistics")),
+        ("falkon", Some("Gulf Falcon Logistics")),
+        ("falcno", Some("Gulf Falcon Logistics")),
+        ("acne", Some("Acme Trading")),
+        // And in a plural.
+        ("falcns", Some("Gulf Falcon Logistics")),
+        // Half typed.
+        ("logis", Some("Gulf Falcon Logistics")),
+        // Two slips.
+        ("maintanence", Some("Al-Khalifa Maintenance")),
+        ("al-khalfa", Some("Al-Khalifa Maintenance")),
+        ("الخليح", Some("مؤسسة الخليج للمقاولات")),
+        // With another article than the title has.
+        ("المقاولت", Some("مؤسسة الخليج للمقاولات")),
+        // Not there.
+        ("tokyo", None),
+        ("linguistics", None),
+        ("lego", None),
+        ("فلامنكو", None),
+        // Signs that would break a pattern say nothing.
+        ("(falc[", Some("Gulf Falcon Logistics")),
+        (r"lego\*(", None),
+    ] {
+        let leg = MisspeltWordLeg {
+            number: 0,
+            normalized_word: normalize_ar(typed),
+        };
+        let found: Vec<&str> = run_leg(&db, &leg, &vis, &entity)
+            .await
+            .iter()
+            .map(|record_id| titles[record_id])
+            .collect();
+        assert_eq!(found, Vec::from_iter(meant), "{typed:?}");
     }
 }
 
@@ -190,26 +288,42 @@ async fn a_caller_with_no_privilege_gets_nothing_from_any_leg() {
     let vis = PolymorphicVisibility::new(&c, &HashMap::new(), &HashSet::new(), None);
     assert!(!vis.is_unfiltered());
 
-    for leg in legs_for("acme") {
+    // The legs and queries `every_leg_executes_as_admin` proves find the row.
+    for (leg, what) in legs_that_find_it() {
         let found = run_leg(&db, leg.as_ref(), &vis, &entity).await;
         assert!(
             found.is_empty(),
-            "leg '{}' returned {found:?} to a caller holding no read privilege \
-             on the entity — this is the disclosure the fragment exists to \
-             prevent",
+            "leg '{}' ({what}) returned {found:?} to a caller holding no read \
+             privilege on the entity — this is the disclosure the fragment \
+             exists to prevent",
             leg.id()
         );
     }
+}
 
-    // And the exact-key leg specifically, which is the one a user reaches by
-    // pasting an identifier they may have obtained elsewhere.
-    let exact = ExactKeyLeg {
-        normalized_query: "inv-9001".into(),
-    };
-    assert!(
-        run_leg(&db, &exact, &vis, &entity).await.is_empty(),
-        "an exact identifier match must not bypass the permission filter"
-    );
+/// Words that must stand together do not match when they stand apart, or the
+/// other way round. Without this a quoted search is an ordinary one.
+#[tokio::test]
+async fn words_in_order_must_stand_together() {
+    let db = skip_if_no_db!(test_db().await);
+    let entity = format!("test_legs_{}", Uuid::now_v7().simple());
+    let record_id = seed_row(&db, &entity, None).await;
+    let c = ctx(true, Vec::new());
+    let vis = PolymorphicVisibility::new(&c, &HashMap::new(), &HashSet::new(), None);
+
+    for (query, together) in [
+        ("BH-204", true),
+        ("depot BH-204", true),
+        ("204 BH", false),
+        ("invoice hidd", false),
+    ] {
+        let in_order = LexicalLeg::in_order(&index_text(query));
+        let found = run_leg(&db, &in_order, &vis, &entity).await;
+        assert_eq!(found.contains(&record_id), together, "{query:?} in order");
+        let anywhere = LexicalLeg::all_words(&index_text(query));
+        let found = run_leg(&db, &anywhere, &vis, &entity).await;
+        assert!(found.contains(&record_id), "{query:?} in any order");
+    }
 }
 
 /// The BusinessUnit fast tier admits an org-matched row — and only when the
@@ -285,9 +399,7 @@ async fn the_fused_phase_executes_and_returns_ranked_rows() {
         Box::new(PrefixLeg {
             normalized_query: "acme".into(),
         }),
-        Box::new(LexicalLeg {
-            stemmed_query: "invoice".into(),
-        }),
+        Box::new(LexicalLeg::all_words(&index_text("invoice"))),
         Box::new(FuzzyLeg {
             normalized_query: "acme trading llc".into(),
             ..FuzzyLeg::default()
@@ -341,8 +453,8 @@ async fn the_fused_phase_executes_and_returns_ranked_rows() {
 
 /// Fusing must not become a way to lose the permission filter. A narrowed
 /// caller gets nothing from the fused statement, exactly as from each leg
-/// individually — a `UNION ALL` of four unguarded legs would be a disclosure
-/// with a very tidy execution plan.
+/// individually — a `UNION ALL` of unguarded legs would be a disclosure with a
+/// very tidy execution plan.
 #[tokio::test]
 async fn the_fused_phase_returns_nothing_to_a_caller_with_no_privilege() {
     let db = skip_if_no_db!(test_db().await);
@@ -352,28 +464,101 @@ async fn the_fused_phase_returns_nothing_to_a_caller_with_no_privilege() {
     let c = ctx(false, Vec::new());
     let vis = PolymorphicVisibility::new(&c, &HashMap::new(), &HashSet::new(), None);
 
-    let owned = legs_for("acme");
+    let owned = legs_that_find_it();
+    let refs: Vec<&dyn SqlLeg> = owned.iter().map(|(l, _)| l.as_ref()).collect();
+    for phase in [LegPhase::Immediate, LegPhase::Closest, LegPhase::Spelling] {
+        let mut qb = attome_search::build_phase(
+            &refs,
+            phase,
+            &vis,
+            "t.entity_logicalname",
+            "t.record_id",
+            50,
+        )
+        .expect("each phase has legs");
+
+        let rows: Vec<(Uuid, String, f64, Vec<String>, serde_json::Value)> = qb
+            .build_query_as()
+            .fetch_all(&db)
+            .await
+            .expect("the fused statement must execute");
+
+        assert!(
+            !rows.iter().any(|(_, e, _, _, _)| e == &entity),
+            "a caller holding no read privilege must get nothing from the \
+             fused {phase:?} statement, not merely from each leg in isolation"
+        );
+    }
+}
+
+/// Someone who pastes a number wants the record it names. Records that mention
+/// it are found too, and come after, however many lists they are in.
+#[tokio::test]
+async fn the_record_a_number_names_comes_first() {
+    let db = skip_if_no_db!(test_db().await);
+    let entity = format!("test_fuse_{}", Uuid::now_v7().simple());
+    let named = Uuid::now_v7();
+    let row = project(
+        "Compressor service",
+        None,
+        "Yearly service.",
+        vec![attome_search::corpus::identifier_key("SRV-7731")],
+    );
+    upsert_row(&db, &entity, named, &row, None, None, None)
+        .await
+        .expect("the record with the number");
+    let mut mentions = Vec::new();
+    for n in 0..5 {
+        let id = Uuid::now_v7();
+        let row = project(
+            &format!("SRV-7731 visit {n}"),
+            None,
+            "Report for SRV-7731.",
+            Vec::new(),
+        );
+        upsert_row(&db, &entity, id, &row, None, None, None)
+            .await
+            .expect("a record that mentions it");
+        mentions.push(id);
+    }
+
+    let c = ctx(true, Vec::new());
+    let vis = PolymorphicVisibility::new(&c, &HashMap::new(), &HashSet::new(), None);
+    let query = "SRV-7731";
+    let owned = legs_for(
+        &attome_search::route(query, Audience::Human),
+        &QueryForms {
+            text: query,
+            normalized: &normalize_ar(query),
+            stemmed: &index_text(query),
+            synonyms: &[],
+            phone: None,
+        },
+    );
     let refs: Vec<&dyn SqlLeg> = owned.iter().map(|l| l.as_ref()).collect();
     let mut qb = attome_search::build_phase(
         &refs,
-        attome_search::LegPhase::Immediate,
+        LegPhase::Immediate,
         &vis,
         "t.entity_logicalname",
         "t.record_id",
         50,
     )
-    .expect("immediate legs exist");
-
+    .expect("an identifier has immediate legs");
     let rows: Vec<(Uuid, String, f64, Vec<String>, serde_json::Value)> = qb
         .build_query_as()
         .fetch_all(&db)
         .await
         .expect("the fused statement must execute");
-
+    let found: Vec<Uuid> = rows
+        .iter()
+        .filter(|(_, e, ..)| e == &entity)
+        .map(|(id, ..)| *id)
+        .collect();
+    assert_eq!(found.first(), Some(&named), "{rows:?}");
     assert!(
-        !rows.iter().any(|(_, e, _, _, _)| e == &entity),
-        "a caller holding no read privilege must get nothing from the fused \
-         statement, not merely from each leg in isolation"
+        mentions.iter().all(|id| found.contains(id)),
+        "the records that mention it are found as well: {rows:?}"
     );
 }
 

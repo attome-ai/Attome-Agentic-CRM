@@ -5,7 +5,7 @@
 // The box and its client live in `@attome/xrm/search/omni` (U13), re-exported
 // here so this entry point's public API is unchanged.
 export {
-  SearchService, matchQuality, isRelaxed, groupHits, formatTotal,
+  SearchService, matchQuality, groupHits, formatTotal,
   OmniSearchComponent, DEBOUNCE_MS, MIN_QUERY_LENGTH,
 } from '@attome/xrm/search/omni';
 export type {

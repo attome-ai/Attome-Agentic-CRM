@@ -205,6 +205,7 @@ pub async fn fallback_search(
         has_more,
         route: ROUTE.to_owned(),
         degraded: vec!["search_index".to_owned()],
+        relaxed: false,
         route_hint: None,
         impression_id: None,
         limited: true,

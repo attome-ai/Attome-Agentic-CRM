@@ -1,18 +1,13 @@
 //! A small user-facing query DSL (M11 gap list) — `field:value`, quoted
-//! phrases, and `-exclude` — parsed into plain Rust values that the search
-//! route applies **on top of** the existing fused/visibility-filtered result
-//! set, never as a second enforcement path.
+//! phrases, and `-exclude` — parsed into plain Rust values that only ever
+//! narrow a search, **beside** its visibility filter and never instead of it.
 //!
 //! **This module builds no SQL and holds no database handle.** That is the
 //! whole safety argument: [`parse`] is a pure function from `&str` to
-//! [`ParsedQuery`], whose fields are `String`/`Vec<String>`/`Option<String>`.
-//! Every one of them is either (a) never used to build SQL at all — the
-//! `entity_filter` is compared against an already-fetched, already
-//! visibility-filtered candidate's `entity_logicalname` in plain Rust,
-//! `Vec<T>::contains`/`==`, no query — or (b) bound through `push_bind`
-//! exactly like every value in `legs/` (`required_phrases`/`excluded_terms`,
-//! consumed by `routes::apply_text_narrowing`). A crafted string cannot reach
-//! raw SQL from here because there is no SQL construction here to reach.
+//! [`ParsedQuery`], whose fields are `String`/`Vec<String>`/`Option<String>`,
+//! and `routes` binds every one of them through `push_bind`, exactly like
+//! every value in `legs/`. A crafted string cannot reach raw SQL from here
+//! because there is no SQL construction here to reach.
 //!
 //! **`field:value` only ever narrows by [`entity_logicalname`], the one
 //! column that is uniform across every corpus row regardless of which
@@ -30,15 +25,17 @@
 //! this gap list is explicit about not touching. `type:`/`entity:` stays the
 //! one structured field for that reason, not as an oversight.
 //!
-//! `-exclude`/quoted phrases are enforced against `title`/`subtitle` only —
-//! the same two columns `routes::fetch_display_text` already reads for
-//! display, for the same cost reason its doc comment gives: reading
-//! `body_indexed` for the whole (bounded, but up to `tuning.ceiling`)
-//! candidate set is the second read-amplification `fetch_display_text`
-//! deliberately avoids for `page_size` rows, and this narrowing runs over the
-//! full candidate set, before pagination. A phrase can appear in a matched
-//! document's body without appearing in its title/subtitle — this is
-//! documented as a real, narrower scope, not silently underspecified.
+//! `type:` is part of every leg (`legs::Within`), so the ceiling a leg stops at
+//! counts only records of that entity.
+//!
+//! `-exclude`/quoted phrases are enforced against everything the record is
+//! searched by, its title and its text, over the full candidate set and before
+//! pagination. They are matched by word, as the search itself matches: a
+//! quoted phrase is its words together and in this order, whatever the case or
+//! the ending (`"compressor trips"` is in `the compressor trip`), and `-pump`
+//! leaves `Pumphouse` in. In a very long document a phrase is found in the
+//! first 16,000 words, as far as PostgreSQL keeps word positions; an excluded
+//! single word is found anywhere.
 
 use attome_core::Filter;
 
@@ -60,14 +57,14 @@ pub struct ParsedQuery {
     /// treated as free text, exactly like the routing rules in `router.rs`
     /// pin a fixed evaluation order rather than let the last write win.
     pub entity_filter: Option<String>,
-    /// Quoted spans (`"exact phrase"`). Also folded into `free_text` — see
-    /// the module doc — so a phrase still contributes to lexical scoring in
-    /// the existing legs, and is *additionally* required to appear verbatim
-    /// (case-insensitively) in the candidate's title/subtitle.
+    /// Quoted spans (`"exact phrase"`). Also folded into `free_text`, so a
+    /// phrase still contributes to lexical scoring in the existing legs, and
+    /// *additionally* required, its words together and in order, in the
+    /// candidate's title or text — see the module doc.
     pub required_phrases: Vec<String>,
     /// `-word` / `-"phrase"`. Removed from `free_text` entirely (an excluded
     /// term should not itself boost the match) and required *not* to appear
-    /// in the candidate's title/subtitle.
+    /// in the candidate's title or text.
     pub excluded_terms: Vec<String>,
 }
 
@@ -84,12 +81,11 @@ impl ParsedQuery {
     /// shared filter grammar (`attome_core::Filter`), for callers that
     /// want the structured value in that shape (e.g. round-tripping into a
     /// saved search's stored `filters`). Search's own execution path does
-    /// **not** consume this — see the module doc for why entity filtering is
-    /// applied as a plain in-memory comparison, not a query — this exists so
-    /// a DSL-derived filter is expressed once, in the platform's one shared
-    /// filter type, wherever something other than search's own fused
-    /// statement wants it (guidelines §1: no new enforcement path, no
-    /// second representation of the same value either).
+    /// **not** consume this: it limits each leg to the named entity
+    /// (`legs::Within`). This exists so a DSL-derived filter is expressed once,
+    /// in the platform's one shared filter type, wherever something other than
+    /// search's own fused statement wants it (guidelines §1: no new
+    /// enforcement path, no second representation of the same value either).
     pub fn entity_filter_as_filter(&self) -> Option<Filter> {
         self.entity_filter.as_ref().map(|value| Filter {
             field: "entity_logicalname".to_owned(),

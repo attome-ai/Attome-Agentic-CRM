@@ -18,7 +18,6 @@ import {
   SearchService,
   formatTotal,
   groupHits,
-  isRelaxed,
 } from '../search.service';
 
 /** Everything a later interaction report (TODO-021) needs, captured as it happens. */
@@ -47,10 +46,11 @@ export const MIN_QUERY_LENGTH = 2;
  * one, so it reliably survives development and ships.
  *
  * **The result set says when it is approximate.** Two separate signals:
- * `relaxed()` when every hit came from fuzzy matching alone, and the total,
- * which renders `at_least` as "500+" and never as a bare number. A user who
- * typed a name and got a near match with no marker will read it as exact and
- * act on the wrong record.
+ * `relaxed()` when nothing has every word that was typed, so the hits are only
+ * the closest, and the total, which renders `at_least` as "500+" and never as a
+ * bare number. A user who typed a name and got a near match with no marker will
+ * read it as exact and act on the wrong record. Per-hit badges are not a
+ * substitute: the reflex is to click the first row, not to read it.
  *
  * **`degraded[]` is shown, never swallowed.** A result set silently missing a
  * leg looks exactly like "no more matches", which is indistinguishable from a
@@ -98,11 +98,11 @@ export class OmniSearchComponent {
   readonly active = signal(-1);
   readonly flat = signal<SearchHit[]>([]);
   readonly degraded = signal<string[]>([]);
+  readonly relaxed = signal(false);
   readonly totalLabel = signal('');
   private readonly impressionId = signal<string | null>(null);
 
   readonly groups = computed<HitGroup[]>(() => groupHits(this.flat()));
-  readonly relaxed = computed(() => isRelaxed(this.flat()));
   readonly activeId = computed(() => (this.active() >= 0 ? `omni-opt-${this.active()}` : null));
 
   private readonly typed = new Subject<string>();
@@ -133,12 +133,14 @@ export class OmniSearchComponent {
         if (!response) {
           this.flat.set([]);
           this.degraded.set([]);
+          this.relaxed.set(false);
           this.totalLabel.set('');
           this.impressionId.set(null);
           return;
         }
         this.flat.set(response.items ?? []);
         this.degraded.set(response.degraded ?? []);
+        this.relaxed.set(response.relaxed ?? false);
         this.totalLabel.set(formatTotal(response.total));
         this.impressionId.set(response.impression_id ?? null);
         this.active.set(-1);

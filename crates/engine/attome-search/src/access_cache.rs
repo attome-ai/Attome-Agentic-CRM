@@ -269,8 +269,8 @@ mod tests {
     }
 
     /// Audience and page are part of the key. An agent and a human issuing the
-    /// same query get different result sets (different ceiling, floor, and
-    /// limit), and serving one the other's would be wrong in both directions.
+    /// same query get different result sets (different ceiling and limit), and
+    /// serving one the other's would be wrong in both directions.
     #[test]
     fn audience_and_page_are_part_of_the_results_key() {
         let c = ctx(Uuid::now_v7(), 1);

@@ -18,11 +18,28 @@ use crate::lang::{normalize_ar, stem_ar, stem_en};
 /// the column is written once per indexed record.
 pub const CONTENT_HASH_LEN: usize = 16;
 
+/// The version of the word rules in [`index_text`] and [`TSV_SQL`], stored on
+/// every indexed row (`text_version`).
+///
+/// **Raise it whenever either one changes what it produces.** A row's words
+/// and a query's words must come from the same rules, and a row is otherwise
+/// written again only when its record changes: without this, a record nobody
+/// edits would keep words the queries no longer ask for. The drain rewrites
+/// the rows below the current version in the background ([`crate::refresh`]).
+///
+/// 1: words are cut at every character that is not a letter or a digit, and a
+/// title's words are stemmed like its text's and rank above them.
+pub const TEXT_VERSION: i16 = 1;
+
 /// One record, projected into what the index stores.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectedRow {
     pub title: String,
+    /// The title folded but not stemmed: what prefix and typo matching read,
+    /// where the letters themselves are compared.
     pub title_norm: String,
+    /// The title's words prepared like the text's, for the `tsvector`.
+    pub title_indexed: String,
     pub subtitle: Option<String>,
     /// The original body, kept verbatim for `ts_headline` — a snippet built
     /// from normalized, stemmed text would show the user mangled words.
@@ -46,31 +63,132 @@ pub struct ProjectedRow {
 /// the input, and the margin costs nothing worth measuring.
 pub const MAX_INDEXED_BODY_BYTES: usize = 512 * 1024;
 
-/// Normalizes and stems one field's text for the index.
+/// Prepares text for the index, or a query for matching it: normalizes it,
+/// cuts it into words and stems each one.
 ///
-/// **Both steps, in this order, from the same functions the query path uses.**
-/// A field normalized but not stemmed — or stemmed with a different stemmer —
+/// **Every text and every query goes through this one function.** A field
+/// normalized but not stemmed — or stemmed with a different stemmer —
 /// produces lexemes the query never generates, and the record silently stops
 /// matching ordinary words. `lang`'s module doc has the long version.
+///
+/// Words are cut here, at every character that is not a letter or a digit,
+/// rather than left to PostgreSQL's parser. The parser reads `BH-204` as the
+/// word `bh` and the *signed number* `-204`, keeps `m.ali@example.com` whole,
+/// and cuts the comma off `scanners,` only after the stemmer has met a word
+/// that did not end in `s`. Cut first, a word reads the same wherever it
+/// stands.
+///
+/// Raise [`TEXT_VERSION`] when the result changes for any text.
 pub fn index_text(raw: &str) -> String {
-    normalize_ar(raw)
-        .split_whitespace()
-        .map(|token| {
-            // Arabic and Latin tokens take different stemmers, decided per
-            // token rather than per field: mixed Arabic/English inside one
+    split_words(&normalize_ar(raw))
+        .iter()
+        .map(|word| {
+            // Arabic and Latin words take different stemmers, decided per
+            // word rather than per field: mixed Arabic/English inside one
             // value is the GCC norm, so a per-field language guess would be
             // wrong for a large share of real records.
-            if token.chars().any(is_arabic) {
-                stem_ar(token)
+            if word.chars().any(is_arabic) {
+                stem_ar(word)
             } else {
-                stem_en(token)
+                stem_en(word)
             }
         })
         .collect::<Vec<_>>()
         .join(" ")
 }
 
-fn is_arabic(c: char) -> bool {
+/// The words of a question that say what it is about, each prepared like the
+/// index and named once ([`content_words`]).
+pub(crate) fn content_terms(question: &str) -> Vec<String> {
+    content_words(question)
+        .into_iter()
+        .map(|word| word.stemmed)
+        .collect()
+}
+
+/// A word of a question, in the two forms it is looked up in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ContentWord {
+    /// As it is written, normalized like a title ([`normalize_ar`]).
+    pub normalized: String,
+    /// Prepared like the index ([`index_text`]). A word with a hyphen or a dot
+    /// in it is several here, in one string.
+    pub stemmed: String,
+}
+
+/// The words of a question that say what it is about, each named once.
+/// Function words (`which`, `the`, `في`) are left out before stemming, because
+/// the list holds words as they are written: with them in, "any of these
+/// words" matches nearly everything.
+pub(crate) fn content_words(question: &str) -> Vec<ContentWord> {
+    let mut words: Vec<ContentWord> = Vec::new();
+    for word in normalize_ar(question).split_whitespace() {
+        let bare = word.trim_matches(|c: char| !c.is_alphanumeric());
+        if crate::telemetry::is_function_word(bare) {
+            continue;
+        }
+        let stemmed = index_text(word);
+        if !stemmed.is_empty() && !words.iter().any(|known| known.stemmed == stemmed) {
+            words.push(ContentWord {
+                normalized: bare.to_owned(),
+                stemmed,
+            });
+        }
+    }
+    words
+}
+
+/// The words of a normalized text: its runs of letters and digits, without
+/// the `s` of a possessive (`Levi's` is found as `levi`, like `Levis`).
+fn split_words(normalized: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    // Whether the word being read follows an apostrophe that ended another.
+    let mut possessive = false;
+    for ch in normalized.chars().chain(std::iter::once(' ')) {
+        if ch.is_alphanumeric() {
+            word.push(ch);
+        } else if !is_invisible(ch) {
+            let ended = !word.is_empty();
+            if possessive && word == "s" {
+                word.clear();
+            } else if ended {
+                words.push(std::mem::take(&mut word));
+            }
+            possessive = ended && matches!(ch, '\'' | '\u{2019}');
+        }
+    }
+    words
+}
+
+/// A character that prints nothing and is no gap between words: a combining
+/// accent, a zero-width space or joiner, a text direction mark, a soft
+/// hyphen. Text copied from a document or a right-to-left page carries them
+/// inside words.
+fn is_invisible(ch: char) -> bool {
+    matches!(ch,
+        '\u{0300}'..='\u{036F}'
+        | '\u{00AD}'
+        | '\u{200B}'..='\u{200F}'
+        | '\u{202A}'..='\u{202E}'
+        | '\u{2060}'..='\u{2064}'
+        | '\u{2066}'..='\u{2069}'
+        | '\u{FEFF}'
+    )
+}
+
+/// The `tsvector` of a record, for a statement that reads its
+/// [`title_indexed`](ProjectedRow::title_indexed) and
+/// [`body_indexed`](ProjectedRow::body_indexed) as columns of `u`.
+///
+/// **Every writer of `search_index.tsv` uses it.** The title's words carry
+/// weight A and the text's weight B, so a record named after a word ranks
+/// above one that mentions it.
+pub const TSV_SQL: &str = "\
+    setweight(to_tsvector('attome_search', coalesce(u.title_indexed, '')), 'A') || \
+    setweight(to_tsvector('attome_search', coalesce(u.body_indexed, '')), 'B')";
+
+pub(crate) fn is_arabic(c: char) -> bool {
     matches!(c, '\u{0600}'..='\u{06FF}' | '\u{0750}'..='\u{077F}' | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
 }
 
@@ -131,6 +249,7 @@ pub fn project(
     exact_keys: Vec<String>,
 ) -> ProjectedRow {
     let title_norm = normalize_ar(title);
+    let title_indexed = index_text(truncate_for_index(title));
     let body_indexed = index_text(truncate_for_index(body));
     let normalized_keys: Vec<String> = exact_keys.iter().map(|k| normalize_ar(k)).collect();
 
@@ -144,6 +263,7 @@ pub fn project(
     ProjectedRow {
         title: title.to_owned(),
         title_norm,
+        title_indexed,
         subtitle: subtitle.map(str::to_owned),
         body_display: body.to_owned(),
         body_indexed,
@@ -223,6 +343,59 @@ mod tests {
         // Mixed, each half handled by the right stemmer — the GCC norm, not
         // an edge case.
         assert_eq!(index_text("الشركة Invoices"), "شركه invoice");
+    }
+
+    /// Words are cut before they are stemmed, and at every character that is
+    /// not a letter or a digit: a word reads the same beside a comma, inside
+    /// a hyphenated code or in an address.
+    #[test]
+    fn words_are_cut_at_punctuation_before_stemming() {
+        for (text, words) in [
+            ("Zebra scanners, printers.", "zebra scanner printer"),
+            ("Depot BH-204 Hidd", "depot bh 204 hidd"),
+            ("CR-90017-3", "cr 90017 3"),
+            ("m.ali@example.com", "m ali example com"),
+            (
+                "https://acme.example/orders?id=7",
+                "http acme example order id 7",
+            ),
+            ("(الشركات)", "شرك"),
+            ("شركة/مؤسسة", "شركه مءسسه"),
+            ("3.5%", "3 5"),
+            ("--", ""),
+        ] {
+            assert_eq!(index_text(text), words, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_possessive_is_the_name_itself() {
+        assert_eq!(index_text("Levi's"), "levi");
+        assert_eq!(index_text("Levi\u{2019}s jeans"), index_text("Levis jean"));
+        // An `s` that stands alone is a letter of a code, not an ending.
+        assert_eq!(index_text("Model S"), "model s");
+        assert_eq!(index_text("O'Brien"), "o brien");
+        assert_eq!(index_text("the clients' list"), "the client list");
+    }
+
+    /// Characters nobody can see do not cut a word in two.
+    #[test]
+    fn invisible_characters_do_not_split_words() {
+        assert_eq!(index_text("\u{200F}شر\u{200D}كة"), index_text("شركة"));
+        assert_eq!(index_text("ware\u{00AD}house"), "warehouse");
+        assert_eq!(index_text("cafe\u{0301}"), "cafe");
+    }
+
+    /// The title is prepared like the text. It once kept its plurals while
+    /// the query lost them, so a company named "Logistics" was not found by
+    /// its own name.
+    #[test]
+    fn a_title_is_prepared_like_the_text() {
+        for title in ["Gulf Falcon Logistics", "شركة المنامة للتجارة"] {
+            let row = project(title, None, title, vec![]);
+            assert_eq!(row.title_indexed, row.body_indexed);
+            assert_eq!(row.title_indexed, index_text(title));
+        }
     }
 
     /// Titles keep their original form for display and get a normalized twin

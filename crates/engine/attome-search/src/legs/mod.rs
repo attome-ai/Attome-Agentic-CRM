@@ -33,10 +33,17 @@ use sqlx::{Postgres, QueryBuilder};
 /// PostgreSQL does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LegPhase {
-    /// Runs in the first statement: everything that needs no embedding.
+    /// Runs in the first statement, for every search.
     Immediate,
-    /// Runs in the second, after the query embedding is available.
-    AfterEmbedding,
+    /// Runs in a second statement, and only when no record has the query
+    /// itself: looks for what comes closest to it.
+    Closest,
+    /// Runs last, in a statement of its own, and only for what may be misspelt
+    /// ([`crate::routes::spelling_legs`]): looks for titles spelt like it.
+    /// Apart from [`Closest`](Self::Closest) because it depends on what that
+    /// found, and because a statement that runs out of time takes everything
+    /// in it along.
+    Spelling,
 }
 
 /// How completely a leg ran. Degradation is **reported to the caller**, never
@@ -75,6 +82,25 @@ pub trait SqlLeg: Send + Sync {
 
     fn phase(&self) -> LegPhase;
 
+    /// The most matches this leg scores, for a leg whose words can match a
+    /// large part of the index. Counted after visibility, so a caller who sees
+    /// little loses nothing; past it a word is too common to rank by anyway.
+    /// `None` scores every match.
+    fn candidate_cap(&self) -> Option<i64> {
+        None
+    }
+
+    /// How much a place in this leg's list counts when lists are fused.
+    fn weight(&self) -> f64 {
+        1.0
+    }
+
+    /// The leg this one is a second try for: it has a use only when that one
+    /// found nothing the caller may see. `None` when it depends on no other.
+    fn second_try_for(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Pushes this leg's candidate-selecting SQL.
     ///
     /// **The builder arrives with nothing applied and leaves with the leg's
@@ -83,6 +109,64 @@ pub trait SqlLeg: Send + Sync {
     /// duplicating an enforcement point, which is the drift invariant I-1
     /// exists to prevent.
     fn push_candidates(&self, qb: &mut QueryBuilder<'_, Postgres>);
+}
+
+/// A leg that looks among the records of some entities only.
+///
+/// The limit is part of the leg and not a filter over what it found, because a
+/// leg stops at its ceiling: records of other entities would take the places
+/// of the ones asked for, and push down the score of those that are left.
+pub struct Within {
+    pub leg: Box<dyn SqlLeg>,
+    pub entities: Vec<String>,
+}
+
+impl std::fmt::Debug for Within {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Within").finish_non_exhaustive()
+    }
+}
+
+impl SqlLeg for Within {
+    fn id(&self) -> &'static str {
+        self.leg.id()
+    }
+    fn phase(&self) -> LegPhase {
+        self.leg.phase()
+    }
+    fn candidate_cap(&self) -> Option<i64> {
+        self.leg.candidate_cap()
+    }
+    fn weight(&self) -> f64 {
+        self.leg.weight()
+    }
+    fn second_try_for(&self) -> Option<&'static str> {
+        self.leg.second_try_for()
+    }
+    fn push_candidates(&self, qb: &mut QueryBuilder<'_, Postgres>) {
+        self.leg.push_candidates(qb);
+        qb.push(" AND t.entity_logicalname = ANY(");
+        qb.push_bind(self.entities.clone());
+        qb.push("::text[])");
+    }
+}
+
+/// Sets what the legs' statements need of the transaction they run in: the time
+/// each of them may take, and how alike two words have to be for `%>` to match
+/// them ([`stage1::SHARED_SPELLING`]). One round trip for both.
+pub async fn set_limits(
+    tx: &mut sqlx::PgConnection,
+    statement_timeout_ms: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "SELECT set_config('statement_timeout', $1, true), \
+         set_config('pg_trgm.word_similarity_threshold', $2, true)",
+    )
+    .bind(statement_timeout_ms.to_string())
+    .bind(stage1::SHARED_SPELLING.to_string())
+    .execute(tx)
+    .await?;
+    Ok(())
 }
 
 /// Pushes one leg as a CTE, with visibility applied.
@@ -238,6 +322,57 @@ mod tests {
             sql.find("WHERE t.corpus").unwrap() < sql.find("AND EXISTS").unwrap(),
             "the fragment must land inside the leg's own WHERE: {sql}"
         );
+    }
+
+    /// A leg limited to some entities is the same leg in every other way, and
+    /// its limit stands inside the leg's own `WHERE` with the fragment.
+    #[test]
+    fn a_limited_leg_keeps_its_visibility_and_everything_else() {
+        struct Heavy;
+        impl SqlLeg for Heavy {
+            fn id(&self) -> &'static str {
+                "test.heavy"
+            }
+            fn phase(&self) -> LegPhase {
+                LegPhase::Closest
+            }
+            fn candidate_cap(&self) -> Option<i64> {
+                Some(7)
+            }
+            fn weight(&self) -> f64 {
+                3.0
+            }
+            fn second_try_for(&self) -> Option<&'static str> {
+                Some("test.light")
+            }
+            fn push_candidates(&self, qb: &mut QueryBuilder<'_, Postgres>) {
+                WellBehavedLeg.push_candidates(qb);
+            }
+        }
+        let c = ctx();
+        let map = access_map();
+        let vis = PolymorphicVisibility::new(&c, &map, &HashSet::new(), None);
+        let leg = Within {
+            leg: Box::new(Heavy),
+            entities: vec!["account'; DROP TABLE x; --".into()],
+        };
+        assert_eq!(
+            (leg.id(), leg.phase(), leg.candidate_cap(), leg.weight()),
+            ("test.heavy", LegPhase::Closest, Some(7), 3.0)
+        );
+        assert_eq!(leg.second_try_for(), Some("test.light"));
+        census(&[&leg], &vis, "t.entity_logicalname", "t.record_id")
+            .expect("a limited leg carries visibility like any other");
+
+        let mut qb: QueryBuilder<Postgres> = QueryBuilder::new("");
+        push_leg(&mut qb, &leg, &vis, "t.entity_logicalname", "t.record_id");
+        let sql = qb.into_sql();
+        let limit = sql
+            .find(" AND t.entity_logicalname = ANY(")
+            .expect("the limit");
+        assert!(sql.find(" WHERE ").unwrap() < limit, "{sql}");
+        assert!(limit < sql.find(" AND EXISTS").unwrap(), "{sql}");
+        assert!(!sql.contains("DROP TABLE"), "names are bound: {sql}");
     }
 
     #[test]

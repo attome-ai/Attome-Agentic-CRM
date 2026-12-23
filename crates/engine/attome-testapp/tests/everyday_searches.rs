@@ -1,0 +1,688 @@
+//! The searches people make every day, each made twice: by a person in the
+//! search box, and by the assistant through its own tool.
+//!
+//! A search names one record and has to put it among the first three results.
+//! The data is made up and goes in as a user's does: records through the record
+//! API, then the indexer. So this covers what the tests of the parts cannot:
+//! that a record saved in the ordinary way is found by what people type, by
+//! both, whichever part of search finds it.
+//!
+//! What does not work yet is in [`NOT_YET`] with the reason, and has to keep
+//! failing. This file says what search can do today, no more and no less.
+
+#![recursion_limit = "512"]
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test helpers: a failed setup step should panic with its message"
+)]
+
+use std::sync::Arc;
+
+use attome_ai::context::ActionContext;
+use attome_ai::descriptor::RiskTier;
+use attome_ai::execute::{ActionOutcome, Executors, dispatch};
+use attome_ai::gate::GateInputs;
+use attome_ai::registry::ActionRegistry;
+use attome_config::{AiEnablement, AiSurface};
+use attome_testapp::{TestApp, seed_user};
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+/// How far down the page a record may be: on screen, without scrolling.
+const FIRST_FEW: usize = 3;
+
+const FALCON: &str = "Gulf Falcon Logistics";
+const SADAF: &str = "Sadaf Marine Services";
+const FITNESS: &str = "Average Joe Fitness";
+const MANAMA: &str = "شركة المنامة للتجارة";
+const NORTHWIND: &str = "Northwind Traders";
+const DENTAL: &str = "Pearl Dental Clinic";
+const BAKERY: &str = "Delmon Bakery";
+const PERSON: &str = "Mohammed Hamza";
+const TAX_FORM: &str = "Attachment 7";
+const SECURITY_GUIDE: &str = "Attachment 8";
+const TICKET: &str = "Cold room alarm";
+const DEPOT: &str = "Depot BH-204 Hidd";
+
+/// What people type, and the title of the record they mean.
+const EVERYDAY: &[(&str, &[(&str, &str)])] = &[
+    (
+        "a whole name",
+        &[
+            ("Gulf Falcon Logistics", FALCON),
+            ("Sadaf Marine Services", SADAF),
+            ("Delmon Bakery", BAKERY),
+            ("شركة المنامة للتجارة", MANAMA),
+            ("Mohammed Hamza", PERSON),
+            ("Average Joe Fitness", FITNESS),
+            ("Pearl Dental Clinic", DENTAL),
+        ],
+    ),
+    (
+        "part of a name",
+        &[
+            ("falcon", FALCON),
+            ("Delmon", BAKERY),
+            ("المنامة", MANAMA),
+            ("Sadaf", SADAF),
+            ("Northwind", NORTHWIND),
+        ],
+    ),
+    (
+        "a name with a typo",
+        &[
+            ("Gulf Falcn", FALCON),
+            ("Delmon Bakry", BAKERY),
+            ("Nortwind Traders", NORTHWIND),
+        ],
+    ),
+    (
+        "a name in the other script or language",
+        &[
+            ("محمد", PERSON),
+            ("محمد حمزة", PERSON),
+            ("Manama Trading Company", MANAMA),
+            ("مخبز دلمون", BAKERY),
+        ],
+    ),
+    (
+        "a phone number or an email address",
+        &[
+            ("+12025550142", FALCON),
+            ("2025550142", FALCON),
+            ("m.hamza@example.com", PERSON),
+        ],
+    ),
+    (
+        "a registration number",
+        &[
+            ("CR-90017-3", FALCON),
+            ("CR-44120-1", SADAF),
+            ("CR-70012-2", MANAMA),
+        ],
+    ),
+    (
+        "one or two words inside the record",
+        &[
+            ("Zebra", FALCON),
+            ("Oracle NetSuite", SADAF),
+            ("Muharraq", NORTHWIND),
+        ],
+    ),
+    (
+        "three or more words inside the record",
+        &[("Mina Salman Port", SADAF), ("SAP Business One", FALCON)],
+    ),
+    (
+        "a question",
+        &[
+            ("which customer uses Zebra scanners", FALCON),
+            ("who is located in Muharraq", NORTHWIND),
+            ("customers running Oracle NetSuite", SADAF),
+        ],
+    ),
+    (
+        "text inside a PDF",
+        &[
+            (
+                "cybersecurity framework governance supply chain",
+                SECURITY_GUIDE,
+            ),
+            ("Taxpayer Identification Number", TAX_FORM),
+            ("backup withholding exempt payee", TAX_FORM),
+        ],
+    ),
+    (
+        "text inside a note",
+        &[
+            ("refrigerated warehouse roof leaked", FALCON),
+            ("penalty clause for late shipments", FALCON),
+            ("insurer inspection certificate", FALCON),
+        ],
+    ),
+];
+
+/// The searches of [`EVERYDAY`] that find nothing yet, and what is missing.
+const NOT_YET: &[(&str, &str)] = &[
+    (
+        "محمد حمزة",
+        "the ة a name ends with, which is not written in English",
+    ),
+    (
+        "مخبز دلمون",
+        "one word is a name and the other a translation",
+    ),
+    ("2025550142", "the number is stored with its country code"),
+    (
+        "refrigerated warehouse roof leaked",
+        "notes are not indexed",
+    ),
+    ("penalty clause for late shipments", "notes are not indexed"),
+    ("insurer inspection certificate", "notes are not indexed"),
+];
+
+/// Names with the words that used to go wrong: plurals and "-ing", Arabic
+/// companies, and names with a counting word in them, or inside one of theirs.
+const COMPANIES: &[&str] = &[
+    "Harbour Point Trading",
+    "Coral Reef Holdings",
+    "Silver Dune Foods",
+    "Eastern Gate Motors",
+    "Palm Grove Hotel",
+    "Blue Lagoon Services",
+    "Amber Tower Clinic",
+    "Royal Crescent Properties",
+    "Desert Rose Bakery",
+    "Northern Star Textiles",
+    "مؤسسة الخليج للمقاولات",
+    "مجموعة البحرين العقارية",
+    "مصنع اللؤلؤ للأغذية",
+    "مكتب الرفاع للمحاماة",
+    "عيادة النور الطبية",
+    "مطاعم الديرة الشعبية",
+    "مدرسة المحرق الخاصة",
+    "Discount Office Supplies",
+    "Account Officer Training",
+    "شركة البحر المتوسط",
+    "مجموعة الفارس",
+    "Gulf Group",
+];
+
+/// The app and what the tests search in it.
+struct Office {
+    app: TestApp,
+    /// The number the platform gave [`Office::visit`] under a numbering rule.
+    visit_number: String,
+    /// The title of a record of an entity nobody but its maker knows, in a
+    /// field whose name says nothing about numbers.
+    visit: String,
+}
+
+async fn created(app: &TestApp, path: &str, body: Value) -> Value {
+    let (status, answer) = app.request(Method::POST, path, Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{path}: {answer}");
+    answer
+}
+
+fn id_of(answer: &Value) -> String {
+    answer["id"].as_str().expect("an id").to_owned()
+}
+
+/// A document on `account`, with `text` as what was read out of its file.
+async fn attached(app: &TestApp, account: &str, name: &str, text: &str) {
+    let document = created(
+        app,
+        "/api/v1/attome_document",
+        json!({ "name": name, "entity_name": "account", "record_id": account, "folder": "/" }),
+    )
+    .await;
+    let key = format!("test/{}.pdf", id_of(&document));
+    sqlx::query(
+        "INSERT INTO document_text (file_key, format, content_text) VALUES ($1, 'pdf', $2)",
+    )
+    .bind(&key)
+    .bind(text)
+    .execute(app.db())
+    .await
+    .expect("the file's text");
+    sqlx::query("UPDATE attome_document SET file = $1 WHERE id = $2::uuid")
+        .bind(&key)
+        .bind(id_of(&document))
+        .execute(app.db())
+        .await
+        .expect("the document's file");
+}
+
+/// An entity whose records the platform numbers, with one record: its title
+/// and the number it was given.
+async fn numbered_visit(app: &TestApp) -> (String, String) {
+    let entity = format!("visit_{}", &Uuid::now_v7().simple().to_string()[20..]);
+    let made = created(
+        app,
+        "/api/v1/admin/entities",
+        json!({ "logicalname": entity, "name": entity, "primary_name_attribute": "title" }),
+    )
+    .await;
+    for field in ["title", "tag"] {
+        created(
+            app,
+            &format!("/api/v1/admin/entities/{}/fields", id_of(&made)),
+            json!({ "logicalname": field, "name": field, "field_type": "text" }),
+        )
+        .await;
+    }
+    let registry = attome_core::build_registry(app.db()).await.unwrap();
+    app.state.entities.swap(registry);
+    created(
+        app,
+        "/api/v1/autovalue",
+        json!({
+            "name": "Visit number", "entity_logicalname": entity,
+            "attribute_logicalname": "tag", "format": "VS-{YYYY}-{DDDDD}",
+            "initial_value": 41, "next_value": 41, "reset_scope": "never",
+        }),
+    )
+    .await;
+    let title = "Quarterly walk round".to_owned();
+    let path = format!("/api/v1/{entity}");
+    let visit = created(app, &path, json!({ "title": title })).await;
+    let number: String = sqlx::query_scalar(&format!(
+        "SELECT tag::text FROM {} WHERE id = $1::uuid",
+        attome_core::quote_ident(&entity)
+    ))
+    .bind(id_of(&visit))
+    .fetch_one(app.db())
+    .await
+    .expect("the number the record was given");
+    assert!(number.starts_with("VS-"), "{number}");
+    (title, number)
+}
+
+/// Every change made so far is in the index.
+async fn indexed(app: &TestApp) {
+    attome_testapp::feed_settled(app).await;
+    for _ in 0..500 {
+        match attome_search::drain_tick(&app.state).await.expect("index") {
+            Some(pass) if pass.read == 0 => return,
+            Some(_) => {}
+            // Something else is indexing.
+            None => tokio::time::sleep(std::time::Duration::from_millis(50)).await,
+        }
+    }
+    panic!("the index never caught up");
+}
+
+async fn build() -> Option<Office> {
+    let app = TestApp::start().await?;
+    app.install_packs(&["crm"]).await;
+
+    let falcon = created(
+        &app,
+        "/api/v1/account",
+        json!({
+            "name": FALCON, "cr_number": "CR-90017-3", "phone": "+12025550142",
+            "hq_address": "Building 12, Road 1705, Manama",
+            "technologies": "SAP Business One, Zebra scanners",
+        }),
+    )
+    .await;
+    for account in [
+        json!({
+            "name": SADAF, "cr_number": "CR-44120-1", "hq_address": "Mina Salman Port",
+            "technologies": "Oracle NetSuite",
+        }),
+        json!({ "name": FITNESS, "cr_number": "CR-55501-9" }),
+        json!({
+            "name": MANAMA, "legal_name_en": "Manama Trading Company",
+            "cr_number": "CR-70012-2",
+        }),
+        json!({ "name": NORTHWIND, "hq_address": "Muharraq Industrial Area" }),
+        json!({ "name": DENTAL, "cr_number": "CR-31888-4" }),
+        json!({ "name": BAKERY, "cr_number": "CR-22017-8" }),
+        json!({ "name": DEPOT }),
+    ] {
+        created(&app, "/api/v1/account", account).await;
+    }
+    for name in COMPANIES {
+        created(&app, "/api/v1/account", json!({ "name": name })).await;
+    }
+    created(
+        &app,
+        "/api/v1/contact",
+        json!({ "full_name": PERSON, "email": "m.hamza@example.com" }),
+    )
+    .await;
+    created(
+        &app,
+        "/api/v1/service_ticket",
+        json!({
+            "ticket_number": "CS-2026-00001", "title": TICKET,
+            "description": "The compressor trips after ten minutes and the room warms up.",
+            "requester_id": app.admin.id, "priority": "medium", "status": "new",
+        }),
+    )
+    .await;
+    created(
+        &app,
+        "/api/v1/note",
+        json!({
+            "title": "Call with the operations manager",
+            "entity_name": "account", "record_id": id_of(&falcon),
+            "note_text": "The refrigerated warehouse roof leaked in October, so their insurer \
+                          asked for a new inspection certificate. They want to talk about the \
+                          penalty clause for late shipments.",
+        }),
+    )
+    .await;
+    attached(
+        &app,
+        &id_of(&falcon),
+        SECURITY_GUIDE,
+        "A cybersecurity framework in two parts. The first is governance: who decides, who \
+         reports, and who answers for it. The second is the supply chain, from choosing a \
+         supplier to the last day of the contract.",
+    )
+    .await;
+    attached(
+        &app,
+        &id_of(&falcon),
+        TAX_FORM,
+        "Write your Taxpayer Identification Number in the first box. A payment can be subject \
+         to backup withholding unless the exempt payee box is ticked.",
+    )
+    .await;
+    let (visit, visit_number) = numbered_visit(&app).await;
+    indexed(&app).await;
+    Some(Office {
+        app,
+        visit_number,
+        visit,
+    })
+}
+
+/// The office the tests of this file share. `None` without a test database.
+async fn office() -> Option<&'static Office> {
+    static OFFICE: tokio::sync::OnceCell<Option<Office>> = tokio::sync::OnceCell::const_new();
+    OFFICE.get_or_init(build).await.as_ref()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Who {
+    /// Somebody at the search box.
+    Person,
+    /// The assistant, working for the same user.
+    Assistant,
+}
+
+const BOTH: [Who; 2] = [Who::Person, Who::Assistant];
+
+/// `path` with `query` as its `q`, every byte of it escaped.
+fn search_path(query: &str) -> String {
+    let escaped: String = query.bytes().map(|b| format!("%{b:02X}")).collect();
+    format!("/api/v1/search?q={escaped}")
+}
+
+/// What `who` is told when they look for `query`.
+async fn search(app: &TestApp, who: Who, query: &str) -> Value {
+    if who == Who::Person {
+        let (status, answer) = app.request(Method::GET, &search_path(query), None).await;
+        assert_eq!(status, StatusCode::OK, "{query}: {answer}");
+        return answer;
+    }
+    let user = attome_security::resolve_uncached(app.db(), app.admin.id)
+        .await
+        .unwrap();
+    let outcome = dispatch(
+        &app.state,
+        &ActionRegistry::new(),
+        &Executors::new(),
+        "search.records",
+        &ActionContext::agent(Arc::new(user), RiskTier::Read),
+        &GateInputs {
+            licensed: true,
+            ai: &AiEnablement {
+                enabled: true,
+                chat: true,
+                ..AiEnablement::default()
+            },
+            surface: Some(AiSurface::Chat),
+            external_effects_enabled: false,
+        },
+        &json!({ "query": query }),
+    )
+    .await;
+    match outcome {
+        Ok(ActionOutcome::Completed { result, .. }) => result,
+        other => panic!("{query}: {other:?}"),
+    }
+}
+
+/// The titles in `answer`, best first.
+fn titles(answer: &Value) -> Vec<&str> {
+    answer["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|hit| hit["title"].as_str().unwrap_or("(no title)"))
+        .collect()
+}
+
+/// Makes every search as both, and fails with a line for each that does not go
+/// as expected: found among the first few, or, when it is in [`NOT_YET`], not.
+async fn check(app: &TestApp, searches: &[(&str, &str, &str)]) {
+    let mut wrong = Vec::new();
+    for who in BOTH {
+        for (kind, query, title) in searches {
+            let answer = search(app, who, query).await;
+            let shown = titles(&answer);
+            let found = shown.iter().take(FIRST_FEW).any(|t| t == title);
+            let not_yet = NOT_YET.iter().find(|(q, _)| q == query);
+            match (found, not_yet) {
+                (true, None) | (false, Some(_)) => {}
+                (false, None) => wrong.push(format!(
+                    "{who:?}, {kind}: {query:?} does not find {title:?} but {shown:?}"
+                )),
+                (true, Some((_, why))) => wrong.push(format!(
+                    "{who:?}, {kind}: {query:?} works now, so take it off NOT_YET ({why})"
+                )),
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+// feature: A25
+#[test]
+fn everyday_searches_find_the_record_they_are_about() {
+    attome_testkit::run_shared(async {
+        let Some(office) = office().await else {
+            return;
+        };
+        let searches: Vec<_> = EVERYDAY
+            .iter()
+            .flat_map(|(kind, list)| list.iter().map(|(query, title)| (*kind, *query, *title)))
+            .collect();
+        for (query, _) in NOT_YET {
+            assert!(searches.iter().any(|s| s.1 == *query), "{query}");
+        }
+        check(&office.app, &searches).await;
+    });
+}
+
+/// A name finds its record whatever words it is made of, whole or by its last
+/// two.
+// feature: A25
+#[test]
+fn every_kind_of_company_name_is_found() {
+    attome_testkit::run_shared(async {
+        let Some(office) = office().await else {
+            return;
+        };
+        let ends: Vec<(String, &str)> = COMPANIES
+            .iter()
+            .filter_map(|name| {
+                let words: Vec<&str> = name.split_whitespace().collect();
+                (words.len() > 2).then(|| (words[words.len() - 2..].join(" "), *name))
+            })
+            .collect();
+        let mut searches: Vec<(&str, &str, &str)> = COMPANIES
+            .iter()
+            .map(|name| ("a whole name", *name, *name))
+            .collect();
+        searches.extend(
+            ends.iter()
+                .map(|(end, name)| ("the end of a name", end.as_str(), *name)),
+        );
+        searches.extend([
+            (
+                "part of a name",
+                "account officer",
+                "Account Officer Training",
+            ),
+            (
+                "part of a name",
+                "discount offers",
+                "Discount Office Supplies",
+            ),
+            ("part of a name", "مجموعة", "مجموعة الفارس"),
+            ("part of a name", "مجموعة", "مجموعة البحرين العقارية"),
+            ("another spelling", "Mohamed Hamza", PERSON),
+        ]);
+        check(&office.app, &searches).await;
+    });
+}
+
+/// A record is found by the number it is known by, however it is written, and
+/// that record comes first.
+// feature: A25
+#[test]
+fn a_number_finds_the_record_it_belongs_to() {
+    attome_testkit::run_shared(async {
+        let Some(office) = office().await else {
+            return;
+        };
+        let bare = office.visit_number.replace('-', "");
+        let spaced = office.visit_number.replace('-', " ").to_lowercase();
+        for who in BOTH {
+            for (query, title) in [
+                ("CS-2026-00001", TICKET),
+                ("cs202600001", TICKET),
+                ("cs 2026 00001", TICKET),
+                ("CS-٢٠٢٦-٠٠٠٠١", TICKET),
+                (office.visit_number.as_str(), office.visit.as_str()),
+                (bare.as_str(), office.visit.as_str()),
+                (spaced.as_str(), office.visit.as_str()),
+                ("BH-204", DEPOT),
+            ] {
+                let answer = search(&office.app, who, query).await;
+                assert_eq!(titles(&answer).first(), Some(&title), "{who:?}: {query}");
+                assert!(
+                    answer.get("relaxed").is_none(),
+                    "{who:?}: {query}: {answer}"
+                );
+            }
+            // One that is nowhere is not a typo for another.
+            for query in ["CS-2026-00002", "BH-205"] {
+                let answer = search(&office.app, who, query).await;
+                assert_eq!(titles(&answer), Vec::<&str>::new(), "{who:?}: {query}");
+            }
+        }
+    });
+}
+
+/// Quotes mean these words in this order, and a minus means none of this word,
+/// in the text of a record as much as in its title.
+// feature: A25
+#[test]
+fn quotes_and_exclusions_read_the_whole_record() {
+    attome_testkit::run_shared(async {
+        let Some(office) = office().await else {
+            return;
+        };
+        for who in BOTH {
+            for (query, found) in [
+                ("\"compressor trips\"", true),
+                ("\"trips compressor\"", false),
+                ("compressor \"warms up\"", true),
+                ("compressor", true),
+                ("compressor -trips", false),
+                ("compressor -trip", false),
+                // By word: these letters are inside `compressor`.
+                ("compressor -press", true),
+            ] {
+                let answer = search(&office.app, who, query).await;
+                let shown = titles(&answer);
+                assert_eq!(
+                    shown.contains(&TICKET),
+                    found,
+                    "{who:?}: {query}: {shown:?}"
+                );
+            }
+        }
+    });
+}
+
+/// What is only close says so, and so does a page of results that was asked for
+/// a number. The assistant is told in words as well.
+// feature: A25
+#[test]
+fn an_answer_that_is_not_quite_one_says_so() {
+    attome_testkit::run_shared(async {
+        let Some(office) = office().await else {
+            return;
+        };
+        for who in BOTH {
+            for (query, title, close, counting) in [
+                ("Gulf Falcon Logistics", FALCON, false, false),
+                ("Average Joe Fitness", FITNESS, false, true),
+                ("Nortwind Traders", NORTHWIND, true, false),
+                ("which customer uses Zebra scanners", FALCON, true, false),
+                ("how many customers run Oracle NetSuite", SADAF, true, true),
+            ] {
+                let answer = search(&office.app, who, query).await;
+                let shown = titles(&answer);
+                assert!(
+                    shown.iter().take(FIRST_FEW).any(|t| *t == title),
+                    "{who:?}: {query}: {shown:?}"
+                );
+                assert_eq!(
+                    answer["relaxed"] == json!(true),
+                    close,
+                    "{who:?}: {query}: {answer}"
+                );
+                assert_eq!(
+                    answer["route_hint"]["tool"] == json!("query.execute"),
+                    counting,
+                    "{who:?}: {query}: {answer}"
+                );
+                assert_eq!(
+                    answer["note"].is_string(),
+                    who == Who::Assistant && (close || counting),
+                    "{who:?}: {query}: {answer}"
+                );
+            }
+        }
+    });
+}
+
+/// Nothing above is a way round permissions: someone who may read none of these
+/// records is told, for every search, that there is nothing.
+// feature: A25
+// negative: search
+#[test]
+fn someone_without_access_finds_nothing() {
+    attome_testkit::run_shared(async {
+        let Some(office) = office().await else {
+            return;
+        };
+        let app = &office.app;
+        let outsider = seed_user(app.db(), "everyday-outsider").await;
+        let queries = EVERYDAY
+            .iter()
+            .flat_map(|(_, list)| list.iter().map(|(query, _)| *query))
+            .chain(COMPANIES.iter().copied())
+            .chain([
+                "CS-2026-00001",
+                "BH-204",
+                "\"compressor trips\"",
+                office.visit_number.as_str(),
+            ]);
+        for query in queries {
+            let path = format!("{}&facets=true", search_path(query));
+            let (status, answer) = app
+                .request_as(&outsider.cookie, Method::GET, &path, None)
+                .await;
+            assert_eq!(status, StatusCode::OK, "{query}: {answer}");
+            assert_eq!(titles(&answer), Vec::<&str>::new(), "{query}: {answer}");
+            assert_eq!(
+                answer["total"],
+                json!({ "kind": "exact", "value": 0 }),
+                "{query}: {answer}"
+            );
+            assert_eq!(answer["facets"]["entity"], json!([]), "{query}: {answer}");
+            assert!(answer.get("relaxed").is_none(), "{query}: {answer}");
+        }
+    });
+}

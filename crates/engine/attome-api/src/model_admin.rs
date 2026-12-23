@@ -3077,8 +3077,8 @@ async fn reply_suggestions(
     let record =
         attome_records::entity_crud::read_record(&state, &ctx, &q.entity, q.record_id).await?;
 
-    let indexed: Option<String> = sqlx::query_scalar(
-        "SELECT coalesce(title_norm, '') || ' ' || coalesce(body_indexed, '') \
+    let indexed: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT title_norm, body_indexed \
            FROM search_index \
           WHERE corpus = 'record' AND entity_logicalname = $1 AND record_id = $2",
     )
@@ -3087,8 +3087,16 @@ async fn reply_suggestions(
     .fetch_optional(&state.base.db)
     .await
     .map_err(AppError::internal)?;
-    let case_indexed =
-        indexed.unwrap_or_else(|| reply_suggest::index_text(&record_text(record.data())));
+    // The index keeps a title as it is written; its words are looked up like
+    // the text's.
+    let case_indexed = match indexed {
+        Some((title, body)) => format!(
+            "{} {}",
+            reply_suggest::index_text(&title.unwrap_or_default()),
+            body.unwrap_or_default()
+        ),
+        None => reply_suggest::index_text(&record_text(record.data())),
+    };
 
     ensure_cooked(&state).await?;
     let registry = cooked();

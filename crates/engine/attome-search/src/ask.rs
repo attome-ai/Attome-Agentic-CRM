@@ -10,7 +10,7 @@
 //! the plain search and says why. A question ("who…", "هل…", "…?") also gets
 //! a direct answer from the top [`ANSWER_FROM`] results, through
 //! `search.answer_records`, which reads each as the caller and cites only
-//! those.
+//! those. One that asks how many gets none: ten records cannot say.
 //!
 //! One page only: the query engine pages by cursor, not by page number.
 
@@ -149,7 +149,9 @@ pub async fn ask_search(
             .take(ANSWER_FROM)
             .map(|h| (h.entity_logicalname.clone(), h.record_id))
             .collect();
-        ask.answer = Some(if records.is_empty() {
+        ask.answer = Some(if response.route_hint.is_some() {
+            json!({ "answer": null, "reason": "aggregation" })
+        } else if records.is_empty() {
             json!({ "answer": null, "reason": "not_found" })
         } else {
             asker.answer(state, ctx.clone(), q, &records).await?
@@ -217,6 +219,7 @@ async fn run_filter(
         has_more,
         route: "ask".into(),
         degraded: Vec::new(),
+        relaxed: false,
         route_hint: None,
         impression_id: None,
         limited: false,

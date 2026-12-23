@@ -32,7 +32,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::drain::CONSUMER;
-use crate::project::ProjectedRow;
+use crate::project::{ProjectedRow, TEXT_VERSION, TSV_SQL};
 
 /// Rows loaded per batch.
 ///
@@ -119,6 +119,10 @@ impl Backfill {
         let record_ids: Vec<Uuid> = rows.iter().map(|(id, ..)| *id).collect();
         let titles: Vec<String> = rows.iter().map(|(_, r, ..)| r.title.clone()).collect();
         let title_norms: Vec<String> = rows.iter().map(|(_, r, ..)| r.title_norm.clone()).collect();
+        let titles_indexed: Vec<String> = rows
+            .iter()
+            .map(|(_, r, ..)| r.title_indexed.clone())
+            .collect();
         let subtitles: Vec<Option<String>> =
             rows.iter().map(|(_, r, ..)| r.subtitle.clone()).collect();
         let bodies: Vec<String> = rows
@@ -151,16 +155,16 @@ impl Backfill {
             "INSERT INTO {STAGING_TABLE} \
                 (corpus, entity_logicalname, record_id, title, title_norm, subtitle, \
                  body_display, body_indexed, exact_keys, tsv, organization_ref, \
-                 owner_id, indexed_at, content_hash) \
+                 owner_id, indexed_at, content_hash, text_version) \
              SELECT 'record', $1, u.record_id, u.title, u.title_norm, u.subtitle, \
                     u.body_display, u.body_indexed, \
                     ARRAY(SELECT jsonb_array_elements_text($10::jsonb -> (u.ord - 1)::int)), \
-                    to_tsvector('attome_search', coalesce(u.title_norm, '') || ' ' || coalesce(u.body_indexed, '')), \
-                    u.organization_ref, u.owner_id, NOW(), u.content_hash \
+                    {TSV_SQL}, u.organization_ref, u.owner_id, NOW(), u.content_hash, $13 \
              FROM unnest($2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[], \
-                         $7::text[], $8::uuid[], $9::uuid[], $11::bytea[]) \
+                         $7::text[], $8::uuid[], $9::uuid[], $11::bytea[], $12::text[]) \
                   WITH ORDINALITY AS u(record_id, title, title_norm, subtitle, body_display, \
-                                       body_indexed, organization_ref, owner_id, content_hash, ord)"
+                                       body_indexed, organization_ref, owner_id, content_hash, \
+                                       title_indexed, ord)"
         ))
         .bind(entity_logicalname)
         .bind(&record_ids)
@@ -173,6 +177,8 @@ impl Backfill {
         .bind(&owners)
         .bind(&exact_keys)
         .bind(&hashes)
+        .bind(&titles_indexed)
+        .bind(TEXT_VERSION)
         .execute(db)
         .await
         .map_err(AppError::internal)?;
@@ -201,6 +207,7 @@ impl Backfill {
             ),
             format!("CREATE INDEX ON {STAGING_TABLE} (organization_ref)"),
             format!("CREATE INDEX ON {STAGING_TABLE} (entity_logicalname, source_modifiedon DESC)"),
+            format!("CREATE INDEX ON {STAGING_TABLE} (text_version)"),
             format!(
                 "ALTER TABLE {STAGING_TABLE} ADD PRIMARY KEY (corpus, entity_logicalname, record_id)"
             ),
