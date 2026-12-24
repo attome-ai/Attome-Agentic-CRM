@@ -3,13 +3,17 @@
 //! - `POST /api/v1/{entity}/imports` takes a `multipart/form-data` body: a
 //!   `file` part (CSV or XLSX) and an optional `options` part (JSON:
 //!   `mapping`, `match_mode`, `match_columns`, `all_or_nothing`,
-//!   `triggers_on`, `encoding`, `sheet`, `dry_run`, `schedule`). The file is
-//!   stored and the job staged in the background (202). The same file for
+//!   `triggers_on`, `encoding`, `sheet`, `stage_only`, `dry_run`,
+//!   `schedule`). The file is stored and the job staged in the background
+//!   (202). The same file for
 //!   the same entity finds the job already made for it (200). The upload is
 //!   held to the deployment's request body limit (`http.max_body_bytes`); a
 //!   bigger file comes in as a recurring import's storage source.
 //! - `GET /api/v1/{entity}/imports` and `GET .../imports/{id}`: the jobs, an
-//!   administrator's all of them, anyone else's their own.
+//!   administrator's all of them, anyone else's their own;
+//!   `GET /api/v1/admin/imports` lists those of every record type.
+//! - `GET .../imports/{id}/columns`: the file's columns, for matching them to
+//!   fields (`crate::import_columns`).
 //! - `POST .../imports/{id}/dry-run`, `/apply`, `/undo`, `/cancel` queue the
 //!   phase (202). An apply over the entity policy's `approval_over_rows`,
 //!   or one that maps a sensitive attribute while `sensitive_needs_approval`
@@ -24,14 +28,20 @@
 //! records, and when the policy lists `allowed_roles` (role ids) hold one of
 //! them; an administrator always may.
 
+use std::collections::BTreeMap;
+
 use attome_audit::AuditOperation;
 use attome_audit::business::{BusinessEvent, write_business_event_in_tx};
 use attome_audit::security::{MandatoryCategory, SecurityEvent, SecurityTx};
 use attome_core::{AttrInfo, EngineState, Sensitivity};
+use attome_records::import_validate::ImportMapping;
 use attome_security::SecurityContextExt;
 use attome_server::authz::{Authorized, Privilege, SelfService, area};
 use attome_server::security::SecurityContext;
-use attome_types::{AppError, ErrorResponse, OnePageQuery, PaginatedResponse};
+use attome_types::{
+    AppError, DEFAULT_PAGE_SIZE, ErrorResponse, OnePageQuery, PageBase, PageWindow,
+    PaginatedResponse,
+};
 use axum::{
     Json, Router,
     extract::{Multipart, Path, Query, State},
@@ -46,10 +56,18 @@ use sha2::{Digest, Sha256};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
+use crate::import_columns::FieldHeadings;
 use crate::import_jobs::{self, Phase, PhaseJob};
 
 /// One staged import row as the preview reads it.
-type PreviewRowData = (i32, String, Option<String>, Option<Value>, Option<Value>);
+type PreviewRowData = (
+    i32,
+    String,
+    Option<String>,
+    Option<Value>,
+    Option<Value>,
+    Option<Value>,
+);
 
 /// The approval action an import apply waits on.
 pub const ACTION_IMPORT_APPLY: &str = "records.import_apply";
@@ -62,7 +80,7 @@ pub const MAX_PREVIEW: i64 = 200;
 #[serde(deny_unknown_fields)]
 pub struct ImportOptions {
     /// `attome_records::import_validate::ImportMapping`: `columns`,
-    /// `lookups`, `create_missing`.
+    /// `lookups`, `ignore_missing_links`.
     #[serde(default)]
     #[schema(value_type = Option<Object>)]
     pub mapping: Option<Value>,
@@ -76,10 +94,17 @@ pub struct ImportOptions {
     /// Run workflow triggers and notifications for the imported rows.
     #[serde(default)]
     pub triggers_on: bool,
+    /// A CSV file's text encoding, such as `windows-1252`; detected when left
+    /// out. A byte-order mark in the file decides over it.
     #[serde(default)]
     pub encoding: Option<String>,
+    /// The sheet of an XLSX file; the first when left out.
     #[serde(default)]
     pub sheet: Option<String>,
+    /// Stop once the file is read, so that its columns can be matched to
+    /// fields first (`GET .../columns`, then `PATCH` and `POST .../dry-run`).
+    #[serde(default)]
+    pub stage_only: bool,
     /// Stop after validation.
     #[serde(default)]
     pub dry_run: bool,
@@ -152,6 +177,9 @@ pub struct PreviewRow {
     pub mapped: Value,
     #[schema(value_type = Option<Object>)]
     pub error: Option<Value>,
+    /// What the file says for each field with an error, by field; a sensitive
+    /// one's is `"•••"`.
+    pub given: BTreeMap<String, String>,
 }
 
 /// The preview of a job.
@@ -169,6 +197,12 @@ pub struct ImportPreviewQuery {
     /// Rows to show, 1 to 200 (50 by default).
     #[serde(default)]
     pub limit: Option<i64>,
+    /// Only rows with this status, such as `invalid`.
+    #[serde(default)]
+    pub status: Option<String>,
+    /// Only rows that seem to be here already, or to repeat another row.
+    #[serde(default)]
+    pub duplicates: bool,
 }
 
 /// An entity's import policy.
@@ -210,7 +244,7 @@ const JOB_COLUMNS: &str = "id, entity_logicalname, file_name, status, counts, ma
 
 /// The entity's name as the registry spells it, after the caller's create
 /// right and the policy's role list.
-async fn admitted(
+pub(crate) async fn admitted(
     state: &EngineState,
     ctx: &SecurityContext,
     entity: &str,
@@ -240,7 +274,7 @@ async fn admitted(
 
 /// The job `id` of `entity` the caller may see (its own, or any for an
 /// administrator).
-async fn visible_job(
+pub(crate) async fn visible_job(
     state: &EngineState,
     ctx: &SecurityContext,
     entity: &str,
@@ -362,10 +396,16 @@ pub(crate) async fn create_import(
         .mapping
         .clone()
         .unwrap_or_else(|| serde_json::json!({}));
-    let parsed: attome_records::import_validate::ImportMapping =
-        serde_json::from_value(mapping.clone())
-            .map_err(|e| AppError::Validation(format!("mapping: {e}")))?;
+    let parsed: ImportMapping = serde_json::from_value(mapping.clone())
+        .map_err(|e| AppError::Validation(format!("mapping: {e}")))?;
     parsed.check(&attrs)?;
+    if let Some(name) = &options.encoding
+        && crate::import_reader::named_encoding(name).is_none()
+    {
+        return Err(AppError::Validation(format!(
+            "encoding: {name:?} is no text encoding"
+        )));
+    }
     if let Some(schedule) = &options.schedule {
         let schedule: import_jobs::RecurringSchedule = serde_json::from_value(schedule.clone())
             .map_err(|e| AppError::Validation(format!("schedule: {e}")))?;
@@ -465,8 +505,9 @@ pub(crate) async fn create_import(
         &state.base.db,
         Phase::Stage,
         &PhaseJob {
-            job_id,
             dry_run: options.dry_run,
+            stage_only: options.stage_only,
+            ..PhaseJob::whole(job_id)
         },
     )
     .await?;
@@ -532,6 +573,80 @@ pub(crate) async fn list_imports(
     .fetch_one(&state.base.db)
     .await
     .map_err(AppError::internal)?;
+    Ok(Json(PaginatedResponse::new(
+        items,
+        total,
+        window.page,
+        window.page_size,
+    )))
+}
+
+/// Which imports `GET /api/v1/admin/imports` lists.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct AllImportsQuery {
+    /// Only imports into this record type (its logical name).
+    #[serde(default)]
+    pub entity: Option<String>,
+    /// One-based: page 1 is the first page.
+    #[param(minimum = 1)]
+    #[serde(default)]
+    pub page: Option<i64>,
+    /// Rows per page.
+    #[serde(default)]
+    pub page_size: Option<i64>,
+}
+
+/// List the imports of every record type
+///
+/// Newest first; an administrator's are every one, anyone else's their own.
+/// What a move from another system brings in is listed with that move
+/// (`GET /api/v1/admin/migration-projects/{id}/waves`), not here.
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/imports",
+    tag = "import",
+    operation_id = "list_all_imports",
+    params(AllImportsQuery),
+    responses(
+        (status = 200, description = "A page of import jobs", body = PaginatedResponse<ImportJobView>),
+        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
+        (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
+    ),
+    security(("session_cookie" = []), ("api_key" = [])),
+)]
+pub(crate) async fn list_all_imports(
+    State(state): State<EngineState>,
+    ctx: Authorized<Privilege<area::DataModel>>,
+    Query(query): Query<AllImportsQuery>,
+) -> Result<Json<PaginatedResponse<ImportJobView>>, AppError> {
+    let window = PageWindow::resolve(
+        query.page,
+        query.page_size,
+        PageBase::One,
+        DEFAULT_PAGE_SIZE,
+    );
+    let mine = (!ctx.is_admin).then_some(ctx.user_id);
+    let listed = "FROM import_job \
+          WHERE ($1::uuid IS NULL OR created_by = $1) \
+            AND ($2::text IS NULL OR entity_logicalname = $2) \
+            AND COALESCE(counts->>'source', '') <> 'migration'";
+    let items: Vec<ImportJobView> = sqlx::query_as(&format!(
+        "SELECT {JOB_COLUMNS} {listed} ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4"
+    ))
+    .bind(mine)
+    .bind(&query.entity)
+    .bind(window.page_size)
+    .bind(window.offset)
+    .fetch_all(&state.base.db)
+    .await
+    .map_err(AppError::internal)?;
+    let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) {listed}"))
+        .bind(mine)
+        .bind(&query.entity)
+        .fetch_one(&state.base.db)
+        .await
+        .map_err(AppError::internal)?;
     Ok(Json(PaginatedResponse::new(
         items,
         total,
@@ -630,9 +745,8 @@ pub(crate) async fn update_import(
         .mapping
         .clone()
         .unwrap_or_else(|| job.mapping.clone());
-    let parsed: attome_records::import_validate::ImportMapping =
-        serde_json::from_value(mapping.clone())
-            .map_err(|e| AppError::Validation(format!("mapping: {e}")))?;
+    let parsed: ImportMapping = serde_json::from_value(mapping.clone())
+        .map_err(|e| AppError::Validation(format!("mapping: {e}")))?;
     parsed.check(&attrs)?;
     let match_mode = change
         .match_mode
@@ -660,7 +774,7 @@ pub(crate) async fn update_import(
         "UPDATE import_job SET mapping = $2, match_mode = $3, match_columns = $4, \
                 all_or_nothing = $5, triggers_on = $6, \
                 status = CASE WHEN status = 'validated' THEN 'staged' ELSE status END, \
-                row_version = row_version + 1 \
+                counts = counts - 'waits_until', row_version = row_version + 1 \
           WHERE id = $1 AND status IN ('uploaded', 'staged', 'validated') \
          RETURNING {JOB_COLUMNS}"
     ))
@@ -801,6 +915,15 @@ async fn act(
             if job.status != "validated" {
                 return Err(wrong("validate the import (a dry run) before applying it"));
             }
+            // Refused here, while it can still be mended: the apply itself
+            // would end the import.
+            let invalid = job.counts.get("invalid").and_then(Value::as_i64);
+            if let Some(invalid) = invalid.filter(|n| job.all_or_nothing && *n > 0) {
+                return Err(AppError::Validation(format!(
+                    "this import is all or nothing and {invalid} rows are invalid; fix them or \
+                     turn all_or_nothing off"
+                )));
+            }
             (Phase::Apply, false, "validated")
         }
         ImportAction::Undo => {
@@ -877,7 +1000,8 @@ async fn act(
         .map_err(AppError::internal)?;
     } else if matches!(action, ImportAction::DryRun) && job.status == "validated" {
         sqlx::query(
-            "UPDATE import_job SET status = 'staged', row_version = row_version + 1 \
+            "UPDATE import_job SET status = 'staged', counts = counts - 'waits_until', \
+                    row_version = row_version + 1 \
               WHERE id = $1 AND status = 'validated'",
         )
         .bind(job.id)
@@ -901,8 +1025,8 @@ async fn act(
             &state.base.db,
             phase,
             &PhaseJob {
-                job_id: job.id,
                 dry_run,
+                ..PhaseJob::whole(job.id)
             },
         )
         .await?;
@@ -1116,6 +1240,32 @@ pub(crate) async fn import_error_file(
         .into_response())
 }
 
+/// What the file says for each field a row's `error` names; a masked field's
+/// is hidden. Pure.
+fn given_cells(
+    mapping: &ImportMapping,
+    raw: Option<&Value>,
+    error: Option<&Value>,
+    masked: &[String],
+) -> BTreeMap<String, String> {
+    error
+        .and_then(|e| e.get("errors"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.get("field").and_then(Value::as_str))
+        .filter_map(|field| {
+            let cell = raw?.get(mapping.source_of(field)?)?.as_str()?;
+            let shown = if masked.iter().any(|m| m == field) {
+                "•••"
+            } else {
+                cell
+            };
+            (!cell.trim().is_empty()).then(|| (field.to_owned(), shown.to_owned()))
+        })
+        .collect()
+}
+
 /// Preview an import
 ///
 /// A23-T8: the first staged rows as mapped, every sensitive attribute's
@@ -1145,14 +1295,20 @@ pub(crate) async fn preview_import(
     Query(query): Query<ImportPreviewQuery>,
 ) -> Result<Json<ImportPreview>, AppError> {
     let (entity, attrs) = admitted(&state, &ctx, &entity).await?;
-    visible_job(&state, &ctx, &entity, id).await?;
+    let job = visible_job(&state, &ctx, &entity, id).await?;
+    let mapping: ImportMapping = serde_json::from_value(job.mapping).unwrap_or_default();
     let limit = query.limit.unwrap_or(50).clamp(1, MAX_PREVIEW);
     let rows: Vec<PreviewRowData> = sqlx::query_as(
-        "SELECT row_no, status, action, COALESCE(mapped, raw), error FROM import_stage \
-          WHERE job_id = $1 ORDER BY row_no LIMIT $2",
+        "SELECT row_no, status, action, mapped, error, raw FROM import_stage \
+          WHERE job_id = $1 AND ($3::text IS NULL OR status = $3) \
+            AND (NOT $4 OR jsonb_array_length(COALESCE(error->'duplicates', '[]'::jsonb)) > 0 \
+                 OR error->'duplicate_of_row' <> 'null'::jsonb) \
+          ORDER BY row_no LIMIT $2",
     )
     .bind(id)
     .bind(limit)
+    .bind(&query.status)
+    .bind(query.duplicates)
     .fetch_all(&state.base.db)
     .await
     .map_err(AppError::internal)?;
@@ -1161,17 +1317,26 @@ pub(crate) async fn preview_import(
         .filter(|a| is_sensitive(a))
         .map(|a| a.logicalname.clone())
         .collect();
+    // A row not checked yet is shown as the file has it, under its headings.
+    let headings = if rows.iter().any(|row| row.3.is_none()) {
+        FieldHeadings::of(&state, &entity).await?
+    } else {
+        FieldHeadings::default()
+    };
     let rows = rows
         .into_iter()
-        .map(|(row_no, status, action, mapped, error)| {
-            let mut mapped = mapped.unwrap_or(Value::Null);
-            if let Some(object) = mapped.as_object_mut() {
-                for name in &masked {
-                    if let Some(value) = object.get_mut(name)
-                        && !value.is_null()
-                    {
-                        *value = Value::String("•••".into());
-                    }
+        .map(|(row_no, status, action, mapped, error, raw)| {
+            let given = given_cells(&mapping, raw.as_ref(), error.as_ref(), &masked);
+            let checked = mapped.is_some();
+            let mut mapped = mapped.or(raw).unwrap_or(Value::Null);
+            for (name, value) in mapped.as_object_mut().into_iter().flatten() {
+                let hidden = if checked {
+                    masked.contains(name)
+                } else {
+                    headings.names_sensitive(name, &attrs)
+                };
+                if hidden && !value.is_null() {
+                    *value = Value::String("•••".into());
                 }
             }
             PreviewRow {
@@ -1180,6 +1345,7 @@ pub(crate) async fn preview_import(
                 action,
                 mapped,
                 error,
+                given,
             }
         })
         .collect();
@@ -1506,6 +1672,11 @@ pub fn routes() -> Router<EngineState> {
         .route("/api/v1/{entity}/imports/{id}/cancel", post(cancel_import))
         .route("/api/v1/{entity}/imports/{id}/preview", get(preview_import))
         .route(
+            "/api/v1/{entity}/imports/{id}/columns",
+            get(crate::import_columns::import_columns),
+        )
+        .route("/api/v1/admin/imports", get(list_all_imports))
+        .route(
             "/api/v1/{entity}/imports/{id}/errors",
             get(import_error_file),
         )
@@ -1535,15 +1706,7 @@ pub async fn execute_approved_apply(
     .await
     .map_err(AppError::internal)?;
     if moved.rows_affected() == 1 {
-        import_jobs::enqueue(
-            &state.base.db,
-            Phase::Apply,
-            &PhaseJob {
-                job_id,
-                dry_run: false,
-            },
-        )
-        .await?;
+        import_jobs::enqueue(&state.base.db, Phase::Apply, &PhaseJob::whole(job_id)).await?;
     }
     Ok(serde_json::json!({ "job_id": job_id, "queued": moved.rows_affected() == 1 }))
 }
@@ -1553,6 +1716,8 @@ pub async fn execute_approved_apply(
     paths(
         create_import,
         list_imports,
+        list_all_imports,
+        crate::import_columns::import_columns,
         get_import,
         update_import,
         dry_run_import,
@@ -1573,6 +1738,8 @@ pub async fn execute_approved_apply(
         ImportJobView,
         PreviewRow,
         ImportPreview,
+        crate::import_columns::ImportColumn,
+        crate::import_columns::ImportColumns,
         ImportPolicy,
         ImportPolicyView
     ))
@@ -1599,6 +1766,32 @@ mod tests {
         ]});
         let targets = mapped_targets(&mapping, &[]);
         assert_eq!(targets, ["title", "phone", "Full", "first", "last"]);
+    }
+
+    #[test]
+    fn a_refused_row_says_what_the_file_holds() {
+        let mapping: ImportMapping = serde_json::from_value(json!({"columns": [
+            {"source": "Owner", "target": "owner_ref"},
+            {"source": "Tel", "target": "phone"},
+            {"source": "Mail", "target": "email"},
+        ]}))
+        .unwrap();
+        let raw = json!({"Owner": "Sara K.", "Tel": "055", "Mail": " "});
+        let error = json!({"errors": [
+            {"field": "owner_ref", "code": "missing_lookup"},
+            {"field": "phone", "code": "invalid"},
+            {"field": "email", "code": "required"},
+            {"field": "status", "code": "required"},
+        ]});
+        let given = given_cells(&mapping, Some(&raw), Some(&error), &["phone".into()]);
+        assert_eq!(
+            given,
+            BTreeMap::from([
+                ("owner_ref".to_owned(), "Sara K.".to_owned()),
+                ("phone".to_owned(), "•••".to_owned()),
+            ])
+        );
+        assert!(given_cells(&mapping, Some(&raw), None, &[]).is_empty());
     }
 
     #[test]
@@ -1712,15 +1905,7 @@ pub async fn withdraw_import(
     .await?;
     attome_db::tx::commit(tx).await?;
     if outcome == Withdrawn::UndoQueued {
-        import_jobs::enqueue(
-            &state.base.db,
-            Phase::Undo,
-            &PhaseJob {
-                job_id,
-                dry_run: false,
-            },
-        )
-        .await?;
+        import_jobs::enqueue(&state.base.db, Phase::Undo, &PhaseJob::whole(job_id)).await?;
     }
     Ok(outcome)
 }
@@ -1739,9 +1924,8 @@ pub async fn create_rows_import(
 ) -> Result<Uuid, AppError> {
     let (_, entity, attrs, _) =
         attome_records::entity_crud::resolve_entity_from_db(&state.base.db, entity).await?;
-    let parsed: attome_records::import_validate::ImportMapping =
-        serde_json::from_value(mapping.clone())
-            .map_err(|e| AppError::Validation(format!("mapping: {e}")))?;
+    let parsed: ImportMapping = serde_json::from_value(mapping.clone())
+        .map_err(|e| AppError::Validation(format!("mapping: {e}")))?;
     parsed.check(&attrs)?;
     let file_name = file_name_ok(file_name)?;
     let bytes = rows_csv(header, rows).into_bytes();
@@ -1802,14 +1986,11 @@ pub async fn create_rows_import(
     )
     .await?;
     attome_db::tx::commit(tx).await?;
-    import_jobs::enqueue(
-        &state.base.db,
-        Phase::Stage,
-        &PhaseJob {
-            job_id,
-            dry_run: false,
-        },
-    )
-    .await?;
+    // Its wave lets it go on once the records it links to are in.
+    let phase = PhaseJob {
+        stage_only: true,
+        ..PhaseJob::whole(job_id)
+    };
+    import_jobs::enqueue(&state.base.db, Phase::Stage, &phase).await?;
     Ok(job_id)
 }

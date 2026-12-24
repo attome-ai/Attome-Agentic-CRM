@@ -7,7 +7,8 @@
 //! last staged row, so a restart deletes anything staged past the cursor (a
 //! chunk that never committed its cursor) and continues from there.
 //! `import_policy.max_rows` caps the file: a larger one fails the job with
-//! the reason in `counts.error`.
+//! the reason in `counts.error` and, for the screen, `counts.fault`: a `code`
+//! and what it is about.
 //!
 //! The reader parses the whole file in memory (an XLSX is a ZIP that cannot
 //! be read as a stream); the upload size limit bounds it, and the parse runs
@@ -16,7 +17,7 @@
 use attome_core::EngineState;
 use attome_db::DbPool;
 use attome_types::AppError;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::import_reader;
@@ -142,34 +143,48 @@ pub async fn stage_rows(
     Ok(written)
 }
 
-async fn fail_job(db: &DbPool, job_id: Uuid, error: &str) -> Result<(), AppError> {
+/// `error` in words for a program's log, `fault` for the screen: a `code` and
+/// what it is about.
+async fn fail_job(db: &DbPool, job_id: Uuid, error: &str, fault: Value) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE import_job SET status = 'failed', finished_at = now(), \
-                counts = counts || jsonb_build_object('error', $2::text), \
+                counts = counts || jsonb_build_object('error', $2::text, 'fault', $3::jsonb), \
                 row_version = row_version + 1 \
           WHERE id = $1",
     )
     .bind(job_id)
     .bind(error)
+    .bind(fault)
     .execute(db)
     .await
     .map_err(AppError::internal)?;
     Ok(())
 }
 
+/// A job as staging reads it: the entity, its file's key and name, the text
+/// encoding and the sheet chosen for it, its status.
+type StageJob = (
+    String,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    String,
+);
+
 /// Stages job `job_id`'s file (see the module doc). The job must be
 /// `uploaded`; on success it is `staged` with `counts.staged`.
 pub async fn stage(state: &EngineState, job_id: Uuid) -> Result<StageOutcome, AppError> {
     let db = &state.base.db;
-    let job: Option<(String, String, String, Option<String>, String)> = sqlx::query_as(
-        "SELECT entity_logicalname, storage_key, file_name, sheet, status \
+    let job: Option<StageJob> = sqlx::query_as(
+        "SELECT entity_logicalname, storage_key, file_name, encoding, sheet, status \
            FROM import_job WHERE id = $1",
     )
     .bind(job_id)
     .fetch_optional(db)
     .await
     .map_err(AppError::internal)?;
-    let (entity, key, file_name, sheet, status) = job.ok_or(AppError::NotFound)?;
+    let (entity, key, file_name, encoding, sheet, status) = job.ok_or(AppError::NotFound)?;
     if status != "uploaded" {
         return Err(AppError::Conflict("only an uploaded import can be staged"));
     }
@@ -181,7 +196,8 @@ pub async fn stage(state: &EngineState, job_id: Uuid) -> Result<StageOutcome, Ap
         if is_xlsx {
             import_reader::read_xlsx(&bytes, sheet.as_deref()).map(|s| s.rows)
         } else {
-            import_reader::read_csv(&bytes, None)
+            let encoding = encoding.as_deref().and_then(import_reader::named_encoding);
+            import_reader::read_csv(&bytes, encoding)
         }
     })
     .await
@@ -189,12 +205,18 @@ pub async fn stage(state: &EngineState, job_id: Uuid) -> Result<StageOutcome, Ap
     let mut rows = match parsed {
         Ok(rows) => rows,
         Err(e) => {
-            fail_job(db, job_id, &e.to_string()).await?;
+            fail_job(db, job_id, &e.to_string(), e.fault()).await?;
             return Err(AppError::Validation(e.to_string()));
         }
     };
     if rows.is_empty() {
-        fail_job(db, job_id, "the file has no header row").await?;
+        fail_job(
+            db,
+            job_id,
+            "the file has no header row",
+            json!({"code": "no_header"}),
+        )
+        .await?;
         return Err(AppError::Validation("the file has no header row".into()));
     }
     let names = header_names(&rows.remove(0));
@@ -212,7 +234,8 @@ pub async fn stage(state: &EngineState, job_id: Uuid) -> Result<StageOutcome, Ap
             "the file has {} rows; this entity takes at most {max}",
             rows.len()
         );
-        fail_job(db, job_id, &error).await?;
+        let fault = json!({"code": "too_many_rows", "rows": rows.len(), "most": max});
+        fail_job(db, job_id, &error, fault).await?;
         return Err(AppError::Validation(error));
     }
     let staged_now = stage_rows(db, job_id, &names, &rows, STAGE_CHUNK, None).await?;

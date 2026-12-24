@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, booleanAttribute, computed, inject,
 import { RouterLink } from '@angular/router';
 import { ScreenService, TranslatePipe } from '@attome/base';
 import { MenuComponent } from '@attome/base/ui';
+import { MenuService } from '@attome/xrm/core/admin/data';
 import { entityListRoute } from '@attome/xrm/core/entity/data';
 import { actionAllowed } from '@attome/xrm/core/entity/kit';
 import { writeConditions } from '@attome/xrm/core/entity/shared';
@@ -46,6 +47,11 @@ import type { ListQuery } from './list-query';
       }
       @if (!embedded()) {
         <div role="separator"></div>
+        @if (can('create') && menu.offers(imports)) {
+          <a role="menuitem" data-import-link [routerLink]="imports" [queryParams]="{ type: query().entity() }">
+            <i class="las la-upload" aria-hidden="true"></i>{{ 'recordList.import' | translate }}
+          </a>
+        }
         <a role="menuitem" data-bin-link [routerLink]="['/xrm/bin', query().entity()]">
           <i class="las la-trash" aria-hidden="true"></i>{{ 'recycleBin.title' | translate }}
         </a>
@@ -57,6 +63,7 @@ import type { ListQuery } from './list-query';
 export class ListToolsComponent {
   protected readonly files = inject(ListExport);
   protected readonly phone = inject(ScreenService).phone;
+  protected readonly menu = inject(MenuService);
 
   readonly query = input.required<ListQuery>();
   /** The list stands inside a record: fewer things, and a way to the whole page. */
@@ -68,6 +75,8 @@ export class ListToolsComponent {
   /** Whether the headings of a file are in the reader's language; else they are the fields' names, for another program. */
   protected readonly translated = signal(true);
   protected readonly formats = computed<readonly ExportFormat[]>(() => (this.embedded() ? ['xlsx'] : ['xlsx', 'csv', 'parquet']));
+  /** Where records are brought in from a file; the menu offers it to those who may. */
+  protected readonly imports = '/xrm/admin/migration';
   protected readonly isTable = computed(() => this.query().kind() === 'list' && !this.query().asked().split);
 
   protected readonly whole = computed(() => entityListRoute(this.query().entity()));

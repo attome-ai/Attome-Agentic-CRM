@@ -7,9 +7,9 @@
 //!   stores the proposed mapping (`migration_mapping::draft_mapping`
 //!   against the live entity registry), replacing any earlier draft.
 //! - `GET .../model-mapping` reads it, with what in it cannot run.
-//! - `POST .../source-model` reads a source's model from the integration
-//!   system that is the source (`migration_connect`), for a draft; it
-//!   writes nothing.
+//! - `GET /api/v1/admin/migration-sources` lists the integration systems a
+//!   project can read; `POST .../source-model` reads the model of one
+//!   (`migration_connect`), for a draft. Neither writes anything.
 //! - `PUT .../model-mapping` saves the person's edits, refused with 409
 //!   when someone saved since the version they read.
 //!
@@ -17,12 +17,13 @@
 //! project routes (`crate::migration`).
 
 use attome_core::{EngineState, FieldType};
+use attome_integration::connector::adapters::migration_connect;
 use attome_integration::connector::adapters::migration_mapping::{
-    self, ModelMapping, TargetAttribute, TargetEntity,
+    self, MappingProblem, ModelMapping, TargetAttribute, TargetEntity,
 };
 use attome_integration::connector::adapters::migration_source::SourceModel;
 use attome_server::authz::{Authorized, Privilege, area};
-use attome_types::{AppError, ErrorResponse};
+use attome_types::{AppError, ErrorResponse, PaginatedResponse};
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -46,8 +47,18 @@ pub(crate) struct DraftBody {
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct DescribeBody {
     /// The integration system that is the source; its `config.migration`
-    /// names the source's kind.
+    /// names the source's kind. The project's own when left out.
+    #[serde(default)]
+    system: Option<String>,
+}
+
+/// An integration system a project can read.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct MigrationSource {
+    /// Its name, as a project's `source_ref` takes it.
     system: String,
+    /// `salesforce`, `dynamics`, `hubspot`, `zoho` or `odoo`.
+    kind: String,
 }
 
 /// A source's model, as its connector describes it.
@@ -74,7 +85,7 @@ pub(crate) struct MappingDoc {
     mapping: ModelMapping,
     /// What in the mapping cannot run against this deployment's entities
     /// now; empty when it can.
-    problems: Vec<String>,
+    problems: Vec<MappingProblem>,
     updated_at: DateTime<Utc>,
 }
 
@@ -124,27 +135,68 @@ pub(crate) fn targets(state: &EngineState) -> Vec<TargetEntity> {
     out
 }
 
-async fn project_exists(state: &EngineState, id: Uuid) -> Result<(), AppError> {
-    let found: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM migration_project WHERE id = $1 AND is_deleted = false)",
+/// The integration system a request names, else the project's own.
+pub(crate) fn system_of(asked: Option<&str>, project: Option<String>) -> Result<String, AppError> {
+    asked
+        .map(str::to_owned)
+        .or(project)
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            AppError::Validation("system must name the integration system to read".into())
+        })
+}
+
+/// What in the project's `mapping` cannot run now.
+async fn problems_in(
+    state: &EngineState,
+    project_id: Uuid,
+    mapping: &ModelMapping,
+) -> Result<Vec<MappingProblem>, AppError> {
+    // A load that changed the metadata made what the mapping creates.
+    let loaded: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM migration_wave \
+                        WHERE project_id = $1 \
+                          AND (status = 'loaded' OR (counts->>'metadata_steps')::bigint > 0))",
     )
-    .bind(id)
+    .bind(project_id)
     .fetch_one(&state.base.db)
     .await
     .map_err(AppError::internal)?;
-    if found {
-        Ok(())
-    } else {
-        Err(AppError::NotFound)
-    }
+    Ok(migration_mapping::validate_mapping(
+        mapping,
+        &targets(state),
+        loaded,
+    ))
 }
 
-fn doc(state: &EngineState, project_id: Uuid, row: MappingRow) -> Result<MappingDoc, AppError> {
+/// What in the project's stored mapping cannot run now; 404 before one is
+/// drafted.
+pub(crate) async fn problems_of(
+    state: &EngineState,
+    project_id: Uuid,
+) -> Result<Vec<MappingProblem>, AppError> {
+    let mapping: Option<Value> =
+        sqlx::query_scalar("SELECT mapping FROM migration_model_mapping WHERE project_id = $1")
+            .bind(project_id)
+            .fetch_optional(&state.base.db)
+            .await
+            .map_err(AppError::internal)?;
+    let mapping: ModelMapping = serde_json::from_value(mapping.ok_or(AppError::NotFound)?)
+        .map_err(|e| AppError::internal(format!("a stored mapping does not decode: {e}")))?;
+    problems_in(state, project_id, &mapping).await
+}
+
+async fn doc(
+    state: &EngineState,
+    project_id: Uuid,
+    row: MappingRow,
+) -> Result<MappingDoc, AppError> {
     let source_model: SourceModel = serde_json::from_value(row.source_model)
         .map_err(|e| AppError::internal(format!("a stored source model does not decode: {e}")))?;
     let mapping: ModelMapping = serde_json::from_value(row.mapping)
         .map_err(|e| AppError::internal(format!("a stored mapping does not decode: {e}")))?;
-    let problems = migration_mapping::validate_mapping(&mapping, &targets(state));
+    let problems = problems_in(state, project_id, &mapping).await?;
     Ok(MappingDoc {
         project_id,
         row_version: row.row_version,
@@ -206,7 +258,7 @@ pub(crate) async fn draft_model_mapping(
     Path(id): Path<Uuid>,
     Json(body): Json<DraftBody>,
 ) -> Result<Json<MappingDoc>, AppError> {
-    project_exists(&state, id).await?;
+    crate::migration::source_of(&state, id).await?;
     if body.source_model.entities.is_empty() {
         return Err(AppError::Validation(
             "source_model.entities must not be empty".into(),
@@ -258,7 +310,7 @@ pub(crate) async fn draft_model_mapping(
     )
     .await?;
     tx.commit().await.map_err(AppError::internal)?;
-    Ok(Json(doc(&state, id, row)?))
+    Ok(Json(doc(&state, id, row).await?))
 }
 
 /// A project's model mapping
@@ -283,7 +335,7 @@ pub(crate) async fn get_model_mapping(
     _ctx: Authorized<Privilege<area::DataModel>>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<MappingDoc>, AppError> {
-    project_exists(&state, id).await?;
+    crate::migration::source_of(&state, id).await?;
     let row: Option<MappingRow> = sqlx::query_as(
         "SELECT source_model, mapping, row_version, updated_at \
          FROM migration_model_mapping WHERE project_id = $1",
@@ -293,7 +345,7 @@ pub(crate) async fn get_model_mapping(
     .await
     .map_err(AppError::internal)?;
     let row = row.ok_or(AppError::NotFound)?;
-    Ok(Json(doc(&state, id, row)?))
+    Ok(Json(doc(&state, id, row).await?))
 }
 
 /// Save a model mapping
@@ -325,7 +377,7 @@ pub(crate) async fn save_model_mapping(
     Path(id): Path<Uuid>,
     Json(body): Json<SaveBody>,
 ) -> Result<Json<MappingDoc>, AppError> {
-    project_exists(&state, id).await?;
+    crate::migration::source_of(&state, id).await?;
     if body.mapping.entities.len() > MAX_SOURCE_ENTITIES {
         return Err(AppError::Validation(format!(
             "mapping holds more than {MAX_SOURCE_ENTITIES} entities"
@@ -370,7 +422,7 @@ pub(crate) async fn save_model_mapping(
     )
     .await?;
     tx.commit().await.map_err(AppError::internal)?;
-    Ok(Json(doc(&state, id, row)?))
+    Ok(Json(doc(&state, id, row).await?))
 }
 
 /// Describe a migration source
@@ -404,22 +456,49 @@ pub(crate) async fn describe_source(
     Path(id): Path<Uuid>,
     Json(body): Json<DescribeBody>,
 ) -> Result<Json<DescribedSource>, AppError> {
-    project_exists(&state, id).await?;
-    let system = body.system.trim();
-    if system.is_empty() {
-        return Err(AppError::Validation("system must not be empty".into()));
-    }
-    let (kind, source_model) =
-        attome_integration::connector::adapters::migration_connect::describe_named(&state, system)
-            .await?;
+    let project = crate::migration::source_of(&state, id).await?;
+    let system = system_of(body.system.as_deref(), project)?;
+    let (kind, source_model) = migration_connect::describe_named(&state, &system).await?;
     Ok(Json(DescribedSource {
         kind: kind.as_str().to_owned(),
         source_model,
     }))
 }
 
+/// List the systems a migration can read
+///
+/// The integration systems whose `config.migration` names a source, by name.
+/// Administrators only.
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/migration-sources",
+    tag = "admin",
+    responses(
+        (status = 200, description = "The systems, all on one page", body = PaginatedResponse<MigrationSource>),
+        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
+        (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
+    ),
+    security(("session_cookie" = []), ("api_key" = [])),
+)]
+pub(crate) async fn list_sources(
+    State(state): State<EngineState>,
+    _ctx: Authorized<Privilege<area::DataModel>>,
+) -> Result<Json<PaginatedResponse<MigrationSource>>, AppError> {
+    let items: Vec<MigrationSource> = migration_connect::sources(&state)
+        .await?
+        .into_iter()
+        .map(|(system, kind)| MigrationSource {
+            system,
+            kind: kind.as_str().to_owned(),
+        })
+        .collect();
+    let total = items.len() as i64;
+    Ok(Json(PaginatedResponse::new(items, total, 1, total.max(1))))
+}
+
 pub(crate) fn routes() -> Router<EngineState> {
     Router::new()
+        .route("/api/v1/admin/migration-sources", get(list_sources))
         .route(
             "/api/v1/admin/migration-projects/{id}/source-model",
             post(describe_source),
@@ -439,7 +518,8 @@ pub(crate) fn routes() -> Router<EngineState> {
     draft_model_mapping,
     get_model_mapping,
     save_model_mapping,
-    describe_source
+    describe_source,
+    list_sources
 ))]
 struct ApiDocFragment;
 
@@ -456,5 +536,14 @@ mod tests {
         let options = serde_json::json!({ "choices": ["a", { "value": "b", "label": "B" }, 3] });
         assert_eq!(choices_of(Some(&options)), ["a", "b"]);
         assert!(choices_of(None).is_empty());
+    }
+
+    #[test]
+    fn a_request_names_the_system_or_the_project_does() {
+        let project = || Some("Old CRM".to_owned());
+        assert_eq!(system_of(None, project()).unwrap(), "Old CRM");
+        assert_eq!(system_of(Some(" Other "), project()).unwrap(), "Other");
+        assert!(system_of(None, None).is_err());
+        assert!(system_of(Some(" "), project()).is_err());
     }
 }

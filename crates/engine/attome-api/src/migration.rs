@@ -64,10 +64,15 @@ struct CreateProjectBody {
     name: String,
     #[serde(default)]
     description: Option<String>,
+    /// `csv`, `json` or `connector` (another system).
     source_kind: String,
+    /// For a `connector` project, the integration system it reads.
     #[serde(default)]
     source_ref: Option<String>,
-    target_entity: String,
+    /// The entity a file goes into. A `connector` project has none: its model
+    /// mapping names one for each of the source's.
+    #[serde(default)]
+    target_entity: Option<String>,
     #[serde(default)]
     mapping_ref: Option<Uuid>,
     /// Defaults to the caller when omitted.
@@ -91,13 +96,18 @@ struct MigrationProjectRow {
     description: Option<String>,
     source_kind: String,
     source_ref: Option<String>,
-    target_entity: String,
+    /// `null` for a `connector` project.
+    target_entity: Option<String>,
     mapping_ref: Option<Uuid>,
     status: String,
     owner: Uuid,
     created_by: Uuid,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
+    /// The newest wave's status; `null` before the first.
+    load_status: Option<String>,
+    /// When that wave finished, or began while it runs.
+    loaded_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -107,6 +117,8 @@ struct ListProjectsQuery {
     target_entity: Option<String>,
     /// Only this status.
     status: Option<String>,
+    /// Only this kind of source: `csv`, `json` or `connector`.
+    source_kind: Option<String>,
     /// One-based: page 1 is the first page.
     #[param(minimum = 1)]
     page: Option<i64>,
@@ -115,7 +127,11 @@ struct ListProjectsQuery {
 }
 
 const PROJECT_COLUMNS: &str = "id, name, description, source_kind, source_ref, target_entity, \
-     mapping_ref, status, owner, created_by, created_at, updated_at";
+     mapping_ref, status, owner, created_by, created_at, updated_at, \
+     (SELECT w.status FROM migration_wave w WHERE w.project_id = migration_project.id \
+       ORDER BY w.created_at DESC LIMIT 1) AS load_status, \
+     (SELECT COALESCE(w.finished_at, w.started_at, w.created_at) FROM migration_wave w \
+       WHERE w.project_id = migration_project.id ORDER BY w.created_at DESC LIMIT 1) AS loaded_at";
 
 async fn fetch_project(
     db: &attome_db::DbPool,
@@ -130,12 +146,25 @@ async fn fetch_project(
     .map_err(AppError::internal)
 }
 
+/// The integration system project `id` reads, `None` when it names none; 404
+/// without such a project.
+pub(crate) async fn source_of(state: &EngineState, id: Uuid) -> Result<Option<String>, AppError> {
+    sqlx::query_scalar(
+        "SELECT source_ref FROM migration_project WHERE id = $1 AND is_deleted = false",
+    )
+    .bind(id)
+    .fetch_optional(&state.base.db)
+    .await
+    .map_err(AppError::internal)?
+    .ok_or(AppError::NotFound)
+}
+
 /// Validates an (optional) `mapping_ref` against `target_entity` — the same
 /// check `data_mapping_admin::create_mapping` enforces the other direction.
 async fn validate_mapping_ref(
     db: &attome_db::DbPool,
     mapping_ref: Option<Uuid>,
-    target_entity: &str,
+    target_entity: Option<&str>,
 ) -> Result<(), AppError> {
     let Some(mapping_id) = mapping_ref else {
         return Ok(());
@@ -143,9 +172,10 @@ async fn validate_mapping_ref(
     let (mapping_target, _fields) = attome_records::data_mapping::load_mapping(db, mapping_id)
         .await?
         .ok_or_else(|| AppError::Validation("unknown mapping_ref".into()))?;
-    if mapping_target != target_entity {
+    if target_entity != Some(mapping_target.as_str()) {
         return Err(AppError::Validation(format!(
-            "mapping_ref targets entity '{mapping_target}', not this project's '{target_entity}'"
+            "mapping_ref targets entity '{mapping_target}', not this project's '{}'",
+            target_entity.unwrap_or("none")
         )));
     }
     Ok(())
@@ -181,9 +211,31 @@ async fn create_project(
             "source_kind must be csv, json, or connector".into(),
         ));
     }
-    let (_, target_entity, _attrs, _) =
-        entity_crud::resolve_entity(&state, &body.target_entity).await?;
-    validate_mapping_ref(&state.base.db, body.mapping_ref, &target_entity).await?;
+    let source_ref = body
+        .source_ref
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let target_entity = match (body.source_kind.as_str(), &body.target_entity) {
+        ("connector", None) if source_ref.is_none() => {
+            return Err(AppError::Validation(
+                "source_ref must name the integration system to read".into(),
+            ));
+        }
+        ("connector", None) => None,
+        ("connector", Some(_)) => {
+            return Err(AppError::Validation(
+                "a connector project has no target_entity: its model mapping names them".into(),
+            ));
+        }
+        (_, None) => {
+            return Err(AppError::Validation(
+                "target_entity must name the entity the file goes into".into(),
+            ));
+        }
+        (_, Some(name)) => Some(entity_crud::resolve_entity(&state, name).await?.1),
+    };
+    validate_mapping_ref(&state.base.db, body.mapping_ref, target_entity.as_deref()).await?;
 
     let id = Uuid::now_v7();
     let owner = body.owner.unwrap_or(ctx.user_id);
@@ -198,7 +250,7 @@ async fn create_project(
     .bind(body.name.trim())
     .bind(&body.description)
     .bind(&body.source_kind)
-    .bind(&body.source_ref)
+    .bind(source_ref)
     .bind(&target_entity)
     .bind(body.mapping_ref)
     .bind(owner)
@@ -261,10 +313,12 @@ async fn list_projects(
           WHERE is_deleted = false \
             AND ($1::text IS NULL OR target_entity = $1) \
             AND ($2::text IS NULL OR status = $2) \
-          ORDER BY created_at DESC LIMIT $3 OFFSET $4"
+            AND ($3::text IS NULL OR source_kind = $3) \
+          ORDER BY created_at DESC LIMIT $4 OFFSET $5"
     ))
     .bind(&query.target_entity)
     .bind(&query.status)
+    .bind(&query.source_kind)
     .bind(page_size)
     .bind(offset)
     .fetch_all(&state.base.db)
@@ -275,10 +329,12 @@ async fn list_projects(
         "SELECT COUNT(*) FROM migration_project \
           WHERE is_deleted = false \
             AND ($1::text IS NULL OR target_entity = $1) \
-            AND ($2::text IS NULL OR status = $2)",
+            AND ($2::text IS NULL OR status = $2) \
+            AND ($3::text IS NULL OR source_kind = $3)",
     )
     .bind(&query.target_entity)
     .bind(&query.status)
+    .bind(&query.source_kind)
     .fetch_one(&state.base.db)
     .await
     .map_err(AppError::internal)?;
@@ -354,7 +410,12 @@ async fn update_project(
         )));
     }
     if let Some(mapping_ref) = body.mapping_ref {
-        validate_mapping_ref(&state.base.db, Some(mapping_ref), &existing.target_entity).await?;
+        validate_mapping_ref(
+            &state.base.db,
+            Some(mapping_ref),
+            existing.target_entity.as_deref(),
+        )
+        .await?;
     }
 
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
@@ -645,11 +706,11 @@ async fn create_run(
     .map_err(AppError::internal)?;
     let staged_import_entity = staged_import_entity
         .ok_or_else(|| AppError::Validation("unknown staged_import_id".into()))?;
-    if staged_import_entity != project.target_entity {
+    if project.target_entity.as_deref() != Some(staged_import_entity.as_str()) {
         return Err(AppError::Validation(format!(
             "staged import targets entity '{staged_import_entity}', not this project's \
              '{}'",
-            project.target_entity
+            project.target_entity.as_deref().unwrap_or("none")
         )));
     }
 

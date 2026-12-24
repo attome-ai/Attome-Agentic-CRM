@@ -2956,5 +2956,6 @@ export const xrmEnFirst = {
       unfinished: 'This view does not say which field holds the place. Choose it in the view editor.',
       missing: '{count, plural, one {1 record has no place, so it is not on the map.} other {{n} records have no place, so they are not on the map.}}',
     },
+    import: 'Import from a file',
   },
 };

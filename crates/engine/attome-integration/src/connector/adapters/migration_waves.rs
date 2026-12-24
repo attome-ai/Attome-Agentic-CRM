@@ -252,7 +252,8 @@ pub fn load_order(mapping: &ModelMapping) -> Vec<String> {
 
 /// The A23 import mapping of one entity's rows: the key attribute from the
 /// row's `__source_id`, each field to its target, and each lookup to a
-/// migrated entity matched by that entity's key attribute. Pure.
+/// migrated entity matched by that entity's key attribute. A link whose
+/// record is not here (yet) never keeps a row out. Pure.
 pub fn import_mapping(
     entity: &EntityMapping,
     mapping: &ModelMapping,
@@ -293,7 +294,7 @@ pub fn import_mapping(
     ImportMapping {
         columns,
         lookups,
-        create_missing: false,
+        ignore_missing_links: true,
     }
 }
 

@@ -47,6 +47,8 @@ pub mod esign;
 pub mod esign_seal;
 pub mod files;
 pub mod files_scan;
+/// An import file's columns, and the field each seems to fill.
+pub mod import_columns;
 /// A23-T9: an import's row errors as a file to fix and send back.
 pub mod import_error_file;
 /// A23-T7: import phases as durable jobs, and recurring imports.

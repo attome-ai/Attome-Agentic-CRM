@@ -4,10 +4,11 @@
 //! to an existing entity it names (directly or by a common CRM synonym:
 //! `Opportunity`, `deals` and `Potentials` are `opportunity`), or created;
 //! each field is mapped to an attribute of the same name, created, or
-//! skipped when it is the source's own bookkeeping (ids, timestamps);
-//! choice values are matched by name. The person then edits the draft as a
+//! skipped when it is the source's own bookkeeping (ids, timestamps) or a
+//! file (a wave copies a record's files by itself); choice values are
+//! matched by name. The person then edits the draft as a
 //! table (rename, point two fields at one attribute to merge them, skip,
-//! change a created field's type), and [`validate_mapping`] says what in an
+//! change a created field's type), and [`validate_mapping`] names what in an
 //! edited mapping cannot run. Pure: nothing here reads or writes.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -145,14 +146,20 @@ const ENTITY_SYNONYMS: &[(&str, &[&str])] = &[
     ("contact", &["contact", "person", "people"]),
     ("lead", &["lead", "crmlead", "prospect"]),
     ("opportunity", &["opportunity", "deal", "potential"]),
-    ("case", &["case", "ticket", "incident", "helpdeskticket"]),
+    (
+        "service_ticket",
+        &["case", "ticket", "incident", "helpdeskticket"],
+    ),
     (
         "product",
         &["product", "productproduct", "producttemplate", "item"],
     ),
     ("order", &["order", "salesorder", "saleorder"]),
     ("invoice", &["invoice", "accountmove"]),
-    ("task", &["task", "projecttask", "activity"]),
+    (
+        "activity",
+        &["activity", "task", "event", "phonecall", "appointment"],
+    ),
     ("campaign", &["campaign"]),
 ];
 
@@ -298,7 +305,8 @@ fn draft_attribute(field: &SourceField, target: Option<&TargetEntity>) -> Attrib
             normalise(&a.logicalname) == n || normalise(&a.logicalname) == normalise(&field.label)
         })
     });
-    let (action, name, field_type, mismatch) = if SKIPPED_FIELDS.contains(&n.as_str()) {
+    let is_file = matches!(field.attome_type.as_str(), "file" | "image");
+    let (action, name, field_type, mismatch) = if is_file || SKIPPED_FIELDS.contains(&n.as_str()) {
         (
             MapAction::Skip,
             logical_name(&field.name),
@@ -376,9 +384,48 @@ pub fn draft_mapping(source: &SourceModel, targets: &[TargetEntity]) -> ModelMap
     }
 }
 
-/// What in `mapping` cannot run against `targets`, one sentence each; empty
-/// when it can. Pure.
-pub fn validate_mapping(mapping: &ModelMapping, targets: &[TargetEntity]) -> Vec<String> {
+/// Why a mapped entity or field cannot run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MappingFault {
+    /// Mapped to an entity that does not exist here.
+    NoSuchEntity,
+    /// The new entity's name is not a logical name.
+    EntityName,
+    /// The new entity exists here already.
+    EntityExists,
+    /// Another source entity creates the same one.
+    EntityTwice,
+    /// Mapped to a field its entity does not have.
+    NoSuchField,
+    /// The new field's name is not a logical name.
+    FieldName,
+    /// The new field exists on its entity already.
+    FieldExists,
+    /// Another field of this source entity creates the same one.
+    FieldTwice,
+}
+
+/// One entity or field of a mapping that cannot run.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct MappingProblem {
+    /// The source entity.
+    pub source: String,
+    /// Its field; `None` when the entity itself is at fault.
+    pub field: Option<String>,
+    pub fault: MappingFault,
+    /// The name here that it was given.
+    pub target: String,
+}
+
+/// What in `mapping` cannot run against `targets`; empty when it can. Once a
+/// load has run (`loaded`), an entity or field to create that exists is the
+/// one that load created. Pure.
+pub fn validate_mapping(
+    mapping: &ModelMapping,
+    targets: &[TargetEntity],
+    loaded: bool,
+) -> Vec<MappingProblem> {
     let by_name: BTreeMap<&str, &TargetEntity> = targets
         .iter()
         .map(|t| (t.logicalname.as_str(), t))
@@ -387,47 +434,44 @@ pub fn validate_mapping(mapping: &ModelMapping, targets: &[TargetEntity]) -> Vec
     let mut created = BTreeSet::new();
     for e in &mapping.entities {
         let existing = by_name.get(e.target.as_str());
-        match e.action {
+        let fault = match e.action {
             MapAction::Skip => continue,
-            MapAction::Map if existing.is_none() => {
-                problems.push(format!("{}: there is no entity {}", e.source, e.target));
+            MapAction::Map => existing.is_none().then_some(MappingFault::NoSuchEntity),
+            MapAction::Create if !valid_logical_name(&e.target) => Some(MappingFault::EntityName),
+            MapAction::Create if !created.insert(e.target.as_str()) => {
+                Some(MappingFault::EntityTwice)
             }
-            MapAction::Create if !valid_logical_name(&e.target) => {
-                problems.push(format!(
-                    "{}: {} is not a valid entity name",
-                    e.source, e.target
-                ));
+            MapAction::Create => {
+                (existing.is_some() && !loaded).then_some(MappingFault::EntityExists)
             }
-            MapAction::Create if existing.is_some() || !created.insert(e.target.as_str()) => {
-                problems.push(format!(
-                    "{}: the entity {} already exists",
-                    e.source, e.target
-                ));
-            }
-            _ => {}
-        }
+        };
+        problems.extend(fault.map(|fault| MappingProblem {
+            source: e.source.clone(),
+            field: None,
+            fault,
+            target: e.target.clone(),
+        }));
         let mut new_fields = BTreeSet::new();
         for a in &e.attributes {
-            let attr =
-                existing.and_then(|t| t.attributes.iter().find(|x| x.logicalname == a.target));
-            match a.action {
-                MapAction::Skip => {}
-                MapAction::Map if attr.is_none() => problems.push(format!(
-                    "{}.{}: {} has no attribute {}",
-                    e.source, a.source, e.target, a.target
-                )),
-                MapAction::Create if !valid_logical_name(&a.target) => problems.push(format!(
-                    "{}.{}: {} is not a valid attribute name",
-                    e.source, a.source, a.target
-                )),
-                MapAction::Create if attr.is_some() || !new_fields.insert(a.target.as_str()) => {
-                    problems.push(format!(
-                        "{}.{}: {} already has an attribute {}",
-                        e.source, a.source, e.target, a.target
-                    ));
+            let known =
+                existing.is_some_and(|t| t.attributes.iter().any(|x| x.logicalname == a.target));
+            let fault = match a.action {
+                MapAction::Skip => None,
+                MapAction::Map => (!known).then_some(MappingFault::NoSuchField),
+                MapAction::Create if !valid_logical_name(&a.target) => {
+                    Some(MappingFault::FieldName)
                 }
-                _ => {}
-            }
+                MapAction::Create if !new_fields.insert(a.target.as_str()) => {
+                    Some(MappingFault::FieldTwice)
+                }
+                MapAction::Create => (known && !loaded).then_some(MappingFault::FieldExists),
+            };
+            problems.extend(fault.map(|fault| MappingProblem {
+                source: e.source.clone(),
+                field: Some(a.source.clone()),
+                fault,
+                target: a.target.clone(),
+            }));
         }
     }
     problems
@@ -550,7 +594,24 @@ mod tests {
         );
         assert_eq!(vehicle.attributes[0].target, "plate_number");
         assert_eq!(vehicle.attributes[0].action, MapAction::Create);
-        assert!(validate_mapping(&m, &targets()).is_empty());
+        assert!(validate_mapping(&m, &targets(), false).is_empty());
+    }
+
+    // regression: a file field was drafted as a field to fill, which an
+    // import refuses, and with it every record that has a file.
+    #[test]
+    fn mapping_draft_leaves_files_to_the_file_copy() {
+        for kind in ["file", "image"] {
+            assert_eq!(
+                draft_attribute(&field("Contract__c", kind, &[]), None).action,
+                MapAction::Skip,
+                "{kind}"
+            );
+        }
+        assert_eq!(
+            draft_attribute(&field("Contract__c", "text", &[]), None).action,
+            MapAction::Create
+        );
     }
 
     #[test]
@@ -598,18 +659,51 @@ mod tests {
         m.entities[0].attributes[1].target = "nickname".into();
         m.entities[1].target = "opportunity".into();
         m.entities[1].attributes[0].target = "Bad Name".into();
-        let problems = validate_mapping(&m, &targets());
+        let problem = |source: &str, field: Option<&str>, fault, target: &str| MappingProblem {
+            source: source.into(),
+            field: field.map(Into::into),
+            fault,
+            target: target.into(),
+        };
+        let nickname = problem(
+            "Opportunity",
+            Some("Name"),
+            MappingFault::NoSuchField,
+            "nickname",
+        );
+        let bad_name = problem(
+            "Vehicle__c",
+            Some("PlateNumber__c"),
+            MappingFault::FieldName,
+            "Bad Name",
+        );
         assert_eq!(
-            problems,
+            validate_mapping(&m, &targets(), false),
             [
-                "Opportunity.Name: opportunity has no attribute nickname",
-                "Vehicle__c: the entity opportunity already exists",
-                "Vehicle__c.PlateNumber__c: Bad Name is not a valid attribute name",
+                nickname.clone(),
+                problem(
+                    "Vehicle__c",
+                    None,
+                    MappingFault::EntityExists,
+                    "opportunity"
+                ),
+                bad_name.clone(),
             ]
+        );
+        // regression: after a first load everything it had created was
+        // reported as existing already.
+        assert_eq!(validate_mapping(&m, &targets(), true), [nickname, bad_name]);
+        // The same entity created twice stays wrong.
+        let mut twice = m.clone();
+        twice.entities.push(twice.entities[1].clone());
+        assert!(
+            validate_mapping(&twice, &targets(), true)
+                .iter()
+                .any(|p| p.fault == MappingFault::EntityTwice)
         );
         // Two fields into one attribute is a merge, not an error.
         let mut merged = draft_mapping(&fake_model(), &targets());
         merged.entities[0].attributes[4].target = "amount".into();
-        assert!(validate_mapping(&merged, &targets()).is_empty());
+        assert!(validate_mapping(&merged, &targets(), false).is_empty());
     }
 }

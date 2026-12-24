@@ -203,26 +203,25 @@ export const xrmShellRoutes: Routes = [
                 loadComponent: () => import('@attome/xrm/core/admin').then(m => m.RulesManagerComponent),
               },
               {
-                // M17 (Data Migration, D-433) — source -> mapping -> dry run ->
-                // approve -> run -> report, over the existing staged-import
-                // mechanism and this module's migration-project/run admin API.
+                // Records from a file, and the moves from other systems.
                 path: 'migration',
                 providers: [provideLayerCatalog(
                   () => import('@attome/xrm/migration').then(m => m.migrationEn),
                   () => import('@attome/xrm/migration').then(m => m.migrationAr),
                 )],
                 canActivate: [authGuard, layerCatalogsReady],
-                loadComponent: () => import('@attome/xrm/migration').then(m => m.MigrationWizardComponent),
+                loadComponent: () => import('@attome/xrm/migration').then(m => m.ImportsComponent),
               },
               {
-                // A24-T3: a migration project's model mapping.
-                path: 'migration/projects/:id/mapping',
+                // One move from another system.
+                path: 'migration/moves/:id',
                 providers: [provideLayerCatalog(
                   () => import('@attome/xrm/migration').then(m => m.migrationEn),
                   () => import('@attome/xrm/migration').then(m => m.migrationAr),
                 )],
                 canActivate: [authGuard, layerCatalogsReady],
-                loadComponent: () => import('@attome/xrm/migration').then(m => m.MappingComponent),
+                canDeactivate: [keepsUnsavedWork],
+                loadComponent: () => import('@attome/xrm/migration').then(m => m.MoveComponent),
               },
               {
                 // T1-T1 — the Develop start screen.

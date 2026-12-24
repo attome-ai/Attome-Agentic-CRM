@@ -14,14 +14,16 @@
 //!    choice add), each skipped when already in place, recording into an
 //!    automatic changeset;
 //! 3. reads every mapped entity, dependencies first, a page at a time, and
-//!    queues each page as an A23 import (`create_rows_import`) that upserts
+//!    stages each page as an A23 import (`create_rows_import`) that upserts
 //!    by the source's key attribute, so a catch-up updates what the full
-//!    load created and links resolve whichever record arrives first.
+//!    load created.
 //!
-//! The imports validate and apply on their own queue; the wave is `loaded`
-//! once every page is queued. A record a wave creates keeps the source's
-//! owner, creator and creation time (`import_apply`'s migration rows), and
-//! the files are copied once the imports applied (`migration_files`).
+//! The wave is `loaded` once every page is read; a wave that fails before
+//! that has written no record. Its imports then validate and apply one
+//! target entity after the other, and the links that had to wait are set
+//! (`migration_links`). A record a wave creates keeps the source's owner,
+//! creator and creation time (`import_apply`'s migration rows), and the
+//! files are copied last (`migration_files`).
 //!
 //! A24-T5: each import a wave queues is recorded (`migration_wave_import`,
 //! migration 0309). `GET .../waves/{wave_id}/compare` reports, per target
@@ -73,8 +75,10 @@ pub struct WaveJob {
 
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct StartWaveBody {
-    /// The integration system that is the source.
-    system: String,
+    /// The integration system that is the source; the project's own when
+    /// left out.
+    #[serde(default)]
+    system: Option<String>,
     /// The last wave, with the source frozen.
     #[serde(default)]
     cut_over: bool,
@@ -94,14 +98,21 @@ pub(crate) struct WaveRow {
     status: String,
     #[schema(value_type = Object)]
     counts: Value,
+    /// Imports of the wave that have not finished: what was read is still
+    /// being written.
+    unfinished: i64,
     error: Option<String>,
+    created_by: Uuid,
     created_at: DateTime<Utc>,
     started_at: Option<DateTime<Utc>>,
     finished_at: Option<DateTime<Utc>>,
 }
 
 const WAVE_COLUMNS: &str = "id, project_id, system, kind, since, status, counts, error, \
-                            created_at, started_at, finished_at";
+     created_by, created_at, started_at, finished_at, \
+     (SELECT COUNT(*) FROM migration_wave_import w JOIN import_job j ON j.id = w.import_job_id \
+       WHERE w.wave_id = migration_wave.id AND migration_wave.status <> 'rolled_back' \
+         AND j.status NOT IN ('applied', 'failed', 'undone', 'cancelled')) AS unfinished";
 
 fn kind_name(wave: Wave) -> &'static str {
     match wave {
@@ -370,8 +381,8 @@ async fn run_wave_from(
     match loaded {
         Ok(()) => {
             set_status(state, wave_id, "loaded", &counts, None).await?;
-            // Then its files, once the imports it queued have applied.
-            crate::migration_files::queue(state, wave_id, 0, 60).await
+            // Then its imports, their links and its files.
+            crate::migration_files::queue(state, wave_id, 0, 0).await
         }
         Err(e) => {
             let reason = e.to_string();
@@ -494,27 +505,13 @@ async fn load(
     Ok(())
 }
 
-async fn project_exists(state: &EngineState, id: Uuid) -> Result<(), AppError> {
-    let found: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM migration_project WHERE id = $1 AND is_deleted = false)",
-    )
-    .bind(id)
-    .fetch_one(&state.base.db)
-    .await
-    .map_err(AppError::internal)?;
-    if found {
-        Ok(())
-    } else {
-        Err(AppError::NotFound)
-    }
-}
-
 /// Start a migration wave
 ///
 /// Queues the project's next wave: a full load first, then catch-ups of
 /// what changed at the source since the previous wave began; `cut_over`
-/// marks the last. Refused while a wave is queued or running. Administrators
-/// only. Audited.
+/// marks the last. Refused while a wave is queued, running or still being
+/// written, or while the model mapping has a problem. Administrators only.
+/// Audited.
 #[utoipa::path(
     post,
     path = "/api/v1/admin/migration-projects/{id}/waves",
@@ -527,7 +524,7 @@ async fn project_exists(state: &EngineState, id: Uuid) -> Result<(), AppError> {
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
         (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
         (status = 404, description = "No such project, or no model mapping yet", body = ErrorResponse),
-        (status = 409, description = "A wave is already queued or running", body = ErrorResponse),
+        (status = 409, description = "A wave is already queued, running or still being written", body = ErrorResponse),
         (status = 422, description = "Request failed validation", body = ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
@@ -538,20 +535,15 @@ pub(crate) async fn start_wave(
     Path(id): Path<Uuid>,
     Json(body): Json<StartWaveBody>,
 ) -> Result<(StatusCode, Json<WaveRow>), AppError> {
-    project_exists(&state, id).await?;
-    let system = body.system.trim();
-    if system.is_empty() {
-        return Err(AppError::Validation("system must not be empty".into()));
-    }
-    let has_mapping: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM migration_model_mapping WHERE project_id = $1)",
-    )
-    .bind(id)
-    .fetch_one(&state.base.db)
-    .await
-    .map_err(AppError::internal)?;
-    if !has_mapping {
-        return Err(AppError::NotFound);
+    let project = crate::migration::source_of(&state, id).await?;
+    let system = crate::migration_model::system_of(body.system.as_deref(), project)?;
+    if !crate::migration_model::problems_of(&state, id)
+        .await?
+        .is_empty()
+    {
+        return Err(AppError::Validation(
+            "the model mapping cannot run yet: its `problems` name what to change".into(),
+        ));
     }
     let wave_id = Uuid::now_v7();
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
@@ -562,8 +554,15 @@ pub(crate) async fn start_wave(
         .fetch_one(&mut *tx)
         .await
         .map_err(AppError::internal)?;
+    // What an earlier wave read is written first, or it would later take the
+    // place of what this one reads.
     let busy: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM migration_wave WHERE project_id = $1 AND status IN ('queued', 'running'))",
+        "SELECT EXISTS(SELECT 1 FROM migration_wave WHERE project_id = $1 AND status IN ('queued', 'running')) \
+             OR EXISTS(SELECT 1 FROM migration_wave v \
+                         JOIN migration_wave_import w ON w.wave_id = v.id \
+                         JOIN import_job j ON j.id = w.import_job_id \
+                        WHERE v.project_id = $1 AND v.status = 'loaded' \
+                          AND j.status NOT IN ('applied', 'failed', 'undone', 'cancelled'))",
     )
     .bind(id)
     .fetch_one(&mut *tx)
@@ -571,7 +570,7 @@ pub(crate) async fn start_wave(
     .map_err(AppError::internal)?;
     if !locked || busy {
         return Err(AppError::Conflict(
-            "a wave of this project is already queued or running",
+            "a wave of this project is already queued, running or being written",
         ));
     }
     let previous: Option<DateTime<Utc>> = sqlx::query_scalar(
@@ -590,7 +589,7 @@ pub(crate) async fn start_wave(
     ))
     .bind(wave_id)
     .bind(id)
-    .bind(system)
+    .bind(&system)
     .bind(kind_name(wave))
     .bind(wave.since())
     .bind(ctx.user_id)
@@ -647,7 +646,7 @@ pub(crate) async fn list_waves(
     _ctx: Authorized<Privilege<area::DataModel>>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<PaginatedResponse<WaveRow>>, AppError> {
-    project_exists(&state, id).await?;
+    crate::migration::source_of(&state, id).await?;
     let rows: Vec<WaveRow> = sqlx::query_as(&format!(
         "SELECT {WAVE_COLUMNS} FROM migration_wave WHERE project_id = $1 \
           ORDER BY created_at DESC LIMIT {MAX_WAVES_LISTED}"
@@ -665,8 +664,9 @@ pub(crate) async fn list_waves(
     )))
 }
 
-/// Records that `wave_id` queued import `job_id`, in load order. An import
-/// an earlier wave already queued stays that wave's.
+/// Records that `wave_id` queued import `job_id`, in load order. An import an
+/// earlier wave wrote stays that wave's; one that a failed wave only staged
+/// goes on with this one.
 async fn record_import(
     state: &EngineState,
     wave_id: Uuid,
@@ -676,8 +676,11 @@ async fn record_import(
 ) -> Result<(), AppError> {
     let seq = counts.get("imports").and_then(Value::as_i64).unwrap_or(0) as i32;
     sqlx::query(
-        "INSERT INTO migration_wave_import (import_job_id, wave_id, entity, seq) \
-         VALUES ($1, $2, $3, $4) ON CONFLICT (import_job_id) DO NOTHING",
+        "INSERT INTO migration_wave_import AS w (import_job_id, wave_id, entity, seq) \
+         VALUES ($1, $2, $3, $4) \
+         ON CONFLICT (import_job_id) DO UPDATE SET wave_id = EXCLUDED.wave_id, seq = EXCLUDED.seq \
+          WHERE EXISTS (SELECT 1 FROM migration_wave v \
+                         WHERE v.id = w.wave_id AND v.status = 'failed')",
     )
     .bind(job_id)
     .bind(wave_id)
@@ -693,6 +696,8 @@ async fn record_import(
 
 /// Applied rows compared value by value, per entity.
 pub const COMPARE_SAMPLE: i64 = 5;
+/// The imports with refused rows a comparison names, per entity.
+pub const MAX_REFUSED_IMPORTS: i64 = 20;
 
 /// A value as text for comparing what the source sent with what is stored:
 /// trimmed, a list joined with `;`, a number in its shortest form. Pure.
@@ -743,14 +748,26 @@ pub(crate) struct SampleCompare {
     mismatched: Vec<String>,
 }
 
+/// An import of a wave that refused rows or stopped; its own routes say which
+/// rows and why.
+#[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
+pub(crate) struct RefusedImport {
+    id: Uuid,
+    invalid: i64,
+}
+
 /// One target entity of a wave.
 #[derive(Debug, Serialize, ToSchema)]
 pub(crate) struct EntityCompare {
     entity: String,
+    /// Imports that have not finished; what follows still grows.
+    unfinished: i64,
     /// Rows the source sent.
     sent: i64,
-    /// Rows refused by validation.
+    /// Rows that were refused, or not written because their import stopped.
     invalid: i64,
+    /// The imports they are in (at most 20).
+    refused_in: Vec<RefusedImport>,
     created: i64,
     updated: i64,
     /// Created records still live.
@@ -796,9 +813,10 @@ async fn wave_of(
 
 /// Compare a wave with its source
 ///
-/// Per target entity: rows sent, refused, created and updated, created
-/// records still live, and for a sample of applied rows the fields whose
-/// stored value differs from what the source sent. Administrators only.
+/// Per target entity: rows sent, refused (and the imports that refused
+/// them), created and updated, created records still live, and for a sample
+/// of applied rows the fields whose stored value differs from what the
+/// source sent. Administrators only.
 #[utoipa::path(
     get,
     path = "/api/v1/admin/migration-projects/{id}/waves/{wave_id}/compare",
@@ -820,24 +838,40 @@ pub(crate) async fn compare_wave(
     _ctx: Authorized<Privilege<area::DataModel>>,
     Path((id, wave_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<WaveCompare>, AppError> {
-    project_exists(&state, id).await?;
+    crate::migration::source_of(&state, id).await?;
     let (status, _) = wave_of(&state, id, wave_id).await?;
-    let groups: Vec<(String, Vec<Uuid>)> = sqlx::query_as(
-        "SELECT entity, array_agg(import_job_id ORDER BY seq) FROM migration_wave_import \
-          WHERE wave_id = $1 GROUP BY entity ORDER BY min(seq)",
+    let groups: Vec<(String, Vec<Uuid>, i64)> = sqlx::query_as(
+        "SELECT w.entity, array_agg(w.import_job_id ORDER BY w.seq), \
+                COUNT(*) FILTER (WHERE j.status NOT IN ('applied', 'failed', 'undone', 'cancelled')) \
+           FROM migration_wave_import w JOIN import_job j ON j.id = w.import_job_id \
+          WHERE w.wave_id = $1 GROUP BY w.entity ORDER BY min(w.seq)",
     )
     .bind(wave_id)
     .fetch_all(&state.base.db)
     .await
     .map_err(AppError::internal)?;
     let mut entities = Vec::with_capacity(groups.len());
-    for (entity, jobs) in groups {
+    for (entity, jobs, unfinished) in groups {
         let (sent, invalid): (i64, i64) = sqlx::query_as(
-            "SELECT COUNT(*), COUNT(*) FILTER (WHERE status = 'invalid') \
-               FROM import_stage WHERE job_id = ANY($1)",
+            "SELECT COUNT(*), COUNT(*) FILTER (WHERE s.status = 'invalid' \
+                      OR (j.status = 'failed' AND s.status <> 'applied')) \
+               FROM import_stage s JOIN import_job j ON j.id = s.job_id \
+              WHERE s.job_id = ANY($1)",
         )
         .bind(&jobs)
         .fetch_one(&state.base.db)
+        .await
+        .map_err(AppError::internal)?;
+        let refused_in: Vec<RefusedImport> = sqlx::query_as(
+            "SELECT s.job_id AS id, COUNT(*) AS invalid \
+               FROM import_stage s JOIN import_job j ON j.id = s.job_id \
+              WHERE s.job_id = ANY($1) AND (s.status = 'invalid' \
+                    OR (j.status = 'failed' AND s.status <> 'applied')) \
+              GROUP BY s.job_id ORDER BY s.job_id LIMIT $2",
+        )
+        .bind(&jobs)
+        .bind(MAX_REFUSED_IMPORTS)
+        .fetch_all(&state.base.db)
         .await
         .map_err(AppError::internal)?;
         let (created, updated): (i64, i64) = sqlx::query_as(
@@ -855,8 +889,10 @@ pub(crate) async fn compare_wave(
             // The entity is gone: nothing of it is live.
             entities.push(EntityCompare {
                 entity,
+                unfinished,
                 sent,
                 invalid,
+                refused_in,
                 created,
                 updated,
                 live: 0,
@@ -901,8 +937,10 @@ pub(crate) async fn compare_wave(
             .collect();
         entities.push(EntityCompare {
             entity,
+            unfinished,
             sent,
             invalid,
+            refused_in,
             created,
             updated,
             live,
@@ -947,18 +985,19 @@ pub(crate) async fn rollback_wave(
     ctx: Authorized<Privilege<area::DataModel>>,
     Path((id, wave_id)): Path<(Uuid, Uuid)>,
 ) -> Result<(StatusCode, Json<WaveRollback>), AppError> {
-    project_exists(&state, id).await?;
+    crate::migration::source_of(&state, id).await?;
     let (status, created_at) = wave_of(&state, id, wave_id).await?;
     if !matches!(status.as_str(), "loaded" | "failed" | "rolled_back") {
         return Err(AppError::Conflict(
             "only a loaded or failed wave can be rolled back",
         ));
     }
+    // A failed wave wrote no record, so nothing of it stands in the way.
     let blocked: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM migration_wave \
                         WHERE project_id = $1 AND id <> $2 \
                           AND (status IN ('queued', 'running') \
-                               OR (created_at > $3 AND status <> 'rolled_back')))",
+                               OR (created_at > $3 AND status NOT IN ('rolled_back', 'failed'))))",
     )
     .bind(id)
     .bind(wave_id)
@@ -1044,7 +1083,7 @@ pub(crate) fn routes() -> Router<EngineState> {
 #[derive(utoipa::OpenApi)]
 #[openapi(
     paths(start_wave, list_waves, compare_wave, rollback_wave),
-    components(schemas(WaveCompare, EntityCompare, SampleCompare, WaveRollback))
+    components(schemas(WaveCompare, EntityCompare, RefusedImport, SampleCompare, WaveRollback))
 )]
 struct ApiDocFragment;
 

@@ -200,6 +200,26 @@ impl NamedSource {
     }
 }
 
+/// The integration systems a migration can read, by name: those whose
+/// `config.migration` names a source.
+pub async fn sources(state: &EngineState) -> Result<Vec<(String, SourceKind)>, AppError> {
+    // No table for them without the integrations module.
+    if state.entities.load().get("integration_system").is_none() {
+        return Ok(Vec::new());
+    }
+    let systems: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT name, config FROM integration_system \
+          WHERE is_active IS NOT FALSE AND config LIKE '%migration%' ORDER BY name",
+    )
+    .fetch_all(&state.base.db)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(systems
+        .into_iter()
+        .filter_map(|(name, config)| Some((name, settings_of(config.as_deref()).ok()?.kind)))
+        .collect())
+}
+
 /// The model of the source the integration system `system` names.
 pub async fn describe_named(
     state: &EngineState,

@@ -34,6 +34,9 @@ pub const BOM: &str = "\u{feff}";
 /// The column that numbers each row.
 pub const ROW_COLUMN: &str = "attome_row";
 
+/// The columns after the file's own: what is wrong, and room for a note.
+pub const NOTE_COLUMNS: [&str; 2] = ["error", "fix"];
+
 /// Built-in messages by error code: English, Arabic.
 pub const MESSAGES: &[(&str, &str, &str)] = &[
     (
@@ -153,8 +156,7 @@ fn field(text: &str) -> String {
 pub fn header(columns: &[String]) -> String {
     let mut names = vec![ROW_COLUMN.to_owned()];
     names.extend(columns.iter().map(|c| field(c)));
-    names.push("error".into());
-    names.push("fix".into());
+    names.extend(NOTE_COLUMNS.map(str::to_owned));
     format!("{BOM}{}\r\n", names.join(","))
 }
 

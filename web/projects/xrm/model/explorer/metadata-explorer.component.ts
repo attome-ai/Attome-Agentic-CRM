@@ -1,12 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { type ApiError, compareText, LangService, LocalFormat, TranslatePipe } from '@attome/base';
-import { type DataColumn, DataTableComponent, MessageComponent, PageHeaderComponent } from '@attome/base/ui';
+import { type DataColumn, DataTableComponent, MessageComponent, PageHeaderComponent, type PickChoice, PickListComponent } from '@attome/base/ui';
 import { definitionKind, humanise } from '@attome/xrm/core/admin/data';
 import { layerName } from '@attome/xrm/core/generic/components';
 import { EntityNames } from '@attome/xrm/core/shipped-names';
 
-import { type DefinitionChoice, DefinitionListComponent } from '../definition-list.component';
 import { type KindView, ModelService, type ObjectSummary, type Page, titleOf } from '../model.service';
 import { DefinitionViewComponent } from './definition-view.component';
 
@@ -22,7 +21,7 @@ const OWN = new Set(['customer', 'project']);
   selector: 'xrm-metadata-explorer',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DataTableComponent, DefinitionListComponent, DefinitionViewComponent, MessageComponent, PageHeaderComponent, TranslatePipe],
+  imports: [DataTableComponent, DefinitionViewComponent, MessageComponent, PageHeaderComponent, PickListComponent, TranslatePipe],
   template: `
     @if (id() && kind()) {
       <xrm-definition-view [kind]="kind()!" [id]="id()!" />
@@ -35,7 +34,7 @@ const OWN = new Set(['customer', 'project']);
           <base-message kind="loading" [rows]="8" />
         } @else {
           <div class="with-list">
-            <xrm-definition-list [items]="choices()" [chosen]="shown()" [label]="'metadataExplorer.kinds' | translate" (picked)="pick($event)" />
+            <base-pick-list [items]="choices()" [chosen]="shown()" [label]="'metadataExplorer.kinds' | translate" (picked)="pick($event)" />
             <base-data-table [columns]="columns()" [rows]="page()?.items" [total]="page()?.total ?? 0" [at]="page()?.page ?? 1" [pageSize]="page()?.page_size ?? 50"
                              [error]="listError()" [label]="'metadataExplorer.title' | translate" testId="definitions"
                              [emptyHeading]="'metadataExplorer.none' | translate" [emptyText]="'metadataExplorer.noneText' | translate" (turned)="list($event)" (retry)="list(1)" />
@@ -63,7 +62,7 @@ export class MetadataExplorerComponent {
   readonly listError = signal<string | null>(null);
 
   /** The kinds by name, the ones that have nothing yet last. */
-  readonly choices = computed<DefinitionChoice[]>(() => {
+  readonly choices = computed<PickChoice[]>(() => {
     const locale = this.lang.intlLocale();
     return (this.kinds() ?? []).map(kind => ({ id: kind.name, name: definitionKind(this.lang, kind.name), many: kind.object_count ?? 0 }))
       .sort((a, b) => Number(b.many > 0) - Number(a.many > 0) || compareText(a.name, b.name, locale))

@@ -12,7 +12,9 @@
 //! **Quiet hours.** `import_policy.quiet_hours` lists windows in the
 //! deployment's time, `[{"start": "22:00", "end": "06:00"}]` (the
 //! `jobs.quiet_windows` form). An apply that comes due inside one queues
-//! itself again for the window's end and writes nothing.
+//! itself again for the window's end and writes nothing; until then
+//! `counts.waits_until` says when it starts. An import whose options change,
+//! or that is dry run again, meanwhile waits for nothing any more.
 //!
 //! **Failures.** A phase refused for the job's own data (a mapping that
 //! names no field, invalid rows in an all-or-nothing import) fails the job
@@ -90,6 +92,25 @@ pub struct PhaseJob {
     /// Stop after validation.
     #[serde(default)]
     pub dry_run: bool,
+    /// Stop once the file's rows are read, so that its columns can be matched
+    /// to fields first.
+    #[serde(default)]
+    pub stage_only: bool,
+    /// An apply that waited for the quiet hours to end.
+    #[serde(default)]
+    pub waited: bool,
+}
+
+impl PhaseJob {
+    /// The phase and every one after it.
+    pub fn whole(job_id: Uuid) -> Self {
+        Self {
+            job_id,
+            dry_run: false,
+            stage_only: false,
+            waited: false,
+        }
+    }
 }
 
 /// The dedup key of `phase` for import `job_id`.
@@ -181,15 +202,24 @@ async fn set_status(state: &EngineState, job_id: Uuid, status: &str) -> Result<(
     Ok(())
 }
 
-async fn fail(state: &EngineState, job_id: Uuid, reason: &str) -> Result<(), AppError> {
+/// `reason` in words for a program's log, `fault` for the screen: a `code`
+/// and what it is about. Without one, what the phase itself recorded stays.
+async fn fail(
+    state: &EngineState,
+    job_id: Uuid,
+    reason: &str,
+    fault: Option<serde_json::Value>,
+) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE import_job SET status = 'failed', finished_at = now(), \
-                counts = counts || jsonb_build_object('error', $2::text), \
+                counts = counts || jsonb_strip_nulls( \
+                    jsonb_build_object('error', $2::text, 'fault', $3::jsonb)), \
                 row_version = row_version + 1 \
           WHERE id = $1 AND status NOT IN ('applied', 'undone', 'cancelled')",
     )
     .bind(job_id)
     .bind(reason)
+    .bind(fault)
     .execute(&state.base.db)
     .await
     .map_err(AppError::internal)?;
@@ -201,6 +231,9 @@ async fn run_phase(state: &EngineState, phase: Phase, job: &PhaseJob) -> Result<
     match phase {
         Phase::Stage => {
             crate::import_stage::stage(state, id).await?;
+            if job.stage_only {
+                return Ok(());
+            }
             enqueue(&state.base.db, Phase::Validate, job).await?;
         }
         Phase::Validate => {
@@ -221,19 +254,38 @@ async fn run_phase(state: &EngineState, phase: Phase, job: &PhaseJob) -> Result<
             enqueue(&state.base.db, Phase::Apply, job).await?;
         }
         Phase::Apply => {
-            let entity: String =
-                sqlx::query_scalar("SELECT entity_logicalname FROM import_job WHERE id = $1")
-                    .bind(id)
-                    .fetch_optional(&state.base.db)
-                    .await
-                    .map_err(AppError::internal)?
-                    .ok_or(AppError::NotFound)?;
+            let (entity, waits): (String, bool) = sqlx::query_as(
+                "SELECT entity_logicalname, counts ? 'waits_until' FROM import_job WHERE id = $1",
+            )
+            .bind(id)
+            .fetch_optional(&state.base.db)
+            .await
+            .map_err(AppError::internal)?
+            .ok_or(AppError::NotFound)?;
+            // What was asked for then is not what the import holds now.
+            if job.waited && !waits {
+                return Ok(());
+            }
             if let Some(at) = quiet_until(state, &entity).await? {
+                let later = PhaseJob {
+                    waited: true,
+                    ..job.clone()
+                };
                 attome_jobs::enqueue_at_on_pool(
                     &state.base.db,
-                    attome_core::jobs::EngineJob::Registered(registered(Phase::Apply, job)?),
+                    attome_core::jobs::EngineJob::Registered(registered(Phase::Apply, &later)?),
                     at,
                 )
+                .await
+                .map_err(AppError::internal)?;
+                sqlx::query(
+                    "UPDATE import_job SET row_version = row_version + 1, \
+                            counts = counts || jsonb_build_object('waits_until', $2::timestamptz) \
+                      WHERE id = $1 AND status = 'validated'",
+                )
+                .bind(id)
+                .bind(at)
+                .execute(&state.base.db)
                 .await
                 .map_err(AppError::internal)?;
                 tracing::info!(job_id = %id, %at, "import apply waits for the quiet hours to end");
@@ -275,12 +327,13 @@ pub async fn run(state: &EngineState, phase: Phase, job: &PhaseJob) -> Result<()
                     "the {} step could not find the file, table or field it needs",
                     phase.as_str()
                 ),
+                Some(serde_json::json!({ "code": "gone" })),
             )
             .await
         }
         Err(AppError::Validation(reason)) => {
             tracing::warn!(job_id = %job.job_id, phase = phase.as_str(), %reason, "import failed");
-            fail(state, job.job_id, &reason).await
+            fail(state, job.job_id, &reason, None).await
         }
         Err(other) => Err(other),
     }
@@ -497,15 +550,7 @@ pub async fn start_from_bytes(
         }
         return Ok(None);
     };
-    enqueue(
-        &state.base.db,
-        Phase::Stage,
-        &PhaseJob {
-            job_id: created,
-            dry_run: false,
-        },
-    )
-    .await?;
+    enqueue(&state.base.db, Phase::Stage, &PhaseJob::whole(created)).await?;
     Ok(Some(created))
 }
 

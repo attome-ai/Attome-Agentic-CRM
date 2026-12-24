@@ -1,13 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslatePipe } from '@attome/base';
-import { MenuComponent, MessageComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
+import { MenuComponent, MessageComponent, PageHeaderComponent, type PickChoice, PickListComponent, StatusComponent } from '@attome/base/ui';
 import { apiName, humanise } from '@attome/xrm/core/admin/data';
 import { FieldNamePipe } from '@attome/xrm/core/entity/data';
 import { ChoicePillComponent } from '@attome/xrm/core/generic/components';
 import { EntityNamePipe } from '@attome/xrm/core/shipped-names';
 
-import { type DefinitionChoice, DefinitionListComponent } from '../definition-list.component';
 import { DefinitionPage } from '../definition-page';
 import type { ObjectVersion } from '../model.service';
 import { type OptionRow, type OptionValue, codeFor, moved, nextColour, problemOf, rowsOf, valuesOf } from './option-rows';
@@ -24,7 +23,7 @@ import { type OptionRow, type OptionValue, codeFor, moved, nextColour, problemOf
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    ChoicePillComponent, DefinitionListComponent, EntityNamePipe, FieldNamePipe, MenuComponent, MessageComponent, PageHeaderComponent, RouterLink, StatusComponent, TranslatePipe,
+    ChoicePillComponent, EntityNamePipe, FieldNamePipe, MenuComponent, MessageComponent, PageHeaderComponent, PickListComponent, RouterLink, StatusComponent, TranslatePipe,
   ],
   templateUrl: './option-set-editor.component.html',
   styles: `
@@ -36,7 +35,7 @@ import { type OptionRow, type OptionValue, codeFor, moved, nextColour, problemOf
   `,
 })
 export class OptionSetEditorComponent extends DefinitionPage {
-  readonly choices = computed<DefinitionChoice[]>(() => (this.all() ?? []).map(one => ({
+  readonly choices = computed<PickChoice[]>(() => (this.all() ?? []).map(one => ({
     id: one.id, name: this.nameOf(one.name), note: one.published === false ? this.lang.translate('optionSets.draft') : '',
   })));
 

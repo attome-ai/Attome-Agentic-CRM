@@ -495,15 +495,18 @@ async fn apply_batch(
     Ok((applied, failed))
 }
 
-async fn set_failed(state: &EngineState, job_id: Uuid, reason: &str) -> Result<(), AppError> {
+/// Ends an all-or-nothing import whose row was refused with `code`, its other
+/// rows undone.
+async fn refused(state: &EngineState, job_id: Uuid, code: &str) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE import_job SET status = 'failed', finished_at = now(), \
-                counts = counts || jsonb_build_object('error', $2::text), \
+                counts = counts || jsonb_build_object('error', $2::text, 'fault', $3::jsonb), \
                 row_version = row_version + 1 \
           WHERE id = $1",
     )
     .bind(job_id)
-    .bind(reason)
+    .bind(format!("a row was refused ({code}); the import was undone"))
+    .bind(serde_json::json!({ "code": "row_refused", "reason": code }))
     .execute(&state.base.db)
     .await
     .map_err(AppError::internal)?;
@@ -540,7 +543,8 @@ pub async fn apply(state: &EngineState, job_id: Uuid) -> Result<ApplyCounts, App
         }
     }
     sqlx::query(
-        "UPDATE import_job SET status = 'applying', row_version = row_version + 1 \
+        "UPDATE import_job SET status = 'applying', counts = counts - 'waits_until', \
+                row_version = row_version + 1 \
           WHERE id = $1 AND status IN ('validated', 'applying')",
     )
     .bind(job_id)
@@ -608,12 +612,7 @@ pub async fn apply(state: &EngineState, job_id: Uuid) -> Result<ApplyCounts, App
                 // All or nothing: the failed batch rolled back; undo the rest.
                 crate::import_undo::undo_rows(state, job_id).await?;
                 let reason = refusal_code(&e).unwrap_or("internal_error");
-                set_failed(
-                    state,
-                    job_id,
-                    &format!("a row was refused ({reason}); the import was undone"),
-                )
-                .await?;
+                refused(state, job_id, reason).await?;
                 return Err(e);
             }
         }

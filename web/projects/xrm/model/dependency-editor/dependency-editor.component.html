@@ -18,7 +18,7 @@
     </div>
   } @else {
     <div [class.with-list]="all()!.length > 0">
-      @if (all()!.length) { <xrm-definition-list [items]="choices()" [chosen]="wanted()" [label]="'dependencies.title' | translate" (picked)="pick($event)" /> }
+      @if (all()!.length) { <base-pick-list [items]="choices()" [chosen]="wanted()" [label]="'dependencies.title' | translate" (picked)="pick($event)" /> }
       @if (readError(); as message) {
         <base-message kind="error" [text]="message" (retry)="read()" />
       } @else if (reading()) {

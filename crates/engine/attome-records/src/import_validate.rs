@@ -10,7 +10,8 @@
 //! 3. resolves lookups by id, name, code or external key with one query per
 //!    lookup field per batch (`= ANY($1)`), caching every answer for the
 //!    whole job; a value that matches no record or several is a row error,
-//!    or, with `create_missing`, a value marked for creation;
+//!    or, with `ignore_missing_links`, a value no record holds leaves an
+//!    optional field empty;
 //! 4. matches existing records by the job's `match_columns` (or a mapped
 //!    `id`) with one query per batch and sets the row's action from the
 //!    job's `match_mode`: `create` skips a row that exists, `update` skips one
@@ -47,6 +48,10 @@ use crate::data_mapping::{
     ChoiceMatchers, DataMappingField, load_choice_matchers, match_choice_value,
 };
 
+/// The columns an export starts with: they name the record a row updates and
+/// the version it was exported at.
+pub const RECORD_COLUMNS: [&str; 2] = ["id", "row_version"];
+
 /// Staged rows read, checked and written back per round.
 pub const VALIDATE_BATCH: i64 = 2_000;
 
@@ -62,10 +67,11 @@ pub struct ImportMapping {
     /// `code`, else its id.
     #[serde(default)]
     pub lookups: HashMap<String, LookupMap>,
-    /// A lookup value no record holds is marked for creation instead of
-    /// being an error.
+    /// A lookup value no record holds leaves the field empty (in a new
+    /// record; an existing one keeps its value) instead of refusing the row.
+    /// A required lookup still refuses it.
     #[serde(default)]
-    pub create_missing: bool,
+    pub ignore_missing_links: bool,
 }
 
 /// One column rule: `source` to `target` (the source name by default),
@@ -188,8 +194,25 @@ pub struct ValidateCounts {
 }
 
 impl ImportMapping {
+    /// The file's column that fills `field`: the one a rule sends there, or
+    /// with no rules the one named like it. Pure.
+    pub fn source_of<'a>(&'a self, field: &'a str) -> Option<&'a str> {
+        if self.columns.is_empty() {
+            return Some(field);
+        }
+        self.columns
+            .iter()
+            .filter(|c| !c.skip)
+            .find(|c| match &c.split {
+                Some(split) => split.targets.iter().any(|t| t == field),
+                None => c.target.as_deref().or(c.source.as_deref()) == Some(field),
+            })
+            .and_then(|c| c.source.as_deref())
+    }
+
     /// Checks the rules' shape against the entity's fields: every target is
-    /// a field, a constant and a split name their targets.
+    /// a field, or the `id` or `row_version` an export wrote; a constant and
+    /// a split name their targets.
     pub fn check(&self, attrs: &[AttrInfo]) -> Result<(), AppError> {
         let known: HashSet<&str> = attrs.iter().map(|a| a.logicalname.as_str()).collect();
         let field = |name: &str| -> Result<(), AppError> {
@@ -235,7 +258,10 @@ impl ImportMapping {
                     let source = column.source.as_deref().ok_or_else(|| {
                         AppError::Validation(format!("mapping column {i}: give a source"))
                     })?;
-                    field(column.target.as_deref().unwrap_or(source))?;
+                    let target = column.target.as_deref().unwrap_or(source);
+                    if !RECORD_COLUMNS.contains(&target) {
+                        field(target)?;
+                    }
                 }
             }
         }
@@ -250,12 +276,19 @@ impl ImportMapping {
         Ok(())
     }
 
-    /// The row as field name to cell (or constant) value. Pure.
+    /// The row as field name to cell (or constant) value. Of several columns
+    /// into one field the last that says something fills it. Pure.
     pub fn apply(&self, raw: &Map<String, Value>) -> Map<String, Value> {
         if self.columns.is_empty() {
             return raw.clone();
         }
         let mut out = Map::new();
+        let fill = |out: &mut Map<String, Value>, target: &str, cell: Value| {
+            let empty = cell.is_null() || cell.as_str().is_some_and(|text| text.trim().is_empty());
+            if !(empty && out.contains_key(target)) {
+                out.insert(target.to_owned(), cell);
+            }
+        };
         for column in &self.columns {
             if column.skip {
                 continue;
@@ -277,12 +310,12 @@ impl ImportMapping {
                     let text = cell.as_str().unwrap_or_default();
                     let parts = text.splitn(split.targets.len(), split.separator.as_str());
                     for (target, part) in split.targets.iter().zip(parts) {
-                        out.insert(target.clone(), Value::String(part.trim().to_owned()));
+                        fill(&mut out, target, Value::String(part.trim().to_owned()));
                     }
                 }
                 None => {
                     let target = column.target.as_deref().unwrap_or(source);
-                    out.insert(target.to_owned(), cell.clone());
+                    fill(&mut out, target, cell.clone());
                 }
             }
         }
@@ -407,6 +440,7 @@ enum Resolved {
 /// One lookup field of the job: where it points and how its cells match.
 struct LookupTarget {
     field: String,
+    required: bool,
     table: String,
     /// `None` matches by id.
     column: Option<AttrInfo>,
@@ -477,6 +511,7 @@ async fn lookup_target(
         .and_then(|field| target_attrs.into_iter().find(|a| a.logicalname == field));
         return Ok(LookupTarget {
             field: attr.logicalname.clone(),
+            required: attr.is_required,
             table,
             column,
         });
@@ -506,6 +541,7 @@ async fn lookup_target(
     };
     Ok(LookupTarget {
         field: attr.logicalname.clone(),
+        required: attr.is_required,
         table,
         column,
     })
@@ -633,7 +669,7 @@ async fn match_existing(
 /// Runs the generic create's validator over a row's values and records its
 /// failures as row errors: every failure, or with `required_only` (the
 /// second pass, for a row that would create) only the missing required
-/// fields. A lookup marked for creation is not missing.
+/// fields.
 fn check_body(
     attrs: &[AttrInfo],
     outcome: &mut RowOutcome,
@@ -646,8 +682,7 @@ fn check_body(
         Ok(()) => Ok(()),
         Err(AppError::FieldValidation(failures)) => {
             for f in failures {
-                let wanted = !required_only || f.code == "required";
-                if wanted && !outcome.create_missing.contains(&f.field) {
+                if !required_only || f.code == "required" {
                     outcome.errors.push(RowError::new(&f.field, &f.code));
                 }
             }
@@ -666,7 +701,8 @@ struct RowOutcome {
     record: Option<(Uuid, i64)>,
     duplicates: Vec<Uuid>,
     in_file_row: Option<i32>,
-    create_missing: Vec<String>,
+    /// The links left empty: no record holds their value.
+    left_empty: Vec<String>,
 }
 
 impl RowOutcome {
@@ -674,7 +710,7 @@ impl RowOutcome {
         if self.errors.is_empty()
             && self.duplicates.is_empty()
             && self.in_file_row.is_none()
-            && self.create_missing.is_empty()
+            && self.left_empty.is_empty()
         {
             return None;
         }
@@ -683,7 +719,7 @@ impl RowOutcome {
                 "errors": self.errors,
                 "duplicates": self.duplicates,
                 "duplicate_of_row": self.in_file_row,
-                "create_missing": self.create_missing,
+                "left_empty": self.left_empty,
             })
             .to_string(),
         )
@@ -856,7 +892,7 @@ pub async fn validate(state: &EngineState, job_id: Uuid) -> Result<ValidateCount
                 // A mapped `id` names the record to update; a mapped
                 // `row_version` (an exported file read back, A23-T14) is the
                 // version that update expects.
-                if name == "id" || name == "row_version" {
+                if RECORD_COLUMNS.contains(&name.as_str()) {
                     if let Some(id) = key_text(cell) {
                         mapped.insert(name.clone(), Value::String(id));
                     }
@@ -885,7 +921,7 @@ pub async fn validate(state: &EngineState, job_id: Uuid) -> Result<ValidateCount
                 record: None,
                 duplicates: Vec::new(),
                 in_file_row: None,
-                create_missing: Vec::new(),
+                left_empty: Vec::new(),
             });
         }
 
@@ -915,8 +951,8 @@ pub async fn validate(state: &EngineState, job_id: Uuid) -> Result<ValidateCount
                     }
                     Some(Resolved::Missing) | None => {
                         outcome.mapped.remove(&target.field);
-                        if mapping.create_missing {
-                            outcome.create_missing.push(target.field.clone());
+                        if mapping.ignore_missing_links && !target.required {
+                            outcome.left_empty.push(target.field.clone());
                         } else {
                             outcome
                                 .errors
@@ -1052,16 +1088,21 @@ pub async fn validate(state: &EngineState, job_id: Uuid) -> Result<ValidateCount
         .unwrap_or_default();
     let mut merged = serde_json::to_value(counts).map_err(AppError::internal)?;
     merged["ignored_columns"] = serde_json::json!(ignored_columns(&mapping, &file_columns, &attrs));
-    sqlx::query(
+    let checked = sqlx::query(
         "UPDATE import_job SET status = 'validated', \
                 counts = counts || $2::jsonb, row_version = row_version + 1 \
-          WHERE id = $1",
+          WHERE id = $1 AND status IN ('staged', 'validated')",
     )
     .bind(job_id)
     .bind(merged)
     .execute(&state.base.db)
     .await
     .map_err(AppError::internal)?;
+    if checked.rows_affected() == 0 {
+        return Err(AppError::Conflict(
+            "the import went on while it was checked",
+        ));
+    }
     Ok(counts)
 }
 
@@ -1079,8 +1120,7 @@ fn ignored_columns(
         .iter()
         .filter(|c| {
             if mapping.columns.is_empty() {
-                c.as_str() != "id"
-                    && c.as_str() != "row_version"
+                !RECORD_COLUMNS.contains(&c.as_str())
                     && !attrs.iter().any(|a| a.logicalname == c.as_str())
             } else {
                 !mapping
@@ -1116,6 +1156,76 @@ mod tests {
             sensitivity_confirmed: false,
             options: None,
         }
+    }
+
+    // regression: an exported file brought back through column rules lost its
+    // record ids, so every row became a new record.
+    #[test]
+    fn a_rule_may_name_the_record_a_row_updates() {
+        let rule = |target: &str| ImportMapping {
+            columns: vec![ColumnMap {
+                source: Some("Record".into()),
+                target: Some(target.into()),
+                ..ColumnMap::default()
+            }],
+            ..ImportMapping::default()
+        };
+        let attrs = [field("name")];
+        for target in ["id", "row_version", "name"] {
+            assert!(rule(target).check(&attrs).is_ok(), "{target}");
+        }
+        assert!(rule("nickname").check(&attrs).is_err());
+        // Never one record for every row.
+        let constant = ImportMapping {
+            columns: vec![ColumnMap {
+                target: Some("id".into()),
+                constant: Some(json!("x")),
+                ..ColumnMap::default()
+            }],
+            ..ImportMapping::default()
+        };
+        assert!(constant.check(&attrs).is_err());
+    }
+
+    // regression: of two columns into one field an empty second one wiped
+    // what the first had filled.
+    #[test]
+    fn an_empty_column_never_wipes_what_another_filled() {
+        let both: ImportMapping = serde_json::from_value(json!({"columns": [
+            {"source": "Phone", "target": "phone"},
+            {"source": "Mobile", "target": "phone"},
+        ]}))
+        .unwrap();
+        let of = |phone: Value, mobile: Value| {
+            let raw = json!({ "Phone": phone, "Mobile": mobile });
+            both.apply(raw.as_object().unwrap())["phone"].clone()
+        };
+        assert_eq!(of(json!("11"), json!(" ")), "11");
+        assert_eq!(of(json!("11"), Value::Null), "11");
+        assert_eq!(of(json!("11"), json!("22")), "22");
+        assert_eq!(of(json!(""), json!("22")), "22");
+        // A field nothing fills is still named, so an update can empty it.
+        assert_eq!(of(json!(""), json!("")), "");
+    }
+
+    #[test]
+    fn a_field_knows_the_column_that_fills_it() {
+        let plain = ImportMapping::default();
+        assert_eq!(plain.source_of("name"), Some("name"));
+        let ruled: ImportMapping = serde_json::from_value(json!({"columns": [
+            {"source": "Old", "target": "name", "skip": true},
+            {"source": "Company", "target": "name"},
+            {"source": "city"},
+            {"source": "Person", "split": {"separator": " ", "targets": ["first", "last"]}},
+            {"target": "country", "constant": "SA"},
+        ]}))
+        .unwrap();
+        let of = |field: &str| ruled.source_of(field).map(str::to_owned);
+        assert_eq!(of("name").as_deref(), Some("Company"));
+        assert_eq!(of("city").as_deref(), Some("city"));
+        assert_eq!(of("last").as_deref(), Some("Person"));
+        // A constant comes from no column, and nothing fills the phone.
+        assert_eq!((of("country"), of("phone")), (None, None));
     }
 
     #[test]

@@ -517,6 +517,16 @@ fieldset.bare { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .sums dd { margin: 0; padding-inline-start: 1rem; text-align: end; font-variant-numeric: tabular-nums; }
 .sums > :nth-last-child(-n+2) { padding-block-start: .5rem; border-block-start: 1px solid var(--color-line); color: var(--color-text-primary); font-size: var(--text-section); font-weight: 600; }
 
+/* Where somebody is in a task of a few steps: `<ol class="steps">`, the present one marked `aria-current="step"`, those behind it `data-done`. */
+.steps { display: flex; flex-wrap: wrap; gap: .5rem .75rem; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.steps > li { display: flex; align-items: center; gap: .5rem; color: var(--color-text-secondary); counter-increment: step; }
+.steps > li::before { content: counter(step); display: grid; flex: none; place-items: center; box-sizing: border-box; inline-size: 1.5rem; block-size: 1.5rem; border: 1px solid var(--color-border); border-radius: 50%; background: var(--color-bg-alt); font-size: var(--text-note); font-weight: 600; font-variant-numeric: tabular-nums; }
+.steps > li:not(:last-child)::after { content: ''; inline-size: 2rem; block-size: 1px; margin-inline-start: .25rem; background: var(--color-border); }
+.steps > [data-done]::before { content: '\2713' / ''; border-color: var(--color-accent); color: var(--color-accent-hover); }
+.steps > [aria-current] { color: var(--color-text-primary); font-weight: 600; }
+.steps > [aria-current]::before { border-color: var(--color-accent); background: var(--color-accent); color: var(--color-on-accent); }
+@media (max-width: 720px) { .steps > li:not(:last-child)::after { display: none; } }
+
 /* What happened, the latest first. */
 .timeline { margin: 0; padding: 0; list-style: none; }
 .timeline > li { position: relative; display: grid; gap: .125rem; padding-block-end: 1rem; padding-inline-start: 1.5rem; }

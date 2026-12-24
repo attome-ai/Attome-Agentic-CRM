@@ -206,6 +206,8 @@ pub mod metrics;
 pub mod migration;
 /// A24-T4: copying a wave's files onto the migrated records' attachments.
 pub mod migration_files;
+/// A wave's imports in load order, and the links they could not make yet.
+pub mod migration_links;
 /// A24-T3: a migration project's model mapping (draft, read, save).
 mod migration_model;
 /// A24-T4: a migration project's waves, and the job that runs one.

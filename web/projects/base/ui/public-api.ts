@@ -24,5 +24,7 @@ export { MonthComponent, addMonths, monthDays }      from './month.component';
 export type { MonthEntry }                           from './month.component';
 export { PageHeaderComponent }                       from './page-header.component';
 export { PeriodBarComponent }                        from './period-bar.component';
+export { PickListComponent }                         from './pick-list.component';
+export type { PickChoice }                           from './pick-list.component';
 export { PublicPageComponent }                       from './public-page.component';
 export { showModalDialog, closeModalDialog }         from './top-layer';

@@ -1,11 +1,11 @@
 //! A23-T2: reading an uploaded import file into rows of text cells.
 //!
-//! - **Encoding.** A UTF-8 or UTF-16 byte-order mark decides; otherwise
-//!   valid UTF-8 is UTF-8, and anything else is read as Windows-1256, the
-//!   code page Arabic Excel saves CSV in.
+//! - **Encoding.** A UTF-8 or UTF-16 byte-order mark decides, then what the
+//!   person chose; otherwise valid UTF-8 is UTF-8, and anything else is read
+//!   as Windows-1256, the code page Arabic Excel saves CSV in.
 //! - **CSV.** RFC 4180 quoting (doubled quotes, line breaks inside quotes).
-//!   With no delimiter given, the one of `,` `;` tab `|` that splits the
-//!   first five lines most evenly wins.
+//!   The delimiter is the one of `,` `;` tab `|` that splits the first five
+//!   lines most evenly.
 //! - **XLSX.** A ZIP of XML read with the same small ZIP reader and
 //!   `quick-xml` as document text ([`crate::text_extract::zip_member`]), so no
 //!   spreadsheet library joins the build. Text cells stay text (leading zeros
@@ -23,6 +23,7 @@ use std::collections::HashMap;
 use chrono::{Duration, NaiveDate};
 use encoding_rs::Encoding;
 use quick_xml::events::{BytesStart, Event};
+use serde_json::{Value, json};
 
 use crate::text_extract::zip_member;
 
@@ -62,6 +63,21 @@ impl std::fmt::Display for ImportError {
 
 impl std::error::Error for ImportError {}
 
+impl ImportError {
+    /// The same for a screen, which says it in the reader's language: a
+    /// `code` and what it is about. Pure.
+    pub fn fault(&self) -> Value {
+        match self {
+            Self::UnclosedQuote { line } => json!({"code": "unclosed_quote", "line": line}),
+            Self::NotAWorkbook(_) => json!({"code": "not_a_workbook"}),
+            Self::NoSuchSheet(sheet) => json!({"code": "no_such_sheet", "sheet": sheet}),
+            Self::TooLarge => {
+                json!({"code": "too_large", "rows": MAX_ROWS, "columns": MAX_COLUMNS})
+            }
+        }
+    }
+}
+
 // ── Encoding and CSV ────────────────────────────────────────────────────────
 
 /// The encoding of a text file's bytes.
@@ -76,9 +92,16 @@ pub fn detect_encoding(bytes: &[u8]) -> &'static Encoding {
     }
 }
 
-/// `bytes` as text in its detected encoding, without the byte-order mark.
-pub fn decode_text(bytes: &[u8]) -> String {
-    let encoding = detect_encoding(bytes);
+/// The encoding a person chose, by any name the web knows it by, such as
+/// `windows-1252` or `utf-16le`; `None` when no encoding has it. Pure.
+pub fn named_encoding(name: &str) -> Option<&'static Encoding> {
+    Encoding::for_label(name.trim().as_bytes())
+}
+
+/// `bytes` as text in `encoding`, the detected one when none is given, and
+/// without the byte-order mark; such a mark decides over both. Pure.
+pub fn decode_text(bytes: &[u8], encoding: Option<&'static Encoding>) -> String {
+    let encoding = encoding.unwrap_or_else(|| detect_encoding(bytes));
     let (text, _, _) = encoding.decode(bytes);
     text.into_owned()
 }
@@ -125,11 +148,14 @@ pub fn sniff_delimiter(text: &str) -> u8 {
     best.0
 }
 
-/// The rows of a CSV file: decoded in its detected encoding, split on
-/// `delimiter` (sniffed when `None`). A blank last line is not a row.
-pub fn read_csv(bytes: &[u8], delimiter: Option<u8>) -> Result<Vec<Vec<String>>, ImportError> {
-    let text = decode_text(bytes);
-    let delimiter = char::from(delimiter.unwrap_or_else(|| sniff_delimiter(&text)));
+/// The rows of a CSV file, decoded in `encoding` (detected when `None`). A
+/// blank last line is not a row.
+pub fn read_csv(
+    bytes: &[u8],
+    encoding: Option<&'static Encoding>,
+) -> Result<Vec<Vec<String>>, ImportError> {
+    let text = decode_text(bytes, encoding);
+    let delimiter = char::from(sniff_delimiter(&text));
     let mut rows = Vec::new();
     let mut row: Vec<String> = Vec::new();
     let mut field = String::new();
@@ -740,6 +766,28 @@ mod tests {
         let utf8_bom = b"\xEF\xBB\xBFx,y\n";
         assert_eq!(detect_encoding(utf8_bom), encoding_rs::UTF_8);
         assert_eq!(read_csv(utf8_bom, None).unwrap(), vec![vec!["x", "y"]]);
+    }
+
+    // regression: the encoding chosen for a file was stored and never read,
+    // so a Western European file became Arabic letters.
+    #[test]
+    fn the_chosen_encoding_reads_the_file() {
+        let western = named_encoding(" Windows-1252 ");
+        assert_eq!(western, Some(encoding_rs::WINDOWS_1252));
+        let cafe = [b'C', b'a', b'f', 0xE9, b'\n'];
+        assert_eq!(read_csv(&cafe, western).unwrap(), vec![vec!["Caf\u{e9}"]]);
+        // A byte-order mark says more than a person can.
+        let marked = b"\xEF\xBB\xBFCaf\xC3\xA9\n";
+        assert_eq!(read_csv(marked, western).unwrap(), vec![vec!["Caf\u{e9}"]]);
+        assert_eq!(named_encoding("klingon"), None);
+    }
+
+    #[test]
+    fn a_fault_names_what_it_is_about() {
+        let fault = ImportError::UnclosedQuote { line: 7 }.fault();
+        assert_eq!(fault, json!({"code": "unclosed_quote", "line": 7}));
+        let fault = ImportError::NoSuchSheet("May".into()).fault();
+        assert_eq!(fault, json!({"code": "no_such_sheet", "sheet": "May"}));
     }
 
     #[test]

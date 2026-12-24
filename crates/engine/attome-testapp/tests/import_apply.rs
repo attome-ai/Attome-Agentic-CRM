@@ -317,10 +317,7 @@ fn quiet_hours_defers_apply() {
             .unwrap();
         let before = live(&app, &entity).await;
         let job = validated_job(&app, &entity, &[["later", "2"]], false).await;
-        let phase = attome_document::import_jobs::PhaseJob {
-            job_id: job,
-            dry_run: false,
-        };
+        let phase = attome_document::import_jobs::PhaseJob::whole(job);
         attome_document::import_jobs::run(
             &app.state,
             attome_document::import_jobs::Phase::Apply,
@@ -333,6 +330,43 @@ fn quiet_hours_defers_apply() {
             "validated",
             "nothing applied yet"
         );
+        assert_eq!(live(&app, &entity).await, before);
+        let path = format!("/api/v1/{entity}/imports/{job}");
+        let (status, view) = app.request(Method::GET, &path, None).await;
+        assert_eq!(status, StatusCode::OK, "{view}");
+        assert!(view["counts"]["waits_until"].is_string(), "{view}");
+
+        // regression: an import that waited was applied with the options it
+        // had been given meanwhile, without anybody starting it again.
+        let (status, changed) = app
+            .request(
+                Method::PATCH,
+                &path,
+                Some(json!({ "all_or_nothing": true })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{changed}");
+        assert_eq!(changed["counts"]["waits_until"], Value::Null, "{changed}");
+        attome_records::import_validate::validate(&app.state, job)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM import_policy WHERE entity_logicalname = $1")
+            .bind(&entity)
+            .execute(app.db())
+            .await
+            .unwrap();
+        let late = attome_document::import_jobs::PhaseJob {
+            waited: true,
+            ..phase
+        };
+        attome_document::import_jobs::run(
+            &app.state,
+            attome_document::import_jobs::Phase::Apply,
+            &late,
+        )
+        .await
+        .expect("nothing waits for it any more");
+        assert_eq!(job_status(&app, job).await, "validated");
         assert_eq!(live(&app, &entity).await, before);
     });
 }

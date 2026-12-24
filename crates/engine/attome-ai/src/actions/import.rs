@@ -5,7 +5,8 @@
 //!   0 to 1. It sees the column headers, up to [`MAX_SAMPLES`] non-empty
 //!   values per column, the entity's field names and types, and the
 //!   entity's last three saved mappings. A column whose header names a
-//!   sensitive field (A1 labels) sends no samples. The answer is parsed
+//!   sensitive field (A1 labels), by its API name or by what it is called
+//!   here in any language, sends no samples. The answer is parsed
 //!   strictly ([`parse_proposal`]): an entry that names a column the file
 //!   does not have is dropped, and one that names a field the entity does
 //!   not have keeps its column with no field, so the proposal never names a
@@ -191,22 +192,6 @@ pub fn parse_proposal(
     Ok(out)
 }
 
-/// Whether a column's header names a sensitive field (its name, ignoring
-/// case, spaces and underscores). Pure.
-fn names_sensitive_field(header: &str, attrs: &[AttrInfo]) -> bool {
-    let fold = |s: &str| {
-        s.chars()
-            .filter(|c| !c.is_whitespace() && *c != '_' && *c != '-')
-            .flat_map(char::to_lowercase)
-            .collect::<String>()
-    };
-    let header = fold(header);
-    attrs
-        .iter()
-        .filter(|a| attome_document::import_routes::attribute_is_sensitive(a))
-        .any(|a| fold(&a.logicalname) == header)
-}
-
 pub(crate) fn propose_system_prompt(attrs: &[AttrInfo]) -> String {
     let fields = attrs
         .iter()
@@ -264,17 +249,21 @@ impl Action for ProposeMapping {
             let job_id = job_args(args)?;
             let (job, attrs) =
                 attome_document::import_routes::job_for(state, &ctx.security, job_id).await?;
-            let mut columns =
-                attome_document::import_routes::column_samples(state, job_id, MAX_SAMPLES).await?;
+            let columns: Vec<(String, Vec<String>)> = attome_document::import_columns::columns_of(
+                state,
+                job_id,
+                &job.entity_logicalname,
+                &attrs,
+                MAX_SAMPLES,
+            )
+            .await?
+            .into_iter()
+            .map(|c| (c.name, c.samples))
+            .collect();
             if columns.is_empty() {
                 return Err(AppError::Validation(
                     "the import has no staged rows yet; stage it first".into(),
                 ));
-            }
-            for (name, samples) in &mut columns {
-                if names_sensitive_field(name, &attrs) {
-                    samples.clear();
-                }
             }
             let earlier =
                 attome_document::import_routes::recent_mappings(state, &job.entity_logicalname, 3)
@@ -574,14 +563,6 @@ mod tests {
                 .is_none_or(|a| a == "name" || a == "city")
         }));
         assert!(parse_proposal("no json here", &columns, &attrs).is_err());
-    }
-
-    #[test]
-    fn a_sensitive_fields_column_sends_no_samples() {
-        let attrs = [attr("national_id", 3, true), attr("name", 3, false)];
-        assert!(names_sensitive_field("National ID", &attrs));
-        assert!(names_sensitive_field("national-id", &attrs));
-        assert!(!names_sensitive_field("Name", &attrs));
     }
 
     #[test]

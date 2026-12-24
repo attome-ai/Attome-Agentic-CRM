@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { type ApiError, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
-import { MessageComponent, PageHeaderComponent, PopoverComponent, StatusComponent } from '@attome/base/ui';
+import { MessageComponent, PageHeaderComponent, type PickChoice, PickListComponent, PopoverComponent, StatusComponent } from '@attome/base/ui';
 import { type FieldSchema, choiceText } from '@attome/xrm';
 import { humanise } from '@attome/xrm/core/admin/data';
 import { EntityService } from '@attome/xrm/core/entity/data';
@@ -10,7 +10,6 @@ import { choicesOf } from '@attome/xrm/core/entity/shared';
 import { EntityNamePipe, EntityNames } from '@attome/xrm/core/shipped-names';
 import { type Observable, from, of, switchMap } from 'rxjs';
 
-import { type DefinitionChoice, DefinitionListComponent } from '../definition-list.component';
 import { DefinitionPage } from '../definition-page';
 import type { ObjectVersion } from '../model.service';
 
@@ -50,7 +49,7 @@ const SHOWN = 12;
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    DefinitionListComponent, EntityNamePipe, MessageComponent, PageHeaderComponent, PopoverComponent, StatusComponent, TranslatePipe, TypePickerComponent,
+    EntityNamePipe, MessageComponent, PageHeaderComponent, PickListComponent, PopoverComponent, StatusComponent, TranslatePipe, TypePickerComponent,
   ],
   templateUrl: './dependency-editor.component.html',
   styles: '.ticks { display: grid; gap: .5rem; max-block-size: 16rem; overflow-y: auto; }',
@@ -75,7 +74,7 @@ export class DependencyEditorComponent extends DefinitionPage {
   /** The name follows the two fields until somebody writes one. */
   private named = false;
 
-  readonly choices = computed<DefinitionChoice[]>(() => (this.all() ?? []).map(one => ({
+  readonly choices = computed<PickChoice[]>(() => (this.all() ?? []).map(one => ({
     id: one.id, name: this.nameOf(one.name), note: one.published === false ? this.lang.translate('optionSets.draft') : one.entity ? this.names.label(one.entity) : '',
   })));
   readonly decides = computed(() => withForgotten(this.choicesOf(this.controlling()), Object.keys(this.matrix()), this.word));

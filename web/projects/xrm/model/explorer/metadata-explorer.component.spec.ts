@@ -50,7 +50,7 @@ describe('MetadataExplorerComponent', () => {
   it('names the kinds in words with how many there are, the empty ones last', () => {
     const { host } = open();
 
-    expect([...host.querySelectorAll('[data-object]')].map(one => one.textContent?.trim())).toEqual(['Entity3', 'Form1,200', 'Agent0']);
+    expect([...host.querySelectorAll('[data-object]')].map(one => one.textContent?.trim())).toEqual(['Entity 3', 'Form 1,200', 'Agent 0']);
   });
 
   it('lists the definitions of the kind in the address', () => {

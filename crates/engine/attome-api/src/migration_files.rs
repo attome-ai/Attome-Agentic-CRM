@@ -3,8 +3,9 @@
 //!
 //! A loaded wave queues [`FILES_JOB`] for itself. Each run ([`run_files`]):
 //!
-//! 1. waits while any import the wave queued is still applying (the wave
-//!    only queues them), coming back a minute later;
+//! 1. lets the wave's imports go on, one target entity after the other, and
+//!    comes back until all have finished; then sets the links their rows
+//!    could not make yet (`crate::migration_links`);
 //! 2. attaches what earlier runs copied: a copy whose upload session the
 //!    scan found clean has its key added to the record's `attachments`
 //!    through the generic record update (`update_record_for`: field rules,
@@ -16,8 +17,11 @@
 //!    (`SourceConnector::read_files`) are downloaded with the source's
 //!    credentials and ingested (`attome_document::files::ingest`: an upload
 //!    session, quarantine, the scan) against the record's field;
-//! 4. comes back a minute later while anything is left, at most
+//! 4. comes back a minute later while any file is left, at most
 //!    [`MAX_ROUNDS`] times.
+//!
+//! What it writes belongs to the wave: it starts no flow, and taking the wave
+//! back still takes the record back.
 //!
 //! `migration_file_copy` (migration 0399) makes every step idempotent: a
 //! source file is copied once per project, whichever wave sees it first,
@@ -104,22 +108,14 @@ pub async fn run_files(state: &EngineState, job: FilesJob) -> Result<(), AppErro
         return Ok(());
     };
 
-    // 1. The wave's imports first.
-    let applying: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM migration_wave_import w \
-           JOIN import_job j ON j.id = w.import_job_id \
-          WHERE w.wave_id = $1 \
-            AND j.status NOT IN ('applied', 'failed', 'undone', 'cancelled')",
-    )
-    .bind(job.wave_id)
-    .fetch_one(&state.base.db)
-    .await
-    .map_err(AppError::internal)?;
-    if applying > 0 {
-        return come_back(state, job.wave_id, job.round).await;
+    // 1. The wave's imports first, however long they take, then their links.
+    if let Some(delay) = crate::migration_links::advance(state, job.wave_id).await? {
+        return queue(state, job.wave_id, job.round, delay).await;
     }
-
     let ctx = attome_security::resolve_uncached(&state.base.db, actor).await?;
+    if crate::migration_links::fill(state, &ctx, job.wave_id).await? {
+        return queue(state, job.wave_id, job.round, 1).await;
+    }
 
     // 2. Attach what the scan found clean.
     let scanning = attach_scanned(state, &ctx, actor, project_id).await?;
@@ -392,22 +388,24 @@ async fn attach_scanned(
                 keys.push(Value::String(key.clone()));
             }
         }
-        match attome_records::entity_crud::update_record_for(
+        let write = attome_records::entity_crud::update_record_for(
             state,
             ctx,
             actor,
             &entity,
             record_id,
             row_version,
-            {
-                let mut body = serde_json::Map::new();
-                body.insert(ATTACHMENTS.to_owned(), Value::Array(keys));
-                Value::Object(body)
-            },
-        )
-        .await
-        {
-            Ok(_) => {
+            serde_json::json!({ (ATTACHMENTS): keys }),
+        );
+        match attome_core::quiet_scope::quiet(write).await {
+            Ok(record) => {
+                crate::migration_links::written(
+                    state,
+                    record_id,
+                    row_version,
+                    record.row_version(),
+                )
+                .await?;
                 let ids: Vec<Uuid> = copies.iter().map(|(id, _)| *id).collect();
                 sqlx::query(
                     "UPDATE migration_file_copy SET status = 'attached' WHERE id = ANY($1)",
