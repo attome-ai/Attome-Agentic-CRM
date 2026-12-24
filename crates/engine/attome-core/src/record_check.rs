@@ -15,6 +15,11 @@
 //! saved, which the engine merges into the body before writing. It must not
 //! do external I/O (guidelines §4: no HTTP, Redis or storage inside a
 //! transaction) or call a model.
+//!
+//! A check may also judge a delete ([`RecordCheck::check_delete`]): the lines
+//! of an issued invoice stay. What an import loads is history that happened
+//! elsewhere, so a check that would refuse it, or work its amounts out anew,
+//! asks [`is_history`] first.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -44,9 +49,36 @@ pub struct RecordSave<'a> {
     pub body: &'a Map<String, Value>,
 }
 
+/// What a check of a delete answers: nothing, or why the record stays.
+pub type RecordDeleteFuture<'a> = Pin<Box<dyn Future<Output = Result<(), AppError>> + Send + 'a>>;
+
+/// The delete a check judges, before it happens.
+#[derive(Debug, Clone, Copy)]
+pub struct RecordDelete<'a> {
+    pub entity: &'a str,
+    pub record_id: Uuid,
+    /// The staff user deleting it; `None` for a portal user or a system write.
+    pub actor: Option<Uuid>,
+    /// An import or a data move taking back what it had loaded.
+    pub undoes_load: bool,
+}
+
 tokio::task_local! {
     /// E7-T9: the codes the request confirmed (`Attome-Confirm`).
     static CONFIRMED: Vec<String>;
+    /// Set while an import loads records that already exist elsewhere.
+    static HISTORY: ();
+}
+
+/// Runs `work` as loading history: records as another system or a file has
+/// them, with the states and amounts they had there.
+pub async fn loading_history<F: Future>(work: F) -> F::Output {
+    HISTORY.scope((), work).await
+}
+
+/// Whether the current task loads history ([`loading_history`]).
+pub fn is_history() -> bool {
+    HISTORY.try_with(|()| ()).is_ok()
 }
 
 /// Runs `work` with the codes the request confirmed: a check that refuses
@@ -86,11 +118,29 @@ pub trait RecordCheck: Send + Sync + 'static {
         state: &'a EngineState,
         save: RecordSave<'a>,
     ) -> RecordCheckFuture<'a>;
+
+    /// Judges a delete of one of the entity's records, in the delete's own
+    /// transaction. By default every record may go.
+    fn check_delete<'a>(
+        &'a self,
+        _conn: &'a mut PgConnection,
+        _state: &'a EngineState,
+        _delete: RecordDelete<'a>,
+    ) -> RecordDeleteFuture<'a> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn only_the_work_inside_loads_history() {
+        assert!(!is_history());
+        assert!(loading_history(async { is_history() }).await);
+        assert!(!is_history());
+    }
 
     #[test]
     fn confirm_codes_split_and_trim() {

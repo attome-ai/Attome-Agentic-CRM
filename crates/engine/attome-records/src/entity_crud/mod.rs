@@ -49,6 +49,9 @@ pub mod scan;
 /// S1-T8: record writes staged in one transaction for an all_or_none
 /// composite request.
 pub(crate) mod staged;
+/// A document written together with its lines, for the engines that make one
+/// from another (an order from a quote).
+pub use staged::create_with_lines;
 mod survivorship;
 /// L1-T3: the source-system rank survivorship strategy.
 pub use survivorship::{

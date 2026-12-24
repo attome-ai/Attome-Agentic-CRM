@@ -432,6 +432,7 @@ impl Run<'_> {
                 let dependents = entities.dependents_of(meta.entity_id);
                 crate::entity_mutation::delete_one(
                     tx,
+                    self.state,
                     &step.entity,
                     &dependents,
                     id,

@@ -3,11 +3,16 @@
 //!
 //! A `currency` attribute `x` keeps its ISO 4217 code in the companion
 //! attribute `x_currency` (provisioned beside it by `attome-metadata`). On a
-//! write that sets `x`: the code is the one sent, else (an update) the one
-//! stored, else the deployment's base currency (`core.base_currency`), and
-//! is written with the amount when it was not already; the amount is rounded
-//! half away from zero to the code's decimals from the `currency` table
-//! (migration 0335). A code the table does not hold is refused.
+//! write that sets `x`: the code is the one sent, else the one the document
+//! names for all its amounts (its text field `currency`: a quote in dollars
+//! has a total in dollars), else (an update) the one stored, else the
+//! deployment's base currency (`core.base_currency`), and is written with the
+//! amount when it was not already; the amount is rounded half away from zero
+//! to the code's decimals from the `currency` table (migration 0335). A code
+//! the table does not hold is refused. The lines of a document are in its
+//! currency too (`quote_line` links to its `quote`), and a document that
+//! changes its currency takes the amounts it already has along, its lines'
+//! included: the same numbers, in the new currency.
 //!
 //! A19-T3: a money attribute whose options carry `fx`
 //! ([`attome_core::fx::Conversion`]) and that has its number attributes
@@ -54,20 +59,191 @@ pub fn money_fields(attrs: &[AttrInfo]) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The text field in which a document names the currency of its amounts.
+/// The field in which a document names the currency of its amounts.
 const DOCUMENT_CURRENCY: &str = "currency";
 
+/// Puts an amount a save-time check worked out into the values it fills in,
+/// with its currency beside it. Checks run after [`apply`], so the caller has
+/// rounded it. Nothing is put for a field the entity does not have, so a check
+/// may name one that a newer pack brings.
+pub fn fill_amount(
+    filled: &mut Map<String, Value>,
+    attrs: &[AttrInfo],
+    field: &str,
+    amount: Decimal,
+    code: &str,
+) {
+    let Some(attr) = attrs.iter().find(|a| a.logicalname == field) else {
+        return;
+    };
+    filled.insert(field.to_owned(), number_of(amount));
+    if attr.field_type() == FieldType::Currency {
+        filled.insert(companion(field), Value::String(code.to_owned()));
+    }
+}
+
+/// How the lines of a document are named: `quote_line`.
+const LINE_SUFFIX: &str = "_line";
+
+/// Whether the entity's records name their currency, as text or a choice.
+fn names_currency(attrs: &[AttrInfo]) -> bool {
+    attrs.iter().any(|a| {
+        a.logicalname == DOCUMENT_CURRENCY
+            && matches!(a.field_type(), FieldType::Text | FieldType::Choice)
+    })
+}
+
+/// Whether the entity has money and a field naming its currency.
+fn is_document(attrs: &[AttrInfo]) -> bool {
+    names_currency(attrs) && attrs.iter().any(|a| a.field_type() == FieldType::Currency)
+}
+
 /// The currency code `obj` gives its document, when the entity has money and
-/// a plain text field for it. Pure.
+/// a field for it. Pure.
 fn document_currency<'a>(attrs: &[AttrInfo], obj: &'a Map<String, Value>) -> Option<&'a str> {
-    let has_money = attrs.iter().any(|a| a.field_type() == FieldType::Currency);
-    let has_field = attrs
-        .iter()
-        .any(|a| a.logicalname == DOCUMENT_CURRENCY && a.field_type() == FieldType::Text);
-    (has_money && has_field)
+    is_document(attrs)
         .then(|| obj.get(DOCUMENT_CURRENCY).and_then(Value::as_str))
         .flatten()
         .filter(|c| !c.is_empty())
+}
+
+/// The document an entity's records are lines of, and the lines' link to it.
+fn document_of(state: &EngineState, entity: &str, attrs: &[AttrInfo]) -> Option<(String, String)> {
+    let registry = state.entities.load();
+    let document = registry.get(entity.strip_suffix(LINE_SUFFIX)?)?;
+    if !names_currency(&document.attrs) {
+        return None;
+    }
+    let link = attrs
+        .iter()
+        .find(|a| a.lookup_entity_ref == Some(document.entity_id))?;
+    Some((document.logicalname.clone(), link.logicalname.clone()))
+}
+
+/// The currency of the document a line belongs to: the one `obj` links to,
+/// else the one the stored line does. `None` for a record that is no line.
+async fn line_currency(
+    conn: &mut PgConnection,
+    state: &EngineState,
+    entity: &str,
+    record: Option<Uuid>,
+    attrs: &[AttrInfo],
+    obj: &Map<String, Value>,
+) -> Result<Option<String>, AppError> {
+    let Some((document, link)) = document_of(state, entity, attrs) else {
+        return Ok(None);
+    };
+    let sent = obj
+        .get(&link)
+        .and_then(Value::as_str)
+        .and_then(|id| Uuid::parse_str(id).ok());
+    let id = match (sent, record) {
+        (Some(id), _) => Some(id),
+        (None, Some(line)) => {
+            let sql = format!(
+                "SELECT {} FROM {} WHERE id = $1",
+                quote_ident(&link),
+                quote_ident(entity)
+            );
+            sqlx::query_scalar::<_, Option<Uuid>>(&attome_db::tag_dynamic("records.money", &sql))
+                .bind(line)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(AppError::internal)?
+                .flatten()
+        }
+        (None, None) => None,
+    };
+    match id {
+        Some(id) => stored_code(conn, &document, id, DOCUMENT_CURRENCY).await,
+        None => Ok(None),
+    }
+}
+
+/// Moves a document's lines to the currency it was given: the same numbers,
+/// rounded to what that currency has.
+async fn move_lines(
+    conn: &mut PgConnection,
+    state: &EngineState,
+    entity: &str,
+    document: Uuid,
+    code: &str,
+    places: u32,
+) -> Result<(), AppError> {
+    let line = format!("{entity}{LINE_SUFFIX}");
+    let (link, fields) = {
+        let registry = state.entities.load();
+        let Some(lines) = registry.get(&line) else {
+            return Ok(());
+        };
+        let Some((_, link)) = document_of(state, &line, &lines.attrs) else {
+            return Ok(());
+        };
+        (link, money_fields(&lines.attrs))
+    };
+    if fields.is_empty() {
+        return Ok(());
+    }
+    let mut sets = Vec::with_capacity(fields.len());
+    let mut stale = Vec::with_capacity(fields.len());
+    for (amount, companion) in &fields {
+        let (amount, companion) = (quote_ident(amount), quote_ident(companion));
+        sets.push(format!(
+            "{amount} = round({amount}, $3), \
+             {companion} = CASE WHEN {amount} IS NULL THEN {companion} ELSE $2 END"
+        ));
+        stale.push(format!(
+            "({amount} IS NOT NULL AND {companion} IS DISTINCT FROM $2)"
+        ));
+    }
+    let sql = format!(
+        "UPDATE {} SET {}, row_version = row_version + 1, modified_at = now() \
+          WHERE {} = $1 AND is_active IS NOT FALSE AND ({}) RETURNING id",
+        quote_ident(&line),
+        sets.join(", "),
+        quote_ident(&link),
+        stale.join(" OR ")
+    );
+    let moved: Vec<Uuid> = sqlx::query_scalar(&attome_db::tag_dynamic("records.money", &sql))
+        .bind(document)
+        .bind(code)
+        .bind(i32::try_from(places).unwrap_or(2))
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(AppError::internal)?;
+    attome_core::change_feed::emit_many(conn, &line, &moved, attome_core::ChangeOperation::Update)
+        .await
+}
+
+/// The money attributes a stored record has an amount in, of `fields`.
+async fn stored_amounts(
+    conn: &mut PgConnection,
+    entity: &str,
+    record: Uuid,
+    fields: &[(String, String)],
+) -> Result<Vec<(String, String)>, AppError> {
+    if fields.is_empty() {
+        return Ok(Vec::new());
+    }
+    let columns: Vec<String> = fields.iter().map(|(a, _)| quote_ident(a)).collect();
+    let row: Option<Value> = sqlx::query_scalar(&format!(
+        "SELECT to_jsonb(t) FROM (SELECT {} FROM {} WHERE id = $1) t",
+        columns.join(", "),
+        quote_ident(entity)
+    ))
+    .bind(record)
+    .fetch_optional(conn)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(fields
+        .iter()
+        .filter(|(amount, _)| {
+            row.as_ref()
+                .and_then(|r| r.get(amount))
+                .is_some_and(|v| !v.is_null())
+        })
+        .cloned()
+        .collect())
 }
 
 /// The deployment's base currency.
@@ -108,20 +284,56 @@ pub async fn apply(
         .collect();
     // A document's own currency (`quote.currency`) is a plain text field, so
     // nothing else would notice "XXX" or "riyal".
-    if let Some(code) = document_currency(attrs, obj)
-        && !(is_code(code) && currency_decimals(conn, &[code]).await?.contains_key(code))
-    {
-        return Err(AppError::FieldValidation(vec![FieldError {
-            field: DOCUMENT_CURRENCY.to_owned(),
-            code: "invalid".to_owned(),
-            message: format!("{DOCUMENT_CURRENCY}: '{code}' is not a known currency code"),
-        }]));
+    if let Some(code) = document_currency(attrs, obj) {
+        let known = match is_code(code) {
+            true => currency_decimals(conn, &[code]).await?.get(code).copied(),
+            false => None,
+        };
+        let Some(places) = known else {
+            return Err(AppError::FieldValidation(vec![FieldError {
+                field: DOCUMENT_CURRENCY.to_owned(),
+                code: "invalid".to_owned(),
+                message: format!("{DOCUMENT_CURRENCY}: '{code}' is not a known currency code"),
+            }]));
+        };
+        if let Some(id) = record {
+            move_lines(conn, state, entity, id, code, places).await?;
+        }
     }
-    if fields.is_empty() && converting.is_empty() {
+    // The amounts a document already has move to its new currency with it.
+    let moved = match (record, document_currency(attrs, obj)) {
+        (Some(id), Some(_)) => {
+            let idle: Vec<(String, String)> = money_fields(attrs)
+                .into_iter()
+                .filter(|f| !fields.contains(f))
+                .collect();
+            stored_amounts(conn, entity, id, &idle).await?
+        }
+        _ => Vec::new(),
+    };
+    if fields.is_empty() && converting.is_empty() && moved.is_empty() {
         return Ok(None);
     }
+    // An amount sent without its currency is in the document's.
+    let bare = fields.iter().any(|(amount, code)| {
+        obj.get(amount).is_some_and(|v| !v.is_null())
+            && !obj.get(code).is_some_and(Value::is_string)
+    });
+    let document = match (document_currency(attrs, obj), record) {
+        (Some(code), _) => Some(code.to_owned()),
+        (None, _) if !bare => None,
+        (None, Some(id)) if is_document(attrs) => {
+            stored_code(conn, entity, id, DOCUMENT_CURRENCY).await?
+        }
+        (None, _) => line_currency(conn, state, entity, record, attrs, obj).await?,
+    };
     let base = base_currency(state);
     let mut out = obj.clone();
+    if let Some(code) = &document {
+        for (_, code_field) in &moved {
+            out.insert(code_field.clone(), Value::String(code.clone()));
+        }
+    }
     let mut codes: Vec<CodedAmount> = Vec::new();
     for (amount, code_field) in &fields {
         let sent = obj
@@ -133,9 +345,10 @@ pub async fn apply(
             Some(code) => code,
             None if !has_amount => continue,
             None => {
-                let stored = match record {
-                    Some(id) => stored_code(conn, entity, id, code_field).await?,
-                    None => None,
+                let stored = match (&document, record) {
+                    (Some(code), _) => Some(code.clone()),
+                    (None, Some(id)) => stored_code(conn, entity, id, code_field).await?,
+                    (None, None) => None,
                 };
                 let code = stored.unwrap_or_else(|| base.clone());
                 out.insert(code_field.clone(), Value::String(code.clone()));
@@ -277,7 +490,7 @@ async fn stored_for(
 }
 
 /// A JSON amount as a decimal: a number, or a string holding one.
-fn decimal_of(value: &Value) -> Option<Decimal> {
+pub fn decimal_of(value: &Value) -> Option<Decimal> {
     match value {
         Value::Number(n) => Decimal::from_str(&n.to_string())
             .or_else(|_| Decimal::from_scientific(&n.to_string()))
@@ -288,7 +501,7 @@ fn decimal_of(value: &Value) -> Option<Decimal> {
 }
 
 /// A decimal as a JSON number.
-fn number_of(value: Decimal) -> Value {
+pub fn number_of(value: Decimal) -> Value {
     serde_json::Number::from_str(&value.normalize().to_string())
         .map(Value::Number)
         .unwrap_or(Value::Null)

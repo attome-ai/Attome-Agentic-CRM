@@ -400,6 +400,15 @@ impl AppError {
 }
 
 impl AppError {
+    /// A refusal a person reads in their own language: the English words, and
+    /// the same in Arabic ([`AppError::Translated`]).
+    pub fn in_words(message: impl Into<String>, arabic: impl Into<String>) -> Self {
+        Self::Translated {
+            message: message.into(),
+            translations: std::collections::BTreeMap::from([("ar".to_owned(), arabic.into())]),
+        }
+    }
+
     /// The HTTP status and wire `code` this error answers with: what
     /// [`IntoResponse`] sends, for a caller that reports an error inside a
     /// larger body (a composite request's failed operation).

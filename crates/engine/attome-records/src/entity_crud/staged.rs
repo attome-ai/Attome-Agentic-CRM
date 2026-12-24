@@ -18,10 +18,11 @@
 //!   (its declaration, its parent): it does not exist there yet. Moving such
 //!   a record to another parent in the same request is refused.
 //!
-//! Nothing here commits: [`stage_create`], [`stage_update`] and
-//! [`stage_delete`] stage the mutation ring's creator share, file mirror and
-//! audit in the transaction, and the caller commits them all with
-//! `MutationRing::commit_many`.
+//! [`stage_create`], [`stage_update`] and [`stage_delete`] do not commit: they
+//! stage the mutation ring's creator share, file mirror and audit in the
+//! transaction, and the caller commits them all with
+//! `MutationRing::commit_many`. [`create_with_lines`] is that for a document
+//! an engine writes with its lines.
 
 use std::collections::HashSet;
 
@@ -256,6 +257,42 @@ pub async fn stage_create(
     })
 }
 
+/// Creates a record together with its lines: all of them or none, each checked
+/// and audited as its own create is. `link` is the lines' field that names the
+/// record. As with [`super::create_record_for`], the caller has checked that
+/// `ctx` may create both.
+pub async fn create_with_lines(
+    state: &EngineState,
+    ctx: &SecurityContext,
+    entity: &str,
+    head: Value,
+    line_entity: &str,
+    link: &str,
+    lines: Vec<Value>,
+) -> Result<Uuid, AppError> {
+    let of_head = prepare(state, ctx, entity, RecordAction::Create).await?;
+    let of_lines = prepare(state, ctx, line_entity, RecordAction::Create).await?;
+    let actor = MutationActor::fetch(state, ctx.user_id).await;
+    let mut tx = attome_db::tx::begin(&state.base.db).await?;
+    let mut made = HashSet::new();
+    let head = stage_create(&mut tx, state, ctx, &actor, &of_head, head, &made).await?;
+    let id = head.record_id;
+    made.insert(id);
+    let mut staged = Vec::with_capacity(lines.len() + 1);
+    staged.push(head.staged);
+    for mut line in lines {
+        if let Some(fields) = line.as_object_mut() {
+            fields.insert(link.to_owned(), Value::String(id.to_string()));
+        }
+        let line = stage_create(&mut tx, state, ctx, &actor, &of_lines, line, &made).await?;
+        staged.push(line.staged);
+    }
+    MutationRing::new(state)
+        .commit_many(tx, ctx, staged, "create with lines")
+        .await?;
+    Ok(id)
+}
+
 /// Stages an update of `record_id` at `expected_row_version`.
 #[allow(clippy::too_many_arguments)]
 pub async fn stage_update(
@@ -442,6 +479,7 @@ pub async fn stage_delete(
     .await?;
     let mutation = crate::entity_mutation::delete_one(
         tx,
+        state,
         entity_name,
         &cascade.dependents,
         record_id,

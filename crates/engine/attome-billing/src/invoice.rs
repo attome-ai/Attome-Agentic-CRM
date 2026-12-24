@@ -5,11 +5,14 @@
 //! - Only a draft is recomputed; an issued invoice keeps its lines and totals
 //!   for life (corrections are credit and debit notes), so any other status
 //!   answers `409`.
+//! - A line works its amounts out as it is saved and the totals follow
+//!   (`crate::invoice_lines`), so this mostly finds nothing to do. Issuing
+//!   still runs it: it is what insists on a VAT rate for every line.
 //! - Lines and the invoice are written through the generic record update
 //!   (`attome_records::entity_crud::update_record_for`) with their current
 //!   `row_version`, so field rules, audit and change events apply as for any
-//!   edit, and a line changed meanwhile surfaces as a version conflict.
-//!   Nothing is written when a value already matches.
+//!   edit. Nothing is written when a value already matches; when the totals
+//!   hook wrote the same document meanwhile, it is read again.
 //! - Rates come from the regions pack's `region_tax_rate` records through the
 //!   process-wide [`TaxRateCache`]. The seller is the deployment's country
 //!   (`billing.seller_country`, default `SA`). The buyer is treated as in the
@@ -20,6 +23,8 @@ use std::str::FromStr;
 use std::sync::OnceLock;
 
 use attome_core::EngineState;
+use attome_records::document_totals::differing;
+use attome_records::money::number_of;
 use attome_security::SecurityContextExt;
 use attome_server::security::SecurityContext;
 use attome_types::AppError;
@@ -30,6 +35,7 @@ use serde_json::{Map, Value};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::invoice_lines::totals_of;
 use crate::tax::{
     TaxContext, TaxRateCache, TaxRateRow, VatCategory, determine, invoice_totals, line_amounts,
     minor_units,
@@ -94,14 +100,13 @@ pub fn seller_country(state: &EngineState) -> String {
 type RateRow = (String, Option<String>, String, NaiveDate, Option<NaiveDate>);
 
 pub(crate) async fn load_rates(
-    state: &EngineState,
+    conn: &mut sqlx::PgConnection,
 ) -> Result<std::sync::Arc<Vec<TaxRateRow>>, AppError> {
-    let db = state.base.db.clone();
     tax_rates()
         .get_or_load(|| async move {
             let installed: bool =
                 sqlx::query_scalar("SELECT to_regclass('region_tax_rate') IS NOT NULL")
-                    .fetch_one(&db)
+                    .fetch_one(&mut *conn)
                     .await?;
             if !installed {
                 return Ok::<_, sqlx::Error>(Vec::new());
@@ -114,7 +119,7 @@ pub(crate) async fn load_rates(
                    AND country_code IS NOT NULL AND rate IS NOT NULL \
                    AND effective_from IS NOT NULL",
             )
-            .fetch_all(&db)
+            .fetch_all(&mut *conn)
             .await?;
             Ok(rows
                 .into_iter()
@@ -129,6 +134,76 @@ pub(crate) async fn load_rates(
         })
         .await
         .map_err(|e| AppError::internal(e.to_string()))
+}
+
+/// The VAT percent of `category` on `day` where this deployment sells, to a
+/// buyer there; `None` while no rate is known (no regions pack, or no rate for
+/// that day).
+pub async fn vat_percent(
+    conn: &mut sqlx::PgConnection,
+    state: &EngineState,
+    category: VatCategory,
+    day: NaiveDate,
+) -> Result<Option<Decimal>, AppError> {
+    let seller = seller_country(state);
+    let rates = load_rates(conn).await?;
+    let sale = TaxContext {
+        seller_country: seller.clone(),
+        buyer_country: seller,
+        buyer_vat_registered: false,
+        category,
+        on_date: day,
+    };
+    Ok(determine(&sale, &rates).ok().map(|d| d.rate_pct))
+}
+
+/// The VAT categories a line may have, as the packs name them.
+pub const VAT_CATEGORIES: [&str; 5] = [
+    "standard",
+    "reduced",
+    "zero_rated",
+    "exempt",
+    "out_of_scope",
+];
+
+/// What VAT a line carries on a day, by its category.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct VatRates {
+    /// Where the deployment sells: ISO 3166-1, two letters.
+    pub country: String,
+    pub day: NaiveDate,
+    /// The categories with a known rate that day.
+    pub rates: Vec<VatRate>,
+}
+
+/// One category's rate.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct VatRate {
+    /// `standard`, `reduced`, `zero_rated`, `exempt` or `out_of_scope`.
+    pub category: String,
+    /// Percent, a decimal in text (`15`).
+    pub percent: String,
+}
+
+/// Every category's rate on `day`.
+pub async fn vat_rates(state: &EngineState, day: NaiveDate) -> Result<VatRates, AppError> {
+    let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
+    let mut rates = Vec::with_capacity(VAT_CATEGORIES.len());
+    for category in VAT_CATEGORIES {
+        if let Some(percent) =
+            vat_percent(&mut conn, state, category_of(Some(category)), day).await?
+        {
+            rates.push(VatRate {
+                category: category.to_owned(),
+                percent: percent.normalize().to_string(),
+            });
+        }
+    }
+    Ok(VatRates {
+        country: seller_country(state),
+        day,
+        rates,
+    })
 }
 
 type DraftRow = (
@@ -152,19 +227,10 @@ type LineRow = (
     i64,
 );
 
-/// A decimal as the JSON number the record write path expects for a
-/// number or currency field.
-fn number(value: Decimal) -> Value {
-    use rust_decimal::prelude::ToPrimitive;
-    value
-        .to_f64()
-        .and_then(serde_json::Number::from_f64)
-        .map_or(Value::Null, Value::Number)
-}
-
 /// An invoice's stored net, VAT, grand and open totals and the finance
 /// pack's amount, as text.
 type TotalsRow = (
+    Option<String>,
     Option<String>,
     Option<String>,
     Option<String>,
@@ -176,8 +242,25 @@ fn changed(old: Option<&str>, new: Decimal) -> bool {
     old.and_then(|o| Decimal::from_str(o.trim()).ok()) != Some(new)
 }
 
+/// How often a draft is read again when somebody wrote it meanwhile.
+const RECOMPUTE_ATTEMPTS: usize = 3;
+
 /// Recomputes a draft invoice's lines and totals as `ctx`.
 pub async fn recompute_draft(
+    state: &EngineState,
+    ctx: &SecurityContext,
+    invoice_id: Uuid,
+) -> Result<InvoiceTotals, AppError> {
+    for _ in 1..RECOMPUTE_ATTEMPTS {
+        match recompute_once(state, ctx, invoice_id).await {
+            Err(AppError::VersionConflict) => {}
+            answer => return answer,
+        }
+    }
+    recompute_once(state, ctx, invoice_id).await
+}
+
+async fn recompute_once(
     state: &EngineState,
     ctx: &SecurityContext,
     invoice_id: Uuid,
@@ -208,7 +291,10 @@ pub async fn recompute_draft(
         .or(issued_date)
         .unwrap_or_else(|| Utc::now().date_naive());
     let seller = seller_country(state);
-    let rates = load_rates(state).await?;
+    let rates = {
+        let mut conn = db.acquire().await.map_err(AppError::internal)?;
+        load_rates(&mut conn).await?
+    };
 
     let lines: Vec<LineRow> = sqlx::query_as(
         "SELECT id, quantity::text, unit_price::text, discount::text, vat_category, \
@@ -223,6 +309,7 @@ pub async fn recompute_draft(
     .map_err(AppError::internal)?;
 
     let mut amounts = Vec::with_capacity(lines.len());
+    let mut discounts = Decimal::ZERO;
     for (id, qty, price, discount, category, old_rate, old_vat, old_total, version) in lines {
         let tax_ctx = TaxContext {
             seller_country: seller.clone(),
@@ -243,16 +330,17 @@ pub async fn recompute_draft(
             decision.rate_pct,
             units,
         );
+        discounts += decimal(discount.as_deref());
         amounts.push(line);
         let mut patch = Map::new();
         if changed(old_rate.as_deref(), decision.rate_pct) {
-            patch.insert("vat_rate".into(), number(decision.rate_pct));
+            patch.insert("vat_rate".into(), number_of(decision.rate_pct));
         }
         if changed(old_vat.as_deref(), line.vat) {
-            patch.insert("vat_amount".into(), number(line.vat));
+            patch.insert("vat_amount".into(), number_of(line.vat));
         }
         if changed(old_total.as_deref(), line.total) {
-            patch.insert("line_total".into(), number(line.total));
+            patch.insert("line_total".into(), number_of(line.total));
         }
         if !patch.is_empty() {
             attome_records::entity_crud::update_record_for(
@@ -270,33 +358,18 @@ pub async fn recompute_draft(
 
     let totals = invoice_totals(&amounts);
     let current: Option<TotalsRow> = sqlx::query_as(
-        "SELECT net_total::text, vat_total::text, grand_total::text, open_total::text, \
-                amount::text \
+        "SELECT discount_total::text, net_total::text, vat_total::text, grand_total::text, \
+                open_total::text, amount::text \
              FROM invoice WHERE id = $1",
     )
     .bind(invoice_id)
     .fetch_optional(db)
     .await
     .map_err(AppError::internal)?;
-    let (old_net, old_vat, old_grand, old_open, old_amount) = current.unwrap_or_default();
-    let mut patch = Map::new();
-    if changed(old_net.as_deref(), totals.net) {
-        patch.insert("net_total".into(), number(totals.net));
-    }
-    if changed(old_vat.as_deref(), totals.vat) {
-        patch.insert("vat_total".into(), number(totals.vat));
-    }
-    if changed(old_grand.as_deref(), totals.total) {
-        patch.insert("grand_total".into(), number(totals.total));
-    }
-    // Nothing is paid on a draft: what is open is the whole amount.
-    if changed(old_open.as_deref(), totals.total) {
-        patch.insert("open_total".into(), number(totals.total));
-    }
-    // The finance pack's amount is what finance-only views show.
-    if changed(old_amount.as_deref(), totals.total) {
-        patch.insert("amount".into(), number(totals.total));
-    }
+    let patch = differing(
+        totals_of(totals, discounts),
+        current.unwrap_or_default().into(),
+    );
     if !patch.is_empty() {
         attome_records::entity_crud::update_record_for(
             state,
@@ -355,8 +428,43 @@ pub(crate) async fn post_recompute(
     Ok(axum::Json(recompute_draft(&state, &ctx, invoice_id).await?))
 }
 
+/// The day whose rates are asked for.
+#[derive(Debug, serde::Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct VatRatesQuery {
+    /// Default today.
+    day: Option<NaiveDate>,
+}
+
+/// List the VAT rates of a day
+///
+/// The percent each VAT category carries where this deployment sells, for working out a line as it is
+/// typed. A category without a known rate is left out. Any signed-in user.
+#[utoipa::path(
+    get,
+    path = "/api/v1/billing/vat-rates",
+    tag = "billing",
+    params(VatRatesQuery),
+    responses(
+        (status = 200, description = "The rates of the day", body = VatRates),
+        (status = 401, description = "Missing or invalid credentials", body = attome_types::ErrorResponse),
+    ),
+    security(("session_cookie" = []), ("api_key" = [])),
+)]
+pub(crate) async fn get_vat_rates(
+    axum::extract::State(state): axum::extract::State<EngineState>,
+    _ctx: attome_server::authz::Authorized<attome_server::authz::SelfService>,
+    axum::extract::Query(query): axum::extract::Query<VatRatesQuery>,
+) -> Result<axum::Json<VatRates>, AppError> {
+    let day = query.day.unwrap_or_else(|| Utc::now().date_naive());
+    Ok(axum::Json(vat_rates(&state, day).await?))
+}
+
 #[derive(utoipa::OpenApi)]
-#[openapi(paths(post_recompute), components(schemas(InvoiceTotals)))]
+#[openapi(
+    paths(post_recompute, get_vat_rates),
+    components(schemas(InvoiceTotals, VatRates, VatRate))
+)]
 pub(crate) struct ApiDocFragment;
 
 #[cfg(test)]

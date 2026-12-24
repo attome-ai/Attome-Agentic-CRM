@@ -772,6 +772,63 @@ pub async fn run_model_record_checks(
     Ok(merged)
 }
 
+/// Asks every check a model declared for `entity_name` whether this record may
+/// be deleted ([`attome_core::record_check::RecordCheck::check_delete`]).
+async fn run_model_delete_checks(
+    conn: &mut sqlx::PgConnection,
+    state: &EngineState,
+    delete: attome_core::record_check::RecordDelete<'_>,
+) -> Result<(), AppError> {
+    for check in state.record_checks.get(delete.entity).into_iter().flatten() {
+        check.check_delete(&mut *conn, state, delete).await?;
+    }
+    Ok(())
+}
+
+/// Queues the after-commit hooks that follow deletes, for a record deleted or
+/// restored in `tx`: `row` as it was, read here when the caller has none.
+async fn enqueue_removal(
+    tx: &mut Transaction<'_, Postgres>,
+    state: &EngineState,
+    entity_name: &str,
+    record_id: Uuid,
+    actor: Option<Uuid>,
+    row: Option<&Value>,
+) -> Result<(), AppError> {
+    if !attome_core::record_hooks::follows_deletes(state, entity_name) {
+        return Ok(());
+    }
+    let values = match row {
+        Some(row) => Some(row.clone()),
+        None => sqlx::query_scalar(&format!(
+            "SELECT to_jsonb(t) FROM {} t WHERE id = $1",
+            quote_ident(entity_name)
+        ))
+        .bind(record_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(AppError::internal)?,
+    };
+    attome_core::record_hooks::enqueue_after_commit(
+        tx,
+        state,
+        attome_core::record_hooks::AfterCommitPayload {
+            entity: entity_name.to_owned(),
+            record_id,
+            is_create: false,
+            values: values
+                .as_ref()
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default(),
+            previous: None,
+            actor,
+            removal: true,
+        },
+    )
+    .await
+}
+
 /// D-535: refuses a generic write that would create, change or restore a
 /// record of an entity a model declared through
 /// `EngineModel::engine_owned_entities` (frozen into
@@ -2605,6 +2662,7 @@ pub async fn create_one_as(
             values: row.as_object().cloned().unwrap_or_default(),
             previous: None,
             actor,
+            removal: false,
         },
     )
     .await?;
@@ -3947,6 +4005,7 @@ pub async fn update_one_as(
             values: new_row.as_object().cloned().unwrap_or_default(),
             previous: old_row.as_ref().and_then(Value::as_object).cloned(),
             actor: modified_by,
+            removal: false,
         },
     )
     .await?;
@@ -4729,8 +4788,10 @@ async fn record_deletion(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn delete_one(
     tx: &mut Transaction<'_, Postgres>,
+    state: &EngineState,
     target_entity_name: &str,
     dependents: &[(String, String, OnTargetDelete)],
     record_id: Uuid,
@@ -4740,6 +4801,7 @@ pub async fn delete_one(
 ) -> Result<MutationResult, AppError> {
     delete_one_as(
         tx,
+        state,
         target_entity_name,
         dependents,
         record_id,
@@ -4755,9 +4817,12 @@ pub async fn delete_one(
 ///
 /// K1-T3: a record under an active legal hold (one naming it, or a hold on
 /// its whole entity) is refused with 409 on every delete path that comes
-/// here, not only on the hard delete: a held document stays where it is.
+/// here, not only on the hard delete: a held document stays where it is. So
+/// is one an engine's check keeps (a line of an issued invoice).
+#[allow(clippy::too_many_arguments)]
 pub async fn delete_one_as(
     tx: &mut Transaction<'_, Postgres>,
+    state: &EngineState,
     target_entity_name: &str,
     dependents: &[(String, String, OnTargetDelete)],
     record_id: Uuid,
@@ -4771,6 +4836,17 @@ pub async fn delete_one_as(
     {
         return Err(AppError::Conflict("record is under an active legal hold"));
     }
+    run_model_delete_checks(
+        tx,
+        state,
+        attome_core::record_check::RecordDelete {
+            entity: target_entity_name,
+            record_id,
+            actor: modified_by,
+            undoes_load: matches!(origin.kind, DeleteKind::Import | DeleteKind::Migration),
+        },
+    )
+    .await?;
     require_delete_reason(tx, target_entity_name, origin).await?;
     // A1-T10: the last live version, kept when the entity has time travel on.
     crate::entity_crud::time_travel::capture(tx, target_entity_name, record_id, modified_by)
@@ -4787,6 +4863,7 @@ pub async fn delete_one_as(
     // A10-T3: exact rollups stop counting the deleted record.
     crate::rollup_exact::apply_activity(tx, target_entity_name, record_id, false).await?;
     record_deletion(tx, target_entity_name, record_id, modified_by, origin).await?;
+    enqueue_removal(tx, state, target_entity_name, record_id, modified_by, None).await?;
     Ok(MutationResult {
         record_id,
         old_row: None,
@@ -4904,6 +4981,19 @@ pub async fn restore_one(
         lock_lookup_targets(tx, state, &user_lookups, obj).await?;
     }
 
+    // The checks that judge its saves judge its return too: a line deleted
+    // from a draft does not come back into the invoice that draft became.
+    let returned = serde_json::Map::from_iter([("is_active".to_owned(), Value::Bool(true))]);
+    run_model_record_checks(
+        tx,
+        state,
+        entity_name,
+        Some(record_id),
+        Some(user_id),
+        &returned,
+    )
+    .await?;
+
     // Same `WITH r AS (... RETURNING {cols}) SELECT row_to_json(r)` shape
     // `create_one` uses: `query_scalar::<Value>` decodes column 0 only, and a
     // bare `RETURNING {cols}` puts the `id` uuid there, which sqlx's JSON
@@ -4958,6 +5048,15 @@ pub async fn restore_one(
 
     let cascade_summary =
         reactivate_dependents_on_restore(tx, dependents, record_id, user_id).await?;
+    enqueue_removal(
+        tx,
+        state,
+        entity_name,
+        record_id,
+        Some(user_id),
+        Some(&new_row),
+    )
+    .await?;
 
     Ok(MutationResult {
         record_id,
@@ -4987,17 +5086,17 @@ pub async fn restore_one(
 /// Returns the pre-delete row as `old_row` so the caller (which still owns
 /// file-storage cleanup and the audit snapshot — both outside this
 /// primitive's concern) doesn't need a second `SELECT` for the same row.
+#[allow(clippy::too_many_arguments)]
 pub async fn hard_delete_one(
     tx: &mut Transaction<'_, Postgres>,
+    state: &EngineState,
     entity_name: &str,
     dependents: &[(String, String, OnTargetDelete)],
     record_id: Uuid,
-    // Unused: a physical DELETE leaves no row to stamp `modified_by` on, and
-    // the audit event (the only other place this would matter) is the
-    // caller's own concern, same as `delete_one`. Kept, prefixed, only to
-    // hold this function's signature in the same family as `delete_one`/
-    // `restore_one` (same positional shape a future caller can rely on).
-    _user_id: Uuid,
+    // Only for the checks and hooks: a physical DELETE leaves no row to stamp
+    // `modified_by` on, and the audit event is the caller's own concern, same
+    // as `delete_one`.
+    user_id: Uuid,
     expected_row_version: Option<i64>,
 ) -> Result<MutationResult, AppError> {
     let table = quote_ident(entity_name);
@@ -5011,6 +5110,18 @@ pub async fn hard_delete_one(
     let Some(snapshot) = snapshot else {
         return Err(AppError::NotFound);
     };
+
+    run_model_delete_checks(
+        tx,
+        state,
+        attome_core::record_check::RecordDelete {
+            entity: entity_name,
+            record_id,
+            actor: Some(user_id),
+            undoes_load: false,
+        },
+    )
+    .await?;
 
     let mut dependents = dependents.to_vec();
     dependents.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
@@ -5080,6 +5191,15 @@ pub async fn hard_delete_one(
         entity_name,
         record_id,
         attome_core::ChangeOperation::Delete,
+    )
+    .await?;
+    enqueue_removal(
+        tx,
+        state,
+        entity_name,
+        record_id,
+        Some(user_id),
+        Some(&snapshot),
     )
     .await?;
 

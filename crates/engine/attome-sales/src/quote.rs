@@ -3,14 +3,18 @@
 //! - **Pricing.** A quote's lines are priced through D8's price resolution
 //!   ([`crate::price_resolution::resolve`]): the account's own price, else
 //!   the active price list in the quote's currency with its quantity
-//!   breaks, per unit of the product's default unit. [`load_price_inputs`]
-//!   is the loader D8 left to its callers. `reprice` sets each line's unit
-//!   price and total and the quote's totals in one transaction, at the
-//!   quote's row version; a product with no price refuses the whole reprice
-//!   and names it.
+//!   breaks, per unit of the product's default unit ([`unit_price`]). A line
+//!   saved without a price gets it that way ([`crate::line_prices`]);
+//!   `reprice` prices every line of a draft again, in one transaction at the
+//!   quote's row version, and refuses when a product has no price, naming it.
+//! - **Adding up** ([`totals`]). A quote's own discount falls on its lines
+//!   ([`shares`]), and VAT is due on what is left of each, rounded per line.
+//!   The order made from the quote carries those shares as line discounts and
+//!   its invoice the same lines, so all three come to the same amount.
 //! - **Versions.** A new version copies the quote and its lines in one
 //!   transaction: same quote number, the next version number, `draft`, not
-//!   primary. The earlier version stays as it was.
+//!   primary. A quote that has expired starts again today, for as long as it
+//!   was valid before. The earlier version stays as it was.
 //! - **Primary.** One primary quote per deal: making a quote primary
 //!   clears the flag on the deal's others, under the deal's row lock. The
 //!   deal's lines then follow the primary through D6-T7's sync
@@ -20,11 +24,11 @@
 use std::collections::HashMap;
 use std::str::FromStr;
 
+use attome_billing::tax::round;
 use attome_core::EngineState;
-use attome_records::entity_mutation::{
-    CreateStamp, MutationMode, Principal, create_one_as, update_one_as,
-};
-use attome_records::mutation_ring::MutationActor;
+use attome_records::document_totals::settle;
+use attome_records::entity_mutation::{MutationMode, Principal, update_one_as};
+use attome_records::money::number_of;
 use attome_security::SecurityContextExt;
 use attome_server::security::SecurityContext;
 use attome_types::AppError;
@@ -32,19 +36,22 @@ use chrono::{NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
+use sqlx::PgConnection;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::line_totals::Quote;
 use crate::price_resolution::{
-    AccountPrice, ListItem, PriceBreak, PriceList, PriceRequest, UnitFactors, Validity, resolve,
+    AccountPrice, ListItem, PriceBreak, PriceList, PriceRequest, ResolvedPrice, UnitFactors,
+    Validity, resolve,
 };
 
-fn dec(raw: Option<String>) -> Decimal {
+pub(crate) fn dec(raw: Option<String>) -> Decimal {
     raw.and_then(|s| Decimal::from_str(s.trim()).ok())
         .unwrap_or(Decimal::ZERO)
 }
 
-fn opt_dec(raw: Option<String>) -> Option<Decimal> {
+pub(crate) fn opt_dec(raw: Option<String>) -> Option<Decimal> {
     raw.and_then(|s| Decimal::from_str(s.trim()).ok())
 }
 
@@ -83,7 +90,7 @@ type PriceBreakRow = (Uuid, Uuid, Option<String>, Option<String>, Option<String>
 /// Loads the account's prices, the price lists in `currency` with their
 /// item and breaks for the product, and the units' conversion factors.
 pub async fn load_price_inputs(
-    tx: &mut attome_db::Tx<'_>,
+    conn: &mut PgConnection,
     account: Option<Uuid>,
     product: Uuid,
     currency: &str,
@@ -97,7 +104,7 @@ pub async fn load_price_inputs(
             )
             .bind(account)
             .bind(product)
-            .fetch_all(&mut **tx)
+            .fetch_all(&mut *conn)
             .await
             .map_err(AppError::internal)?;
         inputs.account_prices = rows
@@ -120,7 +127,7 @@ pub async fn load_price_inputs(
     )
     .bind(product)
     .bind(currency)
-    .fetch_all(&mut **tx)
+    .fetch_all(&mut *conn)
     .await
     .map_err(AppError::internal)?;
     let item_ids: Vec<Uuid> = lists.iter().filter_map(|l| l.5).collect();
@@ -130,7 +137,7 @@ pub async fn load_price_inputs(
                 AND (is_active IS NULL OR is_active = true)",
     )
     .bind(&item_ids)
-    .fetch_all(&mut **tx)
+    .fetch_all(&mut *conn)
     .await
     .map_err(AppError::internal)?;
     let mut by_item: HashMap<Uuid, Vec<PriceBreak>> = HashMap::new();
@@ -146,7 +153,7 @@ pub async fn load_price_inputs(
     inputs.default_unit =
         sqlx::query_scalar::<_, Option<Uuid>>("SELECT default_unit_ref FROM product WHERE id = $1")
             .bind(product)
-            .fetch_optional(&mut **tx)
+            .fetch_optional(&mut *conn)
             .await
             .map_err(AppError::internal)?
             .flatten();
@@ -169,7 +176,7 @@ pub async fn load_price_inputs(
     let factors: Vec<(Uuid, Option<String>)> =
         sqlx::query_as("SELECT id, conversion_factor::text FROM unit WHERE id = ANY($1)")
             .bind(&units)
-            .fetch_all(&mut **tx)
+            .fetch_all(&mut *conn)
             .await
             .map_err(AppError::internal)?;
     inputs.factors = factors
@@ -179,16 +186,89 @@ pub async fn load_price_inputs(
     Ok(inputs)
 }
 
-/// A line's total: quantity times unit price less its discount, never
-/// below zero, to the currency's two decimals. Pure.
-pub fn line_total(quantity: Decimal, unit_price: Decimal, discount: Decimal) -> Decimal {
-    (quantity * unit_price - discount)
-        .max(Decimal::ZERO)
-        .round_dp(2)
+/// What one of `product` costs `account` today when it buys `quantity`;
+/// `None` without a price.
+pub async fn unit_price(
+    conn: &mut PgConnection,
+    account: Option<Uuid>,
+    product: Uuid,
+    currency: &str,
+    quantity: Decimal,
+) -> Result<Option<ResolvedPrice>, AppError> {
+    let inputs = load_price_inputs(conn, account, product, currency).await?;
+    let request = PriceRequest {
+        currency: currency.to_owned(),
+        date: Utc::now().date_naive(),
+        quantity,
+        unit: None,
+        default_unit: inputs.default_unit,
+        account_price_list: None,
+    };
+    Ok(resolve(
+        &request,
+        &inputs.account_prices,
+        &[],
+        &inputs.lists,
+        &inputs.factors,
+    ))
+}
+
+/// A line of a quote or an order, as the document adds it up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SoldLine {
+    pub quantity: Decimal,
+    pub unit_price: Decimal,
+    /// Off the line, an amount.
+    pub discount: Decimal,
+    /// The line's VAT percent, when it is known.
+    pub vat_rate: Option<Decimal>,
+    /// The VAT the line has, before the document's own discount.
+    pub tax: Decimal,
+}
+
+impl SoldLine {
+    /// Quantity times price, as the document shows it. Pure.
+    pub fn gross(&self, places: u32) -> Decimal {
+        round(self.quantity * self.unit_price, places)
+    }
+
+    /// What the line comes to before VAT, never below zero. Pure.
+    pub fn net(&self, places: u32) -> Decimal {
+        (self.gross(places) - self.discount).max(Decimal::ZERO)
+    }
+
+    /// The VAT due when the line comes to `net`: by its rate, else that part
+    /// of the VAT it has. Pure.
+    pub fn vat_on(&self, net: Decimal, places: u32) -> Decimal {
+        let own = self.net(places);
+        match self.vat_rate {
+            Some(rate) => round(net * rate / Decimal::ONE_HUNDRED, places),
+            None if own.is_zero() => Decimal::ZERO,
+            None => round(self.tax * net / own, places),
+        }
+    }
+}
+
+/// How a document's own discount falls on its lines, each line's share. The
+/// shares are cut from the running total, so they come to exactly the
+/// discount and no line gives more than it has. Pure.
+pub fn shares(lines: &[SoldLine], discount_percent: Decimal, places: u32) -> Vec<Decimal> {
+    let part = discount_percent.clamp(Decimal::ZERO, Decimal::ONE_HUNDRED) / Decimal::ONE_HUNDRED;
+    let mut running = Decimal::ZERO;
+    let mut given = Decimal::ZERO;
+    lines
+        .iter()
+        .map(|line| {
+            running += line.net(places);
+            let share = round(running * part, places) - given;
+            given += share;
+            share
+        })
+        .collect()
 }
 
 /// The quote's totals from its lines and its own discount percent. Pure.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, ToSchema)]
 pub struct QuoteTotals {
     #[schema(value_type = String)]
     pub subtotal: Decimal,
@@ -200,30 +280,20 @@ pub struct QuoteTotals {
     pub grand_total: Decimal,
 }
 
-/// (quantity, unit price, line discount, tax) per line. Pure.
-pub fn totals(
-    lines: &[(Decimal, Decimal, Decimal, Decimal)],
-    discount_percent: Decimal,
-) -> QuoteTotals {
-    let subtotal: Decimal = lines.iter().map(|(q, p, _, _)| q * p).sum();
-    let line_discounts: Decimal = lines.iter().map(|(_, _, d, _)| *d).sum();
-    let after_lines = (subtotal - line_discounts).max(Decimal::ZERO);
-    let quote_discount = after_lines * discount_percent / Decimal::ONE_HUNDRED;
-    let discount_total = (line_discounts + quote_discount).round_dp(2);
-    let vat_estimate: Decimal = lines
-        .iter()
-        .map(|(_, _, _, t)| *t)
-        .sum::<Decimal>()
-        .round_dp(2);
-    let subtotal = subtotal.round_dp(2);
-    QuoteTotals {
-        subtotal,
-        discount_total,
-        vat_estimate,
-        grand_total: (subtotal - discount_total + vat_estimate)
-            .max(Decimal::ZERO)
-            .round_dp(2),
+/// What the lines come to with the document's own discount, to `places`
+/// decimals. Pure.
+pub fn totals(lines: &[SoldLine], discount_percent: Decimal, places: u32) -> QuoteTotals {
+    let mut sums = QuoteTotals::default();
+    let mut net_total = Decimal::ZERO;
+    for (line, share) in lines.iter().zip(shares(lines, discount_percent, places)) {
+        let net = line.net(places) - share;
+        sums.subtotal += line.gross(places);
+        sums.vat_estimate += line.vat_on(net, places);
+        net_total += net;
     }
+    sums.discount_total = sums.subtotal - net_total;
+    sums.grand_total = net_total + sums.vat_estimate;
+    sums
 }
 
 fn data_uuid(data: &Value, key: &str) -> Option<Uuid> {
@@ -240,6 +310,7 @@ fn data_text(data: &Value, key: &str) -> Option<String> {
     }
 }
 
+/// A line to price again: id, product and its name, quantity, price, version.
 type LineRow = (
     Uuid,
     Option<Uuid>,
@@ -258,7 +329,7 @@ pub struct QuoteRepriced {
     pub row_version: i64,
 }
 
-/// Prices every line of the quote through D8 and writes the totals.
+/// Prices every line of a draft quote again and writes its totals.
 pub async fn reprice(
     state: &EngineState,
     ctx: &SecurityContext,
@@ -271,110 +342,93 @@ pub async fn reprice(
     let data = read.data();
     let currency = data_text(data, "currency")
         .ok_or_else(|| AppError::Validation("the quote has no currency".into()))?;
+    let places = attome_billing::tax::minor_units(&currency);
     let account = data_uuid(data, "account_ref");
-    let discount_percent = opt_dec(data_text(data, "discount_percent")).unwrap_or(Decimal::ZERO);
-    let today = Utc::now().date_naive();
 
-    let (quote_entity, _, quote_attrs, _) =
-        attome_records::entity_crud::resolve_entity(state, "quote").await?;
     let (line_entity, _, line_attrs, _) =
         attome_records::entity_crud::resolve_entity(state, "quote_line").await?;
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
-    sqlx::query("SELECT id FROM quote WHERE id = $1 FOR UPDATE")
-        .bind(quote)
-        .execute(&mut *tx)
-        .await
-        .map_err(AppError::internal)?;
+    let (status, version): (Option<String>, i64) =
+        sqlx::query_as("SELECT status, row_version FROM quote WHERE id = $1 FOR UPDATE")
+            .bind(quote)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(AppError::internal)?;
+    if status.as_deref().unwrap_or("draft") != "draft" {
+        return Err(AppError::in_words(
+            "Only a draft quote is priced again. Start a new version of this one.",
+            "لا يُعاد تسعير إلا عرض سعر في حالة مسودة. ابدأ إصدارًا جديدًا من هذا العرض.",
+        ));
+    }
+    if version != if_match {
+        return Err(AppError::VersionConflict);
+    }
     let lines: Vec<LineRow> = sqlx::query_as(
-        "SELECT id, product_ref, quantity::text, discount_amount::text, tax_amount::text, row_version \
-           FROM quote_line WHERE quote_ref = $1 AND (is_active IS NULL OR is_active = true) \
-          ORDER BY created_at, id",
+        "SELECT l.id, l.product_ref, p.name, l.quantity::text, l.unit_price::text, l.row_version \
+           FROM quote_line l LEFT JOIN product p ON p.id = l.product_ref \
+          WHERE l.quote_ref = $1 AND (l.is_active IS NULL OR l.is_active = true) \
+          ORDER BY l.created_at, l.id",
     )
     .bind(quote)
     .fetch_all(&mut *tx)
     .await
     .map_err(AppError::internal)?;
-    let mut priced = Vec::with_capacity(lines.len());
-    for (id, product, quantity, discount, tax, version) in &lines {
-        let product =
-            product.ok_or_else(|| AppError::Validation(format!("line {id} has no product")))?;
-        let quantity = dec(quantity.clone());
-        let inputs = load_price_inputs(&mut tx, account, product, &currency).await?;
-        let request = PriceRequest {
-            currency: currency.clone(),
-            date: today,
-            quantity,
-            unit: None,
-            default_unit: inputs.default_unit,
-            account_price_list: None,
+    let mut unpriced: Vec<String> = Vec::new();
+    let mut changes: Vec<(Uuid, i64, Decimal)> = Vec::new();
+    for (id, product, name, quantity, old, version) in &lines {
+        let price = match product {
+            Some(product) => {
+                unit_price(&mut tx, account, *product, &currency, dec(quantity.clone())).await?
+            }
+            None => None,
         };
-        let price = resolve(
-            &request,
-            &inputs.account_prices,
-            &[],
-            &inputs.lists,
-            &inputs.factors,
-        )
-        .ok_or_else(|| {
-            AppError::Validation(format!(
-                "product {product} has no price in {currency} for this account"
-            ))
-        })?;
-        let discount = dec(discount.clone());
-        let total = line_total(quantity, price.price, discount);
-        let mut patch = Map::new();
-        patch.insert("unit_price".into(), json!(price.price.to_string()));
-        patch.insert("line_total".into(), json!(total.to_string()));
+        let Some(price) = price.map(|p| round(p.price, places)) else {
+            unpriced.push(name.clone().unwrap_or_else(|| "?".to_owned()));
+            continue;
+        };
+        if opt_dec(old.clone()) != Some(price) {
+            changes.push((*id, *version, price));
+        }
+    }
+    if !unpriced.is_empty() {
+        unpriced.dedup();
+        return Err(AppError::in_words(
+            format!(
+                "There is no price in {currency} for {}. Add one to a price list, or type the \
+                 price on the line.",
+                unpriced.join(", ")
+            ),
+            format!(
+                "لا يوجد سعر بعملة {currency} لـ {}. أضف السعر إلى قائمة أسعار أو اكتبه في البند.",
+                unpriced.join("، ")
+            ),
+        ));
+    }
+    for (id, version, price) in changes {
+        // The line works its amounts out from its price as it is saved.
         update_one_as(
             &mut tx,
             state,
             Principal::Staff(ctx),
             "quote_line",
             line_entity,
-            *id,
+            id,
             &line_attrs,
-            &patch,
+            &Map::from_iter([("unit_price".to_owned(), number_of(price))]),
             Some(ctx.user_id),
-            *version,
+            version,
             MutationMode::Strict,
         )
         .await?;
-        priced.push((quantity, price.price, discount, dec(tax.clone())));
     }
-    let sums = totals(&priced, discount_percent);
-    let mut patch = Map::new();
-    patch.insert("subtotal".into(), json!(sums.subtotal.to_string()));
-    patch.insert(
-        "discount_total".into(),
-        json!(sums.discount_total.to_string()),
-    );
-    patch.insert("vat_estimate".into(), json!(sums.vat_estimate.to_string()));
-    patch.insert("grand_total".into(), json!(sums.grand_total.to_string()));
-    let result = update_one_as(
-        &mut tx,
-        state,
-        Principal::Staff(ctx),
-        "quote",
-        quote_entity,
-        quote,
-        &quote_attrs,
-        &patch,
-        Some(ctx.user_id),
-        if_match,
-        MutationMode::Strict,
-    )
-    .await?;
+    let settled = settle(&mut tx, state, &Quote, quote, Some(ctx.user_id)).await?;
+    let sums = crate::line_totals::quote_sums(&mut tx, quote).await?;
     attome_db::tx::commit(tx).await?;
     Ok(QuoteRepriced {
         quote_id: quote,
         lines: lines.len(),
-        totals: sums,
-        row_version: result
-            .new_row
-            .as_ref()
-            .and_then(|r| r.get("row_version"))
-            .and_then(Value::as_i64)
-            .unwrap_or(if_match + 1),
+        totals: sums.map(|(sums, _)| sums).unwrap_or_default(),
+        row_version: settled.map_or(version, |s| s.to),
     })
 }
 
@@ -403,11 +457,18 @@ pub const LINE_FIELDS: &[&str] = &[
     "unit_price",
     "line_total",
     "discount_amount",
+    "vat_category",
     "tax_amount",
 ];
 
-/// The new version's quote fields. Pure.
-pub fn version_fields(old: &Value, version: i64) -> Map<String, Value> {
+/// The day in a stored date or time.
+fn day(value: &Value) -> Option<NaiveDate> {
+    value.as_str()?.get(..10)?.parse().ok()
+}
+
+/// The new version's quote fields. One that has expired starts again
+/// `today`, for as long as it was valid before. Pure.
+pub fn version_fields(old: &Value, version: i64, today: NaiveDate) -> Map<String, Value> {
     let mut out: Map<String, Value> = VERSION_FIELDS
         .iter()
         .filter_map(|k| {
@@ -416,6 +477,15 @@ pub fn version_fields(old: &Value, version: i64) -> Map<String, Value> {
                 .map(|v| ((*k).to_owned(), v.clone()))
         })
         .collect();
+    let (from, until) = (day(&old["valid_from"]), day(&old["expires_on"]));
+    if until.is_some_and(|until| until < today) {
+        out.remove("valid_from");
+        out.remove("expires_on");
+        if let (Some(from), Some(until)) = (from, until) {
+            out.insert("valid_from".into(), json!(today));
+            out.insert("expires_on".into(), json!(today + (until - from)));
+        }
+    }
     out.insert("version".into(), json!(version));
     out.insert("status".into(), json!("draft"));
     out.insert("is_primary".into(), json!(false));
@@ -441,12 +511,8 @@ pub async fn new_version(
     let read = attome_records::entity_crud::read_record(state, ctx, "quote", quote).await?;
     let old = read.data().clone();
     let number = data_text(&old, "quote_number");
-    let (quote_entity, _, quote_attrs, _) =
-        attome_records::entity_crud::resolve_entity(state, "quote").await?;
-    let (_, _, line_attrs, _) =
-        attome_records::entity_crud::resolve_entity(state, "quote_line").await?;
-    let actor = MutationActor::fetch(state, ctx.user_id).await;
 
+    // Held until the new version is written, so two never take one number.
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
     sqlx::query("SELECT id FROM quote WHERE id = $1 FOR UPDATE")
         .bind(quote)
@@ -466,24 +532,6 @@ pub async fn new_version(
     };
     let current = old.get("version").and_then(Value::as_f64).map(|v| v as i64);
     let version = latest.or(current).unwrap_or(1) + 1;
-    let created = create_one_as(
-        &mut tx,
-        state,
-        Principal::Staff(ctx),
-        "quote",
-        &quote_attrs,
-        &version_fields(&old, version),
-        CreateStamp::staff(ctx.user_id, actor.org_ref),
-        MutationMode::Strict,
-    )
-    .await?;
-    attome_records::entity_crud::grant_creator_share(
-        &mut tx,
-        quote_entity,
-        created.record_id,
-        ctx.user_id,
-    )
-    .await?;
     let lines: Vec<Value> = sqlx::query_scalar(
         "SELECT to_jsonb(l) FROM quote_line l WHERE quote_ref = $1 \
           AND (is_active IS NULL OR is_active = true) ORDER BY created_at, id",
@@ -492,31 +540,30 @@ pub async fn new_version(
     .fetch_all(&mut *tx)
     .await
     .map_err(AppError::internal)?;
-    for line in &lines {
-        let mut body: Map<String, Value> = LINE_FIELDS
-            .iter()
-            .filter_map(|k| {
+    let copies: Vec<Value> = lines
+        .iter()
+        .map(|line| {
+            let fields = LINE_FIELDS.iter().filter_map(|k| {
                 line.get(*k)
                     .filter(|v| !v.is_null())
                     .map(|v| ((*k).to_owned(), v.clone()))
-            })
-            .collect();
-        body.insert("quote_ref".into(), json!(created.record_id.to_string()));
-        create_one_as(
-            &mut tx,
-            state,
-            Principal::Staff(ctx),
-            "quote_line",
-            &line_attrs,
-            &body,
-            CreateStamp::staff(ctx.user_id, actor.org_ref),
-            MutationMode::Strict,
-        )
-        .await?;
-    }
-    attome_db::tx::commit(tx).await?;
+            });
+            Value::Object(fields.collect())
+        })
+        .collect();
+    let made = attome_records::entity_crud::create_with_lines(
+        state,
+        ctx,
+        "quote",
+        Value::Object(version_fields(&old, version, Utc::now().date_naive())),
+        "quote_line",
+        "quote_ref",
+        copies,
+    )
+    .await;
+    tx.rollback().await.map_err(AppError::internal)?;
     Ok(QuoteVersioned {
-        quote_id: created.record_id,
+        quote_id: made?,
         version,
         lines: lines.len(),
     })
@@ -619,10 +666,10 @@ pub(crate) fn if_match(headers: &axum::http::HeaderMap) -> Result<i64, AppError>
 
 /// Prices a quote's lines.
 ///
-/// Prices every line through the account's prices and the active price
-/// list in the quote's currency (with quantity breaks), then writes the
-/// quote's totals. A product without a price refuses the whole reprice.
-/// Send the quote's `row_version` in `If-Match`.
+/// Prices every line of a draft quote again through the account's prices and
+/// the active price list in the quote's currency (with quantity breaks), and
+/// writes the lines' amounts and the quote's totals. A product without a price
+/// refuses the whole reprice. Send the quote's `row_version` in `If-Match`.
 #[utoipa::path(
     post,
     path = "/api/v1/sales/quotes/{id}/reprice",
@@ -639,7 +686,7 @@ pub(crate) fn if_match(headers: &axum::http::HeaderMap) -> Result<i64, AppError>
         (status = 403, description = "Caller may not update quotes", body = attome_types::ErrorResponse),
         (status = 404, description = "No such quote the caller may read", body = attome_types::ErrorResponse),
         (status = 409, description = "The quote or a line changed since it was read", body = attome_types::ErrorResponse),
-        (status = 422, description = "A product has no price, or If-Match is missing", body = attome_types::ErrorResponse),
+        (status = 422, description = "The quote is no draft, a product has no price, or If-Match is missing", body = attome_types::ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
 )]
@@ -743,7 +790,7 @@ mod tests {
             "name": "Q-1", "currency": "SAR", "quote_number": "Q-0007", "version": 2,
             "status": "sent", "is_primary": true, "decided_at": "2026-10-01", "terms": null
         });
-        let new = version_fields(&old, 3);
+        let new = version_fields(&old, 3, day(&json!("2026-10-05")).unwrap());
         assert_eq!(new["version"], 3);
         assert_eq!(new["status"], "draft");
         assert_eq!(new["is_primary"], false);
@@ -759,20 +806,73 @@ mod tests {
     }
 
     #[test]
-    fn quote_versions_total_the_lines() {
-        assert_eq!(line_total(d("3"), d("100"), d("50")), d("250"));
-        assert_eq!(line_total(d("1"), d("10"), d("50")), d("0"));
+    fn a_new_version_of_an_expired_quote_starts_today() {
+        let today = day(&json!("2026-12-24")).unwrap();
+        let old =
+            json!({ "valid_from": "2026-10-01T00:00:00Z", "expires_on": "2026-10-31T00:00:00Z" });
+        let new = version_fields(&old, 2, today);
+        assert_eq!(new["valid_from"], "2026-12-24");
+        assert_eq!(new["expires_on"], "2027-01-23");
+        let open = json!({ "valid_from": "2026-12-20", "expires_on": "2027-01-20" });
+        assert_eq!(version_fields(&open, 2, today)["expires_on"], "2027-01-20");
+        let bare = version_fields(&json!({ "expires_on": "2026-10-31" }), 2, today);
+        assert!(!bare.contains_key("expires_on"));
+    }
+
+    fn sold(
+        quantity: &str,
+        price: &str,
+        discount: &str,
+        rate: Option<&str>,
+        tax: &str,
+    ) -> SoldLine {
+        SoldLine {
+            quantity: d(quantity),
+            unit_price: d(price),
+            discount: d(discount),
+            vat_rate: rate.map(d),
+            tax: d(tax),
+        }
+    }
+
+    #[test]
+    fn a_line_never_comes_to_less_than_nothing() {
+        assert_eq!(sold("3", "100", "50", None, "0").net(2), d("250"));
+        assert_eq!(sold("1", "10", "50", None, "0").net(2), d("0"));
+        // A dinar has three decimals.
+        assert_eq!(sold("3", "0.3335", "0", None, "0").net(3), d("1.001"));
+    }
+
+    // regression: VAT was charged on the part a quote's own discount took off.
+    #[test]
+    fn vat_is_due_on_what_the_discounts_leave() {
         let t = totals(
             &[
-                (d("3"), d("100"), d("50"), d("37.5")),
-                (d("1"), d("200"), d("0"), d("30")),
+                sold("3", "100", "50", Some("15"), "37.5"),
+                sold("1", "200", "0", Some("15"), "30"),
             ],
             d("10"),
+            2,
         );
         // 500 before discounts; 50 off the lines, then 10% of 450.
         assert_eq!(t.subtotal, d("500"));
         assert_eq!(t.discount_total, d("95"));
-        assert_eq!(t.vat_estimate, d("67.5"));
-        assert_eq!(t.grand_total, d("472.5"));
+        assert_eq!(t.vat_estimate, d("60.75"));
+        assert_eq!(t.grand_total, d("465.75"));
+        // VAT that was given as an amount shrinks the same way.
+        let given = totals(&[sold("3", "100", "50", None, "37.5")], d("10"), 2);
+        assert_eq!(given.vat_estimate, d("33.75"));
+    }
+
+    #[test]
+    fn a_quote_discount_is_spread_to_the_last_cent() {
+        let lines = [sold("1", "0.05", "0", None, "0"); 7];
+        let parts = shares(&lines, d("33"), 2);
+        assert_eq!(parts.iter().sum::<Decimal>(), d("0.12"), "33% of 0.35");
+        assert!(parts.iter().all(|p| *p >= d("0") && *p <= d("0.05")));
+        assert_eq!(
+            shares(&lines, d("250"), 2).iter().sum::<Decimal>(),
+            d("0.35")
+        );
     }
 }

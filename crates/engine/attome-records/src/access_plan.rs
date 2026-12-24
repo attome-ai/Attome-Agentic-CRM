@@ -1178,6 +1178,7 @@ pub async fn plan_delete(
     fetch_in_scope(state, &mut tx, plan, &attrs, id, true).await?;
     delete_one_as(
         &mut tx,
+        state,
         &plan.entity,
         &[],
         id,

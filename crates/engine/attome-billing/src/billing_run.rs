@@ -483,6 +483,7 @@ pub async fn execute_run(state: &EngineState, run: Uuid) -> Result<(), AppError>
                         description: format!("Subscription {kind} {from} to {to}"),
                         quantity: if *amount < 0.0 { (-1).into() } else { 1.into() },
                         unit_price: price,
+                        discount: None,
                         vat_category: None,
                         product_ref: *product,
                         period_from: Some(*from),

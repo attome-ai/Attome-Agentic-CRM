@@ -634,7 +634,8 @@ async fn sync_order(
     let (order_id, _) =
         attome_records::entity_crud::create_record_for(state, ctx, ctx.user_id, "order", head)
             .await?;
-    let lines = async {
+    // The lines are as the shop sold them, whatever the order's state by now.
+    let lines = attome_core::record_check::loading_history(async {
         for ((line, product), (net, vat, _)) in order.lines.iter().zip(&products).zip(&amounts) {
             attome_records::entity_crud::create_record_for(
                 state,
@@ -658,7 +659,7 @@ async fn sync_order(
             .await?;
         }
         Ok::<(), AppError>(())
-    }
+    })
     .await;
     if let Err(error) = lines {
         // Take the half-written order back; the claim stays open for the

@@ -14,6 +14,9 @@
 //! - [`HookStage::AfterCommit`]: once the write has committed, in a job
 //!   ([`AFTER_COMMIT_JOB`]) with the stored row; it cannot undo the write, so
 //!   a rejection there is only logged. This is the stage for the network.
+//!   A hook that keeps something in step with the records of its entity (a
+//!   document's totals with its lines) also asks to run when one is deleted
+//!   or restored ([`RecordHook::follows_deletes`]).
 //!
 //! Y10-T4: inside a bulk operation or an import ([`in_bulk`]), a write's
 //! after-commit payload goes to `record_hook_outbox` (migration 0394) in the
@@ -159,6 +162,12 @@ pub trait RecordHook: Send + Sync + 'static {
         self.entity() == entity
     }
     fn stage(&self) -> HookStage;
+    /// Whether an after-commit hook also runs once a record was deleted or
+    /// restored, with the row as it is then ([`HookEvent::values`]). Off by
+    /// default: most hooks answer to what somebody wrote.
+    fn follows_deletes(&self) -> bool {
+        false
+    }
     /// Lower runs first; hooks of the same order run in registration order.
     fn order(&self) -> i32 {
         0
@@ -219,11 +228,21 @@ pub async fn run_stage(
     stage: HookStage,
     event: HookEvent<'_>,
 ) -> Result<Option<Map<String, Value>>, AppError> {
-    let mut hooks: Vec<_> = state
+    let hooks = state
         .record_hooks
         .iter()
         .filter(|h| h.stage() == stage && h.watches(event.entity))
         .collect();
+    run_hooks(state, hooks, stage, event).await
+}
+
+/// The body of [`run_stage`]: these hooks, in their order.
+async fn run_hooks(
+    state: &EngineState,
+    mut hooks: Vec<&std::sync::Arc<dyn RecordHook>>,
+    stage: HookStage,
+    event: HookEvent<'_>,
+) -> Result<Option<Map<String, Value>>, AppError> {
     if hooks.is_empty() {
         return Ok(None);
     }
@@ -291,6 +310,15 @@ pub fn has_hooks(state: &EngineState, entity: &str, stage: HookStage) -> bool {
         .any(|h| h.stage() == stage && h.watches(entity))
 }
 
+/// Whether a hook of `entity` runs when one of its records is deleted or
+/// restored.
+pub fn follows_deletes(state: &EngineState, entity: &str) -> bool {
+    state
+        .record_hooks
+        .iter()
+        .any(|h| called_for(h, entity, true))
+}
+
 /// The job that runs [`HookStage::AfterCommit`] hooks. Few attempts: a hook
 /// that keeps failing is a defect to read in the dead letters, not to retry.
 pub const AFTER_COMMIT_JOB: attome_jobs::JobType = attome_jobs::JobType {
@@ -309,6 +337,10 @@ pub struct AfterCommitPayload {
     /// The row before an update.
     pub previous: Option<Map<String, Value>>,
     pub actor: Option<Uuid>,
+    /// The record was deleted or restored, not written: only the hooks that
+    /// follow deletes are called.
+    #[serde(default)]
+    pub removal: bool,
 }
 
 /// Queues the after-commit hooks of a write in its own transaction, so the
@@ -319,7 +351,11 @@ pub async fn enqueue_after_commit(
     state: &EngineState,
     payload: AfterCommitPayload,
 ) -> Result<(), AppError> {
-    if !has_hooks(state, &payload.entity, HookStage::AfterCommit) {
+    if !state
+        .record_hooks
+        .iter()
+        .any(|h| called_for(h, &payload.entity, payload.removal))
+    {
         return Ok(());
     }
     // Y10-T4: in a bulk operation, to the outbox, batched by the drain.
@@ -344,13 +380,27 @@ pub async fn enqueue_after_commit(
         .map_err(AppError::internal)
 }
 
+/// Whether an after-commit hook is called for a write of `entity`, or for a
+/// delete or restore when `removal`.
+fn called_for(hook: &std::sync::Arc<dyn RecordHook>, entity: &str, removal: bool) -> bool {
+    hook.stage() == HookStage::AfterCommit
+        && hook.watches(entity)
+        && (!removal || hook.follows_deletes())
+}
+
 /// Runs the after-commit hooks of one committed write (the job's body).
 pub async fn run_after_commit(
     state: &EngineState,
     payload: &AfterCommitPayload,
 ) -> Result<(), AppError> {
-    run_stage(
+    let hooks = state
+        .record_hooks
+        .iter()
+        .filter(|h| called_for(h, &payload.entity, payload.removal))
+        .collect();
+    run_hooks(
         state,
+        hooks,
         HookStage::AfterCommit,
         HookEvent {
             entity: &payload.entity,
@@ -384,19 +434,26 @@ pub async fn run_after_commit_batch(
         .filter(|h| h.stage() == HookStage::AfterCommit && h.watches(entity))
         .collect();
     hooks.sort_by_key(|h| h.order());
-    let events: Vec<HookEvent<'_>> = payloads
-        .iter()
-        .map(|p| HookEvent {
-            entity: &p.entity,
-            record_id: Some(p.record_id),
-            is_create: p.is_create,
-            values: &p.values,
-            previous: p.previous.as_ref(),
-            actor: p.actor,
-        })
-        .collect();
+    let events = |follows_deletes: bool| -> Vec<HookEvent<'_>> {
+        payloads
+            .iter()
+            .filter(|p| follows_deletes || !p.removal)
+            .map(|p| HookEvent {
+                entity: &p.entity,
+                record_id: Some(p.record_id),
+                is_create: p.is_create,
+                values: &p.values,
+                previous: p.previous.as_ref(),
+                actor: p.actor,
+            })
+            .collect()
+    };
     let depth = current_depth();
     for hook in hooks {
+        let events = events(hook.follows_deletes());
+        if events.is_empty() {
+            continue;
+        }
         if let Err(error) = HOOK_DEPTH
             .scope(depth + 1, hook.run_batch(state, &events))
             .await

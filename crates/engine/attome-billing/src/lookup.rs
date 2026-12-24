@@ -312,7 +312,10 @@ pub async fn explain_line(
         category: crate::invoice::category_of(Some(&category_code)),
         on_date,
     };
-    let rates = crate::invoice::load_rates(state).await?;
+    let rates = {
+        let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
+        crate::invoice::load_rates(&mut conn).await?
+    };
     let decision = determine(&ctx_tax, &rates).map_err(|e| match e {
         crate::tax::TaxError::NoRate { country, on_date } => AppError::Validation(format!(
             "no VAT rate for {country} on {on_date}; add one to the region tax rates"

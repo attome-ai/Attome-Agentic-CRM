@@ -700,6 +700,7 @@ pub async fn do_merge_core_with_version(
     } else {
         delete_one(
             &mut tx,
+            state,
             &entity_name,
             &dependents,
             duplicate_id,

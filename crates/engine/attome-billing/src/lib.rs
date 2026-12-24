@@ -13,6 +13,8 @@ pub mod gateway;
 /// F3-T11: subscription events handed to revenue and churn after commit.
 pub mod handoff;
 pub mod invoice;
+/// A draft line's own amounts, and an issued invoice's lines left as they are.
+pub mod invoice_lines;
 pub mod issue;
 pub mod lookup;
 pub mod metrics;

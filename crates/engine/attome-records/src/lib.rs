@@ -54,6 +54,8 @@ pub mod data_mapping;
 /// A26-T1: the record routes over a derived entity: read through the anchor,
 /// writes refused.
 pub mod derived_entity;
+/// A document's totals follow its lines (quotes, orders, invoices).
+pub mod document_totals;
 pub mod duplicate_check;
 pub mod entity_crud;
 pub mod entity_mutation;

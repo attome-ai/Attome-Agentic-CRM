@@ -1,71 +1,73 @@
 //! A draft quote's or order's totals follow its lines.
 //!
-//! `POST .../quotes/{id}/reprice` prices the lines and writes the totals, but
-//! a document whose lines were typed in, imported or sent through the API
-//! kept empty totals until somebody pressed it. This after-commit hook adds
-//! the lines up as they are, with the same arithmetic ([`quote::totals`]);
-//! it changes no price. Only a draft is touched, and of the orders only one
-//! typed in directly: an order made from a quote or a deal took its totals
-//! from there. Unchanged totals are not written, so the document's version
-//! moves only when an amount does.
+//! However a line was written (typed in, imported, sent through the API,
+//! deleted), the shared after-commit hook
+//! ([`attome_records::document_totals`]) adds the document up again with the
+//! arithmetic of [`crate::quote::totals`]; it changes no price. Only a draft
+//! is touched. An order that came with a `source` (a guest's, an outside
+//! shop's) was added up where it was placed and is left as it is.
+//!
+//! An order's shipping bears VAT at the standard rate, as the goods do.
 
-use std::str::FromStr;
-
+use attome_billing::tax::round;
 use attome_core::EngineState;
-use attome_core::record_hooks::{HookEvent, HookFuture, HookOutcome, HookStage, RecordHook};
-use attome_records::entity_mutation::{MutationMode, Principal, update_one_as};
-use attome_server::security::SecurityContext;
+use attome_records::document_totals::{LinedDocument, Totals, TotalsFuture, differing};
 use attome_types::AppError;
 use rust_decimal::Decimal;
-use serde_json::{Map, Value, json};
+use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::quote::totals;
+use crate::quote::{QuoteTotals, SoldLine, dec, opt_dec, totals};
 
-/// How a document names its parts.
-struct Document {
-    entity: &'static str,
-    line: &'static str,
-    parent: &'static str,
-    tax: &'static str,
-    /// Selects the drafts this hook owns, and their discount percent and
-    /// shipping.
-    head_sql: &'static str,
-    lines_sql: &'static str,
+/// A quote and its lines.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Quote;
+
+/// An order and its lines.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Order;
+
+/// `(quantity, unit price, discount, VAT percent, VAT)`.
+type LineRow = (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+/// A line as [`totals`] takes it.
+pub(crate) fn sold(row: LineRow) -> SoldLine {
+    let (quantity, unit_price, discount, vat_rate, tax) = row;
+    SoldLine {
+        quantity: dec(quantity),
+        unit_price: dec(unit_price),
+        discount: dec(discount),
+        vat_rate: opt_dec(vat_rate),
+        tax: dec(tax),
+    }
 }
 
-const DOCUMENTS: [Document; 2] = [
-    Document {
-        entity: "quote",
-        line: "quote_line",
-        parent: "quote_ref",
-        tax: "vat_estimate",
-        head_sql: "SELECT row_version, discount_percent::text, NULL::text, subtotal::text, \
-                          discount_total::text, vat_estimate::text, grand_total::text \
-                     FROM quote WHERE id = $1 AND COALESCE(status::text, 'draft') = 'draft' \
-                      AND (is_active IS NULL OR is_active = true) FOR UPDATE",
-        lines_sql: "SELECT quantity::text, unit_price::text, discount_amount::text, tax_amount::text \
-                      FROM quote_line WHERE quote_ref = $1 \
-                       AND (is_active IS NULL OR is_active = true)",
-    },
-    Document {
-        entity: "order",
-        line: "order_line",
-        parent: "order_ref",
-        tax: "tax_total",
-        head_sql: "SELECT row_version, NULL::text, shipping_total::text, subtotal::text, \
-                          discount_total::text, tax_total::text, grand_total::text \
-                     FROM \"order\" WHERE id = $1 AND COALESCE(status::text, 'draft') = 'draft' \
-                      AND quote_ref IS NULL AND opportunity_ref IS NULL \
-                      AND (is_active IS NULL OR is_active = true) FOR UPDATE",
-        lines_sql: "SELECT quantity::text, unit_price::text, discount_amount::text, tax_amount::text \
-                      FROM order_line WHERE order_ref = $1 \
-                       AND (is_active IS NULL OR is_active = true)",
-    },
-];
+/// The columns [`sold`] takes, of a line aliased `l`. The VAT percent comes
+/// with a newer sales pack than the rest.
+pub(crate) const SOLD_COLUMNS: &str = "l.quantity::text, l.unit_price::text, \
+     l.discount_amount::text, to_jsonb(l) ->> 'vat_rate', l.tax_amount::text";
 
-/// `(row version, discount %, shipping, subtotal, discount, tax, total)`.
-type Head = (
+async fn lines(conn: &mut PgConnection, sql: &str, id: Uuid) -> Result<Vec<SoldLine>, AppError> {
+    let rows: Vec<LineRow> = sqlx::query_as(sql)
+        .bind(id)
+        .fetch_all(conn)
+        .await
+        .map_err(AppError::internal)?;
+    Ok(rows.into_iter().map(sold).collect())
+}
+
+/// The decimals of a document's currency.
+pub(crate) fn places(currency: Option<&str>) -> u32 {
+    attome_billing::tax::minor_units(currency.unwrap_or("SAR").trim())
+}
+
+type QuoteRow = (
     i64,
     Option<String>,
     Option<String>,
@@ -74,129 +76,171 @@ type Head = (
     Option<String>,
     Option<String>,
 );
-/// `(quantity, unit price, discount, tax)`.
-type Line = (
+
+/// Locks a draft quote and adds it up: what it comes to, and the amounts to
+/// write when the stored ones differ. `None` when it is no draft.
+pub(crate) async fn quote_sums(
+    conn: &mut PgConnection,
+    id: Uuid,
+) -> Result<Option<(QuoteTotals, Option<Totals>)>, AppError> {
+    let row: Option<QuoteRow> = sqlx::query_as(
+        "SELECT row_version, currency, discount_percent::text, subtotal::text, \
+                discount_total::text, vat_estimate::text, grand_total::text \
+           FROM quote WHERE id = $1 AND COALESCE(status, 'draft') = 'draft' \
+            AND (is_active IS NULL OR is_active = true) FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(AppError::internal)?;
+    let Some((row_version, currency, percent, subtotal, discount, vat, grand)) = row else {
+        return Ok(None);
+    };
+    let sql = format!(
+        "SELECT {SOLD_COLUMNS} FROM quote_line l WHERE l.quote_ref = $1 \
+            AND (l.is_active IS NULL OR l.is_active = true) ORDER BY l.created_at, l.id"
+    );
+    let lines = lines(conn, &sql, id).await?;
+    let sums = totals(&lines, dec(percent), places(currency.as_deref()));
+    let amounts = differing(
+        [
+            ("subtotal", sums.subtotal),
+            ("discount_total", sums.discount_total),
+            ("vat_estimate", sums.vat_estimate),
+            ("grand_total", sums.grand_total),
+        ],
+        [subtotal, discount, vat, grand],
+    );
+    let changed = (!amounts.is_empty()).then_some(Totals {
+        row_version,
+        amounts,
+    });
+    Ok(Some((sums, changed)))
+}
+
+impl LinedDocument for Quote {
+    fn hook_name(&self) -> &'static str {
+        "sales.quote_totals_follow_lines"
+    }
+
+    fn document(&self) -> &'static str {
+        "quote"
+    }
+
+    fn line(&self) -> &'static str {
+        "quote_line"
+    }
+
+    fn link(&self) -> &'static str {
+        "quote_ref"
+    }
+
+    fn deciding(&self) -> &'static [&'static str] {
+        &["discount_percent", "currency"]
+    }
+
+    fn totals<'a>(
+        &'a self,
+        conn: &'a mut PgConnection,
+        _state: &'a EngineState,
+        id: Uuid,
+    ) -> TotalsFuture<'a> {
+        Box::pin(async move { Ok(quote_sums(conn, id).await?.and_then(|(_, changed)| changed)) })
+    }
+}
+
+type OrderRow = (
+    i64,
+    Option<String>,
+    Option<String>,
     Option<String>,
     Option<String>,
     Option<String>,
     Option<String>,
 );
 
-fn amount(raw: Option<&str>) -> Option<Decimal> {
-    raw.and_then(|s| Decimal::from_str(s.trim()).ok())
+/// What an order comes to: its lines, its shipping and the VAT on both. Pure.
+fn order_totals(lines: &[SoldLine], shipping: Decimal, rate: Decimal, places: u32) -> QuoteTotals {
+    let mut sums = totals(lines, Decimal::ZERO, places);
+    let vat = round(shipping * rate / Decimal::ONE_HUNDRED, places);
+    sums.vat_estimate += vat;
+    sums.grand_total += shipping + vat;
+    sums
 }
 
-/// The amounts to write, or `None` when the stored ones already say so. Pure.
-fn changed(tax_field: &str, head: &Head, lines: &[Line]) -> Option<Map<String, Value>> {
-    let (_, percent, shipping, subtotal, discount, tax, total) = head;
-    let zero = |raw: &Option<String>| amount(raw.as_deref()).unwrap_or(Decimal::ZERO);
-    let priced: Vec<_> = lines
-        .iter()
-        .map(|(q, p, d, t)| (zero(q), zero(p), zero(d), zero(t)))
-        .collect();
-    let sums = totals(&priced, zero(percent));
-    let grand_total = sums.grand_total + zero(shipping).round_dp(2);
-    let wanted = [
-        ("subtotal", sums.subtotal, subtotal),
-        ("discount_total", sums.discount_total, discount),
-        (tax_field, sums.vat_estimate, tax),
-        ("grand_total", grand_total, total),
-    ];
-    if wanted
-        .iter()
-        .all(|(_, value, stored)| amount(stored.as_deref()) == Some(*value))
-    {
-        return None;
-    }
-    Some(
-        wanted
-            .into_iter()
-            .map(|(field, value, _)| (field.to_owned(), json!(value.to_string())))
-            .collect(),
-    )
-}
-
-async fn follow(
-    state: &EngineState,
-    document: &Document,
-    id: Uuid,
-    actor: Option<Uuid>,
-) -> Result<(), AppError> {
-    let (entity_id, _, attrs, _) =
-        attome_records::entity_crud::resolve_entity(state, document.entity).await?;
-    let mut tx = attome_db::tx::begin(&state.base.db).await?;
-    let head: Option<Head> = sqlx::query_as(document.head_sql)
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(AppError::internal)?;
-    let Some(head) = head else {
-        return Ok(());
-    };
-    let lines: Vec<Line> = sqlx::query_as(document.lines_sql)
-        .bind(id)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(AppError::internal)?;
-    let Some(patch) = changed(document.tax, &head, &lines) else {
-        return Ok(());
-    };
-    let system = SecurityContext::system_synthetic(actor.unwrap_or(Uuid::nil()), "document totals");
-    update_one_as(
-        &mut tx,
-        state,
-        Principal::Staff(&system),
-        document.entity,
-        entity_id,
-        id,
-        &attrs,
-        &patch,
-        actor,
-        head.0,
-        MutationMode::Strict,
-    )
-    .await?;
-    attome_db::tx::commit(tx).await
-}
-
-/// The after-commit hook on quote and order lines.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct TotalsFollowLines;
-
-impl RecordHook for TotalsFollowLines {
-    fn name(&self) -> &str {
-        "sales.totals_follow_lines"
+impl LinedDocument for Order {
+    fn hook_name(&self) -> &'static str {
+        "sales.order_totals_follow_lines"
     }
 
-    fn entity(&self) -> &str {
-        "quote_line"
+    fn document(&self) -> &'static str {
+        "order"
     }
 
-    fn watches(&self, entity: &str) -> bool {
-        DOCUMENTS.iter().any(|d| d.line == entity)
+    fn line(&self) -> &'static str {
+        "order_line"
     }
 
-    fn stage(&self) -> HookStage {
-        HookStage::AfterCommit
+    fn link(&self) -> &'static str {
+        "order_ref"
     }
 
-    fn run<'a>(&'a self, state: &'a EngineState, event: HookEvent<'a>) -> HookFuture<'a> {
+    fn deciding(&self) -> &'static [&'static str] {
+        &["shipping_total", "currency"]
+    }
+
+    fn totals<'a>(
+        &'a self,
+        conn: &'a mut PgConnection,
+        state: &'a EngineState,
+        id: Uuid,
+    ) -> TotalsFuture<'a> {
         Box::pin(async move {
-            let Some(document) = DOCUMENTS.iter().find(|d| d.line == event.entity) else {
-                return Ok(HookOutcome::Continue);
+            let row: Option<OrderRow> = sqlx::query_as(
+                "SELECT o.row_version, o.currency, to_jsonb(o) ->> 'shipping_total', \
+                        o.subtotal::text, o.discount_total::text, o.tax_total::text, \
+                        o.grand_total::text \
+                   FROM \"order\" o WHERE o.id = $1 AND COALESCE(o.status, 'draft') = 'draft' \
+                    AND to_jsonb(o) ->> 'source' IS NULL \
+                    AND (o.is_active IS NULL OR o.is_active = true) FOR UPDATE",
+            )
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(AppError::internal)?;
+            let Some((row_version, currency, shipping, subtotal, discount, tax, grand)) = row
+            else {
+                return Ok(None);
             };
-            let parent = |row: &Map<String, Value>| {
-                row.get(document.parent)
-                    .and_then(Value::as_str)
-                    .and_then(|s| Uuid::parse_str(s).ok())
+            let sql = format!(
+                "SELECT {SOLD_COLUMNS} FROM order_line l WHERE l.order_ref = $1 \
+                    AND (l.is_active IS NULL OR l.is_active = true) ORDER BY l.created_at, l.id"
+            );
+            let lines = lines(conn, &sql, id).await?;
+            let shipping = dec(shipping);
+            let rate = match shipping.is_zero() {
+                true => None,
+                false => crate::line_prices::vat_percent(conn, state, "standard").await?,
             };
-            let now = parent(event.values);
-            // A line moved to another document leaves the old one's totals.
-            let before = event.previous.and_then(parent).filter(|p| Some(*p) != now);
-            for id in now.into_iter().chain(before) {
-                follow(state, document, id, event.actor).await?;
-            }
-            Ok(HookOutcome::Continue)
+            let sums = order_totals(
+                &lines,
+                shipping,
+                rate.unwrap_or(Decimal::ZERO),
+                places(currency.as_deref()),
+            );
+            let amounts = differing(
+                [
+                    ("subtotal", sums.subtotal),
+                    ("discount_total", sums.discount_total),
+                    ("tax_total", sums.vat_estimate),
+                    ("grand_total", sums.grand_total),
+                ],
+                [subtotal, discount, tax, grand],
+            );
+            Ok((!amounts.is_empty()).then_some(Totals {
+                row_version,
+                amounts,
+            }))
         })
     }
 }
@@ -204,45 +248,39 @@ impl RecordHook for TotalsFollowLines {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::str::FromStr;
 
-    fn text(s: &str) -> Option<String> {
-        Some(s.to_owned())
-    }
-
-    /// The amount a patch writes; its text may carry any number of zeros.
-    fn written(patch: &Map<String, Value>, field: &str) -> Option<Decimal> {
-        amount(patch[field].as_str())
+    fn d(text: &str) -> Decimal {
+        Decimal::from_str(text).unwrap()
     }
 
     #[test]
-    fn totals_are_written_once_and_only_when_they_differ() {
-        let lines = vec![
-            (text("2"), text("100"), None, text("30")),
-            (text("1"), text("50.5"), text("0.5"), None),
-        ];
-        let empty: Head = (1, None, None, None, None, None, None);
-        let patch = changed("vat_estimate", &empty, &lines).expect("the totals are empty");
-        assert_eq!(written(&patch, "subtotal"), amount(Some("250.5")));
-        assert_eq!(written(&patch, "grand_total"), amount(Some("280")));
-
-        let stored: Head = (
-            2,
+    fn a_line_row_reads_as_it_is_stored() {
+        let line = sold((
+            Some("2".into()),
+            Some("100.500000".into()),
             None,
-            None,
-            text("250.500000"),
-            text("0.5"),
-            text("30"),
-            text("280"),
-        );
-        assert_eq!(changed("vat_estimate", &stored, &lines), None);
+            Some("15".into()),
+            Some("30.15".into()),
+        ));
+        assert_eq!(line.net(2), d("201"));
+        assert_eq!(line.vat_on(line.net(2), 2), d("30.15"));
+        assert_eq!(sold((None, None, None, None, None)), SoldLine::default());
     }
 
     #[test]
-    fn an_order_adds_its_shipping() {
-        let lines = vec![(text("1"), text("100"), None, text("15"))];
-        let head: Head = (1, None, text("20"), None, None, None, None);
-        let patch = changed("tax_total", &head, &lines).expect("the totals are empty");
-        assert_eq!(written(&patch, "tax_total"), amount(Some("15")));
-        assert_eq!(written(&patch, "grand_total"), amount(Some("135")));
+    fn an_order_adds_its_shipping_and_the_vat_on_it() {
+        let line = SoldLine {
+            quantity: d("1"),
+            unit_price: d("100"),
+            vat_rate: Some(d("15")),
+            ..SoldLine::default()
+        };
+        let sums = order_totals(&[line], d("20"), d("15"), 2);
+        assert_eq!(sums.subtotal, d("100"));
+        assert_eq!(sums.vat_estimate, d("18"));
+        assert_eq!(sums.grand_total, d("138"));
+        let untaxed = order_totals(&[line], d("20"), d("0"), 2);
+        assert_eq!(untaxed.grand_total, d("135"));
     }
 }

@@ -1635,6 +1635,7 @@ async fn apply_ledgered_item(
             .await?;
             entity_mutation::delete_one(
                 &mut tx,
+                state,
                 entity_name,
                 dependents,
                 record_id,
@@ -2427,6 +2428,7 @@ async fn dry_run_one(
                             entity_mutation::DeleteOrigin::new(entity_mutation::DeleteKind::Bulk);
                         entity_mutation::delete_one(
                             &mut tx,
+                            state,
                             entity_name,
                             dependents,
                             record_id,
@@ -2955,7 +2957,7 @@ pub async fn process_staged_import(
     raw_records: Vec<Value>,
     user_id: Uuid,
 ) -> Result<(), AppError> {
-    process_ledger(
+    attome_core::record_check::loading_history(process_ledger(
         state,
         LedgerTable::StagedItem,
         import_id,
@@ -2963,7 +2965,7 @@ pub async fn process_staged_import(
         operation,
         raw_records,
         user_id,
-    )
+    ))
     .await
 }
 

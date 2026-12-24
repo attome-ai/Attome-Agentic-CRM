@@ -82,6 +82,36 @@ pub const REASON_OVERDUE: &str = "the account has an overdue invoice";
 pub const REASON_CURRENCIES: &str =
     "the account has open invoices in several currencies, so the credit limit cannot be compared";
 
+/// A failed check in the words of whoever is selling, in both languages. Pure.
+pub fn refusal(reason: Option<&str>) -> AppError {
+    let (english, arabic) = match reason {
+        Some(REASON_HOLD) => (
+            "This customer is on credit hold, so nothing more is sold on account. Finance can \
+             take the hold off on the account.",
+            "هذا العميل موقوف ائتمانيًا، فلا يُباع له بالآجل. يمكن للمالية رفع الإيقاف من سجل الحساب.",
+        ),
+        Some(REASON_LIMIT) => (
+            "With this the customer would owe more than their credit limit.",
+            "بهذا المبلغ يتجاوز ما على العميل حدَّه الائتماني.",
+        ),
+        Some(REASON_OVERDUE) => (
+            "This customer has an overdue invoice. Nothing more is sold on account until it is \
+             paid.",
+            "على هذا العميل فاتورة متأخرة، فلا يُباع له بالآجل قبل سدادها.",
+        ),
+        Some(REASON_CURRENCIES) => (
+            "This customer has open invoices in several currencies, so their credit limit cannot \
+             be compared.",
+            "على هذا العميل فواتير مفتوحة بعملات مختلفة، فلا يمكن مقارنتها بحدّه الائتماني.",
+        ),
+        _ => (
+            "This customer's credit does not allow it.",
+            "لا يسمح ائتمان هذا العميل بذلك.",
+        ),
+    };
+    AppError::in_words(english, arabic)
+}
+
 /// Whether more may be sold on credit, and why not. Pure.
 pub fn decide(
     limit: Option<Decimal>,

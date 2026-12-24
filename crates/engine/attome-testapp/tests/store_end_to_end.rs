@@ -219,6 +219,7 @@ fn guest_order_creates_order_redemption_and_invoice_once() {
                 description: "Lamp".into(),
                 quantity: serde_json::Number::from(2),
                 unit_price: serde_json::Number::from(100),
+                discount: None,
                 vat_category: None,
                 product_ref: None,
                 period_from: None,

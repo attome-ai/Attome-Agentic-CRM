@@ -292,6 +292,7 @@ fn after_commit_hooks_run_as_a_job_once_the_write_commits() {
             values: Map::from_iter([("name".to_owned(), json!(format!("Committed {tag}")))]),
             previous: None,
             actor: Some(app.admin.id),
+            removal: false,
         };
         attome_core::record_hooks::run_after_commit(&state, &payload)
             .await

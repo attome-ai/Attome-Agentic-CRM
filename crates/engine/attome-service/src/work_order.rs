@@ -327,6 +327,7 @@ async fn invoice_one(state: &EngineState, order: OrderRow) -> Result<(), AppErro
                 ),
                 quantity: serde_json::Number::from_f64(quantity)?,
                 unit_price: serde_json::Number::from_f64(unit)?,
+                discount: None,
                 vat_category: None,
                 product_ref: *product,
                 period_from: None,

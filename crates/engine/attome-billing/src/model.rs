@@ -35,6 +35,24 @@ impl EngineModel for BillingModel {
         &[]
     }
 
+    fn record_checks(
+        &self,
+    ) -> Vec<(
+        &'static str,
+        std::sync::Arc<dyn attome_core::record_check::RecordCheck>,
+    )> {
+        vec![
+            (
+                "invoice_line",
+                std::sync::Arc::new(crate::invoice_lines::LineAmounts),
+            ),
+            (
+                "invoice",
+                std::sync::Arc::new(crate::invoice_lines::IssuedStays),
+            ),
+        ]
+    }
+
     fn routes(&self) -> Router<EngineState> {
         // F3-T7: metered usage ingest.
         Router::new()
@@ -77,6 +95,10 @@ impl EngineModel for BillingModel {
             .route(
                 "/api/v1/billing/metrics/recurring",
                 get(crate::metrics::get_recurring),
+            )
+            .route(
+                "/api/v1/billing/vat-rates",
+                get(crate::invoice::get_vat_rates),
             )
             // F4-T5: a draft invoice's lines and totals.
             .route(

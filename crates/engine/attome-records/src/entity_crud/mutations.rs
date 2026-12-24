@@ -1771,6 +1771,7 @@ pub async fn delete_record_for(
     // `VersionConflict` (409) on mismatch; this path just never supplied one.
     let mutation = crate::entity_mutation::delete_one(
         &mut tx,
+        state,
         &entity_name,
         &dependents,
         record_id,
@@ -2022,6 +2023,7 @@ pub async fn hard_delete_record_for(
     // `delete_one`.
     let mutation = crate::entity_mutation::hard_delete_one(
         &mut tx,
+        state,
         &entity_name,
         &dependents,
         record_id,

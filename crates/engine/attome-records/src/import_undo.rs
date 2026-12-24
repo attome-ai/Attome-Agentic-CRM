@@ -127,6 +127,7 @@ async fn undo_row(
         .await?;
         entity_mutation::delete_one(
             tx,
+            state,
             &target.entity_name,
             dependents,
             row.record_id,

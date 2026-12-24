@@ -3,13 +3,17 @@
 //!
 //! - **From a quote** (`POST /api/v1/sales/quotes/{id}/order`): an
 //!   `accepted` quote becomes a `draft` order with the quote's account,
-//!   currency, payment terms and totals, and one order line per quote line
-//!   (product, quantity, prices, discount, tax, line total and the quote
-//!   line it came from).
+//!   currency and payment terms, and one order line per quote line (product,
+//!   quantity, price, VAT category and the quote line it came from). The
+//!   quote's own discount falls on the lines ([`crate::quote::shares`]), so
+//!   the order comes to what the customer accepted.
 //! - **From a won deal** (`POST /api/v1/sales/opportunities/{id}/order`): a
 //!   `closed_won` opportunity with an accepted primary quote orders that
 //!   quote; without one, its own lines are copied (the sales price as the
-//!   unit price) and the order names the opportunity.
+//!   unit price, and what the deal took off as the line's discount) and the
+//!   order names the opportunity.
+//!
+//! An order and its lines are written together or not at all.
 //!
 //! Either way the source orders once: an order already made from it is
 //! returned, and the work is serialised per source by
@@ -19,19 +23,25 @@
 //! path as the caller, so record rules, numbering and audit apply.
 //!
 //! - **Confirm** (`POST /api/v1/sales/orders/{id}/confirm`): a `draft`
-//!   order with lines passes the account's credit check for its grand total
-//!   (F5, `attome_billing::payment::credit::credit_check`), or is refused
-//!   with the reason. Its lines are then locked (`is_locked`, which the
-//!   pack's `order_line_locked_after_confirm` rule turns into fixed prices),
-//!   an invoice request goes to billing (F4-T9, keyed on the order, so a
-//!   retry asks once), and the order moves to `confirmed` through its state
+//!   order with lines is added up once more and passes the account's credit
+//!   check for its grand total (F5,
+//!   `attome_billing::payment::credit::credit_check`), or is refused with
+//!   the reason. Its lines are then locked (`is_locked`, which the pack's
+//!   `order_line_locked_after_confirm` rule turns into fixed prices), an
+//!   invoice request goes to billing (F4-T9, keyed on the order, so a retry
+//!   asks once) with each line's price, discount and VAT category and a line
+//!   for the shipping, and the order moves to `confirmed` through its state
 //!   model, after which `order_locked_after_confirm` locks it. The
 //!   `sales.order.confirmed` business event and the status are what
 //!   fulfilment (F6) and contracts (W1-T13) read. Each step is safe to
 //!   repeat, so a confirm that failed half way is simply retried.
 
 use attome_audit::AuditOperation;
+use attome_billing::requests::RequestLine;
+use attome_billing::tax::priced_to;
 use attome_core::EngineState;
+use attome_records::document_totals::follow;
+use attome_records::money::number_of;
 use attome_server::authz::{Authorized, Privilege, PrivilegeKey};
 use attome_server::security::SecurityContext;
 use attome_types::{AppError, ErrorResponse};
@@ -44,6 +54,9 @@ use serde_json::{Map, Value, json};
 use std::str::FromStr;
 use utoipa::ToSchema;
 use uuid::Uuid;
+
+use crate::line_totals::{Order, SOLD_COLUMNS, places, sold};
+use crate::quote::{SoldLine, dec, opt_dec, shares};
 
 /// Most lines one order takes.
 pub const MAX_LINES: i64 = 500;
@@ -91,34 +104,31 @@ pub struct OrderConfirmed {
 pub struct LineCopy {
     pub product_ref: Option<Uuid>,
     pub description: Option<String>,
-    pub quantity: Option<String>,
-    pub unit_price: Option<String>,
-    pub discount_amount: Option<String>,
-    pub tax_amount: Option<String>,
-    pub line_total: Option<String>,
+    pub vat_category: Option<String>,
+    pub sold: SoldLine,
     pub quote_line_ref: Option<Uuid>,
 }
 
-/// An order line's body for the generic create. Pure.
-pub fn line_body(order: Uuid, line: &LineCopy) -> Value {
+/// An order line's body for the generic create, but for the order it is on;
+/// `places` are the currency's decimals. Its VAT is worked out as it is
+/// saved ([`crate::line_prices`]); the one sent stays while no rate is known.
+/// Pure.
+pub fn line_body(line: &LineCopy, places: u32) -> Value {
     let mut body = Map::new();
-    body.insert("order_ref".into(), json!(order));
     let mut put = |key: &str, value: Option<Value>| {
         if let Some(value) = value {
             body.insert(key.into(), value);
         }
     };
+    let amount = |value: Decimal| (!value.is_zero()).then(|| number_of(value));
     put("product_ref", line.product_ref.map(|id| json!(id)));
     put("description", line.description.clone().map(Value::String));
-    for (key, value) in [
-        ("quantity", &line.quantity),
-        ("unit_price", &line.unit_price),
-        ("discount_amount", &line.discount_amount),
-        ("tax_amount", &line.tax_amount),
-        ("line_total", &line.line_total),
-    ] {
-        put(key, value.as_deref().and_then(number));
-    }
+    put("vat_category", line.vat_category.clone().map(Value::String));
+    put("quantity", Some(number_of(line.sold.quantity)));
+    put("unit_price", Some(number_of(line.sold.unit_price)));
+    put("discount_amount", amount(line.sold.discount));
+    put("tax_amount", amount(line.sold.tax));
+    put("line_total", Some(number_of(line.sold.net(places))));
     put("quote_line_ref", line.quote_line_ref.map(|id| json!(id)));
     Value::Object(body)
 }
@@ -128,15 +138,6 @@ pub fn number(text: &str) -> Option<Value> {
     serde_json::Number::from_str(text.trim())
         .ok()
         .map(Value::Number)
-}
-
-/// The sum of the lines' totals. Pure.
-pub fn lines_total(lines: &[LineCopy]) -> Decimal {
-    lines
-        .iter()
-        .filter_map(|l| l.line_total.as_deref())
-        .filter_map(|t| Decimal::from_str(t.trim()).ok())
-        .sum()
 }
 
 /// What a confirm checks before it changes anything. Pure.
@@ -172,6 +173,8 @@ async fn lock(tx: &mut attome_db::Tx<'_>, key: &str) -> Result<(), AppError> {
     }
 }
 
+/// The quote fields an order takes over: status, account, currency, name,
+/// payment terms, the quote's own discount percent.
 type QuoteRow = (
     Option<String>,
     Option<Uuid>,
@@ -179,12 +182,11 @@ type QuoteRow = (
     Option<String>,
     Option<String>,
     Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
 );
 
-type LineRow = (
+/// A quote's line: id, product, VAT category, then [`SOLD_COLUMNS`].
+type QuoteLineRow = (
+    Uuid,
     Option<Uuid>,
     Option<String>,
     Option<String>,
@@ -192,21 +194,42 @@ type LineRow = (
     Option<String>,
     Option<String>,
     Option<String>,
-    Option<Uuid>,
 );
 
-fn line_copy(row: LineRow) -> LineCopy {
-    let (product_ref, description, quantity, unit_price, discount, tax, total, quote_line) = row;
-    LineCopy {
-        product_ref,
-        description,
-        quantity,
-        unit_price,
-        discount_amount: discount,
-        tax_amount: tax,
-        line_total: total,
-        quote_line_ref: quote_line,
-    }
+/// A quote's lines as the order has them: each with its share of the quote's
+/// own discount. Pure.
+fn ordered(rows: Vec<QuoteLineRow>, discount_percent: Decimal, places: u32) -> Vec<LineCopy> {
+    let lines: Vec<SoldLine> = rows
+        .iter()
+        .map(|(_, _, _, quantity, price, discount, rate, tax)| {
+            sold((
+                quantity.clone(),
+                price.clone(),
+                discount.clone(),
+                rate.clone(),
+                tax.clone(),
+            ))
+        })
+        .collect();
+    let shares = shares(&lines, discount_percent, places);
+    rows.into_iter()
+        .zip(lines)
+        .zip(shares)
+        .map(|((row, line), share)| {
+            let net = line.net(places) - share;
+            LineCopy {
+                product_ref: row.1,
+                description: None,
+                vat_category: row.2,
+                sold: SoldLine {
+                    discount: line.gross(places) - net,
+                    tax: line.vat_on(net, places),
+                    ..line
+                },
+                quote_line_ref: Some(row.0),
+            }
+        })
+        .collect()
 }
 
 /// The order already made from a source, if any.
@@ -223,26 +246,25 @@ async fn existing(state: &EngineState, column: &str, id: Uuid) -> Result<Option<
         .map_err(AppError::internal)
 }
 
-/// Writes the order and its lines as the caller.
+/// Writes the order and its lines as the caller, and adds them up.
 async fn write_order(
     state: &EngineState,
     ctx: &SecurityContext,
     head: Value,
     lines: &[LineCopy],
+    places: u32,
 ) -> Result<Uuid, AppError> {
-    let (order, _) =
-        attome_records::entity_crud::create_record_for(state, ctx, ctx.user_id, "order", head)
-            .await?;
-    for line in lines {
-        attome_records::entity_crud::create_record_for(
-            state,
-            ctx,
-            ctx.user_id,
-            "order_line",
-            line_body(order, line),
-        )
-        .await?;
-    }
+    let bodies = lines.iter().map(|line| line_body(line, places)).collect();
+    let order = attome_records::entity_crud::create_with_lines(
+        state,
+        ctx,
+        "order",
+        head,
+        "order_line",
+        "order_ref",
+        bodies,
+    )
+    .await?;
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
     attome_audit::write_business_event_in_tx(
         &mut tx,
@@ -258,6 +280,11 @@ async fn write_order(
     )
     .await?;
     attome_db::tx::commit(tx).await?;
+    // The hook does this a moment later; whoever opens the order now sees it
+    // added up.
+    if let Err(error) = follow(state, &Order, order, Some(ctx.user_id)).await {
+        tracing::warn!(%order, %error, "a new order's totals wait for the hook");
+    }
     Ok(order)
 }
 
@@ -290,33 +317,30 @@ async fn order_quote_locked(
         });
     }
     let row: Option<QuoteRow> = sqlx::query_as(
-        "SELECT status::text, account_ref, currency, name, payment_terms, subtotal::text, \
-                discount_total::text, vat_estimate::text, grand_total::text \
+        "SELECT status::text, account_ref, currency, name, payment_terms, discount_percent::text \
            FROM quote WHERE id = $1 AND (is_active IS NULL OR is_active = true)",
     )
     .bind(quote)
     .fetch_optional(&state.base.db)
     .await
     .map_err(AppError::internal)?;
-    let (status, account, currency, name, terms, subtotal, discount, vat, grand) =
-        row.ok_or(AppError::NotFound)?;
+    let (status, account, currency, name, terms, discount) = row.ok_or(AppError::NotFound)?;
     if status.as_deref() != Some("accepted") {
         return Err(AppError::Conflict("only an accepted quote can be ordered"));
     }
-    let lines: Vec<LineCopy> = sqlx::query_as::<_, LineRow>(
-        "SELECT product_ref, NULL::text, quantity::text, unit_price::text, \
-                discount_amount::text, tax_amount::text, line_total::text, id \
-           FROM quote_line WHERE quote_ref = $1 AND (is_active IS NULL OR is_active = true) \
-          ORDER BY created_at, id LIMIT $2",
-    )
+    let rows: Vec<QuoteLineRow> = sqlx::query_as(&format!(
+        "SELECT l.id, l.product_ref, to_jsonb(l) ->> 'vat_category', {SOLD_COLUMNS} \
+           FROM quote_line l WHERE l.quote_ref = $1 \
+            AND (l.is_active IS NULL OR l.is_active = true) \
+          ORDER BY l.created_at, l.id LIMIT $2"
+    ))
     .bind(quote)
     .bind(MAX_LINES)
     .fetch_all(&state.base.db)
     .await
-    .map_err(AppError::internal)?
-    .into_iter()
-    .map(line_copy)
-    .collect();
+    .map_err(AppError::internal)?;
+    let places = places(currency.as_deref());
+    let lines = ordered(rows, dec(discount), places);
     let mut head = json!({
         "name": name.unwrap_or_else(|| "Order".to_owned()),
         "status": "draft",
@@ -329,17 +353,7 @@ async fn order_quote_locked(
     if let Some(opportunity) = opportunity {
         head["opportunity_ref"] = json!(opportunity);
     }
-    for (key, value) in [
-        ("subtotal", subtotal),
-        ("discount_total", discount),
-        ("tax_total", vat),
-        ("grand_total", grand),
-    ] {
-        if let Some(n) = value.as_deref().and_then(number) {
-            head[key] = n;
-        }
-    }
-    let order = write_order(state, ctx, head, &lines).await?;
+    let order = write_order(state, ctx, head, &lines, places).await?;
     tracing::info!(%order, %quote, lines = lines.len(), "order made from a quote");
     Ok(OrderMade {
         order_id: order,
@@ -348,10 +362,10 @@ async fn order_quote_locked(
     })
 }
 
-/// Makes the order for a won opportunity, once.
 /// The opportunity fields an order copies: stage, account, currency, name.
 type OpportunityOrderRow = (Option<String>, Option<Uuid>, Option<String>, Option<String>);
 
+/// Makes the order for a won opportunity, once.
 pub async fn order_from_opportunity(
     state: &EngineState,
     ctx: &SecurityContext,
@@ -395,6 +409,36 @@ pub async fn order_from_opportunity(
     made
 }
 
+/// A deal's line: product, description, quantity, price, line total.
+type DealLineRow = (
+    Option<Uuid>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+/// A deal's line as the order has it. What it came to on the deal stays; the
+/// part the deal took off shows as the line's discount. Pure.
+fn dealt(row: DealLineRow, places: u32) -> LineCopy {
+    let (product_ref, description, quantity, price, total) = row;
+    let quantity = opt_dec(quantity).unwrap_or(Decimal::ONE);
+    let price = dec(price);
+    let total = opt_dec(total).unwrap_or(quantity * price);
+    let (unit_price, discount) = priced_to(quantity, price, total, places);
+    LineCopy {
+        product_ref,
+        description,
+        sold: SoldLine {
+            quantity,
+            unit_price,
+            discount,
+            ..SoldLine::default()
+        },
+        ..LineCopy::default()
+    }
+}
+
 /// A won deal without an accepted quote: its own lines become the order.
 async fn order_lines_locked(
     state: &EngineState,
@@ -411,9 +455,10 @@ async fn order_lines_locked(
             lines: 0,
         });
     }
-    let lines: Vec<LineCopy> = sqlx::query_as::<_, LineRow>(
-        "SELECT product_ref, COALESCE(description, name), quantity::text, sales_price::text, \
-                discount_amount::text, NULL::text, line_total::text, NULL::uuid \
+    let places = places(currency.as_deref());
+    let lines: Vec<LineCopy> = sqlx::query_as::<_, DealLineRow>(
+        "SELECT product_ref, COALESCE(description, name), quantity::text, \
+                COALESCE(sales_price, list_price)::text, line_total::text \
            FROM opportunity_line \
           WHERE opportunity_ref = $1 AND (is_active IS NULL OR is_active = true) \
           ORDER BY sort_order NULLS LAST, created_at, id LIMIT $2",
@@ -424,15 +469,14 @@ async fn order_lines_locked(
     .await
     .map_err(AppError::internal)?
     .into_iter()
-    .map(line_copy)
+    .map(|row| dealt(row, places))
     .collect();
     if lines.is_empty() {
         return Err(AppError::Validation(
             "the opportunity has no lines and no accepted quote to order".into(),
         ));
     }
-    let total = lines_total(&lines).to_string();
-    let mut head = json!({
+    let head = json!({
         "name": name.unwrap_or_else(|| "Order".to_owned()),
         "status": "draft",
         "ordered_on": chrono::Utc::now().date_naive(),
@@ -440,11 +484,7 @@ async fn order_lines_locked(
         "opportunity_ref": opportunity,
         "currency": currency,
     });
-    if let Some(n) = number(&total) {
-        head["subtotal"] = n.clone();
-        head["grand_total"] = n;
-    }
-    let order = write_order(state, ctx, head, &lines).await?;
+    let order = write_order(state, ctx, head, &lines, places).await?;
     tracing::info!(%order, %opportunity, lines = lines.len(), "order made from a won deal");
     Ok(OrderMade {
         order_id: order,
@@ -468,16 +508,21 @@ pub async fn confirm(
     confirmed
 }
 
+/// The order as confirm reads it: status, account, currency, total, number,
+/// shipping, billing rule, version.
 type OrderRow = (
     Option<String>,
     Option<Uuid>,
     Option<String>,
     Option<String>,
     Option<String>,
+    Option<String>,
+    Option<String>,
     i64,
 );
 
-/// An order line as confirm reads it: id, version, lock, then a [`LineRow`].
+/// An order line as confirm reads it: id, version, lock, product, its words,
+/// VAT category, quantity, price, discount, total.
 type ConfirmLineRow = (
     Uuid,
     i64,
@@ -489,7 +534,6 @@ type ConfirmLineRow = (
     Option<String>,
     Option<String>,
     Option<String>,
-    Option<Uuid>,
 );
 
 async fn confirm_locked(
@@ -497,21 +541,26 @@ async fn confirm_locked(
     ctx: &SecurityContext,
     order: Uuid,
 ) -> Result<OrderConfirmed, AppError> {
+    // What is checked, billed and confirmed is what the lines come to now.
+    follow(state, &Order, order, Some(ctx.user_id)).await?;
     let db = &state.base.db;
     let row: Option<OrderRow> = sqlx::query_as(
-        "SELECT status::text, account_ref, currency, grand_total::text, order_number, \
-                row_version::bigint \
-           FROM \"order\" WHERE id = $1 AND (is_active IS NULL OR is_active = true)",
+        "SELECT o.status::text, o.account_ref, o.currency, o.grand_total::text, o.order_number, \
+                to_jsonb(o) ->> 'shipping_total', to_jsonb(o) ->> 'billing_rule', \
+                o.row_version::bigint \
+           FROM \"order\" o WHERE o.id = $1 AND (o.is_active IS NULL OR o.is_active = true)",
     )
     .bind(order)
     .fetch_optional(db)
     .await
     .map_err(AppError::internal)?;
-    let (status, account, currency, grand, number_text, version) = row.ok_or(AppError::NotFound)?;
-    let lines: Vec<(Uuid, i64, Option<bool>, LineRow)> = sqlx::query_as::<_, ConfirmLineRow>(
+    let (status, account, currency, grand, order_number, shipping, rule, version) =
+        row.ok_or(AppError::NotFound)?;
+    let lines: Vec<ConfirmLineRow> = sqlx::query_as(
         "SELECT l.id, l.row_version::bigint, l.is_locked, l.product_ref, \
-                COALESCE(l.description, p.name), l.quantity::text, l.unit_price::text, \
-                l.discount_amount::text, l.tax_amount::text, l.line_total::text, l.quote_line_ref \
+                COALESCE(l.description, p.name), to_jsonb(l) ->> 'vat_category', \
+                l.quantity::text, l.unit_price::text, l.discount_amount::text, \
+                l.line_total::text \
            FROM order_line l LEFT JOIN product p ON p.id = l.product_ref \
           WHERE l.order_ref = $1 AND (l.is_active IS NULL OR l.is_active = true) \
           ORDER BY l.created_at, l.id LIMIT $2",
@@ -520,32 +569,26 @@ async fn confirm_locked(
     .bind(MAX_LINES)
     .fetch_all(db)
     .await
-    .map_err(AppError::internal)?
-    .into_iter()
-    .map(|(id, v, locked, p, d, q, u, disc, tax, total, ql)| {
-        (id, v, locked, (p, d, q, u, disc, tax, total, ql))
-    })
-    .collect();
+    .map_err(AppError::internal)?;
     confirmable(status.as_deref(), lines.len())?;
     let account = account.ok_or_else(|| AppError::Validation("the order has no account".into()))?;
     let currency =
         currency.ok_or_else(|| AppError::Validation("the order has no currency".into()))?;
-    let copies: Vec<LineCopy> = lines
+    let places = places(Some(&currency));
+    let label = order_number.unwrap_or_else(|| order.to_string());
+    let mut billed = lines
         .iter()
-        .map(|(_, _, _, row)| line_copy(row.clone()))
-        .collect();
-    let amount = grand
-        .as_deref()
-        .and_then(|g| Decimal::from_str(g.trim()).ok())
-        .unwrap_or_else(|| lines_total(&copies));
-    let credit = attome_billing::payment::credit::credit_check(state, account, amount).await?;
+        .enumerate()
+        .map(|(i, line)| request_line(&label, i, line, places))
+        .collect::<Result<Vec<_>, _>>()?;
+    billed.extend(RequestLine::shipping(state, dec(shipping), places));
+    let credit = attome_billing::payment::credit::credit_check(state, account, dec(grand)).await?;
     if !credit.allowed {
-        return Err(AppError::Validation(format!(
-            "credit check: {}",
-            credit.reason.as_deref().unwrap_or("refused")
-        )));
+        return Err(attome_billing::payment::credit::refusal(
+            credit.reason.as_deref(),
+        ));
     }
-    for (id, line_version, locked, _) in &lines {
+    for (id, line_version, locked, ..) in &lines {
         if *locked != Some(true) {
             attome_records::entity_crud::update_record_for(
                 state,
@@ -559,19 +602,7 @@ async fn confirm_locked(
             .await?;
         }
     }
-    let label = number_text.unwrap_or_else(|| order.to_string());
-    let lines = copies
-        .iter()
-        .enumerate()
-        .map(|(i, line)| request_line(&label, i, line))
-        .collect::<Result<Vec<_>, _>>()?;
     // F6-T13: an order billed on shipment or delivery asks nothing here.
-    let rule: Option<String> =
-        sqlx::query_scalar("SELECT to_jsonb(o) ->> 'billing_rule' FROM \"order\" o WHERE id = $1")
-            .bind(order)
-            .fetch_one(&state.base.db)
-            .await
-            .map_err(AppError::internal)?;
     let requested = if bills_at_confirm(rule.as_deref()) {
         let request = attome_billing::requests::InvoiceRequest {
             source_kind: INVOICE_SOURCE.to_owned(),
@@ -580,7 +611,7 @@ async fn confirm_locked(
             account_ref: account,
             currency,
             request_date: None,
-            lines,
+            lines: billed,
         };
         Some(
             attome_billing::requests::submit_request(state, ctx, &request)
@@ -633,41 +664,40 @@ pub fn bills_at_confirm(rule: Option<&str>) -> bool {
     !matches!(rule.map(str::trim), Some("on_shipment" | "on_delivery"))
 }
 
-/// One order line as an invoice request line. A line's net unit price is
-/// its total over its quantity when it carries a discount.
+/// One order line as an invoice request line, which comes to the same amount.
 fn request_line(
     label: &str,
     index: usize,
-    line: &LineCopy,
-) -> Result<attome_billing::requests::RequestLine, AppError> {
-    let quantity = line
-        .quantity
-        .as_deref()
-        .and_then(|q| Decimal::from_str(q.trim()).ok())
+    line: &ConfirmLineRow,
+    places: u32,
+) -> Result<RequestLine, AppError> {
+    let (_, _, _, product_ref, words, category, quantity, price, discount, total) = line;
+    let words = words
+        .clone()
+        .filter(|d| !d.trim().is_empty())
+        .unwrap_or_else(|| format!("{label} line {}", index + 1));
+    let quantity = opt_dec(quantity.clone())
         .filter(|q| !q.is_zero())
         .unwrap_or(Decimal::ONE);
-    let unit = match (line.line_total.as_deref(), line.unit_price.as_deref()) {
-        (Some(total), _) => Decimal::from_str(total.trim()).ok().map(|t| t / quantity),
-        (None, Some(price)) => Decimal::from_str(price.trim()).ok(),
-        (None, None) => None,
+    let price = opt_dec(price.clone());
+    let total = opt_dec(total.clone());
+    if price.is_none() && total.is_none() {
+        return Err(AppError::in_words(
+            format!("{words} has no price. Enter one on its line."),
+            format!("لا سعر لـ {words}. أدخله في بنده."),
+        ));
     }
-    .ok_or_else(|| AppError::Validation(format!("line {} has no price", index + 1)))?;
-    let as_number = |d: Decimal| {
-        serde_json::Number::from_str(&d.round_dp(6).normalize().to_string())
-            .map_err(|_| AppError::Validation(format!("line {} has a bad amount", index + 1)))
+    let sold = SoldLine {
+        quantity,
+        unit_price: price.unwrap_or_default(),
+        discount: dec(discount.clone()),
+        ..SoldLine::default()
     };
-    Ok(attome_billing::requests::RequestLine {
-        description: line
-            .description
-            .clone()
-            .filter(|d| !d.trim().is_empty())
-            .unwrap_or_else(|| format!("{label} line {}", index + 1)),
-        quantity: as_number(quantity)?,
-        unit_price: as_number(unit)?,
-        vat_category: None,
-        product_ref: line.product_ref,
-        period_from: None,
-        period_to: None,
+    let net = total.unwrap_or_else(|| sold.net(places));
+    Ok(RequestLine {
+        vat_category: category.clone(),
+        product_ref: *product_ref,
+        ..RequestLine::coming_to(words, quantity, sold.unit_price, net, places)
     })
 }
 
@@ -774,49 +804,79 @@ pub(crate) struct ApiDocFragment;
 mod tests {
     use super::*;
 
-    fn line(total: Option<&str>, quantity: Option<&str>, price: Option<&str>) -> LineCopy {
-        LineCopy {
-            quantity: quantity.map(str::to_owned),
-            unit_price: price.map(str::to_owned),
-            line_total: total.map(str::to_owned),
-            ..LineCopy::default()
-        }
+    fn d(text: &str) -> Decimal {
+        Decimal::from_str(text).unwrap()
+    }
+
+    fn quoted(quantity: &str, price: &str, discount: Option<&str>, rate: &str) -> QuoteLineRow {
+        (
+            Uuid::now_v7(),
+            Some(Uuid::now_v7()),
+            Some("standard".into()),
+            Some(quantity.into()),
+            Some(price.into()),
+            discount.map(Into::into),
+            Some(rate.into()),
+            None,
+        )
     }
 
     #[test]
     fn order_from_quote_copies_each_line() {
-        let order = Uuid::now_v7();
-        let quote_line = Uuid::now_v7();
-        let body = line_body(
-            order,
-            &LineCopy {
-                product_ref: Some(quote_line),
-                quantity: Some("2".into()),
-                unit_price: Some("150.50".into()),
-                discount_amount: Some("1".into()),
-                line_total: Some("300.00".into()),
-                quote_line_ref: Some(quote_line),
-                ..LineCopy::default()
-            },
-        );
-        assert_eq!(body["order_ref"], json!(order));
+        let row = quoted("2", "150.50", Some("1"), "15");
+        let (quote_line, product) = (row.0, row.1);
+        let lines = ordered(vec![row], Decimal::ZERO, 2);
+        let body = line_body(&lines[0], 2);
+        assert_eq!(body["product_ref"], json!(product));
         assert_eq!(body["quantity"], json!(2));
         assert_eq!(body["unit_price"].as_f64(), Some(150.5));
+        assert_eq!(body["discount_amount"], json!(1));
+        assert_eq!(body["line_total"], json!(300));
+        assert_eq!(body["tax_amount"], json!(45));
+        assert_eq!(body["vat_category"], "standard");
         assert_eq!(body["quote_line_ref"], json!(quote_line));
-        assert!(
-            body.get("tax_amount").is_none(),
-            "absent values stay absent"
-        );
+        assert!(body.get("description").is_none(), "absent stays absent");
+    }
+
+    // regression: the order of a quote with its own discount asked for the
+    // full price of every line.
+    #[test]
+    fn an_order_comes_to_what_its_quote_came_to() {
+        let rows = vec![
+            quoted("3", "100", Some("50"), "15"),
+            quoted("1", "200", None, "15"),
+        ];
+        let quote_lines: Vec<SoldLine> = rows
+            .iter()
+            .cloned()
+            .map(|(_, _, _, q, p, off, rate, tax)| sold((q, p, off, rate, tax)))
+            .collect();
+        let quote = crate::quote::totals(&quote_lines, d("10"), 2);
+        let lines = ordered(rows, d("10"), 2);
+        assert_eq!(lines[0].sold.discount, d("75"));
+        assert_eq!(lines[1].sold.discount, d("20"));
+        let sold: Vec<SoldLine> = lines.iter().map(|l| l.sold).collect();
+        assert_eq!(crate::quote::totals(&sold, Decimal::ZERO, 2), quote);
+        assert_eq!(quote.grand_total, d("465.75"));
     }
 
     #[test]
-    fn order_from_quote_totals_and_numbers() {
-        let lines = [
-            line(Some("10.5"), None, None),
-            line(Some("4.5"), None, None),
-            line(None, None, None),
-        ];
-        assert_eq!(lines_total(&lines), Decimal::from(15));
+    fn a_deals_line_keeps_what_it_came_to() {
+        let line = dealt(
+            (
+                None,
+                Some("Support".into()),
+                Some("3".into()),
+                Some("40".into()),
+                Some("90".into()),
+            ),
+            2,
+        );
+        assert_eq!(line.sold.unit_price, d("40"));
+        assert_eq!(line.sold.discount, d("30"));
+        assert_eq!(line.sold.net(2), d("90"));
+        let bare = dealt((None, None, None, Some("12.5".into()), None), 2);
+        assert_eq!((bare.sold.quantity, bare.sold.net(2)), (d("1"), d("12.5")));
         assert_eq!(number("12.30").and_then(|n| n.as_f64()), Some(12.3));
         assert_eq!(number("not a number"), None);
     }
@@ -830,17 +890,48 @@ mod tests {
         assert!(matches!(empty, Err(AppError::Validation(_))));
     }
 
+    fn ordered_line(
+        quantity: &str,
+        price: Option<&str>,
+        discount: Option<&str>,
+        total: Option<&str>,
+    ) -> ConfirmLineRow {
+        (
+            Uuid::now_v7(),
+            1,
+            None,
+            None,
+            None,
+            Some("reduced".into()),
+            Some(quantity.into()),
+            price.map(Into::into),
+            discount.map(Into::into),
+            total.map(Into::into),
+        )
+    }
+
+    // regression: the invoice had a net price rounded to the cent, so three
+    // for 100 came to 99.99.
     #[test]
-    fn order_from_quote_invoice_lines_use_the_net_price() {
-        let net = line(Some("90"), Some("3"), Some("40"));
-        let l = request_line("SO-1", 0, &net).unwrap();
-        assert_eq!(l.unit_price.as_f64(), Some(30.0));
-        assert_eq!(l.quantity.as_f64(), Some(3.0));
-        assert_eq!(l.description, "SO-1 line 1");
-        let priced = line(None, Some("2"), Some("7.25"));
-        let l = request_line("SO-1", 1, &priced).unwrap();
-        assert_eq!(l.unit_price.as_f64(), Some(7.25));
-        let unpriced = line(None, Some("1"), None);
-        assert!(request_line("SO-1", 2, &unpriced).is_err());
+    fn an_invoice_line_comes_to_what_its_order_line_came_to() {
+        let line = ordered_line("3", Some("40"), Some("30"), Some("90"));
+        let asked = request_line("SO-1", 0, &line, 2).unwrap();
+        assert_eq!(asked.unit_price.as_f64(), Some(40.0));
+        assert_eq!(asked.discount.and_then(|n| n.as_f64()), Some(30.0));
+        assert_eq!(asked.quantity.as_f64(), Some(3.0));
+        assert_eq!(asked.vat_category.as_deref(), Some("reduced"));
+        assert_eq!(asked.description, "SO-1 line 1");
+
+        let rounded = ordered_line("3", Some("33.33"), None, Some("100"));
+        let asked = request_line("SO-1", 0, &rounded, 2).unwrap();
+        assert_eq!(asked.unit_price.as_f64(), Some(33.34));
+        assert_eq!(asked.discount.and_then(|n| n.as_f64()), Some(0.02));
+
+        let priced = ordered_line("2", Some("7.25"), None, None);
+        let asked = request_line("SO-1", 1, &priced, 2).unwrap();
+        assert_eq!(asked.unit_price.as_f64(), Some(7.25));
+        assert!(asked.discount.is_none());
+        let unpriced = ordered_line("1", None, None, None);
+        assert!(request_line("SO-1", 2, &unpriced, 2).is_err());
     }
 }

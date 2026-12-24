@@ -24,6 +24,7 @@
 //!   behind by several periods catches up one period per run.
 
 use std::collections::BTreeMap;
+use std::str::FromStr;
 
 use attome_core::EngineState;
 use attome_security::SecurityContextExt;
@@ -50,12 +51,59 @@ pub struct RequestLine {
     pub quantity: serde_json::Number,
     #[schema(value_type = f64)]
     pub unit_price: serde_json::Number,
-    /// `standard` (default), `reduced`, `zero_rated`, `exempt` or
-    /// `out_of_scope`.
+    /// Off the line, an amount (default none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<f64>)]
+    pub discount: Option<serde_json::Number>,
+    /// `standard`, `reduced`, `zero_rated`, `exempt` or `out_of_scope`; by
+    /// default the product's own, else `standard`.
     pub vat_category: Option<String>,
     pub product_ref: Option<Uuid>,
     pub period_from: Option<NaiveDate>,
     pub period_to: Option<NaiveDate>,
+}
+
+/// A decimal as a request stores it: its text is a JSON number.
+fn json_number(value: Decimal) -> serde_json::Number {
+    serde_json::Number::from_str(&value.normalize().to_string()).unwrap_or_else(|_| 0.into())
+}
+
+impl RequestLine {
+    /// A line that comes to exactly `net` before VAT: at the agreed price,
+    /// with a discount for what it comes to less. `places` are the currency's
+    /// decimals. Pure.
+    pub fn coming_to(
+        description: impl Into<String>,
+        quantity: Decimal,
+        unit_price: Decimal,
+        net: Decimal,
+        places: u32,
+    ) -> Self {
+        let (unit_price, discount) = crate::tax::priced_to(quantity, unit_price, net, places);
+        Self {
+            description: description.into(),
+            quantity: json_number(quantity),
+            unit_price: json_number(unit_price),
+            discount: (!discount.is_zero()).then(|| json_number(discount)),
+            vat_category: None,
+            product_ref: None,
+            period_from: None,
+            period_to: None,
+        }
+    }
+
+    /// The line for an order's shipping, when it charges any; it bears VAT at
+    /// the standard rate, as the goods do.
+    pub fn shipping(state: &EngineState, amount: Decimal, places: u32) -> Option<Self> {
+        let words = match state.deployment_locale().starts_with("ar") {
+            true => "الشحن",
+            false => "Shipping",
+        };
+        (amount > Decimal::ZERO).then(|| Self {
+            vat_category: Some("standard".to_owned()),
+            ..Self::coming_to(words, Decimal::ONE, amount, amount, places)
+        })
+    }
 }
 
 /// An invoice another feature asks for.
@@ -113,12 +161,18 @@ fn validate(req: &InvoiceRequest) -> Result<(), AppError> {
     for (i, line) in req.lines.iter().enumerate() {
         let qty: Decimal = line.quantity.to_string().parse().unwrap_or(Decimal::ZERO);
         let price: Option<Decimal> = line.unit_price.to_string().parse().ok();
+        let discount: Option<Decimal> = match &line.discount {
+            Some(amount) => amount.to_string().parse().ok(),
+            None => Some(Decimal::ZERO),
+        };
         if line.description.trim().is_empty()
             || qty.is_zero()
             || price.is_none_or(|p| p < Decimal::ZERO)
+            || discount.is_none_or(|d| d < Decimal::ZERO)
         {
             return Err(AppError::Validation(format!(
-                "line {i}: a description, a quantity other than zero and a price of zero or more"
+                "line {i}: a description, a quantity other than zero, and a price and a discount \
+                 of zero or more"
             )));
         }
     }
@@ -360,10 +414,13 @@ async fn invoice_group(state: &EngineState, members: &[&Pending]) -> Result<Uuid
             body.insert("description".into(), json!(line.description.trim()));
             body.insert("quantity".into(), Value::Number(line.quantity.clone()));
             body.insert("unit_price".into(), Value::Number(line.unit_price.clone()));
-            body.insert(
-                "vat_category".into(),
-                json!(line.vat_category.as_deref().unwrap_or("standard")),
-            );
+            // Left out, the line takes its product's category, else standard.
+            if let Some(category) = &line.vat_category {
+                body.insert("vat_category".into(), json!(category));
+            }
+            if let Some(discount) = &line.discount {
+                body.insert("discount".into(), Value::Number(discount.clone()));
+            }
             body.insert("source_kind".into(), json!("request"));
             body.insert("source_ref".into(), json!(source));
             for (field, value) in [
@@ -570,11 +627,24 @@ mod tests {
             description: "Item".into(),
             quantity: qty.into(),
             unit_price: price.into(),
+            discount: None,
             vat_category: None,
             product_ref: None,
             period_from: None,
             period_to: None,
         }
+    }
+
+    // regression: a net price rounded to the cent billed 99.99 for 100.
+    #[test]
+    fn a_line_comes_to_what_was_sold() {
+        let d = |text: &str| Decimal::from_str(text).unwrap();
+        let line = RequestLine::coming_to("Item", d("3"), d("33.33"), d("100"), 2);
+        assert_eq!(line.unit_price.as_f64(), Some(33.34));
+        assert_eq!(line.discount.and_then(|n| n.as_f64()), Some(0.02));
+        let line = RequestLine::coming_to("Item", d("2"), d("7.25"), d("14.5"), 2);
+        assert_eq!(line.unit_price.as_f64(), Some(7.25));
+        assert!(line.discount.is_none(), "no discount, none said");
     }
 
     #[test]
@@ -583,6 +653,12 @@ mod tests {
         assert!(validate(&request(vec![])).is_err());
         assert!(validate(&request(vec![line(0, 10)])).is_err());
         assert!(validate(&request(vec![line(1, -1)])).is_err());
+        let cheaper = |discount: i64| RequestLine {
+            discount: Some(discount.into()),
+            ..line(1, 10)
+        };
+        assert!(validate(&request(vec![cheaper(3)])).is_ok());
+        assert!(validate(&request(vec![cheaper(-3)])).is_err());
         let mut bad = request(vec![line(1, 10)]);
         bad.currency = "sar".into();
         assert!(validate(&bad).is_err());

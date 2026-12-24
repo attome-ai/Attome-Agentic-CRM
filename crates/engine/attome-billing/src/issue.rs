@@ -21,6 +21,7 @@
 //!   Editing an issued invoice or its lines is refused by the billing pack's
 //!   lock rules; every correction is a credit or debit note.
 
+use std::str::FromStr;
 use std::sync::{Arc, RwLock};
 
 use attome_core::EngineState;
@@ -215,6 +216,13 @@ pub async fn do_issue(
     let totals = crate::invoice::recompute_draft(state, ctx, invoice_id).await?;
     let today: NaiveDate = Utc::now().date_naive();
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
+    // Saving a line takes the line, then its invoice. The same order here, so
+    // the two never wait for each other.
+    sqlx::query("SELECT id FROM invoice_line WHERE invoice_ref = $1 ORDER BY id FOR UPDATE")
+        .bind(invoice_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::internal)?;
     let row: Option<LockedRow> = sqlx::query_as(
         "SELECT status, kind, series_key, payment_terms_days::int, currency, \
                 fx_rate::text \
@@ -229,6 +237,26 @@ pub async fn do_issue(
     };
     if status.as_deref().unwrap_or("draft") != "draft" {
         return Err(AppError::Conflict("only a draft invoice is issued"));
+    }
+    // What is posted is what the lines add up to, now that none can change.
+    let (lines, sum): (i64, Option<String>) = sqlx::query_as(
+        "SELECT count(*), sum(line_total)::text FROM invoice_line \
+          WHERE invoice_ref = $1 AND (is_active IS NULL OR is_active = true)",
+    )
+    .bind(invoice_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
+    let amount = |text: &str| Decimal::from_str(text.trim()).unwrap_or(Decimal::ZERO);
+    if usize::try_from(lines).ok() != Some(totals.lines)
+        || amount(&sum.unwrap_or_default()) != amount(&totals.grand_total)
+        || currency
+            .as_deref()
+            .is_some_and(|c| c.trim() != totals.currency)
+    {
+        return Err(AppError::Conflict(
+            "the invoice changed while it was being issued; try again",
+        ));
     }
     let series = series_key
         .filter(|s| !s.trim().is_empty())

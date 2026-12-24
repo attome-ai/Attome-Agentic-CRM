@@ -147,8 +147,27 @@ pub struct LineAmounts {
     pub total: Decimal,
 }
 
-fn round(value: Decimal, minor_units: u32) -> Decimal {
+/// Half away from zero, to what the currency has. Pure.
+pub fn round(value: Decimal, minor_units: u32) -> Decimal {
     value.round_dp_with_strategy(minor_units, RoundingStrategy::MidpointAwayFromZero)
+}
+
+/// A price and a discount that come to exactly `net` for `quantity`: the
+/// given price when it is high enough, else the next one that is. Pure.
+pub fn priced_to(
+    quantity: Decimal,
+    unit_price: Decimal,
+    net: Decimal,
+    minor_units: u32,
+) -> (Decimal, Decimal) {
+    let gross = |price: Decimal| round(quantity * price, minor_units);
+    let price = round(unit_price, minor_units);
+    if quantity.is_zero() || gross(price) >= net {
+        return (price, (gross(price) - net).max(Decimal::ZERO));
+    }
+    let price =
+        (net / quantity).round_dp_with_strategy(minor_units, RoundingStrategy::AwayFromZero);
+    (price, gross(price) - net)
 }
 
 /// Net, VAT and total of a line, each rounded once.
@@ -289,6 +308,23 @@ mod tests {
             category: VatCategory::Standard,
             on_date: day(on),
         }
+    }
+
+    #[test]
+    fn a_price_and_discount_come_back_to_the_total() {
+        assert_eq!(
+            priced_to(dec("3"), dec("40"), dec("90"), 2),
+            (dec("40"), dec("30"))
+        );
+        // 33.33 three times is a cent short of 100: the next price up, less two.
+        assert_eq!(
+            priced_to(dec("3"), dec("33.333"), dec("100"), 2),
+            (dec("33.34"), dec("0.02"))
+        );
+        assert_eq!(
+            priced_to(dec("0"), dec("5"), dec("0"), 2),
+            (dec("5"), dec("0"))
+        );
     }
 
     #[test]

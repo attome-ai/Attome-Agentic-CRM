@@ -1169,6 +1169,7 @@ async fn rollback_one_item(
         .await?;
         entity_mutation::delete_one(
             &mut tx,
+            state,
             entity_name,
             dependents,
             record_id,
