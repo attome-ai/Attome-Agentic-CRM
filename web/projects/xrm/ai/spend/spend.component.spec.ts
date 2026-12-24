@@ -1,52 +1,43 @@
-import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService } from '@attome/base';
-import { of } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { AiSpendComponent, SpendLine, forecastOver, spendState } from './spend.component';
-import { sdkFromApi } from '../../testing/sdk-from-api';
+import { adminPage } from '../../testing/admin';
+import { openInTest } from '../../testing/page';
+import { AiSpendComponent, type SpendLine, spendState } from './spend.component';
 
-const line = (percent: number, forecast = 0, cap = 100): SpendLine => ({
-  scope: 'spend_feature', key: 'record.summarize', spent: percent, cap, percent, forecast,
-});
+const line = (percent: number, forecast = 0, cap = 100): SpendLine => ({ scope: 'spend_feature', key: 'record.summarize', spent: percent, cap, percent, forecast });
 
-describe('AiSpendComponent (N24-T2)', () => {
-  it('classifies a line as within, near or over its cap', () => {
-    expect(spendState(line(10), 80)).toBe('ok');
+async function open(report: object) {
+  const stub = adminPage('/api/v1/', { 'admin/ai/spend': { model: 'gpt-x', priced: true, degrade_at_percent: 80, window_days: 30, lines: [], ...report }, 'admin/model/agent': [{ id: 'a-1', name: 'Reception' }] });
+  return { ...stub, ...await openInTest(AiSpendComponent) };
+}
+
+describe('AI spend', () => {
+  it('tells how a limit stands', () => {
+    expect(spendState(line(10, 90), 80)).toBe('ok');
+    expect(spendState(line(10, 120), 80)).toBe('ahead');
     expect(spendState(line(80), 80)).toBe('near');
     expect(spendState(line(100), 80)).toBe('over');
-    expect(forecastOver(line(10, 120))).toBe(true);
-    expect(forecastOver(line(10, 90))).toBe(false);
-    expect(forecastOver(line(0, 5, 0))).toBe(false);
+    // Without a limit nothing can go over it.
+    expect(spendState(line(0, 5, 0), 80)).toBe('ok');
   });
 
-  it('shows each window with its spend, forecast and state', () => {
-    const api = {
-      get: vi.fn().mockReturnValue(of({
-        model: 'gpt-x', priced: true, degrade_at_percent: 80, window_days: 30,
-        lines: [
-          { scope: 'spend_deployment', key: '', spent: 30, cap: 100, percent: 30, forecast: 90 },
-          { scope: 'spend_feature', key: 'record.summarize', spent: 9, cap: 10, percent: 90, forecast: 27 },
-        ],
-      })),
-    };
-    TestBed.configureTestingModule({
-      imports: [AiSpendComponent],
-      providers: [
-        { provide: SdkService, useValue: sdkFromApi(api) },
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
-      ],
-    });
-    const fixture = TestBed.createComponent(AiSpendComponent);
-    fixture.detectChanges();
-    const el: HTMLElement = fixture.nativeElement;
-    expect(api.get).toHaveBeenCalledWith('/api/v1/admin/ai/spend');
-    const deployment = el.querySelector('[data-line="spend_deployment/"]');
-    expect(deployment?.getAttribute('data-state')).toBe('ok');
-    expect(deployment?.textContent).toContain('30 / 100');
-    const feature = el.querySelector('[data-line="spend_feature/record.summarize"]');
-    expect(feature?.getAttribute('data-state')).toBe('near');
-    expect(feature?.textContent).toContain('aiSpend.forecastOver');
-    expect(el.querySelector('[data-test="unpriced"]')).toBeNull();
+  it('shows what was spent against each limit, agents by name', async () => {
+    const page = await open({ lines: [
+      { scope: 'spend_deployment', key: '', spent: 30, cap: 100, percent: 30, forecast: 90 },
+      { scope: 'spend_feature', key: 'record.summarize', spent: 9, cap: 10, percent: 90, forecast: 27 },
+      { scope: 'spend_agent', key: 'a-1', spent: 1, cap: 10, percent: 10, forecast: 27 },
+    ] });
+    const [all, feature, agent] = ['aiSpend.all', 'aiSpend.feature', 'Reception'].map(what => page.rows('spend').find(row => row.includes(what)) ?? '');
+    expect(all).toContain('30.00');
+    expect(all).toContain('aiSpend.states.ok');
+    expect(feature).toContain('90%');
+    expect(feature).toContain('aiSpend.states.near');
+    expect(agent).toContain('aiSpend.states.ahead');
+    expect(page.has('[data-unpriced]')).toBe(false);
+  });
+
+  it('says that nothing is counted while the model has no price', async () => {
+    const page = await open({ priced: false });
+    expect(page.text('[data-unpriced]')).toContain('gpt-x');
   });
 });

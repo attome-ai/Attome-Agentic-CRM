@@ -3,16 +3,14 @@
 // Its own secondary entry point, like every other feature here, so a route that
 // never renders search does not pull it in. The client lives in
 // `@attome/xrm/search/omni` (U13) and is re-exported here.
-export {
-  DEBOUNCE_MS, MIN_QUERY_LENGTH, SearchService, formatTotal, groupHits, isRelaxed, matchQuality,
-} from '@attome/xrm/search/omni';
-export type { HitGroup, MatchQuality, SearchHit, SearchResponse, SearchTotal } from '@attome/xrm/search/omni';
+export { DEBOUNCE_MS, MIN_QUERY_LENGTH, SearchService, groupHits, isRelaxed } from '@attome/xrm/search/omni';
+export type { HitGroup, SearchHit, SearchResponse } from '@attome/xrm/search/omni';
 export { SearchLabComponent } from './lab/lab.component';
 // A25-T11: the search page and search administration.
 export { SearchPageComponent } from './search-page.component';
 export { SearchSettingsComponent } from './search-settings.component';
 export { SearchPageService } from './services/search-page.service';
-export type { AskResult, AskingSearchResponse } from './services/search-page.service';
+export type { AskResult, SearchAnswer } from './services/search-page.service';
 export { GapQueueComponent } from './gaps/gap-queue.component';
 export { KnowledgeCoverageComponent } from './coverage/knowledge-coverage.component';
 export { DraftQueueComponent } from './drafts/draft-queue.component';

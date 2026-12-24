@@ -1,161 +1,107 @@
-import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService } from '@attome/base';
-import { AdminService } from '@attome/xrm/core/admin/data';
-import { of, throwError, type Observable } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { apiErrorOf } from '@attome/base';
+import { TypesPickerComponent } from '@attome/xrm/core/entity/pickers';
+import { Subject, throwError } from 'rxjs';
+import { describe, expect, it } from 'vitest';
 
-import { AiAgentCustomerAccessComponent, servesCustomers, type AccessPortal, type CustomerAccess } from './agent-customer-access.component';
-import { sdkFromApi } from '../../testing/sdk-from-api';
+import { adminPage } from '../../testing/admin';
+import { openInTest } from '../../testing/page';
+import { type AccessPortal, AiAgentCustomerAccessComponent, type CustomerAccess, servesCustomers } from './agent-customer-access.component';
 
-const SETTING = '/api/v1/admin/ai/agents/a1/customer-access';
-const UNSET: CustomerAccess = {
-  webportal_id: null, visitor_level: 'knowledge', signed_in_level: 'knowledge',
-  blocked_entities: [], blocked_actions: [], channel_sign_in: false, trial_with_customers: false, signed_in_idle_minutes: 30,
-  row_version: 0,
-};
+const AT = 'admin/ai/agents/a1/customer-access';
 const PORTALS: AccessPortal[] = [
-  { id: 'p1', name: 'Customers', keyword: 'customers', portal_type: 'authenticated', is_enabled: true },
-  { id: 'p2', name: 'Old', keyword: 'old', portal_type: 'mixed', is_enabled: false },
-  { id: 'p3', name: 'Site', keyword: 'site', portal_type: 'anonymous', is_enabled: true },
+  { id: 'w1', name: 'Customers', keyword: 'customers', portal_type: 'mixed', is_enabled: true }, { id: 'w2', name: 'Partners', keyword: 'partners', portal_type: 'authenticated', is_enabled: true },
+  { id: 'w3', name: 'News', keyword: 'news', portal_type: 'anonymous', is_enabled: true }, { id: 'w4', name: 'Old', keyword: 'old', portal_type: 'mixed', is_enabled: false },
 ];
-const page = <T>(items: T[]) => ({ items, total: items.length, page: 1, page_size: 200 });
+const setting = (over: Partial<CustomerAccess> = {}) => ({
+  agent_id: 'a1', webportal_id: 'w1', visitor_level: 'knowledge', signed_in_level: 'read', blocked_entities: [], blocked_actions: ['customer.record.delete'], channel_sign_in: true, trial_with_customers: false,
+  signed_in_idle_minutes: 60, row_version: 3, ...over,
+}) as unknown as CustomerAccess;
+const SAVED = { webportal_id: 'w1', visitor_level: 'knowledge', signed_in_level: 'read', blocked_entities: [], blocked_actions: ['customer.record.delete'], channel_sign_in: true, trial_with_customers: false, signed_in_idle_minutes: 60, row_version: 3 };
 
-function setup(stored: CustomerAccess = UNSET, visitorRole = false) {
-  const api = {
-    get: vi.fn((url: string): Observable<unknown> => {
-      if (url === SETTING) return of(stored);
-      if (url.endsWith('/roles')) return of(page([{ id: 'r1', name: 'mine', is_visitor: visitorRole }]));
-      return of(page(PORTALS));
-    }),
-    put: vi.fn((_url: string, body: object): Observable<unknown> =>
-      of({ ...stored, ...body, row_version: stored.row_version + 1 })),
-  };
-  TestBed.configureTestingModule({
-    imports: [AiAgentCustomerAccessComponent],
-    providers: [
-      { provide: SdkService, useValue: sdkFromApi(api) },
-      { provide: AdminService, useValue: {
-        listEntities: () => of([{ id: 'e1', logicalname: 'sales_order', name: 'Order', is_active: true }]),
-      } },
-      { provide: LangService, useValue: {
-        translate: (key: string) => key, intlLocale: () => 'en-US', errorText: () => 'error',
-      } },
-    ],
-  });
-  const fixture = TestBed.createComponent(AiAgentCustomerAccessComponent);
-  fixture.componentRef.setInput('agentId', 'a1');
-  fixture.detectChanges();
-  const el: HTMLElement = fixture.nativeElement;
-  const choose = (id: string, value: string) => {
-    const select = el.querySelector<HTMLSelectElement>(`#${id}`)!;
-    select.value = value;
-    select.dispatchEvent(new Event('change'));
-    fixture.detectChanges();
-  };
-  const click = (selector: string) => {
-    el.querySelector<HTMLElement>(selector)!.click();
-    fixture.detectChanges();
-  };
-  const block = (text: string) => {
-    el.querySelector<HTMLInputElement>('#ca-entity')!.value = text;
-    click('[data-block-entity]');
-  };
-  return { api, fixture, el, choose, click, block };
+async function open(stored = setting(), more: Record<string, unknown> = {}) {
+  const stub = adminPage('/api/v1/', { [AT]: stored, 'admin/webportals': PORTALS, 'admin/webportals/w1/roles': [{ is_visitor: false }], 'admin/webportals/w2/roles': [{ is_visitor: true }], ...more });
+  const page = await openInTest(AiAgentCustomerAccessComponent, { agentId: 'a1' });
+  return { ...stub, ...page, closed: () => page.find<HTMLButtonElement>('[data-save]').disabled };
 }
 
-describe('AiAgentCustomerAccessComponent (N18)', () => {
-  it('offers only a portal a bot can serve, and saves nothing until one is chosen', () => {
-    const { api, el, click } = setup();
-    const offered = Array.from(el.querySelectorAll<HTMLOptionElement>('#ca-portal option')).map(o => o.value);
-    expect(offered).toEqual(['', 'p1']);
-    expect(el.querySelector<HTMLButtonElement>('[data-save]')!.disabled).toBe(true);
-    click('[data-save]');
-    expect(api.put).not.toHaveBeenCalled();
+describe('What an agent may do for customers', () => {
+  it('offers only portals that have customers', async () => {
+    expect(PORTALS.map(servesCustomers)).toEqual([true, true, false, false]);
+    const page = await open();
+    expect([...page.find('[data-portal]').querySelectorAll('option')].map(one => one.value)).toEqual(['', 'w1', 'w2']);
+    expect(page.has('[data-portal-unusable]')).toBe(false);
   });
 
-  it('saves the whole setting with the version it read', () => {
-    const { api, el, choose, click, block } = setup();
-    choose('ca-portal', 'p1');
-    choose('ca-signed-in', 'full');
-    choose('ca-visitor', 'read');
-    click('[data-action="customer.record.delete"]');
-    block('order'); // by its display name
-    click('[data-save]');
-    expect(api.put).toHaveBeenCalledWith(SETTING, {
-      webportal_id: 'p1', visitor_level: 'read', signed_in_level: 'full',
-      blocked_entities: ['sales_order'], blocked_actions: ['customer.record.delete'],
-      channel_sign_in: false, trial_with_customers: false, signed_in_idle_minutes: 30, row_version: 0,
-    });
-    expect(el.querySelector('[role="status"]')?.textContent).toContain('aiCustomerAccess.saved');
-    // The next save carries the version the first one returned.
-    choose('ca-visitor', 'knowledge');
-    click('[data-save]');
-    expect(api.put).toHaveBeenLastCalledWith(SETTING, expect.objectContaining({ row_version: 1 }));
+  it('says so when the chosen portal serves nobody any more', async () => {
+    const page = await open(setting({ webportal_id: 'w4' }), { 'admin/webportals/w4/roles': [] });
+    expect(page.has('[data-portal-unusable]')).toBe(true);
+    expect(page.find<HTMLSelectElement>('[data-portal]').value).toBe('w4');
   });
 
-  it('refuses to block a name that is no entity, and unblocks one', () => {
-    const { fixture, el, click, block } = setup({ ...UNSET, webportal_id: 'p1', blocked_entities: ['sales_order'], row_version: 2 });
-    block('ordr');
-    expect(el.textContent).toContain('aiCustomerAccess.unknownEntity');
-    expect(fixture.componentInstance.draft()?.blocked_entities).toEqual(['sales_order']);
-    click('[data-blocked-entities] button');
-    expect(fixture.componentInstance.draft()?.blocked_entities).toEqual([]);
+  it('saves all of it at once, in the version it was read with', async () => {
+    const page = await open(setting(), { [`put ${AT}`]: setting({ row_version: 4 }) });
+    expect(page.closed()).toBe(true);
+    await page.type('[data-level="signed_in_level"]', 'full', 'change');
+    await page.press('[data-action="customer.invoice.pay"]');
+    page.part(TypesPickerComponent, 'form').names.set(['lead']);
+    await page.settle();
+    await page.submit('form');
+    expect(page.sent).toEqual([['put', AT, { ...SAVED, signed_in_level: 'full', blocked_actions: ['customer.record.delete', 'customer.invoice.pay'], blocked_entities: ['lead'] }]]);
+    expect(page.text('[data-done]')).toContain('aiCustomerAccess.saved');
+    // The next change goes on top of the new version.
+    await page.press('[data-channel-sign-in]');
+    await page.submit('form');
+    expect(page.sent[1][2]).toMatchObject({ row_version: 4, channel_sign_in: false });
   });
 
-  it('warns when visitors are given a level but the portal has no visitor role', () => {
-    const { el, choose } = setup({ ...UNSET, webportal_id: 'p1', row_version: 1 });
-    expect(el.querySelector('[data-no-visitor-role]')).toBeNull();
-    choose('ca-visitor', 'read');
-    expect(el.querySelector('[data-no-visitor-role]')).not.toBeNull();
+  it('keeps what was typed when somebody else saved first, and reads it again on request', async () => {
+    const page = await open(setting(), { [`put ${AT}`]: throwError(() => apiErrorOf(409, { error: 'conflict', message: 'x' }, null)) });
+    await page.type('[data-level="visitor_level"]', 'read', 'change');
+    await page.submit('form');
+    expect(page.text('[data-failed]')).toContain('aiCustomerAccess.conflict');
+    expect(page.find<HTMLSelectElement>('[data-level="visitor_level"]').value).toBe('read');
+    page.all[AT] = setting({ row_version: 9, signed_in_idle_minutes: 30 });
+    await page.press('[data-reload]');
+    expect(page.find<HTMLSelectElement>('[data-level="visitor_level"]').value).toBe('knowledge');
+    expect(page.find<HTMLInputElement>('[data-idle]').value).toBe('30');
+    expect(page.has('[data-reload]')).toBe(false);
   });
 
-  it('does not warn when the portal has one', () => {
-    const { el } = setup({ ...UNSET, webportal_id: 'p1', visitor_level: 'full', row_version: 1 }, true);
-    expect(el.querySelector('[data-no-visitor-role]')).toBeNull();
+  it('keeps what is changed while a save is on its way', async () => {
+    const answer = new Subject<CustomerAccess>();
+    const page = await open(setting(), { [`put ${AT}`]: answer });
+    await page.press('[data-channel-sign-in]');
+    await page.submit('form');
+    await page.press('[data-trial-with-customers]');
+    answer.next(setting({ channel_sign_in: false, row_version: 4 }));
+    answer.complete();
+    await page.settle();
+    expect(page.find<HTMLInputElement>('[data-trial-with-customers]').checked).toBe(true);
+    expect(page.closed()).toBe(false);
   });
 
-  it('still shows a stored portal that was turned off, and says so', () => {
-    const { el } = setup({ ...UNSET, webportal_id: 'p2', row_version: 1 });
-    expect(el.querySelector<HTMLSelectElement>('#ca-portal')!.value).toBe('p2');
-    expect(el.querySelector('[data-portal-unusable]')).not.toBeNull();
+  it('takes back a number of minutes the server would refuse', async () => {
+    const page = await open();
+    await page.type('[data-idle]', '2', 'change');
+    expect(page.find<HTMLInputElement>('[data-idle]').value).toBe('60');
+    await page.type('[data-idle]', '1440', 'change');
+    expect(page.closed()).toBe(false);
   });
 
-  it('on a conflict keeps the edits and offers to read the setting again', () => {
-    const { api, fixture, el, choose, click } = setup({ ...UNSET, webportal_id: 'p1', row_version: 1 });
-    api.put.mockReturnValueOnce(throwError(() => ({ kind: 'conflict', message: 'changed' })));
-    choose('ca-signed-in', 'full');
-    click('[data-save]');
-    expect(fixture.componentInstance.draft()?.signed_in_level).toBe('full');
-    click('[data-reload]');
-    expect(fixture.componentInstance.draft()?.signed_in_level).toBe('knowledge');
-    expect(el.querySelector('[data-reload]')).toBeNull();
+  it('warns when visitors are given something but no role of the portal is for them', async () => {
+    const page = await open();
+    expect(page.has('[data-no-visitor-role]')).toBe(false);
+    await page.type('[data-level="visitor_level"]', 'read', 'change');
+    expect(page.has('[data-no-visitor-role]')).toBe(true);
+    await page.type('[data-portal]', 'w2', 'change');
+    expect(page.has('[data-no-visitor-role]')).toBe(false);
   });
 
-  it('a portal serves customers only when it is enabled and has accounts', () => {
-    expect(PORTALS.map(servesCustomers)).toEqual([true, false, false]);
-  });
-
-  it('saves the idle minutes only within their range', () => {
-    const { api, el, fixture, click } = setup({ ...UNSET, webportal_id: 'p1', row_version: 1 });
-    const minutes = (value: string) => {
-      const input = el.querySelector<HTMLInputElement>('#ca-idle')!;
-      input.value = value;
-      input.dispatchEvent(new Event('change'));
-      fixture.detectChanges();
-    };
-    minutes('2');
-    expect(fixture.componentInstance.draft()?.signed_in_idle_minutes).toBe(30);
-    minutes('90');
-    click('[data-save]');
-    expect(api.put).toHaveBeenLastCalledWith(SETTING, expect.objectContaining({ signed_in_idle_minutes: 90 }));
-  });
-
-  it('lets customers sign in on WhatsApp and SMS only when ticked', () => {
-    const { api, el, click } = setup({ ...UNSET, webportal_id: 'p1', row_version: 1 });
-    const box = el.querySelector<HTMLInputElement>('[data-channel-sign-in]')!;
-    expect(box.checked).toBe(false);
-    click('[data-channel-sign-in]');
-    click('[data-save]');
-    expect(api.put).toHaveBeenLastCalledWith(SETTING, expect.objectContaining({ channel_sign_in: true }));
+  it('saves nothing without a portal', async () => {
+    const page = await open(setting({ webportal_id: null, row_version: 0 }));
+    await page.press('[data-channel-sign-in]');
+    expect(page.closed()).toBe(true);
+    await page.submit('form');
+    expect(page.sent).toEqual([]);
   });
 });

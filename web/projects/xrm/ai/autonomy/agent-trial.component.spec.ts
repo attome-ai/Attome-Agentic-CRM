@@ -1,55 +1,50 @@
-import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService } from '@attome/base';
-import { of } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { AiAgentTrialComponent, percent, type TrialReport } from './agent-trial.component';
-import { sdkFromApi } from '../../testing/sdk-from-api';
+import { adminPage } from '../../testing/admin';
+import { openInTest } from '../../testing/page';
+import { AiAgentTrialComponent, type TrialReport } from './agent-trial.component';
 
-function report(same: number, different: number): TrialReport {
-  return {
-    same, different, none: 2, pending: 1, agreement: same + different ? same / (same + different) : null,
-    per_action: [{ action_id: 'record.update', same, different, none: 2, pending: 1 }],
-    different_sample: [], min_compared: 30,
-  };
+const report = (over: Partial<TrialReport> = {}): TrialReport => ({
+  same: 38, different: 2, none: 5, pending: 1, agreement: 0.95, min_compared: 30, per_action: [{ action_id: 'record.update', same: 38, different: 2, none: 5, pending: 1 }],
+  different_sample: [{ id: 'd1', action_id: 'record.update', args: { values: { priority: 'high' } }, target_entity: 'lead', target_record_id: 'l1', created_at: '2026-12-20T10:00:00Z' }], ...over,
+});
+
+async function open(answer: TrialReport) {
+  const stub = adminPage('/api/v1/', { 'admin/ai/agents/a1/trial-report': answer, 'ai_agent/a1': { row_version: 6 } });
+  return { ...stub, ...await openInTest(AiAgentTrialComponent, { agentId: 'a1' }) };
 }
 
-function setup(r: TrialReport) {
-  const api = {
-    get: vi.fn((url: string) => of(url.includes('trial-report') ? r : { row_version: 7 })),
-    post: vi.fn().mockReturnValue(of(r)),
-  };
-  TestBed.configureTestingModule({
-    imports: [AiAgentTrialComponent],
-    providers: [
-      { provide: SdkService, useValue: sdkFromApi(api) },
-      { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
-    ],
-  });
-  const fixture = TestBed.createComponent(AiAgentTrialComponent);
-  fixture.componentRef.setInput('agentId', 'a1');
-  fixture.detectChanges();
-  return { api, fixture };
-}
-
-describe('AiAgentTrialComponent (AH6)', () => {
-  it('disables go live below 30 compared decisions', () => {
-    const { fixture } = setup(report(20, 2));
-    const button: HTMLButtonElement = fixture.nativeElement.querySelector('button[type="submit"]');
-    expect(button.disabled).toBe(true);
-    expect(fixture.componentInstance.enoughCompared()).toBe(false);
+describe('The trial of an agent', () => {
+  it('shows how often it would have done the same, and where not', async () => {
+    const page = await open(report());
+    expect(page.text('[data-figures]')).toContain('95%');
+    expect(page.rows('trial-actions')).toHaveLength(1);
+    expect(page.text('[data-different]')).toContain('name of l1');
+    expect(page.text('[data-different]')).toContain('Priority: high');
   });
 
-  it('goes live with the record version and the threshold', () => {
-    const { api, fixture } = setup(report(29, 1));
-    expect(fixture.componentInstance.enoughCompared()).toBe(true);
-    fixture.componentInstance.goLive();
-    expect(api.post).toHaveBeenCalledWith('/api/v1/admin/ai/agents/a1/go-live', { row_version: 7, min_agreement: 0.9 });
-    expect(fixture.componentInstance.wentLive()).toBe(true);
+  it('goes live after a question, with the agent’s version and the share that is wanted', async () => {
+    const page = await open(report());
+    await page.type('[data-least]', '95');
+    page.confirm.mockResolvedValueOnce(false);
+    await page.submit('.live');
+    expect(page.sent).toEqual([]);
+    await page.submit('.live');
+    expect(page.sent).toEqual([['post', 'admin/ai/agents/a1/go-live', { row_version: 6, min_agreement: 0.95 }]]);
+    expect(page.text('[data-done]')).toContain('aiTrial.live');
   });
 
-  it('shows agreement as a whole percent', () => {
-    expect(percent(null)).toBeNull();
-    expect(percent(0.966)).toBe(97);
+  it('does not go live before enough was compared', async () => {
+    const page = await open(report({ same: 20, different: 1 }));
+    expect(page.find<HTMLButtonElement>('[data-go-live]').disabled).toBe(true);
+    expect(page.text('[data-need]')).toBe('aiTrial.need 30 21');
+    await page.submit('.live');
+    expect(page.confirm).not.toHaveBeenCalled();
+  });
+
+  it('says that it has not been tried', async () => {
+    const page = await open(report({ same: 0, different: 0, none: 0, pending: 0, agreement: null, per_action: [], different_sample: [] }));
+    expect(page.has('[data-go-live]')).toBe(false);
+    expect(page.text('base-message')).toContain('aiTrial.nothing');
   });
 });

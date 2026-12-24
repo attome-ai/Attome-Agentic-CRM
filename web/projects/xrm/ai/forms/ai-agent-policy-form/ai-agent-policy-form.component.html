@@ -1,228 +1,48 @@
 <xrm-base-form [form]="this" [formGroup]="form()" idPrefix="ai-agent-policy">
-  <div xrmOperations>
-    <div class="policy-notice" role="note">
-      <i class="las la-shield-alt" aria-hidden="true"></i>
-      <div>
-        <strong>{{ 'formPages.thisPolicyOnlyEverNarrows' | translate }}</strong>
-        <p>
-          {{ 'formPages.everyInvocationStillChecksTheLicence' | translate }}
-        </p>
-        <p>
-          {{ 'formPages.savingAppliesToSessionsStartedAfter' | translate }}
-        </p>
-      </div>
-    </div>
-  </div>
+  <ng-template xrmTab="details">
+    <xrm-form-section [form]="this" heading="aiPolicyForm.about" [names]="['name', 'risk_ceiling', 'description']">
+      <p class="hint">{{ 'aiPolicyForm.lead' | translate }}</p>
+    </xrm-form-section>
+    <xrm-form-section [form]="this" heading="aiPolicyForm.limits" [names]="['max_invocations_per_session', 'max_writes_per_day', 'max_tokens_per_session', 'max_session_duration_minutes']" />
 
-  <ng-template xrmTab="general">
-    <section class="xf-section">
-      <div class="xf-section-header">
-        <div class="xf-section-icon"><i class="las la-list-alt" aria-hidden="true"></i></div>
-        <div class="xf-section-meta"><h2 class="xf-section-title">{{ 'formPages.identityCeiling' | translate }}</h2></div>
-      </div>
-      <div class="xf-section-body">
-        <div class="xf-grid-2">
-          @for (field of fieldsIn(['name', 'description', 'risk_ceiling']); track field.id) {
-            <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
-          }
-        </div>
-      </div>
-    </section>
-
-    <section class="xf-section">
-      <div class="xf-section-header">
-        <div class="xf-section-icon"><i class="las la-tachometer-alt" aria-hidden="true"></i></div>
-        <div class="xf-section-meta">
-          <h2 class="xf-section-title">{{ 'formPages.sessionBudgets' | translate }}</h2>
-          <p class="xf-section-desc">
-            {{ 'formPages.hardLimitsOnASessionStarted' | translate }}
-          </p>
-        </div>
-      </div>
-      <div class="xf-section-body">
-        <div class="xf-grid-2">
-          @for (field of fieldsIn(['max_invocations_per_session', 'max_writes_per_day', 'max_tokens_per_session', 'max_session_duration_minutes']); track field.id) {
-            <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
-          }
-        </div>
-      </div>
-    </section>
-
-    <section class="xf-section">
-      <div class="xf-section-header">
-        <div class="xf-section-icon"><i class="las la-shield-alt" aria-hidden="true"></i></div>
-        <div class="xf-section-meta">
-          <h2 class="xf-section-title">{{ 'formPages.capabilities' | translate }}</h2>
-          <p class="xf-section-desc">
-            {{ 'formPages.thePolicysExplicitAllowListLeft' | translate }}
-          </p>
-        </div>
-      </div>
-      <div class="xf-section-body">
-        @if (hasCtrl('allowed_action_ids')) {
-          <label class="xf-switch">
-            <input type="checkbox" class="xf-switch-input"
-                   [checked]="restrictActions()"
-                   (change)="onRestrictActionsChange($any($event.target).checked)" />
-            <span class="xf-switch-pill"></span>
-            <span class="xf-switch-content">
-              <span class="xf-switch-label">{{ 'formPages.restrictToTheSelectedList' | translate }}</span>
-              <span class="xf-switch-desc">{{ 'formPages.onOnlyTheIdsTickedBelow' | translate }}</span>
-            </span>
-          </label>
-
+    @if (hasCtrl('allowed_action_ids')) {
+      <section class="xf-section" data-part="actions">
+        <div class="xf-section-header"><h2 class="xf-section-title">{{ 'aiPolicyForm.actions' | translate }}</h2></div>
+        <div class="xf-section-body field-stack">
+          <label class="checkbox-row"><input type="checkbox" role="switch" data-restrict="actions" [checked]="restrictActions()" [disabled]="isDisabled('allowed_action_ids')" (change)="onRestrictActionsChange($any($event.target).checked)" /><span>{{ 'aiPolicyForm.onlyActions' | translate }}<br /><span class="hint">{{ 'aiPolicyForm.onlyActionsHint' | translate }}</span></span></label>
           @if (restrictActions()) {
-            <p class="policy-hint">
-              {{ 'formPages.restrictedAnEmptySelectionHereIs' | translate }} <strong>{{ 'formPages.nothing' | translate }}</strong>{{ 'formPages.whichIsNotTheSameAs' | translate }}
-            </p>
-          } @else {
-            <p class="policy-hint policy-hint--warn">
-              {{ 'formPages.notNarrowedByAListWhatever' | translate }}
-            </p>
+            @if (!actionSelection().length && !packSelection().length) { <p class="notice" data-tone="warning" data-nothing="actions"><i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'aiPolicyForm.noActions' | translate }}</p> }
+            <xrm-capability-picker [actions]="actions()" [loaded]="catalogueLoaded()" [selected]="actionSelection()" [ceiling]="riskCeiling()" [disabled]="isDisabled('allowed_action_ids')" (selectionChange)="onActionSelectionChange($event)" />
+            <fieldset [disabled]="isDisabled('capability_pack_refs')">
+              <legend>{{ 'aiPolicyForm.packs' | translate }}</legend>
+              @if (!packsLoaded()) { <base-message kind="loading" [rows]="2" /> }
+              @for (pack of packs(); track pack.id) {
+                <label class="checkbox-row"><input type="checkbox" [attr.data-pack]="pack.id" [checked]="packSelection().includes(pack.id)" (change)="onPackToggle(pack.id, $event)" /><span>{{ pack.name || ('names.unnamed' | translate) }} <span class="hint">{{ packCount(pack) }}</span></span></label>
+              } @empty { @if (packsLoaded()) { <p class="muted">{{ 'aiPolicyForm.noPacks' | translate }}</p> } }
+              <a class="btn-link" routerLink="/xrm/entity/ai_capability_pack/list">{{ 'aiPolicyForm.allPacks' | translate }}</a>
+            </fieldset>
           }
-
-          <xrm-capability-picker
-            [actions]="actions()"
-            [loaded]="catalogueLoaded()"
-            [selected]="actionSelection()"
-            [ceiling]="riskCeiling()"
-            [dimmed]="!restrictActions()"
-            idPrefix="policy-actions"
-            (selectionChange)="onActionSelectionChange($event)" />
-
-          <p class="policy-hint">
-            {{ 'formPages.aConsequentialActionNeverAutoExecutes' | translate }}
-          </p>
-        }
-      </div>
-    </section>
-
-    <section class="xf-section">
-      <div class="xf-section-header">
-        <div class="xf-section-icon"><i class="las la-layer-group" aria-hidden="true"></i></div>
-        <div class="xf-section-meta">
-          <h2 class="xf-section-title">{{ 'formPages.capabilityPacks' | translate }}</h2>
-          <p class="xf-section-desc">
-            {{ 'formPages.theEffectiveAllowListOfA' | translate }} <strong>{{ 'formPages.union' | translate }}</strong>
-            {{ 'formPages.ofThePacksReferencedHereAnd' | translate }}
-          </p>
-          <p class="xf-section-desc">
-            {{ 'formPages.resolutionHappensWhenASession' | translate }} <strong>{{ 'formPages.starts' | translate }}</strong>{{ 'formPages.editingOrDeletingAPackNever' | translate }}
-          </p>
         </div>
-        <a class="btn btn-sm xf-section-header-action"
-           [routerLink]="['/xrm/entity/ai_capability_pack/form']">{{ 'formPages.newCapabilityPack' | translate }}</a>
-      </div>
-      <div class="xf-section-body">
-        @if (!packsLoaded()) {
-          <base-message kind="loading" [rows]="2" />
-        } @else if (packs().length === 0) {
-          <p class="muted">{{ 'formPages.noCapabilityPacksAreDefinedOn' | translate }}</p>
-        } @else {
-          <div class="xf-table-wrap">
-            <table class="xf-table ref-table">
-              <thead>
-                <tr>
-                  <th scope="col">{{ 'formPages.reference' | translate }}</th>
-                  <th scope="col">{{ 'formPages.description' | translate }}</th>
-                  <th scope="col">{{ 'formPages.actionIdsGranted' | translate }}</th>
-                  <th scope="col">{{ 'formPages.edit' | translate }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (pack of packs(); track pack.id) {
-                  <tr>
-                    <th scope="row" class="ref-rowhead">
-                      <label class="refcheck">
-                        <input type="checkbox" class="refcheck__box"
-                               [checked]="packSelection().includes(pack.id)"
-                               (change)="onPackToggle(pack.id, $event)" />
-                        <span class="refcheck__name">{{ pack.name }}</span>
-                      </label>
-                    </th>
-                    <td class="xf-cell-muted">
-                      @if (pack.description) { {{ pack.description }} } @else { — }
-                    </td>
-                    <td class="xf-cell-muted">{{ packActionCount(pack) }}</td>
-                    <td class="xf-cell-actions">
-                      <a class="btn-link" [routerLink]="['/xrm/entity/ai_capability_pack/form']"
-                         [queryParams]="{ id: pack.id }">{{ 'formPages.edit' | translate }}</a>
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
-        }
-      </div>
-    </section>
+      </section>
+    }
 
-    <section class="xf-section">
-      <div class="xf-section-header">
-        <div class="xf-section-icon"><i class="las la-book" aria-hidden="true"></i></div>
-        <div class="xf-section-meta">
-          <h2 class="xf-section-title">{{ 'formPages.knowledgeSources' | translate }}</h2>
-          <p class="xf-section-desc">
-            {{ 'formPages.retrievalEvaluatesTheCallersLiveVisibility' | translate }} <strong>{{ 'formPages.narrow' | translate }}</strong> {{ 'formPages.thatItCanNeverGrantAccess' | translate }}
-          </p>
-        </div>
-      </div>
-      <div class="xf-section-body">
-        @if (hasCtrl('knowledge_source_refs')) {
-          <label class="xf-switch">
-            <input type="checkbox" class="xf-switch-input"
-                   [checked]="restrictSources()"
-                   (change)="onRestrictSourcesChange($any($event.target).checked)" />
-            <span class="xf-switch-pill"></span>
-            <span class="xf-switch-content">
-              <span class="xf-switch-label">{{ 'formPages.restrictRetrievalToTheSelectedSources' | translate }}</span>
-              <span class="xf-switch-desc">{{ 'formPages.onRetrievalIsScopedToThe' | translate }}</span>
-            </span>
-          </label>
-
+    @if (hasCtrl('knowledge_source_refs')) {
+      <section class="xf-section" data-part="sources">
+        <div class="xf-section-header"><h2 class="xf-section-title">{{ 'aiPolicyForm.knowledge' | translate }}</h2></div>
+        <div class="xf-section-body field-stack">
+          <label class="checkbox-row"><input type="checkbox" role="switch" data-restrict="sources" [checked]="restrictSources()" [disabled]="isDisabled('knowledge_source_refs')" (change)="onRestrictSourcesChange($any($event.target).checked)" /><span>{{ 'aiPolicyForm.onlySources' | translate }}<br /><span class="hint">{{ 'aiPolicyForm.onlySourcesHint' | translate }}</span></span></label>
           @if (restrictSources()) {
-            <p class="policy-hint">
-              {{ 'formPages.restrictedAnEmptySelectionHereIs2' | translate }} <strong>{{ 'formPages.nothing' | translate }}</strong>{{ 'formPages.whichIsNotTheSameAs' | translate }}
-            </p>
-          } @else {
-            <p class="policy-hint policy-hint--warn">
-              {{ 'formPages.notNarrowedThisPolicyPutsNo' | translate }}
-            </p>
+            @if (!sourceSelection().length) { <p class="notice" data-tone="warning" data-nothing="sources"><i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'aiPolicyForm.noSourcesChosen' | translate }}</p> }
+            <fieldset [disabled]="isDisabled('knowledge_source_refs')">
+              <legend>{{ 'aiPolicyForm.sources' | translate }}</legend>
+              @if (!sourcesLoaded()) { <base-message kind="loading" [rows]="2" /> }
+              @for (source of sources(); track source.id) {
+                <label class="checkbox-row"><input type="checkbox" [attr.data-source]="source.id" [checked]="sourceSelection().includes(source.id)" (change)="onSourceSelectionChange(source.id, $event)" /><span>{{ source.name || ('names.unnamed' | translate) }}</span></label>
+              } @empty { @if (sourcesLoaded()) { <p class="muted">{{ 'aiPolicyForm.noSources' | translate }}</p> } }
+            </fieldset>
           }
-
-          @if (!sourcesLoaded()) {
-            <base-message kind="loading" [rows]="2" />
-          } @else if (sources().length === 0) {
-            <p class="muted">{{ 'formPages.noKnowledgeDataSourcesAreAvailable' | translate }}</p>
-          } @else {
-            <div class="xf-table-wrap">
-              <table class="xf-table ref-table">
-                <thead>
-                  <tr>
-                    <th scope="col">{{ 'formPages.reference' | translate }}</th>
-                    <th scope="col">{{ 'formPages.sourceId' | translate }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (source of sources(); track source.id) {
-                    <tr>
-                      <th scope="row" class="ref-rowhead">
-                        <label class="refcheck">
-                          <input type="checkbox" class="refcheck__box"
-                                 [checked]="sourceSelection().includes(source.id)"
-                                 (change)="onSourceSelectionChange(source.id, $event)" />
-                          <span class="refcheck__name">{{ source.name ? source.name : source.id }}</span>
-                        </label>
-                      </th>
-                      <td class="xf-cell-muted ref-table__id">{{ source.id }}</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-          }
-        }
-      </div>
-    </section>
+        </div>
+      </section>
+    }
   </ng-template>
 </xrm-base-form>

@@ -397,11 +397,7 @@ export const xrmShellRoutes: Routes = [
                 loadComponent: () => import('@attome/xrm/core/admin/release-reports').then(m => m.ReleaseReportDetailComponent),
               },
               {
-                // The search lab (`/xrm/search/lab`). Under `search/` rather than
-                // `admin/` on purpose: it runs as the logged-in caller against live
-                // data and shows exactly what that caller can see, so it is a
-                // diagnostic for whoever is using search — not an admin surface
-                // with elevated reach. It has none.
+                // It searches as the signed-in person, so it reaches no further than they do.
                 path: 'search/lab',
                 providers: [provideLayerCatalog(
                   () => import('@attome/xrm/search').then(m => m.searchLabEn),
@@ -411,16 +407,6 @@ export const xrmShellRoutes: Routes = [
                 loadComponent: () => import('@attome/xrm/search').then(m => m.SearchLabComponent),
               },
               {
-                // A25-T11: the search page, grouped results with facets, asking in
-                // words and saved searches, as the logged-in caller.
-                path: 'search',
-                canActivate: [authGuard],
-                loadComponent: () => import('@attome/xrm/search').then(m => m.SearchPageComponent),
-              },
-              {
-                // D-489 — the authors' knowledge-gap queue. An admin surface
-                // (routes are `Authorized<Admin>` on the backend), so it sits in
-                // this `/xrm/admin/...` group rather than beside the search lab.
                 path: 'knowledge/gaps',
                 canActivate: [authGuard],
                 loadComponent: () => import('@attome/xrm/search').then(m => m.GapQueueComponent),
@@ -1005,6 +991,12 @@ export const xrmShellRoutes: Routes = [
             loadComponent: () => import('@attome/xrm/core/entity').then(m => m.FollowingListComponent),
           },
           {
+            // Every result of a search; the quick search in the top bar leads here.
+            path: 'search',
+            canActivate: [authGuard],
+            loadComponent: () => import('@attome/xrm/search').then(m => m.SearchPageComponent),
+          },
+          {
             // R4-T1: the notice a custodian of a legal hold is emailed.
             path: 'legal-holds/:id',
             canActivate: [authGuard],
@@ -1080,50 +1072,45 @@ export const xrmShellRoutes: Routes = [
               import('@attome/xrm/shell').then(m => m.ModuleComingSoonComponent),
           },
           {
-            // The AI Playground (`agent.playground_complete`) — send one
-            // message to an `ai_agent`'s persona and see the reply,
-            // without a session. Same "runs as the logged-in caller against
-            // live data, no elevated reach" placement reasoning as
-            // 'search/lab' above: it goes through the ordinary
-            // `/api/v1/actions/{id}/invoke` surface every action uses, not
-            // an admin-gated route.
+            // One message to an agent, to see how it answers. It runs as the
+            // person who asks, through the route every action uses.
             path: 'ai/playground',
             canActivate: [authGuard],
             loadComponent: () => import('@attome/xrm/ai').then(m => m.AiPlaygroundComponent),
           },
           {
-            // N31-T2: scoped AI switches (the API refuses non-administrators).
+            // Where AI is on, and the agents and actions switched off. The
+            // server refuses everybody without the right, here and below.
             path: 'ai/switches',
             canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/ai').then(m => m.AiScopeSwitchesComponent),
+            loadComponent: () => import('@attome/xrm/ai').then(m => m.AiSwitchesComponent),
           },
           {
-            // AH8: actions held for their undo window, with Cancel.
+            // Actions that wait for their time to be stopped, or for a person.
             path: 'ai/pending-actions',
             canActivate: [authGuard],
             loadComponent: () => import('@attome/xrm/ai').then(m => m.AiPendingActionsComponent),
           },
           {
-            // N30-T5/T9: per-write approval policies and approval figures.
+            // What always needs approval, how approvals went, and the evidence.
             path: 'ai/governance',
             canActivate: [authGuard],
             loadComponent: () => import('@attome/xrm/ai').then(m => m.AiGovernanceComponent),
           },
           {
-            // N13-T1: outside MCP servers (the API refuses non-administrators).
+            // Outside servers whose tools the agents may use.
             path: 'ai/mcp',
             canActivate: [authGuard],
             loadComponent: () => import('@attome/xrm/ai').then(m => m.AiMcpServersComponent),
           },
           {
-            // N31-T2: the AI status page (the API refuses non-administrators).
+            // The model in use, what is switched off, and how conversations went.
             path: 'ai/status',
             canActivate: [authGuard],
             loadComponent: () => import('@attome/xrm/ai').then(m => m.AiStatusComponent),
           },
           {
-            // N24-T2: AI spend against the money caps (the API refuses
-            // non-administrators).
+            // What AI costs against its limits.
             path: 'ai/spend',
             canActivate: [authGuard],
             loadComponent: () => import('@attome/xrm/ai').then(m => m.AiSpendComponent),
@@ -1240,22 +1227,13 @@ export const xrmShellRoutes: Routes = [
             loadComponent: () => import('@attome/xrm/verticals/billing').then(m => m.AccountStatementComponent),
           },
           {
-            // AI4-T7: my follow-ups (the API lists only the caller's own).
+            // What the assistant suggests to follow up: only one's own.
             path: 'ai/follow-ups',
             canActivate: [authGuard],
             loadComponent: () => import('@attome/xrm/ai').then(m => m.AiFollowupsComponent),
           },
           {
-            // C6 (D-556) — the live-session supervisor: the screen over
-            // GET /api/v1/admin/agents/sessions, gated on
-            // `ai_agent.supervise` (the same privilege the three actions
-            // behind it require). It lists the sessions that are running right
-            // now, shows the ceiling and the grants each one started with, and
-            // lets an operator pause, resume or kill them — which is the ONLY
-            // way to remove a capability from a session that is already
-            // running, because a policy edit reaches the next session only.
-            // A literal route ahead of the entity wildcard below, same shape as
-            // 'ai/playground' just above and 'search/lab' before it.
+            // Agents at work right now: look, pause, end, take back.
             path: 'ai/sessions',
             providers: [provideLayerCatalog(
               () => import('@attome/xrm/ai').then(m => m.agentSessionsEn),
@@ -1265,7 +1243,7 @@ export const xrmShellRoutes: Routes = [
             loadComponent: () => import('@attome/xrm/ai').then(m => m.AiAgentSessionsComponent),
           },
           {
-            // AH3-T8 — agent principals: identities, sponsors, state and keys.
+            // Who the agents are: who answers for each, its state and keys.
             path: 'ai/principals',
             providers: [provideLayerCatalog(
               () => import('@attome/xrm/ai').then(m => m.agentPrincipalsEn),
@@ -1275,15 +1253,13 @@ export const xrmShellRoutes: Routes = [
             loadComponent: () => import('@attome/xrm/ai').then(m => m.AgentPrincipalsComponent),
           },
           {
-            // AI8-T6 — agent performance from the nightly rollup; the admin
-            // routes behind it answer 403 to anyone else.
+            // How each agent did, from the figures of every night.
             path: 'ai/agents/performance',
             canActivate: [authGuard],
             loadComponent: () => import('@attome/xrm/ai').then(m => m.AiAgentPerformanceComponent),
           },
           {
-            // AK3-T7 — the share of each process's work agents do; the admin
-            // routes behind it answer 403 to anyone else.
+            // How much of each kind of work agents do.
             path: 'ai/agents/work-share',
             canActivate: [authGuard],
             loadComponent: () => import('@attome/xrm/ai').then(m => m.AiWorkShareComponent),
@@ -1308,15 +1284,16 @@ export const xrmShellRoutes: Routes = [
               import('@attome/xrm/dashboard/designer').then(m => m.DashboardDesignerComponent),
           },
           {
-            // N9-T2: the agent designer (define, save as draft, publish).
+            // Makes an agent: what it is, what it may do, how much in a day.
             path: 'model/agents',
             providers: [provideLayerCatalog(
-              () => import('@attome/xrm/model').then(m => m.agentDesignerEn),
-              () => import('@attome/xrm/model').then(m => m.agentDesignerAr),
+              () => import('@attome/xrm/ai').then(m => m.agentDesignerEn),
+              () => import('@attome/xrm/ai').then(m => m.agentDesignerAr),
             )],
             canActivate: [authGuard, layerCatalogsReady],
-            loadComponent: () =>
-              import('@attome/xrm/model').then(m => m.AgentDesignerComponent),
+            canDeactivate: [keepsUnsavedWork],
+            runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+            loadComponent: () => import('@attome/xrm/ai').then(m => m.AgentDesignerComponent),
           },
           {
             // A6-T4: dependent values (the cities of a region) and their impact.

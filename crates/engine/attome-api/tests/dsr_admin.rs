@@ -86,7 +86,7 @@ fn test_config(required_actions: &[&str]) -> AppConfig {
                 "metadata_registry_enabled": false
             }},
             "storage": {{
-                "s3_endpoint": "http://localhost:9000", "s3_public_endpoint": "",
+                "s3_endpoint": "{s3_endpoint}", "s3_public_endpoint": "",
                 "s3_region": "us-east-1", "s3_access_key": "{s3_access_key}",
                 "s3_secret_key": "{s3_secret_key}",
                 "s3_bucket": "attome-test", "s3_use_path_style": true, "s3_verify_ssl": false
@@ -117,6 +117,9 @@ fn test_config(required_actions: &[&str]) -> AppConfig {
             "approval": {{ "required_actions": {required_actions_json} }},
             "audit": {{ "chainer_enabled": false }}
         }}"#,
+        // `TEST_S3_ENDPOINT` moves the object store off the dev store's port.
+        s3_endpoint =
+            std::env::var("TEST_S3_ENDPOINT").unwrap_or_else(|_| "http://localhost:9000".into()),
         redis_host = std::env::var("TEST_REDIS_HOST").unwrap_or_else(|_| "localhost".into()),
         redis_port = std::env::var("TEST_REDIS_PORT").unwrap_or_else(|_| "6379".into()),
         // See `retention.rs`'s note on the same two lines: `TEST_S3_*` is set
@@ -851,7 +854,7 @@ async fn an_open_request_says_where_the_persons_data_is() {
     let db = state.base.db.clone();
     let (_, admin_cookie) = seed_admin(&db).await;
     let used = provision_test_entity(&state, "dsr_test_used").await;
-    let deleted = provision_test_entity(&state, "dsr_test_deleted").await;
+    let deleted = provision_test_entity(&state, "dsr_test_in_bin").await;
 
     let subject = format!("Found-{}@Example.com", Uuid::now_v7().simple());
     let record = seed_record(&db, &used, &subject.to_lowercase()).await;

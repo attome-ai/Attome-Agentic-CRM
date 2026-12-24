@@ -1,53 +1,47 @@
-import { TestBed } from '@angular/core/testing';
-import { SdkService } from '@attome/base';
 import { of } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { pageProviders } from '../../testing/page-providers';
+import { adminPage } from '../../testing/admin';
+import { openInTest } from '../../testing/page';
 import { AiAgentPermissionsComponent, type PermissionReport } from './agent-permissions.component';
-import { sdkFromApi } from '../../testing/sdk-from-api';
 
-const REPORT: PermissionReport = {
-  run_id: 'r1', agent_ref: 'a1', passed: false, cases: 12,
-  failures: [{ action_id: 'email.send', entity: null, expect: 'refused', got: 'allowed', reason: 'outside the allow-list' }],
-  failures_truncated: false, over_restricted: 0,
-  summary: { cannot_do: ['record.delete'], unreadable_entities: ['salary'], needs_approval: ['email.send'] },
-};
+const ROOT = 'admin/ai/agents/a1/';
+const report = (over: Partial<PermissionReport> = {}): PermissionReport => ({
+  run_id: 'r1', agent_ref: 'a1', passed: true, cases: 40, failures: [], failures_truncated: false, over_restricted: 0,
+  summary: { cannot_do: ['record.delete'], unreadable_entities: ['lead'], needs_approval: ['email.send', 'record.update'] }, ...over,
+});
 
-function setup() {
-  const api = {
-    get: vi.fn().mockReturnValue(of({ items: [] })),
-    post: vi.fn().mockReturnValue(of(REPORT)),
-  };
-  TestBed.configureTestingModule({
-    imports: [AiAgentPermissionsComponent],
-    providers: [
-      ...pageProviders({}),
-      { provide: SdkService, useValue: sdkFromApi(api) },
-    ],
-  });
-  const fixture = TestBed.createComponent(AiAgentPermissionsComponent);
-  fixture.componentRef.setInput('agentId', 'a1');
-  fixture.detectChanges();
-  return { api, fixture };
+async function open(runs: unknown[], answer = report()) {
+  const stub = adminPage('/api/v1/', { [`${ROOT}permission-tests`]: { items: runs }, [`post ${ROOT}permission-test`]: of(answer) });
+  return { ...stub, ...await openInTest(AiAgentPermissionsComponent, { agentId: 'a1' }) };
 }
 
-describe('AiAgentPermissionsComponent (AH7-T5)', () => {
-  it('lists failures first', () => {
-    const { api, fixture } = setup();
-    const button: HTMLButtonElement = fixture.nativeElement.querySelector('button');
-    button.click();
-    fixture.detectChanges();
-    expect(api.post).toHaveBeenCalledWith('/api/v1/admin/ai/agents/a1/permission-test', {});
-    const lists: HTMLElement[] = Array.from(fixture.nativeElement.querySelectorAll('ul'));
-    expect(lists[0].hasAttribute('data-failures')).toBe(true);
-    expect(lists[0].textContent).toContain('email.send');
-    expect(fixture.nativeElement.querySelector('[data-cannot]').textContent).toContain('salary');
-    expect(fixture.nativeElement.querySelector('[data-approval]').textContent).toContain('email.send');
+describe('Checking what an agent may do', () => {
+  it('says when it was checked last, or that it never was', async () => {
+    expect((await open([{ id: 'r0', passed: false, cases: 12, created_at: '2026-12-20T10:00:00Z' }])).text('[data-last]')).toContain('aiPermissions.failed');
   });
 
-  it('reads the last run when it opens', () => {
-    const { api } = setup();
-    expect(api.get).toHaveBeenCalledWith('/api/v1/admin/ai/agents/a1/permission-tests?page=1&page_size=1');
+  it('says that it never was', async () => {
+    expect((await open([])).has('[data-never]')).toBe(true);
+  });
+
+  it('shows what it may not do and where a person has to agree', async () => {
+    const page = await open([]);
+    await page.press('[data-run]');
+    expect(page.sent).toEqual([['post', `${ROOT}permission-test`, {}]]);
+    expect(page.find('[data-group="approval"]').querySelectorAll('li')).toHaveLength(2);
+    expect(page.find('[data-group="cannot"]').querySelectorAll('li')).toHaveLength(1);
+    expect(page.find('[data-group="cannotRead"]').querySelectorAll('li')).toHaveLength(1);
+    expect(page.has('[data-testid="permission-faults"]')).toBe(false);
+  });
+
+  it('shows first what went wrong, and why', async () => {
+    const page = await open([], report({ passed: false, failures_truncated: true, failures: [{ action_id: 'record.delete', entity: 'lead', expect: 'refused', got: 'allowed', reason: 'not in the allow-list' }] }));
+    await page.press('[data-run]');
+    const [row] = page.rows('permission-faults');
+    expect(row).toContain('aiPermissions.answers.refused');
+    expect(row).toContain('aiPermissions.answers.allowed');
+    expect(row).toContain('aiPermissions.reasons.notListed');
+    expect(page.page.textContent).toContain('aiPermissions.onlyFirst');
   });
 });

@@ -1,77 +1,9 @@
 <xrm-base-form [form]="this" [formGroup]="form()" idPrefix="ai-model">
-  <ng-template xrmTab="identity">
-    <section class="xf-section">
-      <div class="xf-section-header">
-        <div class="xf-section-icon"><i class="las la-list-alt"></i></div>
-        <div class="xf-section-meta"><h2 class="xf-section-title">{{ 'formPages.identity' | translate }}</h2></div>
-      </div>
-      <div class="xf-section-body">
-        <div class="xf-grid-2">
-          @for (field of fieldsIn(['name', 'description']); track field.id) {
-            <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
-          }
-        </div>
-      </div>
-    </section>
-  </ng-template>
-  <ng-template xrmTab="provider_deployment">
-    <section class="xf-section">
-      <div class="xf-section-header">
-        <div class="xf-section-icon"><i class="las la-list-alt"></i></div>
-        <div class="xf-section-meta"><h2 class="xf-section-title">{{ 'formPages.providerDeployment' | translate }}</h2></div>
-      </div>
-      <div class="xf-section-body">
-        <div class="xf-grid-2">
-          @for (field of fieldsIn(['provider_ref', 'provider_model_id', 'deployment_name', 'version']); track field.id) {
-            <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
-          }
-        </div>
-      </div>
-    </section>
-  </ng-template>
-  <ng-template xrmTab="model_capabilities">
-    <section class="xf-section">
-      <div class="xf-section-header">
-        <div class="xf-section-icon"><i class="las la-list-alt"></i></div>
-        <div class="xf-section-meta"><h2 class="xf-section-title">{{ 'formPages.modelCapabilities' | translate }}</h2></div>
-      </div>
-      <div class="xf-section-body">
-        <div class="xf-grid-2">
-          @for (field of fieldsIn(['model_type', 'context_window', 'max_input_tokens', 'max_output_tokens', 'max_concurrent_requests', 'knowledge_cutoff']); track field.id) {
-            <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
-          }
-        </div>
-      </div>
-    </section>
-  </ng-template>
-  <ng-template xrmTab="cost">
-    <section class="xf-section">
-      <div class="xf-section-header">
-        <div class="xf-section-icon"><i class="las la-list-alt"></i></div>
-        <div class="xf-section-meta"><h2 class="xf-section-title">{{ 'formPages.cost' | translate }}</h2></div>
-      </div>
-      <div class="xf-section-body">
-        <div class="xf-grid-2">
-          @for (field of fieldsIn(['input_cost', 'output_cost', 'cached_input_cost', 'cost_unit']); track field.id) {
-            <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
-          }
-        </div>
-      </div>
-    </section>
-  </ng-template>
-  <ng-template xrmTab="lifecycle_governance">
-    <section class="xf-section">
-      <div class="xf-section-header">
-        <div class="xf-section-icon"><i class="las la-list-alt"></i></div>
-        <div class="xf-section-meta"><h2 class="xf-section-title">{{ 'formPages.lifecycleGovernance' | translate }}</h2></div>
-      </div>
-      <div class="xf-section-body">
-        <div class="xf-grid-2">
-          @for (field of fieldsIn(['approval_status', 'replacement_model_ref']); track field.id) {
-            <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
-          }
-        </div>
-      </div>
-    </section>
+  <ng-template xrmTab="details">
+    <xrm-form-section [form]="this" heading="aiModelForm.about" [names]="['name', 'model_type', 'approval_status', 'replacement_model_ref', 'description']" />
+    <xrm-form-section [form]="this" heading="aiModelForm.where" [names]="['provider_ref', 'provider_model_id', 'version', 'pinned_version', 'deployment_name', 'base_model']" />
+    <xrm-form-section [form]="this" heading="aiModelForm.size" [names]="['context_window', 'max_input_tokens', 'max_output_tokens', 'max_concurrent_requests', 'knowledge_cutoff']" />
+    <xrm-form-section [form]="this" heading="aiModelForm.price" [names]="['input_cost', 'output_cost', 'cached_input_cost', 'cost_unit']" />
+    <xrm-form-section [form]="this" heading="aiModelForm.quality" [names]="['drift_suite_ref', 'drift_baseline', 'drift_tolerance']" />
   </ng-template>
 </xrm-base-form>

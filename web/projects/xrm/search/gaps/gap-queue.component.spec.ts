@@ -1,161 +1,70 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ATTOME_CONFIG, provideAttomeI18n } from '@attome/base';
-import { provideXrmI18n } from '@attome/xrm/core/i18n';
-import { xrmEn } from '@attome/xrm/core/i18n-en';
-import { EntityService } from '@attome/xrm/core/entity';
+import { EntityService } from '@attome/xrm/core/entity/data';
+import { RecordPickerComponent } from '@attome/xrm/core/entity/pickers';
 import { of } from 'rxjs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
+
+import { adminPage } from '../../testing/admin';
+import { openInTest } from '../../testing/page';
+import type { GapTopic } from '../services/knowledge.service';
 import { GapQueueComponent } from './gap-queue.component';
-import { GapTopic, KnowledgeService } from '../services/knowledge.service';
 
-/**
- * Regression coverage for the "Addressed" bug found in review: the button
- * used to triage a gap `addressed` with no `addressed_item_ref` at all,
- * because nothing in the UI ever offered an article to link. These specs pin
- * the picker flow that replaced it — opening it must not triage anything,
- * and confirming it must pass the selected item's id through. Driven through
- * the template rather than the (deliberately `protected`) component methods,
- * same as the rest of this button-driven admin screen.
- */
-describe('GapQueueComponent — the Addressed picker', () => {
-  let fixture: ComponentFixture<GapQueueComponent>;
-  let compiled: HTMLElement;
-  let knowledge: { listGaps: ReturnType<typeof vi.fn>; triageGap: ReturnType<typeof vi.fn> };
-  let entities: { list: ReturnType<typeof vi.fn> };
+const GAP: GapTopic = {
+  id: 'g1', normalized_phrase: 'refund policy', first_seen_at: '2026-12-01T00:00:00Z', last_seen_at: '2026-12-20T00:00:00Z', hit_count: 14, status: 'open', addressed_page_ref: null, addressed_item_ref: null,
+};
 
-  const topic: GapTopic = {
-    id: 'gap-1',
-    normalized_phrase: 'refund policy',
-    first_seen_at: '2026-09-01T00:00:00Z',
-    last_seen_at: '2026-09-10T00:00:00Z',
-    hit_count: 3,
-    status: 'open',
-    addressed_page_ref: null,
-    addressed_item_ref: null,
-  };
+describe('knowledge gaps', () => {
+  const setUp = (gaps: GapTopic[], refuse?: string) => adminPage('/api/v1/admin/knowledge/', { gaps: { items: gaps, total: gaps.length, page: 1, page_size: 50 } },
+    { refuse, providers: [{ provide: EntityService, useValue: { list: () => of({ data: [] }) } }] });
 
-  const kbItem = {
-    id: 'kb-item-1',
-    entity_id: '',
-    data: { title: 'Refunds and returns' },
-    created_at: '2026-08-01T00:00:00Z',
-    updated_at: '2026-08-01T00:00:00Z',
-    row_version: 0,
-  };
-
-  const addressedButton = () =>
-    Array.from(compiled.querySelectorAll<HTMLButtonElement>('.gap-actions button'))
-      .find((b) => b.textContent?.includes('Addressed'));
-
-  const pickerItemButton = () => compiled.querySelector<HTMLButtonElement>('.gap-picker-item');
-
-  const confirmButton = () =>
-    Array.from(compiled.querySelectorAll<HTMLButtonElement>('.gap-picker-actions button'))
-      .find((b) => b.textContent?.includes('Mark addressed'));
-
-  const cancelButton = () =>
-    Array.from(compiled.querySelectorAll<HTMLButtonElement>('.gap-picker-actions button'))
-      .find((b) => b.textContent?.includes('Cancel'));
-
-  beforeEach(async () => {
-    vi.useFakeTimers();
-
-    knowledge = {
-      listGaps: vi.fn().mockReturnValue(of({ items: [topic], total: 1, page: 1, page_size: 100 })),
-      triageGap: vi.fn().mockReturnValue(of({ ...topic, status: 'addressed' })),
-    };
-    entities = {
-      list: vi.fn().mockReturnValue(of({ data: [kbItem], meta: { total: 1, limit: 20, offset: 0 } })),
-    };
-
-    await TestBed.configureTestingModule({
-      imports: [GapQueueComponent],
-      providers: [
-        { provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } }, provideAttomeI18n(), provideXrmI18n(xrmEn),
-        { provide: KnowledgeService, useValue: knowledge },
-        { provide: EntityService, useValue: entities },
-      ],
-    }).compileComponents();
-
-    fixture = TestBed.createComponent(GapQueueComponent);
-    compiled = fixture.nativeElement as HTMLElement;
-    fixture.detectChanges();
+  it('lists what nobody found an answer to, and leads to writing it', async () => {
+    const { asked } = setUp([GAP]);
+    const page = await openInTest(GapQueueComponent);
+    expect(asked[0]).toEqual(['gaps', { page: '1', page_size: '50', status: 'open' }]);
+    expect(page.rows('gaps')[0]).toContain('refund policy14');
+    expect(page.find('[data-write="g1"]').getAttribute('href')).toBe('/xrm/entity/knowledge_data_item/form?title=refund%20policy');
   });
 
-  afterEach(() => {
-    vi.useRealTimers();
+  // regression: a topic was once marked as answered without saying by what.
+  it('asks which article answers it before anything is sent', async () => {
+    const { sent } = setUp([GAP]);
+    const page = await openInTest(GapQueueComponent);
+    await page.press('[data-testid="gaps"] base-menu button');
+    await page.press('[data-answered="g1"]');
+    expect(sent).toEqual([]);
+    expect(page.find<HTMLButtonElement>('button[form="gap-answer"]').disabled).toBe(true);
+    const picker = page.part(RecordPickerComponent, '#gap-answer');
+    expect(picker.only()).toEqual([{ field: 'lifecycle', op: 'eq', value: 'published' }]);
+    picker.value.set('k7');
+    await page.settle();
+    await page.submit('#gap-answer');
+    expect(sent).toEqual([['patch', 'gaps/g1', { status: 'addressed', addressed_item_ref: 'k7' }]]);
+    expect(page.has('#gap-answer')).toBe(false);
+    expect(page.text('[data-done]')).toBe('knowledgeGaps.said.addressed');
   });
 
-  it('opens the picker without triaging anything', () => {
-    addressedButton()?.click();
-    fixture.detectChanges();
-
-    expect(knowledge.triageGap).not.toHaveBeenCalled();
-    expect(compiled.querySelector('.gap-picker')).toBeTruthy();
+  it('sets a topic aside, and opens it again', async () => {
+    const { sent } = setUp([GAP, { ...GAP, id: 'g2', status: 'dismissed' }]);
+    const page = await openInTest(GapQueueComponent, { state: 'all' });
+    await page.press('[data-testid="gaps"] base-menu button');
+    await page.press('[data-dismiss="g1"]');
+    await page.press('[data-reopen="g2"]');
+    expect(sent.map(([, , body]) => body)).toEqual([{ status: 'dismissed', addressed_item_ref: null }, { status: 'open', addressed_item_ref: null }]);
   });
 
-  it('searches the published Knowledge Base entity, not an arbitrary one', () => {
-    addressedButton()?.click();
-    fixture.detectChanges();
-    vi.advanceTimersByTime(200);
-    fixture.detectChanges();
-
-    expect(entities.list).toHaveBeenCalledWith(
-      'knowledge_data_item',
-      expect.objectContaining({
-        filters: expect.arrayContaining([{ field: 'lifecycle', op: 'eq', value: 'published' }]),
-      }),
-    );
-    expect(pickerItemButton()?.textContent).toContain('Refunds and returns');
+  it('names the article or web page that answers a topic', async () => {
+    const { asked } = setUp([{ ...GAP, status: 'addressed', addressed_item_ref: 'k7' }, { ...GAP, id: 'g2', status: 'addressed', addressed_page_ref: 'w1' }]);
+    const page = await openInTest(GapQueueComponent, { state: 'addressed' });
+    expect(asked[0][1]).toMatchObject({ status: 'addressed' });
+    expect(page.rows('gaps')[0]).toContain('name of k7');
+    expect([...page.page.querySelectorAll('[data-testid="gaps"] tbody a')].map(one => one.getAttribute('href'))).toEqual(['/xrm/entity/knowledge_data_item/form?id=k7', '/xrm/admin/content/pages/w1']);
+    await page.press('[data-state="open"]');
+    expect(page.navigate.mock.lastCall?.[1]?.queryParams).toEqual({ state: null });
   });
 
-  it('passes the selected item id through to triageGap on confirm', () => {
-    addressedButton()?.click();
-    fixture.detectChanges();
-    vi.advanceTimersByTime(200);
-    fixture.detectChanges();
-
-    pickerItemButton()?.click();
-    fixture.detectChanges();
-    confirmButton()?.click();
-    fixture.detectChanges();
-
-    expect(knowledge.triageGap).toHaveBeenCalledWith('gap-1', 'addressed', 'kb-item-1');
-    expect(compiled.querySelector('.gap-picker')).toBeFalsy();
-  });
-
-  it('disables confirm until an item is selected', () => {
-    addressedButton()?.click();
-    fixture.detectChanges();
-    vi.advanceTimersByTime(200);
-    fixture.detectChanges();
-
-    expect(confirmButton()?.disabled).toBe(true);
-
-    pickerItemButton()?.click();
-    fixture.detectChanges();
-
-    expect(confirmButton()?.disabled).toBe(false);
-  });
-
-  it('cancelling never calls triageGap', () => {
-    addressedButton()?.click();
-    fixture.detectChanges();
-    vi.advanceTimersByTime(200);
-    fixture.detectChanges();
-
-    cancelButton()?.click();
-    fixture.detectChanges();
-
-    expect(knowledge.triageGap).not.toHaveBeenCalled();
-    expect(compiled.querySelector('.gap-picker')).toBeFalsy();
-  });
-
-  it('dismiss/reopen still triage directly with no item reference', () => {
-    const dismissButton = Array.from(compiled.querySelectorAll<HTMLButtonElement>('.gap-actions button'))
-      .find((b) => b.textContent?.includes('Dismiss'));
-    dismissButton?.click();
-
-    expect(knowledge.triageGap).toHaveBeenCalledWith('gap-1', 'dismissed', null);
+  it('is good news when it is empty', async () => {
+    setUp([]);
+    const page = await openInTest(GapQueueComponent);
+    expect(page.text('base-message')).toContain('knowledgeGaps.none.open');
+    expect(page.text('base-message')).toContain('knowledgeGaps.noneText');
   });
 });

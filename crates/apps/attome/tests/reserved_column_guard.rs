@@ -243,6 +243,12 @@ const ATTRIBUTE_SQL_SITES: &[(&str, &str, Classification, &str)] = &[
     ),
     (
         "crates/engine/attome-api/src/quality_score.rs",
+        "score_entity",
+        Projection,
+        "Names the table whose live records are counted and scored: a read.",
+    ),
+    (
+        "crates/engine/attome-api/src/quality_score.rs",
         "score_completeness",
         Projection,
         "COUNT of NULLs in a required column: a read-only score.",

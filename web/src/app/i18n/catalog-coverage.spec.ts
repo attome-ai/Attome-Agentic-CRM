@@ -13,8 +13,7 @@ import { fleetAr, fleetEn } from '@attome/xrm/fleet';
 import {
   businessRulesAr, businessRulesEn, dataModelAr, dataModelEn, duplicatesManagerAr, duplicatesManagerEn,
 } from '@attome/xrm/core/admin';
-import { agentDesignerAr, agentDesignerEn } from '@attome/xrm/model';
-import { agentPrincipalsAr, agentPrincipalsEn, agentSessionsAr, agentSessionsEn } from '@attome/xrm/ai';
+import { agentDesignerAr, agentDesignerEn, agentPrincipalsAr, agentPrincipalsEn, agentSessionsAr, agentSessionsEn } from '@attome/xrm/ai';
 import { searchLabAr, searchLabEn } from '@attome/xrm/search';
 import { migrationAr, migrationEn } from '@attome/xrm/migration';
 import { webcrawlAr, webcrawlEn } from '@attome/xrm/webcrawl';

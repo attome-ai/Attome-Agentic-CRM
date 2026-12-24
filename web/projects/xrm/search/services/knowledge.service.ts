@@ -1,109 +1,35 @@
-import { inject, Injectable } from '@angular/core';
-import { Observable } from 'rxjs';
-import { SdkService } from '@attome/base';
-import type { Page } from '@attome/base';
+import { Injectable, inject } from '@angular/core';
+import { type ApiComponents, type Page, SdkService } from '@attome/base';
+import type { Observable } from 'rxjs';
 
-/**
- * One row of the authors' knowledge-gap queue (M37 / D-489).
- *
- * The phrase is the backend's scrubbed topic, never the caller's raw question —
- * see D-452 before treating any field here as user text.
- */
-export interface GapTopic {
-  id: string;
-  normalized_phrase: string;
-  first_seen_at: string;
-  last_seen_at: string;
-  hit_count: number;
-  status: 'open' | 'addressed' | 'dismissed';
-  /** The content page that addressed this gap, from the 0263 shape. */
-  addressed_page_ref: string | null;
-  /** The Knowledge Base item that addressed it (D-489). */
-  addressed_item_ref: string | null;
-}
+type Schemas = ApiComponents['schemas'];
 
-/**
- * One Knowledge Base collection's coverage (C8,
- * `GET /api/v1/admin/knowledge/coverage`). Counts of what is there, never a
- * projection — see `attome_search::knowledge_coverage`.
- */
-export interface CollectionCoverage {
-  collection_id: string;
-  name?: string | null;
-  items_total: number;
-  items_published: number;
-  /** Waiting in the draft review queue; never chunked (D-489). */
-  items_draft: number;
-  items_expired: number;
-  /** Retrievable (`published`) chunk rows. */
-  chunks: number;
-  /** The newest chunk write; `null` when there are no chunks. */
-  last_indexed_at?: string | null;
-  /** `null` when knowledge is lexical-only by configuration. */
-  chunks_embedded?: number | null;
-  /** Chunks still waiting for a vector from the configured model; `null` when lexical-only. */
-  embedding_backlog?: number | null;
-}
+/** A question the assistant could not answer: its topic in the server's words, never what somebody typed (D-452). */
+export type GapTopic = Omit<Schemas['GapTopic'], 'status'> & { status: 'open' | 'addressed' | 'dismissed' };
+/** What stands in one knowledge source, counted. A part is a piece of an article that search can find. */
+export type CollectionCoverage = Schemas['CollectionCoverage'];
+/** How far the index has come; `embedding_model` is empty when nothing is found by its meaning. */
+export type IndexerStatus = Schemas['IndexerStatus'];
 
-/** The knowledge indexer's shared state (`.../coverage/indexer`). */
-export interface IndexerStatus {
-  /** When the search drain last advanced over the change feed. */
-  drain_last_advanced_at?: string | null;
-  /** The model chunk vectors are written with; `null` when lexical-only. */
-  embedding_model?: string | null;
-}
+const ROOT = '/api/v1/admin/knowledge';
 
-/**
- * The typed client for the knowledge surfaces (D-489).
- *
- * Deliberately hand-typed rather than pulled from the generated contract: the
- * gap queue is an admin tool whose shape is defined by `knowledge_gap_topic`,
- * and coupling it to a full generated document would make one page's build depend
- * on every route in the platform. The route itself is still in `openapi.json`.
- */
+/** What the assistant can and cannot answer from the knowledge base. */
 @Injectable({ providedIn: 'root' })
 export class KnowledgeService {
   private readonly sdk = inject(SdkService);
 
-  /** The queue, most recently seen first. `status` omitted means the whole queue. */
-  listGaps(opts?: { status?: GapTopic['status']; page?: number; pageSize?: number }): Observable<Page<GapTopic>> {
-    const params: Record<string, string> = {};
-    if (opts?.status) params['status'] = opts.status;
-    if (opts?.page !== undefined) params['page'] = String(opts.page);
-    if (opts?.pageSize !== undefined) params['page_size'] = String(opts.pageSize);
-    return this.sdk.get<Page<GapTopic>>('/api/v1/admin/knowledge/gaps', { query: params });
+  gaps(status: GapTopic['status'] | null, page: number, pageSize: number): Observable<Page<GapTopic>> {
+    return this.sdk.get(`${ROOT}/gaps`, { query: { page: String(page), page_size: String(pageSize), ...(status ? { status } : {}) } });
   }
 
-  /** One page of live collections with their coverage. One-based (D-347). */
-  coverage(page = 1, pageSize = 100): Observable<Page<CollectionCoverage>> {
-    return this.sdk.get<Page<CollectionCoverage>>(
-      '/api/v1/admin/knowledge/coverage',
-      { query: {
-      page: String(page),
-      page_size: String(pageSize),
-    } },
-    );
+  /** `article` is what answers an answered question; every other state forgets it. */
+  settle(id: string, status: GapTopic['status'], article: string | null = null): Observable<GapTopic> {
+    return this.sdk.patch(`${ROOT}/gaps/${id}`, { body: { status, addressed_item_ref: article } });
   }
 
-  indexerStatus(): Observable<IndexerStatus> {
-    return this.sdk.get<IndexerStatus>('/api/v1/admin/knowledge/coverage/indexer');
+  coverage(page: number, pageSize: number): Observable<Page<CollectionCoverage>> {
+    return this.sdk.get(`${ROOT}/coverage`, { query: { page: String(page), page_size: String(pageSize) } });
   }
 
-  /**
-   * Sets one topic's triage state. `addressedItemRef` is meaningful only for
-   * `addressed`; the backend clears it for every other status.
-   */
-  triageGap(
-    id: string,
-    status: GapTopic['status'],
-    addressedItemRef?: string | null,
-  ): Observable<GapTopic> {
-    return this.sdk.patch<GapTopic>(
-      `/api/v1/admin/knowledge/gaps/${id}`,
-      { body: {
-      status,
-      addressed_item_ref: addressedItemRef ?? null,
-    } },
-    );
-  }
+  indexer(): Observable<IndexerStatus> { return this.sdk.get(`${ROOT}/coverage/indexer`); }
 }

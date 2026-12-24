@@ -75,7 +75,7 @@ fn test_config() -> AppConfig {
                 "metadata_registry_enabled": false
             }},
             "storage": {{
-                "s3_endpoint": "http://localhost:9000", "s3_public_endpoint": "",
+                "s3_endpoint": "{s3_endpoint}", "s3_public_endpoint": "",
                 "s3_region": "us-east-1", "s3_access_key": "{s3_access_key}", "s3_secret_key": "{s3_secret_key}",
                 "s3_bucket": "attome-test", "s3_use_path_style": true, "s3_verify_ssl": false
             }},
@@ -109,6 +109,9 @@ fn test_config() -> AppConfig {
         jwt_secret = THROWAWAY_JWT_SECRET,
         s2s_key = "cd".repeat(32),
         origin = ORIGIN,
+        // `TEST_S3_ENDPOINT` moves the object store off the dev store's port.
+        s3_endpoint =
+            std::env::var("TEST_S3_ENDPOINT").unwrap_or_else(|_| "http://localhost:9000".into()),
         // Only the G-14 export test uploads; it skips without a real
         // credential (the ones `scripts/run-integration-tests.ps1` exports).
         s3_access_key = std::env::var("S3_ACCESS_KEY").unwrap_or_else(|_| "test".into()),

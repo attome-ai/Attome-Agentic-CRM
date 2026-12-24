@@ -1,213 +1,173 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { LangService, TranslatePipe } from '@attome/base';
-import { PageHeaderComponent } from '@attome/base/ui';
-import type { ApiError } from '@attome/base';
-import { entityFormRoute } from '@attome/xrm/core/entity';
-import { groupHits, isRelaxed } from '@attome/xrm/search/omni';
-import type { HitGroup } from '@attome/xrm/search/omni';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, linkedSignal, signal, untracked } from '@angular/core';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { LangService, LocalFormat, TranslatePipe } from '@attome/base';
 import {
-  AskResult,
-  AskingSearchResponse,
-  FacetCount,
-  SearchHit,
-  SearchPageService,
-} from './services/search-page.service';
+  MessageComponent, ModalComponent, OutcomeComponent, PageHeaderComponent, PagerComponent, type PickChoice, PickListComponent, pageWork,
+} from '@attome/base/ui';
+import { MenuService } from '@attome/xrm/core/admin/data';
+import { EntityService, entityFormRoute } from '@attome/xrm/core/entity/data';
+import { ConditionWords } from '@attome/xrm/core/entity/list';
+import { viewConditions } from '@attome/xrm/core/entity/shared';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { EntityNames } from '@attome/xrm/core/shipped-names';
+import { groupHits, isRelaxed } from '@attome/xrm/search/omni';
+import { map } from 'rxjs';
 
-/** Where the recent searches are kept, in this browser only. */
-export const RECENT_SEARCHES_KEY = 'attome-search-recent';
-/** How many recent searches are kept. */
-export const MAX_RECENT = 8;
+import { forgetSearches, recentSearches, rememberSearch } from './recent-searches';
+import { type FacetCount, type SearchAnswer, type SearchHit, SearchPageService } from './services/search-page.service';
 
-/** One entity group with its count over every result, not only this page. */
-export interface CountedGroup extends HitGroup {
-  count: number;
+/** How many results one page shows. */
+const EACH = 50;
+/** Files are found by their own text; they open at the page it stands on. */
+const DOCUMENT = 'attome_document';
+
+/** One search: the words, the record type they are narrowed to, and how they are read. */
+interface Question { words: string; type: string; ask: boolean; page: number; turn: number }
+interface Found extends Question { answer: SearchAnswer }
+
+/** `words` narrowed to one record type; a type written in the words gives way to the chosen one. */
+export function inType(words: string, type: string): string {
+  if (!type) return words;
+  return `${words.split(/\s+/).filter(word => word && !/^(entity|type):/i.test(word)).join(' ')} entity:${type}`;
 }
 
 /**
- * Groups `hits` by entity in rank order and counts each group from the
- * entity facet when the server sent one (it counts every result the caller
- * may see), else from the page. Pure.
- */
-export function countedGroups(hits: SearchHit[], entityFacet: FacetCount[] | undefined): CountedGroup[] {
-  const counts = new Map((entityFacet ?? []).map(f => [f.value, f.count]));
-  return groupHits(hits).map(g => ({ ...g, count: counts.get(g.entity) ?? g.hits.length }));
-}
-
-/** `q` with an `entity:` filter for `entity`, replacing any there already. Pure. */
-export function withEntityFilter(q: string, entity: string | null): string {
-  const rest = q
-    .split(/\s+/)
-    .filter(t => t && !/^(entity|type):/i.test(t))
-    .join(' ');
-  return entity ? `${rest} entity:${entity}`.trim() : rest;
-}
-
-/** The entity whose search hits are attached files (A25-T6). */
-export const DOCUMENT_ENTITY = 'attome_document';
-
-/** A file address that opens a PDF viewer at `page`. Pure. */
-export function urlAtPage(url: string, page: number): string {
-  return `${url.split('#')[0]}#page=${page}`;
-}
-
-/** `recent` with `q` first, once, at most [`MAX_RECENT`]. Pure. */
-export function pushRecent(recent: string[], q: string): string[] {
-  const trimmed = q.trim();
-  if (!trimmed) return recent;
-  return [trimmed, ...recent.filter(r => r !== trimmed)].slice(0, MAX_RECENT);
-}
-
-/**
- * The search page (A25-T11): results grouped by entity with counts, the
- * facet sidebar (entity filters the search; owner and month show counts),
- * the "ask" mode with its parsed filter and direct answer, explanations for
- * builders, recent searches, and saving a search with an alert.
+ * Every result of a search, by record type. The quick search in the top bar
+ * shows the best ten and leads here for the rest. The words, the record type
+ * and how the words are read stand in the address.
  */
 @Component({
   selector: 'xrm-search-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PageHeaderComponent, RouterLink, TranslatePipe],
+  imports: [MessageComponent, ModalComponent, OutcomeComponent, PageHeaderComponent, PagerComponent, PickListComponent, RouterLink, TranslatePipe],
   templateUrl: './search-page.component.html',
-  styleUrls: ['./search-page.component.css'],
 })
 export class SearchPageComponent {
-  private readonly search = inject(SearchPageService);
+  private readonly service = inject(SearchPageService);
+  private readonly entities = inject(EntityService);
+  private readonly menu = inject(MenuService);
+  private readonly names = inject(EntityNames);
+  private readonly conditions = inject(ConditionWords);
   private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
 
-  protected readonly query = signal('');
-  protected readonly ask = signal(false);
-  protected readonly explain = signal(false);
-  protected readonly loading = signal(false);
-  protected readonly error = signal<string | null>(null);
-  protected readonly response = signal<AskingSearchResponse | null>(null);
-  protected readonly recent = signal<string[]>(readRecent());
+  readonly q = input<string>();
+  readonly type = input<string>();
+  readonly ask = input<string>();
 
-  protected readonly saveName = signal('');
-  protected readonly saveAlert = signal(false);
-  protected readonly saved = signal(false);
+  protected readonly each = EACH;
+  protected readonly work = pageWork();
+  protected readonly recent = signal(recentSearches());
+  protected readonly turn = signal(0);
+  protected readonly words = computed(() => (this.q() ?? '').trim());
+  protected readonly typed = linkedSignal(() => this.words());
+  protected readonly asks = linkedSignal(() => this.ask() === '1');
+  protected readonly page = linkedSignal<string, number>({ source: () => [this.words(), this.type(), this.ask()].join('\n'), computation: () => 1 });
 
-  protected readonly groups = computed<CountedGroup[]>(() => {
-    const r = this.response();
-    return r ? countedGroups(r.items, r.facets?.entity) : [];
+  protected readonly found = answerTo<Question, Found>(
+    () => (this.words() ? { words: this.words(), type: this.type() ?? '', ask: this.ask() === '1', page: this.page(), turn: this.turn() } : null),
+    question => this.service.find(inType(question.words, question.type), { ask: question.ask, page: question.page, pageSize: EACH })
+      .pipe(map(answer => ({ ...question, answer }))),
+  );
+  /** Searches kept under a name, offered while nothing is searched for. */
+  protected readonly kept = answerTo(
+    () => (this.words() ? null : { turn: this.turn() }),
+    () => this.entities.list('saved_search', { limit: 20, sorts: [{ field: 'name', dir: 'asc' }] })
+      .pipe(map(({ data }) => data.map(({ id, data: row }) => ({ id, name: String(row['name'] ?? ''), words: String(row['query_text'] ?? '') })))),
+  );
+
+  /** The record types found. One of them chosen, the others stay on offer. */
+  private readonly types = linkedSignal<Found | undefined, { words: string; counts: readonly FacetCount[] }>({
+    source: () => this.found.value() ?? undefined,
+    computation: (now, before) => {
+      if (!now) return { words: '', counts: [] };
+      if (now.type && before?.value.words === now.words) return before.value;
+      return { words: now.words, counts: now.answer.facets?.entity ?? [] };
+    },
   });
-  protected readonly facets = computed(() => this.response()?.facets ?? null);
-  protected readonly askResult = computed<AskResult | null>(() => this.response()?.ask ?? null);
-  protected readonly relaxed = computed(() => isRelaxed(this.response()?.items ?? []));
-  protected readonly activeEntity = computed(() => {
-    const m = /(?:^|\s)(?:entity|type):(\S+)/i.exec(this.query());
-    return m ? m[1] : null;
+  protected readonly choices = computed<PickChoice[]>(() => {
+    const { counts } = this.types();
+    if (counts.length < 2 && !this.type()) return [];
+    const all = counts.reduce((sum, { count }) => sum + count, 0);
+    return [
+      { id: '', name: this.lang.translate('searchPage.everything'), count: this.format.number(all) },
+      ...counts.map(({ value, count }) => ({ id: value, name: this.typeName(value), count: this.format.number(count) })),
+    ];
   });
 
-  protected formRoute(entity: string): string[] {
-    return entityFormRoute(entity);
-  }
+  protected readonly groups = computed(() => {
+    const answer = this.found.value()?.answer;
+    const counts = new Map(answer?.facets?.entity.map(({ value, count }) => [value, count]));
+    return groupHits(answer?.items ?? []).map(group => {
+      const count = counts.get(group.entity) ?? group.hits.length;
+      return { ...group, name: this.typeName(group.entity), icon: this.typeIcon(group.entity), count, written: this.format.number(count) };
+    });
+  });
+  protected readonly closest = computed(() => isRelaxed(this.found.value()?.answer.items ?? []));
+  protected readonly incomplete = computed(() => !!this.found.value()?.answer.degraded.length);
 
-  /** Whether a hit is an attached file the query matched on a known page. */
-  protected hasPage(hit: SearchHit): boolean {
-    return hit.entity_logicalname === DOCUMENT_ENTITY && !!hit.page;
-  }
+  protected readonly asked = computed(() => this.found.value()?.answer.ask ?? null);
+  private readonly fields = answerTo(() => this.asked()?.filter?.entity ?? null, entity => this.entities.getSchema(entity));
+  /** The filter the question became, each condition as a person says it. */
+  protected readonly readAs = computed(() => {
+    const filter = this.asked()?.filter;
+    if (!filter) return null;
+    const fields = new Map(this.fields.value()?.fields.map(field => [field.name, field]));
+    const { said, more } = conditionsOf(filter.where);
+    return { type: this.typeName(filter.entity), more, said: said.map(condition => this.conditions.of(condition, fields.get(condition.field))) };
+  });
 
-  /** Opens a document hit's file at the page the query matched (A25-T6). */
-  protected openAtPage(hit: SearchHit): void {
-    const page = hit.page;
-    if (!page) return;
-    this.search.documentFileUrl(hit.record_id).subscribe({
-      next: res => window.open(urlAtPage(res.download_url, page), '_blank', 'noopener'),
-      error: () => this.error.set(this.lang.translate('searchPage.openFailed')),
+  protected readonly saving = signal(false);
+  protected readonly name = signal('');
+  protected readonly tells = signal(false);
+
+  constructor() {
+    effect(() => {
+      const found = this.found.value();
+      if (found) untracked(() => this.recent.set(rememberSearch(found.words)));
     });
   }
 
-  protected onQuery(event: Event): void {
-    this.query.set((event.target as HTMLInputElement).value);
+  protected go(): void { this.at({ q: this.typed().trim() || null, type: null, ask: this.asks() ? '1' : null }); }
+  protected narrow(type: string): void { this.at({ type: type || null }); }
+  protected forget(): void { this.recent.set(forgetSearches()); }
+  protected addressOf(hit: { entity: string }): string[] { return entityFormRoute(hit.entity); }
+  protected hasPage(hit: SearchHit): boolean { return hit.entity_logicalname === DOCUMENT && !!hit.page; }
+
+  protected async open(hit: SearchHit): Promise<void> {
+    const file = await this.work.run(this.service.fileOf(hit.record_id));
+    if (file) window.open(`${file.answer.split('#')[0]}#page=${hit.page}`, '_blank', 'noopener');
   }
 
-  protected onSaveName(event: Event): void {
-    this.saveName.set((event.target as HTMLInputElement).value);
+  protected startSaving(): void {
+    this.name.set(this.words());
+    this.tells.set(false);
+    this.work.clear();
+    this.saving.set(true);
   }
 
-  toggleAsk(): void {
-    this.ask.update(v => !v);
+  protected async save(): Promise<void> {
+    if (await this.work.run(this.service.keep(this.name().trim(), inType(this.words(), this.type() ?? ''), this.tells()), this.lang.translate('searchPage.saved'))) this.saving.set(false);
   }
 
-  protected toggleExplain(): void {
-    this.explain.update(v => !v);
+  private at(queryParams: Record<string, string | null>): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParams, queryParamsHandling: 'merge' });
   }
 
-  toggleAlert(): void {
-    this.saveAlert.update(v => !v);
-  }
-
-  /** Runs the search for the current query. */
-  run(): void {
-    const q = this.query().trim();
-    if (!q) return;
-    this.loading.set(true);
-    this.error.set(null);
-    this.saved.set(false);
-    this.search.search(q, { ask: this.ask(), explain: this.explain(), pageSize: 50 }).subscribe({
-      next: r => {
-        this.response.set(r);
-        this.loading.set(false);
-        this.recent.set(pushRecent(this.recent(), q));
-        writeRecent(this.recent());
-      },
-      error: (e: ApiError) => {
-        this.loading.set(false);
-        this.error.set(this.lang.errorText(e));
-      },
-    });
-  }
-
-  /** Filters by an entity facet, or clears the filter for the one already chosen. */
-  protected filterEntity(entity: string): void {
-    const next = this.activeEntity() === entity ? null : entity;
-    this.query.set(withEntityFilter(this.query(), next));
-    this.run();
-  }
-
-  protected runRecent(q: string): void {
-    this.query.set(q);
-    this.run();
-  }
-
-  saveSearch(): void {
-    const name = this.saveName().trim();
-    const q = this.query().trim();
-    if (!name || !q) return;
-    this.search.saveSearch(name, q, this.saveAlert()).subscribe({
-      next: () => this.saved.set(true),
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
-    });
-  }
-
-  /** The filter the words became, as one readable line. */
-  protected filterText(ask: AskResult): string {
-    const f = ask.filter;
-    if (!f) return '';
-    return f.where ? `${f.entity}: ${JSON.stringify(f.where)}` : f.entity;
-  }
-
-  protected percent(value: number): string {
-    return `${Math.round(value * 1000) / 10}`;
+  private typeName(entity: string): string { return this.menu.listName(entity) ?? this.names.label(entity); }
+  private typeIcon(entity: string): string {
+    return this.menu.pages().find(page => page.route === `/xrm/entity/${entity}/list`)?.icon ?? 'las la-file-alt';
   }
 }
 
-function readRecent(): string[] {
-  try {
-    const raw = localStorage.getItem(RECENT_SEARCHES_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string').slice(0, MAX_RECENT) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeRecent(recent: string[]): void {
-  try {
-    localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(recent));
-  } catch {
-    /* blocked storage: recent searches are a convenience */
-  }
+/** The conditions of a filter that all hold, and whether it says more than those. */
+function conditionsOf(where: unknown): { said: ReturnType<typeof viewConditions>; more: boolean } {
+  const tree = where as { kind?: string; all?: unknown[] } | null | undefined;
+  if (!tree) return { said: [], more: false };
+  const parts = (tree.kind === 'and' ? tree.all ?? [] : [tree]) as { kind?: string }[];
+  const filters = parts.filter(({ kind }) => kind === 'compare');
+  return { said: viewConditions({ filters }), more: filters.length < parts.length };
 }

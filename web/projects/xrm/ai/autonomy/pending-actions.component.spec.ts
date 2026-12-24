@@ -1,67 +1,46 @@
-import { TestBed } from '@angular/core/testing';
-import { SdkService } from '@attome/base';
-import { of } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { pageProviders } from '../../testing/page-providers';
+import { adminPage } from '../../testing/admin';
+import { openInTest } from '../../testing/page';
 import { AiPendingActionsComponent } from './pending-actions.component';
-import { sdkFromApi } from '../../testing/sdk-from-api';
 
-describe('AiPendingActionsComponent (AH8)', () => {
-  it('lists held actions and cancels a pending one', () => {
-    const api = {
-      get: vi.fn().mockReturnValue(of({ items: [
-        { id: 'd1', action_id: 'email.send', initiator: 'agent', agent_session_id: 's1', acting_user_id: 'u1',
-          run_at: '2026-10-21T10:05:00Z', status: 'pending', reason: null, approval_id: null, created_at: '2026-10-21T10:00:00Z' },
-        { id: 'd2', action_id: 'record.delete', initiator: 'user', agent_session_id: null, acting_user_id: 'u1',
-          run_at: '2026-10-21T09:05:00Z', status: 'executed', reason: null, approval_id: null, created_at: '2026-10-21T09:00:00Z' },
-      ], total: 2, page: 1, page_size: 50 })),
-      post: vi.fn().mockReturnValue(of({})),
-    };
-    TestBed.configureTestingModule({
-      imports: [AiPendingActionsComponent],
-      providers: [
-        ...pageProviders({}),
-        { provide: SdkService, useValue: sdkFromApi(api) },
-      ],
-    });
-    const fixture = TestBed.createComponent(AiPendingActionsComponent);
-    fixture.detectChanges();
-    const el: HTMLElement = fixture.nativeElement;
-    expect(el.querySelector('[data-id="d1"] button')).not.toBeNull();
-    expect(el.querySelector('[data-id="d2"] button')).toBeNull();
+const action = (id: string, over: object = {}) => ({ id, action_id: 'email.send', initiator: 'agent', agent_session_id: null, run_at: null, status: 'staged', reason: null, created_at: '2026-12-21T10:00:00Z', ...over });
 
-    fixture.componentInstance.cancel(fixture.componentInstance.actions()[0]);
-    expect(api.post).toHaveBeenCalledWith('/api/v1/ai/deferred-actions/d1/cancel', {});
+async function open(actions: unknown[], refuse?: string) {
+  const stub = adminPage('/api/v1/ai/', { 'deferred-actions': actions }, { refuse });
+  return { ...stub, ...await openInTest(AiPendingActionsComponent) };
+}
+
+describe('Actions waiting', () => {
+  it('stops what has not run yet', async () => {
+    const page = await open([action('d1', { status: 'pending', run_at: '2026-12-21T10:05:00Z' }), action('d2', { status: 'executed', initiator: 'user', run_at: '2026-12-21T09:05:00Z' })]);
+    expect(page.rows('held')).toHaveLength(2);
+    expect(page.page.querySelectorAll('[data-stop]')).toHaveLength(1);
+    await page.press('[data-stop]');
+    expect(page.sent).toEqual([['post', 'deferred-actions/d1/cancel', {}]]);
   });
 
-  it('groups staged actions by session and applies or discards them', () => {
-    const api = {
-      get: vi.fn().mockReturnValue(of({ items: [
-        { id: 's1', action_id: 'email.send', initiator: 'agent', agent_session_id: 'sess', acting_user_id: 'u1',
-          run_at: null, status: 'staged', reason: null, approval_id: null, created_at: '2026-10-21T10:00:00Z' },
-        { id: 's2', action_id: 'record.delete', initiator: 'agent', agent_session_id: 'sess', acting_user_id: 'u1',
-          run_at: null, status: 'staged', reason: null, approval_id: null, created_at: '2026-10-21T10:01:00Z' },
-      ], total: 2, page: 1, page_size: 50 })),
-      post: vi.fn().mockReturnValue(of({})),
-    };
-    TestBed.resetTestingModule();
-    TestBed.configureTestingModule({
-      imports: [AiPendingActionsComponent],
-      providers: [
-        ...pageProviders({}),
-        { provide: SdkService, useValue: sdkFromApi(api) },
-      ],
-    });
-    const fixture = TestBed.createComponent(AiPendingActionsComponent);
-    fixture.detectChanges();
-    const cmp = fixture.componentInstance;
-    expect(cmp.reviewGroups()).toEqual([{ session: 'sess', items: cmp.actions() }]);
-    expect(fixture.nativeElement.querySelector('[data-session="sess"]')).not.toBeNull();
+  it('says when it is too late to stop it', async () => {
+    const page = await open([action('d1', { status: 'pending' })], 'deferred-actions/d1');
+    await page.press('[data-stop]');
+    expect(page.text('[data-failed]')).toContain('aiPending.tooLate');
+  });
 
-    cmp.decide(true, { agent_session_id: 'sess' }, 'sess');
-    expect(api.post).toHaveBeenCalledWith('/api/v1/ai/deferred-actions/apply', { agent_session_id: 'sess' });
-    cmp.decide(false, { ids: ['s2'] }, 's2');
-    expect(api.post).toHaveBeenLastCalledWith('/api/v1/ai/deferred-actions/discard', { ids: ['s2'] });
+  it('puts what one agent prepared together, the first step first', async () => {
+    const page = await open([action('s2', { agent_session_id: 'one', created_at: '2026-12-21T10:01:00Z' }), action('s1', { agent_session_id: 'one' }), action('s3', { agent_session_id: 'two' })]);
+    expect(page.page.querySelectorAll('[data-session]')).toHaveLength(2);
+    expect([...page.page.querySelectorAll('[data-session="one"] [data-action]')].map(one => one.getAttribute('data-action'))).toEqual(['s1', 's2']);
+    await page.press('[data-action="s2"] [data-discard]');
+    await page.press('[data-session="one"] [data-apply-all]');
+    expect(page.sent).toEqual([['post', 'deferred-actions/discard', { ids: ['s2'] }], ['post', 'deferred-actions/apply', { agent_session_id: 'one' }]]);
+  });
+
+  it('asks before all of an agent’s work is dropped', async () => {
+    const page = await open([action('s1', { agent_session_id: 'one' })]);
+    page.confirm.mockResolvedValueOnce(false);
+    await page.press('[data-discard-all]');
+    expect(page.sent).toEqual([]);
+    await page.press('[data-discard-all]');
+    expect(page.sent).toEqual([['post', 'deferred-actions/discard', { agent_session_id: 'one' }]]);
   });
 });

@@ -1426,9 +1426,10 @@ mod tests {
     #[test]
     fn packs_add_to_the_areas_and_only_an_industry_brings_one() {
         let areas: HashSet<&str> = MENU.iter().map(|e| e.name).chain(INDUSTRIES).collect();
+        // A group may open a page of its own, as "My work" does.
         let groups: HashSet<String> = built_in()
             .into_iter()
-            .filter(|(_, entry)| entry.route.is_empty())
+            .filter(|(_, entry)| entry.route.is_empty() || !entry.entries.is_empty())
             .map(|(path, _)| path)
             .chain(INDUSTRIES.map(str::to_owned))
             .collect();

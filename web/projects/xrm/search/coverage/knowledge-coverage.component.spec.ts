@@ -1,97 +1,46 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
-import { pageProviders } from '../../testing/page-providers';
+import { describe, expect, it } from 'vitest';
+
+import { adminPage } from '../../testing/admin';
+import { openInTest } from '../../testing/page';
+import type { CollectionCoverage } from '../services/knowledge.service';
 import { KnowledgeCoverageComponent } from './knowledge-coverage.component';
-import { CollectionCoverage, IndexerStatus, KnowledgeService } from '../services/knowledge.service';
 
-/**
- * The coverage screen shows what the backend counted and nothing else. The
- * one inference it must never make: an absent embedding backlog (knowledge is
- * lexical-only) is not a zero backlog, so it is said in words.
- */
-describe('KnowledgeCoverageComponent', () => {
-  let fixture: ComponentFixture<KnowledgeCoverageComponent>;
-  let knowledge: { coverage: ReturnType<typeof vi.fn>; indexerStatus: ReturnType<typeof vi.fn> };
+const SOURCE: CollectionCoverage = {
+  collection_id: 'c1', name: 'Policies', items_total: 25, items_published: 21, items_draft: 3, items_expired: 1, chunks: 77, last_indexed_at: '2026-12-20T10:00:00Z', chunks_embedded: 72, embedding_backlog: 5,
+};
 
-  const row = (over: Partial<CollectionCoverage> = {}): CollectionCoverage => ({
-    collection_id: 'c-1',
-    name: 'Policies',
-    items_total: 4,
-    items_published: 2,
-    items_draft: 1,
-    items_expired: 1,
-    chunks: 7,
-    last_indexed_at: '2026-09-20T10:00:00Z',
-    chunks_embedded: 5,
-    embedding_backlog: 2,
-    ...over,
+describe('knowledge coverage', () => {
+  const setUp = (sources: CollectionCoverage[], indexer: object, holds = true) => adminPage('/api/v1/admin/knowledge/', {
+    coverage: { items: sources, total: sources.length, page: 1, page_size: 100 }, 'coverage/indexer': indexer,
+  }, { holds: () => holds });
+  const headings = (page: HTMLElement) => [...page.querySelectorAll('[data-testid="coverage"] thead th')].map(one => one.textContent?.trim());
+
+  it('shows what each source holds, and leads to it and its drafts', async () => {
+    setUp([SOURCE], { drain_last_advanced_at: '2026-12-20T10:00:00Z', embedding_model: 'bge-m3' });
+    const page = await openInTest(KnowledgeCoverageComponent);
+    expect(page.text('[data-testid="indexer"]')).toContain('bge-m3');
+    expect(page.rows('coverage')[0]).toContain('Policies2131775');
+    expect([...page.page.querySelectorAll('[data-testid="coverage"] tbody a')].map(one => one.getAttribute('href'))).toEqual(['/xrm/entity/knowledge_data_source/form?id=c1', '/xrm/admin/knowledge/drafts']);
   });
 
-  async function render(items: CollectionCoverage[], indexer: IndexerStatus) {
-    knowledge = {
-      coverage: vi.fn().mockReturnValue(of({ items, total: items.length, page: 1, page_size: 100 })),
-      indexerStatus: vi.fn().mockReturnValue(of(indexer)),
-    };
-    await TestBed.configureTestingModule({
-      imports: [KnowledgeCoverageComponent],
-      providers: [
-        ...pageProviders({}),
-        { provide: KnowledgeService, useValue: knowledge },
-      ],
-    }).compileComponents();
-    fixture = TestBed.createComponent(KnowledgeCoverageComponent);
-    fixture.detectChanges();
-  }
-
-  const cells = () =>
-    Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr td')).map((td) =>
-      td.textContent?.trim(),
-    );
-
-  it('reads page 1 and renders the counted figures, with the backlog against the model', async () => {
-    await render([row()], { drain_last_advanced_at: '2026-09-22T08:00:00Z', embedding_model: 'bge-m3' });
-    expect(knowledge.coverage).toHaveBeenCalledWith(1, 100);
-    const text = cells();
-    expect(text).toEqual(expect.arrayContaining(['2', '1', '7', '5']));
-    expect((fixture.nativeElement as HTMLElement).querySelector('.kc-backlog')?.textContent?.trim()).toBe('2');
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('bge-m3');
+  it('says that nothing is found by meaning, instead of a zero, without a model', async () => {
+    setUp([{ ...SOURCE, chunks_embedded: null, embedding_backlog: null }], { drain_last_advanced_at: null, embedding_model: null });
+    const page = await openInTest(KnowledgeCoverageComponent);
+    expect(page.text('[data-testid="indexer"]')).toContain('knowledgeCoverage.neverRan');
+    expect(page.text('[data-testid="indexer"]')).toContain('knowledgeCoverage.noModel');
+    expect(headings(page.page)).not.toContain('knowledgeCoverage.waiting');
   });
 
-  it('says lexical-only instead of showing a zero backlog when no model is configured', async () => {
-    await render(
-      [row({ chunks_embedded: null, embedding_backlog: null })],
-      { drain_last_advanced_at: null, embedding_model: null },
-    );
-    const html = fixture.nativeElement as HTMLElement;
-    expect(html.querySelector('.kc-backlog')).toBeNull();
-    expect(cells()).toContain('knowledgeCoverage.lexicalCell');
-    expect(html.textContent).toContain('knowledgeCoverage.lexicalOnly');
-    expect(html.textContent).toContain('knowledgeCoverage.drainNeverRan');
+  it('offers to add a source only to those who may', async () => {
+    setUp([], { drain_last_advanced_at: null, embedding_model: null });
+    const page = await openInTest(KnowledgeCoverageComponent);
+    expect(page.page.querySelectorAll('[data-new]')).toHaveLength(1);
   });
 
-  it('links a collection with drafts to the draft review queue', async () => {
-    await render([row()], { embedding_model: null });
-    const link = (fixture.nativeElement as HTMLElement).querySelector('tbody a');
-    expect(link?.getAttribute('href')).toBe('/xrm/admin/knowledge/drafts');
-  });
-
-  it('shows the administrator-only message on a 403, not an empty state', async () => {
-    knowledge = {
-      coverage: vi.fn().mockReturnValue(throwError(() => ({ status: 403, message: 'forbidden' }))),
-      indexerStatus: vi.fn().mockReturnValue(throwError(() => ({ status: 403 }))),
-    };
-    await TestBed.configureTestingModule({
-      imports: [KnowledgeCoverageComponent],
-      providers: [
-        ...pageProviders({}),
-        { provide: KnowledgeService, useValue: knowledge },
-      ],
-    }).compileComponents();
-    fixture = TestBed.createComponent(KnowledgeCoverageComponent);
-    fixture.detectChanges();
-    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    expect(text).toContain('knowledgeCoverage.forbidden');
-    expect(text).not.toContain('knowledgeCoverage.empty');
+  // negative: somebody without the right to add sources is not offered it.
+  it('does not offer it to the others', async () => {
+    setUp([], { drain_last_advanced_at: null, embedding_model: null }, false);
+    const page = await openInTest(KnowledgeCoverageComponent);
+    expect(page.has('[data-new]')).toBe(false);
   });
 });

@@ -110,10 +110,7 @@ export function checkedIndexes(checks: readonly boolean[]): number[] {
   return checks.flatMap((checked, i) => (checked ? [i] : []));
 }
 
-/**
- * AI6-T7: the meeting brief and notes routes (AI6-T6) and the notes
- * record read.
- */
+/** The brief before a meeting, and the notes after it. */
 @Injectable({ providedIn: 'root' })
 export class AiMeetingService {
   private readonly sdk = inject(SdkService);

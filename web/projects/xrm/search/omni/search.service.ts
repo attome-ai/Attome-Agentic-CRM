@@ -6,15 +6,11 @@ import type { ApiComponents } from '@attome/base';
 /** `GET /api/v1/search`'s response, straight from the generated contract. */
 export type SearchResponse = ApiComponents['schemas']['SearchResponse'];
 export type SearchHit = ApiComponents['schemas']['SearchHit'];
-export type SearchTotal = ApiComponents['schemas']['Total'];
 
 /** How long typing pauses before a search is sent. */
 export const DEBOUNCE_MS = 200;
 /** Below this, a query matches most of the records and costs a round trip to say so. */
 export const MIN_QUERY_LENGTH = 2;
-
-/** How a hit was found, derived from `matched_legs`. */
-export type MatchQuality = 'exact' | 'lexical' | 'prefix' | 'approximate';
 
 /**
  * Hits for one entity, in the order the backend ranked them.
@@ -52,37 +48,15 @@ export class SearchService {
 }
 
 /**
- * Which leg found this hit, reduced to something a user can be told.
- *
- * Leg ids are stable (`R1.exact_key`, `R2.prefix`, `R3.lexical`, `R5.fuzzy`)
- * and are matched by prefix rather than equality, so adding `R3.lexical_v2`
- * does not silently reclassify every hit as `approximate` — the failure mode
- * of an equality check here is that the UI starts telling users their exact
- * matches are guesses.
+ * Whether nothing matched as typed: every hit is only spelled alike. The
+ * person has to be told, or they take the nearest name for the one they meant.
  */
-export function matchQuality(hit: SearchHit): MatchQuality {
-  const legs = hit.matched_legs ?? [];
-  if (legs.some((l) => l.startsWith('R1.'))) return 'exact';
-  if (legs.some((l) => l.startsWith('R3.'))) return 'lexical';
-  if (legs.some((l) => l.startsWith('R2.'))) return 'prefix';
-  return 'approximate';
-}
-
-/**
- * Whether the whole result set is approximate — every hit came from fuzzy
- * matching alone.
- *
- * This is what the "relaxed to…" marker reports. Stating it matters: a user
- * who typed a name and got a *near* match with no indication will read it as
- * an exact one and act on the wrong record. Per-hit badges are not a
- * substitute, because the reflex is to click the first row, not to read it.
- */
-export function isRelaxed(hits: SearchHit[]): boolean {
-  return hits.length > 0 && hits.every((h) => matchQuality(h) === 'approximate');
+export function isRelaxed(hits: readonly SearchHit[]): boolean {
+  return hits.length > 0 && hits.every(({ matched_legs: ways }) => ways.length > 0 && ways.every(way => way.startsWith('R5.')));
 }
 
 /** Groups hits by entity, preserving backend rank order within and between groups. */
-export function groupHits(hits: SearchHit[]): HitGroup[] {
+export function groupHits(hits: readonly SearchHit[]): HitGroup[] {
   const groups = new Map<string, HitGroup>();
   hits.forEach((hit, rank) => {
     const existing = groups.get(hit.entity_logicalname);
@@ -90,19 +64,4 @@ export function groupHits(hits: SearchHit[]): HitGroup[] {
     else groups.set(hit.entity_logicalname, { entity: hit.entity_logicalname, hits: [hit], bestRank: rank });
   });
   return [...groups.values()].sort((a, b) => a.bestRank - b.bestRank);
-}
-
-/**
- * How the total is shown to a user.
- *
- * `at_least` must never be rendered as a plain number. The backend returns it
- * when the match set hit the candidate ceiling, so the true count is unknown
- * and larger; printing "500 results" states something false, and a user
- * comparing that against a report will conclude the search is broken rather
- * than that the label was approximate.
- */
-export function formatTotal(total: SearchTotal): string {
-  const n = total.value;
-  if (total.kind === 'at_least') return `${n}+ results`;
-  return n === 1 ? '1 result' : `${n} results`;
 }

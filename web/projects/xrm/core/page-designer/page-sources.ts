@@ -38,7 +38,7 @@ export class PageSources {
   readonly views = new Wanted(() => this.viewAdmin.list(), this.lang);
   readonly queries = new Wanted(() => this.queryAdmin.listQueries(), this.lang);
   readonly flows = new Wanted(() => this.sdk.getAllPages<Flow>('/api/v1/workflow/definitions'), this.lang);
-  readonly actions = new Wanted(() => this.model.actions().pipe(map(({ items }) => items)), this.lang);
+  readonly actions = new Wanted(() => this.sdk.get<{ items: { id: string }[] }>('/api/v1/actions').pipe(map(({ items }) => items)), this.lang);
   readonly components = new Wanted(() => this.model.all('component'), this.lang);
   readonly pages = new Wanted(() => this.model.all('page'), this.lang);
   readonly roles = new Wanted(() => this.rules.staffRoles(), this.lang);

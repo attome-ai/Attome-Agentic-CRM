@@ -33,7 +33,9 @@ export abstract class DefinitionPage implements OnInit {
   readonly draft = signal(false);
   readonly saving = signal(false);
   readonly problem = signal<string | null>(null);
+  /** It is in use since the last save, or only kept as a draft. */
   readonly done = signal(false);
+  readonly kept = signal(false);
 
   private hash = '';
   /** The id a new one gets; it stays the same when a save has to be tried again. */
@@ -48,6 +50,8 @@ export abstract class DefinitionPage implements OnInit {
   protected abstract written(): string;
   /** Asked once it is kept and before it is used; `false` leaves it for later. */
   protected mayUse(_id: string): Observable<boolean> { return of(true); }
+  /** The server has what was sent, also when it cannot be used yet. */
+  protected afterKept(): void { /* Most pages need nothing of it. */ }
   /** It is in use now. */
   protected used(): void { /* Most pages stay as they are. */ }
 
@@ -73,7 +77,7 @@ export abstract class DefinitionPage implements OnInit {
   }
 
   pick(id: string): void {
-    this.done.set(false);
+    this.said(null);
     void this.router.navigate([], { relativeTo: this.route, queryParams: { id } });
   }
 
@@ -111,6 +115,11 @@ export abstract class DefinitionPage implements OnInit {
     this.before.set(this.written());
   }
 
+  private said(use: boolean | null): void {
+    this.done.set(use === true);
+    this.kept.set(use === false);
+  }
+
   /** Says what is wrong, in the page's own words. */
   protected refuse(key: string, about: Record<string, string> = {}): void { this.problem.set(this.lang.translate(key, about)); }
 
@@ -122,8 +131,12 @@ export abstract class DefinitionPage implements OnInit {
     const id = this.isNew() ? this.fresh : wanted;
     this.saving.set(true);
     this.problem.set(null);
+    this.said(null);
     this.model.saveDraft(this.kind, id, this.hash, fresh ? this.name().trim() : null, commands).pipe(
-      tap(draft => { this.hash = draft.content_hash; }),
+      tap(draft => {
+        this.hash = draft.content_hash;
+        this.afterKept();
+      }),
       switchMap(() => this.mayUse(id)),
       switchMap(use => use ? this.model.publish(this.kind, id).pipe(map(() => true)) : of(false)),
     ).subscribe({
@@ -132,7 +145,7 @@ export abstract class DefinitionPage implements OnInit {
         this.draft.set(!use);
         if (use) this.used();
         this.before.set(this.written());
-        this.done.set(use);
+        this.said(use);
         this.load();
         if (this.isNew()) void this.router.navigate([], { relativeTo: this.route, queryParams: { id }, replaceUrl: true });
       },

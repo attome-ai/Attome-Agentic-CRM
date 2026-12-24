@@ -1,179 +1,147 @@
-<section class="page-stack search-page">
-  <base-page-header [heading]="'searchPage.title' | translate" />
+<section class="page-stack">
+  <base-page-header [heading]="'searchPage.title' | translate">
+    @if (found.value()) {
+      <button type="button" class="btn" data-testid="search-keep" (click)="startSaving()"><i class="las la-bookmark" aria-hidden="true"></i>{{ 'searchPage.keep' | translate }}</button>
+    }
+  </base-page-header>
+  @if (!saving()) { <base-outcome [work]="work" /> }
 
-  <form class="search-page__bar" (submit)="$event.preventDefault(); run()">
-    <input
-      class="search-page__input"
-      type="search"
-      dir="auto"
-      [value]="query()"
-      (input)="onQuery($event)"
-      [attr.aria-label]="'searchPage.query' | translate"
-      [placeholder]="'searchPage.placeholder' | translate"
-    />
-    <button type="submit" class="btn btn-primary" [disabled]="loading()">
-      {{ (loading() ? 'searchPage.searching' : 'searchPage.search') | translate }}
-    </button>
-    <label class="search-page__toggle">
-      <input type="checkbox" [checked]="ask()" (change)="toggleAsk()" />
-      {{ 'searchPage.ask' | translate }}
-    </label>
-    <label class="search-page__toggle">
-      <input type="checkbox" [checked]="explain()" (change)="toggleExplain()" />
-      {{ 'searchPage.explain' | translate }}
-    </label>
+  <form class="filter-bar" role="search" data-testid="search-form" (submit)="$event.preventDefault(); go()">
+    <input type="search" class="search" dir="auto" autocomplete="off" data-testid="search-words" [attr.aria-label]="'searchPage.words' | translate"
+           [placeholder]="'searchPage.placeholder' | translate" [value]="typed()" (input)="typed.set($any($event.target).value)" />
+    <button type="submit" class="btn btn-primary"><i class="las la-search" aria-hidden="true"></i>{{ 'searchPage.search' | translate }}</button>
+    <label class="checkbox-row"><input type="checkbox" data-testid="search-ask" [checked]="asks()" (change)="asks.set($any($event.target).checked)" />{{ 'searchPage.ask' | translate }}</label>
   </form>
 
-  @if (recent().length && !response()) {
-    <div class="search-page__recent">
-      <span>{{ 'searchPage.recent' | translate }}</span>
-      @for (r of recent(); track r) {
-        <button type="button" class="btn btn-text" dir="auto" (click)="runRecent(r)">{{ r }}</button>
-      }
-    </div>
-  }
-
-  @if (error()) {
-    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ error() }}</p>
-  }
-
-  @if (askResult(); as a) {
-    <div class="search-page__ask" data-ask>
-      @if (a.status === 'parsed') {
-        <span class="search-page__chip" dir="auto" data-filter>{{ 'searchPage.filter' | translate }}: {{ filterText(a) }}</span>
-      } @else {
-        <span class="search-page__note">{{ 'searchPage.askDeclined' | translate }}</span>
-      }
-      @if (a.answer; as answer) {
-        <article class="search-page__answer" data-answer>
+  @if (!words()) {
+    @if (recent().length || kept.value()?.length) {
+      <div class="card-grid">
+        @if (recent().length) {
+          <section class="card" data-testid="recent-searches">
+            <div class="section-header">
+              <h2>{{ 'searchPage.recent' | translate }}</h2>
+              <button type="button" class="btn-text" data-testid="search-forget" (click)="forget()">{{ 'searchPage.forget' | translate }}</button>
+            </div>
+            <ul class="row-list">
+              @for (one of recent(); track one) {
+                <li><div class="row-text"><a [routerLink]="[]" [queryParams]="{ q: one }" dir="auto">{{ one }}</a></div></li>
+              }
+            </ul>
+          </section>
+        }
+        @if (kept.value(); as searches) {
+          @if (searches.length) {
+            <section class="card" data-testid="kept-searches">
+              <div class="section-header">
+                <h2>{{ 'searchPage.keptOnes' | translate }}</h2>
+                <a class="btn-text" routerLink="/xrm/entity/saved_search/list">{{ 'searchPage.manage' | translate }}</a>
+              </div>
+              <ul class="row-list">
+                @for (one of searches; track one.id) {
+                  <li><div class="row-text">
+                    <a [routerLink]="[]" [queryParams]="{ q: one.words }" dir="auto">{{ one.name }}</a>
+                    @if (one.words !== one.name) { <span class="row-note" dir="auto">{{ one.words }}</span> }
+                  </div></li>
+                }
+              </ul>
+            </section>
+          }
+        }
+      </div>
+    } @else {
+      <base-message kind="empty" icon="las la-search" [heading]="'searchPage.start' | translate" [text]="'searchPage.startText' | translate" />
+    }
+  } @else if (found.error(); as error) {
+    <base-message kind="error" [heading]="'searchPage.failed' | translate" [text]="error" [canRetry]="true" (retry)="turn.set(turn() + 1)" />
+  } @else if (found.value(); as at) {
+    @if (asked(); as asked) {
+      <section class="card field-stack" data-testid="search-answer">
+        @if (asked.answer; as answer) {
+          <h2>{{ 'searchPage.answer' | translate }}</h2>
           @if (answer.answer) {
             <p dir="auto">{{ answer.answer }}</p>
             @if (answer.citations?.length) {
-              <ul class="search-page__citations">
-                @for (c of answer.citations; track c.record_id) {
-                  <li>
-                    <a [routerLink]="formRoute(c.entity)" [queryParams]="{ id: c.record_id }" dir="auto">
-                      {{ c.title || ('omniSearch.untitled' | translate) }}
-                    </a>
-                  </li>
+              <ul class="chip-list" [attr.aria-label]="'searchPage.from' | translate">
+                @for (source of answer.citations; track source.record_id) {
+                  <li class="chip"><a [routerLink]="addressOf(source)" [queryParams]="{ id: source.record_id }" dir="auto">{{ source.title || ('names.unnamed' | translate) }}</a></li>
                 }
               </ul>
             }
           } @else {
             <p class="muted">{{ 'searchPage.noAnswer' | translate }}</p>
           }
-        </article>
-      }
-    </div>
-  }
-
-  @if (response(); as r) {
-    <div class="search-page__body">
-      <aside class="search-page__facets" [attr.aria-label]="'searchPage.facets' | translate">
-        @if (facets(); as f) {
-          <h2>{{ 'searchPage.byEntity' | translate }}</h2>
-          <ul>
-            @for (e of f.entity; track e.value) {
-              <li>
-                <button
-                  type="button"
-                  class="btn btn-text"
-                  [class.is-active]="activeEntity() === e.value"
-                  [attr.aria-pressed]="activeEntity() === e.value"
-                  (click)="filterEntity(e.value)"
-                  data-facet-entity
-                >{{ e.value }} ({{ e.count }})</button>
-              </li>
-            }
-          </ul>
-          @if (f.modified_month.length) {
-            <h2>{{ 'searchPage.byMonth' | translate }}</h2>
-            <ul>
-              @for (m of f.modified_month; track m.value) {
-                <li>{{ m.value }} ({{ m.count }})</li>
-              }
+        }
+        @if (readAs(); as read) {
+          <div class="btn-row-inline" data-testid="search-read-as">
+            <span class="muted">{{ 'searchPage.readAs' | translate }}</span>
+            <ul class="chip-list">
+              <li class="chip" data-tone="accent">{{ read.type }}</li>
+              @for (one of read.said; track $index) { <li class="chip"><span dir="auto">{{ one.name }}: {{ one.text }}</span></li> }
+              @if (read.more) { <li class="chip">{{ 'searchPage.readMore' | translate }}</li> }
             </ul>
-          }
-          @if (f.owner.length) {
-            <h2>{{ 'searchPage.byOwner' | translate }}</h2>
-            <p class="search-page__note">{{ 'searchPage.owners' | translate: { count: f.owner.length } }}</p>
-          }
+          </div>
+        } @else {
+          <p class="hint">{{ 'searchPage.askDeclined' | translate }}</p>
         }
-      </aside>
+      </section>
+    }
+    @if (incomplete()) {
+      <p class="notice" data-tone="warning"><i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'searchPage.incomplete' | translate }}</p>
+    } @else if (closest()) {
+      <p class="notice" data-tone="info" data-testid="search-closest"><i class="las la-info-circle" aria-hidden="true"></i>{{ 'searchPage.closest' | translate }}</p>
+    }
 
-      <div class="search-page__results">
-        @if (relaxed()) {
-          <p class="search-page__note">{{ 'omniSearch.relaxed' | translate }}</p>
-        }
-        @if (r.degraded.length) {
-          <p class="search-page__note">{{ 'omniSearch.degraded' | translate }}</p>
-        }
-        @if (!groups().length) {
-          <p class="muted">{{ 'omniSearch.noMatches' | translate }}</p>
-        }
-        @for (g of groups(); track g.entity) {
-          <section class="search-page__group" data-group>
-            <h2 class="search-page__group-title">
-              <span data-group-entity>{{ g.entity }}</span>
-              <span class="search-page__count" data-group-count>{{ g.count }}</span>
-            </h2>
-            <ul>
-              @for (h of g.hits; track h.record_id) {
-                <li class="search-page__hit">
-                  <a [routerLink]="formRoute(h.entity_logicalname)" [queryParams]="{ id: h.record_id }" dir="auto">
-                    {{ h.title || ('omniSearch.untitled' | translate) }}
-                  </a>
-                  @if (h.subtitle) {
-                    <span class="search-page__subtitle" dir="auto">{{ h.subtitle }}</span>
-                  }
-                  @if (hasPage(h)) {
-                    <button type="button" class="search-page__page" (click)="openAtPage(h)">
-                      {{ 'searchPage.openAtPage' | translate: { page: h.page } }}
-                    </button>
-                  }
-                  @if (h.explain; as x) {
-                    <details class="search-page__explain">
-                      <summary>{{ 'searchPage.why' | translate }}</summary>
-                      <dl>
-                        <dt>{{ 'searchPage.fused' | translate }}</dt><dd>{{ x.fused }}</dd>
-                        <dt>{{ 'searchPage.boost' | translate }}</dt><dd>{{ x.boost }} (+{{ x.boost_added }})</dd>
-                        <dt>{{ 'searchPage.personal' | translate }}</dt><dd>{{ x.owner + x.opened + x.team }}</dd>
-                        <dt>{{ 'searchPage.legs' | translate }}</dt><dd>{{ x.legs.join(', ') }}</dd>
-                        @if (x.synonyms.length) {
-                          <dt>{{ 'searchPage.synonyms' | translate }}</dt><dd dir="auto">{{ x.synonyms.join(', ') }}</dd>
-                        }
-                        @if (x.pinned) {
-                          <dt>{{ 'searchPage.pinned' | translate }}</dt><dd>{{ 'searchPage.yes' | translate }}</dd>
-                        }
-                        <dt>{{ 'searchPage.score' | translate }}</dt><dd>{{ x.score }}</dd>
-                      </dl>
-                    </details>
+    <div [class.with-list]="choices().length" [attr.aria-busy]="found.loading()">
+      @if (choices().length) {
+        <base-pick-list [items]="choices()" [chosen]="type() ?? ''" [label]="'searchPage.types' | translate" (picked)="narrow($event)" />
+      }
+      <div class="page-stack">
+        @for (group of groups(); track group.entity) {
+          <section class="card" [attr.data-group]="group.entity">
+            <div class="section-header">
+              <h2><i [class]="group.icon" aria-hidden="true"></i>&ngsp;{{ group.name }}<span class="count">{{ group.written }}</span></h2>
+              @if (!type() && group.count > group.hits.length) {
+                <button type="button" class="btn-text" (click)="narrow(group.entity)">{{ 'searchPage.onlyThese' | translate }}</button>
+              }
+            </div>
+            <ul class="row-list">
+              @for (hit of group.hits; track hit.record_id) {
+                <li [attr.data-hit]="hit.record_id">
+                  <div class="row-text">
+                    <a [routerLink]="addressOf(group)" [queryParams]="{ id: hit.record_id }" dir="auto">{{ hit.title || ('names.unnamed' | translate) }}</a>
+                    @if (hit.subtitle) { <span class="row-note" dir="auto">{{ hit.subtitle }}</span> }
+                  </div>
+                  @if (hasPage(hit)) {
+                    <button type="button" class="btn btn-sm" [disabled]="work.busy()" (click)="open(hit)">{{ 'searchPage.openAtPage' | translate: { page: hit.page } }}</button>
                   }
                 </li>
               }
             </ul>
           </section>
+        } @empty {
+          <base-message kind="empty" icon="las la-search" [heading]="'searchPage.none' | translate" [text]="'searchPage.noneText' | translate" />
         }
-
-        <form class="search-page__save" (submit)="$event.preventDefault(); saveSearch()">
-          <input
-            type="text"
-            dir="auto"
-            [value]="saveName()"
-            (input)="onSaveName($event)"
-            [attr.aria-label]="'searchPage.saveName' | translate"
-            [placeholder]="'searchPage.saveName' | translate"
-          />
-          <label class="search-page__toggle">
-            <input type="checkbox" [checked]="saveAlert()" (change)="toggleAlert()" />
-            {{ 'searchPage.alertMe' | translate }}
-          </label>
-          <button type="submit" class="btn">{{ 'searchPage.save' | translate }}</button>
-          @if (saved()) {
-            <span role="status">{{ 'searchPage.saved' | translate }}</span>
-          }
-        </form>
+        @if (at.answer.total.value > each) {
+          <base-pager [page]="page()" [pageSize]="each" [total]="at.answer.total.value" [about]="at.answer.total.kind === 'at_least'" (pageChange)="page.set($event)" />
+        }
       </div>
     </div>
+  } @else {
+    <base-message kind="loading" />
   }
 </section>
+
+@if (saving()) {
+  <base-modal testId="keep-search" [open]="true" [heading]="'searchPage.keep' | translate" (closed)="saving.set(false)">
+    <form id="keep-search" class="field-stack" (submit)="$event.preventDefault(); save()">
+      <base-outcome [work]="work" />
+      <label class="field"><span>{{ 'searchPage.name' | translate }}</span>
+        <input type="text" required dir="auto" data-testid="keep-name" [value]="name()" (input)="name.set($any($event.target).value)" /></label>
+      <label class="checkbox-row"><input type="checkbox" data-testid="keep-tells" [checked]="tells()" (change)="tells.set($any($event.target).checked)" />{{ 'searchPage.tellMe' | translate }}</label>
+    </form>
+    <ng-container modalActions>
+      <button type="button" class="btn" (click)="saving.set(false)">{{ 'work.keep' | translate }}</button>
+      <button type="submit" form="keep-search" class="btn btn-primary" [disabled]="work.busy() || !name().trim()">{{ 'searchPage.save' | translate }}</button>
+    </ng-container>
+  </base-modal>
+}

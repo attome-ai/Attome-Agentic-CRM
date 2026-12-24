@@ -1,53 +1,14 @@
 <xrm-base-form [form]="this" [formGroup]="form()" idPrefix="ai-capability-pack">
-  <div xrmOperations>
-    <!-- Header copy, stated once and plainly: what a pack is, and the four
-         things it can never do. -->
-    <div class="pack-notice" role="note">
-      <i class="las la-layer-group" aria-hidden="true"></i>
-      <div>
-        <strong>{{ 'formPages.aCapabilityPackIsConfigurationThat' | translate }}</strong>
-        <p>
-          {{ 'formPages.itCannotRaiseASessionsRisk' | translate }}
-        </p>
-      </div>
-    </div>
-  </div>
-
-  <ng-template xrmTab="general">
-    <section class="xf-section">
-      <div class="xf-section-header">
-        <div class="xf-section-icon"><i class="las la-list-alt" aria-hidden="true"></i></div>
-        <div class="xf-section-meta"><h2 class="xf-section-title">{{ 'formPages.identity' | translate }}</h2></div>
-      </div>
-      <div class="xf-section-body">
-        <div class="xf-grid-2">
-          @for (field of fieldsIn(['name', 'description']); track field.id) {
-            <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
-          }
+  <ng-template xrmTab="details">
+    <xrm-form-section [form]="this" heading="aiPackForm.about" [names]="['name', 'description']" />
+    @if (hasCtrl('action_ids')) {
+      <section class="xf-section">
+        <div class="xf-section-header"><h2 class="xf-section-title">{{ 'aiPackForm.actions' | translate }}</h2></div>
+        <div class="xf-section-body field-stack">
+          <p class="hint">{{ 'aiPackForm.actionsHint' | translate }}</p>
+          <xrm-capability-picker [actions]="actions()" [loaded]="catalogueLoaded()" [selected]="selectedIds()" [disabled]="isDisabled('action_ids')" (selectionChange)="onSelectionChange($event)" />
         </div>
-      </div>
-    </section>
-
-    <section class="xf-section">
-      <div class="xf-section-header">
-        <div class="xf-section-icon"><i class="las la-shield-alt" aria-hidden="true"></i></div>
-        <div class="xf-section-meta">
-          <h2 class="xf-section-title">{{ 'formPages.actionIdsGrantedByThisPack' | translate }}</h2>
-          <p class="xf-section-desc">
-            {{ 'formPages.tickedIdsAreStoredAsA' | translate }}
-          </p>
-        </div>
-      </div>
-      <div class="xf-section-body">
-        @if (hasCtrl('action_ids')) {
-          <xrm-capability-picker
-            [actions]="actions()"
-            [loaded]="catalogueLoaded()"
-            [selected]="selectedIds()"
-            idPrefix="pack-actions"
-            (selectionChange)="onSelectionChange($event)" />
-        }
-      </div>
-    </section>
+      </section>
+    }
   </ng-template>
 </xrm-base-form>

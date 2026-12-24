@@ -64,12 +64,32 @@ describe('CommandPaletteComponent', () => {
     const { type, lines, groups, press, go, el, search } = await create(() => of({ items: [hit('account', 'a7', 'Accra Trading')], degraded: [] }));
     type('acc');
     expect(search.mock.lastCall?.[0]).toBe('acc');
-    expect(groups()).toEqual(['shell.palettePages', 'Accounts']);
-    expect(lines()).toEqual(['Accounts', 'Accra Trading']);
+    expect(groups()).toEqual(['shell.palettePages', 'Accounts', '']);
+    expect(lines()).toEqual(['Accounts', 'Accra Trading', 'shell.paletteAll acc']);
     press('ArrowDown');
     expect(el.querySelector('input')?.getAttribute('aria-activedescendant')).toBe('pal-1');
     press('Enter');
     expect(go).toHaveBeenCalledWith(['/xrm', 'entity', 'account', 'form'], { queryParams: { id: 'a7' } });
+  });
+
+  it('leads to the page with every result, when something was found', async () => {
+    let items = [hit('account', 'a7', 'Najd Trading')];
+    const { type, press, go, lines } = await create(() => of({ items, degraded: [] }));
+    type('najd');
+    press('ArrowUp');
+    press('Enter');
+    expect(go).toHaveBeenCalledWith(['/xrm/search'], { queryParams: { q: 'najd' } });
+    items = [];
+    TestBed.inject(CommandRegistry).openPalette();
+    TestBed.tick();
+    type('nobody');
+    expect(lines()).toEqual([]);
+  });
+
+  it('says when only a similar spelling was found', async () => {
+    const { type, el } = await create(() => of({ items: [{ ...hit('account', 'a7', 'Zenith'), matched_legs: ['R5.fuzzy'] }], degraded: [] }));
+    type('zenth');
+    expect(el.textContent).toContain('omniSearch.relaxed');
   });
 
   it('goes round at either end of the list', async () => {
@@ -128,6 +148,6 @@ describe('CommandPaletteComponent', () => {
     answer = () => of({ items: [hit('account', 'a1', 'Zzz Ltd')], degraded: [] });
     el.querySelector<HTMLElement>('[data-testid="try-again"]')!.click();
     settle();
-    expect(lines()).toEqual(['Zzz Ltd']);
+    expect(lines()).toEqual(['Zzz Ltd', 'shell.paletteAll zzz']);
   });
 });

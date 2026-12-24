@@ -1,141 +1,163 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { LangService } from '@attome/base';
-import { of } from 'rxjs';
+import { apiErrorOf } from '@attome/base';
+import { PagerComponent, PickListComponent } from '@attome/base/ui';
+import { MenuService } from '@attome/xrm/core/admin/data';
+import { EntityService } from '@attome/xrm/core/entity/data';
+import { NEVER, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  SearchPageComponent,
-  countedGroups,
-  pushRecent,
-  urlAtPage,
-  withEntityFilter,
-} from './search-page.component';
-import { AskingSearchResponse, SearchHit, SearchPageService } from './services/search-page.service';
 
-function hit(entity: string, title: string): SearchHit {
-  return {
-    entity_logicalname: entity,
-    record_id: crypto.randomUUID(),
-    title,
-    subtitle: null,
-    score: 1,
-    matched_legs: ['R3.lexical'],
-  } as SearchHit;
-}
+import { testChoice } from '../testing/list';
+import { openInTest } from '../testing/page';
+import { pageProviders } from '../testing/page-providers';
+import { SearchPageComponent, inType } from './search-page.component';
+import type { SearchAnswer, SearchHit } from './services/search-page.service';
 
-function response(over: Partial<AskingSearchResponse> = {}): AskingSearchResponse {
-  return {
-    items: [hit('account', 'Al-Faisal Trading'), hit('contact', 'Sara Al-Faisal'), hit('account', 'Faisal Holding')],
-    total: { kind: 'exact', value: 3 },
-    page: 1,
-    page_size: 50,
-    has_more: false,
-    route: 'lexical',
-    degraded: [],
-    facets: {
-      entity: [{ value: 'account', count: 7 }, { value: 'contact', count: 1 }],
-      owner: [],
-      modified_month: [{ value: '2026-10', count: 8 }],
-    },
-    ...over,
-  } as AskingSearchResponse;
-}
+const hit = (entity: string, id: string, title: string | null, more: Partial<SearchHit> = {}): SearchHit =>
+  ({ entity_logicalname: entity, record_id: id, title, subtitle: null, score: 1, matched_legs: ['R3.lexical'], explain: null, page: null, ...more });
+const counts = (...entities: [string, number][]) => ({ entity: entities.map(([value, count]) => ({ value, count })), owner: [], modified_month: [] });
+const FOUND = {
+  items: [hit('account', 'a1', 'Al-Faisal Trading', { subtitle: 'Riyadh' }), hit('contact', 'c1', 'Sara Al-Faisal'), hit('account', 'a2', null)],
+  total: { kind: 'exact', value: 8 }, page: 1, page_size: 50, has_more: false, route: 'hybrid', degraded: [], limited: false, facets: counts(['account', 7], ['contact', 1]),
+} as unknown as SearchAnswer;
 
-describe('urlAtPage', () => {
-  it('opens a file at a page, replacing any fragment', () => {
-    expect(urlAtPage('https://files.example/a.pdf?sig=1', 3)).toBe('https://files.example/a.pdf?sig=1#page=3');
-    expect(urlAtPage('https://files.example/a.pdf#page=1', 7)).toBe('https://files.example/a.pdf#page=7');
-  });
-});
+describe('the search page', () => {
+  beforeEach(() => localStorage.clear());
 
-describe('SearchPageComponent', () => {
-  let api: { search: ReturnType<typeof vi.fn>; saveSearch: ReturnType<typeof vi.fn> };
-
-  beforeEach(() => {
-    try { localStorage.clear(); } catch { /* blocked storage */ }
-    api = { search: vi.fn(() => of(response())), saveSearch: vi.fn(() => of({})) };
-    TestBed.configureTestingModule({
-      imports: [SearchPageComponent],
-      providers: [
-        provideRouter([]),
-        { provide: SearchPageService, useValue: api },
-        { provide: LangService, useValue: { translate: (key: string) => key } },
-      ],
-    });
-  });
-
-  function mount() {
-    const fixture = TestBed.createComponent(SearchPageComponent);
-    fixture.detectChanges();
-    return fixture;
+  function setUp(answer: (query: Record<string, string>) => unknown = () => FOUND) {
+    const api = {
+      get: vi.fn((path: string, query?: Record<string, string>) => {
+        if (path === '/api/v1/search') { const what = answer(query ?? {}); return what instanceof Error ? throwError(() => what) : of(what); }
+        return path.endsWith('/download-url') ? of({ download_url: 'https://files.example/a.pdf#page=1' }) : NEVER;
+      }),
+      post: vi.fn(() => of({})),
+    };
+    const list = vi.fn(() => of({ data: [{ id: 's1', data: { name: 'Late orders', query_text: 'order late' } }] }));
+    TestBed.configureTestingModule({ providers: [
+      ...pageProviders(api),
+      { provide: EntityService, useValue: { list, getSchema: () => of({ fields: [testChoice('status', ['open', 'closed'])], allowed_actions: [] }) } },
+      { provide: MenuService, useValue: { pages: () => [{ route: '/xrm/entity/account/list', icon: 'las la-building' }], offers: () => true, listName: (entity: string) => (entity === 'account' ? 'Accounts' : null) } },
+    ] });
+    const asked = () => api.get.mock.calls.filter(([path]) => path === '/api/v1/search').map(([, query]) => query);
+    return { api, list, asked };
   }
 
-  function type(fixture: ReturnType<typeof mount>, q: string): void {
-    const input = fixture.nativeElement.querySelector('.search-page__input') as HTMLInputElement;
-    input.value = q;
-    input.dispatchEvent(new Event('input'));
-    fixture.componentInstance.run();
-    fixture.detectChanges();
-  }
-
-  it('groups results by entity', () => {
-    const fixture = mount();
-    type(fixture, 'faisal');
-    const groups = Array.from(fixture.nativeElement.querySelectorAll('[data-group]')) as HTMLElement[];
-    expect(groups.map(g => g.querySelector('[data-group-entity]')?.textContent?.trim())).toEqual(['account', 'contact']);
-    // The count is the facet's, over every result, not this page's two.
-    expect(groups[0].querySelector('[data-group-count]')?.textContent?.trim()).toBe('7');
-    expect(groups[0].querySelectorAll('.search-page__hit').length).toBe(2);
-    expect(api.search).toHaveBeenCalledWith('faisal', { ask: false, explain: false, pageSize: 50 });
+  it('offers saved and recent searches while nothing is searched for', async () => {
+    localStorage.setItem('attome-search-recent', '["faisal"]');
+    const { asked } = setUp();
+    const page = await openInTest(SearchPageComponent);
+    expect(asked()).toEqual([]);
+    expect(page.text('[data-testid="recent-searches"] ul')).toBe('faisal');
+    expect(page.text('[data-testid="kept-searches"] ul')).toBe('Late ordersorder late');
+    expect(page.has('[data-testid="search-keep"]')).toBe(false);
+    await page.press('[data-testid="search-forget"]');
+    expect(page.has('[data-testid="recent-searches"]')).toBe(false);
+    expect(localStorage.getItem('attome-search-recent')).toBe('[]');
   });
 
-  it('filters by an entity facet and clears it again', () => {
-    const fixture = mount();
-    type(fixture, 'faisal');
-    const facet = fixture.nativeElement.querySelector('[data-facet-entity]') as HTMLButtonElement;
-    facet.click();
-    expect(api.search).toHaveBeenLastCalledWith('faisal entity:account', expect.anything());
-    fixture.detectChanges();
-    (fixture.nativeElement.querySelector('[data-facet-entity]') as HTMLButtonElement).click();
-    expect(api.search).toHaveBeenLastCalledWith('faisal', expect.anything());
+  it('keeps the words in the address', async () => {
+    setUp();
+    const page = await openInTest(SearchPageComponent);
+    await page.type('[data-testid="search-words"]', ' faisal ');
+    page.find('[data-testid="search-ask"]').click();
+    await page.submit('[data-testid="search-form"]');
+    expect(page.navigate.mock.lastCall?.[1]?.queryParams).toEqual({ q: 'faisal', type: null, ask: '1' });
   });
 
-  it('shows the parsed filter and the direct answer in ask mode', () => {
-    api.search.mockReturnValue(of(response({
-      ask: {
-        status: 'parsed',
-        filter: { entity: 'service_case', where: { kind: 'compare', field: 'status', op: 'eq', value: 'open' } },
-        answer: { answer: 'Two cases are open.', citations: [{ entity: 'service_case', record_id: crypto.randomUUID(), title: 'Late delivery' }] },
-      },
-    })));
-    const fixture = mount();
-    fixture.componentInstance.toggleAsk();
-    type(fixture, 'how many open complaints?');
-    expect(api.search).toHaveBeenCalledWith('how many open complaints?', expect.objectContaining({ ask: true }));
-    expect(fixture.nativeElement.querySelector('[data-filter]')?.textContent).toContain('service_case');
-    expect(fixture.nativeElement.querySelector('[data-answer]')?.textContent).toContain('Two cases are open.');
+  it('shows the results by record type, with how many there are of each', async () => {
+    const { asked } = setUp();
+    const page = await openInTest(SearchPageComponent, { q: 'faisal' });
+    expect(asked()).toEqual([expect.objectContaining({ q: 'faisal', page: '1', page_size: '50', facets: 'true' })]);
+    expect(asked()[0]).not.toHaveProperty('mode');
+    expect([...page.page.querySelectorAll('[data-group] h2')].map(one => one.textContent?.trim())).toEqual(['Accounts7', 'contact1']);
+    expect(page.text('[data-hit="a1"]')).toContain('Al-Faisal Trading');
+    expect(page.text('[data-hit="a1"] .row-note')).toBe('Riyadh');
+    expect(page.text('[data-hit="a2"]')).toContain('names.unnamed');
+    expect(page.find<HTMLAnchorElement>('[data-hit="c1"] a').getAttribute('href')).toBe('/xrm/entity/contact/form?id=c1');
+    expect(page.has('[data-testid="search-closest"]')).toBe(false);
+    // What was found is offered again the next time.
+    expect(localStorage.getItem('attome-search-recent')).toBe('["faisal"]');
   });
 
-  it('keeps recent searches, newest first, once each', () => {
-    expect(pushRecent(['a', 'b'], 'b')).toEqual(['b', 'a']);
-    expect(pushRecent([], '  ')).toEqual([]);
-    expect(pushRecent(['1', '2', '3', '4', '5', '6', '7', '8'], 'new')).toHaveLength(8);
+  it('narrows to one record type and keeps the others on offer', async () => {
+    const { asked } = setUp(query => (query['q'].includes('entity:') ? { ...FOUND, items: [hit('contact', 'c1', 'Sara Al-Faisal')], facets: counts(['contact', 1]) } : FOUND));
+    const page = await openInTest(SearchPageComponent, { q: 'faisal' });
+    page.part(PickListComponent).picked.emit('contact');
+    expect(page.navigate.mock.lastCall?.[1]?.queryParams).toEqual({ type: 'contact' });
+    await page.give({ type: 'contact' });
+    expect(asked().at(-1)).toMatchObject({ q: 'faisal entity:contact' });
+    expect(page.part(PickListComponent).items().map(one => `${one.name} ${one.count}`)).toEqual(['searchPage.everything 8', 'Accounts 7', 'contact 1']);
   });
 
-  it('replaces an entity filter in the query', () => {
-    expect(withEntityFilter('acme entity:contact', 'account')).toBe('acme entity:account');
-    expect(withEntityFilter('acme type:account', null)).toBe('acme');
-    expect(countedGroups([hit('account', 'x')], undefined)[0].count).toBe(1);
+  it('turns the page when there is more than one', async () => {
+    const { asked } = setUp(() => ({ ...FOUND, total: { kind: 'at_least', value: 500 } }));
+    const page = await openInTest(SearchPageComponent, { q: 'faisal' });
+    const pager = page.part(PagerComponent);
+    expect([pager.total(), pager.about()]).toEqual([500, true]);
+    pager.pageChange.emit(2);
+    await page.settle();
+    expect(asked().at(-1)).toMatchObject({ page: '2' });
+    // Other words begin at the first page again.
+    await page.give({ q: 'sara' });
+    expect(asked().at(-1)).toMatchObject({ q: 'sara', page: '1' });
   });
 
-  it('saves the search with its alert', () => {
-    const fixture = mount();
-    type(fixture, 'faisal');
-    const name = fixture.nativeElement.querySelector('.search-page__save input[type=text]') as HTMLInputElement;
-    name.value = 'Faisal';
-    name.dispatchEvent(new Event('input'));
-    fixture.componentInstance.toggleAlert();
-    fixture.componentInstance.saveSearch();
-    expect(api.saveSearch).toHaveBeenCalledWith('Faisal', 'faisal', true);
+  it('says how a question was read, and answers it with its sources', async () => {
+    const { asked } = setUp(() => ({ ...FOUND, facets: null, ask: {
+      status: 'parsed', filter: { entity: 'account', where: { kind: 'and', all: [{ kind: 'compare', field: 'status', op: 'eq', value: 'open' }, { kind: 'or', any: [] }] } },
+      answer: { answer: 'Two are open.', citations: [{ entity: 'account', record_id: 'a1', title: 'Al-Faisal Trading' }] },
+    } }));
+    const page = await openInTest(SearchPageComponent, { q: 'how many are open', ask: '1' });
+    expect(asked()[0]).toMatchObject({ mode: 'ask' });
+    expect(page.text('[data-testid="search-answer"]')).toContain('Two are open.');
+    expect(page.find('[data-testid="search-answer"] a').getAttribute('href')).toBe('/xrm/entity/account/form?id=a1');
+    const read = [...page.page.querySelectorAll('[data-testid="search-read-as"] li')].map(one => one.textContent?.trim());
+    expect(read).toHaveLength(3);
+    expect(read[0]).toBe('Accounts');
+    expect(read[1]).toContain('Open');
+    expect(read[2]).toBe('searchPage.readMore');
+  });
+
+  it('says so when a question could not be read, or only something alike was found', async () => {
+    setUp(() => ({ ...FOUND, items: [hit('account', 'a1', 'Zenith', { matched_legs: ['R5.fuzzy'] })], ask: { status: 'declined', filter: null, answer: null } }));
+    const page = await openInTest(SearchPageComponent, { q: 'zenth', ask: '1' });
+    expect(page.text('[data-testid="search-answer"]')).toBe('searchPage.askDeclined');
+    expect(page.has('[data-testid="search-closest"]')).toBe(true);
+  });
+
+  it('says in words that nothing was found, and that it failed', async () => {
+    let answer: unknown = { ...FOUND, items: [], total: { kind: 'exact', value: 0 }, facets: counts() };
+    setUp(() => answer);
+    const page = await openInTest(SearchPageComponent, { q: 'nobody' });
+    expect(page.text('base-message')).toContain('searchPage.none');
+    answer = Object.assign(new Error('x'), apiErrorOf(503, { error: 'unavailable', message: 'x' }, null));
+    await page.give({ q: 'somebody' });
+    expect(page.text('base-message')).toContain('words for the error');
+  });
+
+  it('opens a file at the page the words stand on', async () => {
+    setUp(() => ({ ...FOUND, items: [hit('attome_document', 'd1', 'Contract.pdf', { page: 12 })], facets: counts(['attome_document', 1]) }));
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const page = await openInTest(SearchPageComponent, { q: 'penalty' });
+    await page.press('[data-hit="d1"] button');
+    expect(open).toHaveBeenCalledWith('https://files.example/a.pdf#page=12', '_blank', 'noopener');
+    open.mockRestore();
+  });
+
+  it('saves a search as it is narrowed, and tells of new results', async () => {
+    const { api } = setUp();
+    const page = await openInTest(SearchPageComponent, { q: 'faisal', type: 'account' });
+    await page.press('[data-testid="search-keep"]');
+    expect(page.find<HTMLInputElement>('[data-testid="keep-name"]').value).toBe('faisal');
+    await page.type('[data-testid="keep-name"]', 'Faisal companies');
+    page.find('[data-testid="keep-tells"]').click();
+    await page.submit('#keep-search');
+    expect(api.post.mock.calls[0].slice(0, 2)).toEqual(['/api/v1/saved_search', { name: 'Faisal companies', query_text: 'faisal entity:account', alert_enabled: true }]);
+    expect(page.has('#keep-search')).toBe(false);
+    expect(page.text('[data-done]')).toBe('searchPage.saved');
+  });
+
+  it('puts the chosen type in place of one written in the words', () => {
+    expect(inType('acme entity:contact', 'account')).toBe('acme entity:account');
+    expect(inType('acme type:contact', '')).toBe('acme type:contact');
   });
 });

@@ -28,7 +28,7 @@ interface PaletteItem {
 
 interface PaletteGroup {
   id: string;
-  /** Empty for the line that offers to ask the copilot. */
+  /** Empty for a line that stands alone: asking the copilot, every result. */
   name: string;
   items: (PaletteItem & { at: number })[];
 }
@@ -110,6 +110,7 @@ export class CommandPaletteComponent {
         add('here', 'shell.paletteHere', commands.filter(c => c.context));
         add('pages', 'shell.palettePages', this.pagesNamed(words));
         for (const group of this.records()) groups.push(group);
+        if (this.hits().length) add('all', '', [this.everything(text)]);
         add('commands', 'shell.paletteCommands', commands.filter(c => !c.context).slice(0, MAX_COMMANDS));
       } else {
         for (const group of this.records()) groups.push(group);
@@ -265,6 +266,14 @@ export class CommandPaletteComponent {
     return {
       id: 'cmd:copilot.ask', name: this.lang.translate('shell.paletteAsk', { text }),
       note: this.lang.translate('shell.paletteAskSub'), icon: 'las la-robot', run: () => this.asked.emit(text),
+    };
+  }
+
+  /** Leads from the best ten to the page with every result. */
+  private everything(text: string): PaletteItem {
+    return {
+      id: 'cmd:search.all', name: this.lang.translate('shell.paletteAll', { text }), note: '', icon: 'las la-search',
+      run: () => void this.router.navigate(['/xrm/search'], { queryParams: { q: text } }),
     };
   }
 

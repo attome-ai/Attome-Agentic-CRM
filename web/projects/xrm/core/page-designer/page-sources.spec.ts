@@ -25,7 +25,7 @@ describe('what a page can name', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({ providers: [
       PageSources,
-      ...menuProviders(TEST_MENU, { getAllPages: vi.fn(() => of([
+      ...menuProviders(TEST_MENU, { get: vi.fn(() => of({ items: [{ id: 'crm.lead.score' }] })), getAllPages: vi.fn(() => of([
         { id: 'f1', name: 'Welcome', is_active: true, published_version: 2 }, { id: 'f2', name: 'Draft', is_active: true, published_version: null }, { id: 'f3', name: 'Old', is_active: false, published_version: 1 },
       ])) }),
       { provide: AdminService, useValue: { getSidebar: () => of(TEST_MENU), listEntities: () => of([
@@ -33,7 +33,6 @@ describe('what a page can name', () => {
       ]) } },
       { provide: ModelService, useValue: {
         all: (kind: string) => of(kind === 'page' ? pages : [{ id: 'c1', name: 'gauge', title: 'Credit gauge', published: true }, { id: 'c2', name: 'x', title: 'Later', published: false }]),
-        actions: () => of({ items: [{ id: 'crm.lead.score', description: '', risk: 'low' }] }),
       } },
       { provide: ViewAdminService, useValue: { list: () => of([
         view('v1', 'Won deals'), view('v2', 'My own', { scope: 'personal' }), view('v3', 'Deals (Related)'), view('v4', 'Old', { is_active: false }), view('v5', 'All deals'),

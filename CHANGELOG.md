@@ -68,6 +68,11 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `ChangesetRefusalCode`: any refusal that starts with a code carries it in `ApiError.code`. The parts and services
   of the old security, integration client, webhook, WhatsApp, web portal and audit search pages are no longer
   exported from `@attome/xrm`.
+- The search page is `/xrm/search` (was `/xrm/admin/search`); its words, record type and way of reading stand in
+  the address (`?q=&type=&ask=1`). `@attome/xrm/search` no longer exports `formatTotal`, `matchQuality`,
+  `MatchQuality` and `SearchTotal`, and `SearchAnswer` takes the place of `AskingSearchResponse`.
+- The agent designer's component is exported from `@attome/xrm/ai` (was `@attome/xrm/model`). The parts of the old
+  AI pages are no longer exported from `@attome/xrm/ai`.
 - Configuration has one way in, the changeset engine; the bundle apply path is gone. Removed: `POST /api/v1/admin/metadata/import`, `/api/v1/admin/metadata/bundles*` (ledger, rollback) and the Bundles screen, `attome config diff|rollback`, and `attome promote`'s two-step bundle and draft import. Use `POST /api/v1/admin/metadata/changesets/from-configuration`, `/changesets/apply` and `/changesets/undo`, or `attome promote`, `attome promote undo` and `attome config push`. Packages install through `POST /api/v1/admin/packages/install`; `packages/{id}/uninstall` takes a `backup_ref`. `ChangeKind` `bundle` is now `changeset`.
 - On the production profile a changeset apply names a backup the server knows (`POST /api/v1/admin/metadata/backups`): `backup_ref` is its id, and it is checked, not only present. Blocking customer tests always run there, and a plan is refused once the configuration changed after it.
 - `platform-bundles/` is gone: `changesets/platform/*.json` is the one place the platform's own metadata is written.
@@ -99,6 +104,14 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `attome_metric.certify`.
 
 ### Added
+- A search page with every result (`/xrm/search`, also from the last line of the quick search): results by record
+  type, recent and saved searches, and a question answered with its sources. Search settings say how search is doing
+  and set up one record type in a panel, with fixed results chosen by name.
+- AI status, switches, spend, live sessions, performance, work share and governance have new pages: what an agent
+  did reads as sentences instead of codes, an agent, a tool or a whole place can be switched off on one page, and
+  every figure opens what stands behind it. The agent designer tests an agent beside its instructions.
+- Knowledge gaps, coverage and drafts lead to the article to write, name the article that answers a question and say
+  whether articles are also found by their meaning.
 - Access levels, roles, permission sets, role conflicts, role templates, field profiles, sign-in providers,
   sessions, two-step sign-in, access reviews and record shares have new pages: what a role may do stands in one
   table in words ("sees every record, changes their own"), an access review can be started, and a feature that is
@@ -1135,6 +1148,13 @@ that makes it; the release gate's contract step refuses a release that breaks th
   so; every one of them used to read "Someone else changed this first".
 - An end date holds through the chosen day, for roles, permission sets, integration clients and access reviews.
 - A data domain could not be deleted.
+- Saving a record type's search settings reset its order, its age limit and the comparing of files and pictures,
+  because the page sent the fields only; a type that was never set up could not be set up there at all. Results
+  found by their meaning were called "closest spellings".
+- The agent designer lost an agent's largest discount, kept a policy or model that was cleared, and said "Saved"
+  beside a later error. Nobody could choose the policy of an agent in its form, and an AI model's form left out
+  its base model, its pinned version and the limits for its drift.
+- A second state model that is not in use yet can be added beside the one in use.
 - Names instead of ids, code names and technical messages on every page that was rewritten: people, records,
   record types, fields, choices, states and what the server answers.
 - Dashboards: a hidden page was shown to everybody; most page settings had no effect; a dashboard changed

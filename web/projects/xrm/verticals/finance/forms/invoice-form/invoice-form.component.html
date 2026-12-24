@@ -93,7 +93,7 @@
     }
     @if (collectionsPanel(); as m) {
       @if (id(); as invoiceId) {
-        <ng-container *ngComponentOutlet="m.AiCollectionsPanelComponent; inputs: { invoiceId: invoiceId }" />
+        <ng-container *ngComponentOutlet="m.AiCollectionsPanelComponent; inputs: { invoiceId, currency: recordValue()['currency'] }" />
       }
     }
   </ng-template>

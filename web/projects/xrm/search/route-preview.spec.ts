@@ -45,64 +45,52 @@ describe('normalizeAr', () => {
 
 describe('predictRoute', () => {
   it('Rule 1 — an identifier routes exact, for either audience', () => {
-    expect(predictRoute('INV-9001', 'human').route).toBe('exact');
-    expect(predictRoute('2024AB77', 'agent').route).toBe('exact');
+    expect(predictRoute('INV-9001', 'human')).toBe('exact');
+    expect(predictRoute('2024AB77', 'agent')).toBe('exact');
     // Four or more digits and nothing else also counts.
-    expect(predictRoute('9001', 'human').route).toBe('exact');
+    expect(predictRoute('9001', 'human')).toBe('exact');
     // Arabic-Indic digits reach the same rule, because normalization runs first.
-    expect(predictRoute('٩٠٠١', 'human').route).toBe('exact');
+    expect(predictRoute('٩٠٠١', 'human')).toBe('exact');
   });
 
   it('Rule 1 — a bare word is not an identifier, digits are what make one', () => {
-    expect(predictRoute('acme', 'agent').route).not.toBe('exact');
+    expect(predictRoute('acme', 'agent')).not.toBe('exact');
     // Fewer than four digits with nothing else is not an identifier either.
-    expect(predictRoute('900', 'agent').route).not.toBe('exact');
+    expect(predictRoute('900', 'agent')).not.toBe('exact');
   });
 
   it('Rule 2 — quoting wins over the identifier test', () => {
-    expect(predictRoute('"acme trading"', 'human').route).toBe('phrase');
-    expect(predictRoute('"INV-9001"', 'human').route).toBe('phrase');
+    expect(predictRoute('"acme trading"', 'human')).toBe('phrase');
+    expect(predictRoute('"INV-9001"', 'human')).toBe('phrase');
   });
 
   it('Rule 3 — one or two name tokens route to name lookup, for humans only', () => {
-    expect(predictRoute('acme', 'human').route).toBe('name_lookup');
-    expect(predictRoute('acme trading', 'human').route).toBe('name_lookup');
+    expect(predictRoute('acme', 'human')).toBe('name_lookup');
+    expect(predictRoute('acme trading', 'human')).toBe('name_lookup');
     // The one place the audiences genuinely differ: an agent that emitted two
     // words composed them as content and must not get prefix semantics.
-    expect(predictRoute('acme trading', 'agent').route).toBe('hybrid');
+    expect(predictRoute('acme trading', 'agent')).toBe('hybrid');
   });
 
   it('Rule 4 — arithmetic language routes to a hint rather than retrieval', () => {
-    expect(predictRoute('how many invoices are open', 'agent').route).toBe('aggregation');
-    expect(predictRoute('total of unpaid invoices', 'human').route).toBe('aggregation');
-    expect(predictRoute('كم عدد الفواتير المفتوحة', 'agent').route).toBe('aggregation');
+    expect(predictRoute('how many invoices are open', 'agent')).toBe('aggregation');
+    expect(predictRoute('total of unpaid invoices', 'human')).toBe('aggregation');
+    expect(predictRoute('كم عدد الفواتير المفتوحة', 'agent')).toBe('aggregation');
   });
 
   it('Rule 4 — Arabic markers match after normalization, not before', () => {
     // Same phrase carrying tashkeel: the marker only matches once the
     // diacritics are stripped, which is exactly what the backend does too.
-    expect(predictRoute('كَم عَدَد الفواتير', 'agent').route).toBe('aggregation');
+    expect(predictRoute('كَم عَدَد الفواتير', 'agent')).toBe('aggregation');
   });
 
   it('Rule 5 — everything else is hybrid', () => {
-    expect(predictRoute('wholesale electronics distributor', 'human').route).toBe('hybrid');
-    expect(predictRoute('invoice', 'agent').route).toBe('hybrid');
+    expect(predictRoute('wholesale electronics distributor', 'human')).toBe('hybrid');
+    expect(predictRoute('invoice', 'agent')).toBe('hybrid');
   });
 
   it('an empty or whitespace-only query is hybrid, never a crash', () => {
-    expect(predictRoute('', 'human').route).toBe('hybrid');
-    expect(predictRoute('    ', 'agent').route).toBe('hybrid');
-  });
-
-  it('reports the rule that decided, so a mismatch is diagnosable', () => {
-    expect(predictRoute('INV-9001', 'human').rule).toContain('Rule 1');
-    expect(predictRoute('"acme"', 'human').rule).toContain('Rule 2');
-    expect(predictRoute('acme', 'human').rule).toContain('Rule 3');
-    expect(predictRoute('how many', 'human').rule).toContain('Rule 4');
-    expect(predictRoute('a b c', 'human').rule).toContain('Rule 5');
-  });
-
-  it('exposes the normalized query the rules actually saw', () => {
-    expect(predictRoute('  أحمد  ', 'human').normalized).toBe('احمد');
+    expect(predictRoute('', 'human')).toBe('hybrid');
+    expect(predictRoute('    ', 'agent')).toBe('hybrid');
   });
 });

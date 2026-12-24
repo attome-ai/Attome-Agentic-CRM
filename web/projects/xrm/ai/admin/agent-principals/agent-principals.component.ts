@@ -1,227 +1,193 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { ApiError, AuthService, LangService, SdkService, TranslatePipe } from '@attome/base';
-import type { Observable } from 'rxjs';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { AuthService, LangService, SdkService, TranslatePipe } from '@attome/base';
+import {
+  CellDirective, type DataColumn, DataTableComponent, MenuComponent, ModalComponent, OutcomeComponent, PageHeaderComponent, RowActionsDirective, SecretOnceComponent, StatusComponent, type Tone, pageWork,
+} from '@attome/base/ui';
+import { RecordPickerComponent, TypesPickerComponent } from '@attome/xrm/core/entity/pickers';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { EntityNames, PERSON, RecordNames } from '@attome/xrm/core/shipped-names';
 
-/** One agent principal (`GET /api/v1/admin/agents`, AH3-T4). */
+import { AskReasonComponent } from '../../ask-reason.component';
+
+/** An agent with an account of its own (`GET /api/v1/admin/agents`). */
 export interface AgentPrincipal {
+  /** Also the id of its account. */
   id: string;
   name: string;
   sponsor_user_ref: string;
   lifecycle_state: 'active' | 'paused' | 'suspended' | 'revoked';
+  /** Somebody's words, or a code when the server stopped it itself. */
   state_reason: string | null;
+  /** `null` = every record type its roles allow. */
   entity_scope: string[] | null;
+  created_at: string;
   row_version: number;
 }
 
-interface Page<T> {
-  items: T[];
-}
+/** A key just made: its secret is in this answer only. */
+interface IssuedKey { public_key: string; secret: string }
 
-/** A key just issued: its secret is in this answer only. */
-export interface IssuedKey {
-  id: string;
-  name: string;
-  public_key: string;
-  secret: string;
-}
-
-/** `account, sales_order` as an entity scope; absent when blank. Pure. */
-export function scopeOf(text: string): string[] | undefined {
-  const entities = text.split(',').map(e => e.trim()).filter(e => e.length > 0);
-  return entities.length ? [...new Set(entities)] : undefined;
-}
-
-/** The lifecycle moves an agent in `state` offers. Pure. */
-export function movesFor(state: AgentPrincipal['lifecycle_state']): ('pause' | 'suspend' | 'resume' | 'revoke')[] {
-  switch (state) {
-    case 'active': return ['pause', 'suspend', 'revoke'];
-    case 'paused': return ['resume', 'suspend', 'revoke'];
-    case 'suspended': return ['resume', 'revoke'];
-    default: return [];
-  }
-}
+type Move = 'pause' | 'suspend' | 'resume' | 'revoke';
 
 const AGENTS = '/api/v1/admin/agents';
+const TONES: Record<AgentPrincipal['lifecycle_state'], Tone> = { active: 'good', paused: 'warning', suspended: 'danger', revoked: 'neutral' };
+const MOVES: Record<AgentPrincipal['lifecycle_state'], readonly Move[]> = { active: ['pause', 'suspend', 'revoke'], paused: ['resume', 'suspend', 'revoke'], suspended: ['resume', 'revoke'], revoked: [] };
+/** Why the server itself stopped one. */
+const OWN_REASONS = ['sponsor_lost', 'access review'];
 
-/**
- * AH3-T8 — Admin > AI > Agents: the deployment's agent principals. Make one
- * (the sponsor is the signed-in person unless another is named), see its
- * state and why, move it (pause, suspend, resume, revoke), name another
- * sponsor, and issue keys whose secret is shown once.
- */
+/** Agents that act under a name of their own: who answers for each, whether it may work, and its keys. */
 @Component({
   selector: 'xrm-agent-principals',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe],
-  styles: [`
-    .ap-grid { display: grid; gap: 1rem; }
-    .ap-card { border: 1px solid var(--color-border); border-radius: var(--radius); padding: 1rem; display: grid; gap: .5rem; }
-    .ap-row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-    .ap-badge { border-radius: var(--radius-round); padding-inline: .5rem; border: 1px solid currentColor; font-size: .85em; }
-    .ap-secret { font-family: monospace; word-break: break-all; }
-  `],
+  imports: [AskReasonComponent, CellDirective, DataTableComponent, MenuComponent, ModalComponent, OutcomeComponent, PageHeaderComponent, RecordPickerComponent, RouterLink, RowActionsDirective, SecretOnceComponent, StatusComponent, TranslatePipe, TypesPickerComponent],
   template: `
-    <section>
-      <header class="page-header">
-        <div>
-          <h2>{{ 'agentPrincipals.title' | translate }}</h2>
-          <p class="subtitle">{{ 'agentPrincipals.subtitle' | translate }}</p>
-        </div>
-      </header>
-      @if (error(); as e) { <p role="alert">{{ e }}</p> }
-      <div class="ap-grid">
-        <article class="ap-card" data-testid="ap-create">
-          <h3>{{ 'agentPrincipals.create' | translate }}</h3>
-          <label>{{ 'agentPrincipals.name' | translate }}
-            <input data-testid="ap-name" [ngModel]="name()" (ngModelChange)="name.set($event)" maxlength="200" />
-          </label>
-          <label>{{ 'agentPrincipals.sponsor' | translate }}
-            <input data-testid="ap-sponsor" [ngModel]="sponsor()" (ngModelChange)="sponsor.set($event)"
-                   [placeholder]="'agentPrincipals.sponsorDefault' | translate" />
-          </label>
-          <label>{{ 'agentPrincipals.scope' | translate }}
-            <input data-testid="ap-scope" [ngModel]="scope()" (ngModelChange)="scope.set($event)"
-                   [placeholder]="'agentPrincipals.scopeHint' | translate" />
-          </label>
-          <button type="button" data-testid="ap-create-button" (click)="create()" [disabled]="busy() || !name().trim()">
-            {{ 'agentPrincipals.createButton' | translate }}</button>
-        </article>
-
-        @if (issued(); as key) {
-          <article class="ap-card" data-testid="ap-secret" role="dialog" aria-modal="true">
-            <h3>{{ 'agentPrincipals.keyTitle' | translate }}</h3>
-            <p role="alert">{{ 'agentPrincipals.keyOnce' | translate }}</p>
-            <p class="ap-secret"><bdi dir="ltr">{{ key.secret }}</bdi></p>
-            <div class="ap-row">
-              <button type="button" data-testid="ap-copy" (click)="copy(key.secret)">{{ 'agentPrincipals.copy' | translate }}</button>
-              <button type="button" data-testid="ap-close" (click)="closeKey()">{{ 'agentPrincipals.close' | translate }}</button>
-            </div>
-          </article>
-        }
-
-        @for (a of agents(); track a.id) {
-          <article class="ap-card" [attr.data-agent]="a.id">
-            <div class="ap-row">
-              <h3>{{ a.name }}</h3>
-              <span class="ap-badge" [attr.data-state]="a.lifecycle_state">{{ 'agentPrincipals.state_' + a.lifecycle_state | translate }}</span>
-              @if (a.state_reason) { <span>{{ a.state_reason }}</span> }
-            </div>
-            <p>{{ 'agentPrincipals.sponsoredBy' | translate }} <bdi dir="ltr">{{ a.sponsor_user_ref }}</bdi></p>
-            @if (a.entity_scope?.length) {
-              <p>{{ 'agentPrincipals.scopeIs' | translate }} <bdi dir="ltr">{{ a.entity_scope.join(', ') }}</bdi></p>
-            }
-            <div class="ap-row">
-              @for (m of moves(a); track m) {
-                <button type="button" [attr.data-move]="m" (click)="move(a, m)" [disabled]="busy()">{{ 'agentPrincipals.move_' + m | translate }}</button>
-              }
-              @if (a.lifecycle_state === 'active') {
-                <button type="button" data-testid="ap-key" (click)="issueKey(a)" [disabled]="busy()">{{ 'agentPrincipals.issueKey' | translate }}</button>
-              }
-            </div>
-            @if (a.lifecycle_state !== 'revoked') {
-              <div class="ap-row">
-                <label>{{ 'agentPrincipals.newSponsor' | translate }}
-                  <input [attr.data-sponsor-for]="a.id" #newSponsor />
-                </label>
-                <button type="button" (click)="reassign(a, newSponsor.value)" [disabled]="busy() || !newSponsor.value.trim()">
-                  {{ 'agentPrincipals.reassign' | translate }}</button>
-              </div>
-            }
-          </article>
-        }
-        @if (!agents().length) { <p class="muted">{{ 'agentPrincipals.none' | translate }}</p> }
-      </div>
+    <section class="page-stack">
+      <base-page-header [heading]="'agentPrincipals.title' | translate" [lead]="'agentPrincipals.lead' | translate">
+        @if (found.value()?.length) { <button type="button" class="btn btn-primary" data-new (click)="start()">{{ 'agentPrincipals.add' | translate }}</button> }
+      </base-page-header>
+      @if (!panel()) { <base-outcome [work]="work" /> }
+      <base-data-table testId="agent-identities" sort="name" [columns]="columns()" [rows]="found.value()" [error]="found.error()" (retry)="reload()" [label]="'agentPrincipals.title' | translate"
+                       [emptyHeading]="'agentPrincipals.none' | translate" [emptyText]="'agentPrincipals.noneText' | translate">
+        <ng-template [baseCell]="found.value()" column="lifecycle_state" let-row>
+          <base-status [tone]="tones[row.lifecycle_state]" [label]="say('states.' + row.lifecycle_state)" />
+          @if (row.state_reason && row.lifecycle_state !== 'active') { <small class="cell-muted">{{ why(row.state_reason) }}</small> }
+        </ng-template>
+        <ng-template [baseRowActions]="found.value()" let-row>
+          @if (row.lifecycle_state !== 'revoked') {
+            <base-menu iconOnly icon="las la-ellipsis-h" buttonClass="icon-btn icon-btn-small" [label]="'ui.moreActions' | translate">
+              <a role="menuitem" routerLink="/xrm/admin/security/users" [queryParams]="{ id: row.id }">{{ 'agentPrincipals.access' | translate }}</a>
+              @if (row.lifecycle_state === 'active') { <button type="button" role="menuitem" data-key (click)="makeKey(row)">{{ 'agentPrincipals.key' | translate }}</button> }
+              <button type="button" role="menuitem" data-hand-over (click)="askWho(row)">{{ 'agentPrincipals.handOver' | translate }}</button>
+              <hr role="separator" />
+              @for (one of moves[row.lifecycle_state]; track one) { <button type="button" role="menuitem" [class.danger]="one === 'revoke'" [attr.data-move]="one" (click)="ask(row, one)">{{ 'agentPrincipals.move.' + one | translate }}</button> }
+            </base-menu>
+          }
+        </ng-template>
+        <button emptyAction type="button" class="btn btn-primary" data-new (click)="start()">{{ 'agentPrincipals.add' | translate }}</button>
+      </base-data-table>
     </section>
+
+    @switch (panel()) {
+      @case ('new') {
+        <base-modal side testId="agent-new" [open]="true" [heading]="'agentPrincipals.add' | translate" (closed)="close()">
+          <form id="agent-new-form" class="field-stack" (submit)="$event.preventDefault(); create()">
+            <base-outcome [work]="work" />
+            <label class="field"><span>{{ 'agentPrincipals.name' | translate }}</span><input type="text" required maxlength="200" data-name [value]="name()" (input)="name.set($any($event.target).value)" /></label>
+            <div class="field">
+              <label for="agent-sponsor">{{ 'agentPrincipals.sponsor' | translate }}</label>
+              <xrm-record-picker inputId="agent-sponsor" testId="agent-sponsor" required [(value)]="sponsor" />
+              <p class="hint">{{ 'agentPrincipals.sponsorHint' | translate }}</p>
+            </div>
+            <div class="field">
+              <label for="agent-types">{{ 'agentPrincipals.types' | translate }}</label>
+              <xrm-types-picker inputId="agent-types" testId="agent-types" [(names)]="types" />
+              <p class="hint">{{ 'agentPrincipals.typesHint' | translate }}</p>
+            </div>
+          </form>
+          <ng-container modalActions>
+            <button type="button" class="btn" (click)="close()">{{ 'work.keep' | translate }}</button>
+            <button type="submit" form="agent-new-form" class="btn btn-primary" data-save [disabled]="work.busy() || !name().trim() || !sponsor()">{{ 'agentPrincipals.add' | translate }}</button>
+          </ng-container>
+        </base-modal>
+      }
+      @case ('who') {
+        <base-modal testId="agent-who" [open]="true" [heading]="say('handOverTitle', { name: about()?.name ?? '' })" [lead]="'agentPrincipals.sponsorHint' | translate" (closed)="close()">
+          <form id="agent-who-form" class="field-stack" (submit)="$event.preventDefault(); handOver()">
+            <base-outcome [work]="work" />
+            <div class="field"><label for="agent-who">{{ 'agentPrincipals.sponsor' | translate }}</label><xrm-record-picker inputId="agent-who" testId="agent-who-person" required [(value)]="sponsor" /></div>
+          </form>
+          <ng-container modalActions>
+            <button type="button" class="btn" (click)="close()">{{ 'work.keep' | translate }}</button>
+            <button type="submit" form="agent-who-form" class="btn btn-primary" data-save [disabled]="work.busy() || !sponsor() || sponsor() === about()?.sponsor_user_ref">{{ 'agentPrincipals.save' | translate }}</button>
+          </ng-container>
+        </base-modal>
+      }
+      @case ('move') {
+        <xrm-ai-ask-reason [heading]="say('ask.' + moving(), { name: about()?.name ?? '' })" [lead]="say('askText.' + moving())" [confirm]="say('move.' + moving())" [danger]="moving() !== 'resume'" [work]="work" (confirmed)="move($event)" (closed)="close()" />
+      }
+    }
+    @if (made(); as key) { <base-secret-once [heading]="say('keyTitle', { name: key.of })" [parts]="[{ name: say('keyId'), value: key.public_key }, { name: say('keySecret'), value: key.secret }]" (closed)="made.set(null)" /> }
   `,
 })
 export class AgentPrincipalsComponent {
-  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
+  private readonly lang = inject(LangService);
   private readonly auth = inject(AuthService);
+  private readonly people = inject(RecordNames);
+  private readonly typeNames = inject(EntityNames);
 
-  readonly agents = signal<AgentPrincipal[]>([]);
-  readonly name = signal('');
-  readonly sponsor = signal('');
-  readonly scope = signal('');
-  readonly busy = signal(false);
-  readonly error = signal<string | null>(null);
-  /** The key just issued; cleared when the dialog closes, never shown again. */
-  readonly issued = signal<IssuedKey | null>(null);
+  protected readonly tones = TONES;
+  protected readonly moves = MOVES;
+  private readonly turn = signal(1);
+  protected readonly found = answerTo(() => this.turn(), () => this.sdk.getAllPages<AgentPrincipal>(AGENTS));
+  protected readonly work = pageWork(() => this.reload());
+  protected readonly columns = computed<DataColumn<AgentPrincipal>[]>(() => [
+    { key: 'name', label: this.say('name') },
+    { key: 'sponsor_user_ref', label: this.say('sponsor'), value: row => this.people.record(PERSON, row.sponsor_user_ref) ?? '' },
+    { key: 'entity_scope', label: this.say('works'), value: row => row.entity_scope?.map(type => this.typeNames.label(type)).join(', ') || this.say('everything') },
+    { key: 'lifecycle_state', label: this.say('state'), kind: 'status', value: row => this.say(`states.${row.lifecycle_state}`) },
+    { key: 'created_at', label: this.say('since'), kind: 'day' },
+  ]);
 
-  constructor() {
-    this.load();
+  /** Which dialog is open, and about which agent. */
+  protected readonly panel = signal<'new' | 'who' | 'move' | null>(null);
+  protected readonly about = signal<AgentPrincipal | null>(null);
+  protected readonly moving = signal<Move>('pause');
+  protected readonly name = signal('');
+  protected readonly sponsor = signal<string | null>(null);
+  protected readonly types = signal<string[]>([]);
+  /** The key just made: on the screen until the dialog closes, and nowhere after that. */
+  protected readonly made = signal<IssuedKey & { of: string } | null>(null);
+
+  protected say(key: string, values?: Record<string, string>): string { return this.lang.translate(`agentPrincipals.${key}`, values); }
+  protected why(reason: string): string { return OWN_REASONS.includes(reason) ? this.say(`reasons.${reason}`) : reason; }
+  protected reload(): void { this.turn.update(turn => turn + 1); }
+  protected close(): void { this.panel.set(null); }
+
+  protected start(): void {
+    this.name.set('');
+    this.types.set([]);
+    this.open('new', null, this.auth.userId() ?? null);
   }
 
-  moves(agent: AgentPrincipal) {
-    return movesFor(agent.lifecycle_state);
+  protected askWho(agent: AgentPrincipal): void { this.open('who', agent, agent.sponsor_user_ref); }
+
+  protected ask(agent: AgentPrincipal, move: Move): void {
+    this.moving.set(move);
+    this.open('move', agent, null);
   }
 
-  load(): void {
-    this.sdk.get<Page<AgentPrincipal>>(AGENTS, { query: { page_size: 100 } }).subscribe({
-      next: page => this.agents.set(page.items),
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
-    });
-  }
-
-  create(): void {
+  protected async create(): Promise<void> {
     const name = this.name().trim();
-    if (!name) return;
-    const sponsor = this.sponsor().trim() || this.auth.userId() || undefined;
-    this.run(this.sdk.post<AgentPrincipal>(AGENTS, {
-      body: { name, sponsor, entity_scope: scopeOf(this.scope()) },
-    }), () => {
-      this.name.set('');
-      this.scope.set('');
-    });
+    const body = { name, sponsor: this.sponsor(), ...(this.types().length ? { entity_scope: this.types() } : {}) };
+    if (await this.work.run(this.sdk.post(AGENTS, { body }), this.say('created', { name }))) this.close();
   }
 
-  move(agent: AgentPrincipal, action: string): void {
-    this.run(this.sdk.post<AgentPrincipal>(`${AGENTS}/${agent.id}/${action}`, { body: {} }, { ifMatch: agent.row_version }));
+  protected async handOver(): Promise<void> {
+    const agent = this.about();
+    if (agent && await this.work.run(this.sdk.put(`${this.at(agent)}/sponsor`, { body: { sponsor: this.sponsor() } }, { ifMatch: agent.row_version }), this.say('handedOver'), this.say('stale'))) this.close();
   }
 
-  reassign(agent: AgentPrincipal, sponsor: string): void {
-    this.run(this.sdk.put<AgentPrincipal>(`${AGENTS}/${agent.id}/sponsor`, { body: { sponsor: sponsor.trim() } }, { ifMatch: agent.row_version }));
+  protected async move(reason: string): Promise<void> {
+    const agent = this.about();
+    const move = this.moving();
+    if (!agent) return;
+    if (await this.work.run(this.sdk.post(`${this.at(agent)}/${move}`, { body: reason ? { reason } : {} }, { ifMatch: agent.row_version }), this.say(`moved.${move}`, { name: agent.name }), this.say('stale'))) this.close();
   }
 
-  issueKey(agent: AgentPrincipal): void {
-    this.busy.set(true);
-    this.error.set(null);
-    this.sdk.post<IssuedKey>(`${AGENTS}/${agent.id}/keys`, { body: { name: agent.name } }).subscribe({
-      next: key => {
-        this.busy.set(false);
-        this.issued.set(key);
-      },
-      error: (e: ApiError) => {
-        this.busy.set(false);
-        this.error.set(this.lang.errorText(e));
-      },
-    });
+  protected async makeKey(agent: AgentPrincipal): Promise<void> {
+    const got = await this.work.run(this.sdk.post<IssuedKey>(`${this.at(agent)}/keys`, { body: { name: agent.name } }), undefined, this.say('stale'));
+    if (got) this.made.set({ of: agent.name, public_key: got.answer.public_key, secret: got.answer.secret });
   }
 
-  copy(secret: string): void {
-    void navigator.clipboard?.writeText(secret).catch(() => undefined);
-  }
+  private at(agent: AgentPrincipal): string { return `${AGENTS}/${encodeURIComponent(agent.id)}`; }
 
-  /** Closing forgets the secret: it is not kept anywhere on the page. */
-  closeKey(): void {
-    this.issued.set(null);
-  }
-
-  private run<T>(call: Observable<T>, after?: () => void): void {
-    this.busy.set(true);
-    this.error.set(null);
-    call.subscribe({
-      next: () => {
-        this.busy.set(false);
-        after?.();
-        this.load();
-      },
-      error: (e: ApiError) => {
-        this.busy.set(false);
-        this.error.set(this.lang.errorText(e));
-      },
-    });
+  private open(panel: 'new' | 'who' | 'move', agent: AgentPrincipal | null, sponsor: string | null): void {
+    this.work.clear();
+    this.about.set(agent);
+    this.sponsor.set(sponsor);
+    this.panel.set(panel);
   }
 }

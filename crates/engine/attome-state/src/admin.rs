@@ -715,7 +715,8 @@ async fn create_state_model(
     .fetch_optional(&mut *tx)
     .await
     .map_err(AppError::internal)?;
-    if existing.is_some() {
+    // One that is not in use yet may stand beside the one that is.
+    if body.is_active && existing.is_some() {
         return Err(AppError::Conflict(ALREADY_MODELLED));
     }
 

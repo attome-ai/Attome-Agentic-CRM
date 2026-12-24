@@ -191,22 +191,6 @@ export interface DraftSaved {
   issues:       ModelIssue[];
 }
 
-/** One limit class's use today (`GET /api/v1/admin/ai/agents/{agent}/usage`). */
-/** `GET /api/v1/admin/ai/eval-runs/{id}` (`eval_runner::EvalRun`). */
-export interface EvalRun {
-  id:        string;
-  status:    'running' | 'passed' | 'failed' | 'error' | string;
-  score:     number | null;
-  outcome:   { cases: { name: string; passed: boolean; safety: boolean; failures: string[] }[] } | null;
-  error:     string | null;
-}
-
-export interface AgentUsage {
-  class: string;
-  used:  number;
-  limit: number | null;
-}
-
 /** One menu item's use (`GET /api/v1/admin/model/navigation/{id}/usage`). */
 export interface MenuItemUsage {
   /** `<group label>/<item label>`. */
@@ -215,13 +199,6 @@ export interface MenuItemUsage {
   last_opened: string | null;
   /** Not opened in the period: a candidate to hide. */
   unused: boolean;
-}
-
-/** An action an agent may be given (`GET /api/v1/actions`). */
-export interface ActionSummary {
-  id:          string;
-  description: string;
-  risk:        string;
 }
 
 /** T7-T2: one customer test a publish can affect, as it ran. */
@@ -425,34 +402,10 @@ export class ModelService {
     );
   }
 
-  /** What a published agent did today against its daily limits (AH4-T4). */
-  /** Starts a run of an eval suite against its agent (N23-T1). */
-  startEvalRun(suite: string): Observable<{ run_id: string; cases: number; status: string }> {
-    return this.sdk.post<{ run_id: string; cases: number; status: string }>(
-      `/api/v1/admin/ai/eval-suites/${encodeURIComponent(suite)}/runs`, { body: {} },
-    );
-  }
-
-  /** One eval run and, once finished, its graded cases. */
-  evalRun(id: string): Observable<EvalRun> {
-    return this.sdk.get<EvalRun>(`/api/v1/admin/ai/eval-runs/${encodeURIComponent(id)}`);
-  }
-
-  agentUsage(agent: string): Observable<{ items: AgentUsage[] }> {
-    return this.sdk.get<{ items: AgentUsage[] }>(
-      `/api/v1/admin/ai/agents/${encodeURIComponent(agent)}/usage`,
-    );
-  }
-
   /** AK6-T2 / A21-T5: how often each item of a menu was opened in the last `days`. */
   menuUsage(id: string, days = 60): Observable<Page<MenuItemUsage>> {
     return this.sdk.get<Page<MenuItemUsage>>(
       `/api/v1/admin/model/navigation/${encodeURIComponent(id)}/usage`, { query: { days: String(days) } },
     );
-  }
-
-  /** The actions the caller may invoke, which an agent may be given as tools. */
-  actions(): Observable<{ items: ActionSummary[] }> {
-    return this.sdk.get<{ items: ActionSummary[] }>('/api/v1/actions');
   }
 }

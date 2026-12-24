@@ -53,7 +53,6 @@ describe('PageDesignerComponent (T2-T3)', () => {
         { id: PAGE_ID, kind, name: 'desk', title: 'Desk', page_type: 'custom', state: 'draft', published: true },
         { id: 'p2', kind, name: 'portal-case', title: 'One case', page_type: 'record', entity: 'case', audience: 'portal', state: 'published', published: true },
       ] : [{ id: 'c1', kind, name: 'gauge', title: 'Credit gauge', state: 'published', published: true }])),
-      actions: vi.fn(() => of({ items: [{ id: 'crm.lead.score', description: '', risk: 'low' }] })),
       saveDraft: vi.fn(() => of({ version_no: 4, content_hash: 'h2', issues: [] })),
       publish: vi.fn(() => of({ id: PAGE_ID, version_no: 4 })),
     };
@@ -64,7 +63,10 @@ describe('PageDesignerComponent (T2-T3)', () => {
     TestBed.configureTestingModule({
       imports: [PageDesignerComponent],
       providers: [
-        ...menuProviders(TEST_MENU, { getAllPages: vi.fn(() => of([{ id: FLOW, name: 'Welcome', is_active: true, published_version: 2 }])) }),
+        ...menuProviders(TEST_MENU, {
+          get: vi.fn(() => of({ items: [{ id: 'crm.lead.score' }] })),
+          getAllPages: vi.fn(() => of([{ id: FLOW, name: 'Welcome', is_active: true, published_version: 2 }])),
+        }),
         { provide: AdminService, useValue: {
           getSidebar: () => of(TEST_MENU), listEntities: () => of([{ id: ACCOUNT, logicalname: 'account', name: 'Account' }, { id: 'e2', logicalname: 'deal', name: 'Deal' }]),
           getEntity: () => of({ id: ACCOUNT, logicalname: 'account', name: 'Account', referenced_by: [{ entity: 'deal', entity_name: 'Deal', attribute: 'account_ref', attribute_name: 'Customer', attribute_id: 'f1', entity_id: 'e2' }] }),

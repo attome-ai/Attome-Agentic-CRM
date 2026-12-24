@@ -1,22 +1,28 @@
 # Search for builders
 
-How a deployment's search finds records, and the settings that shape it. Every route here needs an
-administrator; search itself only ever shows a person the records they may read.
+How a deployment's search finds records, and the settings that shape it. Every `admin` route here needs
+an administrator; search itself only ever shows a person the records they may read. In the web app, people
+search from the top bar, which leads to every result at `/xrm/search`; administrators find what is
+described here under *Search settings* (`/xrm/admin/search/settings`), and developers can see how a search
+was read and why each result was found in the *Search lab* (`/xrm/admin/search/lab`).
 
 ## What is searched
 
 Each entity is searched by its record title (its primary name attribute) and the text of its other
 searchable attributes. `GET /api/v1/admin/search/entities/{entity}` shows an entity's settings and
-`PUT` the same path replaces them (send `If-Match` with the `row_version` you read, `"0"` the first
-time):
+`PUT` the same path replaces all of them: what the body leaves out goes back to its default, so send what
+you read with your changes (`If-Match` is the `row_version` you read, `"0"` the first time):
 
 | Setting | Meaning |
 |---|---|
-| `enabled` | Whether the entity is searched at all (default yes). |
 | `max_age_days` | Leave out records not changed for this many days (default: none). |
-| `boost` | How much the entity's results weigh against others (default 1). |
-| `attributes` | Each attribute's `mode` and `weight` (0 to 10): `key` (matched exactly in its normalised form, as well as being text), `text` (full text) or `off` (not searched). |
+| `boost` | How far up the entity's results stand among the others, 0 to 10 (default 1). |
+| `attributes` | Each attribute's `mode`: `key` (matched exactly in its normalised form, as well as being text), `text` (full text) or `off` (not searched). |
 | `document_embedding`, `image_embedding` | Meaning search over the files attached to the entity's records, and over images; off by default. With `document_embedding` on, the passages of attached files are embedded and `POST /api/v1/search/similar` can return them. With `image_embedding` on and an image-text model configured, the image files of documents attached to the entity's records are embedded for image search (below). |
+
+`enabled` and an attribute's `weight` are kept, but nothing reads them yet; the same is true of the
+`lang` of a synonym group or a stop word. To keep an attribute out of search, give it the mode `off`. A
+changed `boost` counts at once; the other settings count as records are indexed.
 
 Without a setting, a phone, email, identity number, code or reference attribute is a `key` and
 every other searchable attribute is `text`. A phone is kept in its international form, so `0501234567`
@@ -95,5 +101,6 @@ index: a count never reveals that hidden records match.
 
 ## Size, quality and status
 
-`GET /api/v1/admin/search/size` gives the index size per entity, `.../quality` the queries that found
-nothing or were abandoned, and `.../status` whether indexing keeps up with changes.
+`GET /api/v1/admin/search/size` gives the index size per entity, `.../quality` the share of searches that
+found nothing and of those the same person repeated within half a minute, and `.../status` whether indexing
+keeps up with changes.

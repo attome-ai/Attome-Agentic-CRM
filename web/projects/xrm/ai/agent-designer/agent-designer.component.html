@@ -1,0 +1,121 @@
+<section class="page-stack">
+  <base-page-header [heading]="'agentDesigner.title' | translate" [lead]="'agentDesigner.lead' | translate">
+    @if (all()?.length) {
+      <button type="button" class="btn" data-testid="agent-add" [disabled]="isNew()" (click)="pick('new')"><i class="las la-plus" aria-hidden="true"></i>{{ 'agentDesigner.add' | translate }}</button>
+    }
+  </base-page-header>
+  @if (done() || kept()) {
+    <p class="notice" data-tone="good" role="status" data-testid="agent-outcome"><i class="las la-check-circle" aria-hidden="true"></i>{{ (done() ? 'agentDesigner.published' : 'agentDesigner.saved') | translate }}</p>
+  }
+
+  @if (error(); as message) {
+    <base-message kind="error" [text]="message" (retry)="load()" />
+  } @else if (!all()) {
+    <base-message kind="loading" [rows]="6" />
+  } @else if (!all()!.length && !isNew()) {
+    <div class="card">
+      <base-message kind="empty" icon="las la-robot" [heading]="'agentDesigner.none' | translate" [text]="'agentDesigner.noneText' | translate">
+        <button type="button" class="btn-primary" data-testid="agent-add" (click)="pick('new')"><i class="las la-plus" aria-hidden="true"></i>{{ 'agentDesigner.add' | translate }}</button>
+      </base-message>
+    </div>
+  } @else {
+    <div [class.with-list]="all()!.length > 0">
+      @if (all()!.length) { <base-pick-list [items]="choices()" [chosen]="wanted()" [label]="'agentDesigner.title' | translate" (picked)="pick($event)" /> }
+      <div class="page-stack">
+        @if (readError(); as message) {
+          <base-message kind="error" [text]="message" (retry)="read()" />
+        } @else if (reading()) {
+          <base-message kind="loading" [rows]="6" />
+        } @else if (wanted()) {
+          @let now = agent();
+          <form #form class="page-stack" data-testid="agent-editor" (submit)="$event.preventDefault(); save(false)">
+            <section class="card field-stack">
+              <div class="section-header">
+                <div class="btn-row-inline">
+                  <h2 dir="auto">{{ isNew() ? ('agentDesigner.newTitle' | translate) : name() }}</h2>
+                  @if (draft()) { <base-status state="draft" data-testid="agent-state" [label]="state()" /> }
+                </div>
+                <div class="btn-row-inline">
+                  @if (isNew() && all()!.length) { <button type="button" class="btn-text" (click)="pick(all()![0].id)">{{ 'work.keep' | translate }}</button> }
+                  <button type="submit" class="btn" data-testid="agent-save" [disabled]="blocked() || !changed()">{{ 'agentDesigner.save' | translate }}</button>
+                  <button type="button" class="btn-primary" data-testid="agent-publish" [disabled]="blocked() || !(changed() || draft())" (click)="form.reportValidity() && save(true)">{{ 'agentDesigner.publish' | translate }}</button>
+                </div>
+              </div>
+              @if (problem(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
+              @if (!now.policy || !now.model) { <p class="notice" data-tone="info" data-testid="agent-needs"><i class="las la-info-circle" aria-hidden="true"></i>{{ 'agentDesigner.needs' | translate }}</p> }
+              @if (isNew()) {
+                <label class="field"><span>{{ 'agentDesigner.name' | translate }}</span>
+                  <input type="text" dir="auto" required maxlength="100" autocomplete="off" data-part="name" [value]="name()" (input)="name.set($any($event.target).value)" /></label>
+              }
+              <label class="field"><span>{{ 'agentDesigner.role' | translate }}</span>
+                <input type="text" dir="auto" required maxlength="200" autocomplete="off" data-part="role" [value]="now.role" (input)="update({ role: $any($event.target).value })" />
+                <span class="hint">{{ 'agentDesigner.roleHint' | translate }}</span></label>
+              <label class="field"><span>{{ 'agentDesigner.instructions' | translate }}</span>
+                <textarea rows="8" dir="auto" required maxlength="20000" data-part="instructions" [value]="now.instructions" (input)="update({ instructions: $any($event.target).value })"></textarea>
+                <span class="hint">{{ 'agentDesigner.instructionsHint' | translate }}</span></label>
+            </section>
+
+            <section class="card field-stack">
+              <h2>{{ 'agentDesigner.may' | translate }}</h2>
+              <div class="field"><label for="ad-policy">{{ 'agentDesigner.policy' | translate }}</label>
+                <xrm-record-picker inputId="ad-policy" testId="agent-policy" entity="ai_agent_policy" [value]="now.policy" (valueChange)="update({ policy: $event })" />
+                <span class="hint">{{ 'agentDesigner.policyHint' | translate }}</span></div>
+              <h3>{{ 'agentDesigner.actions' | translate }}</h3>
+              <p class="hint">{{ 'agentDesigner.actionsHint' | translate }}</p>
+              @if (tooMany() > 0) { <p class="notice" data-tone="danger" role="alert" data-testid="agent-too-many"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ 'agentDesigner.tooMany' | translate: { most: format.number(most), n: format.number(tooMany()) } }}</p> }
+              @if (actions.error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
+              @else { <xrm-capability-picker [actions]="actions.value() ?? []" [loaded]="!!actions.value()" [selected]="$any(now.tools)" (selectionChange)="update({ tools: $event })" /> }
+            </section>
+
+            <section class="card field-stack">
+              <h2>{{ 'agentDesigner.answers' | translate }}</h2>
+              <div class="form-row-2">
+                <div class="field"><label for="ad-model">{{ 'agentDesigner.model' | translate }}</label>
+                  <xrm-record-picker inputId="ad-model" testId="agent-model" entity="ai_model" [value]="now.model" (valueChange)="update({ model: $event })" /></div>
+                <label class="field"><span>{{ 'agentDesigner.language' | translate }}</span>
+                  <select data-part="language" (change)="update({ language: $any($event.target).value })">
+                    <option value="" [selected]="!now.language">{{ 'agentDesigner.languageAny' | translate }}</option>
+                    @for (one of languages(); track one.code) { <option [value]="one.code" [selected]="now.language === one.code">{{ one.name }}</option> }
+                  </select>
+                  <span class="hint">{{ 'agentDesigner.languageHint' | translate }}</span></label>
+              </div>
+            </section>
+
+            <section class="card field-stack">
+              <h2>{{ 'agentDesigner.limits' | translate }}</h2>
+              <p class="hint">{{ 'agentDesigner.limitsHint' | translate }}</p>
+              <div class="form-row-2">
+                @for (kind of dailyClasses; track kind) {
+                  <label class="field"><span>{{ 'agentDesigner.daily.' + kind | translate }}</span>
+                    <input type="number" min="0" max="1000000" step="1" [attr.data-daily]="kind" [value]="now.daily[kind] ?? ''" (input)="setDaily(kind, $any($event.target).value)" />
+                    @if (today().get(kind); as n) { <span class="hint" [attr.data-today]="kind">{{ 'agentDesigner.today' | translate: { n } }}</span> }</label>
+                }
+              </div>
+              <div class="form-row-2">
+                <label class="field"><span>{{ 'agentDesigner.discount' | translate }}</span>
+                  <input type="number" min="0" max="100" step="any" data-part="discount" [value]="now.discount ?? ''" (input)="setDiscount($any($event.target).value)" /></label>
+              </div>
+            </section>
+
+            <section class="card field-stack">
+              <h2>{{ 'agentDesigner.handoff' | translate }}</h2>
+              <label class="checkbox-row"><input type="checkbox" role="switch" data-part="handoff" [checked]="!!now.handoff" (change)="setHandoff($any($event.target).checked)" /><span>{{ 'agentDesigner.handoffOn' | translate }}</span></label>
+              @if (now.handoff; as contract) {
+                <p class="hint">{{ 'agentDesigner.handoffHint' | translate }}</p>
+                <div class="form-row-2">
+                  <label class="field"><span>{{ 'agentDesigner.handoffInput' | translate }}</span>
+                    <textarea class="mono-input" rows="8" dir="ltr" spellcheck="false" data-part="input" [attr.aria-invalid]="fault() === 'input' || null" [value]="contract.input" (input)="write('input', $any($event.target).value)"></textarea>
+                    @if (fault() === 'input') { <span class="field-error" role="alert">{{ 'agentDesigner.notJson' | translate }}</span> }</label>
+                  <label class="field"><span>{{ 'agentDesigner.handoffOutput' | translate }}</span>
+                    <textarea class="mono-input" rows="8" dir="ltr" spellcheck="false" data-part="output" [attr.aria-invalid]="fault() === 'output' || null" [value]="contract.output" (input)="write('output', $any($event.target).value)"></textarea>
+                    @if (fault() === 'output') { <span class="field-error" role="alert">{{ 'agentDesigner.notJson' | translate }}</span> }</label>
+                </div>
+              }
+            </section>
+          </form>
+          @if (!isNew()) { <xrm-agent-tests [agent]="wanted()!" /> }
+        }
+      </div>
+    </div>
+  }
+</section>

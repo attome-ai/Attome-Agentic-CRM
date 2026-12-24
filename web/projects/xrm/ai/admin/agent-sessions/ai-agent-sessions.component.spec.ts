@@ -1,195 +1,187 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { pageProviders } from '../../../testing/page-providers';
+import { of } from 'rxjs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { adminPage } from '../../../testing/admin';
+import { openInTest } from '../../../testing/page';
+import type { AgentSessionSummary, UndoStep } from '../../services/admin-ai.service';
 import { AiAgentSessionsComponent } from './ai-agent-sessions.component';
-import { AdminAiService } from '../../services/admin-ai.service';
-import type { AgentSessionSummary } from '../../services/admin-ai.service';
-import { AiActionsService } from '../../services/ai-actions.service';
 
-/**
- * D-561 §5 on the supervisor screen: a session's knowledge retrieval mode is
- * the one stored when it started. The agent's current configured mode is
- * shown beside it for comparison and, when the two differ, the screen says the
- * difference applies to new sessions only — it never shows the configured
- * mode as the session's.
- */
-describe('AiAgentSessionsComponent — retrieval mode', () => {
-  let fixture: ComponentFixture<AiAgentSessionsComponent>;
+const session = (over: Partial<AgentSessionSummary> = {}): AgentSessionSummary => ({
+  id: 's1', owner_user_id: 'u-1', risk_ceiling: 'reversible', allowed_action_ids: null, capability_pack_refs: null, surface: 'chat', agent_definition_ref: 'a1', started_at: '2026-12-24T09:00:00Z',
+  status: 'active', tainted: false, retrieval_mode: 'tool_invoked', agent_retrieval_mode: 'tool_invoked', ...over,
+});
+const page = (...items: unknown[]) => ({ items, total: items.length, page: 1, page_size: 50 });
+const LIST = 'admin/agents/sessions';
+const TRACE = page({ id: 'x1', action_id: 'record.update', outcome: 'completed', tool_call_id: null, acting_user_id: 'u-1', created_at: '2026-12-24T09:01:00Z' }, { id: 'x2', action_id: 'record.delete', outcome: 'policy_denied', tool_call_id: null, acting_user_id: 'u-1', created_at: '2026-12-24T09:02:00Z' });
+const STEPS: UndoStep[] = [
+  { step: 'revert_fields', entity: 'lead', record_id: 'l1', set: { name: 'A' } }, { step: 'skip', entity: 'lead', record_id: 'l2', changed_attributes: ['first_name'] },
+  { step: 'not_undoable', action_id: 'email.send', reason: 'the message was already sent' },
+];
+const run = (status: string, summary: object | null = null) => ({ id: 'r1', status, created_at: '', finished_at: null, summary, items: page() });
+const invoke = (move: string) => `actions/agent.${move}/invoke`;
 
-  const session = (over: Partial<AgentSessionSummary>): AgentSessionSummary => ({
-    id: 's-1-aaaaaaaa',
-    owner_user_id: 'u-1-bbbbbbbb',
-    risk_ceiling: 'reversible',
-    allowed_action_ids: null,
-    capability_pack_refs: null,
-    surface: 'chat',
-    agent_definition_ref: 'a-1-cccccccc',
-    started_at: '2026-09-22T08:00:00Z',
-    status: 'active',
-    tainted: false,
-    retrieval_mode: 'pre_retrieved',
-    agent_retrieval_mode: 'pre_retrieved',
-    ...over,
+async function open(sessions = [session()], more: Record<string, unknown> = {}, inputs = {}) {
+  const stub = adminPage('/api/v1/', { [LIST]: page(...sessions), [`${LIST}/s1/trace`]: TRACE, [`${LIST}/s1/children`]: page(), 'admin/model/agent': [{ id: 'o1', name: 'Web helper' }], ...more });
+  const shown = await openInTest(AiAgentSessionsComponent, inputs);
+  const menu = async (item: string) => { await shown.press('[data-testid="sessions"] base-menu button'); await shown.press(item); };
+  return { ...stub, ...shown, menu };
+}
+
+afterEach(() => { vi.useRealTimers(); });
+
+describe('Live sessions', () => {
+  it('shows what works right now, and all of them without a filter', async () => {
+    const view = await open([session(), session({ id: 's2', agent_definition_ref: null, status: 'paused' })]);
+    expect(view.asked).toContainEqual([LIST, { page: '1', page_size: '50', status: 'active' }]);
+    const [first, second] = view.rows('sessions');
+    expect(first).toContain('name of u-1');
+    expect(first).toContain('name of a1');
+    expect(first).toContain('agentSessions.states.active');
+    expect(second).toContain('agentSessions.assistant');
+    await view.type('[data-state]', 'all', 'change');
+    await view.type('[data-state]', 'active', 'change');
+    expect(view.navigate.mock.calls.map(([, extra]) => extra?.queryParams)).toEqual([{ state: 'all' }, { state: null }]);
+    await view.give({ state: 'all' });
+    expect(view.asked.at(-1)).toEqual([LIST, { page: '1', page_size: '50' }]);
   });
 
-  async function render(items: AgentSessionSummary[]) {
-    await TestBed.configureTestingModule({
-      imports: [AiAgentSessionsComponent],
-      providers: [
-        ...pageProviders({}),
-        {
-          provide: AdminAiService,
-          useValue: {
-            listAgentSessions: vi.fn().mockReturnValue(of({ items, total: items.length, page: 1, page_size: 50 })),
-            // The embedded runtime-switch card (C11 B5) hides itself for a
-            // non-administrator; this suite is about the sessions table.
-            runtimeSwitch: vi.fn().mockReturnValue(throwError(() => ({ status: 403 }))),
-            // Likewise the analytics card (C10 B2b).
-            botAnalytics: vi.fn().mockReturnValue(throwError(() => ({ status: 403 }))),
-            sessionTrace: vi.fn().mockReturnValue(of({
-              items: [{ id: 't1', action_id: 'record.get', outcome: 'completed', tool_call_id: null,
-                        acting_user_id: 'u1', created_at: '2026-10-14T00:00:00Z' }],
-              total: 1, page: 1, page_size: 1000,
-            })),
-            sessionChildren: vi.fn().mockReturnValue(of({
-              items: [{ id: 'c1', agent_object_ref: 'a9', surface: 'delegate',
-                        started_at: '2026-10-14T00:00:00Z', revoked_at: '2026-10-14T00:01:00Z' }],
-              total: 1, page: 1, page_size: 200,
-            })),
-            // AH1-T6: one record put back, one a person changed, one email sent.
-            undoPreview: vi.fn().mockReturnValue(of({
-              items: [
-                { step: 'revert_fields', entity: 'deal', record_id: 'r1', expected_row_version: 3, set: { stage: 'open' } },
-                { step: 'skip', entity: 'deal', record_id: 'r2', reason: 'changed', changed_attributes: ['amount'] },
-                { step: 'not_undoable', entity: 'action_invocation', record_id: 'i1', action_id: 'email.send',
-                  reason: 'the message was already sent' },
-              ],
-              total: 3, page: 1, page_size: 3,
-            })),
-            startUndo: vi.fn().mockReturnValue(of({ undo_run_id: 'u1' })),
-            // AH2-T5: two sessions of the agent since the chosen time.
-            rollbackPreview: vi.fn().mockReturnValue(of({
-              session_ids: ['s-2', 's-3'],
-              steps: { items: [{ step: 'revert_fields', entity: 'deal', record_id: 'r1', expected_row_version: 3, set: {} }],
-                       total: 1, page: 1, page_size: 1 },
-            })),
-            rollback: vi.fn().mockReturnValue(of({ undo_run_id: 'u1' })),
-            undoRun: vi.fn().mockReturnValue(of({
-              id: 'u1', status: 'done', created_at: '2026-10-21T00:00:00Z', finished_at: '2026-10-21T00:00:05Z',
-              summary: { restored: 1, skipped_changed: 1, not_undoable: 1 },
-              items: { items: [], total: 3, page: 1, page_size: 200 },
-            })),
-          },
-        },
-        { provide: AiActionsService, useValue: { invoke: vi.fn() } },
-      ],
-    }).compileComponents();
-    fixture = TestBed.createComponent(AiAgentSessionsComponent);
-    fixture.detectChanges();
+  it('looks again by itself while it shows what works right now', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const view = await open();
+    const before = view.asked.filter(([path]) => path === LIST).length;
+    vi.advanceTimersByTime(10_000);
+    await view.settle();
+    expect(view.asked.filter(([path]) => path === LIST)).toHaveLength(before + 1);
+  });
+
+  it('asks why before one is stopped', async () => {
+    const view = await open([session()], { [`post ${invoke('kill')}`]: of({ status: 'completed' }) });
+    await view.menu('[data-move="kill"]');
+    expect(view.sent).toEqual([]);
+    await view.type('[data-reason]', 'Runs in circles');
+    await view.submit('#ask-reason-form');
+    expect(view.sent).toEqual([['post', invoke('kill'), { args: { session_id: 's1', reason: 'Runs in circles' } }]]);
+    expect(view.text('[data-done]')).toContain('agentSessions.did.kill');
+  });
+
+  it('never says it is done while it only waits for an approval', async () => {
+    const view = await open([session()], { [`post ${invoke('pause')}`]: of({ status: 'approval_required' }) });
+    await view.menu('[data-move="pause"]');
+    await view.submit('#ask-reason-form');
+    expect(view.text('[data-done]')).toContain('agentSessions.waits');
+  });
+
+  it('offers only what fits: a paused one goes on, an ended one nothing', async () => {
+    const view = await open([session({ status: 'paused' })]);
+    await view.press('[data-testid="sessions"] base-menu button');
+    expect([...view.page.querySelectorAll('[data-move]')].map(one => one.getAttribute('data-move'))).toEqual(['resume', 'kill']);
+    view.all[LIST] = page(session({ status: 'ended' }));
+    await view.give({ state: 'ended' });
+    await view.press('[data-testid="sessions"] base-menu button');
+    expect(view.has('[data-move]')).toBe(false);
+  });
+});
+
+describe('One live session', () => {
+  async function look(over: Partial<AgentSessionSummary>, more: Record<string, unknown> = {}) {
+    const view = await open([session(over)], more);
+    await view.press('[data-open]');
+    return view;
   }
 
-  const text = () => (fixture.nativeElement as HTMLElement).textContent ?? '';
-
-  beforeEach(() => TestBed.resetTestingModule());
-
-  it('states that editing the agent changes new sessions only', async () => {
-    await render([session({})]);
-    expect(text()).toContain('agentSessions.retrievalModeNotice');
+  // regression: no list means "not narrowed", an empty one means "nothing".
+  it('never mixes up no list of actions with an empty one', async () => {
+    expect((await look({ allowed_action_ids: null })).text('[data-may]')).toContain('agentSessions.mayAll');
   });
 
-  it('shows the stored mode, and no difference when the agent still holds it', async () => {
-    await render([session({})]);
-    expect(text()).toContain('agentSessions.modePreRetrieved');
-    expect(text()).toContain('agentSessions.modeStored');
-    expect(text()).not.toContain('agentSessions.modeDiffers');
+  it('says that an empty list allows nothing', async () => {
+    expect((await look({ allowed_action_ids: [] })).text('[data-may]')).toBe('agentSessions.mayNothing');
   });
 
-  it('keeps the stored mode as the session\'s and flags a changed definition', async () => {
-    await render([session({ retrieval_mode: 'pre_retrieved', agent_retrieval_mode: 'tool_invoked' })]);
-    const cell = (fixture.nativeElement as HTMLElement).querySelector('tbody .as__cellstack .as__ceiling');
-    expect(cell?.textContent?.trim()).toBe('agentSessions.modePreRetrieved');
-    expect(text()).toContain('agentSessions.modeDiffers');
+  it('names what a list allows', async () => {
+    const view = await look({ allowed_action_ids: ['record.update'], capability_pack_refs: [{ id: 'k1', row_version: 2 }], tainted: true });
+    expect(view.page.querySelectorAll('[data-may] li')).toHaveLength(1);
+    expect(view.text('[data-testid="session"]')).toContain('name of k1');
+    expect(view.has('[data-outside]')).toBe(true);
   });
 
-  it('shows the steps of a session on request and hides them again (N29-T2)', async () => {
-    await render([session({})]);
-    const cmp = fixture.componentInstance;
-    cmp.toggleTrace(cmp.sessions()[0]);
-    fixture.detectChanges();
-    const step = (fixture.nativeElement as HTMLElement).querySelector('[data-step="record.get"]');
-    expect(step?.textContent).toContain('completed');
-    cmp.toggleTrace(cmp.sessions()[0]);
-    fixture.detectChanges();
-    expect((fixture.nativeElement as HTMLElement).querySelector('.as__trace')).toBeNull();
+  it('shows how it looks things up, and that a change of the agent comes with the next session', async () => {
+    const view = await look({ agent_retrieval_mode: 'pre_retrieved' });
+    expect(view.text('[data-mode]')).toContain('agentSessions.modes.tool_invoked');
+    expect(view.text('[data-later]')).toContain('agentSessions.modes.pre_retrieved');
   });
 
-  it('shows the sessions a supervisor delegated to and their steps (N29-T3)', async () => {
-    await render([session({})]);
-    const cmp = fixture.componentInstance;
-    cmp.toggleTrace(cmp.sessions()[0]);
-    fixture.detectChanges();
-    const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('[data-child="c1"]')?.textContent).toContain('a9');
-    cmp.toggleChild('c1');
-    fixture.detectChanges();
-    expect(el.querySelector('[data-child-step="record.get"]')).not.toBeNull();
-    cmp.toggleChild('c1');
-    fixture.detectChanges();
-    expect(el.querySelector('[data-child-step="record.get"]')).toBeNull();
+  it('has nothing to add while the agent is set the same way, or without an agent', async () => {
+    expect((await look({})).has('[data-later]')).toBe(false);
   });
 
-  it('shows not-undoable items separately in the undo preview', async () => {
-    await render([session({})]);
-    const cmp = fixture.componentInstance;
-    cmp.previewUndo(cmp.sessions()[0]);
-    fixture.detectChanges();
-    const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('[data-testid="undo-restore"]')?.textContent).toContain('r1');
-    expect(el.querySelector('[data-testid="undo-skipped"]')?.textContent).toContain('amount');
-    const impossible = el.querySelector('[data-testid="undo-impossible"]');
-    expect(impossible?.textContent).toContain('email.send');
-    expect(impossible?.textContent).toContain('the message was already sent');
-    expect(el.querySelector('[data-testid="undo-restore"]')?.textContent).not.toContain('email.send');
+  it('has nothing to add without an agent', async () => {
+    expect((await look({ agent_definition_ref: null, agent_retrieval_mode: null })).has('[data-later]')).toBe(false);
   });
 
-  it('starts the undo and shows its finished run', async () => {
-    await render([session({})]);
-    const cmp = fixture.componentInstance;
-    cmp.previewUndo(cmp.sessions()[0]);
-    cmp.confirmUndo();
-    // The run is read on a timer; let its first tick fire.
-    await new Promise(resolve => setTimeout(resolve, 0));
-    fixture.detectChanges();
-    const progress = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="undo-progress"]');
-    expect(progress?.textContent).toContain('agentSessions.undo.status.done');
-    expect(cmp.undoBusy()).toBe(false);
+  it('shows its steps, a refused one as such', async () => {
+    const [done, refused] = (await look({})).rows('session-steps');
+    expect(done).toContain('agentSessions.results.completed');
+    expect(refused).toContain('Policy denied');
   });
 
-  it('sends the chosen time in rollback', async () => {
-    await render([session({})]);
-    const cmp = fixture.componentInstance;
-    const admin = TestBed.inject(AdminAiService) as unknown as Record<string, ReturnType<typeof vi.fn>>;
-    cmp.openRollback(cmp.sessions()[0]);
-    cmp.changeRollbackSince('2026-10-21T10:00');
-    fixture.detectChanges();
-    const expected = new Date('2026-10-21T10:00').toISOString();
-    expect(admin['rollbackPreview']).toHaveBeenLastCalledWith('a-1-cccccccc', expected);
-    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="rollback-sessions"]')).not.toBeNull();
-    cmp.confirmUndo();
-    expect(admin['rollback']).toHaveBeenCalledWith('a-1-cccccccc', expected);
-    expect(admin['startUndo']).not.toHaveBeenCalled();
+  it('reads the steps of a session it handed on only when that is opened', async () => {
+    const child = { id: 'c1', agent_object_ref: 'o1', surface: 'chat', started_at: '2026-12-24T09:05:00Z', revoked_at: null };
+    const view = await look({}, { [`${LIST}/s1/children`]: page(child), [`${LIST}/c1/trace`]: TRACE });
+    expect(view.text('[data-child="c1"]')).toContain('Web helper');
+    expect(view.asked.some(([path]) => path === `${LIST}/c1/trace`)).toBe(false);
+    view.find('[data-child="c1"]').dispatchEvent(new Event('toggle'));
+    await view.settle();
+    expect(view.asked.some(([path]) => path === `${LIST}/c1/trace`)).toBe(true);
+  });
+});
+
+describe('Undoing what an agent did', () => {
+  const PLAN = 'ai/agent-sessions/s1/undo-preview';
+
+  it('shows apart what comes back, what somebody changed since, and what cannot be undone', async () => {
+    const view = await open([session()], { [PLAN]: page(...STEPS) });
+    await view.menu('[data-undo]');
+    expect(view.text('[data-group="back"]')).toContain('agentSessions.undo.steps.revert_fields');
+    expect(view.text('[data-group="left"]')).toContain('First name');
+    expect(view.text('[data-group="not"]')).toContain('agentSessions.undo.why.sent');
+    expect(view.sent).toEqual([]);
   });
 
-  it('offers no rollback for a session without an agent', async () => {
-    await render([session({ agent_definition_ref: null, agent_retrieval_mode: null })]);
-    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="rollback-open"]')).toBeNull();
+  it('undoes it, looks until it has ended, and says how it went', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const view = await open([session()], { [PLAN]: page(...STEPS), 'post ai/agent-sessions/s1/undo': of({ undo_run_id: 'r1' }), 'ai/undo-runs/r1': run('running') });
+    await view.menu('[data-undo]');
+    await view.press('[data-confirm]');
+    expect(view.sent).toEqual([['post', 'ai/agent-sessions/s1/undo', {}]]);
+    expect(view.has('[data-ended]')).toBe(false);
+    view.all['ai/undo-runs/r1'] = run('done', { restored: 1, skipped_changed: 1 });
+    vi.advanceTimersByTime(2_000);
+    await view.settle();
+    expect(view.text('[data-ended]')).toBe('agentSessions.undo.done 1 1 0');
   });
 
-  it('shows no configured mode for a session without a definition', async () => {
-    await render([session({ agent_definition_ref: null, agent_retrieval_mode: null, retrieval_mode: 'tool_invoked' })]);
-    expect(text()).toContain('agentSessions.modeToolInvoked');
-    expect(text()).not.toContain('agentSessions.modeConfigured');
-    expect(text()).not.toContain('agentSessions.modeDiffers');
+  it('has nothing to undo when nothing can come back', async () => {
+    const view = await open([session()], { [PLAN]: page(STEPS[2]) });
+    await view.menu('[data-undo]');
+    expect(view.find<HTMLButtonElement>('[data-confirm]').disabled).toBe(true);
+  });
+
+  it('rolls a whole agent back from the chosen moment on', async () => {
+    const view = await open([session()], { 'admin/ai/agents/a1/rollback-preview': { session_ids: ['s1', 's2'], steps: page() }, 'post admin/ai/agents/a1/rollback': of({ undo_run_id: 'r1' }), 'ai/undo-runs/r1': run('done', {}) });
+    await view.menu('[data-roll-back]');
+    await view.type('[data-since]', '2026-12-24T08:30', 'change');
+    expect(view.asked.at(-1)).toEqual(['admin/ai/agents/a1/rollback-preview', { since: '2026-12-24T08:30:00.000Z' }]);
+    expect(view.text('[data-sessions]')).toContain('2');
+    // It is stopped even when nothing comes back.
+    await view.press('[data-confirm]');
+    expect(view.sent).toEqual([['post', 'admin/ai/agents/a1/rollback', { since: '2026-12-24T08:30:00.000Z' }]]);
+  });
+
+  it('rolls nothing back for a session without an agent', async () => {
+    const view = await open([session({ agent_definition_ref: null })]);
+    await view.press('[data-testid="sessions"] base-menu button');
+    expect(view.has('[data-undo]')).toBe(true);
+    expect(view.has('[data-roll-back]')).toBe(false);
   });
 });

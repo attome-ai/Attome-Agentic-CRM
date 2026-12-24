@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { SdkService, type Page } from '@attome/base';
+import { type LocalFormat, type Page, SdkService } from '@attome/base';
 import { Observable } from 'rxjs';
 
 /** `attome_ai::agent_stats_routes::AgentPerformance`. */
@@ -60,7 +60,7 @@ export interface RunsPage {
 
 export type RunsMetric = 'tasks' | 'handoffs' | 'cost';
 
-/** AH5-T5: `attome_ai::behaviour_routes::AgentBehaviour`. */
+/** `attome_ai::behaviour_routes::AgentBehaviour`. */
 export interface AgentBehaviour {
   agent_id: string;
   name: string | null;
@@ -81,29 +81,32 @@ export interface AgentBehaviour {
   last_trip: { at: string; reason: string | null } | null;
 }
 
-/** AI8-T6: the agent performance routes (AI8-T4). */
+/** Millionths of the price list's currency, as an amount. */
+export function cost(micros: number | null, format: LocalFormat): string {
+  return micros === null ? '—' : format.number(micros / 1_000_000, { maximumFractionDigits: 4 });
+}
+
+const AGENTS = '/api/v1/admin/ai/agents';
+
+/** What agents got done, and how they behave. */
 @Injectable({ providedIn: 'root' })
 export class AiAgentPerformanceService {
   private readonly sdk = inject(SdkService);
 
   summary(from: string, to: string): Observable<Page<AgentPerformance>> {
-    return this.sdk.get<Page<AgentPerformance>>(
-      `/api/v1/admin/ai/agents/performance?from=${from}&to=${to}`,
-    );
+    return this.sdk.get<Page<AgentPerformance>>(`${AGENTS}/performance`, { query: { from, to } });
   }
 
   daily(agentId: string, from: string, to: string): Observable<Page<AgentPerformanceDay>> {
-    return this.sdk.get<Page<AgentPerformanceDay>>(
-      `/api/v1/admin/ai/agents/${encodeURIComponent(agentId)}/performance/daily?from=${from}&to=${to}`,
-    );
+    return this.sdk.get<Page<AgentPerformanceDay>>(`${AGENTS}/${encodeURIComponent(agentId)}/performance/daily`, { query: { from, to } });
   }
 
-  /** AH5-T5: the agent's status, baseline, last 24 hours and last automatic stop. */
+  /** The agent's status, what is usual for it, its last 24 hours and its last automatic stop. */
   behaviour(agentId: string): Observable<AgentBehaviour> {
-    return this.sdk.get<AgentBehaviour>(`/api/v1/admin/ai/agents/${encodeURIComponent(agentId)}/behaviour`);
+    return this.sdk.get<AgentBehaviour>(`${AGENTS}/${encodeURIComponent(agentId)}/behaviour`);
   }
 
-  /** AH5-T5: a person switches a stopped agent back on: the ordinary update, with If-Match. */
+  /** A person switches a stopped agent back on: the ordinary change of its record. */
   switchOn(agentId: string, rowVersion: number | null): Observable<unknown> {
     return this.sdk.patch<unknown>(
       `/api/v1/ai_agent/${encodeURIComponent(agentId)}`,
@@ -112,9 +115,6 @@ export class AiAgentPerformanceService {
   }
 
   runs(agentId: string, day: string, metric: RunsMetric, cursor?: string | null): Observable<RunsPage> {
-    const after = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
-    return this.sdk.get<RunsPage>(
-      `/api/v1/admin/ai/agents/${encodeURIComponent(agentId)}/runs?day=${day}&metric=${metric}${after}`,
-    );
+    return this.sdk.get<RunsPage>(`${AGENTS}/${encodeURIComponent(agentId)}/runs`, { query: { day, metric, ...(cursor ? { cursor } : {}) } });
   }
 }

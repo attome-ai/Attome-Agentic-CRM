@@ -1,55 +1,43 @@
-import { signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService } from '@attome/base';
-import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { of } from 'rxjs';
+import { describe, expect, it } from 'vitest';
 
+import { adminPage } from '../../testing/admin';
+import { openInTest } from '../../testing/page';
 import { AiMeetingBriefComponent, textDir } from './ai-meeting-brief.component';
-import { sdkFromApi } from '../../testing/sdk-from-api';
 
-const BRIEF = {
-  id: 'b1', meeting_id: 'm1', status: 'ready', language: 'ar',
-  brief_text: 'هدف الاجتماع: مراجعة التجديد', generated_at: '2027-03-01T08:00:00Z', row_version: 2,
-};
+const BRIEF = { id: 'b1', meeting_id: 'm1', status: 'ready', language: 'ar', brief_text: 'هدف الاجتماع: مراجعة التجديد', generated_at: '2027-03-01T08:00:00Z', row_version: 2 };
 
-describe('AiMeetingBriefComponent (AI6-T7)', () => {
-  function create(get: (path: string) => unknown = vi.fn((_: string) => of(BRIEF))) {
-    const post = vi.fn((_: string, __: unknown) => of({ status: 'approval_required' }));
-    TestBed.configureTestingModule({
-      imports: [AiMeetingBriefComponent],
-      providers: [
-        { provide: SdkService, useValue: sdkFromApi({ get, post }) },
-        {
-          provide: LangService,
-          useValue: { translate: (k: string) => k, current: signal('en'), errorText: () => 'error', intlLocale: () => 'en-US' },
-        },
-      ],
-    });
-    const fixture = TestBed.createComponent(AiMeetingBriefComponent);
-    fixture.componentRef.setInput('meetingId', 'm1');
-    fixture.detectChanges();
-    return { fixture, get, post };
-  }
+async function open(answers: Record<string, unknown>) {
+  const stub = adminPage('/api/v1/ai/meetings/m1/', answers);
+  return { ...stub, ...await openInTest(AiMeetingBriefComponent, { meetingId: 'm1' }) };
+}
 
-  it('shows the brief in its own direction', () => {
-    const { fixture, get } = create();
-    expect(get).toHaveBeenCalledWith('/api/v1/ai/meetings/m1/brief');
-    const text = (fixture.nativeElement as HTMLElement).querySelector('[data-brief-text]');
-    expect(text?.getAttribute('dir')).toBe('rtl');
-    expect(text?.textContent).toContain('مراجعة التجديد');
-  });
-
-  it('treats no brief yet as no error', () => {
-    const { fixture } = create(vi.fn(() => throwError(() => ({ kind: 'not_found', status: 404, message: '' }))));
-    expect(fixture.componentInstance.error()).toBeNull();
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('aiMeeting.brief.none');
-  });
-
-  it('regenerates and says when the brief waits', () => {
-    const { fixture, post } = create();
-    fixture.componentInstance.regenerate();
-    expect(post).toHaveBeenCalledWith('/api/v1/ai/meetings/m1/brief/regenerate', {});
-    expect(fixture.componentInstance.pending()).toBe('approval_required');
+describe('The brief before a meeting', () => {
+  it('reads in its own language’s direction', async () => {
+    const page = await open({ brief: BRIEF });
+    expect(page.find('[data-brief-text]').getAttribute('dir')).toBe('rtl');
+    expect(page.text('[data-brief-text]')).toContain('مراجعة التجديد');
     expect(textDir('en')).toBe('ltr');
+  });
+
+  it('is nothing wrong when there is none yet', async () => {
+    const page = await open({});
+    expect(page.has('[role="alert"]')).toBe(false);
+    expect(page.page.textContent).toContain('aiMeeting.brief.none');
+  });
+
+  it('is written again, or says what it waits for', async () => {
+    const page = await open({ brief: BRIEF, 'post brief/regenerate': of({ status: 'approval_required' }) });
+    await page.press('[data-write]');
+    expect(page.sent).toEqual([['post', 'brief/regenerate', {}]]);
+    expect(page.text('[role="status"]')).toContain('aiMeeting.brief.pending.approval_required');
+    page.all['post brief/regenerate'] = of({ status: 'completed' });
+    page.all['brief'] = { ...BRIEF, brief_text: 'Newer', language: 'en' };
+    await page.press('[data-write]');
+    expect(page.text('[data-brief-text]')).toBe('Newer');
+  });
+
+  it('says when it could not be written', async () => {
+    expect((await open({ brief: { ...BRIEF, status: 'failed', brief_text: null } })).has('[data-brief-failed]')).toBe(true);
   });
 });

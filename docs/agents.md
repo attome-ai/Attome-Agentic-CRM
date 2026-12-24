@@ -6,18 +6,14 @@ How agents are defined, what they may do, and how they are held to it. Decisions
 
 An agent is an `agent` metadata object (`crates/engine/attome-model/src/kinds/agent.rs`), edited like
 any other kind: as a draft through `POST /api/v1/admin/model/agent/{id}/commands`, published through
-`.../publish`, or in the designer at `/model/agents`.
+`.../publish`, or in the agent designer (`/xrm/model/agents`).
 
 ```json
 { "role": "Support triage",
   "instructions": "Read new cases and propose the queue and priority.",
   "tools": ["record.get", "record.schema", "record.update"],
-  "identity": { "run_as": "caller" },
-  "limits": { "max_steps": 20, "max_tool_calls": 40, "max_tokens": 60000,
-              "daily": { "record_changes": 200, "deletes": 0 } },
-  "triggers": [{ "kind": "record_change", "entity": "<entity id>" }],
-  "channels": ["chat"],
-  "persona": { "language": "ar", "temperature": 0.2 } }
+  "limits": { "daily": { "record_changes": 200, "deletes": 0 } },
+  "persona": { "language": "ar" } }
 ```
 
 To run sessions from the agent itself, give it `"policy": "<ai_agent_policy id>"` (its organisation
@@ -25,7 +21,9 @@ ceiling) and `"persona": { "model": "<ai_model id>" }`, publish it, and start on
 `POST /api/v1/model/agents/{agent}/sessions` (`{ "risk_ceiling": "reversible" }`).
 
 Saving checks the tools exist, the limits are within the platform ceilings and each trigger's entity
-exists at publish.
+exists at publish. A definition may also hold `identity.run_as`, `channels`, `triggers`, `knowledge`,
+`limits.max_steps`, `limits.max_tool_calls`, `limits.max_tokens` and `persona.temperature`: they are
+checked and kept, but nothing reads them yet, so the designer does not offer them.
 
 ## Agent principals
 
@@ -43,7 +41,7 @@ person who sponsors it. Administrators with the users area manage them at
 - `POST .../{id}/keys` issues an API key for an active agent; its secret is in that answer only.
   `DELETE .../{id}/keys/{key_id}` ends one.
 
-The web app's Agents screen (`/xrm/ai/principals`) does the same: make an agent, see its state and
+*Agent identities* in the web app (`/xrm/ai/principals`) does the same: make an agent, see its state and
 the reason, move it, change its sponsor, and issue a key whose secret shows once, until the dialog
 closes.
 
@@ -82,14 +80,14 @@ agent's tools as one more allow-list and its `limits.daily` as per-day caps.
   `PUT .../autonomy/{action_id}` (`{ "level": "act_with_undo", "undo_seconds": 300,
   "daily_limit": 50 }`, with optional `money_cap_minor` and `currency`, `owned_records_only`,
   `hours_start`/`hours_end`/`time_zone`) sets one and `DELETE` returns it to the built-in rule
-  (screen: the agent form's Autonomy tab). Going over a limit asks first. Untrusted text the agent
+  (screen: the tab *On its own* of the agent's form). Going over a limit asks first. Untrusted text the agent
   read (an inbound email, a document) always lowers the level by one, and `memory.remember` takes no
   level at all.
 - **Review a batch.** At `act_on_review` a call answers `awaiting_review`: nothing ran, and the
   agent cannot build on the result. The person applies the staged actions with
   `POST /api/v1/ai/deferred-actions/apply` (`{ "agent_session_id": "…" }` for the whole session, or
   `{ "ids": [...] }`, optionally `"undo_window_seconds"`) or drops them with `.../discard` (screen:
-  the review section of `/ai/pending-actions`). Applied actions run in the order they were staged,
+  the review section of *Actions waiting*, `/xrm/ai/pending-actions`). Applied actions run in the order they were staged,
   each re-checked like an approved one; each ends with its own result.
 - **Trial before going live (AH6).** A definition in status `testing` starts sessions on its real
   triggers, but every write or outside call it is allowed to make is recorded in
@@ -99,12 +97,12 @@ agent's tools as one more allow-list and its `limits.daily` as per-day caps.
   audit trail). `GET /api/v1/admin/ai/agents/{agent}/trial-report` shows the agreement, per action
   and with the steps a person did differently; `POST .../go-live` (`{ "row_version": 3,
   "min_agreement": 0.9 }`) sets the definition `active`, refused below the threshold or with fewer
-  than 30 compared steps (screen: the agent form's Trial tab).
+  than 30 compared steps (screen: the tab *Trial* of the agent's form).
 - **Earned autonomy (AH8-T9).** When an action's trial agreement over the last 28 days reaches 98%
   over at least 200 compared steps, the hourly job proposes raising its level by one step; a
   consequential action is never proposed past `act_on_review`. An administrator accepts or rejects
   it (`GET .../autonomy/proposals`, `POST /api/v1/admin/ai/autonomy/proposals/{id}/accept|reject`;
-  screen: the Autonomy tab). A proposal expires after 14 days, and one whose level changed since is
+  screen: the tab *On its own*). A proposal expires after 14 days, and one whose level changed since is
   refused.
 - **Daily summary (AH8-T8).** Once a day each person gets one in-app note counting what their
   agents ran on their own at `automatic`; `act_and_report` steps were reported as they ran.
@@ -113,7 +111,7 @@ agent's tools as one more allow-list and its `limits.daily` as per-day caps.
   that passes `_undo_window_seconds` in a tool call, or a person through
   `POST /api/v1/actions/{id}/invoke` with `undo_window_seconds`. The call answers `scheduled` with
   `run_at`; the person cancels it until then with `POST /api/v1/ai/deferred-actions/{id}/cancel`
-  (screen: `/ai/pending-actions`). Just before it runs it is checked again like an approved action,
+  (screen: `/xrm/ai/pending-actions`). Just before it runs it is checked again like an approved action,
   and an agent's is put through the gate with today's level, so a level lowered during the window
   asks for approval instead.
 - **Per-write approval (off by default).** `POST /api/v1/admin/ai/write-policies`
@@ -127,7 +125,8 @@ agent's tools as one more allow-list and its `limits.daily` as per-day caps.
   calls) across all its sessions; at the cap the step is refused.
   `GET /api/v1/admin/ai/agents/{agent}/usage` shows today's use.
 - **Switches.** `PUT /api/v1/admin/ai/switches/{kind}/{key}` turns an agent, model, provider, tool or
-  channel off at once (screen: `/ai/switches`). Turning it back on takes a different administrator.
+  channel off at once (screen: `/xrm/ai/switches`, which offers agents and tools: nothing checks a switch
+  of a model, provider or channel yet). Turning it back on takes a different administrator.
 
 ## Tools agents get
 
@@ -403,8 +402,7 @@ answers and proposes any change through its own gate.
   `"mode": "develop"` to build (metadata drafts only) or `"run"` to act on records.
 - In the background: `POST /api/v1/ai/conversations/{id}/runs` returns at once; follow
   `GET /api/v1/ai/conversations/{id}/stream`.
-- What a session did: `GET /api/v1/admin/agents/sessions/{id}/trace` (the Steps button on the agent
-  sessions screen).
+- What a session did: `GET /api/v1/admin/agents/sessions/{id}/trace` (*Live sessions* in the web app).
 
 ## Follow-up agent
 
@@ -428,8 +426,8 @@ none by default.
   the owner's confirmation in that conversation.
 - **Daily cap:** `daily_cap` limits the items of a rule reminded or sent per day (UTC); past it the
   rest wait for the next run.
-- **Switched off:** while AI chat is switched off (`/ai/switches`), nothing runs and items stay open.
-- **Owners** see their open follow-ups at `/ai/follow-ups` (`GET /api/v1/ai/follow-ups`) and dismiss
+- **Switched off:** while AI chat is switched off (`/xrm/ai/switches`), nothing runs and items stay open.
+- **Owners** see their open follow-ups at `/xrm/ai/follow-ups` (`GET /api/v1/ai/follow-ups`) and dismiss
   them (`POST /api/v1/ai/follow-ups/{id}/dismiss`, `If-Match`).
 
 ## Hand-offs between agents and people
@@ -492,7 +490,7 @@ answers the public.
 
 A bot answers from its knowledge until an administrator lets it do more. The setting belongs to the
 agent definition and is changed while the server runs; it applies to the next message, in open chats
-too. Set it on the agent's **Customers** tab, or through the API:
+too. Set it on the agent's tab **For customers**, or through the API:
 
 ```http
 PUT /api/v1/admin/ai/agents/{id}/customer-access
@@ -577,8 +575,8 @@ PUT /api/v1/admin/ai/agents/{id}/customer-access
   signed in start it.
 - Special-category fields (health, religion and the like) are never given to the model. One chat makes
   at most 50 changes of each kind a day and 10 a minute.
-- **Signing in on WhatsApp and SMS.** With `"channel_sign_in": true` (off by default; on the Customers
-  tab, *Let customers sign in on WhatsApp and SMS*), a person who sends `sign in` (or `log in`,
+- **Signing in on WhatsApp and SMS.** With `"channel_sign_in": true` (off by default; on the tab *For
+  customers*, *Customers can sign in on WhatsApp and by text message*), a person who sends `sign in` (or `log in`,
   `تسجيل الدخول`) gets a six-digit code on the same number, and replying with just the code signs the
   chat in. The code goes only to the one portal account linked to the contact the number belongs to
   (`webportal_user.contact_ref`, from the crm pack): the number is a hint for whom to ask, never proof.
@@ -592,8 +590,8 @@ PUT /api/v1/admin/ai/agents/{id}/customer-access
   the person there has the visitor's access. The first reply of a new conversation ends with a
   one-line tip in English and Arabic saying they can send `sign in`.
 - **Trial with customers.** An agent in testing (trial mode) answers nobody on its chats unless its
-  setting has `"trial_with_customers": true` (the Customers tab, *Try it with real customers while
-  the agent is in testing*). Then it answers, reads for real, and records every change it would make
+  setting has `"trial_with_customers": true` (the tab *For customers*, *Try it with real
+  customers*). Then it answers, reads for real, and records every change it would make
   in the trial decisions instead of making it, without asking the customer to confirm; the model is
   told to say plainly that the request went to the team and nothing has changed yet. The trial report
   compares those decisions with what staff then did, as for any trial.
@@ -609,7 +607,7 @@ PUT /api/v1/admin/ai/agents/{id}/customer-access
 
 ## Agent performance
 
-`/ai/agents/performance` (administrators; `GET /api/v1/admin/ai/agents/performance?from&to`) shows how
+`/xrm/ai/agents/performance` (administrators; `GET /api/v1/admin/ai/agents/performance?from&to`) shows how
 each agent did over a date range. The figures come from a nightly rollup (`ai_agent_daily_stat`).
 Shortly after 02:00 UTC each night it computes the day before from the outcome ledger, the agent's
 messages and the model prices, and it can be rebuilt for a range
@@ -633,7 +631,7 @@ messages and the model prices, and it can be rebuilt for a range
 
 ## Work done by agents
 
-`/ai/agents/work-share` (administrators; `GET /api/v1/admin/ai/work-share?from&to`, the last 30 days by
+`/xrm/ai/agents/work-share` (administrators; `GET /api/v1/admin/ai/work-share?from&to`, the last 30 days by
 default) shows, for each process, how many tasks agents and people completed, the hand-offs between them,
 and the agents' share (agents ÷ (agents + people)), with a bar per day.
 

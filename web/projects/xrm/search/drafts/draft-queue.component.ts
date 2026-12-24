@@ -1,169 +1,76 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { switchMap } from 'rxjs';
-import { DayPipe, LangService, TranslatePipe } from '@attome/base';
-import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
-import type { ApiError } from '@attome/base';
-import { EntityService, entityFormRoute } from '@attome/xrm/core/entity';
-import type { EntityRecord } from '@attome/xrm';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { LangService, TranslatePipe } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
+import { type DataColumn, DataTableComponent, MenuComponent, OutcomeComponent, PageHeaderComponent, RowActionsDirective, pageWork } from '@attome/base/ui';
+import { EntityService } from '@attome/xrm/core/entity/data';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { map, switchMap } from 'rxjs';
 
-/** One row of the queue, projected from the entity list page. */
-interface DraftRow {
-  id: string;
-  title: string;
-  collection: string | null;
-  updatedAt: string;
-}
+const ARTICLE = 'knowledge_data_item';
+/** The most drafts read at once; the oldest beyond them come up as the others are dealt with. */
+const MOST = 200;
 
-/** What the last action did, announced through the live region. */
-type Outcome = { key: string; title: string } | null;
+interface Draft { id: string; title: string; source: string | null; changed: string }
 
 /**
- * The knowledge draft review queue (chatbot plan C8).
- *
- * A draft is an `knowledge_data_item` whose `lifecycle` is `draft`. This
- * screen adds no route and no second write path: it lists drafts through the
- * generic entity list, and its two actions are ordinary entity writes.
- *
- * - **Publish** is `PATCH /api/v1/knowledge_data_item/{id}` with
- *   `lifecycle: published`, under the record's current `row_version`
- *   (`If-Match`). List pages do not reliably carry `row_version`, so the
- *   record is read first. The write emits the change event the search drain's
- *   knowledge arm reindexes (D-489): the article becomes retrievable when the
- *   indexer processes it, not at the moment of the click, and the outcome
- *   message says so.
- * - **Reject** is the entity soft delete, behind an explicit second
- *   confirmation. It is recoverable through the entity's restore, and a
- *   draft never had chunks, so nothing is removed from retrieval.
- *
- * Authorization is the entity's own: a caller without write access on the
- * item gets the server's refusal, shown as-is.
+ * Articles that wait to be read before they are published. A draft is found by
+ * nobody. Publishing and deleting are ordinary writes of the article, so
+ * whoever may not change it is told so by the server.
  */
 @Component({
   selector: 'xrm-knowledge-draft-queue',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DayPipe, MessageComponent, PageHeaderComponent, RouterLink, TranslatePipe],
-  templateUrl: './draft-queue.component.html',
-  styleUrls: ['../gaps/gap-queue.component.css'],
+  imports: [DataTableComponent, MenuComponent, OutcomeComponent, PageHeaderComponent, RowActionsDirective, TranslatePipe],
+  template: `
+    <section class="page-stack">
+      <base-page-header [heading]="'knowledgeDrafts.title' | translate" [lead]="'knowledgeDrafts.lead' | translate" />
+      <base-outcome [work]="work" />
+      <base-data-table testId="drafts" [columns]="columns()" [rows]="found.value()" [error]="found.error()" (retry)="reload()" [label]="'knowledgeDrafts.title' | translate"
+                       [emptyHeading]="'knowledgeDrafts.none' | translate" [emptyText]="'knowledgeDrafts.noneText' | translate">
+        <ng-template [baseRowActions]="found.value()" let-row>
+          <button type="button" class="btn btn-sm" [attr.data-publish]="row.id" [disabled]="work.busy()" (click)="publish(row)">{{ 'knowledgeDrafts.publish' | translate }}</button>
+          <base-menu iconOnly icon="las la-ellipsis-h" buttonClass="icon-btn icon-btn-small" [label]="'ui.moreActions' | translate">
+            <button type="button" role="menuitem" class="danger" [attr.data-delete]="row.id" (click)="remove(row)">{{ 'knowledgeDrafts.delete' | translate }}</button>
+          </base-menu>
+        </ng-template>
+      </base-data-table>
+    </section>
+  `,
 })
-export class DraftQueueComponent implements OnInit {
-  private readonly lang = inject(LangService);
+export class DraftQueueComponent {
   private readonly entities = inject(EntityService);
+  private readonly dialogs = inject(DialogService);
+  private readonly lang = inject(LangService);
 
-  /** The Knowledge Base article entity (D-489). */
-  static readonly ENTITY = 'knowledge_data_item';
+  private readonly turn = signal(0);
+  protected readonly work = pageWork(() => this.reload());
+  protected readonly found = answerTo(() => this.turn() + 1, () => this.entities.list(ARTICLE, {
+    filters: [{ field: 'lifecycle', op: 'eq', value: 'draft' }], limit: MOST, sorts: [{ field: 'modified_at', dir: 'desc' }],
+  }).pipe(map(({ data }) => data.map(({ id, data: row, lookups, updated_at }): Draft => ({
+    id, title: String(row['title'] ?? '').trim() || this.lang.translate('names.unnamed'), source: lookups?.['data_source_ref']?.name ?? null, changed: updated_at,
+  })))));
 
-  protected readonly formRoute = entityFormRoute(DraftQueueComponent.ENTITY);
-  protected readonly drafts = signal<DraftRow[]>([]);
-  protected readonly total = signal(0);
-  protected readonly loading = signal(false);
-  protected readonly failed = signal(false);
-  protected readonly error = signal<string | null>(null);
-  /** The row with a write in flight, so its buttons disable. */
-  protected readonly busy = signal<string | null>(null);
-  /** The row whose reject is waiting for its second confirmation. */
-  protected readonly rejectConfirm = signal<string | null>(null);
-  protected readonly outcome = signal<Outcome>(null);
-  /** The last write's server message, when it failed. */
-  protected readonly actionError = signal<string | null>(null);
+  protected readonly columns = computed<DataColumn<Draft>[]>(() => [
+    { key: 'title', label: this.say('article'), link: ({ id }) => `/xrm/entity/${ARTICLE}/form?id=${id}` },
+    { key: 'source', label: this.say('source') },
+    { key: 'changed', label: this.say('changed'), kind: 'ago' },
+  ]);
 
-  ngOnInit(): void {
-    this.load();
+  protected reload(): void { this.turn.update(turn => turn + 1); }
+
+  /** The article is read first: only its newest version may be changed. */
+  protected publish({ id, title }: Draft): void {
+    void this.work.run(
+      this.entities.get(ARTICLE, id).pipe(switchMap(article => this.entities.update(ARTICLE, id, { lifecycle: 'published' }, article.row_version))),
+      this.lang.translate('knowledgeDrafts.published', { title }),
+    );
   }
 
-  protected load(): void {
-    this.loading.set(true);
-    this.failed.set(false);
-    this.error.set(null);
-    this.entities
-      .list(DraftQueueComponent.ENTITY, {
-        filters: [{ field: 'lifecycle', op: 'eq', value: 'draft' }],
-        limit: 100,
-        sorts: [{ field: 'modified_at', dir: 'desc' }],
-      })
-      .subscribe({
-        next: (page) => {
-          this.drafts.set(page.data.map((r) => this.toRow(r)));
-          this.total.set(page.meta.total);
-          this.loading.set(false);
-        },
-        error: (e: ApiError) => {
-          this.loading.set(false);
-          this.drafts.set([]);
-          this.failed.set(true);
-          this.error.set(this.lang.errorText(e));
-        },
-      });
+  protected async remove({ id, title }: Draft): Promise<void> {
+    const sure = await this.dialogs.confirm({ title: this.say('deleteAsk'), message: this.lang.translate('knowledgeDrafts.deleteText', { title }), confirmText: this.say('delete'), variant: 'danger' });
+    if (sure) await this.work.run(this.entities.delete(ARTICLE, id), this.lang.translate('knowledgeDrafts.deleted', { title }));
   }
 
-  protected publish(row: DraftRow): void {
-    if (this.busy()) return;
-    this.begin(row);
-    this.entities
-      .get(DraftQueueComponent.ENTITY, row.id)
-      .pipe(
-        switchMap((record) =>
-          this.entities.update(
-            DraftQueueComponent.ENTITY,
-            row.id,
-            { lifecycle: 'published' },
-            record.row_version,
-          ),
-        ),
-      )
-      .subscribe({
-        next: () => this.done(row, 'knowledgeDrafts.published'),
-        error: (e: ApiError) => this.fail(e),
-      });
-  }
-
-  /** Reject is two-step: this only opens the confirmation for that one row. */
-  protected askReject(row: DraftRow): void {
-    this.rejectConfirm.set(row.id);
-    this.outcome.set(null);
-  }
-
-  protected cancelReject(): void {
-    this.rejectConfirm.set(null);
-  }
-
-  protected confirmReject(row: DraftRow): void {
-    if (this.busy()) return;
-    this.begin(row);
-    this.entities.delete(DraftQueueComponent.ENTITY, row.id).subscribe({
-      next: () => this.done(row, 'knowledgeDrafts.rejected'),
-      error: (e: ApiError) => this.fail(e),
-    });
-  }
-
-  private begin(row: DraftRow): void {
-    this.busy.set(row.id);
-    this.outcome.set(null);
-    this.actionError.set(null);
-  }
-
-  private done(row: DraftRow, key: string): void {
-    this.busy.set(null);
-    this.rejectConfirm.set(null);
-    this.outcome.set({ key, title: row.title });
-    this.load();
-  }
-
-  private fail(e: ApiError): void {
-    this.busy.set(null);
-    this.rejectConfirm.set(null);
-    this.outcome.set({ key: 'knowledgeDrafts.actionFailed', title: '' });
-    this.actionError.set(this.lang.errorText(e));
-  }
-
-  private toRow(r: EntityRecord): DraftRow {
-    const title = r.data['title'];
-    return {
-      id: r.id,
-      title: typeof title === 'string' && title.trim() ? title : r.id,
-      collection: r.lookups?.['data_source_ref']?.name ?? null,
-      updatedAt: r.updated_at,
-    };
-  }
+  private say(key: string): string { return this.lang.translate(`knowledgeDrafts.${key}`); }
 }

@@ -1,107 +1,47 @@
-import type { XrmFormTabDef } from '@attome/xrm/core/entity';
-import { Component, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { EMPTY, of } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SdkService, ATTOME_CONFIG } from '@attome/base';
-import type { EntitySchema } from '@attome/xrm';
-import { EntityService, XrmBaseFormComponent, RecordTabPanelsComponent } from '@attome/xrm/core/entity';
-import { pageProviders } from '../../../testing/page-providers';
+import { describe, expect, it } from 'vitest';
+
+import { testChoice, testField, testLink } from '../../../testing/list';
+import { openInTest } from '../../../testing/page';
+import { recordProviders } from '../../../testing/record';
 import { AiAgentFormComponent } from './ai-agent-form.component';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
 
-/**
- * D-561 §5 on the agent form: `retrieval_mode` is editable here, and the form
- * says plainly that the edit reaches new sessions only — a running session
- * keeps the mode stored when it started. The section appears only when the
- * entity carries the attribute, so a deployment whose bundle predates it shows
- * no control that would save nothing.
- */
-const field = (id: string, name: string) => ({
-  id, entity_id: 'e1', name, display_name: name, field_type: 'text', options: null,
-  sort_order: 0, is_required: false,
-});
-
-const schema = (withMode: boolean): EntitySchema => ({
-  id: 'e1',
-  name: 'Agent',
-  logical_name: 'ai_agent',
-  fields: withMode ? [field('f1', 'name'), field('f2', 'retrieval_mode')] : [field('f1', 'name')],
-  relationships: [],
-} as unknown as EntitySchema);
-
-const INERT = [
-  'bulkStatus', 'bulkUpdate', 'delete', 'exportRecords', 'exportStatus', 'hardDelete',
-  'invalidateSchema', 'linkRelated', 'list', 'listRelated', 'listTransitions',
-  'lookupSearch', 'restore', 'transition', 'unlinkRelated', 'update', 'create',
-] as const;
-
-// D-773: the record tabs render inside <xrm-base-form>; each panel has its own
-// spec and fetches on init, so a stub with the same selector and inputs
-// stands in for them here.
-@Component({ selector: 'xrm-record-tab-panels', standalone: true, template: '' })
-class RecordTabPanelsStubComponent {
-  readonly entityName = input.required<string>();
-  readonly recordId   = input<string | null>(null);
-  readonly tabs       = input.required<XrmFormTabDef[]>();
-  readonly activeTab  = input.required<string>();
-  readonly idPrefix   = input('entity');
+async function open(names: string[], id: string | null = 'r1') {
+  const every = [testField('name'), testChoice('retrieval_mode', ['tool_invoked', 'pre_retrieved']), testLink('policy_ref', 'ai_agent_policy')];
+  const record = recordProviders({ entity: 'ai_agent', name: 'Agent', fields: every.filter(one => names.includes(one.name)), data: { name: 'Reception', retrieval_mode: 'pre_retrieved' } });
+  TestBed.configureTestingModule({ providers: record.providers });
+  return { ...record, ...await openInTest(AiAgentFormComponent, { name: 'ai_agent', id }) };
 }
 
-function stubRecordTabs(): void {
-  TestBed.overrideComponent(XrmBaseFormComponent, {
-    remove: { imports: [RecordTabPanelsComponent] },
-    add: { imports: [RecordTabPanelsStubComponent] },
-  });
-}
-
-describe('AiAgentFormComponent — knowledge retrieval mode', () => {
-  let getSchema: ReturnType<typeof vi.fn>;
-
-  beforeEach(() => {
-    getSchema = vi.fn();
-    const inert: Record<string, unknown> = {};
-    for (const m of INERT) inert[m] = vi.fn().mockReturnValue(EMPTY);
-    TestBed.configureTestingModule({
-      imports: [AiAgentFormComponent],
-      providers: [
-        ...pageProviders({}),
-        {
-          provide: EntityService,
-          useValue: {
-            ...inert,
-            getSchema,
-            get: vi.fn().mockReturnValue(of({ id: 'a-1', data: { name: 'Agent', retrieval_mode: 'pre_retrieved' }, row_version: 1 })),
-          },
-        },
-        { provide: SdkService, useValue: sdkFromApi({ get: vi.fn().mockReturnValue(EMPTY), post: vi.fn().mockReturnValue(EMPTY), put: vi.fn().mockReturnValue(EMPTY), patch: vi.fn().mockReturnValue(EMPTY), delete: vi.fn().mockReturnValue(EMPTY) }) },
-        { provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } },
-      ],
-    });
-    stubRecordTabs();
+describe('The form of an agent', () => {
+  // regression: nobody could choose an agent's policy.
+  it('offers the policy, and says that a change of how it looks things up comes with the next conversation', async () => {
+    const page = await open(['name', 'retrieval_mode', 'policy_ref']);
+    expect(page.page.textContent).toContain('aiAgentForm.mayHint');
+    expect(page.page.textContent).toContain('aiAgentForm.knowledgeHint');
   });
 
-  function render(withMode: boolean) {
-    getSchema.mockReturnValue(of(schema(withMode)));
-    const fixture = TestBed.createComponent(AiAgentFormComponent);
-    fixture.componentRef.setInput('name', 'ai_agent');
-    fixture.componentRef.setInput('id', 'a-1');
-    fixture.detectChanges();
-    return fixture.nativeElement as HTMLElement;
-  }
-
-  it('offers the retrieval mode and says an edit reaches new sessions only', () => {
-    const html = render(true);
-    expect(html.textContent).toContain('aiAgentForm.knowledgeSection');
-    const note = html.querySelector('p.notice');
-    expect(note?.getAttribute('role')).toBe('note');
-    expect(note?.textContent).toContain('aiAgentForm.retrievalModeSnapshot');
-    expect(html.querySelectorAll('attome-field-input').length).toBe(2);
+  it('leaves out what this deployment’s agents do not have', async () => {
+    const page = await open(['name']);
+    expect(page.page.textContent).not.toContain('aiAgentForm.knowledgeHint');
+    expect(page.page.textContent).not.toContain('aiAgentForm.mayHint');
   });
 
-  it('shows no knowledge section when the entity has no retrieval_mode attribute', () => {
-    const html = render(false);
-    expect(html.textContent).not.toContain('aiAgentForm.knowledgeSection');
-    expect(html.querySelector('p.notice')).toBeNull();
+  it('reads the other tabs only when they are opened, and not before the agent is saved', async () => {
+    const page = await open(['name']);
+    expect(page.asked.some(path => path.includes('/autonomy'))).toBe(false);
+    const tab = [...page.page.querySelectorAll<HTMLElement>('[role="tab"]')].find(one => one.textContent?.includes('aiAutonomy.tab'));
+    tab?.click();
+    await page.settle();
+    expect(page.asked).toContain('/api/v1/admin/ai/agents/r1/autonomy');
+  });
+
+  it('says so on a new one', async () => {
+    const page = await open(['name'], null);
+    const tab = [...page.page.querySelectorAll<HTMLElement>('[role="tab"]')].find(one => one.textContent?.includes('aiTrial.tab'));
+    tab?.click();
+    await page.settle();
+    expect(page.page.textContent).toContain('aiAutonomy.saveFirst');
+    expect(page.has('xrm-ai-agent-trial')).toBe(false);
   });
 });

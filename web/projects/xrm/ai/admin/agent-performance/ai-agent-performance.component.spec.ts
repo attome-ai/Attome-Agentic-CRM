@@ -1,107 +1,89 @@
-import { signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { SdkService, LangService } from '@attome/base';
-import { of } from 'rxjs';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AiAgentPerformanceComponent, costAmount, defaultRange, trend } from './ai-agent-performance.component';
+import { adminPage } from '../../../testing/admin';
+import { openInTest } from '../../../testing/page';
+import { AiAgentPerformanceComponent } from './ai-agent-performance.component';
 import type { AgentPerformance, AgentPerformanceDay } from './ai-agent-performance.service';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
 
-const PRICED: AgentPerformance = {
-  agent_id: 'a1', name: 'followup_agent', tasks_done: 10, tasks_resolved: 7, tasks_measured: 8,
-  effectiveness_sum: 6, handoffs: 1, input_tokens: 1000, output_tokens: 500, cost_micros: 60_000,
-  cost_unit: 'price_list', time_saved_seconds: 1200, resolution_rate: 0.7, accuracy: 0.75,
-  handoff_rate: 0.1, cost_per_task_micros: 6_000,
-};
-const UNPRICED: AgentPerformance = {
-  ...PRICED, agent_id: 'a2', name: 'local_agent', cost_unit: null, cost_per_task_micros: null,
-};
-const DAYS: AgentPerformanceDay[] = [
-  { day: '2027-03-01', tasks_done: 4, tasks_resolved: 3, tasks_measured: 3, effectiveness_sum: 2.5,
-    handoffs: 0, input_tokens: 400, output_tokens: 200, cost_micros: 24_000, cost_unit: 'price_list',
-    time_saved_seconds: 480 },
-];
+const row = (over: Partial<AgentPerformance> = {}): AgentPerformance => ({
+  agent_id: 'a1', name: 'Reception', tasks_done: 40, tasks_resolved: 30, tasks_measured: 20, effectiveness_sum: 18, handoffs: 4, input_tokens: 1000, output_tokens: 500, cost_micros: 2_500_000,
+  cost_unit: 'usd', time_saved_seconds: 7200, resolution_rate: 0.75, accuracy: 0.9, handoff_rate: 0.1, cost_per_task_micros: 62_500, ...over,
+});
+const day = (name: string, over: Partial<AgentPerformanceDay> = {}): AgentPerformanceDay => ({
+  day: name, tasks_done: 3, tasks_resolved: 2, tasks_measured: 1, effectiveness_sum: 1, handoffs: 0, input_tokens: 10, output_tokens: 5, cost_micros: 90_000, cost_unit: 'usd', time_saved_seconds: 60, ...over,
+});
+const BEHAVIOUR = { agent_id: 'a1', name: 'Reception', status: 'active', row_version: 7, baseline: null, hours: [], last_trip: null };
+const RUN = { kind: 'outcome', id: 'r1', at: '2026-12-22T09:00:00Z', session_id: 's1', source: null, regarding_entity: 'lead', regarding_id: 'l1', measured_at: null, input_tokens: 100, output_tokens: 20 };
 
-const BEHAVIOUR = {
-  agent_id: 'a1', name: 'followup_agent', status: 'suspended', row_version: 7,
-  baseline: {
-    computed_at: '2027-03-01T03:00:00Z', first_activity_at: '2027-02-01T09:00:00Z',
-    mean_writes_per_hour: 5, stddev_writes_per_hour: 2, mean_deletes_per_hour: 0,
-    stddev_deletes_per_hour: 0, usual_entities: ['deal'], usual_hours: [9, 10],
-  },
-  hours: [{ hour: '2027-03-01T09:00:00Z', writes: 200, deletes: 0, external_calls: 0, entities: ['deal'] }],
-  last_trip: { at: '2027-03-01T09:20:00Z', reason: 'automatic: volume: observed 200, expected 5' },
-};
+async function open(inputs: { id?: string; days?: string } = {}, more: Record<string, unknown> = {}) {
+  const stub = adminPage('/api/v1/', {
+    'admin/ai/agents/performance': { items: [row()] }, 'admin/ai/agents/a1/performance/daily': { items: [day('2026-12-21'), day('2026-12-22')] }, 'admin/ai/agents/a1/behaviour': BEHAVIOUR,
+    'admin/ai/agents/a1/runs': { items: [RUN], next_cursor: null }, 'admin/model/agent': [{ id: 'a2', name: 'Web helper' }], ...more,
+  });
+  return { ...stub, ...await openInTest(AiAgentPerformanceComponent, inputs) };
+}
 
-describe('AiAgentPerformanceComponent (AI8-T6)', () => {
-  // The component imports the chart entry point on demand. Load it before
-  // the tests, so that import resolves at once and never after a test file
-  // has been torn down (EnvironmentTeardownError).
-  beforeAll(async () => {
-    await import('@attome/xrm/dashboard/chart');
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T10:00:00Z') }); });
+afterEach(() => { vi.useRealTimers(); });
+
+describe('Agent performance', () => {
+  it('compares the agents over the last thirty finished days', async () => {
+    const page = await open({}, { 'admin/ai/agents/performance': { items: [row(), row({ agent_id: 'a2', name: null, tasks_done: 0, resolution_rate: null, accuracy: null, handoff_rate: null, cost_unit: null, cost_per_task_micros: null, time_saved_seconds: 0 })] } });
+    expect(page.asked).toContainEqual(['admin/ai/agents/performance', { from: '2026-11-24', to: '2026-12-23' }]);
+    const [first, second] = page.rows('agent-performance');
+    expect(first).toMatch(/Reception.*40.*75%.*90%.*10%.*2 hrs.*1,500.*0\.0625/);
+    // Named by the published agents, and no figure where there is none.
+    expect(second).toContain('Web helper');
+    expect(second).toContain('—');
+    expect(second).toContain('aiPerformance.noPrice');
   });
 
-  function create() {
-    const get = vi.fn((path: string) => {
-      if (path.includes('/behaviour')) return of(BEHAVIOUR);
-      if (path.includes('/runs')) return of({ items: [], next_cursor: null });
-      if (path.includes('/daily')) return of({ items: DAYS, total: 1, page: 1, page_size: 400 });
-      return of({ items: [PRICED, UNPRICED], total: 2, page: 1, page_size: 500 });
-    });
-    TestBed.configureTestingModule({
-      imports: [AiAgentPerformanceComponent],
-      providers: [
-        provideRouter([]),
-        { provide: SdkService, useValue: sdkFromApi({ get }) },
-        {
-          provide: LangService,
-          useValue: { translate: (k: string) => k, current: signal('en'), errorText: () => 'error', intlLocale: () => 'en-US' },
-        },
-      ],
-    });
-    const fixture = TestBed.createComponent(AiAgentPerformanceComponent);
-    fixture.detectChanges();
-    return { fixture, get };
-  }
-
-  it('shows no price set rather than a zero cost', () => {
-    const { fixture } = create();
-    const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelectorAll('tr[data-agent]').length).toBe(2);
-    expect(el.querySelector('tr[data-agent="a2"] [data-no-price]')?.textContent).toContain('aiPerformance.noPrice');
-    expect(el.querySelector('tr[data-agent="a1"] [data-no-price]')).toBeNull();
-    expect(costAmount(6_000, 'price_list')).toBe(0.006);
-    expect(costAmount(6_000, null)).toBeNull();
+  it('keeps the time in the address, thirty days without a word', async () => {
+    const page = await open({ days: '7' });
+    expect(page.asked).toContainEqual(['admin/ai/agents/performance', { from: '2026-12-17', to: '2026-12-23' }]);
+    expect(page.find('[data-testid="agent-performance"] tbody a').getAttribute('href')).toBe('/xrm/ai/agents/performance?id=a1&days=7');
+    await page.press('[data-days="90"]');
+    await page.press('[data-days="30"]');
+    expect(page.navigate.mock.calls.map(([, extra]) => extra?.queryParams)).toEqual([{ days: 90 }, { days: null }]);
   });
 
-  it('opens the runs behind a day number', () => {
-    const { fixture, get } = create();
-    const c = fixture.componentInstance;
-    c.select(PRICED);
-    expect(get).toHaveBeenCalledWith(
-      `/api/v1/admin/ai/agents/a1/performance/daily?from=${c.from}&to=${c.to}`,
-    );
-    c.openRuns('2027-03-01', 'handoffs');
-    expect(get).toHaveBeenCalledWith('/api/v1/admin/ai/agents/a1/runs?day=2027-03-01&metric=handoffs');
-    expect(c.runsFor()).toEqual({ day: '2027-03-01', metric: 'handoffs' });
+  it('shows one agent day by day, and what stands behind a figure', async () => {
+    const page = await open({ id: 'a1' });
+    expect(page.text('h1')).toContain('Reception');
+    expect(page.rows('agent-days')).toHaveLength(2);
+    expect(page.has('[data-handoffs]')).toBe(false);
+    await page.press('[data-tasks]');
+    expect(page.asked.at(-1)).toEqual(['admin/ai/agents/a1/runs', { day: '2026-12-22', metric: 'tasks' }]);
+    const [run] = page.rows('behind-rows');
+    expect(run).toContain('name of l1');
+    expect(run).toContain('120');
+    expect(page.find('[data-testid="behind-rows"] a').getAttribute('href')).toBe('/xrm/entity/lead/form?id=l1');
+    expect(page.has('[data-more]')).toBe(false);
   });
 
-  it('shows the trip reason', () => {
-    const { fixture } = create();
-    fixture.componentInstance.select(PRICED);
-    fixture.detectChanges();
-    const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('[data-testid="trip"]')?.textContent).toContain('aiPerformance.behaviour.stopped');
-    expect(el.querySelector('[data-testid="trip-reason"]')?.textContent).toContain('automatic: volume');
-    expect(el.querySelector('[data-testid="switch-on"]')).not.toBeNull();
+  it('reads further where the first part ended', async () => {
+    const page = await open({ id: 'a1' }, { 'admin/ai/agents/a1/runs': { items: [RUN], next_cursor: 'c1' } });
+    await page.press('[data-cost]');
+    page.all['admin/ai/agents/a1/runs'] = { items: [{ ...RUN, id: 'r2', regarding_entity: null, regarding_id: null }], next_cursor: null };
+    await page.press('[data-more]');
+    expect(page.asked.at(-1)).toEqual(['admin/ai/agents/a1/runs', { day: '2026-12-22', metric: 'cost', cursor: 'c1' }]);
+    expect(page.rows('behind-rows')).toHaveLength(2);
+    expect(page.rows('behind-rows')[1]).toContain('aiBehind.talk');
   });
 
-  it('builds the trend and the default range', () => {
-    const t = trend(DAYS, { done: 'done', resolved: 'resolved' });
-    expect(t.categories).toEqual([{ trackKey: '2027-03-01', label: '2027-03-01' }]);
-    expect(t.series.map(s => s.points[0]?.value)).toEqual([4, 3]);
-    expect(defaultRange(new Date('2027-03-31T12:00:00Z'))).toEqual({ from: '2027-03-01', to: '2027-03-30' });
+  it('says why an agent was stopped, and switches it on again after a question', async () => {
+    const page = await open({ id: 'a1' }, { 'admin/ai/agents/a1/behaviour': { ...BEHAVIOUR, status: 'suspended', last_trip: { at: '2026-12-23T22:00:00Z', reason: 'automatic: volume 900 of 40' } } });
+    expect(page.text('[data-stopped]')).toContain('aiPerformance.behaviour.why.volume');
+    page.confirm.mockResolvedValueOnce(false);
+    await page.press('[data-switch-on]');
+    expect(page.sent).toEqual([]);
+    await page.press('[data-switch-on]');
+    expect(page.sent).toEqual([['patch', 'ai_agent/a1', { status: 'active' }, 7]]);
+  });
+
+  it('knows an agent that did nothing in this time', async () => {
+    const page = await open({ id: 'a9' }, { 'admin/ai/agents/a9/performance/daily': { items: [] }, 'admin/ai/agents/a9/behaviour': BEHAVIOUR });
+    expect(page.has('.figures')).toBe(false);
+    expect(page.text('base-data-table')).toContain('aiPerformance.none');
   });
 });

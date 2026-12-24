@@ -15,6 +15,9 @@ function xrmRoot(): string {
   return join(dir, 'web', 'projects', 'xrm');
 }
 
+/** Whether `file` belongs to a record form; other pages call the panels they add something with a form too, and wait for the whole catalog. */
+const ofRecordForm = (file: string): boolean => readFileSync(file.replace(/\.html$/, '.ts'), 'utf8').includes('extends EngineFormBase');
+
 /** An entity form's own files: its form folders and its registration. */
 function formFiles(dir: string, out: string[] = []): string[] {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -22,7 +25,7 @@ function formFiles(dir: string, out: string[] = []): string[] {
     if (e.isDirectory()) formFiles(p, out);
     else if (/\.(ts|html)$/.test(e.name) && !e.name.endsWith('.spec.ts')) {
       const n = p.replace(/\\/g, '/');
-      if (/\/(forms?|registration)\//.test(n) || /-form\.component\.(ts|html)$/.test(n)) out.push(p);
+      if (/\/(forms?|registration)\//.test(n) || (/-form\.component\.(ts|html)$/.test(n) && ofRecordForm(p))) out.push(p);
     }
   }
   return out;

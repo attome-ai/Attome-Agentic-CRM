@@ -77,8 +77,6 @@ function repoRoot(): string {
 
 /** Record types whose form is a page with an address of its own, ahead of the general one. */
 const OWN_PAGES = new Set(['role']);
-/** Forms with a part no other form has, styled where it stands. */
-const OWN_STYLES = ['ai-agent-policy-form', 'ai-capability-pack-form', 'ai-provider-form'];
 
 interface BundleEntity { bundle: string; logicalname: string }
 
@@ -157,7 +155,7 @@ describe('entity form coverage', () => {
       const rel = ts.slice(xrmRoot.length + 1).split('\\').join('/');
       if (!existsSync(join(dirname(ts), `${stem}.html`))) problems.push(`${rel}: no ${stem}.html`);
       if (!source.includes(`templateUrl: './${stem}.html'`)) problems.push(`${rel}: templateUrl is not './${stem}.html'`);
-      if (/\bstyle(s|Urls?):/.test(source) && !OWN_STYLES.some(name => stem.startsWith(name))) problems.push(`${rel}: brings its own styles`);
+      if (/\bstyle(s|Urls?):/.test(source)) problems.push(`${rel}: brings its own styles`);
     }
     expect(problems).toEqual([]);
   });

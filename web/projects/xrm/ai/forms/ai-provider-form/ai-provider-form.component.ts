@@ -1,107 +1,64 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
-import { catchError, from, map, mergeMap, of, toArray } from 'rxjs';
-import { SdkService, TranslatePipe } from '@attome/base';
-import type { ApiError } from '@attome/base';
-import {
-  FieldInputComponent, XrmBaseFormComponent, EngineFormBase, XrmTabDirective, recordTabDefs,
-} from '@attome/xrm/core/entity';
+import { type ApiError, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
+import { CellDirective, type DataColumn, DataTableComponent } from '@attome/base/ui';
+import { EngineFormBase, FormSectionComponent, XrmBaseFormComponent, XrmTabDirective, recordTabDefs } from '@attome/xrm/core/entity';
 import type { EntityRecordResponse, XrmFormTabDef } from '@attome/xrm/core/entity';
+import { catchError, from, map, mergeMap, of, toArray } from 'rxjs';
 
-/** One model as the provider reported it — `attome_ai::provider_models::DiscoveredModel`. */
+/** One model as the provider names it (`attome_ai::provider_models::DiscoveredModel`). */
 interface DiscoveredModel {
-  id:            string;
-  display_name:  string | null;
-}
-
-interface FetchModelsResponse {
-  provider_id:   string;
-  api_protocol:  string;
-  models:        DiscoveredModel[];
-}
-
-interface SetCredentialResponse {
-  provider_id:   string;
-  /** Q18-T6: a key is stored; no part of it comes back. */
-  is_set:        boolean;
-  updated_at:    string;
+  id: string;
+  display_name: string | null;
 }
 
 /**
- * The form of a `ai_provider` record.
+ * A company or server that offers models (`ai_provider`). Two parts are no
+ * fields of the record:
  *
- * Two things here are NOT ordinary schema fields, because neither can be:
- *
- * - **API key.** Never an entity column (it would be selectable by any stored
- *   query). It is written through `POST …/providers/{id}/credential`, stored
- *   envelope-encrypted in `ai_provider_credential`, and never returned —
- *   so this form can show "configured", and the last four characters right
- *   after a save, but can never populate the input with the current value.
- * - **Models.** `POST …/providers/{id}/models/fetch` asks the provider itself
- *   what it offers. The result is a *shortlist to choose from*, not an
- *   automatic import: the operator ticks the models they want and this form
- *   creates those AI Model rows, which start at `approval_status = pending`
- *   under the D-435/D-491 gate.
- *
- * The key is submitted by the form's own Save (after the record, so a create
- * has an id to attach it to). Model fetching needs a saved record, so that
- * panel tells the operator to save first.
+ * - **The key.** As a field any query could read it. It is written through a
+ *   route of its own, stored encrypted and never given back: the form can say
+ *   that there is one, not which. "Save" stores it too, after the record, so a
+ *   new provider has an id to attach it to.
+ * - **Its models.** The provider is asked what it offers; the person ticks the
+ *   ones wanted, and each becomes an `ai_model` that waits for approval.
  */
 @Component({
-  selector:   'attome-ai-provider-form',
+  selector: 'attome-ai-provider-form',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, TranslatePipe, XrmBaseFormComponent, XrmTabDirective, FieldInputComponent],
-  styleUrl: './ai-provider-form.component.css',
+  imports: [CellDirective, DataTableComponent, FormSectionComponent, ReactiveFormsModule, TranslatePipe, XrmBaseFormComponent, XrmTabDirective],
   templateUrl: './ai-provider-form.component.html',
 })
 export class AiProviderFormComponent extends EngineFormBase {
   private readonly sdk = inject(SdkService);
-  /** Not `destroyRef`: the base class already owns a private member of that name. */
+  protected readonly format = inject(LocalFormat);
   private readonly lifetime = inject(DestroyRef);
 
   protected override defineTabs(): XrmFormTabDef[] {
-    return [
-      { id: 'details', label: 'Details', icon: 'las la-list-alt' },
-      // D-773: the platform record tabs, rendered by <xrm-base-form>.
-      ...recordTabDefs(this.name(), key => this.lang.translate(key)),
-    ];
+    const say = (key: string) => this.lang.translate(key);
+    return [{ id: 'details', label: say('xrmForm.tabs.details'), icon: 'las la-list-alt' }, ...recordTabDefs(this.name(), say)];
   }
 
-  // ---- API key -----------------------------------------------------------
+  // ── The key ───────────────────────────────────────────────────────────────
 
-  readonly apiKey     = signal('');
-  readonly savingKey  = signal(false);
-  readonly keyError   = signal<string | null>(null);
-  /** When this session stored a key (from the save response); `null` until then. */
+  readonly apiKey = signal('');
+  readonly savingKey = signal(false);
+  readonly keyError = signal<string | null>(null);
+  /** When a key was stored from this page. */
   readonly keySavedAt = signal<string | null>(null);
 
-  /**
-   * Whether a key is already stored. Read from `credential_ref` on the loaded
-   * record rather than from a dedicated GET: the reference is the only part of
-   * the credential an API may disclose, and its presence is exactly the
-   * question this badge answers.
-   */
+  /** Whether there is a key: the record names where it is kept, which is all anybody gets to know. */
   readonly keyConfigured = computed(() => {
     const value = this.record?.data?.['credential_ref'];
     return typeof value === 'string' && value.trim().length > 0;
   });
 
-  /**
-   * The header Save button must light up for a typed key too: on a pristine
-   * record the base rule ("nothing changed, nothing to save") would otherwise
-   * leave a key the operator just pasted with no way to submit it.
-   */
-  override readonly canSave = computed(() =>
-    !this.saving() && (!this.isEdit() || this.dirty() || this.apiKey().trim().length > 0));
+  /** A typed key is something to save too, also when nothing else was changed. */
+  override readonly canSave = computed(() => !this.saving() && !this.viewOnly() && (!this.isEdit() || this.dirty() || this.apiKey().trim().length > 0));
 
-  /**
-   * One Save for the whole form. The key is not a schema field (see the class
-   * comment), so it travels on its own request: a pristine record with only a
-   * key typed skips the pointless record PUT, and everything else saves the
-   * record first and stores the key once the record exists (`onSaved`).
-   */
+  /** One Save for all of it: a key alone skips the record, otherwise the key follows it (`onSaved`). */
   override save(): void {
     if (this.isEdit() && !this.dirty() && this.apiKey().trim()) {
       if (!this.canSave()) { return; }
@@ -116,8 +73,7 @@ export class AiProviderFormComponent extends EngineFormBase {
   }
 
   protected override onSaved(record: EntityRecordResponse): void {
-    // Start the key request before the base class navigates a create to the
-    // new record's route: it is bound to the record's own id, not to `id()`.
+    // Before the base class goes to the new record's page: the key belongs to this record's id, not to `id()`.
     if (this.apiKey().trim()) { this.storeKey(record.id); }
     super.onSaved(record);
   }
@@ -128,20 +84,17 @@ export class AiProviderFormComponent extends EngineFormBase {
 
     this.savingKey.set(true);
     this.keyError.set(null);
-    this.sdk.post<SetCredentialResponse>(`/api/v1/admin/ai/providers/${id}/credential`, { body: { api_key: key } })
+    this.sdk.post<{ is_set: boolean; updated_at: string }>(`/api/v1/admin/ai/providers/${id}/credential`, { body: { api_key: key } })
       .subscribe({
         next: result => {
           this.keySavedAt.set(result.is_set ? result.updated_at : null);
-          // Clear the input as soon as the key is stored: leaving a live
-          // secret sitting in a DOM input for the rest of the session is
-          // exactly the exposure the write-only endpoint exists to avoid.
+          // It does not stay readable in the page once it is stored.
           this.apiKey.set('');
           this.savingKey.set(false);
           done?.(true);
         },
         error: (err: ApiError) => {
-          // The key stays in the input so the operator can retry; the record
-          // itself may already have saved.
+          // The typed key stays, to try again; the record itself may be saved already.
           this.keyError.set(this.lang.errorText(err));
           this.savingKey.set(false);
           done?.(false);
@@ -149,76 +102,64 @@ export class AiProviderFormComponent extends EngineFormBase {
       });
   }
 
-  // ---- Model discovery ---------------------------------------------------
+  // ── Its models ────────────────────────────────────────────────────────────
 
   readonly fetchingModels = signal(false);
-  readonly models         = signal<DiscoveredModel[] | null>(null);
-  readonly modelsError    = signal<string | null>(null);
+  readonly models = signal<DiscoveredModel[] | null>(null);
+  readonly modelsError = signal<string | null>(null);
 
   fetchModels(): void {
     const id = this.id();
-    if (!id || this.fetchingModels()) { return; }
-
+    if (!id || this.fetchingModels()) return;
     this.fetchingModels.set(true);
     this.modelsError.set(null);
-    this.sdk.post<FetchModelsResponse>(`/api/v1/admin/ai/providers/${id}/models/fetch`, { body: {} })
-      .subscribe({
-        next: result => {
-          this.models.set(result.models);
-          this.selected.set(new Set());
-          this.addModelsResult.set(null);
-          this.addModelsError.set(null);
-          this.fetchingModels.set(false);
-          this.loadAddedModels(id);
-        },
-        error: err => {
-          // A 422 here is the ordinary, actionable case (no Base URL, no API
-          // protocol, external provider disabled, the provider refused), so
-          // the server's own message is shown rather than a generic one.
-          this.models.set(null);
-          this.modelsError.set((err as ApiError).message || 'Could not reach this provider.');
-          this.fetchingModels.set(false);
-        },
-      });
+    this.addModelsError.set(null);
+    this.added.set(0);
+    this.sdk.post<{ models: DiscoveredModel[] }>(`/api/v1/admin/ai/providers/${id}/models/fetch`, { body: {} }).subscribe({
+      next: result => {
+        this.models.set(result.models);
+        this.selected.set(new Set());
+        this.fetchingModels.set(false);
+        this.loadAddedModels(id);
+      },
+      error: (err: ApiError) => {
+        this.models.set(null);
+        this.modelsError.set(this.lang.errorText(err));
+        this.fetchingModels.set(false);
+      },
+    });
   }
 
-  // ---- Adding fetched models as AI Model records --------------------------
-
-  /** Provider model ids the operator ticked. */
+  /** The ones ticked, by the provider's own id for them. */
   readonly selected = signal<ReadonlySet<string>>(new Set());
-  /** Models this provider already has a catalog record for; `null` until known. */
+  /** The ones there is a model record for; `null` until that is known. */
   readonly addedModelIds = signal<ReadonlySet<string> | null>(null);
   readonly addingModels = signal(false);
   readonly addModelsError = signal<string | null>(null);
-  readonly addModelsResult = signal<{ added: number; failed: number } | null>(null);
+  /** How many the last "Add" brought. */
+  readonly added = signal(0);
 
-  /** Ticked models that are not already catalogued. */
-  private readonly pending = computed(() => {
-    const added = this.addedModelIds();
-    return (this.models() ?? []).filter(m => this.selected().has(m.id) && !added?.has(m.id));
+  protected readonly columns = computed<DataColumn<DiscoveredModel>[]>(() => {
+    const say = (key: string) => this.lang.translate(`aiProviderForm.${key}`);
+    return [
+      { key: 'pick', label: say('pick'), sortable: false },
+      { key: 'display_name', label: say('model'), value: row => row.display_name || row.id },
+      { key: 'id', label: say('modelId'), kind: 'code', wideOnly: true },
+      { key: 'state', label: say('state'), kind: 'status', value: row => (this.isAdded(row.id) ? say('isAdded') : ''), tone: () => 'good' },
+    ];
   });
+
+  private readonly pending = computed(() => (this.models() ?? []).filter(one => this.selected().has(one.id) && !this.isAdded(one.id)));
   readonly selectedCount = computed(() => this.pending().length);
-  private readonly selectable = computed(() =>
-    (this.models() ?? []).filter(m => !this.addedModelIds()?.has(m.id)));
-  readonly allSelected = computed(() =>
-    this.selectable().length > 0 && this.selectedCount() === this.selectable().length);
-  readonly someSelected = computed(() => this.selectedCount() > 0 && !this.allSelected());
-  /** Disabled until the existing catalog is known, so a re-add cannot duplicate. */
-  readonly canAddModels = computed(() =>
-    !this.addingModels() && this.addedModelIds() !== null && this.selectedCount() > 0);
+  /** Not before it is known which are there already: none is added twice. */
+  readonly canAddModels = computed(() => !this.addingModels() && this.addedModelIds() !== null && this.selectedCount() > 0);
 
-  isAdded(modelId: string): boolean {
-    return this.addedModelIds()?.has(modelId) ?? false;
-  }
+  isAdded(model: string): boolean { return this.addedModelIds()?.has(model) ?? false; }
 
-  toggleModel(modelId: string, checked: boolean): void {
+  toggleModel(model: string, on: boolean): void {
     const next = new Set(this.selected());
-    if (checked) { next.add(modelId); } else { next.delete(modelId); }
+    if (on) next.add(model); else next.delete(model);
     this.selected.set(next);
-  }
-
-  toggleAll(checked: boolean): void {
-    this.selected.set(checked ? new Set(this.selectable().map(m => m.id)) : new Set());
   }
 
   private loadAddedModels(providerId: string): void {
@@ -235,43 +176,37 @@ export class AiProviderFormComponent extends EngineFormBase {
   }
 
   /**
-   * Creates one AI Model record per ticked model, through the ordinary entity
-   * API so every field rule and audit event applies. They start
-   * `approval_status = pending` (D-435/D-491): adding a model to the catalog
-   * does not let any action invoke it. Bounded concurrency; one failure does
-   * not stop the rest, and the summary says how many landed.
+   * One model record for each ticked model, through the ordinary record route.
+   * They wait for approval: adding one lets nothing use it yet. One that fails
+   * does not stop the others.
    */
   addSelectedModels(): void {
-    const providerId = this.id();
+    const provider = this.id();
     const chosen = this.pending();
-    if (!providerId || !chosen.length || this.addingModels()) { return; }
-
+    if (!provider || !this.canAddModels()) return;
     this.addingModels.set(true);
     this.addModelsError.set(null);
-    this.addModelsResult.set(null);
+    this.added.set(0);
     from(chosen).pipe(
-      mergeMap(m => this.svc.create('ai_model', {
-        name:              m.display_name || m.id,
-        provider_ref:      providerId,
-        provider_model_id: m.id,
-        approval_status:   'pending',
-        model_type:        /embed/i.test(m.id) ? 'embedding' : 'chat',
+      mergeMap(one => this.svc.create('ai_model', {
+        name: one.display_name || one.id,
+        provider_ref: provider,
+        provider_model_id: one.id,
+        approval_status: 'pending',
+        model_type: /embed/i.test(one.id) ? 'embedding' : 'chat',
       }).pipe(
-        map(() => ({ id: m.id, error: null as string | null })),
-        catchError((err: ApiError) => of({ id: m.id, error: this.lang.errorText(err) })),
+        map(() => ({ id: one.id, error: null as string | null })),
+        catchError((err: ApiError) => of({ id: one.id, error: this.lang.errorText(err) })),
       ), 4),
       toArray(),
       takeUntilDestroyed(this.lifetime),
     ).subscribe(results => {
-      const done = results.filter(r => r.error === null).map(r => r.id);
-      const failed = results.filter(r => r.error !== null);
-      this.addedModelIds.set(new Set([...(this.addedModelIds() ?? []), ...done]));
-      this.selected.set(new Set([...this.selected()].filter(id => !done.includes(id))));
-      this.addModelsResult.set({ added: done.length, failed: failed.length });
-      if (failed.length) {
-        this.addModelsError.set(
-          `${failed.length} of ${results.length} could not be added: ${failed[0].error}`);
-      }
+      const done = results.filter(one => one.error === null).map(one => one.id);
+      const failed = results.filter(one => one.error !== null);
+      this.addedModelIds.update(all => new Set([...(all ?? []), ...done]));
+      this.selected.update(all => new Set([...all].filter(id => !done.includes(id))));
+      this.added.set(done.length);
+      if (failed.length) this.addModelsError.set(this.lang.translate('aiProviderForm.notAdded', { count: failed.length, n: this.format.number(failed.length), why: failed[0].error ?? '' }));
       this.addingModels.set(false);
     });
   }

@@ -40,20 +40,20 @@ export function stillOpen(promise: PaymentPromise): boolean {
   return promise.status === 'open' && promise.review_status !== 'rejected';
 }
 
-/** AI5-T7: the collections routes (AI5-T6). */
+/** Reminders and promises about money that is due. */
 @Injectable({ providedIn: 'root' })
 export class AiCollectionsService {
   private readonly sdk = inject(SdkService);
 
   promises(invoiceId: string): Observable<Page<PaymentPromise>> {
     return this.sdk.get<Page<PaymentPromise>>(
-      `/api/v1/ai/collections/invoices/${encodeURIComponent(invoiceId)}/promises?page=1&page_size=100`,
+      `/api/v1/ai/collections/invoices/${encodeURIComponent(invoiceId)}/promises`, { query: { page: '1', page_size: '100' } },
     );
   }
 
   reminders(invoiceId: string): Observable<Page<CollectionsReminder>> {
     return this.sdk.get<Page<CollectionsReminder>>(
-      `/api/v1/ai/collections/invoices/${encodeURIComponent(invoiceId)}/reminders?page=1&page_size=100`,
+      `/api/v1/ai/collections/invoices/${encodeURIComponent(invoiceId)}/reminders`, { query: { page: '1', page_size: '100' } },
     );
   }
 

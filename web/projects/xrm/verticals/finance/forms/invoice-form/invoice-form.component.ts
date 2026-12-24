@@ -37,8 +37,8 @@ export class InvoiceFormComponent extends EngineFormBase {
   /** The e-invoice compliance panel (AG2-T4), loaded on its own; it hides
    *  itself when the invoice has no e-invoice. */
   protected readonly einvoicePanel = signal<EinvoiceStatusModule | null>(null);
-  /** AI5-T7: the collections panel (reminders and payment promises),
-   *  loaded on its own; it shows nothing where AI is not licensed. */
+  /** What the customer promised to pay and which reminders went out,
+   *  loaded on its own; it shows nothing while there is neither. */
   protected readonly collectionsPanel = signal<AiModule | null>(null);
 
   constructor() {

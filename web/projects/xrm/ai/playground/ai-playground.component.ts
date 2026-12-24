@@ -1,163 +1,138 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
-import { PageHeaderComponent } from '@attome/base/ui';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { ApiError, LangService, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
+import { RecordPickerComponent } from '@attome/xrm/core/entity/pickers';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { RecordNames } from '@attome/xrm/core/shipped-names';
+
 import { AiActionsService } from '../services/ai-actions.service';
 
-interface AgentOption {
-  id: string;
-  name: string;
-}
-
-interface Turn {
-  role: 'user' | 'assistant' | 'error';
+/** One line of the talk. */
+interface Said {
+  who: 'you' | 'agent' | 'refused';
   text: string;
-  modelId?: string;
-  /**
-   * Client-side wall clock from send to response — network, the server's
-   * own work, and JSON parsing, same convention and same caveat
-   * `search/lab`'s `Probe.ms` documents: it is what the user experienced,
-   * not a server-side timing metric.
-   */
-  latencyMs?: number;
+  /** Which model answered, and how long it took. */
+  note?: string;
 }
 
-/**
- * The AI Playground — send one message to an `ai_agent` definition's
- * persona and see the reply, without creating a session.
- *
- * Runs as the logged-in caller against the `agent.playground_complete`
- * action (`crates/engine/attome-ai/src/actions/agent_playground.rs`) through the
- * ordinary `POST /api/v1/actions/{id}/invoke` surface every other action
- * uses — same "no bypass, no special path in" posture `search/lab` and the
- * MCP surface already follow. There is deliberately no multi-turn session
- * here: `crate::agent::start_session` (the real session/governance path) is
- * a separate surface with its own governance — it reads the D-503
- * persona/model-config schema (`primary_model_ref`, `policy_ref`,
- * `system_instructions`) and opens a revocable, budgeted session. The
- * playground deliberately opens none: each send is independent, and nothing
- * here persists beyond the visible transcript.
- */
+const IDEAS = ['who', 'help', 'limits'] as const;
+
+/** Trying an agent: one message, one answer. Nothing is kept, and the agent can change nothing. */
 @Component({
   selector: 'attome-ai-playground',
   standalone: true,
-  imports: [FormsModule, PageHeaderComponent, TranslatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  styleUrls: ['./ai-playground.component.css'],
-  templateUrl: './ai-playground.component.html',
+  imports: [MessageComponent, PageHeaderComponent, RecordPickerComponent, RouterLink, TranslatePipe],
+  template: `
+    <section class="page-stack">
+      <base-page-header [heading]="'aiPlayground.title' | translate" [lead]="'aiPlayground.lead' | translate" />
+      @if (any.error(); as text) { <base-message kind="error" [text]="text" (retry)="turn.set(turn() + 1)" /> }
+      @else if (any.value(); as found) {
+        @if (found.data.records.length === 0) {
+          <base-message kind="empty" icon="las la-robot" [heading]="'aiPlayground.none' | translate" [text]="'aiPlayground.noneText' | translate"><a class="btn btn-primary" routerLink="/xrm/entity/ai_agent/form">{{ 'aiPlayground.add' | translate }}</a></base-message>
+        } @else {
+          <section class="card talk">
+            <div class="with">
+              <div class="field">
+                <label for="playground-agent">{{ 'aiPlayground.agent' | translate }}</label>
+                <xrm-record-picker inputId="playground-agent" testId="playground-agent" entity="ai_agent" required [placeholder]="'aiPlayground.choose' | translate" [(value)]="agent" />
+              </div>
+              @if (said().length) { <button type="button" class="btn-text" data-clear [disabled]="busy()" (click)="said.set([])">{{ 'aiPlayground.clear' | translate }}</button> }
+            </div>
+            <div class="lines" role="log" [attr.aria-label]="'aiPlayground.title' | translate" #lines>
+              @for (line of said(); track $index) {
+                <div class="line" [attr.data-who]="line.who">
+                  <p dir="auto">{{ line.text }}</p>
+                  @if (line.note) { <small class="hint">{{ line.note }}</small> }
+                </div>
+              } @empty {
+                @if (agent()) {
+                  <div class="start">
+                    <p>{{ 'aiPlayground.start' | translate: { name: name() } }}</p>
+                    <div class="btn-row">@for (one of ideas; track one) { <button type="button" class="btn btn-sm" [attr.data-idea]="one" (click)="message.set(idea(one))">{{ idea(one) }}</button> }</div>
+                  </div>
+                }
+              }
+              @if (busy()) { <p class="hint" role="status"><i class="las la-circle-notch spin" aria-hidden="true"></i> {{ 'aiPlayground.writing' | translate }}</p> }
+            </div>
+            <form (submit)="$event.preventDefault(); send()">
+              <textarea rows="2" dir="auto" data-message [attr.aria-label]="'aiPlayground.message' | translate" [placeholder]="'aiPlayground.message' | translate" [disabled]="busy() || !agent()" [value]="message()"
+                        (input)="message.set($any($event.target).value)" (keydown.enter)="onEnter($event)"></textarea>
+              <button type="submit" class="btn btn-primary" data-send [disabled]="busy() || !agent() || !message().trim()">{{ 'aiPlayground.send' | translate }}</button>
+            </form>
+          </section>
+        }
+      } @else { <base-message kind="loading" /> }
+    </section>
+  `,
+  styleUrl: './ai-playground.component.css',
 })
-export class AiPlaygroundComponent implements OnInit {
+export class AiPlaygroundComponent {
   private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
   private readonly sdk = inject(SdkService);
   private readonly actions = inject(AiActionsService);
+  private readonly names = inject(RecordNames);
 
-  readonly agents = signal<AgentOption[]>([]);
-  readonly agentsLoaded = signal(false);
-  readonly selectedAgentId = signal<string>('');
-  readonly message = signal('');
-  readonly busy = signal(false);
-  readonly turns = signal<Turn[]>([]);
+  protected readonly turn = signal(1);
+  /** Whether there is an agent at all; which one is chosen in the picker. */
+  protected readonly any = answerTo(() => this.turn(), () => this.sdk.post<{ data: { records: unknown[] } }>('/api/v1/query/execute', { body: { entity: 'ai_agent', page_size: 1 } }));
 
-  /** A few generic conversation starters — not agent-specific, just a faster way in. */
-  readonly suggestedPrompts = [
-    'Introduce yourself in two sentences.',
-    'What can you help me with?',
-    'Summarize your role in one paragraph.',
-  ];
+  protected readonly ideas = IDEAS;
+  protected readonly agent = signal<string | null>(null);
+  protected readonly name = computed(() => { const id = this.agent(); return (id && this.names.record('ai_agent', id)) || this.lang.translate('aiPlayground.agent'); });
+  protected readonly message = signal('');
+  protected readonly busy = signal(false);
+  protected readonly said = signal<Said[]>([]);
+  private readonly lines = viewChild<ElementRef<HTMLElement>>('lines');
 
-  readonly selectedAgentName = computed(
-    () => this.agents().find((a) => a.id === this.selectedAgentId())?.name ?? '',
-  );
-
-  ngOnInit(): void {
-    // The only route to a picklist: there is no GET-list on the generic
-    // entity API (only POST create/upsert and /{id} — see
-    // `attome_records::entity_crud`), so listing goes through the same
-    // `query/execute` ad-hoc mode every lookup search uses.
-    this.sdk.post<{ data: { records: Record<string, unknown>[] } }>(
-      '/api/v1/query/execute',
-      { body: {
-        entity: 'ai_agent',
-        page_size: 100,
-      } },
-    )
-      .subscribe({
-        next: (resp) => {
-          this.agents.set(
-            (resp.data?.records ?? []).map((r) => ({
-              id: String(r['id']),
-              name: String(r['name'] ?? r['id']),
-            })),
-          );
-          this.agentsLoaded.set(true);
-        },
-        error: () => this.agentsLoaded.set(true),
-      });
-  }
-
-  send(): void {
-    const agentId = this.selectedAgentId();
-    const text = this.message().trim();
-    if (!agentId || !text || this.busy()) return;
-
-    this.turns.update((all) => [...all, { role: 'user', text }]);
-    this.message.set('');
-    this.busy.set(true);
-    // `performance.now()`, not `Date.now()`: monotonic, immune to a clock
-    // adjustment landing mid-request and producing a negative duration —
-    // same reasoning `search/lab`'s own timing uses.
-    const started = performance.now();
-    const elapsed = () => Math.round(performance.now() - started);
-
-    this.actions.invoke('agent.playground_complete', { agent_id: agentId, message: text }).subscribe({
-      next: (outcome) => {
-        this.busy.set(false);
-        if (outcome.status === 'completed') {
-          const result = outcome.result as { reply?: string };
-          this.turns.update((all) => [
-            ...all,
-            {
-              role: 'assistant',
-              text: result.reply ?? '(empty reply)',
-              modelId: outcome.provenance?.model_id,
-              latencyMs: elapsed(),
-            },
-          ]);
-        } else if (outcome.status === 'confirmation_required') {
-          this.turns.update((all) => [
-            ...all,
-            { role: 'error', text: this.lang.translate('recordTools.needsConfirmation', { reason: outcome.reason }), latencyMs: elapsed() },
-          ]);
-        } else {
-          this.turns.update((all) => [
-            ...all,
-            {
-              role: 'error',
-              text: this.lang.translate('recordTools.needsApproval'),
-              latencyMs: elapsed(),
-            },
-          ]);
-        }
-      },
-      error: (err: unknown) => {
-        this.busy.set(false);
-        this.turns.update((all) => [
-          ...all,
-          { role: 'error', text: this.describe(err), latencyMs: elapsed() },
-        ]);
-      },
+  constructor() {
+    // The newest line stays in sight.
+    effect(() => {
+      this.said();
+      this.busy();
+      const box = this.lines()?.nativeElement;
+      if (box) requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
     });
   }
 
-  clear(): void {
-    this.turns.set([]);
+  protected idea(one: (typeof IDEAS)[number]): string { return this.lang.translate(`aiPlayground.ideas.${one}`); }
+
+  /** Enter sends, Shift and Enter starts a new line; an Enter that only ends an input method's word does neither. */
+  protected onEnter(event: Event): void {
+    const key = event as KeyboardEvent;
+    if (key.shiftKey || key.isComposing) return;
+    key.preventDefault();
+    this.send();
   }
 
-  useSuggestion(prompt: string): void {
-    this.message.set(prompt);
+  protected send(): void {
+    const agent = this.agent();
+    const text = this.message().trim();
+    if (!agent || !text || this.busy()) return;
+    this.say({ who: 'you', text });
+    this.message.set('');
+    this.busy.set(true);
+    const started = performance.now();
+    this.actions.invoke('agent.playground_complete', { agent_id: agent, message: text }).subscribe({
+      next: outcome => {
+        this.busy.set(false);
+        if (outcome.status === 'completed') {
+          const reply = (outcome.result as { reply?: string } | null)?.reply?.trim();
+          this.say({ who: reply ? 'agent' : 'refused', text: reply || this.lang.translate('aiPlayground.empty'), note: this.note(outcome.provenance?.model_id, performance.now() - started) });
+        } else {
+          this.say({ who: 'refused', text: outcome.status === 'confirmation_required' ? this.lang.translate('aiPlayground.stopped', { reason: outcome.reason }) : this.lang.translate('aiPlayground.approval') });
+        }
+      },
+      error: (err: ApiError) => { this.busy.set(false); this.say({ who: 'refused', text: this.lang.errorText(err) }); },
+    });
   }
 
-  private describe(err: unknown): string {
-    return this.lang.errorText(err as ApiError);
+  private say(line: Said): void { this.said.update(all => [...all, line]); }
+
+  private note(model: string | undefined, ms: number): string {
+    const time = this.format.number(Math.round(ms / 100) / 10, { style: 'unit', unit: 'second' });
+    return model ? this.lang.translate('aiPlayground.by', { model, time }) : time;
   }
 }

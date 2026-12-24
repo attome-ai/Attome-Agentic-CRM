@@ -28,15 +28,6 @@
 /** The five routes `attome_search::router::route_name` can return. */
 export type PredictedRoute = 'exact' | 'phrase' | 'name_lookup' | 'aggregation' | 'hybrid';
 
-/** A prediction, with the rule that produced it — the lab shows both. */
-export interface RoutePrediction {
-  route: PredictedRoute;
-  /** e.g. "Rule 1 - identifier". Rendered next to the route chip. */
-  rule: string;
-  /** The query after `normalizeAr`, which is what every rule after 2 sees. */
-  normalized: string;
-}
-
 const TATWEEL = 'ـ';
 
 /** `is_tashkeel`: harakat block, superscript alef, Quranic annotation marks. */
@@ -146,30 +137,18 @@ const AGGREGATION_MARKERS = [
  * is human-only — an agent that emitted two words composed them as content and
  * must not get prefix semantics by accident of spelling.
  */
-export function predictRoute(raw: string, audience: 'human' | 'agent'): RoutePrediction {
+export function predictRoute(raw: string, audience: 'human' | 'agent'): PredictedRoute {
   const trimmed = raw.trim();
 
-  if (isQuoted(trimmed)) {
-    return { route: 'phrase', rule: 'Rule 2 - quoted', normalized: normalizeAr(trimmed) };
-  }
+  if (isQuoted(trimmed)) return 'phrase';
 
   const normalized = normalizeAr(trimmed);
-  if (normalized.length === 0) {
-    return { route: 'hybrid', rule: 'Rule 5 - empty after normalization', normalized };
-  }
+  if (normalized.length === 0) return 'hybrid';
 
-  if (looksLikeIdentifier(normalized)) {
-    return { route: 'exact', rule: 'Rule 1 - identifier', normalized };
-  }
+  if (looksLikeIdentifier(normalized)) return 'exact';
 
-  if (AGGREGATION_MARKERS.some((m) => normalized.includes(m))) {
-    return { route: 'aggregation', rule: 'Rule 4 - arithmetic question', normalized };
-  }
+  if (AGGREGATION_MARKERS.some((m) => normalized.includes(m))) return 'aggregation';
 
   const tokens = normalized.split(' ').filter(Boolean).length;
-  if (audience === 'human' && tokens >= 1 && tokens <= 2) {
-    return { route: 'name_lookup', rule: 'Rule 3 - one or two name tokens', normalized };
-  }
-
-  return { route: 'hybrid', rule: 'Rule 5 - everything else', normalized };
+  return audience === 'human' && tokens >= 1 && tokens <= 2 ? 'name_lookup' : 'hybrid';
 }

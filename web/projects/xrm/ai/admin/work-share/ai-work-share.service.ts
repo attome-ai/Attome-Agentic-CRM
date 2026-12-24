@@ -40,7 +40,7 @@ export interface ShareEventsPage {
 
 export type DoneBy = 'agent' | 'person';
 
-/** AK3-T6: the work-share routes (administrators). */
+/** How much of the work agents finish, and how much people do. */
 @Injectable({ providedIn: 'root' })
 export class AiWorkShareService {
   private readonly sdk = inject(SdkService);
@@ -50,11 +50,6 @@ export class AiWorkShareService {
   }
 
   events(processKey: string, day: string, by: DoneBy, cursor?: string | null): Observable<ShareEventsPage> {
-    const params: Record<string, string> = { day, by };
-    if (cursor) params['cursor'] = cursor;
-    return this.sdk.get<ShareEventsPage>(
-      `/api/v1/admin/ai/work-share/${encodeURIComponent(processKey)}/events`,
-      { query: params },
-    );
+    return this.sdk.get<ShareEventsPage>(`/api/v1/admin/ai/work-share/${encodeURIComponent(processKey)}/events`, { query: { day, by, ...(cursor ? { cursor } : {}) } });
   }
 }

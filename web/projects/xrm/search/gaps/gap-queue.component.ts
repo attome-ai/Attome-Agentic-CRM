@@ -1,172 +1,130 @@
-import { ApiError, DayPipe, LangService, TranslatePipe } from '@attome/base';
-import { MessageComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { EntityService } from '@attome/xrm/core/entity';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { LangService, TranslatePipe } from '@attome/base';
+import { type DataColumn, DataTableComponent, MenuComponent, ModalComponent, OutcomeComponent, PageHeaderComponent, RowActionsDirective, pageWork } from '@attome/base/ui';
 import type { ListFilter } from '@attome/xrm';
-import { GapTopic, KnowledgeService } from '../services/knowledge.service';
+import { RecordPickerComponent } from '@attome/xrm/core/entity/pickers';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { RecordNames } from '@attome/xrm/core/shipped-names';
 
-type GapFilter = GapTopic['status'] | 'all';
+import { type GapTopic, KnowledgeService } from '../services/knowledge.service';
 
-/** One published KB item offered by the "Addressed" picker. */
-interface KnowledgeItemOption {
-  id: string;
-  title: string;
-}
+const STATES = ['open', 'addressed', 'dismissed', 'all'] as const;
+const EACH = 50;
+const ARTICLE = 'knowledge_data_item';
 
-/**
- * The Knowledge Gap Queue (M37 / D-489).
- *
- * What the assistant could not answer, as topics an author can act on. The
- * point of the screen is that an empty queue is *good news* — it means every
- * question asked so far had an answer — and a full one is a writing list, not an
- * error report. The copy says so, because a blank admin table otherwise reads as
- * a broken page.
- */
+/** What the assistant was asked and could not answer: a list of articles to write. Empty is good news, and the page says so. */
 @Component({
   selector: 'xrm-gap-queue',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DayPipe, MessageComponent, PageHeaderComponent, StatusComponent, TranslatePipe],
-  templateUrl: './gap-queue.component.html',
-  styleUrls: ['./gap-queue.component.css'],
-})
-export class GapQueueComponent implements OnInit {
-  private readonly lang = inject(LangService);
-  private readonly knowledge = inject(KnowledgeService);
-  private readonly entities = inject(EntityService);
+  imports: [
+    DataTableComponent, MenuComponent, ModalComponent, OutcomeComponent, PageHeaderComponent, RecordPickerComponent, RouterLink, RowActionsDirective, TranslatePipe,
+  ],
+  template: `
+    <section class="page-stack">
+      <base-page-header [heading]="'knowledgeGaps.title' | translate" [lead]="'knowledgeGaps.lead' | translate" />
+      @if (!answering()) { <base-outcome [work]="work" /> }
+      <base-data-table testId="gaps" [columns]="columns()" [rows]="found.value()?.items" [total]="found.value()?.total ?? 0" [at]="page()" [pageSize]="each" (turned)="page.set($event)"
+                       [error]="found.error()" (retry)="reload()" [label]="'knowledgeGaps.title' | translate"
+                       [emptyHeading]="'knowledgeGaps.none.' + shown() | translate" [emptyText]="shown() === 'open' ? ('knowledgeGaps.noneText' | translate) : ''">
+        <div tableFilter class="seg" role="group" [attr.aria-label]="'knowledgeGaps.state' | translate">
+          @for (one of states; track one) { <button type="button" [attr.data-state]="one" [attr.aria-pressed]="shown() === one" (click)="show(one)">{{ 'knowledgeGaps.states.' + one | translate }}</button> }
+        </div>
+        <ng-template [baseRowActions]="found.value()?.items" let-row>
+          @if (row.status === 'open') {
+            <a class="btn btn-sm" [attr.data-write]="row.id" [routerLink]="['/xrm/entity', article, 'form']" [queryParams]="{ title: row.normalized_phrase }">{{ 'knowledgeGaps.write' | translate }}</a>
+            <base-menu iconOnly icon="las la-ellipsis-h" buttonClass="icon-btn icon-btn-small" [label]="'ui.moreActions' | translate">
+              <button type="button" role="menuitem" [attr.data-answered]="row.id" (click)="choose(row)">{{ 'knowledgeGaps.choose' | translate }}</button>
+              <button type="button" role="menuitem" [attr.data-dismiss]="row.id" (click)="settle(row, 'dismissed')">{{ 'knowledgeGaps.dismiss' | translate }}</button>
+            </base-menu>
+          } @else {
+            <button type="button" class="btn btn-sm" [attr.data-reopen]="row.id" [disabled]="work.busy()" (click)="settle(row, 'open')">{{ 'knowledgeGaps.reopen' | translate }}</button>
+          }
+        </ng-template>
+      </base-data-table>
+    </section>
 
-  protected readonly filters: { id: GapFilter; label: string }[] = [
-    { id: 'open', label: 'formPages.states.open' },
-    { id: 'addressed', label: 'formPages.states.addressed' },
-    { id: 'dismissed', label: 'formPages.states.dismissed' },
-    { id: 'all', label: 'formPages.states.all' },
-  ];
-
-  protected readonly topics = signal<GapTopic[]>([]);
-  protected readonly total = signal(0);
-  protected readonly filter = signal<GapFilter>('open');
-  protected readonly loading = signal(false);
-  /** The id of the row with a triage call in flight, so its buttons disable. */
-  protected readonly busy = signal<string | null>(null);
-  protected readonly error = signal<string | null>(null);
-
-  // ── The "Addressed" picker (D-489) ──────────────────────────────────────
-  //
-  // Marking a gap addressed with no `addressed_item_ref` records that the
-  // question was answered but throws away which article answered it — the
-  // one piece of data this queue exists to capture. So "Addressed" opens
-  // this picker instead of triaging immediately; only `confirmAddressed`
-  // actually calls the API.
-  protected readonly pickerFor = signal<GapTopic | null>(null);
-  protected readonly pickerQuery = signal('');
-  protected readonly pickerResults = signal<KnowledgeItemOption[]>([]);
-  protected readonly pickerLoading = signal(false);
-  protected readonly pickerSelected = signal<KnowledgeItemOption | null>(null);
-  private pickerDebounce?: ReturnType<typeof setTimeout>;
-
-  /** The published Knowledge Base article entity (D-489) the picker searches. */
-  private static readonly KNOWLEDGE_ITEM_ENTITY = 'knowledge_data_item';
-
-  ngOnInit(): void {
-    this.load();
-  }
-
-  protected setFilter(status: GapFilter): void {
-    this.filter.set(status);
-    this.load();
-  }
-
-  protected load(): void {
-    this.loading.set(true);
-    this.error.set(null);
-    const status = this.filter();
-    this.knowledge.listGaps({ status: status === 'all' ? undefined : status, pageSize: 100 }).subscribe({
-      next: (page) => {
-        this.topics.set(page.items);
-        this.total.set(page.total);
-        this.loading.set(false);
-      },
-      error: (err: ApiError) => {
-        this.error.set(this.lang.errorText(err));
-        this.loading.set(false);
-      },
-    });
-  }
-
-  /** `dismissed` / `open` need no article reference — triage immediately. */
-  protected triage(topic: GapTopic, status: GapTopic['status']): void {
-    this.runTriage(topic, status, null);
-  }
-
-  /** `addressed` opens the picker instead of triaging directly. */
-  protected openAddressedPicker(topic: GapTopic): void {
-    this.pickerFor.set(topic);
-    this.pickerQuery.set('');
-    this.pickerResults.set([]);
-    this.pickerSelected.set(null);
-    this.searchPicker('');
-  }
-
-  protected cancelAddressedPicker(): void {
-    clearTimeout(this.pickerDebounce);
-    this.pickerFor.set(null);
-  }
-
-  protected searchPicker(query: string): void {
-    this.pickerQuery.set(query);
-    clearTimeout(this.pickerDebounce);
-    this.pickerDebounce = setTimeout(() => this.loadPickerResults(query), 200);
-  }
-
-  protected selectPickerItem(item: KnowledgeItemOption): void {
-    this.pickerSelected.set(item);
-  }
-
-  protected confirmAddressedPicker(): void {
-    const topic = this.pickerFor();
-    const selected = this.pickerSelected();
-    if (!topic || !selected) return;
-    this.runTriage(topic, 'addressed', selected.id);
-    this.pickerFor.set(null);
-  }
-
-  private loadPickerResults(query: string): void {
-    this.pickerLoading.set(true);
-    const filters: ListFilter[] = [{ field: 'lifecycle', op: 'eq', value: 'published' }];
-    if (query.trim()) {
-      filters.push({ field: 'title', op: 'contains', value: query.trim() });
+    @if (answering(); as gap) {
+      <base-modal testId="gap-answer" [open]="true" [heading]="'knowledgeGaps.choose' | translate" [lead]="gap.normalized_phrase" (closed)="answering.set(null)">
+        <form id="gap-answer" class="field-stack" (submit)="$event.preventDefault(); answered(gap)">
+          <base-outcome [work]="work" />
+          <div class="field"><label for="gap-article">{{ 'knowledgeGaps.article' | translate }}</label>
+            <xrm-record-picker inputId="gap-article" testId="gap-article" required [entity]="article" [only]="published" [value]="chosen()" (valueChange)="chosen.set($event)" />
+            <span class="hint">{{ 'knowledgeGaps.articleHint' | translate }}</span></div>
+        </form>
+        <ng-container modalActions>
+          <button type="button" class="btn" (click)="answering.set(null)">{{ 'work.keep' | translate }}</button>
+          <button type="submit" form="gap-answer" class="btn btn-primary" [disabled]="work.busy() || !chosen()">{{ 'knowledgeGaps.markAnswered' | translate }}</button>
+        </ng-container>
+      </base-modal>
     }
-    this.entities
-      .list(GapQueueComponent.KNOWLEDGE_ITEM_ENTITY, {
-        filters,
-        limit: 20,
-        sorts: [{ field: 'title', dir: 'asc' }],
-      })
-      .subscribe({
-        next: (page) => {
-          this.pickerLoading.set(false);
-          this.pickerResults.set(
-            page.data.map((r) => ({ id: r.id, title: String(r.data['title'] ?? r.id) })),
-          );
-        },
-        error: () => {
-          this.pickerLoading.set(false);
-          this.pickerResults.set([]);
-        },
-      });
+  `,
+})
+export class GapQueueComponent {
+  private readonly knowledge = inject(KnowledgeService);
+  private readonly names = inject(RecordNames);
+  private readonly lang = inject(LangService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+
+  readonly state = input<string>();
+
+  protected readonly states = STATES;
+  protected readonly each = EACH;
+  protected readonly article = ARTICLE;
+  /** Only a published article answers anybody. */
+  protected readonly published: readonly ListFilter[] = [{ field: 'lifecycle', op: 'eq', value: 'published' }];
+  protected readonly shown = computed(() => STATES.find(one => one === this.state()) ?? 'open');
+  protected readonly page = linkedSignal<string, number>({ source: () => this.shown(), computation: () => 1 });
+  private readonly turn = signal(0);
+  protected readonly work = pageWork(() => this.reload());
+  protected readonly found = answerTo(
+    () => ({ state: this.shown(), page: this.page(), turn: this.turn() }),
+    ({ state, page }) => this.knowledge.gaps(state === 'all' ? null : state, page, EACH),
+  );
+
+  protected readonly answering = signal<GapTopic | null>(null);
+  protected readonly chosen = signal<string | null>(null);
+
+  protected readonly columns = computed<DataColumn<GapTopic>[]>(() => [
+    { key: 'normalized_phrase', label: this.say('topic') },
+    { key: 'hit_count', label: this.say('asked'), kind: 'number' },
+    { key: 'last_seen_at', label: this.say('lastAsked'), kind: 'ago' },
+    ...(this.shown() === 'open' ? [] : [
+      {
+        key: 'status', label: this.say('state'), kind: 'status', value: ({ status }) => this.say(`states.${status}`),
+        tone: ({ status }) => ({ open: 'warning', addressed: 'good', dismissed: 'neutral' } as const)[status],
+      } satisfies DataColumn<GapTopic>,
+      { key: 'answer', label: this.say('answeredBy'), value: gap => this.answerOf(gap)?.name, link: gap => this.answerOf(gap)?.link ?? null } satisfies DataColumn<GapTopic>,
+    ]),
+  ]);
+
+  protected reload(): void { this.turn.update(turn => turn + 1); }
+  protected show(state: string): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { state: state === 'open' ? null : state }, queryParamsHandling: 'merge' });
   }
 
-  private runTriage(topic: GapTopic, status: GapTopic['status'], addressedItemRef: string | null): void {
-    this.busy.set(topic.id);
-    this.knowledge.triageGap(topic.id, status, addressedItemRef).subscribe({
-      next: () => {
-        this.busy.set(null);
-        this.load();
-      },
-      error: (err: ApiError) => {
-        this.error.set(this.lang.errorText(err));
-        this.busy.set(null);
-      },
-    });
+  protected choose(gap: GapTopic): void {
+    this.work.clear();
+    this.chosen.set(null);
+    this.answering.set(gap);
   }
+
+  protected async answered(gap: GapTopic): Promise<void> {
+    const article = this.chosen();
+    if (article && await this.work.run(this.knowledge.settle(gap.id, 'addressed', article), this.say('said.addressed'))) this.answering.set(null);
+  }
+
+  protected settle(gap: GapTopic, status: 'open' | 'dismissed'): void { void this.work.run(this.knowledge.settle(gap.id, status), this.say(`said.${status}`)); }
+
+  /** The article or web page that answers it. */
+  private answerOf({ addressed_item_ref: item, addressed_page_ref: page }: GapTopic): { name: string; link: string } | null {
+    const [entity, id] = item ? [ARTICLE, item] : ['content_page', page];
+    if (!id) return null;
+    const name = this.names.record(entity, id);
+    return { name: name === null ? this.lang.translate('names.record') : name || this.lang.translate('names.unnamed'), link: item ? `/xrm/entity/${ARTICLE}/form?id=${id}` : `/xrm/admin/content/pages/${id}` };
+  }
+
+  private say(key: string): string { return this.lang.translate(`knowledgeGaps.${key}`); }
 }
