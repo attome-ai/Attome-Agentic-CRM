@@ -432,6 +432,6 @@ mod tests {
         let mut fine = false;
         assert_eq!(cut(vec![1, 2], &mut fine).len(), 2);
         assert!(!fine);
-        assert!(domain_items_sql().is_some_and(|s| s.contains("UNION ALL")));
+        assert!(items_sql(&providers()).is_some_and(|s| s.contains("UNION ALL")));
     }
 }

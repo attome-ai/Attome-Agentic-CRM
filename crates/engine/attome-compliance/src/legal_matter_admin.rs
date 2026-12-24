@@ -483,6 +483,7 @@ pub async fn run_release_job(
     matter_audit_service(state)
         .write_in_tx(&mut tx, event)
         .await?;
+    crate::legal_hold_admin::tell_released(&mut tx, &matter.reference).await?;
     attome_db::tx::commit(tx).await?;
 
     tracing::info!(

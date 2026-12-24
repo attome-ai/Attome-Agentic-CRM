@@ -1,3 +1,4 @@
-export * from './services/data-protection-admin.service';
-export * from './dsr-request/list/dsr-request-list/dsr-request-list.component';
-export * from './legal-hold/list/legal-hold-list/legal-hold-list.component';
+export * from './requests/data-requests.component';
+export * from './requests/data-requests.service';
+export * from './legal-holds/legal-holds.component';
+export * from './legal-holds/legal-holds.service';

@@ -139,11 +139,13 @@ SendGrid are not received yet.
   file in object storage (`archive-tier/{entity}/{yyyy}/{mm}/`), with an index of which file holds
   each record. The live row is cleared the way a single-record archive clears it, and any record
   restores exactly from its file. Only deleted records outside a legal hold are archived.
-- **Legal holds** stop deletion, purge and retention for the records they cover.
+- **Legal holds** stop deletion, purge and retention for the records they cover, and ask people by email
+  to keep what they have about the matter ([guide](../legal-holds.md)).
 - **Audit**: every change is in the hash-chained audit log; search it from the audit screen, and
   `attome verify-audit-chain` checks the chain.
-- **Data subject requests** (`/api/v1/admin/dsr`): access, correction and erasure requests with
-  their legal deadlines.
+- **Personal data requests** (`/api/v1/admin/dsr`): a person asks to see, take along, correct, limit or
+  erase their data. Attome finds the records, and each request has its legal deadline
+  ([guide](../personal-data-requests.md)).
 
 ## Master data
 

@@ -146,7 +146,7 @@ describe('DataQualityComponent (U19, B18)', () => {
       expect(empty).toContain('dataQuality.problem.missing');
       expect(empty).toContain('name of u-1');
       // regression: a day that has passed says so, unless nobody waits for it.
-      expect(page.querySelectorAll('[data-testid="quality-problems"] xrm-due-day base-status')).toHaveLength(1);
+      expect(page.querySelectorAll('[data-testid="quality-problems"] base-due-day base-status')).toHaveLength(1);
       expect(empty).toContain('17 Dec 2026');
       expect(twice).toContain('dataQuality.problem.twiceWith name of r-3');
       expect(accepted).toContain('dataQuality.state.accepted');

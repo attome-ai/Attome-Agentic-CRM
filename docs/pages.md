@@ -105,8 +105,8 @@ instead.
 On **My data** (`/p/{keyword}/privacy`, R1-T2) the person asks for a copy of their data, a portable file, a correction, a restriction, an
 objection or erasure, giving their password again to prove it is them
 (`POST /{keyword}/api/v1/me/privacy-requests`), and follows each request's status and deadline
-(`GET` there). A request is a data subject request about their verified email address, worked by
-staff with the others under the deployment's law.
+(`GET` there). A request is a [personal data request](personal-data-requests.md) about their verified
+email address, worked by staff with the others under the deployment's law.
 
 ## Metadata forms on record pages
 

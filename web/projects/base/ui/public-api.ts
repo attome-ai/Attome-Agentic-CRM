@@ -14,6 +14,7 @@ export { ChoosesValue, ComboComponent, choosesValue } from './combo.component';
 export type { ComboOption }                          from './combo.component';
 export { CopyComponent }                             from './copy.component';
 export { FileDropComponent }                        from './file-drop.component';
+export { DueDayComponent }                           from './due-day.component';
 export { CellDirective, DataTableComponent, PagerComponent, RowActionsDirective } from './data-table.component';
 export type { DataColumn }                           from './data-table.component';
 export { MentionPickerComponent }                    from './mention-picker.component';

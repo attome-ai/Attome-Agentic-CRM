@@ -16,8 +16,8 @@ belongs to at most one domain (`entity_info.domain_ref`). Compliance administrat
   entity, sub-domain or policy belongs to it;
 - `POST .../domains/{id}/entities` moves the entities named into the domain, and
   `DELETE .../domains/{id}/entities/{entity_logicalname}` releases one;
-- `GET .../domains/{id}/report`: its entities with the personal attributes each has, the legal holds on
-  them, and the personal data requests that touched them.
+- `GET .../domains/{id}/report`: its entities with the personal attributes each has, the [legal holds](legal-holds.md)
+  on them, and the [personal data requests](personal-data-requests.md) that touched them.
 
 Domains (with the domain they sit under) and assignments are recorded in changesets, so they can be
 compared and promoted. A deletion is not: another environment keeps its own domain. The people of a domain
@@ -54,9 +54,10 @@ exception and certification change writes a Configuration security event.
 
 `GET /api/v1/governance/inbox` is one queue of the work waiting on a steward in their domains: open
 duplicates, open quality issues and [requests for access](data-catalog.md), the first due first, then the
-active legal holds, each with a link to the screen that owns it. Nothing is edited from the inbox. An entity's items are listed only when the
-steward may read every record of it, so the inbox never names a record they cannot read. In the
-application it is **Administration > Compliance > Data governance > Stewards' inbox**.
+active [legal holds](legal-holds.md), each with a link to the screen that owns it. Nothing is edited from the
+inbox. An entity's items are listed only when the steward may read every record of it, so the inbox never names
+a record they cannot read. In the application it is **Administration > Compliance > Data governance >
+Stewards' inbox**.
 
 Owners and stewards see a domain's items. A deputy sees them while every steward of the domain is out of
 office, or while it has none. Once a day, items past their due date (two days for a duplicate and for a

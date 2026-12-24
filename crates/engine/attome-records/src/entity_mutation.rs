@@ -4868,6 +4868,22 @@ pub async fn restore_one(
         return Err(AppError::VersionConflict);
     }
 
+    // An erased or purged record is an empty row: nothing comes back with it.
+    let purged: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM deletion \
+          WHERE entity = $1 AND record_id = $2 AND purged_at IS NOT NULL)",
+    )
+    .bind(entity_name)
+    .bind(record_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    if purged {
+        return Err(AppError::Conflict(
+            "record was erased for good and cannot be restored",
+        ));
+    }
+
     // C-08's actual fix: re-validate lookup liveness before the row is let
     // back in. The `FOR UPDATE` above already holds this row's own lock;
     // `lock_lookup_targets` additionally takes `FOR KEY SHARE` on every

@@ -2,8 +2,8 @@
 //! server serves. After `attome restore` the database is as old as its
 //! backup; every erasure since then is in the ledger (object storage, not in
 //! the backup set) and is applied again here: the audit key destroyed, the
-//! recovery-archive and release-report copies deleted, and a purged record's
-//! sensitive fields scrubbed.
+//! recovery-archive and release-report copies deleted, and a purged record
+//! emptied and taken off every list, which the backup may have brought back.
 //!
 //! Only entries whose key is not already destroyed are replayed, found with
 //! one query, so an ordinary boot does no per-entry work.
@@ -49,7 +49,7 @@ async fn apply(state: &EngineState, entry: &LedgerEntry) -> Result<bool, AppErro
         let registry = state.entities.load();
         match registry.get(&entry.entity) {
             Some(meta) => {
-                attome_metadata::purge::scrub_record(
+                attome_metadata::purge::erase_record(
                     &mut tx,
                     &entry.entity,
                     &meta.attrs,
@@ -61,7 +61,7 @@ async fn apply(state: &EngineState, entry: &LedgerEntry) -> Result<bool, AppErro
             None => tracing::warn!(
                 entity = %entry.entity,
                 record_id = %entry.record_id,
-                "erasure replay: the entity is no longer registered; its fields were not scrubbed"
+                "erasure replay: the entity is no longer registered; its fields were not emptied"
             ),
         }
     }

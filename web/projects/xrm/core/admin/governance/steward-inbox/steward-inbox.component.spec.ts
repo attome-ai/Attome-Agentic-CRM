@@ -42,7 +42,7 @@ describe('StewardInboxComponent (L3-T7)', () => {
     expect(twice).toContain('name of r-1');
     expect(twice).toContain('governanceInbox.alike 95% name of r-2');
     expect(twice).toContain('3 Dec 2026');
-    expect(rows.map(row => !!row.querySelector('xrm-due-day base-status'))).toEqual([true, false, false]);
+    expect(rows.map(row => !!row.querySelector('base-due-day base-status'))).toEqual([true, false, false]);
     expect(empty).toContain('dataQuality.problem.missing');
     // A hold covers every record of its type, and nobody has to do anything about it.
     expect(hold).toContain('governanceInbox.everyRecord');
@@ -58,6 +58,20 @@ describe('StewardInboxComponent (L3-T7)', () => {
     expect(link(1)?.getAttribute('href')).toBe('/xrm/admin/data/quality?tab=problems&type=account');
     expect(link(2)).toBeNull();
     expect(rows[2].querySelector('base-menu')).toBeNull();
+  });
+
+  it('says who may be waiting for access, to what and why, and leads whoever may answer to the requests', async () => {
+    const asked = (more: object) => ({ source: 'access_request', entity: 'contact', record_id: null, related_id: null, since: '2026-12-23T08:00:00Z', due_at: '2026-12-25T08:00:00Z', link: '/xrm/admin/data/catalog?tab=requests', ...more });
+    const { page, rows, texts: [field, type] } = await open(undefined, [asked({ id: 'a-1', field: 'email', detail: 'For the newsletter' }), asked({ id: 'a-2', field: null, detail: 'New in sales' })]);
+    expect(page.querySelector('[data-source]')?.textContent).toContain('governanceInbox.source.access_request');
+    expect(field).toContain('governanceInbox.source.access_request');
+    expect(field).toContain('For the newsletter');
+    expect(field.toLowerCase()).toContain('email');
+    expect(field).not.toContain('dataQuality.problem.missing');
+    expect(type).toContain('New in sales');
+    expect(type).not.toContain('governanceInbox.everyRecord');
+    // A steward answers them there although the page is not in their menu.
+    expect(rows.map(row => row.querySelector('[data-open]')?.getAttribute('href'))).toEqual(['/xrm/admin/data/catalog?tab=requests', '/xrm/admin/data/catalog?tab=requests']);
   });
 
   it('settles a data quality problem right here', async () => {

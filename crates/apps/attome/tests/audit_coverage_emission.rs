@@ -5803,17 +5803,17 @@ async fn drive(fx: &Fx, key: &str) -> Option<(Request<Body>, Option<StatusCode>)
                 None,
             )
         }
-        "POST /api/v1/admin/dsr/requests/{id}/rectify" => {
+        "POST /api/v1/admin/dsr/requests/{id}/close" => {
             let dsr = admin(
                 fx,
                 "POST",
                 "/api/v1/admin/dsr/requests",
-                Some(json!({"subject_reference": uniq("dsr-rectify"), "request_type": "rectification"})),
+                Some(json!({"subject_reference": uniq("dsr-close"), "request_type": "rectification"})),
             )
             .await;
             request(
                 "POST",
-                &format!("/api/v1/admin/dsr/requests/{}/rectify", id_of(&dsr)),
+                &format!("/api/v1/admin/dsr/requests/{}/close", id_of(&dsr)),
                 t,
                 Some(json!({"outcome": "fulfilled", "resolution": "Phone number corrected"})),
             )

@@ -50,7 +50,8 @@ after the backup are left in place; the restored database does not refer to them
 Every erasure or retention purge also writes an entry to the erasure ledger, in object storage
 under `erasure-ledger/`, outside the database a backup restores. After `attome restore`, the next
 server start applies every ledger entry the restored database is missing (audit keys destroyed,
-recovery-archive and release-report copies deleted, purged fields scrubbed) before it serves. If
+recovery-archive and release-report copies deleted, purged fields scrubbed, records of a
+[personal data request](personal-data-requests.md) emptied) before it serves. If
 the file store cannot be reached at that point the server refuses to start, so a restored database
 never serves someone who was erased; start the file store and boot again. On an ordinary start an
 unreadable ledger is logged and the server starts.

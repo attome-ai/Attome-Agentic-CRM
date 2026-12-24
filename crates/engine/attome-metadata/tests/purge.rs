@@ -274,6 +274,57 @@ async fn scrub_record_nulls_the_sensitive_column_and_leaves_system_columns_intac
     let _ = created_on; // system column: just proves the row is still readable/intact
 }
 
+/// A person's erasure does not wait for the recycle bin: a record in use is
+/// emptied and leaves every list, and nothing is left to restore.
+#[tokio::test]
+async fn erase_record_empties_a_record_in_use_and_closes_its_bin_entry() {
+    let db = skip_if_no_db!(test_db().await);
+    let logicalname = provision_test_entity(&db).await;
+    let record_id = seed_soft_deleted_record(&db, &logicalname, 1).await;
+    let other = seed_soft_deleted_record(&db, &logicalname, 1).await;
+    sqlx::query(&format!("UPDATE \"{logicalname}\" SET is_active = true"))
+        .execute(&db)
+        .await
+        .expect("both are in use");
+    let attrs = attrs_for("ssn");
+
+    for _ in 0..2 {
+        // Again, as a replay after a restore does.
+        let mut tx = db.begin().await.expect("begin tx");
+        let erased = attome_metadata::purge::erase_record(
+            &mut tx,
+            &logicalname,
+            &attrs,
+            record_id,
+            Uuid::now_v7(),
+        )
+        .await
+        .expect("erase_record");
+        tx.commit().await.expect("commit");
+        assert!(erased);
+    }
+
+    let rows: Vec<(Uuid, Option<String>, bool)> = sqlx::query_as(&format!(
+        "SELECT id, ssn, is_active FROM \"{logicalname}\" ORDER BY id"
+    ))
+    .fetch_all(&db)
+    .await
+    .expect("both rows");
+    assert_eq!(rows[0], (record_id, None, false));
+    assert_eq!(rows[1], (other, Some("secret-ssn".to_owned()), true));
+    let (entries, open): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE purged_at IS NULL) FROM deletion \
+          WHERE entity = $1 AND record_id = $2",
+    )
+    .bind(&logicalname)
+    .bind(record_id)
+    .fetch_one(&db)
+    .await
+    .expect("its bin entries");
+    assert!(entries >= 1);
+    assert_eq!(open, 0, "the bin offers nothing to restore");
+}
+
 #[tokio::test]
 async fn scrub_record_does_not_touch_a_record_that_was_restored_before_execution() {
     let db = skip_if_no_db!(test_db().await);

@@ -8,29 +8,27 @@
 //! privileged-authz freshness, guidelines §7).
 //!
 //! Access/portability fulfillment reuses D-177's masked NDJSON -> object
-//! store -> checksum-verify export mechanism verbatim
+//! store -> checksum-verify export mechanism
 //! (`retention::export_columns`/`masked_select_expr`/
-//! `stream_masked_export_to_store`/`verify_uploaded_checksum`), scoped by a
-//! caller-supplied `(entity_logicalname, match_attribute)` pair per entity
-//! instead of by partition — a DSR request is inherently cross-entity (a
-//! `subject_reference` like an email address doesn't map to one table), so
-//! the caller (an admin who knows the deployment's schema) names which
-//! entities and which attribute identifies the subject in each.
-//! `match_attribute` is validated against the entity's live registered
-//! attributes before use — never interpolated from unvalidated input
-//! (guidelines §4).
+//! `stream_masked_export_to_store`/`verify_uploaded_checksum`), scoped by
+//! `(entity_logicalname, match_attribute)` pairs instead of by partition — a
+//! request is inherently cross-entity (an email address doesn't map to one
+//! table). `GET …/{id}` (`dsr_detail`) proposes the pairs; the administrator
+//! confirms them or adds others. `match_attribute` is validated against the
+//! entity's live registered attributes before use (`dsr_subject`). The copy is
+//! for the person, so encrypted fields are opened in it.
 //!
 //! Erasure fulfillment calls the existing D-107 `attome_audit::destroy_key`
 //! (unchanged signature aside from this plan's new `entity_logicalname`
 //! parameter — see that function's own doc comment) for every live record
 //! matching the request's scopes, and writes the same shape of
 //! `AuditOperation::Erasure` event `erasure_admin.rs::do_erase_record`
-//! writes, linking the DSR request to that evidence via `evidence_ref`.
-//! Deliberately does NOT also call `attome_metadata::purge::scrub_record` — D-107
-//! crypto-shredding is what this plan's §4 design names for DSR erasure;
-//! nulling the record's own live field values is a separate, existing
-//! action (soft-delete via the generic entity API, then the ordinary
-//! retention purge sweep once past grace) not folded in here.
+//! writes, linking the DSR request to that evidence via `evidence_ref`. The
+//! record itself goes too (`attome_metadata::purge::erase_record`): it leaves
+//! every list and the recycle bin, and all its fields are emptied, so nothing
+//! about the person can be read anywhere; its id stays, so records that point
+//! to it keep their shape. A user's or a portal user's account is not erased
+//! here ([`ACCOUNTS`]): it is closed where accounts are managed.
 //!
 //! All three fulfillment paths check `attome_core::legal_hold::
 //! record_is_held` per matching record. Access/portability exclude a held
@@ -39,9 +37,10 @@
 //! a subject's right to access their non-held data isn't extinguished by a
 //! hold on one specific other record. Erasure is all-or-nothing per request:
 //! a request whose scope includes ANY held record erases nothing and is set
-//! to `status = "blocked"` with `block_reason` naming the matter reference
+//! to `status = "blocked"` with `block_reason` naming the matter
 //! (P-data-protection-governance §3: "must show as blocked/pending with the
-//! hold as the attributed reason").
+//! hold as the attributed reason"). It stays open: once the hold is released,
+//! the same route erases it.
 //!
 //! D-268: `fulfill_erasure` is now routed through the D-195 four-eyes
 //! approval gate (`ACTION_DSR_FULFILL_ERASURE`, a distinct action_type from
@@ -59,7 +58,9 @@ use attome_audit::security::{MandatoryCategory, SecurityEvent, SecurityTx};
 use attome_audit::{
     AuditCategory, AuditEvent, AuditOperation, AuditRequestContext, AuditService, AuditSource,
 };
-use attome_core::{DataClassification, EngineState, TransferDecision, quote_ident};
+use attome_config::KeyRing;
+use attome_core::{AttrInfo, DataClassification, EngineState, TransferDecision, quote_ident};
+use attome_records::attr_crypto;
 use attome_server::authz::{Authorized, Privilege, area};
 use attome_types::ErrorResponse;
 use attome_types::{AppError, PaginatedResponse};
@@ -72,10 +73,18 @@ use axum::{
     routing::{get, post},
 };
 use chrono::{DateTime, Utc};
+use futures_util::TryStreamExt;
 use object_store::path::Path as ObjectPath;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
+
+use crate::dsr_subject::{Reference, Rows, scoped_records};
+
+/// The accounts people sign in with. A copy of a person's data includes
+/// theirs; an erasure does not touch it: whoever manages the accounts closes
+/// it (Users, Web portals), which also ends its sessions.
+pub const ACCOUNTS: [&str; 2] = ["user_account", "webportal_user"];
 
 /// D-195/P-four-eyes-approval — gates `fulfill_erasure` below the same way
 /// `erasure_admin::ACTION_SECURITY_ERASURE` gates direct-record erasure: both
@@ -139,7 +148,7 @@ fn effective_classification(attr: &attome_core::AttrInfo) -> DataClassification 
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 struct DsrRequestQuery {
-    /// `"pending" | "blocked" | "fulfilled" | "rejected"`.
+    /// `pending`, `blocked`, `fulfilled` or `rejected`; `open` is the first two.
     status: Option<String>,
     /// `"access" | "erasure" | "portability" | "objection" | "restriction" |
     /// "rectification"`.
@@ -151,28 +160,60 @@ struct DsrRequestQuery {
     page_size: Option<i64>,
 }
 
+/// What every answer about a request shows of it.
+const REQUEST_COLUMNS: &str = "id, subject_reference, request_type, status, block_reason, \
+     requested_by, requested_at, fulfilled_at, due_at, law, resolution";
+
 #[derive(Serialize, sqlx::FromRow, ToSchema)]
-struct DsrRequestSummary {
+pub(crate) struct DsrRequestSummary {
     id: Uuid,
-    subject_reference: String,
-    request_type: String,
+    pub(crate) subject_reference: String,
+    pub(crate) request_type: String,
+    /// `pending`, `blocked` (a legal hold keeps a record it would erase; it
+    /// can be tried again once the hold is released), `fulfilled` or `rejected`.
     status: String,
+    /// The matter of the legal hold that blocks an erasure.
     block_reason: Option<String>,
     requested_by: Uuid,
     requested_at: DateTime<Utc>,
     fulfilled_at: Option<DateTime<Utc>>,
-    evidence_ref: Option<String>,
     /// R1-T1: when the request must be answered by.
     due_at: Option<DateTime<Utc>>,
     /// The law the deadline follows, when the platform knows it.
     law: Option<String>,
-    /// A rectification's outcome: what was corrected, or why not.
+    /// What was done, or why the request was turned down, as it was written
+    /// on closing it.
     resolution: Option<String>,
 }
 
-/// List data subject requests
+impl DsrRequestSummary {
+    /// Still to be answered.
+    pub(crate) fn is_open(&self) -> bool {
+        matches!(self.status.as_str(), "pending" | "blocked")
+    }
+}
+
+/// One request, unless it is deleted or never existed.
+pub(crate) async fn request_by_id<'e, E>(
+    db: E,
+    id: Uuid,
+) -> Result<Option<DsrRequestSummary>, AppError>
+where
+    E: sqlx::PgExecutor<'e>,
+{
+    sqlx::query_as(&format!(
+        "SELECT {REQUEST_COLUMNS} FROM dsr_request WHERE id = $1 AND is_deleted = false"
+    ))
+    .bind(id)
+    .fetch_optional(db)
+    .await
+    .map_err(AppError::internal)
+}
+
+/// List personal data requests
 ///
-/// Access, erasure and portability requests with their status. Compliance administrators only.
+/// The open ones first, the one due soonest on top; then the closed ones, newest first. Compliance
+/// administrators only.
 #[utoipa::path(
     get,
     path = "/api/v1/admin/dsr/requests",
@@ -202,16 +243,17 @@ async fn list_requests(
         DEFAULT_PAGE_SIZE,
     );
 
-    let items: Vec<DsrRequestSummary> = sqlx::query_as(
-        "SELECT id, subject_reference, request_type, status, block_reason, requested_by, \
-                requested_at, fulfilled_at, evidence_ref, due_at, law, resolution \
-           FROM dsr_request \
-          WHERE is_deleted = false \
-            AND ($1::text IS NULL OR status = $1) \
-            AND ($2::text IS NULL OR request_type = $2) \
-          ORDER BY requested_at DESC \
-          LIMIT $3 OFFSET $4",
-    )
+    let asked = "is_deleted = false \
+         AND ($1::text IS NULL OR status = $1 \
+              OR ($1 = 'open' AND status IN ('pending', 'blocked'))) \
+         AND ($2::text IS NULL OR request_type = $2)";
+    let items: Vec<DsrRequestSummary> = sqlx::query_as(&format!(
+        "SELECT {REQUEST_COLUMNS} FROM dsr_request WHERE {asked} \
+          ORDER BY status IN ('pending', 'blocked') DESC, \
+                   CASE WHEN status IN ('pending', 'blocked') THEN due_at END, \
+                   requested_at DESC, id \
+          LIMIT $3 OFFSET $4"
+    ))
     .bind(&query.status)
     .bind(&query.request_type)
     .bind(page_size)
@@ -220,17 +262,12 @@ async fn list_requests(
     .await
     .map_err(AppError::internal)?;
 
-    let total: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM dsr_request \
-          WHERE is_deleted = false \
-            AND ($1::text IS NULL OR status = $1) \
-            AND ($2::text IS NULL OR request_type = $2)",
-    )
-    .bind(&query.status)
-    .bind(&query.request_type)
-    .fetch_one(&state.base.db)
-    .await
-    .map_err(AppError::internal)?;
+    let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM dsr_request WHERE {asked}"))
+        .bind(&query.status)
+        .bind(&query.request_type)
+        .fetch_one(&state.base.db)
+        .await
+        .map_err(AppError::internal)?;
 
     Ok(Json(PaginatedResponse::new(items, total, page, page_size)))
 }
@@ -308,12 +345,10 @@ async fn insert_request(
 ) -> Result<DsrRequestSummary, AppError> {
     let (law, days) = response_deadline(state);
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
-    let row: DsrRequestSummary = sqlx::query_as(
+    let row: DsrRequestSummary = sqlx::query_as(&format!(
         "INSERT INTO dsr_request (subject_reference, request_type, requested_by, due_at, law) \
-         VALUES ($1, $2, $3, NOW() + make_interval(days => $4), $5) \
-         RETURNING id, subject_reference, request_type, status, block_reason, requested_by, \
-                   requested_at, fulfilled_at, evidence_ref, due_at, law, resolution",
-    )
+         VALUES ($1, $2, $3, NOW() + make_interval(days => $4), $5) RETURNING {REQUEST_COLUMNS}"
+    ))
     .bind(subject_reference)
     .bind(request_type)
     .bind(actor)
@@ -554,6 +589,17 @@ impl ExportKind {
     }
 }
 
+/// One row of the copy as the person may read it: encrypted fields opened,
+/// the columns that only serve their search left out.
+fn readable_row(ring: &KeyRing, entity: &str, attrs: &[AttrInfo], row: String) -> String {
+    let Ok(serde_json::Value::Object(mut fields)) = serde_json::from_str(&row) else {
+        return row;
+    };
+    attr_crypto::open_fields(ring, entity, attrs, &mut fields, |_| false);
+    fields.retain(|column, _| !column.ends_with(attr_crypto::INDEX_SUFFIX));
+    serde_json::Value::Object(fields).to_string()
+}
+
 /// Shared by `fulfill_access`/`fulfill_portability` — same masked-export
 /// mechanism, same evidence shape; only the request's own `request_type`
 /// column and the object-key prefix differ, matching this plan's §4 note
@@ -567,9 +613,6 @@ async fn do_fulfill_export(
     supplements: &[DsrSupplement],
     actor: Uuid,
 ) -> Result<FulfillExportResult, AppError> {
-    if body.scopes.is_empty() {
-        return Err(AppError::Validation("scopes must not be empty".into()));
-    }
     for supplement in supplements {
         let name = &supplement.name;
         if name.is_empty()
@@ -616,7 +659,10 @@ async fn do_fulfill_export(
             match_attribute: "subject_reference".to_string(),
         });
     }
-    let mut results = Vec::with_capacity(scopes.len() + 1);
+    let reference = Reference::new(state, &subject_reference);
+    // One file for each entity, however many of its fields hold the reference.
+    let found = scoped_records(state, &scopes, &reference, Rows::Live).await?;
+    let mut results = Vec::with_capacity(found.len() + 1);
 
     // M35 v1 Track A: the subject's memory rows are always exported too (see
     // `export_subject_memories`). Memory is free-text personal data with no
@@ -644,20 +690,10 @@ async fn do_fulfill_export(
         )?;
     }
 
-    for scope in &scopes {
-        let meta = registry.get(&scope.entity_logicalname).ok_or_else(|| {
-            AppError::Validation(format!("unknown entity: {}", scope.entity_logicalname))
-        })?;
-        if !meta
-            .attrs
-            .iter()
-            .any(|a| a.logicalname == scope.match_attribute)
-        {
-            return Err(AppError::Validation(format!(
-                "{} is not a registered attribute of {}",
-                scope.match_attribute, scope.entity_logicalname
-            )));
-        }
+    for (entity, matching_ids) in found {
+        let meta = registry
+            .get(&entity)
+            .ok_or_else(|| AppError::Validation(format!("unknown entity: {entity}")))?;
 
         // Cross-border transfer gate (§4) — worst-case classification
         // across this entity's attributes. A no-op when
@@ -671,41 +707,19 @@ async fn do_fulfill_export(
         check_export_transfer(
             state,
             classification,
-            &scope.entity_logicalname,
+            &entity,
             request_id,
             actor,
             body.admin_override,
         )?;
 
-        let table = quote_ident(&scope.entity_logicalname);
-        let match_col = quote_ident(&scope.match_attribute);
-        // Generic CRUD's live predicate for a provisioned entity table
-        // (`entity_crud/mutations.rs`); an append-only table has no
-        // soft-delete lifecycle and no `is_active` column at all
-        // (`provision/table.rs::ensure_is_active`), so it gets none.
-        let live = if meta.is_append_only {
-            ""
-        } else {
-            " AND is_active = true"
-        };
-        let matching_ids: Vec<Uuid> = sqlx::query_scalar(&format!(
-            "SELECT id FROM {table} WHERE {match_col} = $1{live}"
-        ))
-        .bind(&subject_reference)
-        .fetch_all(&state.base.db)
-        .await
-        .map_err(AppError::internal)?;
-
+        let table = quote_ident(&entity);
         let mut live_ids = Vec::with_capacity(matching_ids.len());
         let mut withheld = 0i64;
         for record_id in matching_ids {
-            if attome_core::legal_hold::record_is_held(
-                &state.base.db,
-                &scope.entity_logicalname,
-                record_id,
-            )
-            .await?
-            .is_some()
+            if attome_core::legal_hold::record_is_held(&state.base.db, &entity, record_id)
+                .await?
+                .is_some()
             {
                 withheld += 1;
             } else {
@@ -714,9 +728,8 @@ async fn do_fulfill_export(
         }
 
         let object_key = format!(
-            "dsr-exports/{}/{request_id}/{}.ndjson",
+            "dsr-exports/{}/{request_id}/{entity}.ndjson",
             kind.request_type(),
-            scope.entity_logicalname
         );
         let path = ObjectPath::parse(&object_key)
             .map_err(|e| AppError::internal(format!("invalid DSR export object key: {e}")))?;
@@ -726,16 +739,24 @@ async fn do_fulfill_export(
             // not a skipped scope: the caller must see zero rows explicitly.
             (0i64, String::new())
         } else {
-            let columns =
-                crate::retention::export_columns(&state.base.db, &scope.entity_logicalname).await?;
+            let columns = crate::retention::export_columns(&state.base.db, &entity).await?;
             let select_expr = crate::retention::masked_select_expr(&columns);
             let sql = format!(
                 "SELECT row_to_json(t)::text FROM (SELECT {select_expr} FROM {table} \
                  WHERE id = ANY($1) ORDER BY id) t"
             );
+            let ring = &state.base.config.storage.attribute_encryption_key;
+            let sealed = attr_crypto::has_encrypted(&meta.attrs);
             let rows = sqlx::query_scalar::<_, String>(&sql)
                 .bind(&live_ids)
-                .fetch(&state.base.db);
+                .fetch(&state.base.db)
+                .map_ok(|row| {
+                    if sealed {
+                        readable_row(ring, &entity, &meta.attrs, row)
+                    } else {
+                        row
+                    }
+                });
             crate::retention::stream_masked_export_to_store(
                 rows,
                 state.base.storage.store_arc(),
@@ -758,7 +779,7 @@ async fn do_fulfill_export(
         }
 
         results.push(ScopeExportResult {
-            entity_logicalname: scope.entity_logicalname.clone(),
+            entity_logicalname: entity,
             object_key,
             checksum,
             exported_rows,
@@ -936,14 +957,15 @@ struct LatestConsent {
 async fn withdraw_consents_for_subject(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     subject_reference: &str,
+    reference: &Reference,
     dsr_request_id: Uuid,
 ) -> Result<i64, AppError> {
     let latest: Vec<LatestConsent> = sqlx::query_as(
         "SELECT DISTINCT ON (purpose_ref) purpose_ref, status, regarding_entity, regarding_id \
-         FROM audit_consent WHERE subject_reference = $1 \
+         FROM audit_consent WHERE lower(subject_reference) = ANY($1) \
          ORDER BY purpose_ref, created_at DESC",
     )
-    .bind(subject_reference)
+    .bind(reference.spellings())
     .fetch_all(&mut **tx)
     .await
     .map_err(AppError::internal)?;
@@ -981,7 +1003,10 @@ struct FulfillErasurePending {
 
 /// Fulfil an erasure request
 ///
-/// Erases the subject's data in the scopes given and completes the request. When
+/// Empties every record the scopes find, in use or in the recycle bin, and takes it off all lists;
+/// its change history, archived values and copies go with it. The person's consents are withdrawn
+/// and what the assistant remembered about them is deleted. A record under a legal hold blocks the
+/// whole request (`status: blocked`), which can be sent again once the hold is released. When
 /// `approval.required_actions` gates it, this submits an approval request instead (202,
 /// `approval_pending`). Compliance administrators only. Audited.
 #[utoipa::path(
@@ -1042,97 +1067,39 @@ pub async fn do_fulfill_erasure(
 ) -> Result<FulfillErasureResult, AppError> {
     let subject_reference: Option<String> = sqlx::query_scalar(
         "SELECT subject_reference FROM dsr_request \
-          WHERE id = $1 AND request_type = 'erasure' AND status = 'pending' AND is_deleted = false",
+          WHERE id = $1 AND request_type = 'erasure' AND status IN ('pending', 'blocked') \
+            AND is_deleted = false",
     )
     .bind(id)
     .fetch_optional(&state.base.db)
     .await
     .map_err(AppError::internal)?;
     let subject_reference = subject_reference.ok_or(AppError::Conflict(
-        "DSR request was not found, is not a pending erasure request, or already actioned",
+        "DSR request was not found, is not an open erasure request, or already actioned",
     ))?;
-
-    let registry = state.entities.load();
 
     // Resolve every scope's matching live record ids first — erasure is
     // all-or-nothing per request (plan §3: "a DSR erasure request cannot
     // force through a hold"), so nothing is destroyed until every candidate
     // record has been checked.
-    let mut plan: Vec<(String, Uuid)> = Vec::new();
-    for scope in &scopes {
-        let meta = registry.get(&scope.entity_logicalname).ok_or_else(|| {
-            AppError::Validation(format!("unknown entity: {}", scope.entity_logicalname))
-        })?;
-        if !meta
-            .attrs
-            .iter()
-            .any(|a| a.logicalname == scope.match_attribute)
-        {
-            return Err(AppError::Validation(format!(
-                "{} is not a registered attribute of {}",
-                scope.match_attribute, scope.entity_logicalname
-            )));
-        }
-
-        let table = quote_ident(&scope.entity_logicalname);
-        let match_col = quote_ident(&scope.match_attribute);
-        // Generic CRUD's live predicate for a provisioned entity table
-        // (`entity_crud/mutations.rs`); an append-only table has no
-        // soft-delete lifecycle and no `is_active` column at all
-        // (`provision/table.rs::ensure_is_active`), so it gets none.
-        let live = if meta.is_append_only {
-            ""
-        } else {
-            " AND is_active = true"
-        };
-        let ids: Vec<Uuid> = sqlx::query_scalar(&format!(
-            "SELECT id FROM {table} WHERE {match_col} = $1{live}"
-        ))
-        .bind(&subject_reference)
-        .fetch_all(&state.base.db)
-        .await
-        .map_err(AppError::internal)?;
-        plan.extend(
-            ids.into_iter()
-                .map(|record_id| (scope.entity_logicalname.clone(), record_id)),
-        );
+    if let Some(account) = scopes.iter().find(|s| ACCOUNTS.contains(&s.entity())) {
+        return Err(AppError::Validation(format!(
+            "a {} is closed where accounts are managed, not erased by a request",
+            account.entity()
+        )));
     }
-
-    if plan.is_empty() {
-        // M24/D-428: an erasure request naming only audit_consent-adjacent
-        // scopes (or none at all) can still be meaningful work — withdrawing
-        // every currently granted consent, below — so only fail here when
-        // there is truly nothing to do either way.
-        let has_active_consents: bool = sqlx::query_scalar(
-            "SELECT EXISTS ( \
-                 SELECT 1 FROM ( \
-                     SELECT DISTINCT ON (purpose_ref) status FROM audit_consent \
-                      WHERE subject_reference = $1 \
-                      ORDER BY purpose_ref, created_at DESC \
-                 ) latest WHERE latest.status = 'granted' \
-             )",
-        )
-        .bind(&subject_reference)
-        .fetch_one(&state.base.db)
-        .await
-        .map_err(AppError::internal)?;
-        if !has_active_consents {
-            return Err(AppError::Conflict(
-                "no records matched this request's scopes and no active consents exist to \
-                 withdraw — nothing to erase",
-            ));
-        }
-    }
+    let reference = Reference::new(state, &subject_reference);
+    let plan: Vec<(String, Uuid)> = scoped_records(state, &scopes, &reference, Rows::WithBin)
+        .await?
+        .into_iter()
+        .flat_map(|(entity, ids)| ids.into_iter().map(move |id| (entity.clone(), id)))
+        .collect();
 
     for (entity_logicalname, record_id) in &plan {
         if let Some(hold) =
             attome_core::legal_hold::record_is_held(&state.base.db, entity_logicalname, *record_id)
                 .await?
         {
-            let block_reason = format!(
-                "record {record_id} in {entity_logicalname} is under legal hold (matter: {})",
-                hold.matter_reference
-            );
             let mut tx = SecurityTx::begin(
                 state,
                 SecurityEvent::new(
@@ -1144,7 +1111,10 @@ pub async fn do_fulfill_erasure(
                 )
                 .named("dsr_erasure_blocked")
                 .outcome(attome_audit::AuditOutcome::Failed)
-                .comment(block_reason.clone()),
+                .comment(format!(
+                    "record {record_id} in {entity_logicalname} is under legal hold (matter: {})",
+                    hold.matter_reference
+                )),
             )
             .await?;
             sqlx::query(
@@ -1152,7 +1122,7 @@ pub async fn do_fulfill_erasure(
                         updated_at = NOW(), row_version = row_version + 1 WHERE id = $1",
             )
             .bind(id)
-            .bind(&block_reason)
+            .bind(&hold.matter_reference)
             .execute(&mut *tx)
             .await
             .map_err(AppError::internal)?;
@@ -1161,7 +1131,7 @@ pub async fn do_fulfill_erasure(
             return Ok(FulfillErasureResult {
                 id,
                 status: "blocked".to_string(),
-                block_reason: Some(block_reason),
+                block_reason: Some(hold.matter_reference),
                 erased: vec![],
                 consents_withdrawn: 0,
                 memories_deleted: 0,
@@ -1203,6 +1173,23 @@ pub async fn do_fulfill_erasure(
         }
         // E8-T9: the engines' own rows about the subject.
         attome_core::erasure_hook::run(state, &mut tx, entity_logicalname, *record_id).await?;
+        // M3-T4: workflow step payloads that mention the record go too.
+        attome_core::run_payload::erase_record(&mut tx, *record_id).await?;
+        // The record itself: off every list, and empty.
+        let attrs = state
+            .entities
+            .load()
+            .get(entity_logicalname)
+            .map(|meta| meta.attrs.clone())
+            .unwrap_or_default();
+        attome_metadata::purge::erase_record(
+            &mut tx,
+            entity_logicalname,
+            &attrs,
+            *record_id,
+            actor_id,
+        )
+        .await?;
 
         let event = AuditEvent {
             organization_ref,
@@ -1220,8 +1207,9 @@ pub async fn do_fulfill_erasure(
             batch_id: None,
             event_name: Some("dsr_erasure".to_string()),
             event_comment: Some(format!(
-                "crypto-shredding key destroyed for {entity_logicalname}/{record_id} via DSR \
-                 request {id} (D-107/P-data-protection-governance)"
+                "record emptied and crypto-shredding key destroyed for \
+                 {entity_logicalname}/{record_id} via DSR request {id} \
+                 (D-107/P-data-protection-governance)"
             )),
             changed_fields: vec![],
             snapshot_json: None,
@@ -1240,7 +1228,8 @@ pub async fn do_fulfill_erasure(
     // recorded the grant (see that function's own doc comment for why this
     // does NOT crypto-shred audit_consent itself, unlike the caller-named
     // `scopes` above).
-    let consents_withdrawn = withdraw_consents_for_subject(&mut tx, &subject_reference, id).await?;
+    let consents_withdrawn =
+        withdraw_consents_for_subject(&mut tx, &subject_reference, &reference, id).await?;
 
     // M35/D-451: memory is per-principal (`owner_principal`), never named by
     // the caller-supplied `scopes` (those name entities, and `memory`
@@ -1256,10 +1245,30 @@ pub async fn do_fulfill_erasure(
         Some(owner_principal) => attome_search::erase_for_subject(&mut tx, owner_principal).await?,
         None => 0,
     };
+    // Nothing about this person anywhere: the request stays open (dropping the
+    // transaction undoes nothing, for nothing was done).
+    if erased.is_empty() && consents_withdrawn == 0 && memories_deleted == 0 {
+        return Err(AppError::Conflict(
+            "no records matched this request's scopes, and there are no active consents or \
+             memories: nothing to erase",
+        ));
+    }
 
-    let evidence_ref = serde_json::to_string(&erased).map_err(AppError::internal)?;
+    let mut evidence = Vec::with_capacity(erased.len() + 2);
+    for record in &erased {
+        evidence.push(serde_json::to_value(record).map_err(AppError::internal)?);
+    }
+    for (name, records) in [
+        ("audit_consent", consents_withdrawn),
+        (MEMORY_EXPORT_SCOPE, memories_deleted),
+    ] {
+        if records > 0 {
+            evidence.push(serde_json::json!({ "entity_logicalname": name, "records": records }));
+        }
+    }
+    let evidence_ref = serde_json::to_string(&evidence).map_err(AppError::internal)?;
     sqlx::query(
-        "UPDATE dsr_request SET status = 'fulfilled', fulfilled_at = NOW(), \
+        "UPDATE dsr_request SET status = 'fulfilled', fulfilled_at = NOW(), block_reason = NULL, \
                 evidence_ref = $2, updated_at = NOW(), row_version = row_version + 1 \
           WHERE id = $1",
     )
@@ -1297,7 +1306,7 @@ pub async fn do_fulfill_erasure(
         attome_audit::erasure_ledger::record_or_log(
             &state.base.storage,
             &attome_audit::erasure_ledger::LedgerEntry {
-                kind: attome_audit::erasure_ledger::ErasureKind::Erasure,
+                kind: attome_audit::erasure_ledger::ErasureKind::Purge,
                 entity: record.entity_logicalname.clone(),
                 record_id: record.record_id,
             },
@@ -1505,6 +1514,7 @@ pub fn routes() -> Router<EngineState> {
             post(fulfill_erasure),
         )
         .merge(crate::dsr_restriction::routes())
+        .merge(crate::dsr_detail::routes())
 }
 
 /// P-api-contract Phase 1 — this file's slice of the workspace OpenAPI document. Separate per file
@@ -1524,6 +1534,7 @@ struct ApiDocFragment;
 pub fn openapi_fragment() -> utoipa::openapi::OpenApi {
     let mut doc = <ApiDocFragment as utoipa::OpenApi>::openapi();
     doc.merge(crate::dsr_restriction::openapi_fragment());
+    doc.merge(crate::dsr_detail::openapi_fragment());
     doc
 }
 

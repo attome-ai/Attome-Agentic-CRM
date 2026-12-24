@@ -333,7 +333,7 @@ export const xrmShellRoutes: Routes = [
                 loadComponent: () => import('@attome/xrm/core/page-designer').then(m => m.PageDesignerComponent),
               },
               {
-                // L5-T7 — the lineage canvas (`?node=<key>` deep-links a walk).
+                // Where data comes from and where it goes: `?node=<key>` opens one thing, `?tab=` the recent changes or what nothing uses.
                 path: 'lineage',
                 canActivate: [authGuard],
                 loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.LineageComponent),
@@ -809,13 +809,13 @@ export const xrmShellRoutes: Routes = [
                 path: 'data-protection/dsr',
                 canActivate: [authGuard],
                 loadComponent: () =>
-                  import('@attome/xrm/core/data-protection').then(m => m.DsrRequestListComponent),
+                  import('@attome/xrm/core/data-protection').then(m => m.DataRequestsComponent),
               },
               {
                 path: 'data-protection/legal-holds',
                 canActivate: [authGuard],
                 loadComponent: () =>
-                  import('@attome/xrm/core/data-protection').then(m => m.LegalHoldListComponent),
+                  import('@attome/xrm/core/data-protection').then(m => m.LegalHoldsComponent),
               },
             ],
           },

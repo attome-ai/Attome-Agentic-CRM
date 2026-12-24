@@ -280,7 +280,7 @@ pub async fn scrub_record(
         ));
     }
 
-    let set_clauses: Vec<String> = attrs
+    let mut set_clauses: Vec<String> = attrs
         .iter()
         .filter(|a| !ALL_SYSTEM_COLS.contains(&a.logicalname.as_str()))
         .map(|a| format!("{} = NULL", quote_ident(&a.logicalname)))
@@ -291,6 +291,22 @@ pub async fn scrub_record(
     }
 
     let table = quote_ident(entity_logicalname);
+    // Q19-T1: the hidden column an encrypted field is searched through is no
+    // attribute, but it still says which value the field held.
+    let search_columns: Vec<String> = sqlx::query_scalar(
+        "SELECT attname::text FROM pg_attribute \
+          WHERE attrelid = to_regclass($1) AND attnum > 0 AND NOT attisdropped \
+            AND right(attname::text, 6) = '__bidx'",
+    )
+    .bind(&table)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    set_clauses.extend(
+        search_columns
+            .iter()
+            .map(|column| format!("{} = NULL", quote_ident(column))),
+    );
     let sql = format!(
         "UPDATE {table} SET {}, modified_at = NOW(), modified_by = $2, row_version = row_version + 1 \
          WHERE id = $1 AND is_active = false",
@@ -325,6 +341,66 @@ pub async fn scrub_record(
     }
 
     Ok(scrubbed)
+}
+
+/// Erases one record at once: takes it off every list, empties it
+/// ([`scrub_record`], which also tells the search index and every other copy
+/// to drop theirs) and closes its entry in the recycle bin, so nothing is
+/// left to restore. For a person's erasure, which does not wait for the bin's
+/// grace period, and for replaying one onto a restored database, where the
+/// record is back in use. Refuses a held record, as [`scrub_record`] does;
+/// `false` when there is no such record.
+pub async fn erase_record(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    entity_logicalname: &str,
+    attrs: &[AttrInfo],
+    record_id: Uuid,
+    erased_by: Uuid,
+) -> Result<bool, AppError> {
+    if !valid_identifier(entity_logicalname) {
+        return Err(AppError::internal(format!(
+            "invalid identifier: entity={entity_logicalname}"
+        )));
+    }
+    let table = quote_ident(entity_logicalname);
+    sqlx::query(&format!(
+        "UPDATE {table} SET is_active = false WHERE id = $1 AND is_active = true"
+    ))
+    .bind(record_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    let erased = scrub_record(tx, entity_logicalname, attrs, record_id, erased_by).await?;
+    if erased {
+        // Its entry in the recycle bin is closed; one that never was in it
+        // gets a closed one, which is what keeps the empty row out of it.
+        sqlx::query(
+            "UPDATE deletion SET purged_at = NOW(), reason = NULL \
+              WHERE entity = $1 AND record_id = $2 AND restored_at IS NULL AND purged_at IS NULL",
+        )
+        .bind(entity_logicalname)
+        .bind(record_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(AppError::internal)?;
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO deletion \
+                 (id, entity, record_id, deleted_by, operation_kind, operation_id, purged_at) \
+             SELECT $1, $2, $3, $4, 'request', $5, NOW() \
+              WHERE NOT EXISTS (SELECT 1 FROM deletion \
+                                 WHERE entity = $2 AND record_id = $3 AND purged_at IS NOT NULL)",
+        )
+        .bind(id)
+        .bind(entity_logicalname)
+        .bind(record_id)
+        .bind(erased_by)
+        .bind(id.to_string())
+        .execute(&mut **tx)
+        .await
+        .map_err(AppError::internal)?;
+    }
+    Ok(erased)
 }
 
 /// M23 Records Management (D-456) — the restore half of the archive

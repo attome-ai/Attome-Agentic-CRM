@@ -51,8 +51,12 @@ pub mod consent_admin;
 pub mod consent_seed;
 pub mod double_opt_in;
 pub mod dsr_admin;
-/// R1-T1: restriction and rectification requests.
+/// One personal data request in full, its files, and closing it by hand.
+pub mod dsr_detail;
+/// R1-T1: restriction requests.
 pub mod dsr_restriction;
+/// Finding what is held about one person.
+mod dsr_subject;
 pub mod erasure_admin;
 pub mod erasure_replay;
 pub mod governance_admin;

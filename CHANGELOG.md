@@ -28,6 +28,29 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `WorkflowDefinitionListComponent`, `LeadBulkComponent`, `OmniSearchComponent`, `AppMenuComponent`,
   `ModelTestsPreviewComponent`, `PortalPageComponent` and `SidebarPreferencesService`. The mention parts
   moved from `@attome/base` to the new entry `@attome/base/ui`.
+- The people of a data domain are only its governance roles: `steward_ref` and `deputy_ref` are gone from
+  `/api/v1/admin/governance/domains`, the domain report no longer has `steward_ref`, `deputy_ref`,
+  `open_issues` and `last_review_date`, and a catalogue asset names the `stewards` of its domain. Two
+  domains cannot share a name.
+- `GET /api/v1/admin/changes` answers `actor_id`, `name`, `entity`, `action`, `version` and `changes`
+  instead of `actor` and `description`, and its kind `license` is now `modules`.
+- `GET /api/v1/admin/license/modules` no longer answers `projects` and `licensed`.
+- A theme whose text has a contrast below 4.5:1 cannot be published.
+- Data quality: `POST /api/v1/admin/data/quality/issues/{id}/resolve` is gone (`PATCH` the problem instead),
+  and `PUT /api/v1/admin/data/quality/targets/{entity}` replaces the whole target. An item of `GET
+  /api/v1/governance/inbox` has `since` and `field`, a `due_at` that is a real date or null, and a plain
+  `detail`.
+- Lineage: `at` is a time, and `GET /api/v1/lineage/compare` takes `since` and `until` and answers one list,
+  `changes`; `graph_version` is gone, and `reads_personal` is now `personal`.
+- The data catalogue is one list, `/api/v1/catalog/assets`; `/api/v1/catalog/entities*` are gone. An asset
+  has its `fields`, and its `lineage` is one row for each definition; the personal data map answers
+  `used_by` and `label`; assets of the kind `report` are saved reports only. Access can be asked for only
+  what the catalogue shows. A field with a confirmed sensitivity label is not named to people without access
+  to it, and a profile shows only the fields a person may read in bulk.
+- Personal data requests: `POST /api/v1/admin/dsr/requests/{id}/rectify` is gone (`POST .../close` ends any
+  request), `evidence_ref` is out of the answers, and `block_reason` is only the name of the matter. An
+  erasure now empties the records it covers for good, also those in the recycle bin, and refuses the
+  accounts people sign in with (422): close those where accounts are managed.
 - Configuration has one way in, the changeset engine; the bundle apply path is gone. Removed: `POST /api/v1/admin/metadata/import`, `/api/v1/admin/metadata/bundles*` (ledger, rollback) and the Bundles screen, `attome config diff|rollback`, and `attome promote`'s two-step bundle and draft import. Use `POST /api/v1/admin/metadata/changesets/from-configuration`, `/changesets/apply` and `/changesets/undo`, or `attome promote`, `attome promote undo` and `attome config push`. Packages install through `POST /api/v1/admin/packages/install`; `packages/{id}/uninstall` takes a `backup_ref`. `ChangeKind` `bundle` is now `changeset`.
 - On the production profile a changeset apply names a backup the server knows (`POST /api/v1/admin/metadata/backups`): `backup_ref` is its id, and it is checked, not only present. Blocking customer tests always run there, and a plan is refused once the configuration changed after it.
 - `platform-bundles/` is gone: `changesets/platform/*.json` is the one place the platform's own metadata is written.
@@ -59,6 +82,28 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `attome_metric.certify`.
 
 ### Added
+- Personal data requests find the person's data themselves: `GET /api/v1/admin/dsr/requests/{id}` names
+  every field that holds the person's address, phone or identity number, with the records. Finished copies
+  can be downloaded, and any request can be closed or turned down with a note. See
+  `docs/personal-data-requests.md`.
+- Legal holds: name the people to ask when placing one (`user_ids`), see how many confirmed it
+  (`people_told`, `people_confirmed`) and find holds by part of the matter's name (`matter`). See
+  `docs/legal-holds.md`.
+- Data domains can sit under one another and be deleted once nothing belongs to them. A compliance
+  administrator looks after every domain.
+- The data catalogue answers while typing, in both languages, counts what each choice would leave, and
+  offers a request for access with the roles that would give it; people see their own requests, and those
+  who may answer see all of them. People who hold `metadata.read` find it in the menu.
+- The stewards' inbox lists requests for access too, and can be narrowed to one source. `status` of the data
+  quality problems takes several states, and the history of a record type shows every dimension.
+- Pages for data quality, master data, state models, duplicates, the change feed, governance domains,
+  coverage, the catalogue and lineage say in plain words what they are for, and each has one place for its
+  settings.
+- An approval policy can say how many people at least must approve. Permissions are shown in words
+  everywhere, and "confirm that it is you" names what is about to be done.
+- Incidents, maintenance, recovery drills, failed jobs, schedules, licences, branding, translations,
+  calendars and first setup were rewritten with the shared parts. A dialog starts in its first field, and
+  choices with thousands of entries open at once.
 - Shared parts for every page in the new entry `@attome/base/ui`: page header, message for loading, empty,
   failed and denied, data table, pager, menu, dialog, side panel, choice box with search, month, status. One
   stylesheet carries the look; a page no longer brings its own buttons, tables and colours. Everything works
@@ -1062,6 +1107,25 @@ that makes it; the release gate's contract step refuses a release that breaks th
   showed only a code.
 - Bookings: emails gave the time in UTC and in English only; only the first 200 times could be booked; times
   began at odd minutes.
+- Personal data: an answered erasure left the person's name, phone and address in the record; an objection
+  could never be closed, and no other request turned down; an erasure stopped by a legal hold could not be
+  taken up again; a finished copy could not be fetched; two fields of one record type wrote over each
+  other's copy; encrypted fields were unreadable in it; a phone number written in another way was not found;
+  and an erasure where only the assistant's memories remained was refused. Emptied records stood in the
+  recycle bin as nameless rows that could be "restored".
+- Whoever was asked to keep something for a legal hold was never told that it had ended.
+- The state models page dropped locks, reasons, approvals and conditions with every save. A second state
+  model for a record type gave a server error, and approval policies that need several approvals could not
+  be saved.
+- Turning master data off for a record type had no effect. Lineage left out forms and views, and saving a
+  dashboard, a metric or a form dropped the links written by hand. Two people who published at the same
+  moment refused each other.
+- The data catalogue rewrote every row each quarter of an hour, showed no names for 761 stored queries,
+  found whole words only, named sensitive fields to people without access, and told nobody that somebody had
+  asked for access. The personal data map was empty.
+- Compliance administrators could not approve a description or see definitions in the lineage, although the
+  menu offered them both.
+- Data quality problems were listed twice, and stayed open after the data had been corrected.
 - A page that could not be loaded because the server did not answer said "Page not found". Customers with an
   Arabic browser saw English first.
 - `attome init --pack` also installs the packs that pack needs, in the right order, and names them;
@@ -2189,7 +2253,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - SEO end-to-end tests (E13-T13): with every SEO flag off a publish does no SEO work, a moved page
   answers at its old path, and the SEO tables hold no personal data. The manual Arabic link-preview
   check is `docs/content/seo-arabic-preview-check.md`; `content.seo_arabic_paths` stays off until it passes.
-- Catalogue access for non-administrators (L4-T3): `GET /api/v1/catalog/entities[/{name}]` need the
+- Catalogue access for non-administrators (L4-T3): `GET /api/v1/catalog/assets[/{id}]` need the
   new `metadata.read` privilege instead of administrator, list only entities the caller may read,
   and never name an attribute the caller may not read (in its fields or its lineage). The setting
   `catalog.show_hidden_existence` (off) lists such an attribute by name only, marked `hidden`.
@@ -2979,9 +3043,9 @@ that makes it; the release gate's contract step refuses a release that breaks th
   the lineage graph and the impact engine as the person the agent acts for; an agent proposing a
   schema change is told to call `lineage.impact` first.
 - Lineage graph routes (L5-T4): `GET /api/v1/lineage/{kind}/{ref}` walks up or down from an
-  entity, attribute or definition, by depth and definition kind, as of a graph version, and flags
+  entity, attribute or definition, by depth and definition kind, as of a point in time, and flags
   definitions that use personal attributes; nodes the caller may not see are counted, not listed.
-  `GET /api/v1/lineage/compare?from=&to=` and `GET /api/v1/lineage/cleanup` (administrators). A
+  `GET /api/v1/lineage/compare?since=&until=` and `GET /api/v1/lineage/cleanup` (administrators). A
   replaced edge is now kept in `lineage_edge_history`.
 - Change-stream subscriptions (L7-T3): an administrator subscribes an S2S client to entities
   (`/api/v1/change-stream/subscriptions`) with operation, changed-attribute and rule-condition
@@ -3020,7 +3084,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
   it in `attome-workflow`. Each edge says whether the definition triggers on, reads, derives from
   or writes its target. A definition that cannot be parsed, such as raw SQL, gets `entity_only`
   edges; attributes are never guessed. Flow publishes and stored queries now write their edges in
-  the publish's transaction under a new `lineage_version`.
+  the publish's transaction.
 - Data profile drift, schedules and retention (L6-T5). Each completed profile is compared with the
   entity's previous one: a null share up 10 points or more, a new most-frequent value, or a
   changed top pattern shape. Any drift is stored on the profile (`drift`) and sent once per run to

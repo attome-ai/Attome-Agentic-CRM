@@ -1,10 +1,10 @@
 import { ChangeDetectionStrategy, Component, booleanAttribute, computed, input } from '@angular/core';
 import { DayPipe } from '@attome/base';
-import { StatusComponent } from '@attome/base/ui';
+import { StatusComponent } from './status.component';
 
 /** The day something has to be done by, and a word when that day has passed. */
 @Component({
-  selector: 'xrm-due-day',
+  selector: 'base-due-day',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [DayPipe, StatusComponent],

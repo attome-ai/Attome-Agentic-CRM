@@ -1,15 +1,12 @@
-//! P-data-protection-governance §4 "Per-record legal hold" — the admin
-//! surface that actually places/releases a `legal_hold` row.
-//! Without this, `attome_core::legal_hold::record_is_held` (checked by
-//! `attome_metadata::purge::scrub_record`/`attome_audit::erasure::destroy_key`,
-//! D-266) would have no way to ever return `Some` outside a direct database
-//! write — this module is what makes the feature reachable through the API.
-//! A dedicated route (guidelines §9: this isn't CRUD on a registered
-//! entity), mounted with the `strict_authz` re-resolve layer at `system.rs`,
-//! same pattern as `retention_admin.rs`/`dsr_admin.rs`.
+//! Legal holds: what nobody may delete, alter or purge while a legal matter
+//! runs, and the people asked to keep what they have about it.
 //!
-//! TODO (needs live Postgres/Rust toolchain to actually run — this session
-//! has neither): unverified.
+//! A hold covers one record or every record of a type.
+//! `attome_core::legal_hold::record_is_held` is the check every deletion,
+//! purge and erasure makes; this module places and releases the holds. Its
+//! people (custodians) are told by email when they are named and when it is
+//! over, and confirm the notice on `/xrm/legal-holds/{id}`. A whole legal
+//! matter places and releases its holds in `legal_matter_admin`.
 
 use attome_core::EngineState;
 use attome_server::authz::{Authorized, Privilege, SelfService, area};
@@ -27,73 +24,50 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
+/// A hold and how many of its people confirmed that they know of it.
 #[derive(Serialize, sqlx::FromRow, ToSchema)]
 struct LegalHoldSummary {
     id: Uuid,
     entity_logicalname: String,
+    /// Null for a hold on every record of the type.
     record_id: Option<Uuid>,
     matter_reference: String,
     placed_by: Uuid,
     placed_at: DateTime<Utc>,
     released_at: Option<DateTime<Utc>>,
+    /// People asked to keep what the hold covers.
+    people_told: i64,
+    /// How many of them confirmed it.
+    people_confirmed: i64,
 }
 
-/// M15 (Data Governance, D-413) steward-defaulting hook: `place_hold`'s
-/// response — every `LegalHoldSummary` field plus one additive
-/// `resolved_steward_ref`, rather than nesting `LegalHoldSummary` inside a
-/// wrapper object, so this stays a backward-compatible superset of the
-/// pre-D-413 response shape (guidelines §12: prefer additive changes) — a
-/// caller reading only the original fields sees no change.
-/// `resolved_steward_ref` is the accountable steward for the held entity's
-/// data domain, resolved at placement time via
-/// `attome_core::resolve_steward_for_domain`. Purely informational — it
-/// does not gate or route the hold, it just tells the placing admin who else
-/// should probably know about it (matches the M15 plan §3 "steward is the
-/// default reviewer" intent, for the one queue in this crate that actually
-/// has entity context at creation time; see `governance_admin.rs`'s header
-/// for why `dsr_admin.rs`'s DSR queue does not get the same hook in this
-/// pass). `None` when the entity has no assigned domain, or its domain names
-/// neither a steward nor a deputy.
+/// The columns of a [`LegalHoldSummary`], from `legal_hold`.
+const HOLD_COLUMNS: &str = "id, entity_logicalname, record_id, matter_reference, placed_by, \
+     placed_at, released_at, \
+     (SELECT count(*) FROM legal_hold_custodian c \
+       WHERE c.hold_ref = legal_hold.id) AS people_told, \
+     (SELECT count(c.acknowledged_at) FROM legal_hold_custodian c \
+       WHERE c.hold_ref = legal_hold.id) AS people_confirmed";
+
+/// A hold just placed.
 #[derive(Serialize, ToSchema)]
 struct PlaceLegalHoldResult {
-    id: Uuid,
-    entity_logicalname: String,
-    record_id: Option<Uuid>,
-    matter_reference: String,
-    placed_by: Uuid,
-    placed_at: DateTime<Utc>,
-    released_at: Option<DateTime<Utc>>,
+    #[serde(flatten)]
+    hold: LegalHoldSummary,
+    /// Who looks after the held data (the steward of its data domain, else a
+    /// deputy) and should know of the hold; null when nobody does.
     resolved_steward_ref: Option<Uuid>,
-}
-
-impl PlaceLegalHoldResult {
-    fn from_row(hold: LegalHoldSummary, resolved_steward_ref: Option<Uuid>) -> Self {
-        Self {
-            id: hold.id,
-            entity_logicalname: hold.entity_logicalname,
-            record_id: hold.record_id,
-            matter_reference: hold.matter_reference,
-            placed_by: hold.placed_by,
-            placed_at: hold.placed_at,
-            released_at: hold.released_at,
-            resolved_steward_ref,
-        }
-    }
 }
 
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 struct ListLegalHoldsQuery {
-    /// `"active" | "released"`. Defaults to `"active"` — the common case
-    /// (an operator checking what's currently frozen), matching
-    /// `retention_admin.rs::list_actions`'s "no filter = the operationally
-    /// interesting subset" precedent... except that endpoint defaults to
-    /// unfiltered; this one defaults to `active` specifically because an
-    /// unbounded, ever-growing history of released holds is the
-    /// less-common query.
+    /// `active` (the default) or `released`.
     status: Option<String>,
     /// Only this entity (its logical name).
     entity_logicalname: Option<String>,
+    /// Only matters whose reference contains this, whatever the letter case.
+    matter: Option<String>,
     /// One-based: page 1 is the first page.
     #[param(minimum = 1)]
     page: Option<i64>,
@@ -103,7 +77,7 @@ struct ListLegalHoldsQuery {
 
 /// List legal holds
 ///
-/// The legal holds placed on records, active and released. Compliance administrators only.
+/// The legal holds in force, or those released, the newest first. Compliance administrators only.
 #[utoipa::path(
     get,
     path = "/api/v1/admin/legal-holds",
@@ -140,18 +114,24 @@ async fn list_holds(
     );
     let want_active = status == "active";
 
-    let items: Vec<LegalHoldSummary> = sqlx::query_as(
-        "SELECT id, entity_logicalname, record_id, matter_reference, placed_by, placed_at, \
-                released_at \
-           FROM legal_hold \
+    let matter = query
+        .matter
+        .as_deref()
+        .map(str::trim)
+        .filter(|matter| !matter.is_empty());
+
+    let items: Vec<LegalHoldSummary> = sqlx::query_as(&format!(
+        "SELECT {HOLD_COLUMNS} FROM legal_hold \
           WHERE is_deleted = false \
             AND (released_at IS NULL) = $1 \
             AND ($2::text IS NULL OR entity_logicalname = $2) \
-          ORDER BY placed_at DESC \
-          LIMIT $3 OFFSET $4",
-    )
+            AND ($3::text IS NULL OR strpos(lower(matter_reference), lower($3)) > 0) \
+          ORDER BY placed_at DESC, id DESC \
+          LIMIT $4 OFFSET $5"
+    ))
     .bind(want_active)
     .bind(&query.entity_logicalname)
+    .bind(matter)
     .bind(page_size)
     .bind(offset)
     .fetch_all(&state.base.db)
@@ -162,10 +142,12 @@ async fn list_holds(
         "SELECT COUNT(*) FROM legal_hold \
           WHERE is_deleted = false \
             AND (released_at IS NULL) = $1 \
-            AND ($2::text IS NULL OR entity_logicalname = $2)",
+            AND ($2::text IS NULL OR entity_logicalname = $2) \
+            AND ($3::text IS NULL OR strpos(lower(matter_reference), lower($3)) > 0)",
     )
     .bind(want_active)
     .bind(&query.entity_logicalname)
+    .bind(matter)
     .fetch_one(&state.base.db)
     .await
     .map_err(AppError::internal)?;
@@ -184,12 +166,17 @@ struct PlaceLegalHoldBody {
     /// row existence.
     record_id: Option<Uuid>,
     matter_reference: String,
+    /// People to ask to keep what the hold covers, as `POST …/custodians`
+    /// does; at most 200.
+    #[serde(default)]
+    user_ids: Vec<Uuid>,
 }
 
 /// Place a legal hold
 ///
-/// Holds one record of a known entity, so retention leaves it alone; the record need not exist yet.
-/// Compliance administrators only. Audited.
+/// Holds one record of a known entity, or every record of it, so that nothing deletes, purges or
+/// erases it; the record need not exist yet. The people named in `user_ids` are told by email in the
+/// same step. Compliance administrators only. Audited.
 #[utoipa::path(
     post,
     path = "/api/v1/admin/legal-holds",
@@ -202,7 +189,7 @@ struct PlaceLegalHoldBody {
         (status = 422, description = "Request failed validation", body = ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
-    extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::Security, attome_audit::AuditOperation::Activated)])))),
+    extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::Security, attome_audit::AuditOperation::Activated), (attome_audit::AuditCategory::Security, attome_audit::AuditOperation::Update)])))),
 )]
 async fn place_hold(
     State(state): State<EngineState>,
@@ -221,11 +208,10 @@ async fn place_hold(
     }
 
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
-    let row: LegalHoldSummary = sqlx::query_as(
+    let mut row: LegalHoldSummary = sqlx::query_as(&format!(
         "INSERT INTO legal_hold (entity_logicalname, record_id, matter_reference, placed_by) \
-         VALUES ($1, $2, $3, $4) \
-         RETURNING id, entity_logicalname, record_id, matter_reference, placed_by, placed_at, released_at",
-    )
+         VALUES ($1, $2, $3, $4) RETURNING {HOLD_COLUMNS}"
+    ))
     .bind(entity_logicalname)
     .bind(body.record_id)
     .bind(matter_reference)
@@ -247,25 +233,37 @@ async fn place_hold(
         .named("legal_hold.place"),
     )
     .await?;
+    if !body.user_ids.is_empty() {
+        let told = tell_people(
+            &state,
+            &mut tx,
+            row.id,
+            &row.matter_reference,
+            &body.user_ids,
+            ctx.user_id,
+        )
+        .await?;
+        row.people_told = i64::try_from(told.len()).unwrap_or(i64::MAX);
+    }
     tx.commit().await.map_err(AppError::internal)?;
 
-    // M15 (D-413) steward-defaulting hook — see PlaceLegalHoldResult's doc
-    // comment. One extra read-only join against tables already open in this
-    // transaction-free request; a failure here is treated the same as every
-    // other DB error in this handler (masked 500), not swallowed.
     let resolved_steward_ref =
         attome_core::resolve_steward_for_domain(&state.base.db, entity_logicalname).await?;
 
     Ok((
         StatusCode::CREATED,
-        Json(PlaceLegalHoldResult::from_row(row, resolved_steward_ref)),
+        Json(PlaceLegalHoldResult {
+            hold: row,
+            resolved_steward_ref,
+        }),
     ))
 }
 
 /// Release a legal hold
 ///
-/// Releases the hold; releasing one already released changes nothing and still answers 200.
-/// Compliance administrators only. Audited.
+/// Releases the hold and tells its people by email that they need not keep anything for it any more.
+/// Releasing one already released changes nothing and still answers 200. Compliance administrators
+/// only. Audited.
 #[utoipa::path(
     post,
     path = "/api/v1/admin/legal-holds/{id}/release",
@@ -275,7 +273,7 @@ async fn place_hold(
         (status = 200, description = "Success", body = LegalHoldSummary),
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
         (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
-        (status = 422, description = "Request failed validation", body = ErrorResponse),
+        (status = 404, description = "No such hold", body = ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
     extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::Security, attome_audit::AuditOperation::Closed)])))),
@@ -286,18 +284,27 @@ async fn release_hold(
     Path(id): Path<Uuid>,
 ) -> Result<Json<LegalHoldSummary>, AppError> {
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
-    let row: Option<LegalHoldSummary> = sqlx::query_as(
-        "UPDATE legal_hold \
-            SET released_at = COALESCE(released_at, NOW()), updated_at = NOW(), \
+    let released: Option<LegalHoldSummary> = sqlx::query_as(&format!(
+        "UPDATE legal_hold SET released_at = NOW(), updated_at = NOW(), \
                 row_version = row_version + 1 \
-          WHERE id = $1 AND is_deleted = false \
-          RETURNING id, entity_logicalname, record_id, matter_reference, placed_by, placed_at, released_at",
-    )
+          WHERE id = $1 AND is_deleted = false AND released_at IS NULL \
+          RETURNING {HOLD_COLUMNS}"
+    ))
     .bind(id)
     .fetch_optional(&mut *tx)
     .await
     .map_err(AppError::internal)?;
-    let row = row.ok_or(AppError::NotFound)?;
+    let Some(row) = released else {
+        let row: Option<LegalHoldSummary> = sqlx::query_as(&format!(
+            "SELECT {HOLD_COLUMNS} FROM legal_hold WHERE id = $1 AND is_deleted = false"
+        ))
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(AppError::internal)?;
+        return row.map(Json).ok_or(AppError::NotFound);
+    };
+    tell_released(&mut tx, &row.matter_reference).await?;
 
     attome_audit::security::write_security_event(
         &mut tx,
@@ -357,15 +364,158 @@ pub struct HoldCustodian {
 /// The notice a custodian receives. Pure.
 pub fn custodian_notice(matter: &str, link: &str) -> (String, String) {
     (
-        format!("Legal hold: {matter} / حفظ قانوني: {matter}"),
+        format!("Legal hold: {matter} / حجز قانوني: {matter}"),
         format!(
             "You are a custodian in the legal hold \"{matter}\". Do not delete, alter or \
              discard any record, file, email or chat message about it until you are told the \
              hold is released. Acknowledge this notice: {link}\n\n\
-             أنت من الأمناء في الحفظ القانوني \"{matter}\". لا تحذف أو تعدل أو تتلف أي سجل أو ملف \
-             أو بريد أو رسالة محادثة تتعلق به حتى يُبلغك أحد برفع الحفظ. أقرّ باستلام هذا الإشعار: {link}"
+             أنت من الأمناء في الحجز القانوني \"{matter}\". لا تحذف أو تعدل أو تتلف أي سجل أو ملف \
+             أو بريد أو رسالة محادثة تتعلق به حتى يُبلغك أحد برفع الحجز. أقرّ باستلام هذا الإشعار: {link}"
         ),
     )
+}
+
+/// The word that a hold is over. Pure.
+pub fn release_notice(matter: &str) -> (String, String) {
+    (
+        format!("Legal hold released: {matter} / انتهاء الحجز القانوني: {matter}"),
+        format!(
+            "The legal hold \"{matter}\" is released. You need not keep records, files, emails or \
+             chat messages for it any more; your usual rules apply again.\n\n\
+             انتهى الحجز القانوني \"{matter}\". لم يعد مطلوبًا منك الاحتفاظ بالسجلات أو الملفات أو \
+             البريد أو رسائل المحادثة من أجله، وتسري عليك القواعد المعتادة من جديد."
+        ),
+    )
+}
+
+/// Queues one plain message in `tx`.
+async fn send_plain(
+    tx: &mut attome_db::Tx<'_>,
+    to: String,
+    subject: String,
+    text_body: String,
+) -> Result<(), AppError> {
+    attome_jobs::enqueue_in_tx(
+        tx,
+        attome_core::jobs::EngineJob::SendEmail(Box::new(attome_email::EmailMessage {
+            to,
+            subject,
+            text_body,
+            html_body: None,
+            delivery_id: None,
+            from_override: None,
+            message_id: None,
+            in_reply_to: None,
+            references: None,
+            communication_id: None,
+            attachments: Vec::new(),
+            stream: Default::default(),
+            list_unsubscribe: None,
+        })),
+    )
+    .await
+    .map_err(AppError::internal)
+}
+
+/// Makes `users` custodians of `hold` and tells the new ones by email; whom it
+/// told. The caller checked that the hold is in force and commits.
+async fn tell_people(
+    state: &EngineState,
+    tx: &mut attome_db::Tx<'_>,
+    hold: Uuid,
+    matter: &str,
+    users: &[Uuid],
+    told_by: Uuid,
+) -> Result<Vec<Uuid>, AppError> {
+    if users.is_empty() || users.len() > MAX_CUSTODIANS {
+        return Err(AppError::Validation(format!(
+            "user_ids has 1 to {MAX_CUSTODIANS} users"
+        )));
+    }
+    let known: i64 = sqlx::query_scalar(
+        "SELECT count(DISTINCT id) FROM user_account WHERE id = ANY($1) AND is_active",
+    )
+    .bind(users)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    let distinct: std::collections::BTreeSet<&Uuid> = users.iter().collect();
+    if usize::try_from(known).unwrap_or(0) != distinct.len() {
+        return Err(AppError::Validation(
+            "every user must exist and be active".into(),
+        ));
+    }
+    let added: Vec<(Uuid, Option<String>)> = sqlx::query_as(
+        "WITH added AS ( \
+           INSERT INTO legal_hold_custodian (hold_ref, user_ref, notified_by) \
+           SELECT $1, u, $2 FROM unnest($3::uuid[]) AS u \
+           ON CONFLICT DO NOTHING RETURNING user_ref) \
+         SELECT a.user_ref, u.email FROM added a JOIN user_account u ON u.id = a.user_ref",
+    )
+    .bind(hold)
+    .bind(told_by)
+    .bind(users)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    let link = format!(
+        "{}/xrm/legal-holds/{hold}",
+        state.base.config.frontend_url().trim_end_matches('/')
+    );
+    let (subject, text) = custodian_notice(matter, &link);
+    for (_, email) in &added {
+        if let Some(email) = email {
+            send_plain(tx, email.clone(), subject.clone(), text.clone()).await?;
+        }
+    }
+    attome_audit::security::write_security_event(
+        tx,
+        &attome_audit::audit_service(state),
+        attome_audit::security::SecurityEvent::new(
+            attome_audit::security::MandatoryCategory::Security,
+            attome_audit::AuditOperation::Update,
+            told_by,
+            "legal_hold",
+            Some(hold),
+        )
+        .named("legal_hold.custodians")
+        .comment(format!("{} custodian(s) told", added.len())),
+    )
+    .await?;
+    Ok(added.into_iter().map(|(user, _)| user).collect())
+}
+
+/// Tells everybody who kept something for `matter` that it is over, as soon as
+/// none of the holds they were named in is in force any more. One message per
+/// person, however many holds the matter had; nobody is told twice. The caller
+/// released the holds and commits.
+pub(crate) async fn tell_released(
+    tx: &mut attome_db::Tx<'_>,
+    matter: &str,
+) -> Result<(), AppError> {
+    let people: Vec<String> = sqlx::query_scalar(
+        "WITH done AS ( \
+           UPDATE legal_hold_custodian c SET release_told_at = now() \
+             FROM legal_hold h \
+            WHERE h.id = c.hold_ref AND h.matter_reference = $1 AND h.is_deleted = false \
+              AND h.released_at IS NOT NULL AND c.release_told_at IS NULL \
+              AND NOT EXISTS ( \
+                  SELECT 1 FROM legal_hold_custodian o JOIN legal_hold open ON open.id = o.hold_ref \
+                   WHERE o.user_ref = c.user_ref AND open.matter_reference = $1 \
+                     AND open.is_deleted = false AND open.released_at IS NULL) \
+           RETURNING c.user_ref) \
+         SELECT DISTINCT u.email FROM done d JOIN user_account u ON u.id = d.user_ref \
+          WHERE u.is_active AND u.email IS NOT NULL",
+    )
+    .bind(matter)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    let (subject, text) = release_notice(matter);
+    for email in people {
+        send_plain(tx, email, subject.clone(), text.clone()).await?;
+    }
+    Ok(())
 }
 
 /// Ask people to keep what a hold covers
@@ -395,11 +545,6 @@ async fn add_custodians(
     Path(id): Path<Uuid>,
     Json(body): Json<AddCustodiansBody>,
 ) -> Result<Json<Vec<Uuid>>, AppError> {
-    if body.user_ids.is_empty() || body.user_ids.len() > MAX_CUSTODIANS {
-        return Err(AppError::Validation(format!(
-            "user_ids has 1 to {MAX_CUSTODIANS} users"
-        )));
-    }
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
     let matter: Option<String> = sqlx::query_scalar(
         "SELECT matter_reference FROM legal_hold \
@@ -410,76 +555,9 @@ async fn add_custodians(
     .await
     .map_err(AppError::internal)?;
     let matter = matter.ok_or(AppError::NotFound)?;
-    let known: i64 = sqlx::query_scalar(
-        "SELECT count(DISTINCT id) FROM user_account WHERE id = ANY($1) AND is_active",
-    )
-    .bind(&body.user_ids)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(AppError::internal)?;
-    let distinct: std::collections::BTreeSet<&Uuid> = body.user_ids.iter().collect();
-    if usize::try_from(known).unwrap_or(0) != distinct.len() {
-        return Err(AppError::Validation(
-            "every user must exist and be active".into(),
-        ));
-    }
-    let added: Vec<(Uuid, Option<String>)> = sqlx::query_as(
-        "WITH added AS ( \
-           INSERT INTO legal_hold_custodian (hold_ref, user_ref, notified_by) \
-           SELECT $1, u, $2 FROM unnest($3::uuid[]) AS u \
-           ON CONFLICT DO NOTHING RETURNING user_ref) \
-         SELECT a.user_ref, u.email FROM added a JOIN user_account u ON u.id = a.user_ref",
-    )
-    .bind(id)
-    .bind(ctx.user_id)
-    .bind(&body.user_ids)
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(AppError::internal)?;
-    let link = format!(
-        "{}/xrm/legal-holds/{id}",
-        state.base.config.frontend_url().trim_end_matches('/')
-    );
-    let (subject, text) = custodian_notice(&matter, &link);
-    for (_, email) in &added {
-        let Some(email) = email.clone() else { continue };
-        attome_jobs::enqueue_in_tx(
-            &mut tx,
-            attome_core::jobs::EngineJob::SendEmail(Box::new(attome_email::EmailMessage {
-                to: email,
-                subject: subject.clone(),
-                text_body: text.clone(),
-                html_body: None,
-                delivery_id: None,
-                from_override: None,
-                message_id: None,
-                in_reply_to: None,
-                references: None,
-                communication_id: None,
-                attachments: Vec::new(),
-                stream: Default::default(),
-                list_unsubscribe: None,
-            })),
-        )
-        .await
-        .map_err(AppError::internal)?;
-    }
-    attome_audit::security::write_security_event(
-        &mut tx,
-        &attome_audit::audit_service(&state),
-        attome_audit::security::SecurityEvent::new(
-            attome_audit::security::MandatoryCategory::Security,
-            attome_audit::AuditOperation::Update,
-            ctx.user_id,
-            "legal_hold",
-            Some(id),
-        )
-        .named("legal_hold.custodians")
-        .comment(format!("{} custodian(s) told", added.len())),
-    )
-    .await?;
+    let told = tell_people(&state, &mut tx, id, &matter, &body.user_ids, ctx.user_id).await?;
     tx.commit().await.map_err(AppError::internal)?;
-    Ok(Json(added.into_iter().map(|(user, _)| user).collect()))
+    Ok(Json(told))
 }
 
 /// A hold's custodians
@@ -725,12 +803,17 @@ mod tests {
     fn hold_scope_notice_is_bilingual_and_carries_the_link() {
         let (subject, body) =
             custodian_notice("Case 42", "https://crm.example.sa/xrm/legal-holds/1");
-        assert!(subject.contains("Case 42") && subject.contains("حفظ قانوني"));
+        assert!(subject.contains("Case 42") && subject.contains("حجز قانوني"));
         assert_eq!(
             body.matches("https://crm.example.sa/xrm/legal-holds/1")
                 .count(),
             2
         );
+        // Its end is told in both languages too, and asks for nothing.
+        let (subject, body) = release_notice("Case 42");
+        assert!(subject.contains("released: Case 42") && subject.contains("انتهاء"));
+        assert_eq!(body.matches("Case 42").count(), 2);
+        assert!(!body.contains("http"));
         assert!(require_custodian(true).is_ok());
         assert!(matches!(require_custodian(false), Err(AppError::NotFound)));
     }

@@ -12,9 +12,9 @@
 //! - "a DSR erasure request against a held record is rejected with the hold
 //!   as the reported reason"
 //!
-//! Plus one additional happy-path erasure test (no hold) for basic
-//! regression coverage of the D-107 `destroy_key` call path, matching the
-//! "money-path features get the same treatment" testing convention.
+//! Plus: where a person's data is found, what an erasure leaves of a record,
+//! an erasure tried again after its hold ended, downloading a finished copy,
+//! and closing a request by hand.
 //!
 //! Requires a live Postgres (`DATABASE_URL`, `APP_ENV=debug` so
 //! `attome_db::create_pool` honors it), Redis (`TEST_REDIS_HOST`/
@@ -656,10 +656,9 @@ async fn fulfill_erasure_against_a_held_record_is_blocked_with_the_hold_as_reaso
     let block_reason = result["block_reason"]
         .as_str()
         .expect("block_reason must be present");
-    assert!(block_reason.contains("legal hold"), "got: {block_reason}");
-    assert!(
-        block_reason.contains("dsr-test-matter-42"),
-        "got: {block_reason}"
+    assert_eq!(
+        block_reason, "dsr-test-matter-42",
+        "the matter, nothing else"
     );
     assert_eq!(result["erased"].as_array().unwrap().len(), 0);
 
@@ -671,6 +670,30 @@ async fn fulfill_erasure_against_a_held_record_is_blocked_with_the_hold_as_reaso
             .expect("request row must still exist");
     assert_eq!(status, "blocked");
     assert!(block_reason_db.is_some());
+
+    // regression: a blocked request could never be taken up again. Once the
+    // hold is released the same call erases the record.
+    sqlx::query("UPDATE legal_hold SET released_at = NOW() WHERE entity_logicalname = $1")
+        .bind(&entity)
+        .execute(&db)
+        .await
+        .expect("release the hold");
+    let again = post(
+        &app,
+        &admin_cookie,
+        &format!("/api/v1/admin/dsr/requests/{request_id}/fulfill-erasure"),
+        scopes_of(&[&entity]),
+    )
+    .await;
+    assert_eq!(again.0, StatusCode::OK);
+    assert_eq!(again.1["status"], "fulfilled");
+    let block_reason: Option<String> =
+        sqlx::query_scalar("SELECT block_reason FROM dsr_request WHERE id = $1")
+            .bind(request_id)
+            .fetch_one(&db)
+            .await
+            .expect("request row");
+    assert_eq!(block_reason, None, "nothing blocks it any more");
 }
 
 /// Happy-path erasure (no hold): the D-107 `destroy_key` call path actually
@@ -749,6 +772,303 @@ async fn fulfill_erasure_with_no_hold_erases_and_writes_audit_evidence() {
         audit_event_exists,
         "DSR erasure must write an Erasure audit event"
     );
+
+    // regression: the request was marked fulfilled while the record still
+    // held the person's address.
+    let (email, is_active): (Option<String>, bool) = sqlx::query_as(&format!(
+        "SELECT email, is_active FROM \"{entity}\" WHERE id = $1"
+    ))
+    .bind(record_id)
+    .fetch_one(&db)
+    .await
+    .expect("the emptied row stays, so records that point to it keep their shape");
+    assert_eq!((email, is_active), (None, false));
+    let in_bin: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM deletion \
+          WHERE entity = $1 AND record_id = $2 AND purged_at IS NULL)",
+    )
+    .bind(&entity)
+    .bind(record_id)
+    .fetch_one(&db)
+    .await
+    .expect("query deletion");
+    assert!(!in_bin, "the recycle bin offers nothing to restore");
+}
+
+fn scopes_of(entities: &[&str]) -> Value {
+    let scopes: Vec<Value> = entities
+        .iter()
+        .map(|entity| serde_json::json!({ "entity_logicalname": entity, "match_attribute": "email" }))
+        .collect();
+    serde_json::json!({ "scopes": scopes })
+}
+
+async fn post(app: &axum::Router, cookie: &str, uri: &str, body: Value) -> (StatusCode, Value) {
+    let request = Request::builder()
+        .method("POST")
+        .uri(uri)
+        .header("cookie", cookie)
+        .header("content-type", "application/json")
+        .header("origin", "http://localhost:4200")
+        .header("sec-fetch-site", "same-origin")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let resp = app.clone().oneshot(request).await.unwrap();
+    (resp.status(), body_json(resp).await)
+}
+
+async fn get(app: &axum::Router, cookie: &str, uri: &str) -> axum::response::Response {
+    let request = Request::builder()
+        .uri(uri)
+        .header("cookie", cookie)
+        .body(Body::empty())
+        .unwrap();
+    app.clone().oneshot(request).await.unwrap()
+}
+
+/// Records a request of `kind` about `subject`; its id.
+async fn new_request(app: &axum::Router, cookie: &str, subject: &str, kind: &str) -> Uuid {
+    let resp = app
+        .clone()
+        .oneshot(create_dsr_request(cookie, subject, kind))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    body_json(resp).await["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
+/// Nobody has to know the record types by heart: the request says where the
+/// person's data is, whatever the letter case, how much of it a hold keeps,
+/// and, for an erasure, what is still in the recycle bin.
+#[tokio::test]
+async fn an_open_request_says_where_the_persons_data_is() {
+    let system = skip_if_no_db!(test_system(&[]).await);
+    let state = system.state().clone();
+    let db = state.base.db.clone();
+    let (_, admin_cookie) = seed_admin(&db).await;
+    let used = provision_test_entity(&state, "dsr_test_used").await;
+    let deleted = provision_test_entity(&state, "dsr_test_deleted").await;
+
+    let subject = format!("Found-{}@Example.com", Uuid::now_v7().simple());
+    let record = seed_record(&db, &used, &subject.to_lowercase()).await;
+    seed_record(&db, &used, "someone-else@example.com").await;
+    let in_bin = seed_record(&db, &deleted, &subject).await;
+    sqlx::query(&format!(
+        "UPDATE \"{deleted}\" SET is_active = false WHERE id = $1"
+    ))
+    .bind(in_bin)
+    .execute(&db)
+    .await
+    .expect("delete one record");
+    sqlx::query(
+        "INSERT INTO legal_hold (entity_logicalname, record_id, matter_reference, placed_by) \
+         VALUES ($1, $2, 'dsr-test-matter-43', $3)",
+    )
+    .bind(&used)
+    .bind(record)
+    .bind(Uuid::now_v7())
+    .execute(&db)
+    .await
+    .expect("place legal hold");
+
+    let app = full_app(system);
+    let access = new_request(&app, &admin_cookie, &subject, "access").await;
+    let erasure = new_request(&app, &admin_cookie, &subject, "erasure").await;
+
+    let resp = get(
+        &app,
+        &admin_cookie,
+        &format!("/api/v1/admin/dsr/requests/{access}"),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let detail = body_json(resp).await;
+    assert_eq!(detail["status"], "pending");
+    let places = detail["places"].as_array().unwrap();
+    assert_eq!(
+        places.len(),
+        1,
+        "a copy leaves the recycle bin out: {detail}"
+    );
+    assert_eq!(places[0]["entity_logicalname"], used);
+    assert_eq!(places[0]["match_attribute"], "email");
+    assert_eq!(places[0]["records"], 1);
+    assert_eq!(places[0]["held"], 1);
+    assert_eq!(places[0]["record_ids"][0], record.to_string());
+
+    let resp = get(
+        &app,
+        &admin_cookie,
+        &format!("/api/v1/admin/dsr/requests/{erasure}"),
+    )
+    .await;
+    let detail = body_json(resp).await;
+    let found: Vec<&str> = detail["places"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|place| place["entity_logicalname"].as_str())
+        .collect();
+    assert_eq!(
+        found.len(),
+        2,
+        "an erasure looks into the bin too: {detail}"
+    );
+
+    // negative: a request that does not exist.
+    let missing = format!("/api/v1/admin/dsr/requests/{}", Uuid::now_v7());
+    assert_eq!(
+        get(&app, &admin_cookie, &missing).await.status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
+/// A finished copy can be handed over, and who took it is on record.
+#[tokio::test]
+async fn a_finished_copy_can_be_downloaded_by_a_compliance_administrator_only() {
+    let system = skip_if_no_db!(test_system(&[]).await);
+    let state = system.state().clone();
+    let db = state.base.db.clone();
+    let (admin, admin_cookie) = seed_admin(&db).await;
+    let entity = provision_test_entity(&state, "dsr_test_copy").await;
+    let subject = format!("copy-{}@example.com", Uuid::now_v7().simple());
+    seed_record(&db, &entity, &subject).await;
+
+    let app = full_app(system);
+    let id = new_request(&app, &admin_cookie, &subject, "access").await;
+    // The same record through two scopes is one line in one file.
+    let (status, _) = post(
+        &app,
+        &admin_cookie,
+        &format!("/api/v1/admin/dsr/requests/{id}/fulfill-access"),
+        scopes_of(&[&entity, &entity]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let resp = get(
+        &app,
+        &admin_cookie,
+        &format!("/api/v1/admin/dsr/requests/{id}"),
+    )
+    .await;
+    let detail = body_json(resp).await;
+    let line = detail["outcome"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|line| line["entity_logicalname"] == entity)
+        .expect("what was copied");
+    assert_eq!(
+        (&line["records"], &line["file"]),
+        (&Value::from(1), &Value::from(true))
+    );
+    assert!(
+        detail["places"].as_array().unwrap().is_empty(),
+        "it is answered"
+    );
+
+    let file = format!("/api/v1/admin/dsr/requests/{id}/files/{entity}");
+    let resp = get(&app, &admin_cookie, &file).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()["cache-control"], "no-store");
+    let bytes = to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+    let text = std::str::from_utf8(&bytes).unwrap();
+    assert_eq!(text.lines().count(), 1);
+    assert!(text.contains(&subject));
+    let recorded: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM audit_header \
+          WHERE event_name = 'dsr_file_downloaded' AND record_id = $1 AND user_id = $2)",
+    )
+    .bind(id)
+    .bind(admin)
+    .fetch_one(&db)
+    .await
+    .expect("query audit_header");
+    assert!(recorded, "who took a copy is on record");
+
+    // negative: a file the request did not make, and a person without the area.
+    let other = format!("/api/v1/admin/dsr/requests/{id}/files/user_account");
+    assert_eq!(
+        get(&app, &admin_cookie, &other).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    let user = Uuid::now_v7();
+    sqlx::query("INSERT INTO user_account (id, user_name, email, is_active) VALUES ($1, $2, $2 || '@test.invalid', true)")
+        .bind(user)
+        .bind(format!("dsr-plain-test-{user}"))
+        .execute(&db)
+        .await
+        .expect("insert a plain user");
+    let denied = get(&app, &session_cookie(user), &file).await;
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+}
+
+/// regression: an objection could never be closed, and no request could be
+/// turned down.
+#[tokio::test]
+async fn a_request_is_closed_by_hand_or_turned_down_with_a_reason() {
+    let system = skip_if_no_db!(test_system(&[]).await);
+    let db = system.state().base.db.clone();
+    let (_, admin_cookie) = seed_admin(&db).await;
+    let app = full_app(system);
+    let subject = format!("close-{}@example.com", Uuid::now_v7().simple());
+
+    let objection = new_request(&app, &admin_cookie, &subject, "objection").await;
+    let close = format!("/api/v1/admin/dsr/requests/{objection}/close");
+    let body = serde_json::json!({ "outcome": "fulfilled", "resolution": " Marketing stopped " });
+    let (status, closed) = post(&app, &admin_cookie, &close, body.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{closed}");
+    assert_eq!(closed["status"], "fulfilled");
+    assert_eq!(closed["resolution"], "Marketing stopped");
+    assert!(closed["fulfilled_at"].is_string());
+
+    let access = new_request(&app, &admin_cookie, &subject, "access").await;
+    let turned_down = serde_json::json!({ "outcome": "rejected", "resolution": "Not this person" });
+    let uri = format!("/api/v1/admin/dsr/requests/{access}/close");
+    let (status, closed) = post(&app, &admin_cookie, &uri, turned_down).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(closed["status"], "rejected");
+    assert!(closed["fulfilled_at"].is_null());
+
+    // negative: a closed request, and a closing without a note.
+    assert_eq!(
+        post(&app, &admin_cookie, &close, body).await.0,
+        StatusCode::CONFLICT
+    );
+    let silent = serde_json::json!({ "outcome": "rejected", "resolution": " " });
+    assert_eq!(
+        post(&app, &admin_cookie, &close, silent).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+}
+
+/// negative: an account people sign in with is closed where accounts are
+/// managed; an erasure never empties it.
+#[tokio::test]
+async fn an_erasure_does_not_touch_an_account() {
+    let system = skip_if_no_db!(test_system(&[]).await);
+    let db = system.state().base.db.clone();
+    let (admin, admin_cookie) = seed_admin(&db).await;
+    let app = full_app(system);
+    let email: String = sqlx::query_scalar("SELECT email FROM user_account WHERE id = $1")
+        .bind(admin)
+        .fetch_one(&db)
+        .await
+        .expect("the administrator's address");
+    let id = new_request(&app, &admin_cookie, &email, "erasure").await;
+    let (status, _) = post(
+        &app,
+        &admin_cookie,
+        &format!("/api/v1/admin/dsr/requests/{id}/fulfill-erasure"),
+        scopes_of(&["user_account"]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 /// M35/D-451 — the memory-erasure hook is unconditional, same shape as

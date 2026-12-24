@@ -1,6 +1,6 @@
-//! R1-T1: restriction and rectification requests.
+//! R1-T1: restriction requests.
 //!
-//! **Restriction.** `POST …/restrict` resolves a pending `restriction`
+//! `POST …/restrict` resolves a pending `restriction`
 //! request's scopes to the subject's live records (the same
 //! `(entity, match_attribute)` scopes access and erasure take) and places one
 //! `processing_restriction` row per record; the request is fulfilled and the
@@ -9,17 +9,12 @@
 //! marketing email leave those records out, while people who may read them
 //! still can.
 //!
-//! **Rectification.** The corrections themselves are ordinary record edits
-//! through the generic entity API (validated, audited, versioned like any
-//! other edit); `POST …/rectify` closes the request with what was corrected,
-//! or rejects it with the reason, so the request carries its own outcome.
-//!
 //! Every request gets its response deadline when it is recorded
 //! (`dsr_admin::insert_request`, `processing_restriction::response_deadline`).
 
 use attome_audit::AuditOperation;
 use attome_audit::security::{MandatoryCategory, SecurityEvent};
-use attome_core::{EngineState, quote_ident};
+use attome_core::EngineState;
 use attome_server::authz::{Authorized, Privilege, area};
 use attome_types::{AppError, ErrorResponse};
 use axum::{
@@ -32,9 +27,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::dsr_admin::DsrScope;
-
-/// The most characters a rectification's resolution keeps.
-pub const MAX_RESOLUTION_CHARS: usize = 4_000;
+use crate::dsr_subject::{Reference, Rows, scoped_records};
 
 /// `POST …/restrict`.
 #[derive(Debug, Deserialize, ToSchema)]
@@ -56,72 +49,6 @@ pub struct RestrictionResult {
     pub id: Uuid,
     pub status: String,
     pub scopes: Vec<ScopeRestriction>,
-}
-
-/// `POST …/rectify`.
-#[derive(Debug, Deserialize, ToSchema)]
-pub struct RectifyBody {
-    /// `fulfilled` (the records were corrected) or `rejected`.
-    pub outcome: String,
-    /// What was corrected, or why the request was rejected.
-    pub resolution: String,
-}
-
-/// A rectification's outcome, checked. Pure.
-pub fn check_rectification(body: &RectifyBody) -> Result<(&'static str, String), AppError> {
-    let outcome = match body.outcome.trim() {
-        "fulfilled" => "fulfilled",
-        "rejected" => "rejected",
-        _ => {
-            return Err(AppError::Validation(
-                "outcome is fulfilled or rejected".into(),
-            ));
-        }
-    };
-    let resolution = body.resolution.trim();
-    if resolution.is_empty() || resolution.chars().count() > MAX_RESOLUTION_CHARS {
-        return Err(AppError::Validation(format!(
-            "resolution is 1 to {MAX_RESOLUTION_CHARS} characters"
-        )));
-    }
-    Ok((outcome, resolution.to_owned()))
-}
-
-/// The subject's live record ids in one scope, the scope checked against
-/// the live metadata first (its identifiers are quoted, its value bound).
-async fn scope_records(
-    state: &EngineState,
-    scope: &DsrScope,
-    subject_reference: &str,
-) -> Result<Vec<Uuid>, AppError> {
-    let registry = state.entities.load();
-    let meta = registry
-        .get(scope.entity())
-        .ok_or_else(|| AppError::Validation(format!("unknown entity: {}", scope.entity())))?;
-    if !meta
-        .attrs
-        .iter()
-        .any(|a| a.logicalname == scope.match_attribute())
-    {
-        return Err(AppError::Validation(format!(
-            "{} is not a registered attribute of {}",
-            scope.match_attribute(),
-            scope.entity()
-        )));
-    }
-    let mut sql = String::from("SELECT id FROM ");
-    sql.push_str(&quote_ident(scope.entity()));
-    sql.push_str(" WHERE ");
-    sql.push_str(&quote_ident(scope.match_attribute()));
-    sql.push_str(" = $1");
-    if !meta.is_append_only {
-        sql.push_str(" AND is_active = true");
-    }
-    sqlx::query_scalar(&sql)
-        .bind(subject_reference)
-        .fetch_all(&state.base.db)
-        .await
-        .map_err(AppError::internal)
 }
 
 /// Restricts the processing of a subject's records (R1-T1).
@@ -168,13 +95,8 @@ async fn restrict(
         "no pending restriction request with this id",
     ))?;
 
-    let mut matched = Vec::with_capacity(body.scopes.len());
-    for scope in &body.scopes {
-        matched.push((
-            scope.entity().to_owned(),
-            scope_records(&state, scope, &subject).await?,
-        ));
-    }
+    let reference = Reference::new(&state, &subject);
+    let matched = scoped_records(&state, &body.scopes, &reference, Rows::Live).await?;
 
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
     let mut scopes = Vec::with_capacity(matched.len());
@@ -313,108 +235,16 @@ async fn lift(
     }))
 }
 
-/// Closes a rectification request (R1-T1).
-///
-/// The corrections are made through the ordinary record API first; this
-/// records the outcome on the request — `fulfilled` with what was corrected,
-/// or `rejected` with the reason the data was found accurate.
-#[utoipa::path(
-    post,
-    path = "/api/v1/admin/dsr/requests/{id}/rectify",
-    tag = "admin",
-    params(("id" = Uuid, Path, description = "The rectification request's id")),
-    request_body = RectifyBody,
-    extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::Security, attome_audit::AuditOperation::Update)])))),
-    responses(
-        (status = 200, description = "The request is closed", body = RestrictionResult),
-        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
-        (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
-        (status = 409, description = "No pending rectification request with this id", body = ErrorResponse),
-        (status = 422, description = "A bad outcome, or an empty or too long resolution", body = ErrorResponse),
-    ),
-    security(("session_cookie" = []), ("api_key" = [])),
-)]
-async fn rectify(
-    State(state): State<EngineState>,
-    ctx: Authorized<Privilege<area::Compliance>>,
-    Path(id): Path<Uuid>,
-    Json(body): Json<RectifyBody>,
-) -> Result<Json<RestrictionResult>, AppError> {
-    let (outcome, resolution) = check_rectification(&body)?;
-    let mut tx = attome_db::tx::begin(&state.base.db).await?;
-    let updated = sqlx::query(
-        "UPDATE dsr_request SET status = $2, resolution = $3, \
-                fulfilled_at = CASE WHEN $2 = 'fulfilled' THEN NOW() END, \
-                row_version = row_version + 1, updated_at = NOW() \
-          WHERE id = $1 AND request_type = 'rectification' AND status = 'pending' \
-            AND is_deleted = false",
-    )
-    .bind(id)
-    .bind(outcome)
-    .bind(&resolution)
-    .execute(&mut *tx)
-    .await
-    .map_err(AppError::internal)?;
-    if updated.rows_affected() == 0 {
-        return Err(AppError::Conflict(
-            "no pending rectification request with this id",
-        ));
-    }
-    attome_audit::security::write_security_event(
-        &mut tx,
-        &attome_audit::audit_service(&state),
-        SecurityEvent::new(
-            MandatoryCategory::Security,
-            AuditOperation::Update,
-            ctx.user_id,
-            "dsr_request",
-            Some(id),
-        )
-        .named("dsr_rectification_closed")
-        .comment(format!("rectification {outcome}")),
-    )
-    .await?;
-    tx.commit().await.map_err(AppError::internal)?;
-    Ok(Json(RestrictionResult {
-        id,
-        status: outcome.to_owned(),
-        scopes: Vec::new(),
-    }))
-}
-
 pub fn routes() -> Router<EngineState> {
     Router::new()
         .route("/api/v1/admin/dsr/requests/{id}/restrict", post(restrict))
         .route("/api/v1/admin/dsr/requests/{id}/lift", post(lift))
-        .route("/api/v1/admin/dsr/requests/{id}/rectify", post(rectify))
 }
 
 #[derive(utoipa::OpenApi)]
-#[openapi(paths(restrict, lift, rectify))]
+#[openapi(paths(restrict, lift))]
 struct ApiDocFragment;
 
 pub fn openapi_fragment() -> utoipa::openapi::OpenApi {
     <ApiDocFragment as utoipa::OpenApi>::openapi()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dsr_restriction_rectification_needs_an_outcome_and_a_resolution() {
-        let body = |outcome: &str, resolution: &str| RectifyBody {
-            outcome: outcome.into(),
-            resolution: resolution.into(),
-        };
-        assert_eq!(
-            check_rectification(&body("fulfilled", " Phone corrected ")).ok(),
-            Some(("fulfilled", "Phone corrected".to_owned()))
-        );
-        assert!(check_rectification(&body("rejected", "Data was accurate")).is_ok());
-        assert!(check_rectification(&body("done", "x")).is_err());
-        assert!(check_rectification(&body("fulfilled", "  ")).is_err());
-        let long = "x".repeat(MAX_RESOLUTION_CHARS + 1);
-        assert!(check_rectification(&body("fulfilled", &long)).is_err());
-    }
 }

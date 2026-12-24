@@ -10,7 +10,7 @@ pub mod table_health;
 
 pub use autovalue::{AutoValue, ResetScope};
 pub use provision::{ensure_attribute, ensure_entity, sync_attribute_index};
-pub use purge::{propose_purge_actions, scrub_record};
+pub use purge::{erase_record, propose_purge_actions, scrub_record};
 
 /// Advisory-lock namespace for every key taken under the `"attome-metadata/…"`
 /// prefix (guidelines §2's `"{crate}/{operation}:{resource}"` convention) —

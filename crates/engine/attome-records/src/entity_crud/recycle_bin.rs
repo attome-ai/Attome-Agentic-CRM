@@ -96,8 +96,17 @@ pub async fn deleted_records(
     let count_pred =
         super::access::read_scope(state, ctx, entity_id, &entity, access_level, &attrs, "", 1)
             .await?;
+    // An erased or purged record is an empty row: there is nothing to restore.
+    let not_purged = |entity_param: usize| {
+        format!(
+            "AND NOT EXISTS (SELECT 1 FROM deletion p WHERE p.entity = ${entity_param} \
+                              AND p.record_id = {table}.id AND p.purged_at IS NOT NULL)"
+        )
+    };
     let count_sql = format!(
-        "SELECT COUNT(*) FROM {table} WHERE is_active = false {}",
+        "SELECT COUNT(*) FROM {table} WHERE is_active = false {} {}",
+        // The entity is bound after the scope's values.
+        not_purged(1 + attome_security::scope_bind_count(count_pred.as_ref())),
         count_pred.as_ref().map_or("", |p| p.sql.as_str())
     );
     let count_sql = attome_db::tag_dynamic("entity.recycle_bin", &count_sql);
@@ -106,6 +115,7 @@ pub async fn deleted_records(
         count_query = super::access::bind_read_scope(count_query, p);
     }
     let total = count_query
+        .bind(&entity)
         .fetch_one(&state.base.db)
         .await
         .map_err(attome_db::classify)?;
@@ -116,13 +126,7 @@ pub async fn deleted_records(
     // The ledger's open row for each record, joined laterally so its
     // columns stay qualified next to the record-rule predicate; its entity
     // is bound after the scope's values.
-    let scope_binds = pred.as_ref().map_or(0, |p| {
-        p.tier_binds
-            .as_ref()
-            .map_or(0, |_| attome_security::RLS_BIND_COUNT)
-            + p.condition_binds.len()
-    });
-    let entity_param = 3 + scope_binds;
+    let entity_param = 3 + attome_security::scope_bind_count(pred.as_ref());
     let sql = format!(
         "SELECT {table}.id, {name_expr} AS label, {table}.modified_at AS deleted_at, \
                 {table}.modified_by AS deleted_by, \
@@ -131,8 +135,9 @@ pub async fn deleted_records(
          LEFT JOIN LATERAL (SELECT l.reason, l.operation_id, l.operation_kind FROM deletion l \
                             WHERE l.entity = ${entity_param} AND l.record_id = {table}.id \
                               AND l.restored_at IS NULL AND l.purged_at IS NULL) d ON true \
-         WHERE {table}.is_active = false {} \
+         WHERE {table}.is_active = false {} {} \
          ORDER BY {table}.modified_at DESC NULLS LAST, {table}.id DESC LIMIT $1 OFFSET $2",
+        not_purged(entity_param),
         pred.as_ref().map_or("", |p| p.sql.as_str())
     );
     let sql = attome_db::tag_dynamic("entity.recycle_bin", &sql);

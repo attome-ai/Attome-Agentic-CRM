@@ -95,7 +95,7 @@ fn fold_digit(ch: char) -> char {
 /// The international calling code of a country (ISO 3166 alpha-2), for the
 /// countries a local number is most often typed in; a caller may also pass
 /// the code itself (`966`).
-fn calling_code(country: &str) -> Option<&str> {
+pub fn calling_code(country: &str) -> Option<&str> {
     let country = country.trim();
     if !country.is_empty() && country.chars().all(|c| c.is_ascii_digit()) {
         return Some(country);

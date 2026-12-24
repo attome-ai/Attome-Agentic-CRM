@@ -1,10 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { AuthService, TranslatePipe } from '@attome/base';
-import { CellDirective, type DataColumn, DataTableComponent, RowActionsDirective, StatusComponent } from '@attome/base/ui';
+import { CellDirective, type DataColumn, DataTableComponent, DueDayComponent, RowActionsDirective, StatusComponent } from '@attome/base/ui';
 import { answerTo } from '@attome/xrm/core/query/data';
 import { RecordNameComponent, RecordNames } from '@attome/xrm/core/shipped-names';
 
-import { DueDayComponent } from '../due-day.component';
 import { DataQualityService, PROBLEM_KINDS, PROBLEM_STATES, type ProblemState, type ProblemsWanted, type QualityProblem, WAITING } from './data-quality.service';
 import { ProblemMenuComponent } from './problem-menu.component';
 import { QualityWords } from './quality-words';
@@ -43,7 +42,7 @@ const SHOWS = ['waiting', ...PROBLEM_STATES, 'all'] as const;
         @else { {{ 'dataQuality.problem.twice' | translate }} }
       </ng-template>
       <ng-template [baseCell]="found.value()?.items" column="owner_id" let-row><xrm-record-name [id]="row.owner_id" /></ng-template>
-      <ng-template [baseCell]="found.value()?.items" column="due_at" let-row><xrm-due-day [at]="row.due_at" [done]="!waits(row.status)" /></ng-template>
+      <ng-template [baseCell]="found.value()?.items" column="due_at" let-row><base-due-day [at]="row.due_at" [done]="!waits(row.status)" /></ng-template>
       <ng-template [baseCell]="found.value()?.items" column="status" let-row>
         <span class="cell-body"><base-status [label]="words.state(row.status)" [tone]="words.tone(row.status)" />@if (row.accepted_reason; as why) { <span class="cell-muted" dir="auto">{{ why }}</span> }</span>
       </ng-template>
