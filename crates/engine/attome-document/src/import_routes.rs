@@ -34,7 +34,7 @@ use attome_audit::AuditOperation;
 use attome_audit::business::{BusinessEvent, write_business_event_in_tx};
 use attome_audit::security::{MandatoryCategory, SecurityEvent, SecurityTx};
 use attome_core::{AttrInfo, EngineState, Sensitivity};
-use attome_records::import_validate::ImportMapping;
+use attome_records::import_validate::{ImportMapping, match_fields};
 use attome_security::SecurityContextExt;
 use attome_server::authz::{Authorized, Privilege, SelfService, area};
 use attome_server::security::SecurityContext;
@@ -399,6 +399,7 @@ pub(crate) async fn create_import(
     let parsed: ImportMapping = serde_json::from_value(mapping.clone())
         .map_err(|e| AppError::Validation(format!("mapping: {e}")))?;
     parsed.check(&attrs)?;
+    match_fields(&options.match_columns, &attrs)?;
     if let Some(name) = &options.encoding
         && crate::import_reader::named_encoding(name).is_none()
     {
@@ -761,14 +762,7 @@ pub(crate) async fn update_import(
         .match_columns
         .clone()
         .unwrap_or_else(|| job.match_columns.clone());
-    if let Some(unknown) = match_columns
-        .iter()
-        .find(|c| !attrs.iter().any(|a| &a.logicalname == *c))
-    {
-        return Err(AppError::Validation(format!(
-            "match_columns: {unknown} is not a field of this entity"
-        )));
-    }
+    match_fields(&match_columns, &attrs)?;
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
     let updated: Option<ImportJobView> = sqlx::query_as(&format!(
         "UPDATE import_job SET mapping = $2, match_mode = $3, match_columns = $4, \

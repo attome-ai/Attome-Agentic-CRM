@@ -4,7 +4,9 @@ Records come into an entity from a CSV or XLSX file as an **import job**, and le
 **export**. Both run in the background, both apply the person's own record and field
 security, and both can be read back: an exported file starts with `id` and `row_version`,
 and importing it again updates exactly the records it came from, refusing any that changed
-in between.
+in between. People import under **Administration > Data > Import** (`/xrm/admin/migration`), in three steps:
+choose the file, match its columns, check and import. Records of another CRM come over with their links, files
+and owners as [a move](moving-from-another-system.md).
 
 Throughput is not measured yet. The import batch sizes (2,000 rows validated and 500 applied
 per transaction) and the export cap (200,000 rows) are design values; nothing here states how
@@ -20,6 +22,10 @@ many rows per second either path handles until the AA5 load measurement runs.
    recurring import's storage source.
 2. **Stage.** The file is read (encoding detection, Excel quirks, Arabic digits, Hijri dates)
    and copied into `import_stage`, 10,000 rows per transaction, resumable from its cursor.
+   With `stage_only` the job stops here (`staged`), so that its columns can be matched:
+   `GET .../imports/{id}/columns` names each column with a few of its values and the field it
+   seems to fill, from earlier imports and from the names the fields have here in any language.
+   `PATCH .../imports/{id}` sets the mapping and `POST .../dry-run` goes on.
 3. **Validate (the dry run).** Each row is mapped, its cells converted to the fields' types
    and checked with the same validator the record API uses; lookups are resolved, existing
    records matched, duplicate rules run. Nothing is written to the entity. The job gets
@@ -38,16 +44,26 @@ many rows per second either path handles until the AA5 load measurement runs.
 
 `POST .../imports/{id}/dry-run`, `/apply`, `/undo` and `/cancel` queue each step;
 `GET /api/v1/{entity}/imports` lists the jobs (an administrator's are all of them, anyone
-else's their own) and `GET .../imports/{id}` shows one.
+else's their own), `GET .../imports/{id}` shows one, and `GET /api/v1/admin/imports` lists them
+for every entity, for administrators of the data model.
+
+A job that failed says why in `counts.fault`: `unclosed_quote` (with its `line`),
+`not_a_workbook`, `no_such_sheet`, `too_large` (`rows`, `columns`), `no_header`,
+`too_many_rows` (`rows`, and the `most` the policy allows), `row_refused` (with the `reason`,
+when all or nothing was asked for) or `gone` (the file or the entity is not there any more).
+`counts.waits_until` is when an import that is held by the quiet hours starts.
 
 ### Options
 
 | Option | Meaning |
 |---|---|
-| `mapping` | `columns`: rules of `source` → `target`, `skip`, `split` (`separator`, `targets`) or `constant`. No rules maps each column to the field of the same name. `lookups`: per lookup field, `by` (`id`, `name`, `code`, `key`) and `field`. `create_missing`: a lookup value nothing holds is marked for creation instead of being an error. |
+| `mapping` | `columns`: rules of `source` → `target`, `skip`, `split` (`separator`, `targets`) or `constant`. No rules maps each column to the field of the same name. `lookups`: per lookup field, `by` (`id`, `name`, `code`, `key`) and `field`. `ignore_missing_links`: a link that leads to no record is left empty instead of being an error. When two columns fill one field, the last one that says something counts. |
 | `match_mode` | `create` (skip rows that exist), `update` (skip rows that do not), `upsert` (the default). |
-| `match_columns` | The fields a row is matched on; without them a mapped `id` names the record. |
-| `all_or_nothing` | Refuse to apply while any row is invalid; undo everything if a row fails. |
+| `match_columns` | The fields a row is matched on; without them a mapped `id` names the record. A field stored encrypted is found by equal values when its encryption is `deterministic`, and refused otherwise. |
+| `all_or_nothing` | Refuse to apply while any row is invalid (the job stays `validated`); undo everything if a row fails. |
+| `encoding` | The text encoding of a CSV file, such as `windows-1256`; found out when left out. A byte-order mark in the file decides over it. |
+| `sheet` | The sheet of an Excel file; the first when left out. |
+| `stage_only` | Stop once the file is read, to match its columns first. |
 | `triggers_on` | Run workflow triggers and notifications for the imported rows (off by default: the change feed still records them). |
 | `dry_run` | Stop after validation. |
 | `schedule` | Make the job a recurring import (below). Administrators only. |
@@ -62,7 +78,9 @@ file's columns in their original order, `error` in the reader's language (`Accep
 message. Fix the rows and upload the file with `source_job_id`.
 
 `GET .../imports/{id}/preview?limit=50` shows the first staged rows as mapped; every sensitive
-attribute's value is masked.
+attribute's value is masked. `status=invalid` shows only rows with a problem, with what the file
+says for each such field in `given`, and `duplicates=true` only those that seem to be here
+already or repeat another row.
 
 ### Exported files read back
 

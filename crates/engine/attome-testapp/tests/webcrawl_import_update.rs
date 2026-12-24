@@ -1,6 +1,8 @@
 //! K6-T4: a recrawl that changes an imported page updates its knowledge
 //! item as a new version; an item a person published from a review source
 //! is flagged for review instead, and importing the page again replaces it.
+//! A person's import makes drafts or publishes, keeps an item's own name, and
+//! brings back a page whose item was deleted.
 
 #![recursion_limit = "512"]
 #![allow(
@@ -90,10 +92,15 @@ fn changed_page_bumps_version_and_reindexes_one_item() {
         let changing = page(&app, target, "/pricing", "Plans start at 10").await;
         let steady = page(&app, target, "/about", "About us").await;
 
-        let result =
-            attome_webcrawl::import::import_pages(&app.state, &admin, target, &[changing, steady])
-                .await
-                .unwrap();
+        let result = attome_webcrawl::import::import_pages(
+            &app.state,
+            &admin,
+            target,
+            &[changing, steady],
+            false,
+        )
+        .await
+        .unwrap();
         assert_eq!(result.imported_count, 2);
         let changed_item = item_of(&app, changing).await;
         let steady_item = item_of(&app, steady).await;
@@ -132,7 +139,7 @@ fn reviewed_item_becomes_needs_review() {
         let admin = app.state.base.security.resolve(app.admin.id).await.unwrap();
         let target = source(&app, "review").await;
         let reviewed = page(&app, target, "/terms", "Terms v1").await;
-        attome_webcrawl::import::import_pages(&app.state, &admin, target, &[reviewed])
+        attome_webcrawl::import::import_pages(&app.state, &admin, target, &[reviewed], false)
             .await
             .unwrap();
         let reviewed_item = item_of(&app, reviewed).await;
@@ -158,9 +165,10 @@ fn reviewed_item_becomes_needs_review() {
         assert_eq!(needs_review, Some(true));
 
         // The reviewer imports the page again: the new text replaces it.
-        let result = attome_webcrawl::import::import_pages(&app.state, &admin, target, &[reviewed])
-            .await
-            .unwrap();
+        let result =
+            attome_webcrawl::import::import_pages(&app.state, &admin, target, &[reviewed], false)
+                .await
+                .unwrap();
         assert_eq!(result.updated_count, 1);
         let (text, version, needs_review) = item(&app, reviewed_item).await;
         assert_eq!(text.as_deref(), Some("Terms v2"));
@@ -327,9 +335,10 @@ fn linked_pdf_becomes_scanned_document_and_item() {
         .await
         .unwrap();
 
-        let result = attome_webcrawl::import::import_pages(&app.state, &admin, target, &[page])
-            .await
-            .unwrap();
+        let result =
+            attome_webcrawl::import::import_pages(&app.state, &admin, target, &[page], false)
+                .await
+                .unwrap();
         assert_eq!(result.imported_count, 1);
         let (text, _, _) = item(&app, item_of(&app, page).await).await;
         assert_eq!(text.as_deref(), Some("Price list 2027"));
@@ -344,5 +353,234 @@ fn linked_pdf_becomes_scanned_document_and_item() {
             Some(key.as_str()),
             "the clean file is attached"
         );
+    });
+}
+
+#[derive(Debug, PartialEq, sqlx::FromRow)]
+struct Shown {
+    title: Option<String>,
+    lifecycle: Option<String>,
+    needs_review: Option<bool>,
+}
+
+async fn shown(app: &TestApp, id: Uuid) -> Shown {
+    sqlx::query_as(
+        "SELECT title, lifecycle::text AS lifecycle, needs_review \
+           FROM knowledge_data_item WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(app.db())
+    .await
+    .unwrap()
+}
+
+async fn call_itself(app: &TestApp, page: Uuid, title: &str) {
+    sqlx::query("UPDATE webcrawl_page SET title = $2 WHERE id = $1")
+        .bind(page)
+        .bind(title)
+        .execute(app.db())
+        .await
+        .unwrap();
+}
+
+// feature: K6
+#[test]
+fn a_chosen_page_becomes_a_draft_or_is_published() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        definitions(&app).await;
+        let admin = app.state.base.security.resolve(app.admin.id).await.unwrap();
+        let target = source(&app, "review").await;
+        let hours = page(&app, target, "/hours", "Nine to five").await;
+        call_itself(&app, hours, "Opening hours").await;
+        let import = async |publish: bool| {
+            attome_webcrawl::import::import_pages(&app.state, &admin, target, &[hours], publish)
+                .await
+                .unwrap()
+        };
+
+        assert_eq!(import(false).await.imported_count, 1);
+        let item = item_of(&app, hours).await;
+        let draft = shown(&app, item).await;
+        assert_eq!(draft.title.as_deref(), Some("Opening hours"));
+        assert_eq!(draft.lifecycle.as_deref(), Some("draft"));
+
+        // Published without a change of its text: no new version.
+        assert_eq!(import(true).await.updated_count, 1);
+        assert_eq!(
+            shown(&app, item).await.lifecycle.as_deref(),
+            Some("published")
+        );
+        assert_eq!(self::item(&app, item).await.1, Some(1.0));
+        assert_eq!(import(true).await.updated_count, 0, "it is published");
+    });
+}
+
+// regression: "Keep ours" only took the mark off, so that the next crawl
+// asked about the same change again.
+#[test]
+fn a_kept_item_waits_again_only_for_another_change() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        definitions(&app).await;
+        let admin = app.state.base.security.resolve(app.admin.id).await.unwrap();
+        let target = source(&app, "review").await;
+        let terms = page(&app, target, "/terms", "Terms v1").await;
+        attome_webcrawl::import::import_pages(&app.state, &admin, target, &[terms], true)
+            .await
+            .unwrap();
+        let item = item_of(&app, terms).await;
+        let sync = async || {
+            attome_webcrawl::import::sync_after_crawl(&app.state, target)
+                .await
+                .unwrap()
+        };
+
+        recrawl(&app, terms, "Terms v2").await;
+        assert_eq!(sync().await.flagged, 1);
+        attome_webcrawl::import::keep_item(&app.state, &admin, target, terms)
+            .await
+            .unwrap();
+        assert_eq!(shown(&app, item).await.needs_review, Some(false));
+        assert_eq!(sync().await.flagged, 0, "the change was decided");
+        assert_eq!(
+            self::item(&app, item).await.0.as_deref(),
+            Some("Terms v1"),
+            "our text stays"
+        );
+
+        recrawl(&app, terms, "Terms v3").await;
+        assert_eq!(sync().await.flagged, 1, "another change asks again");
+
+        // negative: a page that became no item has nothing to keep.
+        let loose = page(&app, target, "/loose", "Not taken in").await;
+        let refused = attome_webcrawl::import::keep_item(&app.state, &admin, target, loose).await;
+        assert!(matches!(refused, Err(attome_types::AppError::NotFound)));
+    });
+}
+
+// regression: an item took its page's path as its name, over and over, also
+// after somebody had given it a better one.
+#[test]
+fn an_item_keeps_the_name_somebody_gave_it() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        definitions(&app).await;
+        let admin = app.state.base.security.resolve(app.admin.id).await.unwrap();
+        let target = source(&app, "automatic").await;
+        let ours = page(&app, target, "/returns", "Two weeks").await;
+        let theirs = page(&app, target, "/delivery", "Two days").await;
+        call_itself(&app, ours, "Returns").await;
+        call_itself(&app, theirs, "Delivery").await;
+        attome_webcrawl::import::import_pages(&app.state, &admin, target, &[ours, theirs], false)
+            .await
+            .unwrap();
+        let (ours_item, theirs_item) = (item_of(&app, ours).await, item_of(&app, theirs).await);
+        sqlx::query("UPDATE knowledge_data_item SET title = 'Sending things back' WHERE id = $1")
+            .bind(ours_item)
+            .execute(app.db())
+            .await
+            .unwrap();
+
+        for (page, text, title) in [
+            (ours, "Three weeks", "Returns and refunds"),
+            (theirs, "Three days", "Delivery times"),
+        ] {
+            recrawl(&app, page, text).await;
+            call_itself(&app, page, title).await;
+        }
+        let stats = attome_webcrawl::import::sync_after_crawl(&app.state, target)
+            .await
+            .unwrap();
+        assert_eq!(stats.updated, 2, "{stats:?}");
+        assert_eq!(
+            shown(&app, ours_item).await.title.as_deref(),
+            Some("Sending things back")
+        );
+        assert_eq!(
+            shown(&app, theirs_item).await.title.as_deref(),
+            Some("Delivery times")
+        );
+    });
+}
+
+// regression: a page whose item was deleted could never be taken in again.
+#[test]
+fn a_page_whose_item_was_deleted_can_be_taken_in_again() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        definitions(&app).await;
+        let admin = app.state.base.security.resolve(app.admin.id).await.unwrap();
+        let target = source(&app, "automatic").await;
+        let page = page(&app, target, "/news", "Old news").await;
+        attome_webcrawl::import::import_pages(&app.state, &admin, target, &[page], false)
+            .await
+            .unwrap();
+        let first = item_of(&app, page).await;
+        sqlx::query("UPDATE knowledge_data_item SET is_active = false WHERE id = $1")
+            .bind(first)
+            .execute(app.db())
+            .await
+            .unwrap();
+        let stats = attome_webcrawl::import::sync_after_crawl(&app.state, target)
+            .await
+            .unwrap();
+        assert_eq!(stats.imported, 0, "no crawl brings it back: {stats:?}");
+
+        let again =
+            attome_webcrawl::import::import_pages(&app.state, &admin, target, &[page], false)
+                .await
+                .unwrap();
+        assert_eq!(again.imported_count, 1);
+        assert_ne!(item_of(&app, page).await, first);
+    });
+}
+
+// regression: a page the site answers with 404 while something still links to
+// it never counted as missing, so its item stayed.
+#[test]
+fn a_page_the_site_says_is_gone_counts_as_missing() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        definitions(&app).await;
+        let target = source(&app, "automatic").await;
+        let gone = page(&app, target, "/old-offer", "Offer").await;
+        let slow = page(&app, target, "/slow", "Slow").await;
+        attome_webcrawl::import::sync_after_crawl(&app.state, target)
+            .await
+            .unwrap();
+        for (page, fault) in [(gone, "http:404"), (slow, "timeout")] {
+            sqlx::query("UPDATE webcrawl_page SET status = 'failed', fault = $2 WHERE id = $1")
+                .bind(page)
+                .bind(fault)
+                .execute(app.db())
+                .await
+                .unwrap();
+        }
+        // Both were asked for since: only what the site says counts.
+        let before: chrono::DateTime<chrono::Utc> =
+            sqlx::query_scalar("SELECT now() - interval '1 hour'")
+                .fetch_one(app.db())
+                .await
+                .unwrap();
+        for retired in [0, 1] {
+            let got = attome_webcrawl::import::retire_missing(&app.state, target, before)
+                .await
+                .unwrap();
+            assert_eq!(got, retired);
+        }
+        let state = async |page: Uuid| shown(&app, item_of(&app, page).await).await.lifecycle;
+        assert_eq!(state(gone).await.as_deref(), Some("expired"));
+        assert_eq!(state(slow).await.as_deref(), Some("published"));
     });
 }

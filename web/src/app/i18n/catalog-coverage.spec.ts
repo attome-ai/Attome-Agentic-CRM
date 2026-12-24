@@ -17,6 +17,7 @@ import { agentDesignerAr, agentDesignerEn } from '@attome/xrm/model';
 import { agentPrincipalsAr, agentPrincipalsEn, agentSessionsAr, agentSessionsEn } from '@attome/xrm/ai';
 import { searchLabAr, searchLabEn } from '@attome/xrm/search';
 import { migrationAr, migrationEn } from '@attome/xrm/migration';
+import { webcrawlAr, webcrawlEn } from '@attome/xrm/webcrawl';
 import { portalAdminAr, portalAdminEn } from '@attome/xrm/portal';
 import { describe, expect, it } from 'vitest';
 import { hostAr } from './ar.catalog';
@@ -110,6 +111,7 @@ const LAYERS = [
   ['agentPrincipals', agentPrincipalsEn, agentPrincipalsAr],
   ['searchLab', searchLabEn, searchLabAr],
   ['migration', migrationEn, migrationAr],
+  ['webcrawl', webcrawlEn, webcrawlAr],
   ['portalAdmin', portalAdminEn, portalAdminAr],
   ['dataModel', dataModelEn, dataModelAr],
 ] as const;
@@ -134,6 +136,7 @@ describe('i18n catalog coverage — all layers', () => {
         provideLayerCatalog(agentPrincipalsEn, () => Promise.resolve(agentPrincipalsAr)),
         provideLayerCatalog(searchLabEn, () => Promise.resolve(searchLabAr)),
         provideLayerCatalog(migrationEn, () => Promise.resolve(migrationAr)),
+        provideLayerCatalog(webcrawlEn, () => Promise.resolve(webcrawlAr)),
         provideLayerCatalog(portalAdminEn, () => Promise.resolve(portalAdminAr)),
         provideLayerCatalog(dataModelEn, () => Promise.resolve(dataModelAr)),
       ],

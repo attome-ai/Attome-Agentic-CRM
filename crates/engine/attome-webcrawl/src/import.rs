@@ -22,13 +22,21 @@
 //! feed's knowledge arm, whose hash gate skips unchanged text); an item
 //! someone changed meanwhile is skipped and taken up by the next crawl. An
 //! `automatic` source also imports its new pages, published, on every crawl.
-//! The sync acts as the person who created the source.
+//! The sync acts as the person the source works for: whoever saved its
+//! settings last, or added it.
+//!
+//! An item is called what its page calls itself, or by the page's path. It
+//! takes the page's new title with the new text unless somebody gave it
+//! another name. A person's import makes drafts, or publishes at once when
+//! asked to; a page whose item somebody deleted can be imported again, while
+//! no crawl brings it back by itself.
 //!
 //! K6-T7: a page whose text is the same as an imported page of the source
 //! (same `content_hash`) is not imported again: it becomes that page's
 //! alias (`alias_of`), and stops being one when its text changes. After a
 //! complete crawl (no error stop, no page limit), every page in scope that
-//! the crawl did not see has its `missing_count` raised ([`retire_missing`]);
+//! the crawl did not see, or that the site answers with `404` or `410`, has
+//! its `missing_count` raised ([`retire_missing`]);
 //! at two in a row its item is retired: set `expired`, so the knowledge
 //! index drops its chunks while the item and its history stay, with a
 //! `webcrawl.item_retired` event.
@@ -47,8 +55,9 @@ pub const NIL_CLAIM: Uuid = Uuid::nil();
 /// The most pages one sync looks at, each way.
 pub const MAX_SYNC_PAGES: i64 = 500;
 
-const ITEM: &str = "knowledge_data_item";
+pub(crate) const ITEM: &str = "knowledge_data_item";
 const SOURCE: &str = "knowledge_data_source";
+const DRAFT: &str = "draft";
 const PUBLISHED: &str = "published";
 const EXPIRED: &str = "expired";
 const AUTOMATIC: &str = "automatic";
@@ -60,6 +69,8 @@ pub enum Change {
     Replace,
     /// The item keeps its text and is flagged for review.
     Flag,
+    /// The item keeps its text and is published, as a person asked for.
+    Publish,
     /// Nothing to do (already flagged).
     Nothing,
 }
@@ -82,6 +93,18 @@ pub fn change_for(
     }
 }
 
+/// Who brings a page into the knowledge base.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum By {
+    /// The sync at the end of a crawl.
+    Crawl,
+    /// Somebody who chose the page.
+    Person {
+        /// Whether its item is published, so that search finds it.
+        publish: bool,
+    },
+}
+
 /// Recrawls in a row a page may be missing before its item is retired.
 pub const MISSING_TO_RETIRE: i32 = 2;
 
@@ -94,6 +117,9 @@ pub struct SyncStats {
     pub updated: i64,
     pub flagged: i64,
     pub skipped: i64,
+    /// The person the source works for may not do what was waiting to be
+    /// done; it waits for somebody who may.
+    pub refused: bool,
 }
 
 /// Which K6-T4 attributes the item entity has on this deployment.
@@ -120,22 +146,40 @@ fn item_fields(state: &EngineState) -> ItemFields {
 struct Candidate {
     id: Uuid,
     url_path: String,
+    title: Option<String>,
+    /// The title the page gave its item.
+    imported_title: Option<String>,
     content: Option<String>,
     content_hash: Option<String>,
+    imported_content_hash: Option<String>,
     imported_data_item_ref: Option<Uuid>,
+}
+
+/// The columns of a [`Candidate`].
+const CANDIDATE: &str = "id, url_path, title, imported_title, content, content_hash, \
+     imported_content_hash, imported_data_item_ref";
+
+impl Candidate {
+    /// What the item this page becomes is called.
+    fn name(&self) -> &str {
+        self.title
+            .as_deref()
+            .filter(|title| !title.trim().is_empty())
+            .unwrap_or(&self.url_path)
+    }
 }
 
 #[derive(sqlx::FromRow)]
 struct Target {
     import_mode: String,
     watch_only: bool,
-    created_by: Uuid,
+    acts_as: Uuid,
 }
 
 async fn load_target(state: &EngineState, target_id: Uuid) -> Result<Option<Target>, AppError> {
     sqlx::query_as(
-        "SELECT import_mode, watch_only, created_by FROM webcrawl_target \
-          WHERE id = $1 AND is_deleted = FALSE",
+        "SELECT import_mode, watch_only, COALESCE(acts_as, created_by) AS acts_as \
+           FROM webcrawl_target WHERE id = $1 AND is_deleted = FALSE",
     )
     .bind(target_id)
     .fetch_optional(&state.base.db)
@@ -186,7 +230,7 @@ pub async fn ensure_data_source_for_target(
     // Source is left unreferenced: harmless orphan metadata an admin can
     // delete, not a correctness issue.
     let claimed: Option<Uuid> = sqlx::query_scalar(
-        "UPDATE webcrawl_target SET data_source_ref = $2, row_version = row_version + 1, updated_at = NOW() \
+        "UPDATE webcrawl_target SET data_source_ref = $2, updated_at = NOW() \
          WHERE id = $1 AND data_source_ref IS NULL \
          RETURNING data_source_ref",
     )
@@ -257,12 +301,11 @@ async fn create_item(
     }
 
     let mut body = Map::new();
-    body.insert("title".into(), json!(page.url_path));
+    body.insert("title".into(), json!(page.name()));
     body.insert("text".into(), json!(page.content));
     body.insert("data_source_ref".into(), json!(data_source));
-    if published {
-        body.insert("lifecycle".into(), json!(PUBLISHED));
-    }
+    let lifecycle = if published { PUBLISHED } else { DRAFT };
+    body.insert("lifecycle".into(), json!(lifecycle));
     if fields.version {
         body.insert("version".into(), json!(1));
     }
@@ -278,12 +321,13 @@ async fn create_item(
         Ok((record_id, _)) => {
             sqlx::query(
                 "UPDATE webcrawl_page SET imported_data_item_ref = $2, imported_content_hash = $3, \
-                     row_version = row_version + 1, updated_at = NOW() \
+                     imported_title = $4, row_version = row_version + 1, updated_at = NOW() \
                  WHERE id = $1",
             )
             .bind(page.id)
             .bind(record_id)
             .bind(&page.content_hash)
+            .bind(page.name())
             .execute(&state.base.db)
             .await
             .map_err(AppError::internal)?;
@@ -319,7 +363,13 @@ enum Created {
     Taken,
 }
 
-type ItemRow = (i64, Option<String>, Option<bool>, Option<f64>);
+type ItemRow = (
+    i64,
+    Option<String>,
+    Option<String>,
+    Option<bool>,
+    Option<f64>,
+);
 
 /// Brings one imported item up to date with its changed page. Returns what
 /// it did; a conflict or a missing item is `Nothing` (the next crawl tries
@@ -329,13 +379,13 @@ async fn update_item(
     ctx: &SecurityContext,
     fields: ItemFields,
     import_mode: &str,
-    explicit: bool,
+    by: By,
     page: &Candidate,
     item: Uuid,
 ) -> Result<Change, AppError> {
     // Static fragments only: an attribute the deployment lacks reads NULL.
     let sql = format!(
-        "SELECT row_version, lifecycle::text, {}, {} FROM knowledge_data_item \
+        "SELECT row_version, title, lifecycle::text, {}, {} FROM knowledge_data_item \
           WHERE id = $1 AND is_active IS DISTINCT FROM false",
         if fields.needs_review {
             "needs_review"
@@ -353,24 +403,37 @@ async fn update_item(
         .fetch_optional(&state.base.db)
         .await
         .map_err(AppError::internal)?;
-    let Some((row_version, lifecycle, needs_review, version)) = row else {
+    let Some((row_version, title, lifecycle, needs_review, version)) = row else {
         return Ok(Change::Nothing);
     };
-    let change = change_for(
-        import_mode,
-        lifecycle.as_deref(),
-        needs_review.unwrap_or(false),
-        explicit,
-    );
+    let publish = by == By::Person { publish: true } && lifecycle.as_deref() != Some(PUBLISHED);
+    let change = if page.content_hash != page.imported_content_hash {
+        change_for(
+            import_mode,
+            lifecycle.as_deref(),
+            needs_review.unwrap_or(false),
+            by != By::Crawl,
+        )
+    } else if publish {
+        Change::Publish
+    } else {
+        Change::Nothing
+    };
     let mut body = Map::new();
+    if publish {
+        body.insert("lifecycle".into(), json!(PUBLISHED));
+    }
     match change {
         Change::Nothing => return Ok(Change::Nothing),
+        Change::Publish => {}
         Change::Flag if !fields.needs_review => return Ok(Change::Nothing),
         Change::Flag => {
             body.insert("needs_review".into(), json!(true));
         }
         Change::Replace => {
-            body.insert("title".into(), json!(page.url_path));
+            if title == page.imported_title {
+                body.insert("title".into(), json!(page.name()));
+            }
             body.insert("text".into(), json!(page.content));
             if fields.version {
                 let next = version.map_or(2, |v| (v as i64).max(1) + 1);
@@ -398,10 +461,13 @@ async fn update_item(
     }
     if change == Change::Replace {
         sqlx::query(
-            "UPDATE webcrawl_page SET imported_content_hash = $2, updated_at = NOW() WHERE id = $1",
+            "UPDATE webcrawl_page SET imported_content_hash = $2, imported_title = $3, \
+                    updated_at = NOW() \
+              WHERE id = $1",
         )
         .bind(page.id)
         .bind(&page.content_hash)
+        .bind(page.name())
         .execute(&state.base.db)
         .await
         .map_err(AppError::internal)?;
@@ -417,13 +483,49 @@ async fn update_item(
     Ok(change)
 }
 
-/// Imports the chosen pages: new pages become items, and an imported page
-/// whose text changed replaces its item's text as the next version.
+/// Forgets the items of these pages that somebody deleted since, and with
+/// them that a page has the same text as one of those, so that the pages are
+/// new again.
+async fn forget_deleted_items(
+    db: &attome_db::DbPool,
+    target_id: Uuid,
+    page_ids: &[Uuid],
+) -> Result<(), AppError> {
+    for sql in [
+        "UPDATE webcrawl_page p SET imported_data_item_ref = NULL, \
+                imported_content_hash = NULL, imported_title = NULL \
+          WHERE p.target_ref = $1 AND p.id = ANY($2) AND p.imported_data_item_ref <> $3 \
+            AND NOT EXISTS (SELECT 1 FROM knowledge_data_item k \
+                             WHERE k.id = p.imported_data_item_ref \
+                               AND k.is_active IS DISTINCT FROM false)",
+        "UPDATE webcrawl_page p SET alias_of = NULL \
+          WHERE p.target_ref = $1 AND p.id = ANY($2) AND p.alias_of IS NOT NULL \
+            AND NOT EXISTS (SELECT 1 FROM webcrawl_page o \
+                              JOIN knowledge_data_item k ON k.id = o.imported_data_item_ref \
+                             WHERE o.id = p.alias_of AND o.imported_data_item_ref <> $3 \
+                               AND k.is_active IS DISTINCT FROM false)",
+    ] {
+        sqlx::query(sql)
+            .bind(target_id)
+            .bind(page_ids)
+            .bind(NIL_CLAIM)
+            .execute(db)
+            .await
+            .map_err(AppError::internal)?;
+    }
+    Ok(())
+}
+
+/// Imports the chosen pages: new pages become items, drafts unless `publish`
+/// says otherwise, and an imported page whose text changed replaces its
+/// item's text as the next version. `publish` also publishes the items that
+/// are there already.
 pub async fn import_pages(
     state: &EngineState,
     ctx: &SecurityContext,
     target_id: Uuid,
     page_ids: &[Uuid],
+    publish: bool,
 ) -> Result<ImportResult, AppError> {
     if page_ids.is_empty() {
         return Err(AppError::Validation("page_ids must not be empty".into()));
@@ -442,21 +544,23 @@ pub async fn import_pages(
     ctx.require(ITEM, "create")?;
     // K6-T6: documents whose text is ready become importable pages first.
     crate::documents::absorb_documents(state, ctx, target_id).await?;
+    forget_deleted_items(&state.base.db, target_id, page_ids).await?;
     let fields = item_fields(state);
-    let published = target.import_mode == AUTOMATIC;
+    let published = publish || target.import_mode == AUTOMATIC;
 
     let candidates = sqlx::query_as::<_, Candidate>(&format!(
-        "SELECT id, url_path, content, content_hash, imported_data_item_ref FROM webcrawl_page \
+        "SELECT {CANDIDATE} FROM webcrawl_page \
          WHERE target_ref = $1 AND id = ANY($2) AND is_deleted = FALSE \
            AND status IN ('crawled', 'document') AND content IS NOT NULL \
            AND {IN_LANGUAGE} \
            AND ((imported_data_item_ref IS NULL AND alias_of IS NULL) \
                 OR (imported_data_item_ref <> $3 \
-                    AND content_hash IS DISTINCT FROM imported_content_hash))"
+                    AND ($4 OR content_hash IS DISTINCT FROM imported_content_hash)))"
     ))
     .bind(target_id)
     .bind(page_ids)
     .bind(NIL_CLAIM)
+    .bind(publish)
     .fetch_all(&state.base.db)
     .await
     .map_err(AppError::internal)?;
@@ -480,28 +584,16 @@ pub async fn import_pages(
                     ctx,
                     fields,
                     &target.import_mode,
-                    true,
+                    By::Person { publish },
                     candidate,
                     item,
                 )
                 .await?;
-                if change == Change::Replace {
+                if matches!(change, Change::Replace | Change::Publish) {
                     updated += 1;
                 }
             }
         }
-    }
-
-    if imported > 0 {
-        sqlx::query(
-            "UPDATE webcrawl_target SET pages_imported = pages_imported + $2, row_version = row_version + 1, updated_at = NOW() \
-             WHERE id = $1",
-        )
-        .bind(target_id)
-        .bind(i32::try_from(imported).unwrap_or(i32::MAX))
-        .execute(&state.base.db)
-        .await
-        .map_err(AppError::internal)?;
     }
 
     Ok(ImportResult {
@@ -512,10 +604,100 @@ pub async fn import_pages(
     })
 }
 
+/// Keeps an item as its editor left it although the site changed: the item
+/// no longer waits for a decision, and the page's present text counts as
+/// seen, so that only another change on the site asks again.
+pub async fn keep_item(
+    state: &EngineState,
+    ctx: &SecurityContext,
+    target_id: Uuid,
+    page_id: Uuid,
+) -> Result<(), AppError> {
+    let page: Option<(Uuid, Option<String>)> = sqlx::query_as(
+        "SELECT p.imported_data_item_ref, p.content_hash \
+           FROM webcrawl_page p JOIN webcrawl_target t ON t.id = p.target_ref \
+          WHERE p.id = $2 AND t.id = $1 AND p.is_deleted = FALSE AND t.is_deleted = FALSE \
+            AND p.imported_data_item_ref IS NOT NULL AND p.imported_data_item_ref <> $3",
+    )
+    .bind(target_id)
+    .bind(page_id)
+    .bind(NIL_CLAIM)
+    .fetch_optional(&state.base.db)
+    .await
+    .map_err(AppError::internal)?;
+    let (item, hash) = page.ok_or(AppError::NotFound)?;
+    let version: Option<i64> = sqlx::query_scalar(
+        "SELECT row_version FROM knowledge_data_item \
+          WHERE id = $1 AND is_active IS DISTINCT FROM false",
+    )
+    .bind(item)
+    .fetch_optional(&state.base.db)
+    .await
+    .map_err(AppError::internal)?;
+    attome_records::entity_crud::update_record_for(
+        state,
+        ctx,
+        ctx.user_id,
+        ITEM,
+        item,
+        version.ok_or(AppError::NotFound)?,
+        json!({ "needs_review": false }),
+    )
+    .await?;
+    sqlx::query(
+        "UPDATE webcrawl_page SET imported_content_hash = $2, updated_at = NOW() WHERE id = $1",
+    )
+    .bind(page_id)
+    .bind(&hash)
+    .execute(&state.base.db)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(())
+}
+
+/// How many pages a target has, how many of them are in the knowledge base,
+/// and how many of those wait for a decision.
+#[derive(Debug, Clone, Copy, sqlx::FromRow)]
+pub(crate) struct PageCount {
+    pub target_ref: Uuid,
+    pub found: i64,
+    pub imported: i64,
+    pub to_review: i64,
+}
+
+/// The counts of `targets`; one without a page is left out.
+pub(crate) async fn page_counts(
+    state: &EngineState,
+    targets: &[Uuid],
+) -> Result<Vec<PageCount>, AppError> {
+    if targets.is_empty() {
+        return Ok(Vec::new());
+    }
+    // Static fragments only: an attribute the deployment lacks counts none.
+    let waits = if item_fields(state).needs_review {
+        "k.needs_review"
+    } else {
+        "FALSE"
+    };
+    sqlx::query_as(&format!(
+        "SELECT p.target_ref, COUNT(*) AS found, COUNT(k.id) AS imported, \
+                COUNT(*) FILTER (WHERE {waits}) AS to_review \
+           FROM webcrawl_page p \
+           LEFT JOIN knowledge_data_item k ON k.id = p.imported_data_item_ref \
+                                          AND k.is_active IS DISTINCT FROM false \
+          WHERE p.target_ref = ANY($1) AND p.is_deleted = FALSE \
+          GROUP BY p.target_ref"
+    ))
+    .bind(targets)
+    .fetch_all(&state.base.db)
+    .await
+    .map_err(AppError::internal)
+}
+
 /// K6-T4: after a completed crawl, brings changed imported items up to
 /// date and, for an `automatic` source, imports its new pages. Acts as the
-/// source's creator; a creator who can no longer do it leaves everything
-/// for an administrator's import.
+/// person the source works for; one who can no longer do it leaves everything
+/// for an administrator's import, and [`SyncStats::refused`] says so.
 pub async fn sync_after_crawl(state: &EngineState, target_id: Uuid) -> Result<SyncStats, AppError> {
     let mut stats = SyncStats::default();
     let Some(target) = load_target(state, target_id).await? else {
@@ -524,11 +706,12 @@ pub async fn sync_after_crawl(state: &EngineState, target_id: Uuid) -> Result<Sy
     if target.watch_only {
         return Ok(stats);
     }
-    let ctx = match state.base.security.resolve(target.created_by).await {
+    let ctx = match state.base.security.resolve(target.acts_as).await {
         Ok(ctx) => ctx,
         Err(e) => {
             tracing::warn!(%target_id, error = %e,
-                "webcrawl: the source's creator cannot be resolved; imported items stay as they are");
+                "webcrawl: the person the source works for cannot be resolved; items stay as they are");
+            stats.refused = true;
             return Ok(stats);
         }
     };
@@ -551,29 +734,30 @@ pub async fn sync_after_crawl(state: &EngineState, target_id: Uuid) -> Result<Sy
     .await
     .map_err(AppError::internal)?;
 
-    if ctx.require(ITEM, "update").is_ok() {
-        let changed = sqlx::query_as::<_, Candidate>(
-            "SELECT id, url_path, content, content_hash, imported_data_item_ref FROM webcrawl_page \
-             WHERE target_ref = $1 AND is_deleted = FALSE AND status IN ('crawled', 'document') \
-               AND content IS NOT NULL AND imported_data_item_ref IS NOT NULL \
-               AND imported_data_item_ref <> $2 \
-               AND content_hash IS DISTINCT FROM imported_content_hash \
-             ORDER BY id LIMIT $3",
-        )
-        .bind(target_id)
-        .bind(NIL_CLAIM)
-        .bind(MAX_SYNC_PAGES)
-        .fetch_all(&state.base.db)
-        .await
-        .map_err(AppError::internal)?;
+    let changed = sqlx::query_as::<_, Candidate>(&format!(
+        "SELECT {CANDIDATE} FROM webcrawl_page \
+         WHERE target_ref = $1 AND is_deleted = FALSE AND status IN ('crawled', 'document') \
+           AND content IS NOT NULL AND imported_data_item_ref IS NOT NULL \
+           AND imported_data_item_ref <> $2 \
+           AND content_hash IS DISTINCT FROM imported_content_hash \
+         ORDER BY id LIMIT $3"
+    ))
+    .bind(target_id)
+    .bind(NIL_CLAIM)
+    .bind(MAX_SYNC_PAGES)
+    .fetch_all(&state.base.db)
+    .await
+    .map_err(AppError::internal)?;
+    if changed.is_empty() || ctx.require(ITEM, "update").is_ok() {
         for page in &changed {
             let Some(item) = page.imported_data_item_ref else {
                 continue;
             };
-            match update_item(state, &ctx, fields, &target.import_mode, false, page, item).await {
+            let mode = &target.import_mode;
+            match update_item(state, &ctx, fields, mode, By::Crawl, page, item).await {
                 Ok(Change::Replace) => stats.updated += 1,
                 Ok(Change::Flag) => stats.flagged += 1,
-                Ok(Change::Nothing) => stats.skipped += 1,
+                Ok(Change::Nothing | Change::Publish) => stats.skipped += 1,
                 Err(e) => {
                     tracing::warn!(%target_id, page = %page.id, error = %e,
                         "webcrawl: a changed page's item was not updated");
@@ -583,12 +767,13 @@ pub async fn sync_after_crawl(state: &EngineState, target_id: Uuid) -> Result<Sy
         }
     } else {
         tracing::warn!(%target_id,
-            "webcrawl: the source's creator may not update knowledge items; changed pages wait");
+            "webcrawl: the person the source works for may not change knowledge items; changed pages wait");
+        stats.refused = true;
     }
 
-    if target.import_mode == AUTOMATIC && ctx.require(ITEM, "create").is_ok() {
+    if target.import_mode == AUTOMATIC {
         let fresh = sqlx::query_as::<_, Candidate>(&format!(
-            "SELECT id, url_path, content, content_hash, imported_data_item_ref FROM webcrawl_page \
+            "SELECT {CANDIDATE} FROM webcrawl_page \
              WHERE target_ref = $1 AND is_deleted = FALSE AND status IN ('crawled', 'document') \
                AND content IS NOT NULL AND imported_data_item_ref IS NULL \
                AND alias_of IS NULL AND {IN_LANGUAGE} \
@@ -599,7 +784,11 @@ pub async fn sync_after_crawl(state: &EngineState, target_id: Uuid) -> Result<Sy
         .fetch_all(&state.base.db)
         .await
         .map_err(AppError::internal)?;
-        if !fresh.is_empty() {
+        if !fresh.is_empty() && ctx.require(ITEM, "create").is_err() {
+            tracing::warn!(%target_id,
+                "webcrawl: the person the source works for may not add knowledge items; new pages wait");
+            stats.refused = true;
+        } else if !fresh.is_empty() {
             let data_source = ensure_data_source_for_target(state, &ctx, target_id).await?;
             for page in &fresh {
                 match create_item(state, &ctx, fields, data_source, true, page).await {
@@ -613,18 +802,6 @@ pub async fn sync_after_crawl(state: &EngineState, target_id: Uuid) -> Result<Sy
                     }
                 }
             }
-            if stats.imported > 0 {
-                sqlx::query(
-                    "UPDATE webcrawl_target SET pages_imported = pages_imported + $2, \
-                         row_version = row_version + 1, updated_at = NOW() \
-                     WHERE id = $1",
-                )
-                .bind(target_id)
-                .bind(i32::try_from(stats.imported).unwrap_or(i32::MAX))
-                .execute(&state.base.db)
-                .await
-                .map_err(AppError::internal)?;
-            }
         }
     }
     Ok(stats)
@@ -634,30 +811,32 @@ pub async fn sync_after_crawl(state: &EngineState, target_id: Uuid) -> Result<Sy
 /// `missing_count` of every page in the source's scope the crawl did not
 /// touch, and retires the item of each page now missing
 /// [`MISSING_TO_RETIRE`] times in a row (set `expired`, so its chunks leave
-/// the knowledge index; the item and its history stay). Acts as the
-/// source's creator. Answers how many items it retired.
+/// the knowledge index; the item and its history stay). Acts as the person
+/// the source works for. Answers how many items it retired.
 pub async fn retire_missing(
     state: &EngineState,
     target_id: Uuid,
     seen_since: chrono::DateTime<chrono::Utc>,
 ) -> Result<i64, AppError> {
     let scope: Option<(String, String, Uuid)> = sqlx::query_as(
-        "SELECT include_patterns, exclude_patterns, created_by FROM webcrawl_target \
-          WHERE id = $1 AND is_deleted = FALSE",
+        "SELECT include_patterns, exclude_patterns, COALESCE(acts_as, created_by) \
+           FROM webcrawl_target WHERE id = $1 AND is_deleted = FALSE",
     )
     .bind(target_id)
     .fetch_optional(&state.base.db)
     .await
     .map_err(AppError::internal)?;
-    let Some((include, exclude, creator)) = scope else {
+    let Some((include, exclude, acts_as)) = scope else {
         return Ok(0);
     };
     let include = crate::crawl::parse_patterns(&include);
     let exclude = crate::crawl::parse_patterns(&exclude);
-    let unseen: Vec<(Uuid, String)> = sqlx::query_as(
+    let unseen: Vec<(Uuid, String)> = sqlx::query_as(&format!(
         "SELECT id, url_path FROM webcrawl_page \
-          WHERE target_ref = $1 AND is_deleted = FALSE AND updated_at < $2",
-    )
+          WHERE target_ref = $1 AND is_deleted = FALSE \
+            AND (updated_at < $2 OR fault IN {})",
+        crate::crawl::GONE
+    ))
     .bind(target_id)
     .bind(seen_since)
     .fetch_all(&state.base.db)
@@ -688,11 +867,11 @@ pub async fn retire_missing(
     if items.is_empty() {
         return Ok(0);
     }
-    let ctx = match state.base.security.resolve(creator).await {
+    let ctx = match state.base.security.resolve(acts_as).await {
         Ok(ctx) => ctx,
         Err(e) => {
             tracing::warn!(%target_id, error = %e,
-                "webcrawl: the source's creator cannot be resolved; missing pages keep their items");
+                "webcrawl: the person the source works for cannot be resolved; missing pages keep their items");
             return Ok(0);
         }
     };

@@ -604,23 +604,25 @@ export const xrmShellRoutes: Routes = [
                 loadComponent: () => import('@attome/xrm/workflow').then(m => m.WorkflowInstanceDetailComponent),
               },
               {
-                // D-365 — Web Crawling for Knowledge Base.
-                path: 'webcrawl/targets',
-                canActivate: [authGuard],
-                loadComponent: () => import('@attome/xrm/webcrawl').then(m => m.WebcrawlTargetListComponent),
+                // Websites read into the knowledge base.
+                path: 'webcrawl/sites',
+                providers: [provideLayerCatalog(
+                  () => import('@attome/xrm/webcrawl').then(m => m.webcrawlEn),
+                  () => import('@attome/xrm/webcrawl').then(m => m.webcrawlAr),
+                )],
+                canActivate: [authGuard, layerCatalogsReady],
+                loadComponent: () => import('@attome/xrm/webcrawl').then(m => m.CrawledSitesComponent),
               },
               {
-                // No `:id` — auto-selects the most-recently-crawled target
-                // (see WebcrawlPageListComponent), reached from the "Website"
-                // sidebar link.
-                path: 'webcrawl/website',
-                canActivate: [authGuard],
-                loadComponent: () => import('@attome/xrm/webcrawl').then(m => m.WebcrawlPageListComponent),
-              },
-              {
-                path: 'webcrawl/targets/:id',
-                canActivate: [authGuard],
-                loadComponent: () => import('@attome/xrm/webcrawl').then(m => m.WebcrawlPageListComponent),
+                path: 'webcrawl/sites/:id',
+                providers: [provideLayerCatalog(
+                  () => import('@attome/xrm/webcrawl').then(m => m.webcrawlEn),
+                  () => import('@attome/xrm/webcrawl').then(m => m.webcrawlAr),
+                )],
+                canActivate: [authGuard, layerCatalogsReady],
+                canDeactivate: [keepsUnsavedWork],
+                runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+                loadComponent: () => import('@attome/xrm/webcrawl').then(m => m.CrawledSiteComponent),
               },
               {
                 // Content Management (D-NNN) — page-builder CMS.

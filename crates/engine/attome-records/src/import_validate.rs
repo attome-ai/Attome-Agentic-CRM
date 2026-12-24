@@ -44,6 +44,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use crate::attr_crypto;
 use crate::data_mapping::{
     ChoiceMatchers, DataMappingField, load_choice_matchers, match_choice_value,
 };
@@ -615,7 +616,43 @@ async fn resolve_lookup_batch(
     Ok(())
 }
 
-/// The existing live records matching each key, by key, in one query.
+/// The fields `columns` names, which records are recognised by. A field stored
+/// encrypted without a search index cannot be one of them.
+pub fn match_fields(columns: &[String], attrs: &[AttrInfo]) -> Result<Vec<AttrInfo>, AppError> {
+    columns
+        .iter()
+        .map(|name| {
+            let attr = attrs
+                .iter()
+                .find(|a| &a.logicalname == name)
+                .ok_or_else(|| {
+                    AppError::Validation(format!(
+                        "match_columns: {name} is not a field of this entity"
+                    ))
+                })?;
+            if attr_crypto::mode_for(attr).is_some_and(|mode| !mode.equality_search()) {
+                return Err(AppError::Translated {
+                    message: format!(
+                        "The field “{name}” is stored encrypted and cannot be searched, so records \
+                         cannot be recognised by it."
+                    ),
+                    translations: [(
+                        "ar".to_owned(),
+                        format!(
+                            "الحقل «{name}» مخزّن مشفّرًا ولا يمكن البحث فيه، فلا يمكن التعرّف على السجلات به."
+                        ),
+                    )]
+                    .into(),
+                });
+            }
+            Ok(attr.clone())
+        })
+        .collect()
+}
+
+/// The existing live records matching each key, by key, in one query. An
+/// encrypted field is compared by its blind index, one for each key in the
+/// ring, so that a record a key rotation has not reached is found too.
 async fn match_existing(
     state: &EngineState,
     table: &str,
@@ -629,10 +666,17 @@ async fn match_existing(
         .map(|i| format!("${i}::text[]"))
         .collect();
     let names: Vec<String> = (0..columns.len()).map(|i| format!("k{i}")).collect();
+    let encrypted = |c: &AttrInfo| attr_crypto::mode_for(c).is_some();
     let on: Vec<String> = columns
         .iter()
         .enumerate()
         .map(|(i, c)| {
+            if encrypted(c) {
+                return format!(
+                    "t.{} = ANY(string_to_array(u.k{i}, E'\\n'))",
+                    quote_ident(&attr_crypto::index_column(&c.logicalname))
+                );
+            }
             format!(
                 "t.{} = u.k{i}{}",
                 quote_ident(&c.logicalname),
@@ -650,8 +694,19 @@ async fn match_existing(
         on.join(" AND ")
     );
     let mut query = sqlx::query_as::<_, (i64, Uuid, i64)>(&sql);
-    for i in 0..columns.len() {
-        let column: Vec<String> = keys.iter().map(|k| k[i].clone()).collect();
+    let ring = &state.base.config.storage.attribute_encryption_key;
+    for (i, c) in columns.iter().enumerate() {
+        let column: Vec<String> = keys
+            .iter()
+            .map(|k| {
+                if encrypted(c) {
+                    attr_crypto::search_indexes(ring, table, &c.logicalname, &k[i])
+                        .map(|indexes| indexes.join("\n"))
+                } else {
+                    Ok(k[i].clone())
+                }
+            })
+            .collect::<Result<_, AppError>>()?;
         query = query.bind(column);
     }
     let rows = query
@@ -824,15 +879,7 @@ pub async fn validate(state: &EngineState, job_id: Uuid) -> Result<ValidateCount
     mapping.check(&attrs)?;
     let attr_of = |name: &str| attrs.iter().find(|a| a.logicalname == name);
 
-    let match_attrs: Vec<AttrInfo> = job
-        .match_columns
-        .iter()
-        .map(|c| {
-            attr_of(c).cloned().ok_or_else(|| {
-                AppError::Validation(format!("match_columns: {c} is not a field of this entity"))
-            })
-        })
-        .collect::<Result<_, _>>()?;
+    let match_attrs = match_fields(&job.match_columns, &attrs)?;
 
     // Choice matchers for every choice field a row can reach.
     let choice_fields: Vec<DataMappingField> = attrs

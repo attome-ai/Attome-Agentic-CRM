@@ -51,6 +51,14 @@ that makes it; the release gate's contract step refuses a release that breaks th
   request), `evidence_ref` is out of the answers, and `block_reason` is only the name of the matter. An
   erasure now empties the records it covers for good, also those in the recycle bin, and refuses the
   accounts people sign in with (422): close those where accounts are managed.
+- Imports: the mapping option `create_missing` is now `ignore_missing_links`, which is what it did. A move from
+  another system (`source_kind` `connector`) has no `target_entity`, and the `problems` of its mapping are
+  records with a `code` instead of English sentences.
+- Crawled sites: their pages are `/xrm/admin/webcrawl/sites` and `/xrm/admin/webcrawl/sites/{id}`.
+  `PATCH /api/v1/webcrawl/targets/{id}/pages/selection`, `is_selected` and the setting `audience`, which never
+  had an effect, are gone. The reasons in `last_error`, a run's `error` and a page's `fault` are codes; a site's
+  `row_version` counts only changes of its settings; and with crawling switched off, adding or reading a site
+  answers `503 feature_unavailable` instead of 403.
 - Configuration has one way in, the changeset engine; the bundle apply path is gone. Removed: `POST /api/v1/admin/metadata/import`, `/api/v1/admin/metadata/bundles*` (ledger, rollback) and the Bundles screen, `attome config diff|rollback`, and `attome promote`'s two-step bundle and draft import. Use `POST /api/v1/admin/metadata/changesets/from-configuration`, `/changesets/apply` and `/changesets/undo`, or `attome promote`, `attome promote undo` and `attome config push`. Packages install through `POST /api/v1/admin/packages/install`; `packages/{id}/uninstall` takes a `backup_ref`. `ChangeKind` `bundle` is now `changeset`.
 - On the production profile a changeset apply names a backup the server knows (`POST /api/v1/admin/metadata/backups`): `backup_ref` is its id, and it is checked, not only present. Blocking customer tests always run there, and a plan is refused once the configuration changed after it.
 - `platform-bundles/` is gone: `changesets/platform/*.json` is the one place the platform's own metadata is written.
@@ -82,6 +90,16 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `attome_metric.certify`.
 
 ### Added
+- Import in three steps, with the earlier imports below: the server names a file's columns with a few values and
+  proposes the field for each, also for Excel files and Arabic headings (`stage_only`,
+  `GET /api/v1/{entity}/imports/{id}/columns`); the encoding of a CSV file and the sheet of an Excel file can be
+  chosen; `GET /api/v1/admin/imports` lists the imports of every record type. Moves from Salesforce, Dynamics 365,
+  HubSpot, Zoho CRM and Odoo have pages of their own. See `docs/imports-and-exports.md` and
+  `docs/moving-from-another-system.md`.
+- Crawled sites have one page each: what every page says and where it stands, pages taken in as drafts or
+  published at once, the site's changes beside our text, the crawls, and settings with suggested paths. New
+  routes: `GET /api/v1/webcrawl/status`, `GET /api/v1/webcrawl/targets/{id}`, `.../pages/{page_id}` and
+  `POST .../changes/{page_id}/keep`. See `docs/web-crawling.md`.
 - Personal data requests find the person's data themselves: `GET /api/v1/admin/dsr/requests/{id}` names
   every field that holds the person's address, phone or identity number, with the records. Finished copies
   can be downloaded, and any request can be closed or turned down with a note. See
@@ -881,11 +899,8 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - Web crawling into knowledge is documented (K6-T14): `docs/web-crawling.md` covers who manages
   sources, every setting, a crawl and its safety rules, runs, imports and review, watch-only sources, the
   agent tools and the configuration. Routes: `/api/v1/webcrawl/targets` (GET, POST), `/{id}` (PATCH,
-  DELETE), `/{id}/recrawl`, `/{id}/pages`, `/{id}/pages/selection`, `/{id}/import`, `/{id}/runs`, `/{id}/changes`.
-- The website page list gains the source's own panel: its settings (paths to crawl and skip, languages,
-  audience, import mode, schedule, sitemap, depth, watch only) saved under the row version, its runs, and
-  the items a recrawl changed with Take the site's version or Keep ours; pages show their language and an
-  Arabic page reads right to left. The page list API gains `language` (K6-T11).
+  DELETE), `/{id}/recrawl`, `/{id}/pages`, `/{id}/import`, `/{id}/runs`, `/{id}/changes`. The page list says
+  each page's `language` (K6-T11).
 - Agents gain two read-only website-source tools: `webcrawl.propose_scope` proposes include and exclude
   path patterns from the pages a crawl found (main sections in; tags, search, sign-in and feeds out) for a
   person to put on the source, and `webcrawl.summarise_changes` says in a few lines what one run changed
@@ -1371,6 +1386,19 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - Module Management's save now stores the configuration (Y4-T2). No migration created the
   `module_configuration` row, so the update wrote nothing: the switch held only in the answering
   node's memory and was lost at the next restart or hourly reload, and never reached other nodes.
+- Imports: an exported file with column rules added every record again instead of updating it, as did one matched
+  by an encrypted field; columns without a heading were left out silently; the chosen encoding was not used; an
+  empty second column wiped what the first had filled; "all or nothing" with a bad row ended the import for good;
+  the preview showed sensitive values of unchecked rows, and sample values of a sensitive column reached the AI
+  model.
+- Moves from another system: a record whose link was not written yet was refused and never came back; taking a
+  load back skipped every record whose files or links were written after it; a failed load blocked taking back
+  the one before it.
+- Crawled sites: a site that could not be reached counted as read; the reason a page failed was thrown away;
+  "Keep ours" was asked again after every crawl; an address inside the own network could not be added at all;
+  pages beyond the limit were left out without a word; a crawl whose server went away ran for ever; pages that
+  answer 404 were never retired; a page whose item was deleted could not be taken in again; pages taken in were
+  not found by search until each item was published by hand.
 
 ### Changed
 - Solo's recovery point is 24 hours for every scenario, matching its daily backup (migration 0410; targets an operator changed are kept). The model API's writes (`/api/v1/admin/model`: commands, publish, blueprint apply and rollback, app retirement, import) are refused on the production profile unless a break-glass window is open, as the admin entity routes are.
@@ -5150,8 +5178,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - Metered usage: `POST /api/v1/billing/usage` takes up to 1000 usage records per call with an
   idempotency key each; a repeated key is counted as a duplicate and not stored again
   (privilege `subscription_usage.write`, migration 0088).
-- Website crawl sources take settings: include and exclude path patterns, languages, audience,
-  import mode, schedule, sitemap URL, watch-only and one allowed intranet host, on
+- Website crawl sources take settings: include and exclude path patterns, languages, import mode, schedule, sitemap URL, watch-only and one allowed intranet host, on
   `POST /api/v1/webcrawl/targets` and in every target read; pages keep their ETag, last-modified
   date, content hash, missing count, alias and language (migration 0081).
 - Approval out-of-office: `PUT /api/v1/approvals/out-of-office` hands the signed-in user's approval

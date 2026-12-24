@@ -56,6 +56,7 @@
 //! instead (see that module), so nothing here needs an escape hatch.
 
 use attome_server::ssrf_guard::{self, SsrfGuardError};
+use attome_types::AppError;
 use reqwest::{StatusCode, Url};
 
 #[derive(Debug, thiserror::Error)]
@@ -78,6 +79,46 @@ pub enum FetchError {
     Request(#[from] reqwest::Error),
     #[error("HTTP {0}")]
     HttpStatus(StatusCode),
+}
+
+impl FetchError {
+    /// What went wrong, as the code a screen has words for; a number the
+    /// reader needs follows a colon (`http:404`, `too_large:5000000`).
+    pub fn code(&self) -> String {
+        match self {
+            FetchError::UnsupportedScheme | FetchError::NoHost => "address".to_owned(),
+            FetchError::DnsResolution(_) => "no_such_site".to_owned(),
+            FetchError::AddressNotRoutable => "private_address".to_owned(),
+            FetchError::TooManyRedirects | FetchError::InvalidRedirect => "redirects".to_owned(),
+            FetchError::TooLarge(most) => format!("too_large:{most}"),
+            FetchError::Request(error) if error.is_timeout() => "timeout".to_owned(),
+            FetchError::Request(_) => "no_answer".to_owned(),
+            FetchError::HttpStatus(status) => format!("http:{}", status.as_u16()),
+        }
+    }
+
+    /// The refusal of a site's address, in the languages the product speaks.
+    pub fn refusal(&self) -> AppError {
+        let (en, ar) = match self {
+            FetchError::AddressNotRoutable => (
+                "This address is on a private network. An administrator of the connections can \
+                 allow it for this site.",
+                "هذا العنوان على شبكة خاصة. يمكن لمسؤول الاتصالات السماح به لهذا الموقع.",
+            ),
+            FetchError::DnsResolution(_) => (
+                "No site was found at this address. Check how it is written.",
+                "لم يُعثر على موقع بهذا العنوان. تحقق من كتابته.",
+            ),
+            _ => (
+                "This is not the address of a website.",
+                "هذا ليس عنوان موقع.",
+            ),
+        };
+        AppError::Translated {
+            message: en.to_owned(),
+            translations: [("ar".to_owned(), ar.to_owned())].into(),
+        }
+    }
 }
 
 impl From<SsrfGuardError> for FetchError {
@@ -458,6 +499,29 @@ pub async fn fetch_robots_rules(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failure_is_a_code_with_the_number_the_reader_needs() {
+        for (error, code) in [
+            (FetchError::NoHost, "address"),
+            (FetchError::DnsResolution("x".into()), "no_such_site"),
+            (FetchError::AddressNotRoutable, "private_address"),
+            (FetchError::TooManyRedirects, "redirects"),
+            (FetchError::TooLarge(5_000_000), "too_large:5000000"),
+            (FetchError::HttpStatus(StatusCode::FORBIDDEN), "http:403"),
+        ] {
+            assert_eq!(error.code(), code);
+        }
+        let AppError::Translated {
+            message,
+            translations,
+        } = FetchError::AddressNotRoutable.refusal()
+        else {
+            panic!("a refusal is said in both languages");
+        };
+        assert!(message.contains("private network"));
+        assert!(translations.contains_key("ar"));
+    }
 
     // Address-class screening, `GuardedResolver`, and `build_client` are
     // tested once, in `attome_server::ssrf_guard`, which now owns them (T1-11).

@@ -84,7 +84,7 @@ export const ARABIC_SIDEBAR_LABELS: Readonly<Record<string, string>> = {
   'Automatic numbers': 'الترقيم التلقائي', 'State models': 'نماذج الحالة',
   'Derived record types': 'أنواع السجلات المشتقة', 'Master data': 'البيانات الرئيسية',
   'Change feed': 'سجل التغييرات', 'Tag categories': 'فئات الوسوم', 'All tags': 'كل الوسوم',
-  'Web crawling': 'جمع صفحات الويب', 'Crawled sites': 'المواقع المجموعة', 'Crawled pages': 'الصفحات المجموعة',
+  'Crawled sites': 'المواقع المجموعة',
   'Screens': 'الشاشات', 'Menu': 'القائمة', 'Apps': 'التطبيقات', 'Translations': 'الترجمات',
   'Web pages': 'صفحات الويب', 'Search topics': 'موضوعات البحث', 'Search settings': 'إعدادات البحث',
   'All definitions': 'كل التعريفات', 'Flows': 'مسارات العمل', 'Flow runs': 'مرات تشغيل المسارات',

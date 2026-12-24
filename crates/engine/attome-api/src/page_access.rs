@@ -155,7 +155,10 @@ const PAGES: &[(&str, Need<'static>)] = &[
     ("admin/timers", Area(Deployment)),
     ("admin/translations", Area(DataModel)),
     ("admin/views", Area(DataModel)),
-    ("admin/webcrawl", Area(Integrations)),
+    (
+        "admin/webcrawl",
+        KeyOr("knowledge_data_source.update", Integrations),
+    ),
     ("admin/webhooks", Area(Integrations)),
     ("admin/whatsapp", Area(Integrations)),
     ("admin/workflow", Area(Automation)),

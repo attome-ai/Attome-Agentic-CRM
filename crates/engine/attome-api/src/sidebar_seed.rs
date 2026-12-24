@@ -28,7 +28,7 @@ use uuid::Uuid;
 use crate::sidebar::ADMINISTRATION_ROUTE;
 
 /// Bump with every change to [`MENU`].
-const SEED_VERSION: &str = "22";
+const SEED_VERSION: &str = "23";
 
 const PLATFORM: &str = "platform";
 
@@ -544,25 +544,6 @@ const DATA: &[Entry] = &[
             page(20, "All tags", "las la-tag", "/xrm/entity/tag_item/list"),
         ],
     ),
-    group(
-        220,
-        "Web crawling",
-        "las la-globe",
-        &[
-            page(
-                10,
-                "Crawled sites",
-                "las la-globe",
-                "/xrm/admin/webcrawl/targets",
-            ),
-            page(
-                20,
-                "Crawled pages",
-                "las la-file-alt",
-                "/xrm/admin/webcrawl/website",
-            ),
-        ],
-    ),
 ];
 
 const SCREENS: &[Entry] = &[
@@ -733,6 +714,12 @@ const KNOWLEDGE: &[Entry] = &[
         "Knowledge sources",
         "las la-database",
         "/xrm/entity/knowledge_data_source/list",
+    ),
+    page(
+        15,
+        "Crawled sites",
+        "las la-globe",
+        "/xrm/admin/webcrawl/sites",
     ),
     page(
         20,

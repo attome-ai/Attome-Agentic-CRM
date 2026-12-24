@@ -30,6 +30,7 @@ use attome_types::AppError;
 
 use crate::safety::{self, FetchedPage, RobotsRules};
 
+/// Reads a page. A failure is its code ([`safety::FetchError::code`]).
 pub trait Fetcher {
     fn fetch(
         &self,
@@ -75,7 +76,7 @@ impl Fetcher for RealFetcher {
             &self.access,
         )
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.code())
     }
 
     async fn fetch_conditional(
@@ -94,7 +95,7 @@ impl Fetcher for RealFetcher {
             &self.access,
         )
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.code())
     }
 }
 
@@ -117,6 +118,10 @@ pub struct DiscoveredPage {
     /// K6-T5: the language the page declared (`ar`, `en`, or its own
     /// `lang`); `None` when unknown or not read this time.
     pub language: Option<String>,
+    /// What the page calls itself.
+    pub title: Option<String>,
+    /// Why the page could not be read ([`safety::FetchError::code`]).
+    pub fault: Option<String>,
 }
 
 pub trait PageSink {
@@ -175,6 +180,13 @@ fn parent_of(path: &str) -> Option<String> {
 /// The most errors in a row before a crawl stops.
 pub const MAX_CONSECUTIVE_ERRORS: usize = 20;
 
+/// The faults, as an SQL list, of a page the site itself says is gone. Such a
+/// page counts as missing although something still links to it.
+pub(crate) const GONE: &str = "('http:404', 'http:410')";
+
+/// The most characters of a page's title that are kept.
+const MAX_TITLE_CHARS: usize = 300;
+
 /// The least time between two requests to the site.
 pub const DEFAULT_HOST_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -205,8 +217,13 @@ pub struct CrawlScope {
 /// How a crawl ended.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WalkOutcome {
-    /// Why it stopped early, if it did.
+    /// Why it stopped before every page in reach was read, as a code:
+    /// `page_limit:<most>` or `errors_in_a_row:<how many>`.
     pub stopped: Option<String>,
+    /// How many pages answered, changed or not.
+    pub read: usize,
+    /// The code of the first page that could not be read.
+    pub first_fault: Option<String>,
     /// K6-T5: the block hashes this walk saw on more than half of the HTML
     /// pages it read (at least three), for the next crawl to leave out.
     pub repeated: Vec<u64>,
@@ -412,6 +429,9 @@ pub async fn walk_with<F: Fetcher, S: PageSink>(
 ) -> WalkOutcome {
     let origin = root.clone();
     let root_path = normalize_path(root);
+    // The levels are counted from the start page, so a site that starts at
+    // `/en/docs/` is read as deep as one that starts at `/`.
+    let deepest = limits.max_depth.saturating_add(path_depth(&root_path));
     let interval = robots
         .crawl_delay()
         .map_or(scope.min_interval, |d| d.max(scope.min_interval));
@@ -427,6 +447,8 @@ pub async fn walk_with<F: Fetcher, S: PageSink>(
     }
 
     let mut visited = 0usize;
+    let mut read = 0usize;
+    let mut first_fault: Option<String> = None;
     let mut errors_in_a_row = 0usize;
     let mut limited = false;
     // K6-T5: how many HTML pages each block was seen on.
@@ -439,7 +461,7 @@ pub async fn walk_with<F: Fetcher, S: PageSink>(
         }
         let path = normalize_path(&url);
         let depth = path_depth(&path);
-        if depth > limits.max_depth {
+        if depth > deepest {
             continue;
         }
         if !robots.allows(&path) {
@@ -471,6 +493,7 @@ pub async fn walk_with<F: Fetcher, S: PageSink>(
         match result {
             Ok(page) if page.not_modified => {
                 errors_in_a_row = 0;
+                read += 1;
                 sink.record(DiscoveredPage {
                     url_path: path.clone(),
                     parent_path: parent_of(&path),
@@ -483,22 +506,27 @@ pub async fn walk_with<F: Fetcher, S: PageSink>(
                     content_hash: known.and_then(|k| k.content_hash.clone()),
                     unchanged: true,
                     language: None,
+                    title: None,
+                    fault: None,
                 })
                 .await;
             }
             Ok(page) if crate::documents::is_document_type(&page.content_type) => {
                 errors_in_a_row = 0;
+                read += 1;
                 sink.record(document_page(&path, depth)).await;
             }
             Ok(page) => {
                 errors_in_a_row = 0;
+                read += 1;
                 let is_html = page.content_type.starts_with("text/html");
                 let is_text = page.content_type.starts_with("text/plain");
                 let size = page.body.len() as i32;
                 // K6-T5: an HTML page's main content, without its navigation,
                 // header, footer, side panels and cookie banner (scripts,
                 // styles and noscript fallbacks are never content, owner
-                // decision 4), and the language it declares.
+                // decision 4), the language it declares and its title.
+                let mut title = None;
                 let (content, language): (Option<String>, Option<String>) = if is_html {
                     html_pages += 1;
                     for block in attome_html::main_content::block_hashes(&page.body) {
@@ -506,6 +534,9 @@ pub async fn walk_with<F: Fetcher, S: PageSink>(
                     }
                     let main =
                         attome_html::main_content::extract_main_with(&page.body, &scope.repeated);
+                    title = main
+                        .title
+                        .map(|t| t.chars().take(MAX_TITLE_CHARS).collect());
                     let text = if main.text_markdown.trim().is_empty() {
                         attome_html::html_to_text(&page.body)
                     } else {
@@ -532,6 +563,8 @@ pub async fn walk_with<F: Fetcher, S: PageSink>(
                     content_hash,
                     unchanged,
                     language,
+                    title,
+                    fault: None,
                 })
                 .await;
 
@@ -548,7 +581,8 @@ pub async fn walk_with<F: Fetcher, S: PageSink>(
                     }
                 }
             }
-            Err(_) => {
+            Err(fault) => {
+                first_fault.get_or_insert_with(|| fault.clone());
                 sink.record(DiscoveredPage {
                     url_path: path.clone(),
                     parent_path: parent_of(&path),
@@ -561,14 +595,16 @@ pub async fn walk_with<F: Fetcher, S: PageSink>(
                     content_hash: None,
                     unchanged: false,
                     language: None,
+                    title: None,
+                    fault: Some(fault),
                 })
                 .await;
                 errors_in_a_row += 1;
                 if errors_in_a_row >= MAX_CONSECUTIVE_ERRORS {
                     return WalkOutcome {
-                        stopped: Some(format!(
-                            "stopped after {MAX_CONSECUTIVE_ERRORS} errors in a row"
-                        )),
+                        stopped: Some(format!("errors_in_a_row:{MAX_CONSECUTIVE_ERRORS}")),
+                        read,
+                        first_fault,
                         repeated: repeated_blocks(&block_counts, html_pages),
                         complete: false,
                     };
@@ -577,7 +613,9 @@ pub async fn walk_with<F: Fetcher, S: PageSink>(
         }
     }
     WalkOutcome {
-        stopped: None,
+        stopped: limited.then(|| format!("page_limit:{}", limits.max_pages)),
+        read,
+        first_fault,
         repeated: repeated_blocks(&block_counts, html_pages),
         complete: !limited,
     }
@@ -616,6 +654,8 @@ fn document_page(path: &str, depth: i32) -> DiscoveredPage {
         content_hash: None,
         unchanged: false,
         language: None,
+        title: None,
+        fault: None,
     }
 }
 
@@ -682,17 +722,19 @@ impl DbPageSink<'_> {
 impl PageSink for DbPageSink<'_> {
     async fn record(&mut self, page: DiscoveredPage) {
         if page.unchanged {
-            // K6-T2: the stored text stays; only the validators move.
+            // K6-T2: the stored text stays; only the validators move, and
+            // the title, which is not part of the text.
             let result = sqlx::query(
                 "UPDATE webcrawl_page SET etag = COALESCE($3, etag), \
                      last_modified = COALESCE($4, last_modified), missing_count = 0, \
-                     updated_at = NOW() \
+                     title = COALESCE($5, title), updated_at = NOW() \
                  WHERE target_ref = $1 AND url_path = $2",
             )
             .bind(self.target_id)
             .bind(&page.url_path)
             .bind(&page.etag)
             .bind(&page.last_modified)
+            .bind(&page.title)
             .execute(self.db)
             .await;
             match result {
@@ -718,11 +760,11 @@ impl PageSink for DbPageSink<'_> {
         } else {
             None
         };
-        let result = sqlx::query(
+        let result = sqlx::query(&format!(
             r#"INSERT INTO webcrawl_page
                    (target_ref, url_path, parent_path, depth, size_bytes, status, content,
-                    etag, last_modified, content_hash, language)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                    etag, last_modified, content_hash, language, title, fault)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
                ON CONFLICT (target_ref, url_path) DO UPDATE
                SET parent_path = EXCLUDED.parent_path,
                    depth = EXCLUDED.depth,
@@ -735,10 +777,16 @@ impl PageSink for DbPageSink<'_> {
                    content_hash = CASE WHEN EXCLUDED.status = 'document'
                                        THEN webcrawl_page.content_hash ELSE EXCLUDED.content_hash END,
                    language = COALESCE(EXCLUDED.language, webcrawl_page.language),
-                   missing_count = 0,
+                   title = COALESCE(EXCLUDED.title, webcrawl_page.title),
+                   fault = CASE WHEN EXCLUDED.status = 'document'
+                                THEN webcrawl_page.fault ELSE EXCLUDED.fault END,
+                   missing_count = CASE
+                       WHEN EXCLUDED.fault IN {GONE}
+                         OR (EXCLUDED.status = 'document' AND webcrawl_page.fault IN {GONE})
+                       THEN webcrawl_page.missing_count ELSE 0 END,
                    row_version = webcrawl_page.row_version + 1,
-                   updated_at = NOW()"#,
-        )
+                   updated_at = NOW()"#
+        ))
         .bind(self.target_id)
         .bind(&page.url_path)
         .bind(&page.parent_path)
@@ -750,6 +798,8 @@ impl PageSink for DbPageSink<'_> {
         .bind(&page.last_modified)
         .bind(&page.content_hash)
         .bind(&page.language)
+        .bind(&page.title)
+        .bind(&page.fault)
         .execute(self.db)
         .await;
         if result.is_ok()
@@ -777,7 +827,7 @@ async fn set_target_status(
 ) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE webcrawl_target \
-         SET status = $2, last_error = $3, row_version = row_version + 1, updated_at = NOW() \
+         SET status = $2, last_error = $3, updated_at = NOW() \
          WHERE id = $1",
     )
     .bind(target_id)
@@ -822,6 +872,31 @@ async fn close_run(
     .bind(status)
     .bind(error)
     .bind(pages_found)
+    .execute(db)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(())
+}
+
+/// Says on the target and its latest run what a completed crawl left undone,
+/// unless they already say something.
+async fn note(db: &attome_db::DbPool, target_id: Uuid, code: &str) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE webcrawl_target SET last_error = $2, updated_at = NOW() \
+          WHERE id = $1 AND last_error IS NULL",
+    )
+    .bind(target_id)
+    .bind(code)
+    .execute(db)
+    .await
+    .map_err(AppError::internal)?;
+    sqlx::query(
+        "UPDATE webcrawl_run SET error = $2 \
+          WHERE error IS NULL AND id = (SELECT id FROM webcrawl_run WHERE target_id = $1 \
+                ORDER BY started_at DESC, id DESC LIMIT 1)",
+    )
+    .bind(target_id)
+    .bind(code)
     .execute(db)
     .await
     .map_err(AppError::internal)?;
@@ -951,7 +1026,7 @@ pub async fn run(state: &EngineState, target_id: Uuid) -> Result<(), AppError> {
         return Ok(());
     };
     let Ok(root) = Url::parse(&url_str) else {
-        set_target_status(db, target_id, "failed", Some("stored URL no longer parses")).await?;
+        set_target_status(db, target_id, "failed", Some("address")).await?;
         return Ok(());
     };
 
@@ -964,13 +1039,7 @@ pub async fn run(state: &EngineState, target_id: Uuid) -> Result<(), AppError> {
             Ok(headers) => headers,
             Err(e) => {
                 tracing::warn!(%target_id, error = %e, "webcrawl: the source's credential could not be used");
-                set_target_status(
-                    db,
-                    target_id,
-                    "failed",
-                    Some("the source's credential could not be used"),
-                )
-                .await?;
+                set_target_status(db, target_id, "failed", Some("credential")).await?;
                 return Ok(());
             }
         },
@@ -985,7 +1054,8 @@ pub async fn run(state: &EngineState, target_id: Uuid) -> Result<(), AppError> {
     let client = match safety::build_client_for(cfg.request_timeout_secs, &access) {
         Ok(c) => c,
         Err(e) => {
-            set_target_status(db, target_id, "failed", Some(&e.to_string())).await?;
+            tracing::error!(%target_id, error = %e, "webcrawl: the HTTP client could not be made");
+            set_target_status(db, target_id, "failed", Some("client")).await?;
             return Ok(());
         }
     };
@@ -1022,10 +1092,13 @@ pub async fn run(state: &EngineState, target_id: Uuid) -> Result<(), AppError> {
     let include = parse_patterns(&include);
     let exclude = parse_patterns(&exclude);
     let mut seeds = Vec::new();
-    if let Some(sitemap) = sitemap_url.as_deref().and_then(|s| Url::parse(s).ok())
-        && same_origin(&sitemap, &root)
-    {
-        match fetcher.fetch(&sitemap).await {
+    let mut sitemap_unread = false;
+    if let Some(sitemap) = sitemap_url.as_deref().filter(|s| !s.trim().is_empty()) {
+        let answer = match Url::parse(sitemap.trim()) {
+            Ok(sitemap) if same_origin(&sitemap, &root) => fetcher.fetch(&sitemap).await,
+            _ => Err("address".to_owned()),
+        };
+        match answer {
             Ok(page) => {
                 seeds = sitemap_seeds(
                     &parse_sitemap(&page.body),
@@ -1035,7 +1108,10 @@ pub async fn run(state: &EngineState, target_id: Uuid) -> Result<(), AppError> {
                     &known,
                 );
             }
-            Err(e) => tracing::info!(%target_id, error = %e, "webcrawl: sitemap not read"),
+            Err(e) => {
+                tracing::info!(%target_id, error = %e, "webcrawl: sitemap not read");
+                sitemap_unread = true;
+            }
         }
     }
     let scope = CrawlScope {
@@ -1064,24 +1140,24 @@ pub async fn run(state: &EngineState, target_id: Uuid) -> Result<(), AppError> {
         .map_err(AppError::internal)?;
     let outcome = walk_with(&fetcher, &root, &limits, &robots, &scope, &mut sink).await;
 
-    let (status, last_error) = if sink.recorded == 0 {
-        (
-            "failed",
-            Some("no pages could be crawled — see the root page's own error".to_string()),
-        )
+    let (status, last_error) = if outcome.read == 0 {
+        // The start page is asked for first, so what it answered is why
+        // nothing was read. When nothing was asked for, the site's
+        // robots.txt keeps crawlers out of its start page.
+        let fault = outcome.first_fault.unwrap_or_else(|| "robots".to_owned());
+        ("failed", Some(fault))
     } else {
-        ("completed", outcome.stopped)
+        let unread = sitemap_unread.then(|| "sitemap".to_owned());
+        ("completed", outcome.stopped.or(unread))
     };
     sqlx::query(
         "UPDATE webcrawl_target \
-         SET status = $2, last_error = $3, pages_found = $4, last_crawled_at = NOW(), \
-             row_version = row_version + 1, updated_at = NOW() \
+         SET status = $2, last_error = $3, last_crawled_at = NOW(), updated_at = NOW() \
          WHERE id = $1",
     )
     .bind(target_id)
     .bind(status)
     .bind(last_error.as_deref())
-    .bind(sink.recorded)
     .execute(db)
     .await
     .map_err(AppError::internal)?;
@@ -1130,9 +1206,15 @@ pub async fn run(state: &EngineState, target_id: Uuid) -> Result<(), AppError> {
                 if let Err(e) = record_run_items(db, target_id, &stats).await {
                     tracing::warn!(%target_id, error = %e, "webcrawl: the run's item counts were not kept");
                 }
+                if stats.refused {
+                    note(db, target_id, "no_right").await?;
+                }
             }
-            Err(e) => tracing::warn!(%target_id, error = %e,
-                "webcrawl: knowledge items were not synced after the crawl"),
+            Err(e) => {
+                tracing::warn!(%target_id, error = %e,
+                    "webcrawl: knowledge items were not synced after the crawl");
+                note(db, target_id, "not_taken_in").await?;
+            }
         }
     }
 
@@ -1425,7 +1507,105 @@ mod tests {
         )
         .await;
         assert_eq!(sink.0.len(), 1 + MAX_CONSECUTIVE_ERRORS);
-        assert!(outcome.stopped.is_some());
+        assert_eq!(outcome.stopped.as_deref(), Some("errors_in_a_row:20"));
+        assert_eq!(outcome.read, 1);
+    }
+
+    async fn walk_from(start: &str, pages: &[(&str, &str)], limits: CrawlLimits) -> Walked {
+        let fetcher = FakeFetcher(
+            pages
+                .iter()
+                .map(|(url, body)| ((*url).to_owned(), ("text/html", (*body).to_owned())))
+                .collect(),
+        );
+        let mut sink = VecSink::default();
+        let outcome = walk_with(
+            &fetcher,
+            &Url::parse(start).unwrap(),
+            &limits,
+            &RobotsRules::default(),
+            &CrawlScope::default(),
+            &mut sink,
+        )
+        .await;
+        Walked {
+            outcome,
+            pages: sink.0,
+        }
+    }
+
+    struct Walked {
+        outcome: WalkOutcome,
+        pages: Vec<DiscoveredPage>,
+    }
+
+    // regression: a site whose start page does not answer was reported as a
+    // completed crawl of one page, and nobody learned why.
+    #[tokio::test]
+    async fn a_start_page_that_does_not_answer_is_no_page_read() {
+        let limits = CrawlLimits {
+            max_pages: 5,
+            max_depth: 2,
+        };
+        let walked = walk_from("https://example.com/", &[], limits).await;
+        assert_eq!(walked.outcome.read, 0);
+        assert_eq!(walked.outcome.first_fault.as_deref(), Some("404"));
+        assert_eq!(walked.pages[0].status, "failed");
+        assert_eq!(walked.pages[0].fault.as_deref(), Some("404"));
+    }
+
+    // regression: the levels were counted from the site's root, so a start
+    // page further down than that was never read.
+    #[tokio::test]
+    async fn levels_are_counted_from_the_start_page() {
+        let limits = CrawlLimits {
+            max_pages: 10,
+            max_depth: 1,
+        };
+        let start = "https://example.com/en/docs/";
+        let walked = walk_from(
+            start,
+            &[
+                (
+                    start,
+                    &html(&["/en/docs/setup", "/en/docs/setup/linux"], ""),
+                ),
+                ("https://example.com/en/docs/setup", &html(&[], "")),
+                ("https://example.com/en/docs/setup/linux", &html(&[], "")),
+            ],
+            limits,
+        )
+        .await;
+        let paths: Vec<_> = walked.pages.iter().map(|p| p.url_path.as_str()).collect();
+        assert_eq!(paths, ["/en/docs/", "/en/docs/setup"]);
+        assert!(walked.outcome.complete);
+        assert_eq!(walked.outcome.stopped, None);
+    }
+
+    // regression: a crawl that ended at the page limit said nothing about it.
+    #[tokio::test]
+    async fn a_crawl_cut_at_the_page_limit_says_so() {
+        let limits = CrawlLimits {
+            max_pages: 1,
+            max_depth: 3,
+        };
+        let start = "https://example.com/";
+        let walked = walk_from(start, &[(start, &html(&["/a"], ""))], limits).await;
+        assert_eq!(walked.outcome.stopped.as_deref(), Some("page_limit:1"));
+        assert!(!walked.outcome.complete);
+    }
+
+    #[tokio::test]
+    async fn a_page_keeps_what_it_calls_itself() {
+        let limits = CrawlLimits {
+            max_pages: 1,
+            max_depth: 1,
+        };
+        let start = "https://example.com/";
+        let page =
+            "<html><head><title> Opening\n hours </title></head><body><p>9 to 5</p></body></html>";
+        let walked = walk_from(start, &[(start, page)], limits).await;
+        assert_eq!(walked.pages[0].title.as_deref(), Some("Opening hours"));
     }
 
     #[test]

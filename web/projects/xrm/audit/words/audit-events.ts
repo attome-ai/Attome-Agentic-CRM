@@ -377,7 +377,6 @@ export const EVENTS: Record<string, Words> = {
   webcrawl_target_recrawled: ['Site crawled again', 'إعادة جمع موقع'],
   webcrawl_target_settings_changed: ['Settings of a crawled site changed', 'تغيير إعدادات موقع مجموع'],
   webcrawl_target_network_access: ['Where a crawl may connect to changed', 'تغيير ما يمكن للجمع الاتصال به'],
-  webcrawl_page_selection_updated: ['Chosen pages of a site changed', 'تغيير الصفحات المختارة من موقع'],
   webcrawl_item_updated: ['Crawled page changed', 'تغيّر صفحة مجموعة'],
   webcrawl_item_retired: ['Crawled page no longer there', 'لم تعد صفحة مجموعة موجودة'],
   migration_project_create: ['Import project created', 'إنشاء مشروع استيراد'],

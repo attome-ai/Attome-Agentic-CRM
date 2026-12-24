@@ -256,3 +256,63 @@ fn rotation_moves_values_and_blind_indexes_to_the_new_key() {
         assert_eq!(again.rewrapped, 0, "a finished rotation has nothing left");
     });
 }
+
+// regression: an import that recognises records by an encrypted field compared
+// the sealed text, found nobody and added every row again.
+#[test]
+fn an_import_recognises_records_by_an_encrypted_field() {
+    attome_testkit::run_shared(async {
+        let Some(app) = start().await else {
+            return;
+        };
+        let (name, _, _) = entity(&app, "deterministic").await;
+        create(&app, &name, NATIONAL_ID).await;
+        let job = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO import_job (id, entity_logicalname, storage_key, file_name, file_sha256, \
+                                     mapping, match_mode, match_columns, status, created_by) \
+             VALUES ($1, $2, 'imports/ids.csv', 'ids.csv', $3, '{}', 'upsert', '{national_id}', \
+                     'staged', $4)",
+        )
+        .bind(job)
+        .bind(&name)
+        .bind(job.to_string())
+        .bind(app.admin.id)
+        .execute(app.db())
+        .await
+        .expect("insert an import job");
+        let names = attome_document::import_stage::header_names(&["national_id".into()]);
+        let rows = [NATIONAL_ID, "784-1985-7654321-2"].map(|id| vec![id.to_owned()]);
+        attome_document::import_stage::stage_rows(app.db(), job, &names, &rows, 1_000, None)
+            .await
+            .expect("stage the rows");
+        attome_records::import_validate::validate(&app.state, job)
+            .await
+            .expect("validate");
+        let actions: Vec<Option<String>> =
+            sqlx::query_scalar("SELECT action FROM import_stage WHERE job_id = $1 ORDER BY row_no")
+                .bind(job)
+                .fetch_all(app.db())
+                .await
+                .expect("read the staged rows");
+        assert_eq!(actions, [Some("update".into()), Some("create".into())]);
+    });
+}
+
+// negative: a field sealed anew at every write has nothing to compare.
+#[test]
+fn a_randomly_sealed_field_is_refused_as_a_key() {
+    attome_testkit::run_shared(async {
+        let Some(app) = start().await else {
+            return;
+        };
+        let (name, _, _) = entity(&app, "randomised").await;
+        let registry = app.state.entities.load();
+        let attrs = &registry.get(&name).expect("the entity").attrs;
+        let refused = attome_records::import_validate::match_fields(&["national_id".into()], attrs);
+        assert!(
+            matches!(refused, Err(attome_types::AppError::Translated { .. })),
+            "{refused:?}"
+        );
+    });
+}

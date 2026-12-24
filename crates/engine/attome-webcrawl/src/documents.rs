@@ -123,12 +123,13 @@ type DocumentRow = (
 
 /// The `CrawlDocument` job: fetches one document page's file and hands it
 /// to the file pipeline (scan, then text). A file unchanged since its last
-/// fetch is left as it is. A fetch failure is logged on the page and does
-/// not fail the job: the next crawl queues the page again.
+/// fetch is left as it is. A fetch failure is kept on the page (`fault`) and
+/// does not fail the job: the next crawl queues the page again.
 pub async fn fetch_document(state: &EngineState, page_id: Uuid) -> Result<(), AppError> {
     let row: Option<DocumentRow> = sqlx::query_as(
         "SELECT p.target_ref, p.url_path, p.document_etag, p.document_ref, \
-                t.url, t.allow_host, t.credential_ref, t.watch_only, t.created_by \
+                t.url, t.allow_host, t.credential_ref, t.watch_only, \
+                COALESCE(t.acts_as, t.created_by) \
            FROM webcrawl_page p JOIN webcrawl_target t ON t.id = p.target_ref \
           WHERE p.id = $1 AND p.status = 'document' AND p.is_deleted = FALSE \
             AND t.is_deleted = FALSE",
@@ -146,7 +147,7 @@ pub async fn fetch_document(state: &EngineState, page_id: Uuid) -> Result<(), Ap
         allow_host,
         credential_ref,
         watch_only,
-        creator,
+        acts_as,
     )) = row
     else {
         return Ok(());
@@ -182,15 +183,32 @@ pub async fn fetch_document(state: &EngineState, page_id: Uuid) -> Result<(), Ap
         Ok(fetched) => fetched,
         Err(e) => {
             tracing::info!(%page_id, error = %e, "webcrawl: a linked document was not fetched");
-            mark_fetched(state, page_id, etag.as_deref(), None, None).await?;
-            return Ok(());
+            let fault = Some(e.code());
+            return mark_fetched(
+                state,
+                page_id,
+                Fetch {
+                    etag,
+                    fault,
+                    ..Fetch::default()
+                },
+            )
+            .await;
         }
     };
     if fetched.not_modified {
-        return mark_fetched(state, page_id, etag.as_deref(), None, None).await;
+        return mark_fetched(
+            state,
+            page_id,
+            Fetch {
+                etag,
+                ..Fetch::default()
+            },
+        )
+        .await;
     }
 
-    let ctx = state.base.security.resolve(creator).await?;
+    let ctx = state.base.security.resolve(acts_as).await?;
     ctx.require("attome_document", "create")?;
     let data_source = crate::import::ensure_data_source_for_target(state, &ctx, target_id).await?;
     let name = file_name(&url_path);
@@ -231,35 +249,39 @@ pub async fn fetch_document(state: &EngineState, page_id: Uuid) -> Result<(), Ap
         fetched.body,
     )
     .await?;
-    mark_fetched(
-        state,
-        page_id,
-        fetched.etag.as_deref(),
-        Some(document),
-        Some(session),
-    )
-    .await
+    let fetch = Fetch {
+        etag: fetched.etag,
+        fault: None,
+        document: Some(document),
+        session: Some(session),
+    };
+    mark_fetched(state, page_id, fetch).await
 }
 
-async fn mark_fetched(
-    state: &EngineState,
-    page_id: Uuid,
-    etag: Option<&str>,
+/// What one fetch of a document left behind.
+#[derive(Debug, Default)]
+struct Fetch {
+    etag: Option<String>,
+    /// Why there is no file ([`safety::FetchError::code`]).
+    fault: Option<String>,
     document: Option<Uuid>,
     session: Option<Uuid>,
-) -> Result<(), AppError> {
+}
+
+async fn mark_fetched(state: &EngineState, page_id: Uuid, fetch: Fetch) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE webcrawl_page \
-            SET document_etag = $2, document_fetched_at = NOW(), \
+            SET document_etag = $2, document_fetched_at = NOW(), fault = $5, \
                 document_ref = COALESCE($3, document_ref), \
                 document_session_id = COALESCE($4, document_session_id), \
                 updated_at = NOW() \
           WHERE id = $1",
     )
     .bind(page_id)
-    .bind(etag)
-    .bind(document)
-    .bind(session)
+    .bind(fetch.etag)
+    .bind(fetch.document)
+    .bind(fetch.session)
+    .bind(fetch.fault)
     .execute(&state.base.db)
     .await
     .map_err(AppError::internal)?;

@@ -61,6 +61,7 @@
 - [Delivery by your own drivers](fulfilment-delivery.md): out for delivery, delivery codes, proof, cash on delivery, and where an order ships from (sourcing rules and the override).
 - [Data lineage](lineage.md): the graph of what uses what, impact before a field change, hand-documented links and the OpenLineage export.
 - [Imports and exports](imports-and-exports.md): import jobs (upload, dry run, apply, undo, error file, policy, recurring sources, agent tools) and exports (CSV, XLSX, JSON, Parquet, parts, labels).
+- [Moving from another system](moving-from-another-system.md): records of Salesforce, Dynamics 365, HubSpot, Zoho CRM or Odoo with their links, files and owners: connecting it, saying where everything goes, loads, comparing and taking back.
 - [Data profiling](data-profiling.md): what a profile measures, masking, personal-data proposals, drift and schedules.
 - [Data governance](data-governance.md): domains, governance roles, policies and exceptions, the steward inbox, governed change, certification and coverage.
 - [Personal data requests](personal-data-requests.md): what a person may ask about their data, finding it, copies, erasure, restriction and deadlines.
@@ -78,7 +79,7 @@
 - [Sales sequences](sequences.md): the sequence kind, exits on reply, meeting or stage change, the sending window in the contact's time zone, and enrolling contacts.
 - [Deal teams and splits](deal-teams.md): team members, revenue and overlay splits, won deals and leavers.
 - [Opportunity lines](opportunity-lines.md): lines and the product picker, pricing order, the deal's amount, schedules, quote sync, undo and the feature flags.
-- [Web crawling into knowledge](web-crawling.md): website sources, their settings, crawls and runs, imports and review, watch-only sources and the safety rules.
+- [Web crawling into knowledge](web-crawling.md): crawled sites, their settings, crawls and the reasons they give, taking pages in as drafts or published, changes to review, watch-only sites and the safety rules.
 - [Contracts](contracts.md): the repository, renewal reminders, drafting, the playbook, approval, negotiation and signature.
 - [E-signature and the PDF seal](esign.md): envelopes, the completion certificate, and the PAdES seal of completed PDFs with the deployment's certificate.
 - [Procurement](procurement.md): requisitions, orders, receipts, vendor bills, budget checks and scorecards.
