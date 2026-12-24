@@ -5400,6 +5400,83 @@ fn note_on_a_hidden_record_is_not_readable_even_with_global_note_read() {
     })
 }
 
+/// A file on a note is about the record the note is about. Whoever may not
+/// see that record gets neither, though they may read every note and every
+/// file there is.
+#[test]
+fn a_file_on_a_note_is_readable_only_with_the_record_the_note_is_about() {
+    attome_testkit::run_shared(async {
+        let target_name = format!("rls_note_file_{}", Uuid::now_v7().simple());
+        let system = skip_if_no_db!(test_system().await);
+        let db = system.state().base.db.clone();
+        let security = system.state().base.security.clone();
+        let app = full_app(system);
+        let (_admin_id, admin_cookie) = seed_admin(&db).await;
+
+        let target_entity_id = provision_entity(&app, &admin_cookie, &target_name).await;
+        provision_text_field(&app, &admin_cookie, target_entity_id).await;
+        provision_xrm_document_minimal(&app, &admin_cookie, &db).await;
+        let (record_id, _) = create_record_as(&app, &admin_cookie, &target_name, "private").await;
+        // No title twice in this database: another test puts a key on it.
+        let title = |name: &str| format!("{name} {target_name}");
+        let note_id = insert_note(&db, &target_name, &record_id, &title("a note")).await;
+        let file_on = |parent: String| {
+            let db = db.clone();
+            async move {
+                let id: Uuid = sqlx::query_scalar(
+                    "INSERT INTO attome_document (entity_name, record_id) \
+                     VALUES ('note', $1) RETURNING id",
+                )
+                .bind(parent)
+                .fetch_one(&db)
+                .await
+                .expect("insert attome_document fixture");
+                id.to_string()
+            }
+        };
+        let file_id = file_on(note_id.clone()).await;
+        // Two notes that hang off each other belong to no record.
+        let one = insert_note(&db, "note", &note_id, &title("one")).await;
+        let other = insert_note(&db, "note", &one, &title("other")).await;
+        sqlx::query("UPDATE note SET record_id = $1 WHERE id = $2::uuid")
+            .bind(&other)
+            .bind(&one)
+            .execute(&db)
+            .await
+            .expect("close the loop");
+        let file_on_a_loop = file_on(one.clone()).await;
+
+        let (reader_id, reader_cookie, _) = seed_user_with_privileges(&db, "note", &["read"]).await;
+        let file_role_id = create_role_with_privileges(&db, "attome_document", &["read"]).await;
+        assign_role_to_user(&db, reader_id, file_role_id).await;
+        let target_role_id = create_role_with_privileges(&db, &target_name, &["read"]).await;
+        assign_role_to_user(&db, reader_id, target_role_id).await;
+        for (level, expected) in [(0, StatusCode::NOT_FOUND), (3, StatusCode::OK)] {
+            scope_role_for_entity(
+                &db,
+                &security,
+                target_role_id,
+                reader_id,
+                target_entity_id,
+                level,
+            )
+            .await;
+            assert_eq!(
+                get_record_as(&app, &reader_cookie, "attome_document", &file_id).await,
+                expected,
+                "the file goes with the record at access level {level}"
+            );
+            for (entity, id) in [("note", &one), ("attome_document", &file_on_a_loop)] {
+                assert_eq!(
+                    get_record_as(&app, &reader_cookie, entity, id).await,
+                    StatusCode::NOT_FOUND,
+                    "a chain without a record at its end is nobody's"
+                );
+            }
+        }
+    })
+}
+
 #[test]
 fn parent_access_is_added_to_the_notes_own_scope_never_substituted_for_it() {
     attome_testkit::run_shared(async {

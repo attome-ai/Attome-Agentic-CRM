@@ -155,12 +155,6 @@ const NOT_YET: &[(&str, &str)] = &[
         "one word is a name and the other a translation",
     ),
     ("2025550142", "the number is stored with its country code"),
-    (
-        "refrigerated warehouse roof leaked",
-        "notes are not indexed",
-    ),
-    ("penalty clause for late shipments", "notes are not indexed"),
-    ("insurer inspection certificate", "notes are not indexed"),
 ];
 
 /// Names with the words that used to go wrong: plurals and "-ing", Arabic
@@ -598,6 +592,83 @@ fn quotes_and_exclusions_read_the_whole_record() {
                     shown.contains(&TICKET),
                     found,
                     "{who:?}: {query}: {shown:?}"
+                );
+            }
+        }
+    });
+}
+
+/// A result shows the text it was found by. A person is not shown what the title
+/// says already; the assistant is told something about every record, so that it
+/// need not open each to see what it is.
+// feature: A25
+#[test]
+fn a_result_shows_what_it_was_found_by() {
+    attome_testkit::run_shared(async {
+        let Some(office) = office().await else {
+            return;
+        };
+        let app = &office.app;
+        for who in BOTH {
+            for (query, title, shown, marked) in [
+                ("Zebra", FALCON, "SAP Business One, Zebra scanners", "Zebra"),
+                (
+                    "who is located in Muharraq",
+                    NORTHWIND,
+                    "Muharraq Industrial Area",
+                    "Muharraq",
+                ),
+                ("+12025550142", FALCON, "+12025550142", "+12025550142"),
+                ("cr 90017 3", FALCON, "CR-90017-3", "CR-90017-3"),
+                (
+                    "Manama Trading Company",
+                    MANAMA,
+                    "Manama Trading Company",
+                    "Manama",
+                ),
+                (
+                    "penalty clause for late shipments",
+                    FALCON,
+                    "They want to talk about the penalty clause for late shipments.",
+                    "penalty",
+                ),
+                (
+                    "exempt payee",
+                    TAX_FORM,
+                    "unless the exempt payee box is ticked.",
+                    "exempt",
+                ),
+            ] {
+                let answer = search(app, who, query).await;
+                let hit = answer["items"]
+                    .as_array()
+                    .expect("items")
+                    .iter()
+                    .find(|hit| hit["title"] == title)
+                    .unwrap_or_else(|| panic!("{who:?}: {query}: {answer}"));
+                let passage = &hit["passages"][0];
+                let text = passage["text"].as_str().unwrap_or_default();
+                assert!(text.contains(shown), "{who:?}: {query}: {hit}");
+                // A mark counts as JavaScript does.
+                let first = passage["marks"][0]["start"].as_u64().map(|start| {
+                    let units: Vec<u16> = text.encode_utf16().skip(start as usize).collect();
+                    String::from_utf16(&units).expect("a mark begins a character")
+                });
+                match who {
+                    Who::Person => assert!(
+                        first.as_ref().is_some_and(|rest| rest.starts_with(marked)),
+                        "{query}: {first:?}: {hit}"
+                    ),
+                    Who::Assistant => assert_eq!(first, None, "{query}: {hit}"),
+                }
+            }
+            for query in ["Gulf Falcon Logistics", "Gulf Fal", "falcon"] {
+                let answer = search(app, who, query).await;
+                assert_eq!(titles(&answer).first(), Some(&FALCON), "{who:?}: {query}");
+                assert_eq!(
+                    answer["items"][0]["passages"].is_array(),
+                    who == Who::Assistant,
+                    "{who:?}: {query}: {answer}"
                 );
             }
         }

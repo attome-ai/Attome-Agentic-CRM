@@ -24,4 +24,5 @@
 .omni__option[aria-selected='true'] { background: color-mix(in srgb, var(--color-accent, #4f46e5) 14%, transparent); }
 .omni__option-title { display: block; }
 .omni__option-subtitle { display: block; font-size: 12px; opacity: 0.7; }
+.omni__option-passage { font-size: 12px; color: var(--color-text-secondary, inherit); }
 .omni__footer { padding: 6px 12px; font-size: 12px; opacity: 0.7; }

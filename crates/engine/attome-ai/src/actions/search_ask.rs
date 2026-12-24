@@ -12,7 +12,11 @@
 //!   operator declines as `invalid_filter`.
 //! - `search.answer_records` answers a question from at most
 //!   [`MAX_ANSWER_RECORDS`] records, each read as the caller through the
-//!   bulk read (record and field security, D-589 bulk exposure). A record
+//!   bulk read (record and field security, D-589 bulk exposure). With its
+//!   fields goes what is written about it that says most about the question
+//!   (`attome_search::passages::about`): a note, an email, a page of a file.
+//!   That is looked up here, as the caller, and never taken from the
+//!   arguments, which a model may have written. A record
 //!   the caller cannot read is left out before the model is called, so it
 //!   can never be cited; with none left there is no model call and the
 //!   answer is `null` (`not_found`). Citations are checked as
@@ -30,6 +34,7 @@ use attome_core::search_ask::{AskFuture, SearchAsker};
 use attome_inference::GenerationRequest;
 use attome_modules::MODULE_AI;
 use attome_records::query_spec::{QuerySpec, execute_spec};
+use attome_search::SearchPassage;
 use attome_security::SecurityContextExt;
 use attome_server::security::SecurityContext;
 use attome_types::AppError;
@@ -48,7 +53,7 @@ pub const SEARCH_PARSE_FILTER: &str = "search.parse_filter";
 pub const SEARCH_ANSWER_RECORDS: &str = "search.answer_records";
 /// Bumped whenever a prompt changes in a way that could move results.
 pub const PARSE_PROMPT_VERSION: &str = "search.parse_filter/v1";
-pub const RECORDS_ANSWER_PROMPT_VERSION: &str = "search.answer_records/v1";
+pub const RECORDS_ANSWER_PROMPT_VERSION: &str = "search.answer_records/v2";
 
 /// The longest query parsed.
 pub const MAX_QUERY_CHARS: usize = 500;
@@ -57,7 +62,8 @@ pub const MAX_PROMPT_ENTITIES: usize = 40;
 pub const MAX_PROMPT_ATTRS: usize = 25;
 /// Records one answer reads.
 pub const MAX_ANSWER_RECORDS: usize = 10;
-/// Characters of one field value, and of one record, the model is shown.
+/// Characters of one field value, and of the fields of one record, the model is
+/// shown.
 const MAX_VALUE_CHARS: usize = 300;
 const MAX_RECORD_CHARS: usize = 2_000;
 
@@ -154,7 +160,9 @@ pub fn parse_system_prompt() -> String {
 /// The records-answer prompt.
 pub fn records_answer_system_prompt() -> String {
     "You answer a staff question using only the CRM records provided. Each \
-     record is labelled with an evidence id such as E1.\n\n\
+     record is labelled with an evidence id such as E1. After its name come \
+     the parts of its text, its notes, its emails and its files that are about \
+     the question, then its fields.\n\n\
      Reply with exactly one JSON object and nothing else:\n\
      {\"status\": \"answered\" or \"insufficient\", \"answer\": string, \
      \"citations\": [evidence ids]}\n\n\
@@ -343,22 +351,49 @@ struct AnswerArgs {
     records: Vec<RecordRef>,
 }
 
-/// One record as the model is shown it, with what a citation of it names.
+/// One record the answer may use, with what a citation of it names.
 struct Evidence {
     entity: String,
     id: Uuid,
     title: Option<String>,
-    text: String,
+    fields: Value,
 }
 
-/// The text of a record for the answer prompt: its entity, title and each
-/// non-empty field, cut to size. Pure.
-fn record_text(entity: &str, title: Option<&str>, data: &Value) -> String {
-    let mut out = format!("Record: {entity}");
-    if let Some(title) = title {
-        out.push_str(&format!(" \"{title}\""));
+/// Where a passage is from, in words: `email of 2026-12-01`, `file, page 3`,
+/// or the name of the field. Pure.
+fn source_of(passage: &SearchPassage) -> String {
+    let what = passage
+        .source_kind
+        .as_deref()
+        .filter(|kind| !kind.trim().is_empty())
+        .or(passage.source_entity.as_deref())
+        .or(passage.field.as_deref())
+        .unwrap_or("file");
+    match (passage.written_at, passage.page) {
+        (Some(at), _) => format!("{what} of {}", at.format("%Y-%m-%d")),
+        (None, Some(page)) => format!("{what}, page {page}"),
+        (None, None) => what.to_owned(),
     }
-    out.push('\n');
+}
+
+/// The text of a record for the answer prompt: its entity and title, the parts
+/// of what is written in and about it that go with the question, and each
+/// non-empty field, cut to size. Pure.
+fn record_text(
+    entity: &str,
+    title: Option<&str>,
+    passages: &[SearchPassage],
+    data: &Value,
+) -> String {
+    let mut head = format!("Record: {entity}");
+    if let Some(title) = title {
+        head.push_str(&format!(" \"{title}\""));
+    }
+    head.push('\n');
+    for passage in passages {
+        head.push_str(&format!("[{}] {}\n", source_of(passage), passage.text));
+    }
+    let mut out = String::new();
     if let Some(fields) = data.as_object() {
         for (name, value) in fields {
             let shown = match value {
@@ -374,7 +409,8 @@ fn record_text(entity: &str, title: Option<&str>, data: &Value) -> String {
             }
         }
     }
-    out.chars().take(MAX_RECORD_CHARS).collect()
+    head.extend(out.chars().take(MAX_RECORD_CHARS));
+    head
 }
 
 fn not_found(reason: &str) -> Value {
@@ -435,7 +471,7 @@ impl Action for AnswerRecords {
                             .map(str::to_owned)
                     });
                 evidence.push(Evidence {
-                    text: record_text(&record.entity, title.as_deref(), read.data()),
+                    fields: read.data().clone(),
                     entity: record.entity.clone(),
                     id: record.id,
                     title,
@@ -444,14 +480,39 @@ impl Action for AnswerRecords {
             if evidence.is_empty() {
                 return Ok(ActionResult::plain(not_found("not_found")));
             }
+            let read: Vec<(String, Uuid, String)> = evidence
+                .iter()
+                .map(|e| (e.entity.clone(), e.id, e.title.clone().unwrap_or_default()))
+                .collect();
+            let admitted = admission.as_ref().map(|a| a.admitted_entities());
+            let mut said = attome_search::passages::about(
+                state,
+                &ctx.security,
+                &question,
+                &read,
+                admitted.as_ref(),
+            )
+            .await
+            .unwrap_or_else(|error| {
+                // The fields may answer it without.
+                tracing::warn!(
+                    ?error,
+                    "search.answer_records: what is written about the records could not be read"
+                );
+                Vec::new()
+            });
+            said.resize_with(evidence.len(), Vec::new);
 
             let client = crate::inference_client::client_for(state, SEARCH_ANSWER_RECORDS).await?;
             let mut segments = vec![
                 Segment::trusted(records_answer_system_prompt()),
                 Segment::untrusted("question", question),
             ];
-            for (index, e) in evidence.iter().enumerate() {
-                segments.push(Segment::untrusted(evidence_id(index), e.text.clone()));
+            for (index, (e, said)) in evidence.iter().zip(&said).enumerate() {
+                segments.push(Segment::untrusted(
+                    evidence_id(index),
+                    record_text(&e.entity, e.title.as_deref(), said, &e.fields),
+                ));
             }
             let mut request = GenerationRequest::new(crate::prompt::assemble(&segments));
             request.temperature = 0.0;
@@ -603,15 +664,59 @@ mod tests {
 
     #[test]
     fn record_text_skips_empty_fields_and_is_bounded() {
-        let text = record_text(
-            "case",
-            Some("Late delivery"),
-            &json!({"status": "open", "notes": "", "owner": null, "count": 3, "long": "x".repeat(5_000)}),
-        );
-        assert!(text.starts_with("Record: case \"Late delivery\""));
-        assert!(text.contains("status: open") && text.contains("count: 3"));
+        let long: serde_json::Map<String, Value> = (0..20)
+            .map(|n| (format!("long_{n}"), "x".repeat(5_000).into()))
+            .collect();
+        let mut fields = json!({"status": "open", "notes": "", "owner": null, "count": 3});
+        fields.as_object_mut().unwrap().extend(long);
+        let text = record_text("case", Some("Late delivery"), &[], &fields);
+        assert!(text.starts_with("Record: case \"Late delivery\"\n"));
+        assert!(text.contains("count: 3"));
         assert!(!text.contains("notes:") && !text.contains("owner:"));
-        assert!(text.chars().count() <= MAX_RECORD_CHARS);
+        assert!(text.chars().count() <= MAX_RECORD_CHARS + 40);
+    }
+
+    /// The model is told what was said, by whom, and when, before the fields,
+    /// and however many of those there are.
+    #[test]
+    fn what_is_written_about_a_record_comes_before_its_fields() {
+        let passage = |text: &str| SearchPassage {
+            text: text.to_owned(),
+            ..SearchPassage::default()
+        };
+        let said = [
+            SearchPassage {
+                source_entity: Some("communication".into()),
+                source_kind: Some("email".into()),
+                written_at: Some("2026-12-01T09:30:00Z".parse().unwrap()),
+                ..passage("Claim \u{2014} The roof leaked.")
+            },
+            SearchPassage {
+                source_entity: Some("note".into()),
+                written_at: Some("2026-11-02T00:00:00Z".parse().unwrap()),
+                ..passage("Call them.")
+            },
+            SearchPassage {
+                field: Some("description".into()),
+                ..passage("A cold store.")
+            },
+            SearchPassage {
+                page: Some(3),
+                ..passage("Penalty: 2% a day.")
+            },
+            passage("A short file."),
+        ];
+        let fields = json!({"status": "open"});
+        assert_eq!(
+            record_text("account", Some("Gulf Falcon"), &said, &fields),
+            "Record: account \"Gulf Falcon\"\n\
+             [email of 2026-12-01] Claim \u{2014} The roof leaked.\n\
+             [note of 2026-11-02] Call them.\n\
+             [description] A cold store.\n\
+             [file, page 3] Penalty: 2% a day.\n\
+             [file] A short file.\n\
+             status: open\n"
+        );
     }
 
     #[test]

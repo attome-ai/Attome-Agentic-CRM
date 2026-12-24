@@ -12,6 +12,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslatePipe } from '@attome/base';
 import { Subject, debounceTime, distinctUntilChanged, filter, switchMap } from 'rxjs';
 import { catchError, map, of } from 'rxjs';
+import { SearchPassageComponent } from '../search-passage/search-passage.component';
 import {
   HitGroup,
   SearchHit,
@@ -57,11 +58,11 @@ export const MIN_QUERY_LENGTH = 2;
  * correct empty answer — the backend goes to real trouble to report it and
  * dropping it here would waste that entirely.
  *
- * ## No highlighting
+ * ## Every result says why it is there
  *
- * `ts_headline` is deliberately not requested. It re-parses and re-ranks every
- * returned document server-side; that is affordable on a results page and not
- * on a keystroke.
+ * Under a title that does not have the words that were typed stands the text
+ * that does, from the record, a file or a note about it. The server cuts it, for
+ * the results it returns only, so that a keystroke can pay for it.
  *
  * ## Accessibility
  *
@@ -76,7 +77,7 @@ export const MIN_QUERY_LENGTH = 2;
 @Component({
   selector: 'xrm-omni-search',
   standalone: true,
-  imports: [TranslatePipe],
+  imports: [SearchPassageComponent, TranslatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./omni-search.component.css'],
   templateUrl: './omni-search.component.html',
@@ -99,6 +100,8 @@ export class OmniSearchComponent {
   readonly flat = signal<SearchHit[]>([]);
   readonly degraded = signal<string[]>([]);
   readonly relaxed = signal(false);
+  /** The search got no answer, which is not the same as nothing found. */
+  readonly failed = signal(false);
   readonly totalLabel = signal('');
   private readonly impressionId = signal<string | null>(null);
 
@@ -130,6 +133,9 @@ export class OmniSearchComponent {
       )
       .subscribe((response) => {
         this.searching.set(false);
+        this.failed.set(!response);
+        // An answer that comes after the box was cleared opens nothing.
+        this.open.set(this.query().trim().length >= MIN_QUERY_LENGTH);
         if (!response) {
           this.flat.set([]);
           this.degraded.set([]);
@@ -144,7 +150,6 @@ export class OmniSearchComponent {
         this.totalLabel.set(formatTotal(response.total));
         this.impressionId.set(response.impression_id ?? null);
         this.active.set(-1);
-        this.open.set(true);
       });
   }
 

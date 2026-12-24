@@ -23,9 +23,7 @@ use std::collections::BTreeMap;
 use attome_security::visibility::PolymorphicVisibility;
 use sqlx::{Postgres, QueryBuilder};
 
-use super::{
-    Completeness, LegPhase, SqlLeg, VisibilityShape, push_leg_with_shape, stage1::LEG_CEILING,
-};
+use super::{Completeness, LegPhase, SqlLeg, push_leg, stage1::LEG_CEILING};
 
 /// Reciprocal Rank Fusion's smoothing constant.
 ///
@@ -35,7 +33,7 @@ use super::{
 /// different scales (a trigram similarity in `[0,1]`, a `ts_rank_cd`, a
 /// constant 1.0 for an exact hit) combine sensibly without anyone having to
 /// calibrate them against each other. A leg's [`SqlLeg::weight`] scales its
-/// places; only an exact key's is not 1.
+/// places: an exact key's count for more than 1, a timeline item's for less.
 pub(crate) const RRF_K: f64 = 60.0;
 
 /// What one fused phase produced.
@@ -82,28 +80,6 @@ pub fn build_phase<'a>(
     record_id_col: &str,
     limit: i64,
 ) -> Option<QueryBuilder<'a, Postgres>> {
-    build_phase_with_shape(
-        legs,
-        phase,
-        visibility,
-        VisibilityShape::PerRow,
-        entity_name_col,
-        record_id_col,
-        limit,
-    )
-}
-
-/// [`build_phase`] with an explicit visibility shape (TODO-053).
-#[allow(clippy::too_many_arguments)]
-pub fn build_phase_with_shape<'a>(
-    legs: &[&dyn SqlLeg],
-    phase: LegPhase,
-    visibility: &PolymorphicVisibility<'_>,
-    shape: VisibilityShape,
-    entity_name_col: &str,
-    record_id_col: &str,
-    limit: i64,
-) -> Option<QueryBuilder<'a, Postgres>> {
     let phase_legs: Vec<&&dyn SqlLeg> = legs.iter().filter(|l| l.phase() == phase).collect();
     if phase_legs.is_empty() {
         return None;
@@ -124,24 +100,41 @@ pub fn build_phase_with_shape<'a>(
         ));
         // Rank WITHIN the leg. RRF needs a rank, not a score, and computing it
         // here means a leg never has to know it is being fused.
-        qb.push("ROW_NUMBER() OVER (ORDER BY score DESC, record_id) AS rnk FROM ( ");
+        qb.push("ROW_NUMBER() OVER (ORDER BY score DESC, record_id) AS rnk");
         let cap = leg.candidate_cap();
-        if cap.is_some() {
+        let items = leg.lists_items();
+        // Items of one record can fill the cap with few records found. The list
+        // is then as cut off as one with too many records in it.
+        match cap.filter(|_| items) {
+            Some(cap) => {
+                qb.push(", SUM(items) OVER () >= ");
+                qb.push_bind(cap);
+                qb.push(" AS cut");
+            }
+            None => {
+                qb.push(", false AS cut");
+            }
+        }
+        qb.push(" FROM ( ");
+        if items {
+            qb.push(
+                "SELECT record_id, entity_logicalname, max(score) AS score, count(*) AS items \
+                   FROM ( ",
+            );
+        } else if cap.is_some() {
             qb.push("SELECT record_id, entity_logicalname, score FROM ( ");
         }
-        push_leg_with_shape(
-            &mut qb,
-            **leg,
-            visibility,
-            shape,
-            entity_name_col,
-            record_id_col,
-        );
+        push_leg(&mut qb, **leg, visibility, entity_name_col, record_id_col);
         // Outside the leg, so visibility is already applied to what it counts.
         if let Some(cap) = cap {
             qb.push(" LIMIT ");
             qb.push_bind(cap);
+        }
+        if cap.is_some() || items {
             qb.push(" ) AS capped");
+        }
+        if items {
+            qb.push(" GROUP BY record_id, entity_logicalname");
         }
         // Each leg's own ceiling — the reason HitCeiling stays genuinely
         // per-leg even though the statement shares one timeout.
@@ -158,7 +151,7 @@ pub fn build_phase_with_shape<'a>(
             qb.push(" UNION ALL ");
         }
         qb.push(format!(
-            "SELECT record_id, entity_logicalname, rnk, '{}' AS leg, ",
+            "SELECT record_id, entity_logicalname, rnk, cut, '{}' AS leg, ",
             leg.id()
         ));
         qb.push_bind(leg.weight());
@@ -168,7 +161,9 @@ pub fn build_phase_with_shape<'a>(
 
     // Per-leg row counts, so the caller can tell HitCeiling from Complete
     // without a second round trip.
-    qb.push(", leg_counts AS ( SELECT leg, COUNT(*) AS n FROM unioned GROUP BY leg )");
+    qb.push(", leg_counts AS ( SELECT leg, CASE WHEN bool_or(cut) THEN ");
+    qb.push_bind(LEG_CEILING);
+    qb.push("::bigint ELSE COUNT(*) END AS n FROM unioned GROUP BY leg )");
 
     // RRF. Summed over the legs that matched each row.
     qb.push(", fused AS ( SELECT record_id, entity_logicalname, SUM(weight / (");
@@ -311,11 +306,16 @@ mod tests {
     fn every_fused_leg_still_carries_visibility() {
         let sql = build_sql();
         assert_eq!(
-            sql.matches("m.pos IS NOT NULL").count(),
+            sql.matches(" AND (t.entity_logicalname, t.record_id) IN (")
+                .count(),
             4,
             "each of the four legs needs its own fragment: {sql}"
         );
-        assert_eq!(sql.matches("AND NOT EXISTS").count(), 4, "{sql}");
+        assert_eq!(
+            sql.matches(" WHERE s.record_id = t.record_id AND ").count(),
+            4,
+            "{sql}"
+        );
     }
 
     /// Parenthesis balance, mechanically. Same reasoning as the fragment's own
@@ -354,9 +354,12 @@ mod tests {
     #[test]
     fn a_leg_is_capped_after_visibility_not_before() {
         let sql = build_sql();
-        assert_eq!(sql.matches(") AS capped").count(), 1, "{sql}");
+        // The one for the beginning of a title, and this one.
+        assert_eq!(sql.matches(") AS capped").count(), 2, "{sql}");
         let lexical = &sql[sql.find("ts_rank_cd").expect("the lexical leg")..];
-        let visibility = lexical.find("m.pos IS NOT NULL").expect("its visibility");
+        let visibility = lexical
+            .find(" WHERE s.record_id = t.record_id AND ")
+            .expect("its visibility");
         let cap = lexical.find(") AS capped").expect("its cap");
         assert!(visibility < cap, "{sql}");
     }
@@ -421,6 +424,7 @@ mod tests {
             .map(|(number, word)| {
                 Box::new(WordLeg {
                     number,
+                    of: 2,
                     stemmed_word: word.into(),
                 }) as Box<dyn SqlLeg>
             })

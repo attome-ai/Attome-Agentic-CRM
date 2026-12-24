@@ -675,6 +675,12 @@ export const xrmEnFirst = {
     relaxed: 'Nothing has every word you typed. These are the closest results.',
     degraded: 'Some results may be missing; part of the search did not complete.',
     searching: 'Searching…', noMatches: 'No matches.', untitled: '(untitled)',
+    failed: 'The search did not finish. Try again.',
+    // What the text shown under a result is from.
+    source: {
+      note: 'Note', reply: 'Reply', email: 'Email', call: 'Call', message: 'Message',
+      task: 'Task', meeting: 'Meeting', visit: 'Visit', activity: 'Activity', page: 'Page {page}',
+    },
   },
   leadConvert: {
     loading: 'Loading the conversion…', loadFailed: 'The conversion could not be loaded.',

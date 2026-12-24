@@ -86,8 +86,13 @@
 }
 
 .search-page__subtitle,
+.search-page__passage,
 .search-page__note {
   color: var(--color-text-secondary);
+}
+
+.search-page__passage {
+  flex-basis: 100%;
 }
 
 .search-page__page {

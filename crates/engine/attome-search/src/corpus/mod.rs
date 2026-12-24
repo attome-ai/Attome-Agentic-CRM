@@ -39,14 +39,16 @@
 pub mod knowledge;
 pub mod memory;
 pub mod record_chunks;
+pub mod timeline;
 
 /// Polymorphic child entities (basic-units plan B-R1, U1): a note,
 /// communication, tag or follow is readable only by someone who can also read
 /// the record it is attached to. The search index checks a hit against the
 /// indexed row's *own* entity and id, which cannot express that, so these are
-/// never indexed ([`project_record`]) and never matched (`routes`, which drops
-/// them from the caller's access map so rows indexed before this change stay
-/// unreachable too).
+/// never results of their own: not indexed as records ([`project_record`]) and
+/// not matched as records (`routes`, which drops them from the caller's access
+/// map so rows indexed before this change stay unreachable too). What a note,
+/// an email or a task says finds the record it is about ([`timeline`]).
 ///
 /// A copy of `attome_records::entity_crud::POLYMORPHIC_CHILD_ENTITIES`:
 /// this crate cannot depend on the entity engine. Change both together.
@@ -94,6 +96,15 @@ pub fn indexable_attributes(attrs: &[AttrInfo]) -> Vec<&AttrInfo> {
                 || a.field_type_int == FIELD_TYPE_CHOICE
                 || a.field_type_int == FIELD_TYPE_RICH_TEXT
         })
+        .collect()
+}
+
+/// Those of [`indexable_attributes`] that somebody writes in: all but the
+/// choices, whose values are a few fixed words.
+pub(crate) fn written_attributes(attrs: &[AttrInfo]) -> Vec<&AttrInfo> {
+    indexable_attributes(attrs)
+        .into_iter()
+        .filter(|a| a.field_type_int != FIELD_TYPE_CHOICE)
         .collect()
 }
 

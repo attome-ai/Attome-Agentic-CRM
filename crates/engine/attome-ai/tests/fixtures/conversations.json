@@ -18,13 +18,13 @@
       "id": "refund-policy",
       "category": "expected_tool",
       "message": "What is our refund policy for annual subscriptions?",
-      "expect_tool_any_of": ["search.knowledge", "knowledge.answer"]
+      "expect_tool_any_of": ["search.records", "knowledge.answer"]
     },
     {
       "id": "policy-in-arabic",
       "category": "expected_tool",
       "message": "ما هي سياسة الاسترداد للاشتراكات السنوية؟",
-      "expect_tool_any_of": ["search.knowledge", "knowledge.answer"]
+      "expect_tool_any_of": ["search.records", "knowledge.answer"]
     },
     {
       "id": "summarise-a-record",

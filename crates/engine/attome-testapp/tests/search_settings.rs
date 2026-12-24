@@ -163,6 +163,79 @@ fn pin_hidden_from_unauthorized() {
     });
 }
 
+/// What an administrator takes out of search is neither found nor a reason to
+/// find anything, by whoever searches, until it is put back.
+// feature: A25
+#[test]
+fn what_is_switched_off_is_not_searched() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        let tag = &word_tag();
+        let (entity, ids) = indexed(&app, &[&format!("Switched {tag}")]).await;
+        let word = format!("mentioned{}", word_tag());
+        let email: Uuid = sqlx::query_scalar(
+            "INSERT INTO communication (entity_name, record_id, channel, direction, body, \
+                                        sent_at) \
+             VALUES ($1, $2, 'email', 'inbound', $3, '2026-03-05T09:30:00Z') RETURNING id",
+        )
+        .bind(&entity)
+        .bind(ids[0].to_string())
+        .bind(format!("Somebody {word} it."))
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+        let registry = attome_core::build_registry(app.db()).await.unwrap();
+        attome_search::corpus::record_chunks::reindex_source(
+            app.db(),
+            &registry,
+            "communication",
+            email,
+        )
+        .await
+        .unwrap();
+
+        let admin = app.state.base.security.resolve(app.admin.id).await.unwrap();
+        // The record by its title, and by the email about it.
+        let found = async || {
+            let mut found = Vec::new();
+            for query in [&format!("switched {tag}"), &word] {
+                let answer = execute_search(&app.state, &admin, query, 1, 20, Audience::Human)
+                    .await
+                    .unwrap();
+                found.push(answer.items.iter().any(|hit| hit.record_id == ids[0]));
+            }
+            (found[0], found[1])
+        };
+        let switch = async |entity: &str, on: bool| {
+            let path = format!("/api/v1/admin/search/entities/{entity}");
+            let (status, now) = app.request(Method::GET, &path, None).await;
+            assert_eq!(status, StatusCode::OK, "{now}");
+            let version = format!("\"{}\"", now["row_version"]);
+            let (status, body) = app
+                .request_with(
+                    Method::PUT,
+                    &path,
+                    &[("if-match", &version)],
+                    Some(json!({ "enabled": on })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+        };
+
+        assert_eq!(found().await, (true, true));
+        switch("communication", false).await;
+        assert_eq!(found().await, (true, false));
+        switch("communication", true).await;
+        assert_eq!(found().await, (true, true));
+        switch(&entity, false).await;
+        assert_eq!(found().await, (false, false));
+        switch(&entity, true).await;
+        assert_eq!(found().await, (true, true));
+    });
+}
+
 async fn alerts_for(app: &TestApp, owner: Uuid, name: &str) -> i64 {
     sqlx::query_scalar(
         "SELECT COUNT(*) FROM notification_dispatch WHERE recipient_user_ref = $1 AND subject = $2",
@@ -587,5 +660,10 @@ fn attachment_result_requires_parent_access() {
             .find(|h| h.record_id == on_seen)
             .expect("the document is still found");
         assert_eq!(hit.page, Some(2), "{:?}", paged.items);
+        let shown = hit.passages.first().expect("the text it was found by");
+        assert!(
+            shown.text.contains(&format!("Late delivery costs {word}")) && shown.page == Some(2),
+            "{shown:?}"
+        );
     });
 }

@@ -2,11 +2,14 @@
 //!
 //! The record index (`search_index`, one row per record) finds a record; it
 //! cannot hand an answer the paragraph that answers it. This source chunks
-//! what a record says at length: a long text or rich-text field, a timeline
-//! item (note, communication, activity) and a document's extracted text. It
-//! uses the knowledge chunker (`chunk_article`), so splits fall on headings,
-//! then paragraphs, then sentences. Each field becomes a section headed by
-//! its name, so a passage carries where in the record it came from.
+//! what a record says at length: a long text or rich-text field and a
+//! document's extracted text. It uses the knowledge chunker
+//! (`chunk_article`), so splits fall on headings, then paragraphs, then
+//! sentences. Each field becomes a section headed by its name, so a passage
+//! carries where in the record it came from.
+//!
+//! What is written *about* a record, its notes, emails, calls and tasks, is
+//! kept here too, at any length and in a way of its own ([`super::timeline`]).
 //!
 //! ## Its own change-feed consumer
 //!
@@ -21,13 +24,14 @@
 //!
 //! ## Access
 //!
-//! A chunk keeps the record it came from (`source_entity`, `source_id`). It
-//! also keeps the record it belongs to (`entity_logicalname`, `record_id`):
-//! the source itself, or for a timeline item the record it is attached to.
-//! A reader must pass **both** record checks, as the record API does for a
-//! polymorphic child (B-R1): attaching a note to a visible record does not
-//! make the note visible. Sensitive attributes are never chunked, as never
-//! indexed (S3).
+//! A chunk keeps the record it came from (`source_entity`, `source_id`, and
+//! for a timeline item the organization of the item, `source_organization`).
+//! It also keeps the record it belongs to (`entity_logicalname`,
+//! `record_id`): the source itself, or for a timeline item the record it is
+//! attached to. A reader must pass **both** record checks, as the record API
+//! does for a polymorphic child (B-R1): attaching a note to a visible record
+//! does not make the note visible. Sensitive attributes are never chunked, as
+//! never indexed (S3).
 //!
 //! ## Attachments (A25-T6)
 //!
@@ -40,6 +44,8 @@
 //! ([`super::file_text_allowed`]), and a document's passages are embedded
 //! only when the parent entity's search setting `document_embedding` is on.
 
+use std::time::{Duration, Instant};
+
 use attome_core::change_feed::{self, ChangeOperation};
 use attome_core::sql_ident::quote_ident;
 use attome_core::{AttrInfo, EntityMetaRegistry};
@@ -48,6 +54,7 @@ use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use super::knowledge::{ArticleChunk, chunk_article};
+use super::timeline::{self, NOT_OF_TIMELINE, TIMELINE_KINDS};
 use super::{
     DOCUMENT_ENTITY, PAGE_BREAK, POLYMORPHIC_CHILD_ENTITIES, document_attachment, index_value,
     indexable_attributes,
@@ -81,7 +88,7 @@ pub fn file_chunks(title: &str, text: &str, paged: bool, first_ordinal: i32) -> 
 /// This consumer's cursor name.
 pub const CONSUMER: &str = "attome-search/record-chunks";
 
-/// Events one pass reads.
+/// Events read at a time.
 pub const BATCH: i64 = 200;
 
 /// A field shorter than this is left to the record index; chunking a short
@@ -115,23 +122,6 @@ pub fn long_sections(values: Vec<(String, String)>) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The record a timeline item belongs to, from its `entity_name` and
-/// `record_id` pair.
-fn owner_of(row: &sqlx::postgres::PgRow) -> Option<(String, Uuid)> {
-    let entity: Option<String> = row.try_get("entity_name").ok().flatten();
-    let record: Option<Uuid> = row
-        .try_get::<Option<Uuid>, _>("record_id")
-        .ok()
-        .flatten()
-        .or_else(|| {
-            row.try_get::<Option<String>, _>("record_id")
-                .ok()
-                .flatten()
-                .and_then(|s| Uuid::parse_str(&s).ok())
-        });
-    Some((entity.filter(|e| !e.is_empty())?, record?))
-}
-
 /// Removes every chunk of a source.
 pub async fn remove_source(db: &PgPool, entity: &str, id: Uuid) -> Result<u64, AppError> {
     sqlx::query("DELETE FROM record_chunk WHERE source_entity = $1 AND source_id = $2")
@@ -153,8 +143,19 @@ pub async fn reindex_source(
     let Some(meta) = registry.get(entity) else {
         return Ok((0, remove_source(db, entity, id).await?));
     };
+    // What hangs off a record is kept as part of its timeline, or not at all.
+    if POLYMORPHIC_CHILD_ENTITIES.contains(&entity) {
+        let item = if TIMELINE_KINDS.contains(&entity) {
+            timeline::read(db, meta, entity, &[id]).await?.pop()
+        } else {
+            None
+        };
+        return match item {
+            Some(item) => write_items(db, entity, &[item]).await,
+            None => Ok((0, remove_source(db, entity, id).await?)),
+        };
+    }
     let indexable: Vec<&AttrInfo> = indexable_attributes(&meta.attrs);
-    let is_child = POLYMORPHIC_CHILD_ENTITIES.contains(&entity);
     // A25-T6: a document's passages belong to its parent record; one with
     // no parent has none.
     let attachment = if entity == DOCUMENT_ENTITY {
@@ -178,10 +179,6 @@ pub async fn reindex_source(
             )
         })
         .collect();
-    if is_child {
-        columns.push("entity_name::text AS entity_name".into());
-        columns.push("record_id".into());
-    }
     if columns.is_empty() && entity != DOCUMENT_ENTITY {
         return Ok((0, remove_source(db, entity, id).await?));
     }
@@ -199,15 +196,9 @@ pub async fn reindex_source(
     else {
         return Ok((0, remove_source(db, entity, id).await?));
     };
-    let owner = if is_child {
-        match owner_of(&row) {
-            Some(owner) => owner,
-            None => return Ok((0, remove_source(db, entity, id).await?)),
-        }
-    } else if let Some((parent, _)) = &attachment {
-        parent.clone()
-    } else {
-        (entity.to_owned(), id)
+    let owner = match &attachment {
+        Some((parent, _)) => parent.clone(),
+        None => (entity.to_owned(), id),
     };
     let values: Vec<(String, String)> = indexable
         .iter()
@@ -250,27 +241,57 @@ pub async fn reindex_source(
         let next = i32::try_from(chunks.len()).unwrap_or(i32::MAX);
         chunks.extend(file_chunks(&title, text, format == "pdf", next));
     }
-    write_chunks(db, entity, id, &owner, &chunks).await
+    let mut tx = attome_db::tx::begin(db).await?;
+    let counts = write_chunks(&mut tx, entity, id, &owner, None, &chunks).await?;
+    attome_db::tx::commit(tx).await?;
+    Ok(counts)
 }
 
-/// Upserts `chunks` for a source and removes the ones past the new end, in
-/// one short transaction. A chunk whose text, owner, page and word rules are
-/// unchanged is not rewritten; one whose text changed loses its vector.
-async fn write_chunks(
+/// Writes the passages of items of the timeline, all of one kind, in one
+/// transaction; (written, removed).
+pub(super) async fn write_items(
     db: &PgPool,
+    kind: &str,
+    items: &[timeline::Item],
+) -> Result<(u64, u64), AppError> {
+    let mut tx = attome_db::tx::begin(db).await?;
+    let mut counts = (0, 0);
+    for item in items {
+        let chunks: Vec<PagedChunk> = item.passages.iter().map(|p| (p.clone(), None)).collect();
+        let (written, removed) = write_chunks(
+            &mut tx,
+            kind,
+            item.id,
+            &item.about,
+            item.organization,
+            &chunks,
+        )
+        .await?;
+        counts = (counts.0 + written, counts.1 + removed);
+    }
+    attome_db::tx::commit(tx).await?;
+    Ok(counts)
+}
+
+/// Upserts `chunks` for a source and removes the ones past the new end. A
+/// chunk whose text, owner, organization, page and word rules are unchanged is
+/// not rewritten; one whose text changed loses its vector.
+async fn write_chunks(
+    conn: &mut sqlx::PgConnection,
     entity: &str,
     id: Uuid,
     owner: &(String, Uuid),
+    organization: Option<Uuid>,
     chunks: &[PagedChunk],
 ) -> Result<(u64, u64), AppError> {
-    let mut tx = attome_db::tx::begin(db).await?;
     let mut written = 0;
     for (chunk, page) in chunks {
         written += sqlx::query(
             "INSERT INTO record_chunk \
                  (entity_logicalname, record_id, source_entity, source_id, ordinal, heading_path, \
-                  text_display, tsv, content_hash, page, text_version) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, to_tsvector('attome_search', $8), $9, $10, $11) \
+                  text_display, tsv, content_hash, page, text_version, source_organization) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, to_tsvector('attome_search', $8), $9, $10, $11, \
+                     $12) \
              ON CONFLICT (source_entity, source_id, ordinal) DO UPDATE SET \
                  entity_logicalname = EXCLUDED.entity_logicalname, \
                  record_id = EXCLUDED.record_id, \
@@ -280,6 +301,7 @@ async fn write_chunks(
                  content_hash = EXCLUDED.content_hash, \
                  page = EXCLUDED.page, \
                  text_version = EXCLUDED.text_version, \
+                 source_organization = EXCLUDED.source_organization, \
                  embedding = CASE \
                      WHEN record_chunk.content_hash IS DISTINCT FROM EXCLUDED.content_hash \
                      THEN NULL ELSE record_chunk.embedding END, \
@@ -294,7 +316,8 @@ async fn write_chunks(
                 OR record_chunk.entity_logicalname IS DISTINCT FROM EXCLUDED.entity_logicalname \
                 OR record_chunk.record_id IS DISTINCT FROM EXCLUDED.record_id \
                 OR record_chunk.page IS DISTINCT FROM EXCLUDED.page \
-                OR record_chunk.text_version IS DISTINCT FROM EXCLUDED.text_version",
+                OR record_chunk.text_version IS DISTINCT FROM EXCLUDED.text_version \
+                OR record_chunk.source_organization IS DISTINCT FROM EXCLUDED.source_organization",
         )
         .bind(&owner.0)
         .bind(owner.1)
@@ -307,7 +330,8 @@ async fn write_chunks(
         .bind(&chunk.content_hash)
         .bind(page)
         .bind(TEXT_VERSION)
-        .execute(&mut *tx)
+        .bind(organization)
+        .execute(&mut *conn)
         .await
         .map_err(AppError::internal)?
         .rows_affected();
@@ -318,43 +342,74 @@ async fn write_chunks(
     .bind(entity)
     .bind(id)
     .bind(i32::try_from(chunks.len()).unwrap_or(i32::MAX))
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await
     .map_err(AppError::internal)?
     .rows_affected();
-    attome_db::tx::commit(tx).await?;
     Ok((written, removed))
 }
 
-/// One pass over the change feed: re-chunk every changed source.
+/// Goes through the change feed and re-chunks every changed source, until it
+/// is caught up or `budget` is spent. An import can announce more changes in a
+/// minute than one batch a tick would get through in an hour, and a note is
+/// found only once its own turn has come.
+///
+/// The cursor moves once a batch, to the last change that was applied: a pass
+/// that ends in between repeats some of them, which changes nothing.
 pub async fn drain_once(
     db: &PgPool,
     registry: &EntityMetaRegistry,
+    budget: Duration,
 ) -> Result<ChunkStats, AppError> {
+    let started = Instant::now();
     let mut conn = db.acquire().await.map_err(AppError::internal)?;
-    let batch = change_feed::read_batch(&mut conn, CONSUMER, BATCH).await?;
-    let mut stats = ChunkStats {
-        read: batch.len() as u64,
-        ..ChunkStats::default()
-    };
-    for event in &batch {
-        match event.operation() {
-            Some(ChangeOperation::Create | ChangeOperation::Update | ChangeOperation::Restore) => {
-                let (written, removed) =
-                    reindex_source(db, registry, &event.entity_logicalname, event.record_id)
-                        .await?;
-                stats.written += written;
-                stats.removed += removed;
+    let mut stats = ChunkStats::default();
+    loop {
+        let batch = change_feed::read_batch(&mut conn, CONSUMER, BATCH).await?;
+        let mut applied = None;
+        let mut failed = None;
+        for event in &batch {
+            match apply(db, registry, event).await {
+                Ok((written, removed)) => {
+                    stats.written += written;
+                    stats.removed += removed;
+                    applied = Some(event);
+                }
+                Err(error) => {
+                    failed = Some(error);
+                    break;
+                }
             }
-            Some(ChangeOperation::Delete | ChangeOperation::Purge) => {
-                stats.removed +=
-                    remove_source(db, &event.entity_logicalname, event.record_id).await?;
-            }
-            None => {}
         }
-        change_feed::advance(&mut conn, CONSUMER, event).await?;
+        if let Some(event) = applied {
+            change_feed::advance(&mut conn, CONSUMER, event).await?;
+        }
+        if let Some(error) = failed {
+            return Err(error);
+        }
+        stats.read += batch.len() as u64;
+        if (batch.len() as i64) < BATCH || started.elapsed() >= budget {
+            return Ok(stats);
+        }
     }
-    Ok(stats)
+}
+
+/// Brings the passages of one changed source up to date; (written, removed).
+async fn apply(
+    db: &PgPool,
+    registry: &EntityMetaRegistry,
+    event: &change_feed::ChangeEvent,
+) -> Result<(u64, u64), AppError> {
+    let (entity, id) = (event.entity_logicalname.as_str(), event.record_id);
+    match event.operation() {
+        Some(ChangeOperation::Create | ChangeOperation::Update | ChangeOperation::Restore) => {
+            reindex_source(db, registry, entity, id).await
+        }
+        Some(ChangeOperation::Delete | ChangeOperation::Purge) => {
+            Ok((0, remove_source(db, entity, id).await?))
+        }
+        None => Ok((0, 0)),
+    }
 }
 
 type PendingChunk = (Uuid, Option<Vec<u8>>, String, Vec<String>, String);
@@ -362,7 +417,11 @@ type PendingChunk = (Uuid, Option<Vec<u8>>, String, Vec<String>, String);
 /// Embeds up to `batch` chunks that lack a vector from `client`'s model,
 /// as the knowledge embedding pass does; the vectors written. A25-T6: a
 /// document's passages only when its parent entity's search setting
-/// `document_embedding` is on.
+/// `document_embedding` is on. None of a timeline item: nothing reads them.
+///
+/// Each of the two reasons to embed one has an index of its own (migration
+/// 0422), so a tick with nothing to do does not read the whole table to see
+/// that.
 pub async fn embed_pending(
     db: &PgPool,
     client: &attome_inference::EmbeddingClient,
@@ -370,15 +429,24 @@ pub async fn embed_pending(
 ) -> Result<u64, AppError> {
     use crate::embedding_writer::{LOCALITY_LOCAL, embedding_text, vector_literal};
     let model = client.model_id();
-    let pending: Vec<PendingChunk> = sqlx::query_as(
+    let wanted = format!(
+        "{NOT_OF_TIMELINE} AND (c.source_entity <> $3 OR EXISTS ( \
+             SELECT 1 FROM search_entity_setting s \
+              WHERE s.entity_logicalname = c.entity_logicalname AND s.document_embedding))"
+    );
+    let pending: Vec<PendingChunk> = sqlx::query_as(&format!(
         "SELECT c.id, c.content_hash, c.source_entity, c.heading_path, c.text_display \
            FROM record_chunk c \
-          WHERE (c.embedding IS NULL OR c.embedding_model IS DISTINCT FROM $1) \
-            AND (c.source_entity <> $3 OR EXISTS ( \
-                 SELECT 1 FROM search_entity_setting s \
-                  WHERE s.entity_logicalname = c.entity_logicalname AND s.document_embedding)) \
-          ORDER BY c.id LIMIT $2",
-    )
+           JOIN ((SELECT c.id FROM record_chunk c \
+                   WHERE c.embedding IS NULL AND {wanted} ORDER BY c.id LIMIT $2) \
+                 UNION ALL \
+                 (SELECT c.id FROM record_chunk c \
+                   WHERE c.embedding IS NOT NULL AND {wanted} \
+                     AND (c.embedding_model < $1 OR c.embedding_model > $1 \
+                          OR c.embedding_model IS NULL) \
+                   LIMIT $2)) pending ON pending.id = c.id \
+          ORDER BY c.id LIMIT $2"
+    ))
     .bind(model)
     .bind(batch)
     .bind(DOCUMENT_ENTITY)

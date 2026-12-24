@@ -42,12 +42,14 @@ use uuid::Uuid;
 
 use crate::access_cache::AccessMapCache;
 use crate::knowledge::{DEFAULT_KNOWLEDGE_LIMIT, KnowledgeCitation, MAX_KNOWLEDGE_LIMIT};
-use crate::legs::fuse::{any_leg_full, build_phase_with_shape, interpret_counts};
+use crate::legs::fuse::{any_leg_full, build_phase, interpret_counts};
 use crate::legs::stage1::{
-    ExactKeyLeg, FuzzyLeg, LexicalLeg, PhoneKeyLeg, PrefixLeg, SynonymLeg, TranslitKeyLeg,
-    word_legs,
+    ExactKeyLeg, FuzzyLeg, LexicalLeg, MAX_WORD_LEGS, PhoneKeyLeg, PrefixLeg, SynonymLeg,
+    TranslitKeyLeg, word_legs,
 };
-use crate::legs::{Completeness, LegPhase, SqlLeg, Within};
+use crate::legs::timeline::{TimelineAccess, in_timeline, looked_for, timeline_legs};
+use crate::legs::{Among, Completeness, LegPhase, SqlLeg, Within};
+use crate::passages::{Excerpt, Listed, Listing, SearchPassage, Wanted};
 use crate::router::{Audience, Route};
 use crate::telemetry::GapTopic;
 
@@ -65,7 +67,7 @@ static ACCESS_MAPS: LazyLock<AccessMapCache> = LazyLock::new(AccessMapCache::new
 /// two — every later comparison silently averages across a change nobody can
 /// see in the data. Bump this whenever the ordering logic changes in a way
 /// that could move results.
-const RANKER_ID: &str = "rrf/v3";
+const RANKER_ID: &str = "rrf/v4";
 
 /// Per-route statement timeout.
 ///
@@ -94,14 +96,138 @@ pub struct QueryForms<'a> {
     pub phone: Option<&'a str>,
 }
 
+/// A query made ready to be looked up, and what its forms are kept in.
+pub(crate) struct PreparedQuery {
+    text: String,
+    normalized: String,
+    stemmed: String,
+    synonyms: Vec<String>,
+    phone: Option<String>,
+    /// Where a phone number without its country's code is from.
+    pub country: String,
+}
+
+impl PreparedQuery {
+    /// `text` is a query without its syntax ([`crate::dsl`]).
+    pub async fn new(
+        state: &EngineState,
+        controls: &crate::controls::Controls,
+        text: &str,
+    ) -> Self {
+        let text = controls.without_stopwords(text);
+        let normalized = crate::normalize_ar(&text);
+        // C10-T1: glossary synonyms widen a full search. A glossary that
+        // cannot be read widens nothing; the search itself goes ahead.
+        let mut synonyms: Vec<String> = match crate::glossary::approved_terms(&state.base.db).await
+        {
+            Ok(terms) => crate::glossary::alternatives(&text, &terms)
+                .iter()
+                .map(|a| crate::project::index_text(a))
+                .filter(|a| !a.trim().is_empty())
+                .collect(),
+            Err(error) => {
+                tracing::warn!(?error, "search: glossary synonyms unavailable");
+                Vec::new()
+            }
+        };
+        // A25-T3: the search synonyms widen it the same way.
+        for alternative in controls.alternatives(&normalized) {
+            let stemmed_alt = crate::project::index_text(&alternative);
+            if !stemmed_alt.trim().is_empty() && !synonyms.contains(&stemmed_alt) {
+                synonyms.push(stemmed_alt);
+            }
+        }
+        let country = attome_core::setting_registry()
+            .get("core.default_country")
+            .map(|d| state.settings.load().resolve(d, None, None).0)
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_default();
+        Self {
+            stemmed: crate::project::index_text(&text),
+            phone: crate::corpus::phone_query_key(&text, &country),
+            text,
+            normalized,
+            synonyms,
+            country,
+        }
+    }
+
+    pub fn forms(&self) -> QueryForms<'_> {
+        QueryForms {
+            text: &self.text,
+            normalized: &self.normalized,
+            stemmed: &self.stemmed,
+            synonyms: &self.synonyms,
+            phone: self.phone.as_deref(),
+        }
+    }
+}
+
+/// A25-T3: the administrator's synonyms, stop words, boosts and pins. A
+/// snapshot that cannot be read leaves a search untuned.
+pub(crate) async fn controls_or_none(
+    state: &EngineState,
+) -> std::sync::Arc<crate::controls::Controls> {
+    match crate::controls::load(&state.base.db).await {
+        Ok(controls) => controls,
+        Err(error) => {
+            tracing::warn!(?error, "search: ranking controls unavailable");
+            std::sync::Arc::new(crate::controls::Controls::default())
+        }
+    }
+}
+
+/// What `ctx` may read: how far into each entity, and the entities whose
+/// records are shared with them by default.
+///
+/// The first is from cache when this caller has one at this epoch. A
+/// typeahead firing per keystroke must not rebuild it ten times for one name,
+/// and the epoch in the key means a revoked caller cannot reach the entry they
+/// had before the revocation (TODO-020).
+pub(crate) async fn read_access(
+    state: &EngineState,
+    ctx: &SecurityContext,
+) -> Result<
+    (
+        std::sync::Arc<crate::access_cache::AccessMap>,
+        std::collections::HashSet<Uuid>,
+    ),
+    AppError,
+> {
+    let access_map = match ACCESS_MAPS.get(ctx).await {
+        Some(cached) => cached,
+        None => {
+            let resolved = attome_security::resolve_all_entity_access_levels(
+                &state.base.db,
+                ctx.user_id,
+                attome_security::RecordAction::Read,
+            )
+            .await?;
+            ACCESS_MAPS.put(ctx, resolved).await
+        }
+    };
+    let default_shares = attome_security::resolve_default_share_entities(
+        &state.base.db,
+        ctx.user_id,
+        &ctx.team_ids,
+        attome_security::RecordAction::Read
+            .share_capability()
+            .as_i16(),
+    )
+    .await?;
+    Ok((access_map, default_shares))
+}
+
 /// The legs a route runs: those that look for the query itself, then those
 /// that look for what comes closest when it is nowhere
 /// ([`LegPhase::Closest`], [`LegPhase::Spelling`]).
 ///
 /// Building them here, from the route, is what makes "the router selects among
 /// strategies" concrete — a leg set assembled anywhere else would be a second
-/// routing decision. Public, with [`only_close`], [`spelling_legs`] and
-/// [`add_closest`], for the retrieval tests, which score what the route runs.
+/// routing decision. The legs that look in what is written about the records
+/// ([`timeline_legs`]) follow it. Public, with [`only_close`],
+/// [`spelling_legs`] and [`add_closest`], for the retrieval tests, which score
+/// what the route runs.
 pub fn legs_for(route: &Route, query: &QueryForms<'_>) -> Vec<Box<dyn SqlLeg>> {
     // A user who quotes has said they mean these words in this order. Relaxing
     // that is the most irritating thing a search box does.
@@ -150,23 +276,19 @@ pub fn legs_for(route: &Route, query: &QueryForms<'_>) -> Vec<Box<dyn SqlLeg>> {
     legs
 }
 
-/// The entities a search looks among: the ones its caller is limited to, and
-/// of those the one its `type:` filter names. `None` is every entity. Pure.
-fn entities_searched(
-    filter: Option<&str>,
-    limit: Option<&std::collections::HashSet<String>>,
-) -> Option<Vec<String>> {
-    match (filter, limit) {
-        (None, None) => None,
-        (Some(only), None) => Some(vec![only.to_owned()]),
-        (filter, Some(limit)) => Some(
-            limit
-                .iter()
-                .filter(|entity| filter.is_none_or(|only| only == entity.as_str()))
-                .cloned()
-                .collect(),
-        ),
+/// `legs`, each looking `among` those entities only.
+fn within<'a>(legs: Vec<Box<dyn SqlLeg + 'a>>, among: &Among) -> Vec<Box<dyn SqlLeg + 'a>> {
+    if among.is_everything() {
+        return legs;
     }
+    legs.into_iter()
+        .map(|leg| -> Box<dyn SqlLeg + 'a> {
+            Box::new(Within {
+                leg,
+                among: among.clone(),
+            })
+        })
+        .collect()
 }
 
 /// Whether the legs that found a record only looked for what is close to the
@@ -178,13 +300,37 @@ pub fn only_close(matched_legs: &[String]) -> bool {
         .all(|leg| leg.starts_with("R4.") || leg.starts_with("R5."))
 }
 
+/// Which of `legs` look up the words of `text` one at a time. None when some of
+/// its words have no leg: of very many only the longest are looked up.
+fn word_by_word(text: &str, legs: &[&dyn SqlLeg]) -> Vec<&'static str> {
+    if crate::project::content_terms(text).len() > MAX_WORD_LEGS {
+        return Vec::new();
+    }
+    legs.iter()
+        .map(|leg| leg.id())
+        .filter(|id| id.starts_with("R4.word"))
+        .collect()
+}
+
+/// Whether a record has every one of the words that `by_word` look up
+/// ([`word_by_word`]), its own text and what is written about it taken
+/// together: `gulf falcon roof leak` is a customer's name and what an email
+/// from them is about. No leg for the query itself can find that, and it is no
+/// less than what was asked.
+fn has_every_word(matched_legs: &[String], by_word: &[&str]) -> bool {
+    !by_word.is_empty()
+        && by_word
+            .iter()
+            .all(|word| matched_legs.iter().any(|leg| looked_for(leg) == *word))
+}
+
 /// The [`LegPhase::Spelling`] legs worth running for a query, once its words
 /// have been looked up. `found` is what the caller may see of the records that
 /// have some of them.
 ///
-/// A word nobody uses may be misspelt; one in use is not. A record the caller
-/// may not see does not count as use, or what comes back would tell them that
-/// it exists.
+/// A word nobody uses may be misspelt; one in use, in a record or in a note
+/// about one, is not. A record the caller may not see does not count as use, or
+/// what comes back would tell them that it exists.
 ///
 /// The query as a whole is compared only when it has no such word: those of
 /// `al ayn` are too short to look up one by one. It reads every title that is
@@ -195,7 +341,11 @@ pub fn spelling_legs<'a>(
     found: &[crate::controls::FusedRow],
     common_word: bool,
 ) -> Vec<&'a dyn SqlLeg> {
-    let in_use = |word: &str| found.iter().any(|row| row.3.iter().any(|leg| leg == word));
+    let in_use = |word: &str| {
+        found
+            .iter()
+            .any(|row| row.3.iter().any(|leg| looked_for(leg) == word))
+    };
     let mut words = Vec::new();
     let mut whole = Vec::new();
     for leg in legs.iter().copied() {
@@ -224,6 +374,11 @@ pub fn add_closest(
             Some(known) => {
                 known.2 += row.2;
                 known.3.extend(row.3);
+                if let (Some(counts), serde_json::Value::Object(more)) =
+                    (known.4.as_object_mut(), row.4)
+                {
+                    counts.extend(more);
+                }
             }
             None => fused.push(row),
         }
@@ -368,6 +523,12 @@ pub struct SearchHit {
     /// matches, one-based, so the file opens there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<i32>,
+    /// What the record says that it was found by: from its fields, its file, or
+    /// a note, an email or a task about it that the caller may open. For
+    /// `human` at most one, and none when the title says it all. For `agent`
+    /// up to three, longer, so that it can answer from them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub passages: Vec<SearchPassage>,
 }
 
 /// A25-T6: the most attached documents one search checks the parent record
@@ -467,44 +628,6 @@ async fn without_hidden_documents(
         .collect()
 }
 
-/// A25-T6: for the documents on a page, the file page each best matches
-/// `stemmed` (the query in index form) on, from their PDF passages. A
-/// failed read gives no pages, never a failed search.
-async fn document_pages(
-    state: &EngineState,
-    stemmed: &str,
-    page_rows: &[crate::controls::FusedRow],
-) -> std::collections::HashMap<Uuid, i32> {
-    let documents: Vec<Uuid> = page_rows
-        .iter()
-        .filter(|r| r.1 == crate::corpus::DOCUMENT_ENTITY)
-        .map(|r| r.0)
-        .collect();
-    let terms = stemmed.split_whitespace().collect::<Vec<_>>().join(" or ");
-    if documents.is_empty() || terms.is_empty() {
-        return std::collections::HashMap::new();
-    }
-    let rows: Result<Vec<(Uuid, i32)>, sqlx::Error> = sqlx::query_as(
-        "SELECT DISTINCT ON (c.source_id) c.source_id, c.page FROM record_chunk c \
-          WHERE c.source_entity = $1 AND c.source_id = ANY($2) AND c.page IS NOT NULL \
-            AND c.tsv @@ websearch_to_tsquery('attome_search', $3) \
-          ORDER BY c.source_id, ts_rank(c.tsv, websearch_to_tsquery('attome_search', $3)) DESC, \
-                   c.ordinal",
-    )
-    .bind(crate::corpus::DOCUMENT_ENTITY)
-    .bind(&documents)
-    .bind(&terms)
-    .fetch_all(&state.base.db)
-    .await;
-    match rows {
-        Ok(rows) => rows.into_iter().collect(),
-        Err(error) => {
-            tracing::warn!(%error, "search: document pages unavailable");
-            std::collections::HashMap::new()
-        }
-    }
-}
-
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SearchResponse {
     pub items: Vec<SearchHit>,
@@ -520,9 +643,9 @@ pub struct SearchResponse {
     /// result set silently missing a leg looks like "no more matches", which
     /// is indistinguishable from a correct empty answer.
     pub degraded: Vec<String>,
-    /// Nothing found has every word of the query, so these are only the
-    /// closest: spelled alike, about the same thing, or with some of its
-    /// words. Sent only when true.
+    /// Nothing found has every word of the query, not even with what is written
+    /// about it, so these are only the closest: spelled alike, about the same
+    /// thing, or with some of its words. Sent only when true.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub relaxed: bool,
     /// Set when the query asks for a count or a total, which a page of results
@@ -661,6 +784,7 @@ pub fn route_name(route: &Route) -> &'static str {
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
         (status = 422, description = "Query or pagination outside the documented caps, an unknown mode, or a page past 1 with mode=ask", body = ErrorResponse),
         (status = 503, description = "mode=ask on a deployment where asking in words is unavailable", body = ErrorResponse),
+        (status = 504, description = "The search ran past its time limit", body = ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
 )]
@@ -788,49 +912,26 @@ pub async fn execute_search_with(
     } else {
         parsed.free_text.as_str()
     };
-    // A25-T3: the administrator's synonyms, stop words, boosts and pins. A
-    // snapshot that cannot be read leaves this search untuned.
-    let controls = match crate::controls::load(&state.base.db).await {
-        Ok(controls) => controls,
-        Err(error) => {
-            tracing::warn!(?error, "search: ranking controls unavailable");
-            std::sync::Arc::new(crate::controls::Controls::default())
-        }
-    };
-    let without_stopwords = controls.without_stopwords(text_for_pipeline);
-    let text_for_pipeline = without_stopwords.as_str();
-    let normalized = crate::normalize_ar(text_for_pipeline);
-    let stemmed = crate::project::index_text(text_for_pipeline);
+    let controls = controls_or_none(state).await;
+    let query = PreparedQuery::new(state, &controls, text_for_pipeline).await;
+    let forms = query.forms();
+    let required = in_index_form(&parsed.required_phrases);
+    let excluded = in_index_form(&parsed.excluded_terms);
 
-    // The access map, from cache when this caller has one at this epoch. A
-    // typeahead firing per keystroke must not rebuild it ten times for one
-    // name, and the epoch in the key means a revoked caller cannot reach the
-    // entry they had before the revocation (TODO-020).
-    let access_map = match ACCESS_MAPS.get(ctx).await {
-        Some(cached) => cached,
-        None => {
-            let resolved = attome_security::resolve_all_entity_access_levels(
-                &state.base.db,
-                ctx.user_id,
-                attome_security::RecordAction::Read,
-            )
-            .await?;
-            ACCESS_MAPS.put(ctx, resolved).await
-        }
-    };
+    let (access_map, default_shares) = read_access(state, ctx).await?;
+    // A note or an email is no result of its own. It finds the record it is
+    // about, and only for a caller who may open both. A `type:` filter is about
+    // that record.
+    let limit = options.entities.as_ref();
+    let timeline = TimelineAccess::new(
+        ctx,
+        &access_map,
+        &default_shares,
+        &Among::new(None, limit, controls.off()),
+    );
     // U1: polymorphic child entities are never matchable, including rows an
     // earlier drain indexed before they stopped being indexed.
     let access_map = without_polymorphic_children(access_map);
-
-    let default_shares = attome_security::resolve_default_share_entities(
-        &state.base.db,
-        ctx.user_id,
-        &ctx.team_ids,
-        attome_security::RecordAction::Read
-            .share_capability()
-            .as_i16(),
-    )
-    .await?;
 
     // The fast tier is available here and NOT on the audit paths, for the
     // reason D-357 records: the rows being filtered carry `organization_ref`
@@ -844,99 +945,40 @@ pub async fn execute_search_with(
         }),
     );
 
-    // C10-T1: glossary synonyms widen a full search. A glossary that cannot
-    // be read widens nothing; the search itself goes ahead.
-    let mut synonyms: Vec<String> = match crate::glossary::approved_terms(&state.base.db).await {
-        Ok(terms) => crate::glossary::alternatives(text_for_pipeline, &terms)
-            .iter()
-            .map(|a| crate::project::index_text(a))
-            .filter(|a| !a.trim().is_empty())
-            .collect(),
-        Err(error) => {
-            tracing::warn!(?error, "search: glossary synonyms unavailable");
-            Vec::new()
-        }
-    };
-    // A25-T3: the search synonyms widen it the same way.
-    for alternative in controls.alternatives(&normalized) {
-        let stemmed_alt = crate::project::index_text(&alternative);
-        if !stemmed_alt.trim().is_empty() && !synonyms.contains(&stemmed_alt) {
-            synonyms.push(stemmed_alt);
-        }
-    }
-    let synonyms_used = if explain {
-        synonyms.clone()
-    } else {
-        Vec::new()
-    };
-    let default_country = attome_core::setting_registry()
-        .get("core.default_country")
-        .map(|d| state.settings.load().resolve(d, None, None).0)
-        .and_then(|v| v.as_str().map(str::to_owned))
-        .unwrap_or_default();
-    let phone = crate::corpus::phone_query_key(text_for_pipeline, &default_country);
-    let mut owned_legs = legs_for(
-        &route,
-        &QueryForms {
-            text: text_for_pipeline,
-            normalized: &normalized,
-            stemmed: &stemmed,
-            synonyms: &synonyms,
-            phone: phone.as_deref(),
-        },
-    );
-    let searched = entities_searched(parsed.entity_filter.as_deref(), options.entities.as_ref());
+    let mut owned_legs = legs_for(&route, &forms);
+    let searched = Among::new(parsed.entity_filter.as_deref(), limit, controls.off());
     // N16-T1: a full search of entities set up for it also finds records by
     // meaning. The query is embedded here, before any transaction opens.
     if matches!(route, Route::Hybrid | Route::Aggregation { .. })
-        && let Some(mut leg) = crate::record_vectors::query_leg(state, text_for_pipeline).await
+        && let Some(mut leg) = crate::record_vectors::query_leg(state, forms.text).await
     {
         // It takes the nearest few before anything filters them, so they have
         // to be of the right entities from the start.
-        if let Some(entities) = &searched {
-            leg.entities.retain(|entity| entities.contains(entity));
-        }
+        leg.entities.retain(|entity| searched.has(entity));
         owned_legs.push(Box::new(leg));
     }
-    if let Some(entities) = &searched {
-        owned_legs = owned_legs
-            .into_iter()
-            .map(|leg| -> Box<dyn SqlLeg> {
-                Box::new(Within {
-                    leg,
-                    entities: entities.clone(),
-                })
-            })
-            .collect();
-    }
+    let owned_legs = within(owned_legs, &searched);
     let leg_refs: Vec<&dyn SqlLeg> = owned_legs.iter().map(|l| l.as_ref()).collect();
 
-    // Which of the two equivalent visibility shapes to use (TODO-053). A
-    // share-only caller gets no organization fast tier, so the standard
-    // fragment re-checks the share table once per candidate — tens of thousands
-    // of rows to fill one page, on typeahead too, for exactly the narrowed
-    // users the design protects. The estimate decides *whether* to invert and
-    // never *what* is visible: an eligibility check upstream of it guarantees
-    // the two shapes are equivalent for this caller.
-    let shape = crate::plan_visibility_shape(
-        &state.base.db,
-        &visibility,
-        ctx.user_id,
-        &ctx.team_ids,
-        &ctx.subordinate_user_ids,
-    )
-    .await;
+    let owned_timeline_legs = within(
+        timeline_legs(&route, &forms, &excluded, &timeline),
+        &searched,
+    );
+    let timeline_leg_refs: Vec<&dyn SqlLeg> =
+        owned_timeline_legs.iter().map(|l| l.as_ref()).collect();
 
     let retrieval = Retrieval {
         state,
         ctx,
         visibility: &visibility,
-        shape,
         legs: &leg_refs,
+        timeline: &timeline,
+        timeline_legs: &timeline_leg_refs,
         route: &route,
         ceiling: tuning.ceiling,
-        query: &parsed,
-        entities: searched.as_deref(),
+        required: &required,
+        excluded: &excluded,
+        among: &searched,
     };
     let Found {
         rows: mut fused,
@@ -966,7 +1008,7 @@ pub async fn execute_search_with(
         std::collections::HashMap::new()
     };
     crate::controls::rerank(&mut fused, &controls, weights, &personal);
-    let pins = controls.pins_for(&normalized);
+    let pins = controls.pins_for(forms.normalized);
     if !pins.is_empty() {
         let missing: Vec<crate::controls::FusedRow> = pins
             .iter()
@@ -996,7 +1038,11 @@ pub async fn execute_search_with(
         crate::controls::place_pins(&mut fused, pins, &visible);
     }
 
-    let relaxed = !fused.is_empty() && fused.iter().all(|row| only_close(&row.3));
+    let by_word = word_by_word(forms.text, &leg_refs);
+    let relaxed = !fused.is_empty()
+        && fused
+            .iter()
+            .all(|row| only_close(&row.3) && !has_every_word(&row.3, &by_word));
     let found = fused.len() as u64;
     let facets = if options.facets {
         Some(facets_of(state, &fused).await)
@@ -1025,7 +1071,32 @@ pub async fn execute_search_with(
     // — "these ids are already trusted" — that is correct exactly until someone
     // reuses this read from a path where they are not.
     let display = fetch_display_text(state, ctx, &access_map, &default_shares, &page_rows).await;
-    let pages = document_pages(state, &stemmed, &page_rows).await;
+    let listed: Vec<Listed<'_>> = page_rows
+        .iter()
+        .filter_map(|(record_id, entity, _, matched_legs, _)| {
+            let (title, _) = display.get(&(entity.clone(), *record_id))?;
+            Some(Listed {
+                entity,
+                record_id: *record_id,
+                title: title.as_deref().unwrap_or_default(),
+                by_timeline: matched_legs.iter().any(|leg| in_timeline(leg)),
+            })
+        })
+        .collect();
+    let wanted = Wanted::new(&forms, &query.country);
+    let found_in = Listing {
+        state,
+        ctx,
+        wanted: &wanted,
+        timeline: &timeline,
+        excluded: &excluded,
+        audience,
+    };
+    let mut excerpts: std::collections::HashMap<(String, Uuid), Excerpt> = listed
+        .iter()
+        .map(|result| (result.entity.to_owned(), result.record_id))
+        .zip(crate::passages::find(&found_in, &listed).await)
+        .collect();
 
     let items: Vec<SearchHit> = page_rows
         .into_iter()
@@ -1036,7 +1107,7 @@ pub async fn execute_search_with(
                 let explain = explain.then(|| {
                     let pinned = matched_legs.iter().any(|l| l == "pin")
                         || controls
-                            .pins_for(&normalized)
+                            .pins_for(forms.normalized)
                             .iter()
                             .any(|p| p.record_id == record_id && p.entity == entity_logicalname);
                     let mut parts = crate::explain::parts(
@@ -1047,17 +1118,13 @@ pub async fn execute_search_with(
                         pinned,
                         &matched_legs,
                         &leg_values,
-                        &synonyms_used,
+                        forms.synonyms,
                     );
                     // A pin sets the place, not the score: report the score shown.
                     parts.score = score;
                     parts
                 });
-                let page = if entity_logicalname == crate::corpus::DOCUMENT_ENTITY {
-                    pages.get(&record_id).copied()
-                } else {
-                    None
-                };
+                let Excerpt { passages, page } = excerpts.remove(&key).unwrap_or_default();
                 SearchHit {
                     entity_logicalname,
                     record_id,
@@ -1067,6 +1134,7 @@ pub async fn execute_search_with(
                     matched_legs,
                     explain,
                     page,
+                    passages,
                 }
             },
         )
@@ -1222,19 +1290,48 @@ async fn personal_signals(
     out
 }
 
-/// One search's retrieval: the legs, the statement a phase of them runs in,
+/// `texts` of a query as the index has them. One with no letter or digit in it
+/// asks for nothing.
+fn in_index_form(texts: &[String]) -> Vec<String> {
+    texts
+        .iter()
+        .map(|text| crate::project::index_text(text))
+        .filter(|text| !text.is_empty())
+        .collect()
+}
+
+/// What a search answers with when one of its statements failed. One that ran
+/// out of time is no fault, and says so: whoever asked can ask for less.
+pub fn statement_failed(error: sqlx::Error) -> AppError {
+    // `query_canceled`: PostgreSQL's code for a statement over its time.
+    let out_of_time = attome_db::sqlstate(&error).as_deref() == Some("57014");
+    let classified = attome_db::classify(error);
+    if out_of_time {
+        AppError::QueryTimeout
+    } else {
+        classified
+    }
+}
+
+/// One search's retrieval: the legs, the statements a phase of them runs in,
 /// and every check a record they find has to pass.
 struct Retrieval<'a> {
     state: &'a EngineState,
     ctx: &'a SecurityContext,
     visibility: &'a attome_security::visibility::PolymorphicVisibility<'a>,
-    shape: crate::VisibilityShape,
+    /// Those that look in the records.
     legs: &'a [&'a dyn SqlLeg],
+    /// What the caller may open of what is written about them, and the legs
+    /// that look in it.
+    timeline: &'a TimelineAccess<'a>,
+    timeline_legs: &'a [&'a dyn SqlLeg],
     route: &'a Route,
     ceiling: i64,
-    query: &'a crate::dsl::ParsedQuery,
-    /// [`entities_searched`].
-    entities: Option<&'a [String]>,
+    /// The quoted phrases of the query, in index form.
+    required: &'a [String],
+    /// Its `-excluded` words, in index form.
+    excluded: &'a [String],
+    among: &'a Among,
 }
 
 /// What one phase found.
@@ -1243,10 +1340,20 @@ struct Found {
     /// Best first, and only what may be shown.
     rows: Vec<crate::controls::FusedRow>,
     per_leg: std::collections::BTreeMap<&'static str, Completeness>,
-    /// The statement stopped at its ceiling, so there may be more.
+    /// A statement stopped at a ceiling or failed, so there may be more.
     cut: bool,
-    /// One of its legs found as many records as a leg may list.
+    /// A leg over the records found as many of them as a leg may list.
     leg_full: bool,
+}
+
+impl Found {
+    /// Those of `legs` that are of `phase` could not be asked.
+    fn failed(&mut self, legs: &[&dyn SqlLeg], phase: LegPhase) {
+        for leg in legs.iter().filter(|leg| leg.phase() == phase) {
+            self.per_leg.insert(leg.id(), Completeness::Failed);
+            self.cut = true;
+        }
+    }
 }
 
 impl<'a> Retrieval<'a> {
@@ -1295,54 +1402,111 @@ impl<'a> Retrieval<'a> {
                     ?phase,
                     "search: not all close matches were looked up"
                 );
-                found.per_leg.extend(
-                    legs.iter()
-                        .filter(|leg| leg.phase() == phase)
-                        .map(|leg| (leg.id(), Completeness::Failed)),
-                );
+                found.failed(legs, phase);
+                found.failed(self.timeline_legs, phase);
                 None
             }
         }
     }
 
-    /// Runs the `legs` of `phase` as one statement. None of them, and nothing
-    /// is found.
+    /// Runs the `legs` of `phase` as one statement, and those that look in
+    /// timelines as the next. None of them, and nothing is found.
     ///
     /// Every check that can take a record away is made here, before anyone
     /// asks whether something was found. A match the caller did not ask for or
     /// may not see is no answer, and one that kept the next phase from running
     /// would show that it exists.
     ///
-    /// A statement that finds nothing leaves its transaction in `open` for the
-    /// next one, which most searches for a half-typed word go straight on to.
-    /// One that finds something ends it first: the checks take a connection of
-    /// their own, and waiting for a second one while holding the first is how
-    /// a busy pool locks up.
+    /// Statements that find nothing leave their transaction in `open` for the
+    /// next phase, which most searches for a half-typed word go straight on to.
+    /// When something is found it is ended first: the checks take a connection
+    /// of their own, and waiting for a second one while holding the first is
+    /// how a busy pool locks up.
+    ///
+    /// Timelines hold far more text than records do. When they take too long,
+    /// what the records themselves say is still an answer, and the search says
+    /// that it is not all of it (`degraded`).
     async fn run(
         &self,
         legs: &[&dyn SqlLeg],
         phase: LegPhase,
         open: &mut Option<attome_db::Tx<'a>>,
     ) -> Result<Found, AppError> {
-        let Some(mut qb) = build_phase_with_shape(
-            legs,
-            phase,
-            self.visibility,
-            self.shape,
-            "t.entity_logicalname",
-            "t.record_id",
-            self.ceiling,
-        ) else {
-            return Ok(Found::default());
+        let mut found = Found::default();
+        let Some(statement) = self.statement(legs, phase) else {
+            return Ok(found);
         };
-
         let mut tx = match open.take() {
             Some(tx) => tx,
             None => self.begin().await?,
         };
-        let rows: Vec<crate::controls::FusedRow> = qb
+        if phase == LegPhase::Closest {
+            crate::legs::expect_quick_lookups(&mut tx)
+                .await
+                .map_err(AppError::internal)?;
+        }
+        let counts = self.fetch(&mut tx, statement, phase, &mut found).await?;
+        found.leg_full = any_leg_full(&counts);
+        found.per_leg = interpret_counts(legs, phase, &counts);
+
+        let mut tx = Some(tx);
+        if let Some(statement) = self.statement(self.timeline_legs, phase)
+            && let Some(in_use) = &mut tx
+        {
+            match self.fetch(in_use, statement, phase, &mut found).await {
+                Ok(counts) => {
+                    found
+                        .per_leg
+                        .extend(interpret_counts(self.timeline_legs, phase, &counts));
+                }
+                Err(_) => {
+                    found.failed(self.timeline_legs, phase);
+                    // Nothing more can be asked in it.
+                    tx = None;
+                }
+            }
+        }
+
+        if found.rows.is_empty() {
+            *open = tx;
+            return Ok(found);
+        }
+        if let Some(tx) = tx {
+            attome_db::tx::commit(tx).await?;
+        }
+        let rows = self.admitted(std::mem::take(&mut found.rows)).await;
+        found.rows = self.with_words(rows).await?;
+        Ok(found)
+    }
+
+    /// The statement that runs those of `legs` that are of `phase`, if any.
+    fn statement(
+        &self,
+        legs: &[&dyn SqlLeg],
+        phase: LegPhase,
+    ) -> Option<sqlx::QueryBuilder<'static, sqlx::Postgres>> {
+        build_phase(
+            legs,
+            phase,
+            self.visibility,
+            "t.entity_logicalname",
+            "t.record_id",
+            self.ceiling,
+        )
+    }
+
+    /// Runs one statement, adds what it lists to `found`, and answers with how
+    /// many records each of its legs did.
+    async fn fetch(
+        &self,
+        tx: &mut attome_db::Tx<'a>,
+        mut statement: sqlx::QueryBuilder<'static, sqlx::Postgres>,
+        phase: LegPhase,
+        found: &mut Found,
+    ) -> Result<serde_json::Value, AppError> {
+        let rows: Vec<crate::controls::FusedRow> = statement
             .build_query_as()
-            .fetch_all(&mut *tx)
+            .fetch_all(&mut **tx)
             .await
             .map_err(|error| {
                 tracing::warn!(
@@ -1351,25 +1515,15 @@ impl<'a> Retrieval<'a> {
                     ?phase,
                     "search query failed"
                 );
-                AppError::internal("search failed")
+                statement_failed(error)
             })?;
         // Every row carries the same counts.
-        let Some(counts) = rows.first().map(|row| row.4.clone()) else {
-            *open = Some(tx);
-            return Ok(Found {
-                per_leg: interpret_counts(legs, phase, &serde_json::json!({})),
-                ..Found::default()
-            });
-        };
-        attome_db::tx::commit(tx).await?;
-        let cut = rows.len() as i64 >= self.ceiling;
-        let rows = self.admitted(rows).await;
-        Ok(Found {
-            rows: self.with_words(rows).await?,
-            per_leg: interpret_counts(legs, phase, &counts),
-            cut,
-            leg_full: any_leg_full(&counts),
-        })
+        let counts = rows
+            .first()
+            .map_or_else(|| serde_json::json!({}), |row| row.4.clone());
+        found.cut |= rows.len() as i64 >= self.ceiling || any_leg_full(&counts);
+        add_closest(&mut found.rows, rows);
+        Ok(counts)
     }
 
     /// Begins the transaction the statements run in, which is what keeps their
@@ -1393,7 +1547,7 @@ impl<'a> Retrieval<'a> {
         &self,
         mut rows: Vec<crate::controls::FusedRow>,
     ) -> Vec<crate::controls::FusedRow> {
-        rows.retain(|(_, entity, ..)| self.entities.is_none_or(|only| only.contains(entity)));
+        rows.retain(|(_, entity, ..)| self.among.has(entity));
         // A25-T6: a document is shown only to a caller who can read the record
         // it is attached to.
         let rows = without_hidden_documents(self.state, self.ctx, rows).await;
@@ -1410,6 +1564,11 @@ impl<'a> Retrieval<'a> {
     /// doc). Both are matched as the search itself matches, by word and not by
     /// letters: a phrase is its words together and in order.
     ///
+    /// A phrase can also be in something written about the record, as long as
+    /// that has no excluded word. An excluded word in there is no reason to
+    /// leave the record out: `-cancelled` is about the order, and not about one
+    /// of the fifty emails on it.
+    ///
     /// Reads the whole candidate set, not a page of it: a required phrase must
     /// be able to promote a row from beyond the page cut, and an excluded word
     /// must be able to remove one without leaving a page short. **The
@@ -1424,17 +1583,7 @@ impl<'a> Retrieval<'a> {
         &self,
         mut rows: Vec<crate::controls::FusedRow>,
     ) -> Result<Vec<crate::controls::FusedRow>, AppError> {
-        // One with no letter or digit in it asks for nothing.
-        let in_index_form = |texts: &[String]| -> Vec<String> {
-            texts
-                .iter()
-                .map(|text| crate::project::index_text(text))
-                .filter(|text| !text.is_empty())
-                .collect()
-        };
-        let required = in_index_form(&self.query.required_phrases);
-        let excluded = in_index_form(&self.query.excluded_terms);
-        if rows.is_empty() || (required.is_empty() && excluded.is_empty()) {
+        if rows.is_empty() || (self.required.is_empty() && self.excluded.is_empty()) {
             return Ok(rows);
         }
 
@@ -1445,14 +1594,27 @@ impl<'a> Retrieval<'a> {
         );
         qb.push_bind(ids);
         qb.push("::uuid[])");
-        for phrase in required {
-            qb.push(" AND t.tsv @@ phraseto_tsquery('attome_search', ");
-            qb.push_bind(phrase);
+        for phrase in self.required {
+            qb.push(" AND ( t.tsv @@ phraseto_tsquery('attome_search', ");
+            qb.push_bind(phrase.clone());
             qb.push(")");
+            if !self.timeline.is_empty() {
+                qb.push(
+                    " OR EXISTS ( SELECT 1 FROM record_chunk c \
+                       WHERE c.entity_logicalname = t.entity_logicalname \
+                         AND c.record_id = t.record_id \
+                         AND c.tsv @@ phraseto_tsquery('attome_search', ",
+                );
+                qb.push_bind(phrase.clone());
+                qb.push(")");
+                self.timeline.push(&mut qb, self.excluded);
+                qb.push(" )");
+            }
+            qb.push(" )");
         }
-        for term in excluded {
+        for term in self.excluded {
             qb.push(" AND NOT t.tsv @@ phraseto_tsquery('attome_search', ");
-            qb.push_bind(term);
+            qb.push_bind(term.clone());
             qb.push(")");
         }
         self.visibility
@@ -1464,7 +1626,7 @@ impl<'a> Retrieval<'a> {
             .await
             .map_err(|error| {
                 tracing::warn!(%error, "search: quoted and excluded words were not checked");
-                AppError::internal("search failed")
+                statement_failed(error)
             })?
             .into_iter()
             .collect();
@@ -1473,17 +1635,6 @@ impl<'a> Retrieval<'a> {
     }
 }
 
-/// Fetches `title`/`subtitle` for one page of hits, re-applying visibility.
-///
-/// Keyed by `(entity_logicalname, record_id)` because `record_id` alone is not
-/// unique in the index — the primary key is `(corpus, entity_logicalname,
-/// record_id)`, and two entities can legitimately carry the same record id.
-/// Keying on the id alone would occasionally show one record's title on
-/// another's row, which is both wrong and unreproducible.
-///
-/// A failure here degrades to untitled rows rather than failing the search: the
-/// hits, their order, and their identity are all correct without it, and a
-/// results list that renders is strictly better than an error page.
 /// Drops the polymorphic child entities (`corpus::POLYMORPHIC_CHILD_ENTITIES`)
 /// from a caller's access map. An entity absent from the map excludes its rows
 /// from `PolymorphicVisibility` outright. Clones only when there is something
@@ -1500,6 +1651,17 @@ fn without_polymorphic_children(
     std::sync::Arc::new(filtered)
 }
 
+/// Fetches `title`/`subtitle` for one page of hits, re-applying visibility.
+///
+/// Keyed by `(entity_logicalname, record_id)` because `record_id` alone is not
+/// unique in the index — the primary key is `(corpus, entity_logicalname,
+/// record_id)`, and two entities can legitimately carry the same record id.
+/// Keying on the id alone would occasionally show one record's title on
+/// another's row, which is both wrong and unreproducible.
+///
+/// A failure here degrades to untitled rows rather than failing the search: the
+/// hits, their order, and their identity are all correct without it, and a
+/// results list that renders is strictly better than an error page.
 async fn fetch_display_text(
     state: &EngineState,
     ctx: &SecurityContext,
@@ -2243,6 +2405,42 @@ mod tests {
         assert_eq!(compared(&["R4.vector", "R4.word2"], true), ["R5.word1"]);
         assert_eq!(compared(&["R4.word1", "R4.word2"], false), ["R5.fuzzy"]);
         assert!(compared(&["R4.word1", "R4.word2"], true).is_empty());
+        // One used in a note is used.
+        assert_eq!(compared(&["R4.word1.timeline"], false), ["R5.word2"]);
+    }
+
+    /// Every word of the query, some in the record and the others in what is
+    /// written about it, is all that was asked for. Some of them are not, nor
+    /// is a query of one word, which is looked up as a whole.
+    #[test]
+    fn a_record_and_its_notes_answer_a_query_together() {
+        let has = |query: &str, matched: &[&str]| -> bool {
+            let legs = word_legs(query);
+            let legs: Vec<&dyn SqlLeg> = legs.iter().map(|leg| leg.as_ref()).collect();
+            let matched: Vec<String> = matched.iter().map(|leg| (*leg).to_owned()).collect();
+            has_every_word(&matched, &word_by_word(query, &legs))
+        };
+        assert!(has(
+            "falcon roof leaks",
+            &["R4.word1", "R4.word2.timeline", "R4.word3.timeline"]
+        ));
+        assert!(has("falcon roof", &["R4.word1", "R4.word2", "R4.vector"]));
+        assert!(!has(
+            "falcon roof leaks",
+            &["R4.word1", "R4.word2.timeline"]
+        ));
+        // Spelt alike is not the same word.
+        assert!(!has("falcon roof", &["R4.word1", "R5.word2"]));
+        assert!(!has("falcon", &["R5.word1"]));
+        assert!(!has("falcon", &[]));
+        // The ninth word was not looked up, so nothing is known about it.
+        let all = [
+            "R4.word1", "R4.word2", "R4.word3", "R4.word4", "R4.word5", "R4.word6", "R4.word7",
+            "R4.word8",
+        ];
+        let eight = "falcon roof leaks heron crane badger otter weasel";
+        assert!(has(eight, &all));
+        assert!(!has(&format!("{eight} stoat"), &all));
     }
 
     /// A record both statements found counts for both, and the list stays in
@@ -2269,24 +2467,26 @@ mod tests {
         assert_eq!(fused[0].3, ["R4.vector", "R4.word1"]);
     }
 
-    /// A `type:` filter narrows what the caller is limited to and never widens
-    /// it: one that names another entity leaves nothing to look among.
+    /// A record found by two statements has the leg counts of both, so that
+    /// every leg it lists has its count.
     #[test]
-    fn a_type_filter_stays_within_the_callers_limit() {
-        let limit = std::collections::HashSet::from(["account".to_owned(), "contact".to_owned()]);
-        assert_eq!(entities_searched(None, None), None);
-        assert_eq!(
-            entities_searched(Some("lead"), None),
-            Some(vec!["lead".to_owned()])
+    fn a_record_found_twice_keeps_the_counts_of_both() {
+        let id = Uuid::now_v7();
+        let row = |leg: &str, counts: serde_json::Value| -> crate::controls::FusedRow {
+            (id, "account".into(), 0.5, vec![leg.into()], counts)
+        };
+        let mut fused = vec![row("R3.lexical", serde_json::json!({ "R3.lexical": 2 }))];
+        add_closest(
+            &mut fused,
+            vec![row(
+                "R3.lexical.timeline",
+                serde_json::json!({ "R3.lexical.timeline": 1 }),
+            )],
         );
+        assert_eq!(fused.len(), 1);
         assert_eq!(
-            entities_searched(Some("contact"), Some(&limit)),
-            Some(vec!["contact".to_owned()])
-        );
-        assert_eq!(entities_searched(Some("lead"), Some(&limit)), Some(vec![]));
-        assert_eq!(
-            entities_searched(None, Some(&limit)).map(|e| e.len()),
-            Some(2)
+            fused[0].4,
+            serde_json::json!({ "R3.lexical": 2, "R3.lexical.timeline": 1 })
         );
     }
 

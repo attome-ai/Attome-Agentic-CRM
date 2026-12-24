@@ -158,8 +158,9 @@ pub struct PolicySnapshot {
 /// is *how* a retrieval ranks; this is *when* a session retrieves at all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum KnowledgeRetrievalMode {
-    /// The default. `search.knowledge` and `knowledge.answer` are in the tool
-    /// list and the model decides when to retrieve.
+    /// The default. The model decides when to retrieve: `knowledge.answer` is in
+    /// the tool list, and so is `search.records`, which returns articles beside
+    /// the records, or `search.knowledge` where that one is not.
     #[default]
     ToolInvoked,
     /// Knowledge is retrieved before the first model call of each turn, and

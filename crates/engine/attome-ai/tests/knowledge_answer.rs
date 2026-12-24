@@ -33,6 +33,7 @@ use std::sync::{Arc, Mutex};
 use attome_ai::actions::knowledge::SEARCH_KNOWLEDGE;
 use attome_ai::actions::knowledge_answer::KNOWLEDGE_ANSWER;
 use attome_ai::actions::search_ask::{SEARCH_ANSWER_RECORDS, SEARCH_PARSE_FILTER};
+use attome_ai::actions::search_records::SEARCH_RECORDS;
 use attome_ai::context::ActionContext;
 use attome_ai::execute::{ActionOutcome, Executors, Provenance, dispatch};
 use attome_ai::gate::GateInputs;
@@ -168,7 +169,18 @@ fn test_config(direct_url: &str, base_url: &str, model: &str) -> AppConfig {
     config.inference.generation.base_url = base_url.to_owned();
     config.inference.generation.model = model.to_owned();
     config.inference.generation.request_timeout_secs = 10;
+    config.inference.ai = ai_on();
     config
+}
+
+fn ai_on() -> attome_config::AiEnablement {
+    attome_config::AiEnablement {
+        enabled: true,
+        fields: true,
+        chat: true,
+        semantic_search: true,
+        workflow_nodes: true,
+    }
 }
 
 // SAFETY: see `record_update_field.rs`'s identical `ENV_LOCK`.
@@ -348,13 +360,7 @@ async fn ask(
     ctx: &ActionContext,
     question: &str,
 ) -> Result<ActionOutcome, attome_types::AppError> {
-    let ai = attome_config::AiEnablement {
-        enabled: true,
-        fields: true,
-        chat: true,
-        semantic_search: true,
-        workflow_nodes: true,
-    };
+    let ai = ai_on();
     let inputs = GateInputs {
         licensed: true,
         ai: &ai,
@@ -605,13 +611,7 @@ async fn an_unapproved_model_is_refused_before_the_call() {
 
 /// `search.knowledge` through the shared `dispatch`, as the agent in `ctx`.
 async fn search(state: &EngineState, ctx: &ActionContext, query: &str) -> Value {
-    let ai = attome_config::AiEnablement {
-        enabled: true,
-        fields: true,
-        chat: true,
-        semantic_search: true,
-        workflow_nodes: true,
-    };
+    let ai = ai_on();
     let inputs = GateInputs {
         licensed: true,
         ai: &ai,
@@ -630,6 +630,32 @@ async fn search(state: &EngineState, ctx: &ActionContext, query: &str) -> Value 
     .await
     .expect("dispatch search.knowledge");
     completed(outcome).0
+}
+
+/// An agent that works for a user, in a session of its own.
+async fn agent(
+    state: &EngineState,
+    security: Arc<SecurityContext>,
+    allowed: Option<&[&str]>,
+    policy: attome_ai::session::PolicySnapshot,
+) -> ActionContext {
+    let session = attome_ai::session::start(
+        &state.base.db,
+        &attome_audit::audit_service(state),
+        attome_ai::session::SessionStart {
+            owner_user_id: security.user_id,
+            risk_ceiling: attome_ai::descriptor::RiskTier::Reversible,
+            allowed_action_ids: allowed.map(|ids| ids.iter().map(|id| (*id).to_owned()).collect()),
+            surface: "test",
+            agent_definition_ref: None,
+            integration_system_id: None,
+            tainted: false,
+            policy,
+        },
+    )
+    .await
+    .expect("open an agent session");
+    ActionContext::for_session(security, &session)
 }
 
 /// **D-512 §7: a session's knowledge scope is enforced inside retrieval.**
@@ -657,26 +683,16 @@ async fn a_session_knowledge_scope_is_enforced_before_any_evidence_is_returned()
         (Some(vec![elsewhere, article.source]), true),
         (None, true),
     ] {
-        let session = attome_ai::session::start(
-            &state.base.db,
-            &attome_audit::audit_service(&state),
-            attome_ai::session::SessionStart {
-                owner_user_id: user,
-                risk_ceiling: attome_ai::descriptor::RiskTier::Reversible,
-                allowed_action_ids: None,
-                surface: "test",
-                agent_definition_ref: None,
-                integration_system_id: None,
-                tainted: false,
-                policy: attome_ai::session::PolicySnapshot {
-                    knowledge_source_refs: scope.clone(),
-                    ..attome_ai::session::PolicySnapshot::NONE
-                },
+        let ctx = agent(
+            &state,
+            security_context(user, true),
+            None,
+            attome_ai::session::PolicySnapshot {
+                knowledge_source_refs: scope.clone(),
+                ..attome_ai::session::PolicySnapshot::NONE
             },
         )
-        .await
-        .expect("open a scoped agent session");
-        let ctx = ActionContext::for_session(security_context(user, true), &session);
+        .await;
 
         let calls_before = model.requests().len();
         let (answer, _) = completed(ask(&state, &ctx, &question).await.expect("dispatch"));
@@ -708,12 +724,151 @@ async fn a_session_knowledge_scope_is_enforced_before_any_evidence_is_returned()
     delete_article(&state.base.db, article.item, Some(article.source)).await;
 }
 
+/// How often authors were told that nothing is written about `word`.
+async fn told_to_write_about(state: &EngineState, word: &str) -> i64 {
+    sqlx::query_scalar(
+        "SELECT COALESCE(SUM(hit_count), 0)::bigint FROM knowledge_gap_topic \
+         WHERE normalized_phrase ILIKE '%' || $1 || '%'",
+    )
+    .bind(word)
+    .fetch_one(&state.base.db)
+    .await
+    .expect("count the gaps")
+}
+
+/// An agent has one search to choose, and it brings the articles beside the
+/// records: those it could have found by searching them, and no others. A
+/// person who runs it gets what the search page shows.
+#[tokio::test]
+async fn an_agents_search_brings_the_articles_it_may_read() {
+    use attome_ai::session::{KnowledgeRetrievalMode, PolicySnapshot};
+    let state = skip_if_no_db!(ask_state("http://127.0.0.1:9/v1").await);
+    let db = &state.base.db;
+    let admin = security_context(seed_user(db).await, true);
+    let nobody = security_context(seed_user(db).await, false);
+    let article = seed_article(&state).await;
+    let elsewhere = insert_source(db, &format!("Elsewhere {}", article.token)).await;
+
+    let scope = |sources: &[Uuid]| PolicySnapshot {
+        knowledge_source_refs: Some(sources.to_vec()),
+        ..PolicySnapshot::NONE
+    };
+    let read_before = PolicySnapshot {
+        retrieval_mode: KnowledgeRetrievalMode::PreRetrieved,
+        ..PolicySnapshot::NONE
+    };
+    let open = async |security: &Arc<SecurityContext>,
+                      allowed: Option<&[&str]>,
+                      policy: PolicySnapshot| {
+        agent(&state, Arc::clone(security), allowed, policy).await
+    };
+    let any = open(&admin, None, PolicySnapshot::NONE).await;
+    let here = open(&admin, None, scope(&[elsewhere, article.source])).await;
+    let other = open(&admin, None, scope(&[elsewhere])).await;
+    let stranger = open(&nobody, None, PolicySnapshot::NONE).await;
+    let records_only = open(&admin, Some(&[SEARCH_RECORDS]), PolicySnapshot::NONE).await;
+    let has_them = open(&admin, None, read_before).await;
+    let person = ActionContext::user(Arc::clone(&admin));
+
+    let token = &article.token;
+    let question = format!("When must {token} expense claims be submitted?");
+    let asked = json!({ "query": question });
+    let shown = Some(vec![json!(article.item)]);
+    let none = Some(Vec::new());
+    let cases = [
+        ("any article", &any, asked.clone(), &shown),
+        ("this collection", &here, asked.clone(), &shown),
+        ("another collection", &other, asked.clone(), &none),
+        ("reads no collection", &stranger, asked.clone(), &none),
+        (
+            "may not search articles",
+            &records_only,
+            asked.clone(),
+            &None,
+        ),
+        ("was given them before", &has_them, asked.clone(), &None),
+        ("a person", &person, asked, &None),
+        (
+            "the second page",
+            &any,
+            json!({ "query": question, "page": 2 }),
+            &None,
+        ),
+        (
+            "one type of record",
+            &any,
+            json!({ "query": format!("type:ai_model {question}") }),
+            &None,
+        ),
+        (
+            "a count",
+            &any,
+            json!({ "query": format!("how many {token} expense claims") }),
+            &None,
+        ),
+        // One word of three is no reason to show an article to who looks for a
+        // customer.
+        (
+            "a name",
+            &any,
+            json!({ "query": format!("{token} Harbour Trading") }),
+            &none,
+        ),
+    ];
+    for (what, ctx, args, expected) in cases {
+        let answer = run_action(&state, ctx, SEARCH_RECORDS, args).await;
+        let articles: Option<Vec<Value>> = answer["articles"].as_array().map(|articles| {
+            articles
+                .iter()
+                .map(|article| article["item_id"].clone())
+                .collect()
+        });
+        assert_eq!(&articles, expected, "{what}: {answer}");
+        if expected == &shown {
+            let passage = answer["articles"][0]["passage"]
+                .as_str()
+                .unwrap_or_default();
+            assert!(passage.contains("within 30 days"), "{what}: {answer}");
+        }
+    }
+
+    // A question no article answers: the agent is told how to ask again, and
+    // the authors what is missing. A name nobody wrote about is neither.
+    let missing = unique_word();
+    for (query, told, gaps) in [
+        (format!("{missing} Harbour Trading"), false, 0),
+        (format!("When does the {missing} harbour close?"), true, 1),
+    ] {
+        let answer = run_action(&state, &any, SEARCH_RECORDS, json!({ "query": query })).await;
+        assert_eq!(answer["articles"], json!([]), "{query}: {answer}");
+        let note = answer["note"].as_str().unwrap_or_default();
+        assert_eq!(
+            note.contains("No published article"),
+            told,
+            "{query}: {answer}"
+        );
+        assert_eq!(told_to_write_about(&state, &missing).await, gaps, "{query}");
+    }
+
+    for word in [token, &missing] {
+        let _ = sqlx::query("DELETE FROM knowledge_gap_topic WHERE normalized_phrase ILIKE $1")
+            .bind(format!("%{word}%"))
+            .execute(db)
+            .await;
+    }
+    delete_article(db, article.item, Some(article.source)).await;
+}
+
 // ── A25-T7: asking search in words ─────────────────────────────────────────
 
 /// The state with its entity registry loaded, as a booted server has it:
-/// the parse prompt lists the entities the caller may read from it.
+/// the parse prompt lists the entities the caller may read from it. Licensed
+/// for every module.
 async fn ask_state(base_url: &str) -> Option<EngineState> {
     let state = test_state(base_url, APPROVED_MODEL).await?;
+    state
+        .modules
+        .store(Arc::new(attome_modules::ModuleSet::all()));
     let registry = attome_core::build_registry(&state.base.db)
         .await
         .expect("load the entity registry");
@@ -722,13 +877,7 @@ async fn ask_state(base_url: &str) -> Option<EngineState> {
 }
 
 async fn run_action(state: &EngineState, ctx: &ActionContext, action: &str, args: Value) -> Value {
-    let ai = attome_config::AiEnablement {
-        enabled: true,
-        fields: true,
-        chat: true,
-        semantic_search: true,
-        workflow_nodes: true,
-    };
+    let ai = ai_on();
     let inputs = GateInputs {
         licensed: true,
         ai: &ai,

@@ -92,6 +92,10 @@ pub struct ActionContext {
     /// caller's readable collections before any evidence is returned. `None`
     /// means no narrowing; `Some(vec![])` means no knowledge retrieval.
     pub session_knowledge_source_refs: Option<Vec<Uuid>>,
+    /// Knowledge was retrieved for this session's question before its model was
+    /// first called (D-561 §5), so `search.records` does not look there again.
+    /// Copied off its D-505 snapshot by [`Self::for_session`].
+    pub session_pre_retrieved: bool,
     /// The session's policy token limit, copied off its D-505 snapshot by
     /// [`Self::for_session`]. `budget_guard` applies the lower of it and
     /// `Budget::PER_SESSION_DEFAULT`. `None` keeps the default.
@@ -153,6 +157,7 @@ impl ActionContext {
             agent_session_id: None,
             session_allowed_action_ids: None,
             session_knowledge_source_refs: None,
+            session_pre_retrieved: false,
             session_max_tokens: None,
             approval_request_id: None,
             anonymous_channel: false,
@@ -192,6 +197,7 @@ impl ActionContext {
             agent_session_id: None,
             session_allowed_action_ids: None,
             session_knowledge_source_refs: None,
+            session_pre_retrieved: false,
             session_max_tokens: None,
             approval_request_id: None,
             anonymous_channel: false,
@@ -277,6 +283,8 @@ impl ActionContext {
         ctx.agent_session_id = Some(session.id);
         ctx.session_allowed_action_ids = session.allowed_action_ids.clone();
         ctx.session_knowledge_source_refs = session.policy.knowledge_source_refs.clone();
+        ctx.session_pre_retrieved =
+            session.policy.retrieval_mode == crate::session::KnowledgeRetrievalMode::PreRetrieved;
         ctx.session_max_tokens = session.policy.max_tokens_per_session;
         ctx.anonymous_channel = session.anonymous_channel;
         ctx.session_surface = Some(session.surface.clone());

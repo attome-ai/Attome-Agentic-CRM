@@ -36,6 +36,10 @@
 //! leaves `Pumphouse` in. In a very long document a phrase is found in the
 //! first 16,000 words, as far as PostgreSQL keeps word positions; an excluded
 //! single word is found anywhere.
+//!
+//! A phrase may also be in a note, an email or a task about the record. An
+//! excluded word in one of those takes only that one away and not the record:
+//! `-cancelled` is about the order, not about one of the emails on it.
 
 use attome_core::Filter;
 
@@ -60,7 +64,8 @@ pub struct ParsedQuery {
     /// Quoted spans (`"exact phrase"`). Also folded into `free_text`, so a
     /// phrase still contributes to lexical scoring in the existing legs, and
     /// *additionally* required, its words together and in order, in the
-    /// candidate's title or text — see the module doc.
+    /// candidate's title or text or in something written about it — see the
+    /// module doc.
     pub required_phrases: Vec<String>,
     /// `-word` / `-"phrase"`. Removed from `free_text` entirely (an excluded
     /// term should not itself boost the match) and required *not* to appear
@@ -451,8 +456,8 @@ mod tests {
 
     #[test]
     fn like_metacharacters_survive_as_literal_data() {
-        // `%`/`_` matter to `PrefixLeg`'s escaping, not to this module — the
-        // DSL must simply not choke on or mangle them.
+        // `%`/`_` are ordinary signs, as they are to the legs. The DSL must
+        // simply not choke on or mangle them.
         let parsed = parse("type:acc%ount 50%_off");
         assert!(parsed.free_text.contains("50%_off") || parsed.entity_filter.is_some());
     }

@@ -6,6 +6,8 @@ import type { ApiComponents } from '@attome/base';
 /** `GET /api/v1/search`'s response, straight from the generated contract. */
 export type SearchResponse = ApiComponents['schemas']['SearchResponse'];
 export type SearchHit = ApiComponents['schemas']['SearchHit'];
+/** The text a hit was found by, or a part of it (`SearchPassageComponent` shows it). */
+export type SearchPassage = ApiComponents['schemas']['SearchPassage'];
 export type SearchTotal = ApiComponents['schemas']['Total'];
 
 /** How a hit was found, derived from `matched_legs`. */
@@ -26,14 +28,7 @@ export interface HitGroup {
   bestRank: number;
 }
 
-/**
- * The typed client for the search endpoint (TODO-026).
- *
- * **Nothing here requests highlighting.** `ts_headline` re-parses and re-ranks
- * every returned document server-side, which is affordable on a results page
- * and not on a keystroke. The typeahead shows the stored title and subtitle;
- * highlighting belongs to a full results page if it is ever wanted at all.
- */
+/** The typed client for the search endpoint (TODO-026). */
 @Injectable({ providedIn: 'root' })
 export class SearchService {
   private readonly sdk = inject(SdkService);
@@ -50,7 +45,8 @@ export class SearchService {
  * Which leg found this hit, reduced to something a user can be told.
  *
  * Leg ids are stable (`R1.exact`, `R2.prefix`, `R3.lexical`, `R4.word1`,
- * `R5.fuzzy`) and are matched by prefix rather than equality, so adding
+ * `R5.fuzzy`; `R3.lexical.timeline` for a hit found by a note or an email about
+ * it) and are matched by prefix rather than equality, so adding
  * `R3.lexical_v2` does not silently reclassify every hit as `approximate` —
  * the failure mode of an equality check here is that the UI starts telling
  * users their exact matches are guesses.

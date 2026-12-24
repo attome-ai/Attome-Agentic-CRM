@@ -15,10 +15,10 @@ pub const K: usize = 10;
 use attome_db::DbPool;
 use attome_search::controls::FusedRow;
 use attome_search::eval::GoldenSet;
-use attome_search::legs::fuse::{any_leg_full, build_phase_with_shape};
-use attome_search::legs::set_limits;
+use attome_search::legs::fuse::{any_leg_full, build_phase};
+use attome_search::legs::{expect_quick_lookups, set_limits};
 use attome_search::routes::{QueryForms, add_closest, only_close, spelling_legs};
-use attome_search::{Audience, LegPhase, SqlLeg, VisibilityShape};
+use attome_search::{Audience, LegPhase, SqlLeg};
 use attome_security::rls::FastTierColumns;
 use attome_security::visibility::PolymorphicVisibility;
 use attome_server::security::{AccessLevel, SecurityContext};
@@ -232,14 +232,12 @@ async fn run_phase(
     legs: &[&dyn SqlLeg],
     phase: LegPhase,
     vis: &PolymorphicVisibility<'_>,
-    shape: VisibilityShape,
     query: &str,
 ) -> Vec<FusedRow> {
-    let Some(mut qb) = build_phase_with_shape(
+    let Some(mut qb) = build_phase(
         legs,
         phase,
         vis,
-        shape,
         "t.entity_logicalname",
         "t.record_id",
         CANDIDATE_DEPTH,
@@ -250,25 +248,23 @@ async fn run_phase(
         .await
         .expect("a transaction for the search");
     set_limits(&mut tx, 30_000).await.expect("the limits");
+    if phase == LegPhase::Closest {
+        expect_quick_lookups(&mut tx).await.expect("the cost");
+    }
     qb.build_query_as()
         .fetch_all(&mut *tx)
         .await
-        .unwrap_or_else(|e| panic!("query '{query}', {phase:?} under {shape:?}, failed: {e}"))
+        .unwrap_or_else(|e| panic!("query '{query}', {phase:?}, failed: {e}"))
 }
 
-/// [`run_query`] against an already-built visibility, with an explicit shape.
-///
-/// Takes the visibility rather than building one so a caller can assert its
-/// eligibility first — a test that silently built an ineligible one would
-/// compare two shapes that are not supposed to agree.
-pub async fn run_query_with_shape(
+/// [`run_query`] for a caller whose access is not the usual one.
+pub async fn run_query_as(
     db: &DbPool,
     seeded: &Seeded,
     vis: &PolymorphicVisibility<'_>,
-    shape: VisibilityShape,
     query: &str,
 ) -> Vec<String> {
-    run_rows(db, vis, shape, query)
+    run_rows(db, vis, query)
         .await
         .iter()
         .filter_map(|row| seeded.by_id.get(&row.0).cloned())
@@ -277,23 +273,18 @@ pub async fn run_query_with_shape(
 
 /// Every record a query finds, the filler included, in the order the route
 /// would show them.
-pub async fn run_rows(
-    db: &DbPool,
-    vis: &PolymorphicVisibility<'_>,
-    shape: VisibilityShape,
-    query: &str,
-) -> Vec<FusedRow> {
+pub async fn run_rows(db: &DbPool, vis: &PolymorphicVisibility<'_>, query: &str) -> Vec<FusedRow> {
     let boxed = legs_for(query);
     let legs: Vec<&dyn SqlLeg> = boxed.iter().map(|l| l.as_ref()).collect();
-    let mut found = run_phase(db, &legs, LegPhase::Immediate, vis, shape, query).await;
+    let mut found = run_phase(db, &legs, LegPhase::Immediate, vis, query).await;
     // The route's own rules: what is only close is looked up when no record has
     // the query itself, and after that what may be misspelt.
     if found.iter().all(|row| only_close(&row.3)) {
-        let closest = run_phase(db, &legs, LegPhase::Closest, vis, shape, query).await;
+        let closest = run_phase(db, &legs, LegPhase::Closest, vis, query).await;
         let common_word = closest.first().is_some_and(|row| any_leg_full(&row.4));
         add_closest(&mut found, closest);
         let spelling = spelling_legs(&legs, &found, common_word);
-        let alike = run_phase(db, &spelling, LegPhase::Spelling, vis, shape, query).await;
+        let alike = run_phase(db, &spelling, LegPhase::Spelling, vis, query).await;
         add_closest(&mut found, alike);
     }
     found
@@ -316,5 +307,5 @@ pub async fn run_query(
          the visibility fragment entirely and measures a query the product \
          never executes"
     );
-    run_query_with_shape(db, seeded, &vis, VisibilityShape::PerRow, query).await
+    run_query_as(db, seeded, &vis, query).await
 }

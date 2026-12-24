@@ -23,6 +23,9 @@
 
 pub mod fuse;
 pub mod stage1;
+pub mod timeline;
+
+use std::collections::HashSet;
 
 use attome_security::visibility::PolymorphicVisibility;
 use sqlx::{Postgres, QueryBuilder};
@@ -101,6 +104,12 @@ pub trait SqlLeg: Send + Sync {
         None
     }
 
+    /// Whether its candidates are items that belong to a record, and one record
+    /// can be among them more than once. The best of them then stands for it.
+    fn lists_items(&self) -> bool {
+        false
+    }
+
     /// Pushes this leg's candidate-selecting SQL.
     ///
     /// **The builder arrives with nothing applied and leaves with the leg's
@@ -108,7 +117,54 @@ pub trait SqlLeg: Send + Sync {
     /// this call by [`push_leg`]. A leg that tried to apply its own would be
     /// duplicating an enforcement point, which is the drift invariant I-1
     /// exists to prevent.
+    ///
+    /// Called once for each part of what the caller may see
+    /// ([`PolymorphicVisibility::parts`]).
     fn push_candidates(&self, qb: &mut QueryBuilder<'_, Postgres>);
+}
+
+/// The entities a search looks among.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Among {
+    Only(Vec<String>),
+    /// With none in the list, every entity.
+    AllBut(Vec<String>),
+}
+
+impl Among {
+    /// The entity `named` and those of `limit`, or every one when neither says
+    /// otherwise, without the ones that are `off`. A name outside the limit
+    /// leaves none: naming an entity narrows a search and never widens it. Pure.
+    pub fn new(
+        named: Option<&str>,
+        limit: Option<&HashSet<String>>,
+        off: &HashSet<String>,
+    ) -> Self {
+        let mut only: Vec<String> = match (named, limit) {
+            (None, None) => return Self::AllBut(off.iter().cloned().collect()),
+            (Some(named), None) => vec![named.to_owned()],
+            (named, Some(limit)) => limit
+                .iter()
+                .filter(|entity| named.is_none_or(|named| named == entity.as_str()))
+                .cloned()
+                .collect(),
+        };
+        only.retain(|entity| !off.contains(entity));
+        Self::Only(only)
+    }
+
+    /// Whether `entity` is one of them. Pure.
+    pub fn has(&self, entity: &str) -> bool {
+        match self {
+            Self::Only(entities) => entities.iter().any(|e| e == entity),
+            Self::AllBut(entities) => entities.iter().all(|e| e != entity),
+        }
+    }
+
+    /// Whether every entity is one of them. Pure.
+    pub fn is_everything(&self) -> bool {
+        matches!(self, Self::AllBut(none) if none.is_empty())
+    }
 }
 
 /// A leg that looks among the records of some entities only.
@@ -116,18 +172,18 @@ pub trait SqlLeg: Send + Sync {
 /// The limit is part of the leg and not a filter over what it found, because a
 /// leg stops at its ceiling: records of other entities would take the places
 /// of the ones asked for, and push down the score of those that are left.
-pub struct Within {
-    pub leg: Box<dyn SqlLeg>,
-    pub entities: Vec<String>,
+pub struct Within<'a> {
+    pub leg: Box<dyn SqlLeg + 'a>,
+    pub among: Among,
 }
 
-impl std::fmt::Debug for Within {
+impl std::fmt::Debug for Within<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Within").finish_non_exhaustive()
     }
 }
 
-impl SqlLeg for Within {
+impl SqlLeg for Within<'_> {
     fn id(&self) -> &'static str {
         self.leg.id()
     }
@@ -143,29 +199,73 @@ impl SqlLeg for Within {
     fn second_try_for(&self) -> Option<&'static str> {
         self.leg.second_try_for()
     }
+    fn lists_items(&self) -> bool {
+        self.leg.lists_items()
+    }
     fn push_candidates(&self, qb: &mut QueryBuilder<'_, Postgres>) {
         self.leg.push_candidates(qb);
-        qb.push(" AND t.entity_logicalname = ANY(");
-        qb.push_bind(self.entities.clone());
+        let (compared, entities) = match &self.among {
+            Among::Only(entities) => (" = ANY(", entities),
+            Among::AllBut(entities) => (" <> ALL(", entities),
+        };
+        qb.push(" AND t.entity_logicalname").push(compared);
+        qb.push_bind(entities.clone());
         qb.push("::text[])");
     }
 }
 
-/// Sets what the legs' statements need of the transaction they run in: the time
-/// each of them may take, and how alike two words have to be for `%>` to match
-/// them ([`stage1::SHARED_SPELLING`]). One round trip for both.
+/// Sets what the legs' statements need of the transaction they run in, in one
+/// round trip:
+///
+/// - The time each of them may take.
+/// - How alike two words have to be for `%>` to match them
+///   ([`stage1::SHARED_SPELLING`]).
+/// - That a table is read from its beginning. By default PostgreSQL starts
+///   reading a large one where its last reader stopped. The legs that stop at
+///   their cap ([`SqlLeg::candidate_cap`]) then each read another part of it,
+///   and the same search finds other records each time it runs, so the second
+///   page is not the rest of the first. For the same reason only one process
+///   reads it.
+/// - That each search is planned for its own words and its own caller. After a
+///   few runs on a connection PostgreSQL would keep one plan for all of them,
+///   made for an average word and somebody with an average number of shares.
+/// - That no plan is compiled first. That takes longer than a search does.
 pub async fn set_limits(
     tx: &mut sqlx::PgConnection,
     statement_timeout_ms: i64,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "SELECT set_config('statement_timeout', $1, true), \
-         set_config('pg_trgm.word_similarity_threshold', $2, true)",
+         set_config('pg_trgm.word_similarity_threshold', $2, true), \
+         set_config('synchronize_seqscans', 'off', true), \
+         set_config('max_parallel_workers_per_gather', '0', true), \
+         set_config('plan_cache_mode', 'force_custom_plan', true), \
+         set_config('jit', 'off', true)",
     )
     .bind(statement_timeout_ms.to_string())
     .bind(stage1::SHARED_SPELLING.to_string())
     .execute(tx)
     .await?;
+    Ok(())
+}
+
+/// Sets, for the rest of the transaction, that a row looked up through an index
+/// costs little more than the next row of the table. That is so in memory and
+/// on an SSD; by default PostgreSQL takes it to cost four times as much.
+///
+/// For [`LegPhase::Closest`]. Its legs stop after a small part of the records
+/// that have a word, and only of those they need to know who may open them.
+/// Taking the default, PostgreSQL would read every record there is to know
+/// that, once for each word: a question over 200,000 records took 3 seconds,
+/// and takes a tenth of one.
+///
+/// Not for [`LegPhase::Immediate`]. Its one long list passes over every match
+/// the caller may not open, and for somebody who is kept from most records, one
+/// look-up for each of those is the slow way.
+pub async fn expect_quick_lookups(tx: &mut sqlx::PgConnection) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT set_config('random_page_cost', '1.1', true)")
+        .execute(tx)
+        .await?;
     Ok(())
 }
 
@@ -175,6 +275,11 @@ pub async fn set_limits(
 /// here and not up to the leg: candidates first, then the fragment, so the
 /// fragment always lands inside the leg's own `WHERE` rather than after a
 /// clause the leg happened to close.
+///
+/// The leg looks for each part of what the caller may see with a select of its
+/// own ([`PolymorphicVisibility::parts`]): for somebody who may open a few
+/// records of many, the statement can start from those few and need not read
+/// every record that has the word.
 pub fn push_leg(
     qb: &mut QueryBuilder<'_, Postgres>,
     leg: &dyn SqlLeg,
@@ -182,52 +287,16 @@ pub fn push_leg(
     entity_name_col: &str,
     record_id_col: &str,
 ) {
-    push_leg_with_shape(
-        qb,
-        leg,
-        visibility,
-        VisibilityShape::PerRow,
-        entity_name_col,
-        record_id_col,
-    );
-}
-
-/// Which of the two equivalent visibility shapes a leg is filtered with
-/// (TODO-053).
-///
-/// **Both express the same rule.** This is a planner hint, not a policy choice:
-/// [`ShareSemiJoin`](VisibilityShape::ShareSemiJoin) is only admissible for a
-/// caller whose visibility comes *only* from share rows, which
-/// `PolymorphicVisibility::share_inversion_eligible` decides and debug-asserts.
-/// Selecting it for any other caller narrows what they can see — the safe
-/// direction to fail, and still wrong.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VisibilityShape {
-    /// The standard `EXISTS` per candidate row. Correct for every caller.
-    PerRow,
-    /// Drive from the share table into the text match. Correct only for a
-    /// share-only caller, and dramatically cheaper for one — the per-row form
-    /// re-checks the share table for every candidate the text scan produces,
-    /// which for a narrowed caller is tens of thousands of rows to fill one
-    /// page.
-    ShareSemiJoin,
-}
-
-/// [`push_leg`] with an explicit shape.
-pub fn push_leg_with_shape(
-    qb: &mut QueryBuilder<'_, Postgres>,
-    leg: &dyn SqlLeg,
-    visibility: &PolymorphicVisibility<'_>,
-    shape: VisibilityShape,
-    entity_name_col: &str,
-    record_id_col: &str,
-) {
-    leg.push_candidates(qb);
-    match shape {
-        VisibilityShape::PerRow => visibility.push(qb, entity_name_col, record_id_col),
-        VisibilityShape::ShareSemiJoin => {
-            visibility.push_share_semi_join(qb, entity_name_col, record_id_col)
+    if visibility.is_unfiltered() {
+        leg.push_candidates(qb);
+        return;
+    }
+    for (nth, part) in visibility.parts().into_iter().enumerate() {
+        if nth > 0 {
+            qb.push(" UNION ALL ");
         }
+        leg.push_candidates(qb);
+        visibility.push_part(qb, part, entity_name_col, record_id_col);
     }
 }
 
@@ -237,28 +306,27 @@ pub fn push_leg_with_shape(
 /// *awkward*; this makes it *fail*. A future leg that assembles its own
 /// statement — for a perfectly good reason, in a hurry — still has to pass
 /// this, and the failure message says why rather than leaving the next person
-/// to work out what a missing `EXISTS` meant.
+/// to work out what a missing condition meant.
 pub fn census(
     legs: &[&dyn SqlLeg],
     visibility: &PolymorphicVisibility<'_>,
     entity_name_col: &str,
     record_id_col: &str,
 ) -> Result<(), String> {
+    // Each select of a leg looks for one part and checks that nobody keeps the
+    // caller from a record: this is how that begins. What else a part says is
+    // `PolymorphicVisibility`'s affair, and its tests'.
+    let not_denied = format!(" WHERE s.record_id = {record_id_col} AND ");
+    let selects = visibility.parts().len();
     for leg in legs {
         let mut qb: QueryBuilder<Postgres> = QueryBuilder::new("");
         push_leg(&mut qb, *leg, visibility, entity_name_col, record_id_col);
-        let sql = qb.into_sql();
-        if !sql.contains("m.pos IS NOT NULL") {
+        let found = qb.into_sql().matches(&not_denied).count();
+        if found != selects {
             return Err(format!(
-                "leg '{}' produced SQL with no visibility fragment — it would \
-                 return rows the caller may not see, with no error and no \
-                 failing query",
-                leg.id()
-            ));
-        }
-        if !sql.contains("NOT EXISTS") {
-            return Err(format!(
-                "leg '{}' produced SQL with no deny check",
+                "leg '{}' has {found} of {selects} visibility fragments — it \
+                 would return rows the caller may not see, with no error and \
+                 no failing query",
                 leg.id()
             ));
         }
@@ -300,28 +368,66 @@ mod tests {
         m
     }
 
+    /// How the conditions on a record begin: that it is shared with the caller,
+    /// that its entity is open to them, that nobody keeps them from it.
+    const SHARED: &str = " AND (t.entity_logicalname, t.record_id) IN ( SELECT ";
+    const OPEN: &str = " AND ( t.entity_logicalname = ANY(";
+    const NOT_DENIED: &str = " WHERE s.record_id = t.record_id AND ";
+
+    fn pushed(leg: &dyn SqlLeg, vis: &PolymorphicVisibility<'_>) -> String {
+        let mut qb: QueryBuilder<Postgres> = QueryBuilder::new("");
+        push_leg(&mut qb, leg, vis, "t.entity_logicalname", "t.record_id");
+        qb.into_sql()
+    }
+
     #[test]
     fn a_leg_pushed_through_push_leg_always_carries_visibility() {
         let c = ctx();
         let map = access_map();
         let vis = PolymorphicVisibility::new(&c, &map, &HashSet::new(), None);
+        let sql = pushed(&WellBehavedLeg, &vis);
 
-        let mut qb: QueryBuilder<Postgres> = QueryBuilder::new("");
-        push_leg(
-            &mut qb,
-            &WellBehavedLeg,
+        let shared = sql.find(SHARED).expect("the check of the shares");
+        assert!(sql.contains(" AND NOT EXISTS ( "), "{sql}");
+        assert!(sql.contains(NOT_DENIED), "{sql}");
+        assert!(
+            sql.find("WHERE t.corpus").unwrap() < shared,
+            "the fragment must land inside the leg's own WHERE: {sql}"
+        );
+    }
+
+    /// Somebody who reads every product and only their own accounts: the leg
+    /// looks for each with a select of its own, so that the one for the
+    /// accounts can start from the few that are theirs. Each select checks its
+    /// part and the denials.
+    #[test]
+    fn a_leg_looks_for_each_part_of_what_the_caller_may_see() {
+        let c = ctx();
+        let mut map = access_map();
+        map.insert("product".into(), (Uuid::now_v7(), AccessLevel::Global));
+        let vis = PolymorphicVisibility::new(&c, &map, &HashSet::new(), None);
+        let sql = pushed(&WellBehavedLeg, &vis);
+
+        let selects: Vec<&str> = sql.split(" UNION ALL ").collect();
+        assert_eq!(selects.len(), 2, "{sql}");
+        for select in &selects {
+            assert!(select.starts_with("SELECT record_id FROM search_index t"));
+            assert_eq!(select.matches(NOT_DENIED).count(), 1, "{select}");
+        }
+        for (select, begins) in [(selects[0], [true, false]), (selects[1], [false, true])] {
+            assert_eq!(
+                [SHARED, OPEN].map(|part| select.contains(part)),
+                begins,
+                "{sql}"
+            );
+        }
+        census(
+            &[&WellBehavedLeg],
             &vis,
             "t.entity_logicalname",
             "t.record_id",
-        );
-        let sql = qb.into_sql();
-
-        assert!(sql.contains("m.pos IS NOT NULL"), "{sql}");
-        assert!(sql.contains("NOT EXISTS"), "{sql}");
-        assert!(
-            sql.find("WHERE t.corpus").unwrap() < sql.find("AND EXISTS").unwrap(),
-            "the fragment must land inside the leg's own WHERE: {sql}"
-        );
+        )
+        .expect("both selects are checked");
     }
 
     /// A leg limited to some entities is the same leg in every other way, and
@@ -345,6 +451,9 @@ mod tests {
             fn second_try_for(&self) -> Option<&'static str> {
                 Some("test.light")
             }
+            fn lists_items(&self) -> bool {
+                true
+            }
             fn push_candidates(&self, qb: &mut QueryBuilder<'_, Postgres>) {
                 WellBehavedLeg.push_candidates(qb);
             }
@@ -354,25 +463,62 @@ mod tests {
         let vis = PolymorphicVisibility::new(&c, &map, &HashSet::new(), None);
         let leg = Within {
             leg: Box::new(Heavy),
-            entities: vec!["account'; DROP TABLE x; --".into()],
+            among: Among::Only(vec!["account'; DROP TABLE x; --".into()]),
         };
         assert_eq!(
             (leg.id(), leg.phase(), leg.candidate_cap(), leg.weight()),
             ("test.heavy", LegPhase::Closest, Some(7), 3.0)
         );
         assert_eq!(leg.second_try_for(), Some("test.light"));
+        assert!(leg.lists_items());
         census(&[&leg], &vis, "t.entity_logicalname", "t.record_id")
             .expect("a limited leg carries visibility like any other");
 
-        let mut qb: QueryBuilder<Postgres> = QueryBuilder::new("");
-        push_leg(&mut qb, &leg, &vis, "t.entity_logicalname", "t.record_id");
-        let sql = qb.into_sql();
+        let sql = pushed(&leg, &vis);
         let limit = sql
             .find(" AND t.entity_logicalname = ANY(")
             .expect("the limit");
         assert!(sql.find(" WHERE ").unwrap() < limit, "{sql}");
-        assert!(limit < sql.find(" AND EXISTS").unwrap(), "{sql}");
+        assert!(limit < sql.find(SHARED).unwrap(), "{sql}");
         assert!(!sql.contains("DROP TABLE"), "names are bound: {sql}");
+
+        let but_one = Within {
+            leg: Box::new(WellBehavedLeg),
+            among: Among::AllBut(vec!["account".into()]),
+        };
+        let sql = pushed(&but_one, &vis);
+        assert!(sql.contains(" AND t.entity_logicalname <> ALL("), "{sql}");
+    }
+
+    /// A `type:` filter narrows what the caller is limited to and never widens
+    /// it, and an entity that is out of search is out of every one of them.
+    #[test]
+    fn a_search_looks_among_no_more_than_it_may() {
+        let set = |entities: &[&str]| -> HashSet<String> {
+            entities.iter().map(|entity| (*entity).to_owned()).collect()
+        };
+        let limit = set(&["account", "contact"]);
+        let none = set(&[]);
+        let of = |named, limit| Among::new(named, limit, &none);
+        assert!(of(None, None).is_everything());
+        assert_eq!(of(Some("lead"), None), Among::Only(vec!["lead".into()]));
+        assert_eq!(
+            of(Some("contact"), Some(&limit)),
+            Among::Only(vec!["contact".into()])
+        );
+        assert_eq!(of(Some("lead"), Some(&limit)), Among::Only(vec![]));
+        let both = of(None, Some(&limit));
+        assert!(both.has("account") && both.has("contact") && !both.has("lead"));
+
+        let off = set(&["account"]);
+        let all_but = Among::new(None, None, &off);
+        assert!(!all_but.is_everything());
+        assert!(all_but.has("contact") && !all_but.has("account"));
+        assert_eq!(
+            Among::new(None, Some(&limit), &off),
+            Among::Only(vec!["contact".into()])
+        );
+        assert_eq!(Among::new(Some("account"), None, &off), Among::Only(vec![]));
     }
 
     #[test]
@@ -398,7 +544,7 @@ mod tests {
         WellBehavedLeg.push_candidates(&mut qb);
         let unguarded = qb.into_sql();
         assert!(
-            !unguarded.contains("m.pos IS NOT NULL"),
+            !unguarded.contains(NOT_DENIED),
             "a leg's own candidates carry no fragment — which is exactly why \
              push_leg, not the leg, applies it"
         );

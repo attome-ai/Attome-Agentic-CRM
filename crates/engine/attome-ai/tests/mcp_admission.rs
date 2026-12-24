@@ -691,7 +691,7 @@ async fn a_match_the_agent_may_not_see_changes_nothing_it_is_told() {
     let mut answers = Vec::new();
     for key in ["o-with", "o-without"] {
         let ctx = mcp_ctx(&f, &session, key).await;
-        let mut answer = completed(
+        let answer = completed(
             f.dispatch(
                 &ctx,
                 "search.records",
@@ -711,10 +711,8 @@ async fn a_match_the_agent_may_not_see_changes_nothing_it_is_told() {
             json!([{ "value": f.entity, "count": 1 }]),
             "{key}: {answer}"
         );
-        answer
-            .as_object_mut()
-            .expect("an object")
-            .remove("impression_id");
+        // It differs with every search, and is no use to an agent.
+        assert!(answer.get("impression_id").is_none(), "{key}: {answer}");
         answers.push(answer);
         attome_search::drain::delete_row(f.db(), &other, hidden)
             .await

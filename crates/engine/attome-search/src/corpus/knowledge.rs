@@ -143,7 +143,7 @@ pub fn section_heading_paths(body: &str) -> Vec<Vec<String>> {
     clippy::expect_used,
     reason = "each expect() here guards an invariant its message states"
 )]
-fn split_body(body: &str) -> Vec<String> {
+pub(super) fn split_body(body: &str) -> Vec<String> {
     let mut pieces: Vec<String> = Vec::new();
     let mut current = String::new();
 

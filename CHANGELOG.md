@@ -11,6 +11,11 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - A search that asks for a number (`how many open tickets`) returns the records it matches beside
   `route_hint`; it returned an empty page. `route_hint.tool` is now `query.execute`: `query_records`,
   the name it gave, was never a tool.
+- An agent has one search tool. The tool list, the assistant's and that of `/api/v1/mcp`, has
+  `search.records` and no longer `search.knowledge`, `search.parse_filter` and `search.answer_records`
+  beside it; they still run when they are called by name. A result of `search.records` for an agent has
+  the passages that matched in place of `score`, `matched_legs` and `impression_id`, and published
+  articles in `articles` (`docs/agents.md`).
 - `@attome/xrm/search` and `@attome/xrm/search/omni` no longer export `isRelaxed`. The search answer
   says it itself: `relaxed` is `true` when no record has the whole query and the results are the closest.
 - Configuration has one way in, the changeset engine; the bundle apply path is gone. Removed: `POST /api/v1/admin/metadata/import`, `/api/v1/admin/metadata/bundles*` (ledger, rollback) and the Bundles screen, `attome config diff|rollback`, and `attome promote`'s two-step bundle and draft import. Use `POST /api/v1/admin/metadata/changesets/from-configuration`, `/changesets/apply` and `/changesets/undo`, or `attome promote`, `attome promote undo` and `attome config push`. Packages install through `POST /api/v1/admin/packages/install`; `packages/{id}/uninstall` takes a `backup_ref`. `ChangeKind` `bundle` is now `changeset`.
@@ -44,6 +49,14 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `attome_metric.certify`.
 
 ### Added
+- Search finds a record by what is written about it: its notes and their replies, its emails, calls and
+  messages, its tasks and meetings (`docs/search-builder.md`). Only somebody who may open both the item
+  and the record finds it that way. Items written before are indexed in the background (migration 0422).
+- Every search result shows the text it was found by, with the words to highlight and whether it is from
+  a note, an email or a page of a file (`passages` in `GET /api/v1/search`). The search box and the
+  results page have it under the title.
+- The assistant is given that text with its results, and with them the published knowledge articles that
+  speak of the question, from one search.
 - Arabic for what the product ships with: lists, queries, rules, state models, limits, menu entries and about 600 choice values (`GET /api/v1/schema/{entity}?locale=ar-SA` now returns `options.option_labels` for them). A name or label someone wrote always wins.
 - An applied changeset can be undone: `attome promote undo`, `POST /api/v1/admin/metadata/changesets/undo` and `GET .../changesets/undo/{changeset_id}`. Every apply keeps what it replaced (migration 0420); the undo is a changeset of its own that returns each object member by member, puts back record values that data steps, type changes and field deletes replaced where nobody edited them since, and names what was changed again, what holds data and what stays. Plans show `undo_leaves` for the operations that cannot be taken back whole.
 - A promotion carries forms, pages, flows, workflows, case definitions, data domains, permission sets and role bulk fields, backs up a production target first, and checks the target after the apply (ready, nothing left to change, changed entities readable, customer tests). `docs/promotion.md`.
@@ -1029,6 +1042,16 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - The web app sends a space in what somebody types as a space. It sent a `+`, so a search of more than
   one word found less there than the same search did through the API.
 - A saved search alerts only for a record that has the whole query.
+- An entity's search setting `enabled` takes it out of search. It was kept and never looked at.
+- Somebody who may open only some records of an entity gets their results as fast as anybody else. In a
+  large database their search took seconds, or failed with a `500` (migration 0423, an index). A search
+  for the word that very many titles begin with is faster for everybody, and so is a question.
+- The same search finds the same records each time. With a word that very many records have it found
+  others on every run, so the second page was not the rest of the first.
+- A search that runs out of time answers `504 query_timeout` and no longer `500`, and the search box says
+  that a search failed. It said that there were no matches.
+- A file on a note, or on a reply to one, is read only by somebody who may open the record at the end of
+  that chain. The check stopped at the note.
 - The search index follows a record that only changes its organization or its owner. It kept the old ones
   until the record's text changed, and search checks access by the organization.
 - Uploads work when files are kept on local disk (`storage.backend` `local`, what `attome init` sets up).

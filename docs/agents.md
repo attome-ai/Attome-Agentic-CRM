@@ -136,6 +136,13 @@ agent's tools as one more allow-list and its `limits.daily` as per-day caps.
   (the deleted records you may see, to restore), `record.assign`,
   `record.transitions` and `record.transition` (move a stage or status through the state model; a
   move that needs approval goes to its pending state and asks for it).
+- Searching: `search.records` is the one search tool a model is offered. It finds records by their own
+  text, their files, and the notes, emails, calls and tasks about them (`docs/search-builder.md`), and
+  returns the passages that matched, each with where it is from. Published knowledge articles that
+  speak of the question come beside them, in `articles`, where the session may read articles at all.
+  Everything is checked against what the person may open, and for an outside agent also against the
+  entities it is limited to. `note` says when the results are only close to what was asked, or when
+  the question needs a count (`query.execute`).
 - Many records: `record.bulk.preview` (count, a sample of what changes, problems), then
   `record.bulk.update|delete` (up to 500, run by the bulk engine, approved by a second person) and
   `record.bulk.status` (each record's result). A replayed call never applies twice.
@@ -175,9 +182,10 @@ agent's tools as one more allow-list and its `limits.daily` as per-day caps.
   personal view to save: its name, columns and filters, which may use `@me`, `@my_team`, `@my_unit`,
   `@today`, `@this_month` or `@last_n_days(n)`. It saves nothing. It returns the description and the
   `POST /api/v1/views` body, which is sent only after the person agrees.
-- Searching by question (A25-T7): `search.parse_filter` turns words into a checked filter over one
-  entity; `search.answer_records` answers from the records found, citing only records the person may
-  read.
+- Narrower searches (A25-T7): `search.knowledge` finds passages of articles only,
+  `search.parse_filter` turns words into a checked filter over one entity, and `search.answer_records`
+  answers from the records found, citing only records the person may read. They run for whoever calls
+  them by name, and the tool list leaves them out for a caller who has `search.records`.
 - Timeline (B1-T3): `timeline.summarize` and `timeline.ask` read a record's timeline as the person
   (an MCP agent sees the record's own entries only) and cite the entries they used.
 - Catching up (L7-T8): `changes.since` returns the records created, updated and deleted in an

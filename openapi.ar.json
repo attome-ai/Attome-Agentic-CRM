@@ -139144,6 +139144,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "The search ran past its time limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -243479,6 +243489,26 @@
           }
         }
       },
+      "PassageMark": {
+        "type": "object",
+        "description": "Where a found word stands in a passage, counted as JavaScript counts\n(UTF-16 code units).",
+        "required": [
+          "start",
+          "length"
+        ],
+        "properties": {
+          "length": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "start": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "PasskeyAssertionBody": {
         "type": "object",
         "description": "A passkey assertion: the browser's response to the request options.",
@@ -259277,6 +259307,13 @@
             "format": "int32",
             "description": "A25-T6: for a document, the page of its file (a PDF) the query best\nmatches, one-based, so the file opens there."
           },
+          "passages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchPassage"
+            },
+            "description": "What the record says that it was found by: from its fields, its file, or\na note, an email or a task about it that the caller may open. For\n`human` at most one, and none when the title says it all. For `agent`\nup to three, longer, so that it can answer from them."
+          },
           "record_id": {
             "type": "string",
             "format": "uuid"
@@ -259321,6 +259358,71 @@
           "rows": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "SearchPassage": {
+        "type": "object",
+        "description": "A piece of the text that a result was found by, or, for a model, of what the\nrecord says.",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "field": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The field of the record it is from. Absent for a file, a note, an email\nor a task."
+          },
+          "marks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PassageMark"
+            },
+            "description": "The words of the query in `text`, for `human` only."
+          },
+          "page": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The page of the file it is on, one-based, for a PDF."
+          },
+          "source_entity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is from when that is not the record itself but something\nwritten about it: `note`, `note_reply`, `communication` (an email, a\ncall, a message) or `activity` (a task, a meeting)."
+          },
+          "source_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The id of that note, email or task."
+          },
+          "source_kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The channel of a communication (`email`, `call`) or the type of an\nactivity (`task`, `meeting`)."
+          },
+          "text": {
+            "type": "string",
+            "description": "On one line, with `…` where something was left out. The passage of a\nnote or an email begins with its title."
+          },
+          "written_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When that note, email or task was written."
           }
         }
       },
@@ -259491,7 +259593,7 @@
           },
           "relaxed": {
             "type": "boolean",
-            "description": "Nothing found has every word of the query, so these are only the\nclosest: spelled alike, about the same thing, or with some of its\nwords. Sent only when true."
+            "description": "Nothing found has every word of the query, not even with what is written\nabout it, so these are only the closest: spelled alike, about the same\nthing, or with some of its words. Sent only when true."
           },
           "route": {
             "type": "string",

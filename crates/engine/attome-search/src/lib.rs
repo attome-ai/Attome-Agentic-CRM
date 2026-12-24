@@ -56,6 +56,8 @@ pub mod knowledge_index;
 pub mod lang;
 pub mod legs;
 pub mod metrics;
+/// The piece of text that shows why a record was found.
+pub mod passages;
 pub mod project;
 /// A25-T8: zero-result and refinement rates from the impression log.
 pub mod quality;
@@ -68,7 +70,6 @@ pub mod router;
 pub mod routes;
 pub mod saved_search;
 pub mod scheduler;
-pub mod share_plan;
 pub mod similar;
 pub mod suggest;
 pub mod telemetry;
@@ -100,9 +101,9 @@ pub use graph::{
     TraverseResponse as GraphTraverseResponse, traverse as graph_traverse,
 };
 pub use knowledge::{
-    DEFAULT_SEMANTIC_NEIGHBOR_LIMIT, KnowledgeCitation, KnowledgeHit, KnowledgeVisibility,
-    LifecycleFilter, RetrievalMode, search_knowledge, search_knowledge_recorded,
-    search_knowledge_with, semantic_neighbors, stale_by_source_id,
+    ArticlesBeside, DEFAULT_SEMANTIC_NEIGHBOR_LIMIT, KnowledgeCitation, KnowledgeHit,
+    KnowledgeVisibility, LifecycleFilter, RetrievalMode, articles_beside_records, search_knowledge,
+    search_knowledge_recorded, search_knowledge_with, semantic_neighbors, stale_by_source_id,
 };
 pub use knowledge_index::{
     ReindexStats, backfill_missing as backfill_knowledge_chunks, reindex_item, remove_item_chunks,
@@ -110,14 +111,14 @@ pub use knowledge_index::{
 pub use lang::{normalize_ar, stem_ar, stem_en};
 pub use legs::fuse::{FusedOutcome, build_phase, interpret_counts};
 pub use legs::stage1::{ExactKeyLeg, FuzzyLeg, LexicalLeg, PrefixLeg};
-pub use legs::{Completeness, LegPhase, SqlLeg, VisibilityShape, census, push_leg};
+pub use legs::{Completeness, LegPhase, SqlLeg, census, push_leg};
+pub use passages::{PassageMark, SearchPassage};
 pub use project::{ProjectedRow, TEXT_VERSION, TSV_SQL, content_hash, index_text, project};
 pub use ranking::{Candidate, FeatureVector, LinearRanker, Ranker, RankingSignal, extract_all};
 pub use router::{Audience, Route, RouteHint, Tuning, route};
 pub use routes::{SearchHit, SearchResponse, Total, execute_search};
 pub use saved_search::{AlertSweepStats, sweep_alerts};
 pub use scheduler::{DRAIN_INTERVAL, drain_tick, run_drain_loop};
-pub use share_plan::{SHARE_INVERSION_MAX, plan_visibility_shape};
 pub use suggest::{
     RefreshStats, SuggestResponse, Suggestion, refresh as refresh_suggestions, serve as suggest,
 };

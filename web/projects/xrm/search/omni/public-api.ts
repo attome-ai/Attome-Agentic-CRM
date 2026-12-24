@@ -7,6 +7,7 @@
 // `@attome/xrm/search` re-exports everything here, so its public API is
 // unchanged.
 export { SearchService, matchQuality, groupHits, formatTotal } from './search.service';
-export type { SearchResponse, SearchHit, SearchTotal, MatchQuality, HitGroup } from './search.service';
+export type { SearchResponse, SearchHit, SearchPassage, SearchTotal, MatchQuality, HitGroup } from './search.service';
 export { OmniSearchComponent, DEBOUNCE_MS, MIN_QUERY_LENGTH } from './omni-search/omni-search.component';
 export type { OmniSelection } from './omni-search/omni-search.component';
+export { SearchPassageComponent } from './search-passage/search-passage.component';

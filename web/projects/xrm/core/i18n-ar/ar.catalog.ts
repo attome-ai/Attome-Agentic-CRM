@@ -1956,6 +1956,11 @@ export const xrmAr = {
     relaxed: 'لا توجد نتيجة تضم كل الكلمات التي كتبتها. هذه أقرب النتائج.',
     degraded: 'قد تكون بعض النتائج مفقودة؛ لم يكتمل جزء من البحث.',
     searching: 'جاري البحث…', noMatches: 'لا توجد تطابقات.', untitled: '(بدون عنوان)',
+    failed: 'لم يكتمل البحث. حاول مرة أخرى.',
+    source: {
+      note: 'ملاحظة', reply: 'رد', email: 'بريد إلكتروني', call: 'مكالمة', message: 'رسالة',
+      task: 'مهمة', meeting: 'اجتماع', visit: 'زيارة', activity: 'نشاط', page: 'صفحة {page}',
+    },
   },
   searchPage: {
     title: 'البحث', query: 'عبارة البحث', placeholder: 'ابحث في السجلات، أو اسأل بكلماتك…',

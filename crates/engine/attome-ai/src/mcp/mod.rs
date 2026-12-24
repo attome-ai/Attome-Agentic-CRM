@@ -849,7 +849,7 @@ pub(crate) fn search_tools(tools: &[Value], query: &str) -> Vec<Value> {
         .collect()
 }
 
-/// Every tool this caller may use, rendered for MCP.
+/// Every tool offered to this caller, rendered for MCP.
 async fn visible_tools(
     state: &EngineState,
     action_ctx: &crate::context::ActionContext,
@@ -865,8 +865,9 @@ async fn visible_tools(
         external_effects_enabled: state.base.config.security.external_effects_enabled,
     };
 
-    crate::engine::REGISTRY
-        .visible_to(action_ctx, &inputs)
+    let visible = crate::engine::REGISTRY.visible_to(action_ctx, &inputs);
+    crate::actions::search_records::offered(visible)
+        .into_iter()
         .map(|descriptor| {
             json!({
                 "name": descriptor.id.as_str(),

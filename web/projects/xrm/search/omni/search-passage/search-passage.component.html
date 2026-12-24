@@ -1,0 +1,10 @@
+@if (source(); as key) {
+  <bdi class="passage__source">
+    {{ key | translate: { page: passage().page } }}
+    @if (passage().written_at; as at) {
+      <span>· {{ at | localDate: day }}</span>
+    }
+  </bdi>&ngsp;
+}
+<!-- On one line: a space between two pieces would be a space in the text. -->
+@for (piece of pieces(); track $index) {@if (piece.found) {<mark>{{ piece.text }}</mark>} @else {<span>{{ piece.text }}</span>}}

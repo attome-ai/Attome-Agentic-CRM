@@ -3,7 +3,7 @@ import { RouterLink } from '@angular/router';
 import { LangService, TranslatePipe } from '@attome/base';
 import type { ApiError } from '@attome/base';
 import { entityFormRoute } from '@attome/xrm/core/entity';
-import { groupHits } from '@attome/xrm/search/omni';
+import { SearchPassageComponent, groupHits } from '@attome/xrm/search/omni';
 import type { HitGroup } from '@attome/xrm/search/omni';
 import {
   AskResult,
@@ -58,7 +58,8 @@ export function pushRecent(recent: string[], q: string): string[] {
 }
 
 /**
- * The search page (A25-T11): results grouped by entity with counts, the
+ * The search page (A25-T11): results grouped by entity with counts, each with
+ * the text it was found by, the
  * facet sidebar (entity filters the search; owner and month show counts),
  * the "ask" mode with its parsed filter and direct answer, explanations for
  * builders, recent searches, and saving a search with an alert.
@@ -67,7 +68,7 @@ export function pushRecent(recent: string[], q: string): string[] {
   selector: 'xrm-search-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslatePipe],
+  imports: [RouterLink, SearchPassageComponent, TranslatePipe],
   templateUrl: './search-page.component.html',
   styleUrls: ['./search-page.component.css'],
 })

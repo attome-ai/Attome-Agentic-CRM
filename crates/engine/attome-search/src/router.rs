@@ -10,9 +10,10 @@
 //!
 //! **`Audience` tunes; it never re-routes to a different enforcement path.**
 //! This is the load-bearing distinction of the whole file. An agent and a human
-//! get different ceilings and different snippet policies — and the *same*
-//! permission predicate, the *same* indexes, the *same* normalization, and the
-//! *same* set of retrieval strategies. §5.4 puts it as
+//! get different ceilings and are shown more or less of the text
+//! ([`crate::passages`]) — and the *same* permission predicate, the *same*
+//! indexes, the *same* normalization, and the *same* set of retrieval
+//! strategies. §5.4 puts it as
 //! "one implementation, two tunings". Anything that let `Audience` reach the
 //! predicate would be a second enforcement path, which is invariant I-1's
 //! whole subject.
@@ -79,25 +80,19 @@ pub struct Tuning {
     pub ceiling: i64,
     /// How many to return.
     pub limit: i64,
-    /// Whether to build `ts_headline` snippets. Off for typeahead — snippet
-    /// generation re-parses the document, which is the most expensive thing on
-    /// a per-keystroke path.
-    pub snippets: bool,
 }
 
 impl Audience {
     pub fn tuning(self, route: &Route) -> Tuning {
         match (self, route) {
-            // Typeahead: small, fast, no snippets. The user is still typing.
+            // Typeahead: small and fast. The user is still typing.
             (Audience::Human, Route::NameLookup) => Tuning {
                 ceiling: 200,
                 limit: 10,
-                snippets: false,
             },
             (Audience::Human, _) => Tuning {
                 ceiling: 500,
                 limit: 25,
-                snippets: true,
             },
             // An agent gets fewer results. Handing a model twenty-five
             // weakly-matching rows is how a confident wrong answer gets built
@@ -105,7 +100,6 @@ impl Audience {
             (Audience::Agent, _) => Tuning {
                 ceiling: 200,
                 limit: 8,
-                snippets: false,
             },
         }
     }
@@ -347,10 +341,9 @@ mod tests {
         assert_eq!(route("   ", Audience::Agent), Route::Hybrid);
     }
 
-    /// **Audience never reaches the enforcement path.** It selects ceilings,
-    /// limits, and snippet policy — nothing that could change which rows a
-    /// caller may see. This test is the guard on §5.4's "one implementation,
-    /// two tunings".
+    /// **Audience never reaches the enforcement path.** It selects ceilings and
+    /// limits — nothing that could change which rows a caller may see. This
+    /// test is the guard on §5.4's "one implementation, two tunings".
     #[test]
     fn audience_selects_only_tuning() {
         let route = Route::Hybrid;
@@ -364,7 +357,6 @@ mod tests {
         let Tuning {
             ceiling: _,
             limit: _,
-            snippets: _,
         } = agent;
     }
 
@@ -375,20 +367,15 @@ mod tests {
     fn the_agent_tuning_is_narrower() {
         let t = Audience::Agent.tuning(&Route::Hybrid);
         assert!(t.limit <= 10, "an agent gets few, good results");
-        assert!(
-            !t.snippets,
-            "an agent reads the text, not a highlighted excerpt"
-        );
     }
 
-    /// Typeahead builds no snippets. `ts_headline` re-parses the document,
-    /// which is the most expensive thing that could sit on a per-keystroke
-    /// path.
+    /// Typeahead carries less into ranking than a search that was typed out.
     #[test]
-    fn typeahead_builds_no_snippets() {
-        let t = Audience::Human.tuning(&Route::NameLookup);
-        assert!(!t.snippets);
-        assert!(t.limit <= 10);
+    fn typeahead_is_narrower_than_a_full_search() {
+        let typing = Audience::Human.tuning(&Route::NameLookup);
+        let typed = Audience::Human.tuning(&Route::Hybrid);
+        assert!(typing.ceiling < typed.ceiling);
+        assert!(typing.limit <= 10);
     }
 
     /// **TODO-052(c): planted instructions must not alter tool selection.**

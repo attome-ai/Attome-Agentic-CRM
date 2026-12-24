@@ -161,6 +161,44 @@ fn split_words(normalized: &str) -> Vec<String> {
     words
 }
 
+/// Where the words of a text stand in it as it is written, cut where
+/// [`index_text`] cuts them. `index_text` of one of them is the word the index
+/// has for it, so a word that was found can be shown in its place.
+pub(crate) fn written_words(text: &str) -> Vec<std::ops::Range<usize>> {
+    let mut words = Vec::new();
+    let mut start = None;
+    // As in `split_words`, whose `s` of a possessive is no word either.
+    let mut possessive = false;
+    for (at, ch) in text
+        .char_indices()
+        .chain(std::iter::once((text.len(), ' ')))
+    {
+        if !ends_word(ch) {
+            if start.is_none() && ch.is_alphanumeric() {
+                start = Some(at);
+            }
+            continue;
+        }
+        let word = start.take().map(|from| from..at);
+        let ended = word.is_some();
+        words.extend(word.filter(|w| !(possessive && text[w.clone()].eq_ignore_ascii_case("s"))));
+        possessive = ended && matches!(ch, '\'' | '\u{2019}');
+    }
+    words
+}
+
+/// Whether the index ends a word at `ch`, a character of a text as it is
+/// written. A vowel sign or a letter stretched for looks (`\u{0640}`) is no
+/// letter to everyone, but [`normalize_ar`] takes it out of its word.
+fn ends_word(ch: char) -> bool {
+    if ch.is_ascii() {
+        return !ch.is_ascii_alphanumeric();
+    }
+    !ch.is_alphanumeric()
+        && !is_invisible(ch)
+        && (ch.is_whitespace() || !normalize_ar(ch.encode_utf8(&mut [0; 4])).is_empty())
+}
+
 /// A character that prints nothing and is no gap between words: a combining
 /// accent, a zero-width space or joiner, a text direction mark, a soft
 /// hyphen. Text copied from a document or a right-to-left page carries them
@@ -288,6 +326,39 @@ mod tests {
         );
         assert_ne!(a.content_hash, different.content_hash);
         assert_eq!(a.content_hash.len(), CONTENT_HASH_LEN);
+    }
+
+    /// A word that is marked in a text is the word that was found in it, so
+    /// both have to be cut at the same places, whatever is written.
+    #[test]
+    fn words_stand_where_the_index_cuts_them() {
+        for text in [
+            "",
+            "  ",
+            "The compressor trips after ten minutes.",
+            "Depot BH-204, Hidd (gate 3)",
+            "Levi's jeans, James\u{2019} shoes and Acme's",
+            "'s it's S's",
+            "m.ali@example.com or +1 202-555-0142",
+            "scanners/printers — labels…",
+            "caf\u{e9} cafe\u{301} \u{200f}right\u{200f} soft\u{ad}ware",
+            "مُحَمَّد الخليفة، مديرُ المبيعات",
+            "شـــركة الخليج للتجارة ١٢٣؟",
+            "العقد رقم CR-90017/3 مع Gulf Falcon",
+            "\u{0640}\u{0640} \u{064b} 🙂 ok",
+            "one\u{a0}two\ttab\nline",
+        ] {
+            let one_by_one: Vec<String> = written_words(text)
+                .into_iter()
+                .map(|word| index_text(&text[word]))
+                // Of a word with no letter in it nothing is left.
+                .filter(|word| !word.is_empty())
+                .collect();
+            assert_eq!(one_by_one.join(" "), index_text(text), "{text:?}");
+        }
+        let text = "Is Levi's roof (north) leaking?";
+        let words: Vec<&str> = written_words(text).into_iter().map(|w| &text[w]).collect();
+        assert_eq!(words, ["Is", "Levi", "roof", "north", "leaking"]);
     }
 
     /// Field boundaries are hashed. Without a length prefix, moving a

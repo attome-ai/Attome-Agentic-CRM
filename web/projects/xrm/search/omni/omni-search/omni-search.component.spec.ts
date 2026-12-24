@@ -135,6 +135,32 @@ describe('OmniSearchComponent', () => {
     expect(ctx.component.searching()).toBe(false);
   });
 
+  it('says that a search failed, and not that there is nothing', () => {
+    const said = () => {
+      ctx.fixture.detectChanges();
+      return (ctx.fixture.nativeElement as HTMLElement).querySelector('.omni__footer')?.textContent?.trim();
+    };
+    ctx.api.responder = () => throwError(() => new Error('boom'));
+    ctx.component.onInput('zenith');
+    vi.advanceTimersByTime(DEBOUNCE_MS);
+    expect(said()).toBe('omniSearch.failed');
+
+    ctx.api.responder = () => of(response({ items: [], total: { kind: 'exact', value: 0 } }));
+    ctx.component.onInput('zenith pumps');
+    vi.advanceTimersByTime(DEBOUNCE_MS);
+    expect(said()).toBe('omniSearch.noMatches');
+  });
+
+  it('stays closed when the answer comes after the box was cleared', () => {
+    const slow = new Subject<SearchResponse>();
+    ctx.api.responder = () => slow.asObservable();
+    ctx.component.onInput('acme');
+    vi.advanceTimersByTime(DEBOUNCE_MS);
+    ctx.component.onInput('');
+    slow.next(response());
+    expect(ctx.component.open()).toBe(false);
+  });
+
   it('closes the panel immediately when the box is cleared, without waiting a debounce', () => {
     ctx.component.onInput('acme');
     vi.advanceTimersByTime(DEBOUNCE_MS);
@@ -171,6 +197,29 @@ describe('OmniSearchComponent', () => {
     const text = (ctx.fixture.nativeElement as HTMLElement).textContent ?? '';
     // The LangService stub echoes catalog keys, so the notice renders its key.
     expect(text).toContain('omniSearch.degraded');
+  });
+
+  it('shows under a title the text the record was found by', () => {
+    ctx.api.responder = () =>
+      of(
+        response({
+          items: [
+            hit({
+              title: 'Gulf Falcon Logistics',
+              passages: [{ text: 'The roof leaked.', marks: [{ start: 4, length: 4 }], source_entity: 'note' }],
+            }),
+            hit({ title: 'Roof Repairs LLC' }),
+          ],
+        }),
+      );
+    ctx.component.onInput('roof');
+    vi.advanceTimersByTime(DEBOUNCE_MS);
+    ctx.fixture.detectChanges();
+    const options = Array.from((ctx.fixture.nativeElement as HTMLElement).querySelectorAll('[role="option"]'));
+    expect(options[0].querySelector('xrm-search-passage')?.textContent).toContain('The roof leaked.');
+    expect(options[0].querySelector('mark')?.textContent).toBe('roof');
+    // Its title says it already, so the server sent nothing more.
+    expect(options[1].querySelector('xrm-search-passage')).toBeNull();
   });
 
   describe('keyboard navigation', () => {
@@ -270,6 +319,7 @@ describe('search helpers', () => {
     // their exact matches are guesses.
     expect(matchQuality(hit({ matched_legs: ['R3.lexical_v2'] }))).toBe('lexical');
     expect(matchQuality(hit({ matched_legs: ['R1.exact', 'R5.fuzzy'] }))).toBe('exact');
+    expect(matchQuality(hit({ matched_legs: ['R3.lexical.timeline'] }))).toBe('lexical');
     expect(matchQuality(hit({ matched_legs: ['R4.word1'] }))).toBe('approximate');
     expect(matchQuality(hit({ matched_legs: ['R5.word2'] }))).toBe('approximate');
     expect(matchQuality(hit({ matched_legs: ['R5.fuzzy'] }))).toBe('approximate');

@@ -165,6 +165,20 @@ async fn a_question_finds_the_record_it_is_about_and_says_it_is_only_close() {
     assert_eq!(shown(&f, &result), vec![id], "{result}");
     assert!(result.get("relaxed").is_none(), "{result}");
     assert!(result.get("note").is_none(), "{result}");
+
+    // So it is when the question has only words of grammar beside them.
+    let ctx = f.agent_ctx("s-7").await;
+    let result = completed(
+        f.dispatch(
+            &ctx,
+            "search.records",
+            json!({"query": format!("who has the {word} scanners")}),
+        )
+        .await
+        .expect("dispatch"),
+    );
+    assert_eq!(shown(&f, &result).first(), Some(&id), "{result}");
+    assert!(result.get("relaxed").is_none(), "{result}");
 }
 
 /// The route's own validation, not a looser copy: an empty query and a page

@@ -3543,7 +3543,8 @@ async fn pre_retrieved_retrieves_before_the_first_model_call_and_hides_the_tools
 }
 
 /// **Row A-61.** `ToolInvoked`: no pre-retrieval — the first request carries
-/// no passage — and the retrieval tools are offered.
+/// no passage — and the retrieval tools are offered: the one search, which has
+/// the articles too, and the answer from them.
 #[tokio::test]
 async fn tool_invoked_offers_the_tools_and_does_not_pre_retrieve() {
     use attome_ai::session::KnowledgeRetrievalMode::ToolInvoked;
@@ -3558,7 +3559,19 @@ async fn tool_invoked_offers_the_tools_and_does_not_pre_retrieve() {
         "no passage before the model asks"
     );
     let tools = offered_tools(first);
-    assert!(tools.iter().any(|t| t == "search.knowledge"), "{tools:?}");
+    for (tool, offered) in [
+        ("search.records", true),
+        ("knowledge.answer", true),
+        ("search.knowledge", false),
+        ("search.parse_filter", false),
+        ("search.answer_records", false),
+    ] {
+        assert_eq!(
+            tools.iter().any(|t| t == tool),
+            offered,
+            "{tool}: {tools:?}"
+        );
+    }
     assert!(pre_retrievals(&f).await.is_empty());
 }
 

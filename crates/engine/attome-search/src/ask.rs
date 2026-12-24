@@ -202,6 +202,7 @@ async fn run_filter(
                 matched_legs: vec!["ask".to_owned()],
                 explain: None,
                 page: None,
+                passages: Vec::new(),
             })
         })
         .collect();

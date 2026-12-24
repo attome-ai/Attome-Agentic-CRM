@@ -9,6 +9,10 @@
 //!   legs run, unless every word of the query is one.
 //! - **Entity boost** (`search_entity_setting.boost`): multiplies the fused
 //!   score of that entity's results. The default 1 changes nothing.
+//! - **Entities out of search** (`search_entity_setting.enabled` off): neither
+//!   found nor, for a kind of item that is written about a record (a note, an
+//!   email), a reason to find the record. This is about what is worth
+//!   searching. What somebody may see is up to their access.
 //! - **Pins** (`search_pin`): a record placed at a position for one
 //!   normalised query. A pin is placed only when the caller may read the
 //!   record: a pinned record already in the results passed the filter with
@@ -20,7 +24,7 @@
 //!   deployment turns them on. Ownership only ranks what the caller can
 //!   already see; it never admits a record (D-357 ruling 2).
 //!
-//! The synonym, stop word, boost and pin tables are read once per process
+//! The synonym, stop word, entity and pin tables are read once per process
 //! into one snapshot, kept [`CONTROLS_TTL_SECS`]: its source of truth is
 //! PostgreSQL, a writer drops it with [`invalidate`] on its own node and
 //! other nodes wait for the TTL, a failed load is logged and leaves the
@@ -73,6 +77,7 @@ pub struct Controls {
     synonyms: Vec<Vec<String>>,
     stopwords: HashSet<String>,
     boosts: HashMap<String, f64>,
+    off: HashSet<String>,
     pins: HashMap<String, Vec<Pin>>,
 }
 
@@ -134,8 +139,20 @@ impl Controls {
             synonyms,
             stopwords,
             boosts,
+            off: HashSet::new(),
             pins: by_query,
         }
+    }
+
+    /// The same, with the entities `off` out of search. Pure.
+    pub fn without_entities(mut self, off: impl IntoIterator<Item = String>) -> Self {
+        self.off = off.into_iter().collect();
+        self
+    }
+
+    /// The entities that are out of search. Pure.
+    pub fn off(&self) -> &HashSet<String> {
+        &self.off
     }
 
     /// `text` without its stop words, or `text` itself when every word is
@@ -210,8 +227,9 @@ pub async fn load(db: &DbPool) -> Result<Arc<Controls>, AppError> {
         .fetch_all(db)
         .await
         .map_err(AppError::internal)?;
-    let boosts: Vec<(String, f32)> = sqlx::query_as(
-        "SELECT entity_logicalname, boost FROM search_entity_setting WHERE boost <> 1",
+    let entities: Vec<(String, f32, bool)> = sqlx::query_as(
+        "SELECT entity_logicalname, boost, enabled FROM search_entity_setting \
+          WHERE boost <> 1 OR NOT enabled",
     )
     .fetch_all(db)
     .await
@@ -222,12 +240,16 @@ pub async fn load(db: &DbPool) -> Result<Arc<Controls>, AppError> {
     .fetch_all(db)
     .await
     .map_err(AppError::internal)?;
-    let controls = Arc::new(Controls::from_rows(
-        synonyms,
-        stopwords,
-        boosts.into_iter().map(|(e, b)| (e, f64::from(b))).collect(),
-        pins,
-    ));
+    let boosts = entities
+        .iter()
+        .map(|(entity, boost, _)| (entity.clone(), f64::from(*boost)))
+        .collect();
+    let off = entities
+        .into_iter()
+        .filter(|(_, _, enabled)| !enabled)
+        .map(|(entity, ..)| entity);
+    let controls =
+        Arc::new(Controls::from_rows(synonyms, stopwords, boosts, pins).without_entities(off));
     CACHE.insert(KEY.to_owned(), Arc::clone(&controls)).await;
     Ok(controls)
 }

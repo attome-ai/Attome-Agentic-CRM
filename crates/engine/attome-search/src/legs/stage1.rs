@@ -28,6 +28,14 @@ pub const LEG_CEILING: i64 = 500;
 /// of a large index: ranking all of it would take seconds to say nothing.
 pub const LEXICAL_CANDIDATE_CAP: i64 = 5_000;
 
+/// The most matches a search scores for all its words together, when it looks
+/// them up one at a time ([`WordLeg`]). A question can have several words that
+/// are in every fourth record. To look through [`LEXICAL_CANDIDATE_CAP`] for
+/// each takes as long as that many searches, and none of those words says which
+/// record is meant. The word that does say it is a rare one, and gets nowhere
+/// near its share.
+pub const WORDS_CANDIDATE_CAP: i64 = 8_000;
+
 /// What a place among the exact hits counts ([`SqlLeg::weight`]): more than
 /// the first place in every other list together.
 pub const EXACT_WEIGHT: f64 = 8.0;
@@ -65,7 +73,7 @@ impl SqlLeg for ExactKeyLeg {
     fn push_candidates(&self, qb: &mut QueryBuilder<'_, Postgres>) {
         qb.push(
             "SELECT t.record_id, t.entity_logicalname, 1.0::real AS score \
-             FROM search_index t WHERE t.exact_keys && ARRAY[",
+             FROM search_index t WHERE t.corpus = 'record' AND t.exact_keys && ARRAY[",
         );
         qb.push_bind(self.normalized_query.clone());
         qb.push(", ");
@@ -100,7 +108,7 @@ impl SqlLeg for PhoneKeyLeg {
     fn push_candidates(&self, qb: &mut QueryBuilder<'_, Postgres>) {
         qb.push(
             "SELECT t.record_id, t.entity_logicalname, 1.0::real AS score \
-             FROM search_index t WHERE t.exact_keys @> ARRAY[",
+             FROM search_index t WHERE t.corpus = 'record' AND t.exact_keys @> ARRAY[",
         );
         qb.push_bind(self.phone_key.clone());
         qb.push("]::text[]");
@@ -131,7 +139,7 @@ impl SqlLeg for TranslitKeyLeg {
     fn push_candidates(&self, qb: &mut QueryBuilder<'_, Postgres>) {
         qb.push(
             "SELECT t.record_id, t.entity_logicalname, 0.9::real AS score \
-             FROM search_index t WHERE t.exact_keys @> ARRAY[",
+             FROM search_index t WHERE t.corpus = 'record' AND t.exact_keys @> ARRAY[",
         );
         qb.push_bind(crate::normalize_ar(&self.key));
         qb.push("]::text[]");
@@ -140,11 +148,10 @@ impl SqlLeg for TranslitKeyLeg {
 
 /// R2 — prefix / typeahead.
 ///
-/// `LIKE norm || '%'` against the `text_pattern_ops` btree. The query is bound
-/// and the wildcard concatenated **in SQL**, so a query containing `%` or `_`
-/// is matched literally rather than becoming a leading-wildcard scan of the
-/// whole table — the difference between a 2 ms index probe and a sequential
-/// scan a user can trigger by typing a percent sign.
+/// `title_norm ^@ query`, looked up in the `text_pattern_ops` btree. The query
+/// is taken as it is, so a `%` or `_` that somebody types is that sign and no
+/// pattern. As a `LIKE` it could also use the trigram index, and for a common
+/// word PostgreSQL did, and read three times the titles that begin with it.
 pub struct PrefixLeg {
     pub normalized_query: String,
 }
@@ -162,13 +169,17 @@ impl SqlLeg for PrefixLeg {
     fn phase(&self) -> LegPhase {
         LegPhase::Immediate
     }
+    /// As many as it lists: they all score the same, so there are no better
+    /// ones to look for.
+    fn candidate_cap(&self) -> Option<i64> {
+        Some(LEG_CEILING)
+    }
     fn push_candidates(&self, qb: &mut QueryBuilder<'_, Postgres>) {
         qb.push(
             "SELECT t.record_id, t.entity_logicalname, 0.9::real AS score \
-             FROM search_index t WHERE t.title_norm LIKE (replace(replace(replace(",
+             FROM search_index t WHERE t.corpus = 'record' AND t.title_norm ^@ ",
         );
         qb.push_bind(self.normalized_query.clone());
-        qb.push(", '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%')");
     }
 }
 
@@ -253,7 +264,7 @@ impl SqlLeg for LexicalLeg {
         } else {
             push_lexical_tsquery(qb, &self.stemmed_query);
         }
-        qb.push(" WHERE t.tsv @@ q.query");
+        qb.push(" WHERE t.corpus = 'record' AND t.tsv @@ q.query");
     }
 }
 
@@ -286,9 +297,18 @@ const MISSPELT_LEG_IDS: [&str; MAX_WORD_LEGS] = [
 pub struct WordLeg {
     /// Which word of the query it is, from 0 and below [`MAX_WORD_LEGS`].
     pub number: usize,
+    /// How many of them are looked up, this one included.
+    pub of: usize,
     /// The word in index form. A hyphenated one is several words, and all of
     /// them must match.
     pub stemmed_word: String,
+}
+
+/// The most matches one of `words` words may score: its share of
+/// [`WORDS_CANDIDATE_CAP`]. Pure.
+pub(crate) fn word_candidate_cap(words: usize) -> i64 {
+    let words = i64::try_from(words).unwrap_or(i64::MAX).max(1);
+    (WORDS_CANDIDATE_CAP / words).clamp(LEG_CEILING, LEXICAL_CANDIDATE_CAP)
 }
 
 impl std::fmt::Debug for WordLeg {
@@ -307,7 +327,7 @@ impl SqlLeg for WordLeg {
         LegPhase::Closest
     }
     fn candidate_cap(&self) -> Option<i64> {
-        Some(LEXICAL_CANDIDATE_CAP)
+        Some(word_candidate_cap(self.of))
     }
     fn push_candidates(&self, qb: &mut QueryBuilder<'_, Postgres>) {
         qb.push(
@@ -316,7 +336,7 @@ impl SqlLeg for WordLeg {
              FROM search_index t, ",
         );
         push_lexical_tsquery(qb, &self.stemmed_word);
-        qb.push(" WHERE t.tsv @@ q.query");
+        qb.push(" WHERE t.corpus = 'record' AND t.tsv @@ q.query");
     }
 }
 
@@ -333,27 +353,30 @@ fn looked_up_words(text: &str) -> Vec<crate::project::ContentWord> {
     words
 }
 
-/// The legs that look up the words of `text` one at a time: each as it is, and
-/// then as what it may be a misspelling of. Pure.
-///
-/// A query of one word gets only the second kind. The first would repeat the
-/// search for every word of it.
-pub fn word_legs(text: &str) -> Vec<Box<dyn SqlLeg>> {
+/// The words of `text` to look up one at a time as they are. None for a query
+/// of one word: that would repeat the search for every word of it. Pure.
+pub(crate) fn words_apart(text: &str) -> Vec<crate::project::ContentWord> {
     let words = looked_up_words(text);
-    let mut legs: Vec<Box<dyn SqlLeg>> = Vec::new();
-    if words.len() > 1
-        || words
-            .iter()
-            .any(|w| w.stemmed != crate::project::index_text(text))
-    {
-        for (number, word) in words.iter().enumerate() {
-            legs.push(Box::new(WordLeg {
-                number,
-                stemmed_word: word.stemmed.clone(),
-            }));
-        }
+    match words.as_slice() {
+        [only] if only.stemmed == crate::project::index_text(text) => Vec::new(),
+        _ => words,
     }
+}
+
+/// The legs that look up the words of `text` one at a time: each as it is
+/// ([`words_apart`]), and then as what it may be a misspelling of. Pure.
+pub fn word_legs(text: &str) -> Vec<Box<dyn SqlLeg>> {
+    let mut legs: Vec<Box<dyn SqlLeg>> = Vec::new();
+    let words = words_apart(text);
+    let of = words.len();
     for (number, word) in words.into_iter().enumerate() {
+        legs.push(Box::new(WordLeg {
+            number,
+            of,
+            stemmed_word: word.stemmed,
+        }));
+    }
+    for (number, word) in looked_up_words(text).into_iter().enumerate() {
         if MisspeltWordLeg::applies_to(&word.normalized) {
             legs.push(Box::new(MisspeltWordLeg {
                 number,
@@ -392,21 +415,29 @@ impl SqlLeg for SynonymLeg {
         qb.push(
             "SELECT t.record_id, t.entity_logicalname, \
              (ts_rank_cd(t.tsv, q.query, 32) * 0.8)::real AS score \
-             FROM search_index t, (SELECT ",
+             FROM search_index t, ",
         );
-        for (i, alternative) in self.stemmed_alternatives.iter().enumerate() {
-            if i > 0 {
-                qb.push(" || ");
-            }
-            qb.push("plainto_tsquery('attome_search', ");
-            qb.push_bind(alternative.clone());
-            qb.push(")");
-        }
-        if self.stemmed_alternatives.is_empty() {
-            qb.push("plainto_tsquery('attome_search', '')");
-        }
-        qb.push(") AS q(query) WHERE t.tsv @@ q.query");
+        push_any_of_tsquery(qb, &self.stemmed_alternatives);
+        qb.push(" WHERE t.corpus = 'record' AND t.tsv @@ q.query");
     }
+}
+
+/// Appends `(SELECT ...) AS q(query)`: all the words of any one of
+/// `alternatives`, each in index form.
+pub(crate) fn push_any_of_tsquery(qb: &mut QueryBuilder<'_, Postgres>, alternatives: &[String]) {
+    qb.push("(SELECT ");
+    for (i, alternative) in alternatives.iter().enumerate() {
+        if i > 0 {
+            qb.push(" || ");
+        }
+        qb.push("plainto_tsquery('attome_search', ");
+        qb.push_bind(alternative.clone());
+        qb.push(")");
+    }
+    if alternatives.is_empty() {
+        qb.push("plainto_tsquery('attome_search', '')");
+    }
+    qb.push(") AS q(query)");
 }
 
 /// AA2-T1: the most trigram matches the fuzzy leg scores.
@@ -620,7 +651,10 @@ impl SqlLeg for MisspeltWordLeg {
              strict_word_similarity(",
         );
         qb.push_bind(self.normalized_word.clone());
-        qb.push(", t.title_norm)::real AS score FROM search_index t WHERE t.title_norm %> ");
+        qb.push(
+            ", t.title_norm)::real AS score \
+             FROM search_index t WHERE t.corpus = 'record' AND t.title_norm %> ",
+        );
         qb.push_bind(self.normalized_word.clone());
         qb.push(" AND (t.title_norm ~ ");
         qb.push_bind(near_misses(&self.normalized_word));
@@ -670,6 +704,7 @@ mod tests {
             }),
             Box::new(WordLeg {
                 number: 0,
+                of: 1,
                 stemmed_word: "acme".into(),
             }),
             Box::new(MisspeltWordLeg {
@@ -683,6 +718,34 @@ mod tests {
         let mut qb: QueryBuilder<Postgres> = QueryBuilder::new("");
         leg.push_candidates(&mut qb);
         qb.into_sql()
+    }
+
+    /// The index has records only, and yet each leg says that it wants those:
+    /// the key of the table begins with it. When PostgreSQL knows nothing about
+    /// the tables yet, as right after an import, it takes somebody to have one
+    /// record shared with them, and starts from that. With the whole key it
+    /// then looks up each of the 2,000 they do have. Without, it read every
+    /// title again for each of them, for 20 seconds.
+    #[test]
+    fn a_shared_record_can_be_looked_up_by_its_whole_key() {
+        let by_key: [Box<dyn SqlLeg>; 3] = [
+            Box::new(PhoneKeyLeg {
+                phone_key: "12025550142".into(),
+            }),
+            Box::new(TranslitKeyLeg { key: "acme".into() }),
+            Box::new(SynonymLeg {
+                stemmed_alternatives: vec!["depot".into()],
+            }),
+        ];
+        for leg in all_legs().into_iter().chain(by_key) {
+            let sql = sql_of(leg.as_ref());
+            assert_eq!(
+                sql.contains("FROM search_index t"),
+                sql.contains("t.corpus = 'record'"),
+                "{}: {sql}",
+                leg.id()
+            );
+        }
     }
 
     /// **The** test for this file. Every Stage 1 leg, pushed the sanctioned
@@ -769,6 +832,28 @@ mod tests {
         let kept = words(long);
         assert_eq!(kept.len(), MAX_WORD_LEGS);
         assert_eq!(kept[0], "seventeen", "the longest are kept: {kept:?}");
+    }
+
+    /// However long the question, looking up its words takes no longer than
+    /// two searches do. Each may still fill its list.
+    #[test]
+    fn the_words_of_a_question_share_what_is_looked_through() {
+        let caps = |text: &str| -> Vec<i64> {
+            word_legs(text)
+                .iter()
+                .filter(|leg| leg.phase() == LegPhase::Closest)
+                .filter_map(|leg| leg.candidate_cap())
+                .collect()
+        };
+        assert_eq!(caps("who is Falcon"), [LEXICAL_CANDIDATE_CAP]);
+        assert_eq!(caps("falcon logistics"), [4_000; 2]);
+        assert_eq!(caps("which customer uses Zebra scanners"), [2_000; 4]);
+        assert_eq!(
+            caps("one three fourteen seventeen a1 b2 c3 d4 e5 f6 g7 h8"),
+            [1_000; MAX_WORD_LEGS]
+        );
+        assert!(word_candidate_cap(1_000) >= LEG_CEILING);
+        assert_eq!(word_candidate_cap(0), LEXICAL_CANDIDATE_CAP);
     }
 
     /// Every word is looked up as it is, and one that may be a typo as what it
@@ -859,25 +944,25 @@ mod tests {
         assert_eq!(before, ids.len(), "duplicate leg id: {ids:?}");
     }
 
-    /// The prefix leg escapes LIKE metacharacters. Without this, a query
-    /// containing `%` becomes a leading-wildcard scan of the whole table — a
-    /// sequential scan any user can trigger by typing a percent sign.
+    /// The prefix leg asks for the beginning of a title with the operator for
+    /// it and not with a pattern: a query containing `%` would otherwise be a
+    /// leading-wildcard scan of the whole table, which any user can start by
+    /// typing a percent sign.
     #[test]
-    fn the_prefix_leg_escapes_like_metacharacters() {
-        let mut qb: QueryBuilder<Postgres> = QueryBuilder::new("");
-        PrefixLeg {
+    fn the_prefix_leg_takes_the_query_for_no_pattern() {
+        let leg = PrefixLeg {
             normalized_query: "50%".into(),
-        }
-        .push_candidates(&mut qb);
-        let sql = qb.into_sql();
+        };
+        let sql = sql_of(&leg);
         assert!(
-            sql.contains("replace("),
-            "the query must be escaped, not concatenated raw: {sql}"
+            sql.ends_with(" WHERE t.corpus = 'record' AND t.title_norm ^@ $1"),
+            "{sql}"
         );
         assert!(
             !sql.contains("50%"),
             "the query value must be BOUND, never inlined: {sql}"
         );
+        assert_eq!(leg.candidate_cap(), Some(LEG_CEILING));
     }
 
     /// Fuzzy matching runs on titles only. Trigram similarity over a long body
@@ -955,6 +1040,7 @@ mod tests {
             Box::new(LexicalLeg::in_order(marker)),
             Box::new(WordLeg {
                 number: 0,
+                of: 1,
                 stemmed_word: marker.into(),
             }),
             Box::new(MisspeltWordLeg {
@@ -997,7 +1083,9 @@ mod tests {
             );
             let sql = qb.into_sql();
             let where_pos = sql.find(" WHERE ").expect("each leg has a WHERE");
-            let fragment = sql.find(" AND EXISTS (").expect("fragment present");
+            let fragment = sql
+                .find(" AND (t.entity_logicalname, t.record_id) IN (")
+                .expect("fragment present");
             assert!(
                 where_pos < fragment,
                 "{}: the fragment must extend the leg's WHERE: {sql}",

@@ -109,6 +109,18 @@ describe('SearchPageComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('omniSearch.relaxed');
   });
 
+  it('shows under a title the text the record was found by', () => {
+    const found = hit('account', 'Gulf Falcon Logistics');
+    found.passages = [{ text: 'The roof leaked.', marks: [{ start: 4, length: 4 }], source_entity: 'note' }];
+    api.search.mockReturnValue(of(response({ items: [found, hit('account', 'Roof Repairs LLC')] })));
+    const fixture = mount();
+    type(fixture, 'roof');
+    const hits = Array.from(fixture.nativeElement.querySelectorAll('.search-page__hit')) as HTMLElement[];
+    expect(hits[0].querySelector('xrm-search-passage')?.textContent).toContain('The roof leaked.');
+    expect(hits[0].querySelector('mark')?.textContent).toBe('roof');
+    expect(hits[1].querySelector('xrm-search-passage')).toBeNull();
+  });
+
   it('shows the parsed filter and the direct answer in ask mode', () => {
     api.search.mockReturnValue(of(response({
       ask: {

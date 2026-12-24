@@ -56,6 +56,9 @@
               @if (hit.subtitle) {
                 <span class="omni__option-subtitle">{{ hit.subtitle }}</span>
               }
+              @if (hit.passages?.[0]; as passage) {
+                <xrm-search-passage class="omni__option-passage" [passage]="passage" />
+              }
             </div>
           }
         }
@@ -64,6 +67,8 @@
       <p class="omni__footer" aria-live="polite">
         @if (searching()) {
           {{ 'omniSearch.searching' | translate }}
+        } @else if (failed()) {
+          {{ 'omniSearch.failed' | translate }}
         } @else if (flat().length === 0) {
           {{ 'omniSearch.noMatches' | translate }}
         } @else {

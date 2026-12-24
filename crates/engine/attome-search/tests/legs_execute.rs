@@ -25,11 +25,11 @@
 )]
 
 use attome_db::DbPool;
-use attome_search::legs::set_limits;
 use attome_search::legs::stage1::{
     ExactKeyLeg, FuzzyLeg, LexicalLeg, MisspeltWordLeg, PhoneKeyLeg, PrefixLeg, SynonymLeg,
     TranslitKeyLeg, WordLeg,
 };
+use attome_search::legs::{expect_quick_lookups, set_limits};
 use attome_search::routes::{QueryForms, legs_for};
 use attome_search::{
     Audience, LegPhase, SqlLeg, index_text, normalize_ar, project, push_leg, upsert_row,
@@ -135,6 +135,7 @@ fn legs_that_find_it() -> Vec<(Box<dyn SqlLeg>, &'static str)> {
         (
             Box::new(WordLeg {
                 number: 0,
+                of: 1,
                 stemmed_word: index_text("trading"),
             }),
             "one word",
@@ -164,9 +165,10 @@ async fn run_leg(
     vis: &PolymorphicVisibility<'_>,
     entity: &str,
 ) -> Vec<Uuid> {
-    let mut qb: QueryBuilder<Postgres> = QueryBuilder::new("");
+    // The leg can have a select for each part of what the caller may see.
+    let mut qb: QueryBuilder<Postgres> = QueryBuilder::new("SELECT found.record_id FROM ( ");
     push_leg(&mut qb, leg, vis, "t.entity_logicalname", "t.record_id");
-    qb.push(" AND t.entity_logicalname = ");
+    qb.push(" ) AS found WHERE found.entity_logicalname = ");
     qb.push_bind(entity.to_string());
 
     let mut tx = attome_db::tx::begin(db)
@@ -202,6 +204,59 @@ async fn every_leg_executes_as_admin() {
             leg.id()
         );
     }
+}
+
+/// A leg that stops at its cap reads its table from the beginning, and alone:
+/// otherwise the same search would find other records each time. And each
+/// search gets a plan of its own, which is not compiled first.
+#[tokio::test]
+async fn a_search_runs_the_same_way_each_time() {
+    let db = skip_if_no_db!(test_db().await);
+    let mut tx = attome_db::tx::begin(&db).await.expect("a transaction");
+    set_limits(&mut tx, 30_000).await.expect("the limits");
+    expect_quick_lookups(&mut tx).await.expect("the cost");
+    for (setting, expected) in [
+        ("random_page_cost", "1.1"),
+        ("statement_timeout", "30s"),
+        ("synchronize_seqscans", "off"),
+        ("max_parallel_workers_per_gather", "0"),
+        ("plan_cache_mode", "force_custom_plan"),
+        ("jit", "off"),
+    ] {
+        let value: String = sqlx::query_scalar("SELECT current_setting($1)")
+            .bind(setting)
+            .fetch_one(&mut *tx)
+            .await
+            .expect("the setting");
+        assert_eq!(value, expected, "{setting}");
+    }
+}
+
+/// A search over its time is told apart from one that broke: whoever asked can
+/// ask for less.
+#[tokio::test]
+async fn a_search_that_takes_too_long_says_so() {
+    let db = skip_if_no_db!(test_db().await);
+    let failed = |timeout_ms: i64, statement: &'static str| {
+        let db = db.clone();
+        async move {
+            let mut tx = attome_db::tx::begin(&db).await.expect("a transaction");
+            set_limits(&mut tx, timeout_ms).await.expect("the limits");
+            let error = sqlx::query(statement)
+                .execute(&mut *tx)
+                .await
+                .expect_err("it fails");
+            attome_search::routes::statement_failed(error)
+        }
+    };
+    assert!(matches!(
+        failed(20, "SELECT pg_sleep(5)").await,
+        attome_types::AppError::QueryTimeout
+    ));
+    assert!(matches!(
+        failed(30_000, "SELECT 1 FROM no_such_table_here").await,
+        attome_types::AppError::Internal(_)
+    ));
 }
 
 /// A word that nobody uses is taken for a word half typed, one with a slip in
@@ -270,6 +325,53 @@ async fn a_misspelt_word_finds_what_was_meant_and_no_look_alike() {
     }
 }
 
+/// A title is found by how it begins, letter by letter: a sign that would mean
+/// something in a pattern is only itself.
+#[tokio::test]
+async fn a_title_is_found_by_how_it_begins() {
+    let db = skip_if_no_db!(test_db().await);
+    let entity = format!("test_begins_{}", Uuid::now_v7().simple());
+    let mut titles = HashMap::new();
+    for title in [
+        "50% off pumps",
+        "50 euro voucher",
+        "a_b tape",
+        "acb tape",
+        "Customer service desk",
+        "مؤسسة الخليج للمقاولات",
+    ] {
+        let record_id = Uuid::now_v7();
+        let row = project(title, None, "", Vec::new());
+        upsert_row(&db, &entity, record_id, &row, None, None, None)
+            .await
+            .expect("seed a search index row");
+        titles.insert(record_id, title);
+    }
+    let c = ctx(true, Vec::new());
+    let vis = PolymorphicVisibility::new(&c, &HashMap::new(), &HashSet::new(), None);
+    for (typed, meant) in [
+        ("50", &["50 euro voucher", "50% off pumps"][..]),
+        ("50%", &["50% off pumps"]),
+        ("a_", &["a_b tape"]),
+        ("a", &["a_b tape", "acb tape"]),
+        ("CUSTOMER serv", &["Customer service desk"]),
+        ("service", &[]),
+        ("%", &[]),
+        ("مؤسس", &["مؤسسة الخليج للمقاولات"]),
+    ] {
+        let leg = PrefixLeg {
+            normalized_query: normalize_ar(typed),
+        };
+        let mut found: Vec<&str> = run_leg(&db, &leg, &vis, &entity)
+            .await
+            .iter()
+            .map(|record_id| titles[record_id])
+            .collect();
+        found.sort_unstable();
+        assert_eq!(found, meant, "{typed:?}");
+    }
+}
+
 /// **The permission assertion.** A caller with no privilege on the entity gets
 /// zero rows from every leg, for a record that plainly matches the query text.
 ///
@@ -283,7 +385,7 @@ async fn a_caller_with_no_privilege_gets_nothing_from_any_leg() {
     seed_row(&db, &entity, None).await;
 
     // An empty access map means "holds no read privilege on any entity" —
-    // `array_position` finds no position, `m.pos` is NULL, the EXISTS is false.
+    // no share is of an entity the caller may read, and no entity is open.
     let c = ctx(false, Vec::new());
     let vis = PolymorphicVisibility::new(&c, &HashMap::new(), &HashSet::new(), None);
     assert!(!vis.is_unfiltered());
