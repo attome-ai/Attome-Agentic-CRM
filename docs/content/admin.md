@@ -147,18 +147,19 @@ SendGrid are not received yet.
 
 ## Master data
 
-An entity marked as master data (an administrator sets it on the entity, which must belong to a data
-domain) keeps one golden record per real-world thing, built from what each source system sends.
+A record type used as master data keeps one trusted version per real-world thing, built from what
+each system sends. Switch it on under Governance domains, on the Record types tab of the domain it
+belongs to.
 
-- **Golden record tab**: on the record's form, each value with the source system and id it came from,
-  when it arrived and the rule that chose it. A steward pins a value to keep it when sources change,
-  and unpins it to let the rules choose again; the contributions below can be detached.
-- **Master data screen** (`/xrm/admin/master-data`): find a golden record by a source system's id, and
-  work the held queue: contributions that failed the entity's validation wait there to be released
-  (validated again and attached) or rejected with a reason.
-- **Who may act**: anyone who can read the record sees its values and sources, never an attribute
-  their field security hides. Pinning, releasing, rejecting and detaching need an owner or steward of
-  the entity's data domain, or an administrator.
+- **Sources tab**: on the record's form, each value with the system it came from, that system's
+  number for the record, when it arrived and why this value counts. Whoever looks after the data pins
+  a value to keep it whatever other systems send, and unpins it to let the most trusted value count
+  again. Below, what each system sent can be left out.
+- **Master data page** (`/xrm/admin/master-data`): find a record by its number in another system, and
+  decide about what did not pass the checks here: check it again, or refuse it with a reason.
+- **Who may act**: anyone who can read the record sees its values and sources, never a field that is
+  hidden from them. Pinning, checking again, refusing and leaving out need an owner or steward of the
+  record type's data domain, or an administrator of the data model.
 - **API**: `GET /api/v1/master/{entity}/xref?system=&external_id=`, `GET .../{id}/xref`,
   `GET .../{id}/provenance` and `GET .../{id}/as-of?at=` (the values held at a moment, from the change
   history).

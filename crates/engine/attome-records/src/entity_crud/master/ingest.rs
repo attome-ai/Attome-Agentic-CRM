@@ -23,13 +23,20 @@ pub enum Ingested {
     Held { contribution: Uuid, reason: String },
 }
 
-/// Whether `entity` is master data: its contribution table exists.
+/// Whether `entity` is master data: its settings say so, and its
+/// contribution table exists. Switched off, the versions stay stored and
+/// imports write its records directly again.
 pub async fn is_master(state: &EngineState, entity: &str) -> Result<bool, AppError> {
-    sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
-        .bind(quote_ident(&contribution_table(entity)))
-        .fetch_one(&state.base.db)
-        .await
-        .map_err(AppError::internal)
+    sqlx::query_scalar(
+        "SELECT to_regclass($1) IS NOT NULL \
+            AND EXISTS (SELECT 1 FROM entity_info \
+                         WHERE logicalname = $2 AND is_master AND is_active IS NOT FALSE)",
+    )
+    .bind(quote_ident(&contribution_table(entity)))
+    .bind(entity)
+    .fetch_one(&state.base.db)
+    .await
+    .map_err(AppError::internal)
 }
 
 /// `payload` against `entity`'s own field validation (A3): the reason it

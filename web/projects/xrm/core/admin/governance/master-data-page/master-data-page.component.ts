@@ -1,32 +1,42 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { TranslatePipe } from '@attome/base';
-import { PageHeaderComponent } from '@attome/base/ui';
-import { HeldQueueComponent, XrefSearchComponent } from '@attome/xrm/core/admin/governance/master-data';
-import { GovernanceNavComponent } from '../nav/governance-nav.component';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
+import { MasterDataService } from '@attome/xrm/core/admin/governance/master-data';
+import { answerTo } from '@attome/xrm/core/query/data';
 
-/**
- * L1-T9 — `/xrm/admin/master-data`: the steward's page. Find a golden
- * record by a source system's id, and work the held queue. A golden
- * record's values, sources and pins are on its own form (the Golden record
- * tab).
- */
+import { FindByNumberComponent } from './find-by-number.component';
+import { HeldVersionsComponent } from './held-versions.component';
+
+/** Records that several systems send, of which one trusted version is kept: find one by its number elsewhere, and decide about what did not fit (docs/master-data.md). */
 @Component({
   selector: 'xrm-master-data-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [GovernanceNavComponent, HeldQueueComponent, PageHeaderComponent, TranslatePipe, XrefSearchComponent],
-  styleUrl: '../governance.css',
+  imports: [FindByNumberComponent, HeldVersionsComponent, MessageComponent, PageHeaderComponent, RouterLink, TranslatePipe],
   template: `
-    <xrm-governance-nav />
-    <base-page-header [heading]="'masterData.title' | translate" [lead]="'masterData.subtitle' | translate" />
-    <section [attr.aria-label]="'masterData.xref.title' | translate">
-      <h2>{{ 'masterData.xref.title' | translate }}</h2>
-      <xrm-master-xref-search />
-    </section>
-    <section [attr.aria-label]="'masterData.held.title' | translate">
-      <h2>{{ 'masterData.held.title' | translate }}</h2>
-      <xrm-master-held-queue />
+    <section class="page-stack">
+      <base-page-header [heading]="'masterPage.title' | translate" [lead]="'masterPage.lead' | translate" />
+      @if (types.value(); as found) {
+        @if (found.items.length) {
+          <xrm-find-by-number [types]="found.items" />
+          <h2>{{ 'masterPage.waiting' | translate }}</h2>
+          <xrm-held-versions />
+        } @else {
+          <base-message kind="empty" [heading]="'masterPage.none' | translate" [text]="'masterPage.noneText' | translate">
+            <a class="btn btn-primary" routerLink="/xrm/admin/governance-domains">{{ 'masterPage.domains' | translate }}</a>
+          </base-message>
+        }
+      } @else if (types.error(); as text) {
+        <base-message kind="error" [text]="text" (retry)="turn.set(turn() + 1)" />
+      } @else {
+        <base-message kind="loading" [rows]="6" />
+      }
     </section>
   `,
 })
-export class MasterDataPageComponent {}
+export class MasterDataPageComponent {
+  private readonly master = inject(MasterDataService);
+  protected readonly turn = signal(0);
+  protected readonly types = answerTo(() => this.turn() + 1, () => this.master.types());
+}

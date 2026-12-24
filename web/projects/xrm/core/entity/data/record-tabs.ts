@@ -121,7 +121,7 @@ export function recordTabDefs(
 }
 
 /**
- * L1-T9: a master entity's form gains the Golden record tab (values with
+ * L1-T9: a master entity's form gains the Sources tab (values with
  * their sources, pins, contributions) after its record tabs. Not in
  * `RECORD_TAB_IDS`: it depends on the entity being master data, which only
  * the loaded schema says, so the form base adds it here. A form that shows

@@ -1,165 +1,104 @@
-import {
-  ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, signal,
-} from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { LangService, MomentPipe, TranslatePipe } from '@attome/base';
-import { MessageComponent } from '@attome/base/ui';
-import type { ApiError } from '@attome/base';
-import { MasterDataService, type MasterProvenance } from '@attome/xrm/core/admin/data';
-import { forkJoin } from 'rxjs';
-import { ContributionsListComponent } from './contributions-list.component';
-import { goldenRows, shown, type GoldenRow } from './golden-rows';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { type ApiError, LangService, TranslatePipe } from '@attome/base';
+import { CellDirective, type DataColumn, DataTableComponent, RowActionsDirective } from '@attome/base/ui';
+import type { FieldSchema } from '@attome/xrm';
+import { EntityService } from '@attome/xrm/core/entity/data';
+import { FieldValueComponent } from '@attome/xrm/core/entity/fields';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { firstValueFrom, map } from 'rxjs';
+
+import { MasterDataService, type MasterProvenance } from './master-data.service';
+import { SystemVersionsComponent } from './system-versions.component';
+
+/** One field: its value, and why it is that one. */
+interface SourceRow extends MasterProvenance { field: FieldSchema; value: unknown }
 
 /**
- * L1-T9 — the golden record panel on a master entity's form (the record
- * tab `golden`): each attribute's value with the source system it came
- * from, when it was received and the rule that chose it, a pin toggle, and
- * the record's contributions below. An English attribute and its `_ar`
- * twin read as one pair. Pinning needs a steward (or administrator); the
- * server refuses anyone else and the panel says so.
+ * The Sources tab of a record that several systems send: which system each
+ * value came from and why, a pin to keep a value whatever they send, and
+ * what each of them sent (docs/master-data.md).
  */
 @Component({
   selector: 'xrm-golden-record-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ContributionsListComponent, MessageComponent, MomentPipe, TranslatePipe],
-  styleUrl: './master-data.css',
+  imports: [CellDirective, DataTableComponent, FieldValueComponent, RowActionsDirective, SystemVersionsComponent, TranslatePipe],
+  host: { class: 'page-stack', 'data-testid': 'golden-panel' },
   template: `
-    <section class="md-panel" data-testid="golden-panel" [attr.aria-label]="'masterData.golden.title' | translate">
-      @if (error(); as e) {
-        <p class="notice" data-tone="danger" role="alert" data-testid="golden-error"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ e }}</p>
-      }
-      @if (loading()) {
-        <base-message kind="loading" [rows]="2" />
-      } @else if (rows().length === 0) {
-        <p class="muted" data-testid="golden-empty">{{ 'masterData.golden.empty' | translate }}</p>
-      } @else {
-        <ul class="md-rows">
-          @for (row of rows(); track row.attribute) {
-            <li class="md-row" data-testid="golden-row" [attr.data-attribute]="row.attribute">
-              <div class="md-row__head">
-                <span class="md-row__label">{{ row.label }}</span>
-                <button type="button" class="md-pin" data-testid="golden-pin"
-                        [attr.aria-pressed]="row.provenance.pinned"
-                        [attr.aria-label]="(row.provenance.pinned ? 'masterData.golden.unpin' : 'masterData.golden.pin') | translate: { field: row.label }"
-                        [disabled]="busy() === row.attribute"
-                        (click)="togglePin(row.provenance)">
-                  <i [class]="row.provenance.pinned ? 'las la-thumbtack md-pin--on' : 'las la-thumbtack'" aria-hidden="true"></i>
-                </button>
-              </div>
-              <div class="md-row__values">
-                <span class="md-value" dir="auto">{{ shown(row.value) }}</span>
-                @if (row.arabic; as ar) {
-                  <span class="md-value md-value--ar" lang="ar" dir="rtl" data-testid="golden-arabic">{{ shown(ar.value) }}</span>
-                  <button type="button" class="md-pin" data-testid="golden-pin-ar"
-                          [attr.aria-pressed]="ar.provenance.pinned"
-                          [attr.aria-label]="(ar.provenance.pinned ? 'masterData.golden.unpin' : 'masterData.golden.pin') | translate: { field: ar.attribute }"
-                          [disabled]="busy() === ar.attribute"
-                          (click)="togglePin(ar.provenance)">
-                    <i [class]="ar.provenance.pinned ? 'las la-thumbtack md-pin--on' : 'las la-thumbtack'" aria-hidden="true"></i>
-                  </button>
-                }
-              </div>
-              <p class="md-source">
-                {{ sourceText(row.provenance) }}
-                @if (row.provenance.received_at) {
-                  · <time [attr.datetime]="row.provenance.received_at">{{ row.provenance.received_at | moment }}</time>
-                }
-                · {{ ruleKey(row.provenance.rule) | translate }}
-              </p>
-            </li>
-          }
-        </ul>
-      }
-      <h3 class="md-subtitle">{{ 'masterData.contributions.title' | translate }}</h3>
-      <xrm-master-contributions [entityName]="entityName()" [recordId]="recordId()" />
-    </section>
+    @if (done(); as text) { <p class="notice" data-tone="good" role="status"><i class="las la-check-circle" aria-hidden="true"></i>{{ text }}</p> }
+    @if (failed(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
+    <h3>{{ 'masterData.sources' | translate }}</h3>
+    <p class="muted">{{ 'masterData.sourcesText' | translate }}</p>
+    <base-data-table rowKey="attribute" testId="golden-values" [columns]="columns()" [rows]="rows()" [error]="error()" [label]="'masterData.sources' | translate"
+                     [emptyHeading]="'masterData.none' | translate" [emptyText]="'masterData.noneText' | translate" (retry)="reload()">
+      <ng-template [baseCell]="rows()" column="value" let-row><xrm-field-value [field]="row.field" [value]="row.value" [row]="values()" /></ng-template>
+      <ng-template [baseRowActions]="rows()" let-row>
+        @if (type()?.may_act) {
+          <button type="button" class="btn btn-sm" [attr.data-pin]="row.attribute" [disabled]="busy()" [attr.aria-label]="(row.pinned ? 'masterData.unpinOf' : 'masterData.pinOf') | translate: { field: row.field.display_name }" (click)="pin(row)">
+            <i class="las la-thumbtack" aria-hidden="true"></i>{{ (row.pinned ? 'masterData.unpin' : 'masterData.pin') | translate }}</button>
+        }
+      </ng-template>
+    </base-data-table>
+    <h3>{{ 'masterData.versions' | translate }}</h3>
+    <xrm-system-versions [entityName]="entityName()" [recordId]="recordId()" [mayAct]="type()?.may_act ?? false" (changed)="reload()" />
   `,
 })
 export class GoldenRecordPanelComponent {
+  private readonly lang = inject(LangService);
+  private readonly entities = inject(EntityService);
+  private readonly master = inject(MasterDataService);
+
   readonly entityName = input.required<string>();
   readonly recordId = input.required<string>();
 
-  protected readonly lang = inject(LangService);
-  private readonly svc = inject(MasterDataService);
-  private readonly destroyRef = inject(DestroyRef);
+  private readonly turn = signal(0);
+  private readonly schema = answerTo(() => this.entityName(), entity => this.entities.getSchema(entity));
+  private readonly record = answerTo(() => ({ entity: this.entityName(), id: this.recordId(), turn: this.turn() }), one => this.entities.get(one.entity, one.id));
+  private readonly sources = answerTo(() => ({ entity: this.entityName(), id: this.recordId(), turn: this.turn() }), one => this.master.provenance(one.entity, one.id));
+  protected readonly type = answerTo(() => this.entityName(), entity => this.master.types().pipe(map(page => page.items.find(one => one.entity === entity) ?? null))).value;
 
-  readonly rows = signal<GoldenRow[]>([]);
-  readonly loading = signal(true);
-  readonly error = signal<string | null>(null);
-  /** The attribute whose pin is being changed. */
-  readonly busy = signal<string | null>(null);
-
-  protected readonly shown = shown;
-
-  constructor() {
-    effect(() => this.load(this.entityName(), this.recordId()));
-  }
-
-  private load(entity: string, id: string): void {
-    this.loading.set(true);
-    forkJoin({
-      fields: this.svc.fields(entity),
-      values: this.svc.values(entity, id),
-      provenance: this.svc.provenance(entity, id),
-    })
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: ({ fields, values, provenance }) => {
-          this.rows.set(goldenRows(fields, values, provenance.items));
-          this.loading.set(false);
-        },
-        error: (e: ApiError) => {
-          this.error.set(this.lang.errorText(e));
-          this.loading.set(false);
-        },
-      });
-  }
-
-  sourceText(p: MasterProvenance): string {
-    if (p.source_system) {
-      return this.lang.translate('masterData.golden.from', {
-        system: p.source_system, id: p.external_id ?? '',
-      });
-    }
-    return this.lang.translate('masterData.golden.noSource');
-  }
-
-  ruleKey(rule: string): string {
-    switch (rule) {
-      case 'source_system_rank': return 'masterData.rules.rank';
-      case 'pinned': return 'masterData.rules.pinned';
-      default: return 'masterData.rules.recent';
-    }
-  }
-
-  togglePin(p: MasterProvenance): void {
-    const entity = this.entityName();
-    const id = this.recordId();
-    this.busy.set(p.attribute);
-    this.error.set(null);
-    const call = p.pinned
-      ? this.svc.unpin(entity, id, p.attribute)
-      : this.svc.pin(entity, id, p.attribute);
-    call.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => {
-        this.busy.set(null);
-        this.rows.update(rows => rows.map(r => {
-          if (r.attribute === p.attribute) {
-            return { ...r, provenance: { ...r.provenance, pinned: !p.pinned } };
-          }
-          if (r.arabic?.attribute === p.attribute) {
-            return { ...r, arabic: { ...r.arabic, provenance: { ...r.arabic.provenance, pinned: !p.pinned } } };
-          }
-          return r;
-        }));
-      },
-      error: (e: ApiError) => {
-        this.busy.set(null);
-        this.error.set(e.status === 403
-          ? this.lang.translate('masterData.notSteward')
-          : this.lang.errorText(e));
-      },
+  protected readonly busy = signal(false);
+  protected readonly done = signal<string | null>(null);
+  protected readonly failed = signal<string | null>(null);
+  protected readonly error = computed(() => this.schema.error() ?? this.record.error() ?? this.sources.error());
+  protected readonly values = computed(() => this.record.value()?.data ?? null);
+  /** The fields in the order of the form. */
+  protected readonly rows = computed<SourceRow[] | null>(() => {
+    const [schema, values, sources] = [this.schema.value(), this.values(), this.sources.value()];
+    if (!schema || !values || !sources) return null;
+    const from = new Map(sources.items.map(one => [one.attribute, one]));
+    return schema.fields.flatMap(field => {
+      const source = from.get(field.name);
+      return source ? [{ ...source, field, value: values[field.name] }] : [];
     });
+  });
+  protected readonly columns = computed<DataColumn<SourceRow>[]>(() => {
+    const say = (key: string) => this.lang.translate(`masterData.${key}`);
+    return [
+      { key: 'attribute', label: say('field'), value: row => row.field.display_name || row.attribute, sortable: false },
+      { key: 'value', label: say('value'), sortable: false },
+      { key: 'source_system', label: say('from'), value: row => row.source_system || say('byPerson'), note: row => row.external_id, sortable: false },
+      { key: 'received_at', label: say('since'), kind: 'moment', value: row => row.received_at ?? row.chosen_at, sortable: false },
+      { key: 'rule', label: say('why'), value: row => say(`rule.${row.pinned ? 'pinned' : row.rule}`), sortable: false },
+    ];
+  });
+
+  protected reload(): void { this.turn.update(turn => turn + 1); }
+
+  protected async pin(row: SourceRow): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.done.set(null);
+    this.failed.set(null);
+    const [entity, id, field] = [this.entityName(), this.recordId(), row.field.display_name || row.attribute];
+    try {
+      await firstValueFrom(row.pinned ? this.master.unpin(entity, id, row.attribute) : this.master.pin(entity, id, row.attribute), { defaultValue: null });
+      this.done.set(this.lang.translate(row.pinned ? 'masterData.unpinned' : 'masterData.pinned', { field }));
+      this.reload();
+    } catch (error) {
+      this.failed.set(this.lang.errorText(error as ApiError));
+    } finally {
+      this.busy.set(false);
+    }
   }
 }

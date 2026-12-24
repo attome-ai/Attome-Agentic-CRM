@@ -40,6 +40,18 @@ fn obj(v: Value) -> Map<String, Value> {
     v.as_object().cloned().unwrap()
 }
 
+/// Marks `entity` as master data, with its side tables.
+async fn make_master(app: &TestApp, entity: &str) {
+    attome_metadata::provision::master::ensure_master_tables(app.db(), entity)
+        .await
+        .expect("master tables");
+    sqlx::query("UPDATE entity_info SET is_master = true WHERE logicalname = $1")
+        .bind(entity)
+        .execute(app.db())
+        .await
+        .unwrap();
+}
+
 async fn golden(app: &TestApp, id: Uuid) -> Value {
     sqlx::query_scalar("SELECT row_to_json(t)::jsonb FROM account t WHERE t.id = $1")
         .bind(id)
@@ -56,9 +68,7 @@ fn rebuild_follows_ranks_and_held_changes_nothing() {
             return;
         };
         install(&app, "crm").await;
-        attome_metadata::provision::master::ensure_master_tables(app.db(), "account")
-            .await
-            .expect("master tables");
+        make_master(&app, "account").await;
         let owner = attome_testapp::seed_admin(app.db()).await.id;
         let ctx = app.state.base.security.resolve(owner).await.expect("ctx");
         // The ERP is trusted first for the phone, the CRM for the website.
@@ -189,9 +199,7 @@ fn certified_change_emits_event_draft_does_not() {
             return;
         };
         install(&app, "crm").await;
-        attome_metadata::provision::master::ensure_master_tables(app.db(), "account")
-            .await
-            .expect("master tables");
+        make_master(&app, "account").await;
         let (status, body) = app
             .request(
                 Method::PUT,

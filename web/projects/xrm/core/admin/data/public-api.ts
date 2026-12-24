@@ -162,12 +162,6 @@ export type {
   ArchiveReason, ArchiveRow, ArchiveFilter,
 } from './services/field-change.service';
 export { structureErrorText } from './services/structure-error-text';
-// L1-T9 — a golden record's provenance and system ids, the held queue, and the steward's actions.
-export { MasterDataService } from './services/master-data.service';
-export type {
-  MasterContributionStatus, MasterField, MasterHeldContribution, MasterProvenance, MasterRebuildQueued,
-  MasterSystemId, MasterXrefGolden,
-} from './services/master-data.service';
 export { ARABIC_SIDEBAR_LABELS } from './sidebar-labels.ar';
 // The signed-in person's menu: what it holds, and where the open page stands in it.
 export { MenuService } from './services/menu.service';

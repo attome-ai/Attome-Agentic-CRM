@@ -126,8 +126,24 @@ fn steward_routes_pin_release_detach_certify() {
             "{page}"
         );
 
+        // The page's choices: the entity with the two systems that send it.
+        let list = "/api/v1/master/entities";
+        let (status, page) = app.request(Method::GET, list, None).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        let of = |page: &Value| -> Option<Value> {
+            let items = page["items"].as_array().unwrap();
+            items.iter().find(|i| i["entity"] == "account").cloned()
+        };
+        let account = of(&page).expect("account is master data");
+        assert_eq!(account["source_systems"], json!(["crm", "erp"]));
+        assert_eq!(account["may_act"], json!(true));
+
         // Someone who stewards no domain is refused.
         let outsider = attome_testapp::seed_user(app.db(), "outsider").await;
+        let (_, page) = app
+            .request_as(&outsider.cookie, Method::GET, list, None)
+            .await;
+        assert!(of(&page).is_none(), "{page}");
         let release = format!("/api/v1/master/account/contributions/{held}/release");
         let (status, _) = app
             .request_as(&outsider.cookie, Method::POST, &release, Some(json!({})))

@@ -9,7 +9,9 @@
 //!   takes an attached one out of its golden record and queues a rebuild.
 //! - `POST /api/v1/master/{entity}/{id}/certify` sets the golden record's
 //!   certification: `draft`, `certified` or `retired`.
-//! - `GET /api/v1/master/held` lists held contributions, newest first.
+//! - `GET /api/v1/master/held` lists held contributions, newest first, and
+//!   `GET /api/v1/master/entities` the master entities with the systems that
+//!   send their records.
 //! - L1-T6: `GET /api/v1/master/{entity}/xref?system=&external_id=` finds the
 //!   golden record of a source system's id, `GET .../{id}/xref` lists every
 //!   system id of a golden record, and `GET .../{id}/as-of?at=` returns the
@@ -19,8 +21,8 @@
 //!   them, and only the attributes they can read appear.
 //!
 //! A steward of the entity's data domain (an owner or steward, L3) or an
-//! administrator may act; a steward's held queue holds only their domains'
-//! entities. Pins and certification write a Configuration security event in
+//! administrator of the data model may act; a steward's held queue holds only
+//! their domains' entities. Pins and certification write a Configuration security event in
 //! the same transaction as the change.
 
 use attome_audit::AuditOperation;
@@ -31,7 +33,7 @@ use attome_records::entity_crud::history::{ValuesAt, values_at};
 use attome_records::entity_crud::master::steward::HELD_PREDICATE;
 use attome_records::entity_crud::master::{self, steward, xref};
 use attome_security::SecurityContextExt;
-use attome_server::authz::{Authorized, SelfService};
+use attome_server::authz::{AdminArea, Authorized, SelfService};
 use attome_server::security::SecurityContext;
 use attome_types::{AppError, ErrorResponse, OnePageQuery, PageWindow, PaginatedResponse};
 use axum::{
@@ -49,14 +51,19 @@ use uuid::Uuid;
 /// The most master entities the held queue reads across.
 const MAX_MASTER_ENTITIES: i64 = 200;
 
-/// The caller acts on `entity`'s golden records: an administrator, or an
-/// owner or steward of the entity's data domain.
+/// Whether the caller stewards every master entity.
+fn stewards_all(ctx: &SecurityContext) -> bool {
+    AdminArea::DataModel.held_by(ctx)
+}
+
+/// The caller acts on `entity`'s golden records: an administrator of the data
+/// model, or an owner or steward of the entity's data domain.
 async fn require_master_steward(
     state: &EngineState,
     ctx: &SecurityContext,
     entity: &str,
 ) -> Result<(), AppError> {
-    if ctx.is_admin {
+    if stewards_all(ctx) {
         return Ok(());
     }
     let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
@@ -580,6 +587,72 @@ async fn certify(
     }))
 }
 
+/// A master entity and the systems that send its records.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = MasterEntityItem)]
+pub struct MasterEntityItem {
+    pub entity: String,
+    /// The systems that have sent a version of one of its records, by name.
+    pub source_systems: Vec<String>,
+    /// Whether the caller may pin, release, reject and detach.
+    pub may_act: bool,
+}
+
+/// List the master entities
+///
+/// The entities whose records are built from several systems' versions, each with the systems that
+/// have sent one: those the caller may read or acts on as a steward. Any signed-in user.
+#[utoipa::path(
+    get,
+    path = "/api/v1/master/entities",
+    operation_id = "master_entities_list",
+    tag = "admin",
+    responses(
+        (status = 200, description = "Every master entity the caller may see, by name, in one page", body = PaginatedResponse<MasterEntityItem>),
+        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
+    ),
+    security(("session_cookie" = []), ("api_key" = [])),
+)]
+async fn entities(
+    State(state): State<EngineState>,
+    ctx: Authorized<SelfService>,
+) -> Result<Json<PaginatedResponse<MasterEntityItem>>, AppError> {
+    let db = &state.base.db;
+    let rows: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT e.logicalname, \
+                EXISTS (SELECT 1 FROM governance_role g \
+                         WHERE g.domain_ref = e.domain_ref AND g.user_id = $1 \
+                           AND g.role IN ('owner', 'steward')) \
+           FROM entity_info e \
+          WHERE e.is_master AND e.is_active IS NOT FALSE \
+          ORDER BY e.logicalname LIMIT $2",
+    )
+    .bind(ctx.user_id)
+    .bind(MAX_MASTER_ENTITIES)
+    .fetch_all(db)
+    .await
+    .map_err(AppError::internal)?;
+    let mut items = Vec::new();
+    for (entity, stewards) in rows {
+        let may_act = stewards || stewards_all(&ctx);
+        if (may_act || ctx.allows(&entity, "read")) && master::is_master(&state, &entity).await? {
+            let source_systems = xref::source_systems(db, &entity).await?;
+            items.push(MasterEntityItem {
+                entity,
+                source_systems,
+                may_act,
+            });
+        }
+    }
+    let total = i64::try_from(items.len()).unwrap_or(i64::MAX);
+    Ok(Json(PaginatedResponse::new(
+        items,
+        total,
+        1,
+        MAX_MASTER_ENTITIES,
+    )))
+}
+
 /// Held contributions
 ///
 /// Held contributions. Any signed-in user.
@@ -597,7 +670,7 @@ async fn certify(
 )]
 /// Lists held contributions waiting for a steward.
 ///
-/// An administrator sees every master entity's; a steward sees only the
+/// An administrator of the data model sees every master entity's; a steward sees only the
 /// entities of the data domains they own or steward.
 async fn held(
     State(state): State<EngineState>,
@@ -618,7 +691,7 @@ async fn held(
                                   AND g.role IN ('owner', 'steward'))) \
           ORDER BY e.logicalname LIMIT $3",
     )
-    .bind(ctx.is_admin)
+    .bind(stewards_all(&ctx))
     .bind(ctx.user_id)
     .bind(MAX_MASTER_ENTITIES)
     .fetch_all(db)
@@ -894,6 +967,7 @@ async fn provenance(
 
 pub fn routes() -> Router<EngineState> {
     Router::new()
+        .route("/api/v1/master/entities", get(entities))
         .route("/api/v1/master/held", get(held))
         .route("/api/v1/master/{entity}/xref", get(xref_lookup))
         .route("/api/v1/master/{entity}/{id}/xref", get(xref_list))
@@ -928,6 +1002,7 @@ pub fn routes() -> Router<EngineState> {
         reject,
         detach,
         certify,
+        entities,
         held,
         xref_lookup,
         xref_list,
@@ -941,6 +1016,7 @@ pub fn routes() -> Router<EngineState> {
         CertifyBody,
         RebuildQueued,
         Certified,
+        MasterEntityItem,
         HeldContribution,
         XrefGolden,
         SystemIdItem,

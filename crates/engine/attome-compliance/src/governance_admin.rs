@@ -686,10 +686,13 @@ pub async fn upsert_domain(
 
 #[derive(Serialize, sqlx::FromRow, ToSchema)]
 struct DomainEntitySummary {
+    id: Uuid,
     logicalname: Option<String>,
     name: Option<String>,
     /// How many of its attributes hold personal or special-category data.
     personal_attributes: i64,
+    /// Whether its records are built from several systems' versions.
+    is_master: bool,
 }
 
 async fn domain_entities(
@@ -697,11 +700,12 @@ async fn domain_entities(
     domain_id: Uuid,
 ) -> Result<Vec<DomainEntitySummary>, AppError> {
     sqlx::query_as(
-        "SELECT e.logicalname, e.name, \
+        "SELECT e.id, e.logicalname, e.name, \
                 (SELECT count(*) FROM attribute_info a \
                   WHERE a.entity_ref = e.id AND (a.is_active IS NULL OR a.is_active = true) \
                     AND a.data_classification IN ('personal', 'sensitive_special_category')) \
-                 AS personal_attributes \
+                 AS personal_attributes, \
+                e.is_master \
            FROM entity_info e \
           WHERE e.domain_ref = $1 AND (e.is_active IS NULL OR e.is_active = true) \
           ORDER BY e.logicalname",

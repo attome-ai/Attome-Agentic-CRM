@@ -8,6 +8,7 @@
 //!   through the contribution's `golden_id` index.
 //! - [`provenance`] lists where each attribute's value came from (L1-T9's
 //!   golden record panel): the contribution, its system and the rule.
+//! - [`source_systems`] names the systems that send an entity's records.
 //!
 //! None checks access: the caller reads the golden record as the person
 //! first, so a record they cannot read stays `NotFound`. Payloads are never
@@ -22,6 +23,9 @@ use uuid::Uuid;
 
 /// The most system ids one golden record lists.
 pub const MAX_SYSTEM_IDS: i64 = 500;
+
+/// The most source systems one entity lists.
+pub const MAX_SYSTEMS: i64 = 100;
 
 /// One source system's id for a golden record.
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -69,6 +73,26 @@ pub async fn system_ids(
     ))
     .bind(golden)
     .bind(MAX_SYSTEM_IDS)
+    .fetch_all(db)
+    .await
+    .map_err(AppError::internal)
+}
+
+/// The systems that have sent a version of one of `entity`'s records, by
+/// name. Each is one step along the `(source_system, external_id)` key, so
+/// the cost follows the number of systems, not of contributions.
+pub async fn source_systems(db: &DbPool, entity: &str) -> Result<Vec<String>, AppError> {
+    sqlx::query_scalar(&format!(
+        "WITH RECURSIVE systems (name) AS ( \
+             (SELECT source_system FROM {t} ORDER BY source_system LIMIT 1) \
+             UNION ALL \
+             SELECT (SELECT c.source_system FROM {t} c WHERE c.source_system > s.name \
+                      ORDER BY c.source_system LIMIT 1) \
+               FROM systems s WHERE s.name IS NOT NULL) \
+         SELECT name FROM systems WHERE name IS NOT NULL LIMIT $1",
+        t = quote_ident(&contribution_table(entity))
+    ))
+    .bind(MAX_SYSTEMS)
     .fetch_all(db)
     .await
     .map_err(AppError::internal)

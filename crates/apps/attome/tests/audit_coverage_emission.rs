@@ -1246,6 +1246,11 @@ async fn master_golden(fx: &Fx) -> Uuid {
     attome_metadata::provision::master::ensure_master_tables(&fx.base.db, &fx.entity)
         .await
         .expect("master-data side tables");
+    sqlx::query("UPDATE entity_info SET is_master = true WHERE logicalname = $1")
+        .bind(&fx.entity)
+        .execute(&fx.base.db)
+        .await
+        .expect("the entity as master data");
     entity_record(fx, "golden record").await
 }
 

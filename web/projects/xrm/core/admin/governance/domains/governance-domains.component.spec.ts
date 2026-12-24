@@ -24,7 +24,7 @@ const POLICY = {
 };
 const LOOSE = { ...POLICY, id: 'p-2', name_en: 'Mask names', name_ar: null, version: 1, enforcements: [] };
 const REPORT = {
-  entities: [{ logicalname: 'contact', name: 'Contact', personal_attributes: 4 }, { logicalname: 'lead', name: 'Lead', personal_attributes: 2 }],
+  entities: [{ id: 't-1', logicalname: 'contact', name: 'Contact', personal_attributes: 4, is_master: false }, { id: 't-2', logicalname: 'lead', name: 'Lead', personal_attributes: 2, is_master: true }],
   classification_breakdown: { general: 30, personal: 5, sensitive_special_category: 1 },
   legal_holds: [{ id: 'h-1', entity_logicalname: 'contact', record_id: null, matter_reference: 'Case 7', placed_at: '2026-04-01T08:00:00Z', released_at: null }],
   dsr_requests: [{ id: 'd-1', subject_reference: 'sara@example.com', request_type: 'erasure', status: 'fulfilled', requested_at: '2026-04-02T08:00:00Z', fulfilled_at: '2026-04-05T08:00:00Z' }],
@@ -176,10 +176,23 @@ describe('GovernanceDomainsComponent (L3-T7)', () => {
 
   it('lists the record types with their personal fields and takes one out', async () => {
     const { api, page, click, rows } = await open('c', 'types');
-    expect(rows('domain-types').map(row => row.replace('governanceDomains.takeOut', ''))).toEqual(['contact4', 'lead2']);
+    const [contact, lead] = rows('domain-types');
+    expect(contact).toContain('contact4ui.no');
+    expect(contact).toContain('governanceDomains.masterOn');
+    expect(lead).toContain('lead2ui.yes');
     expect(page.querySelector('[data-testid="domain-types"] tbody a')?.getAttribute('href')).toBe('/xrm/admin/entity-settings?entity=contact');
     await click('[data-take-out="contact"]');
     expect(api.delete).toHaveBeenCalledExactlyOnceWith('/api/v1/admin/governance/domains/c/entities/contact');
+  });
+
+  it('uses a record type as master data after asking, and stops', async () => {
+    const { api, confirm, click } = await open('c', 'types');
+    await click('[data-master="contact"]');
+    expect(confirm.mock.calls[0][0].message).toBe('governanceDomains.masterOnText');
+    expect(api.patch).toHaveBeenLastCalledWith('/api/v1/admin/entities/t-1', { master_data: { is_master: true, hub_style: null } });
+    await click('[data-master="lead"]');
+    expect(confirm.mock.calls[1][0].message).toBe('governanceDomains.masterOffText');
+    expect(api.patch).toHaveBeenLastCalledWith('/api/v1/admin/entities/t-2', { master_data: { is_master: false, hub_style: null } });
   });
 
   it('adds several record types at once', async () => {

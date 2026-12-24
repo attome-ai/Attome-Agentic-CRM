@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 import { TranslatePipe } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
-import { type DataColumn, DataTableComponent, ModalComponent, RowActionsDirective } from '@attome/base/ui';
+import { type DataColumn, DataTableComponent, MenuComponent, ModalComponent, RowActionsDirective } from '@attome/base/ui';
+import { AdminService } from '@attome/xrm/core/admin/data';
 import { TypesPickerComponent } from '@attome/xrm/core/entity/pickers';
 import { EntityNames } from '@attome/xrm/core/shipped-names';
 import { firstValueFrom } from 'rxjs';
@@ -14,7 +15,7 @@ import { type DataDomain, type DomainReport, type DomainType, DomainsService } f
   selector: 'xrm-domain-types',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DataTableComponent, ModalComponent, RowActionsDirective, TranslatePipe, TypesPickerComponent],
+  imports: [DataTableComponent, MenuComponent, ModalComponent, RowActionsDirective, TranslatePipe, TypesPickerComponent],
   host: { class: 'page-stack' },
   template: `
     @if (done(); as text) { <p class="notice" data-tone="good" role="status"><i class="las la-check-circle" aria-hidden="true"></i>{{ text }}</p> }
@@ -25,7 +26,11 @@ import { type DataDomain, type DomainReport, type DomainType, DomainsService } f
     <base-data-table rowKey="logicalname" testId="domain-types" sort="name" [columns]="columns()" [rows]="rows()" [error]="error()" (retry)="retry.emit()"
                      [label]="'governanceDomains.tab.types' | translate" [emptyHeading]="'governanceDomains.noTypes' | translate" [emptyText]="'governanceDomains.noTypesText' | translate">
       <ng-template [baseRowActions]="rows()" let-row>
-        <button type="button" class="btn btn-sm" [attr.data-take-out]="row.logicalname" [disabled]="busy()" (click)="takeOut(row)">{{ 'governanceDomains.takeOut' | translate }}</button>
+        <base-menu iconOnly icon="las la-ellipsis-h" buttonClass="icon-btn icon-btn-small" [label]="'governanceDomains.more' | translate: { type: names.label(row.logicalname) }">
+          <button type="button" role="menuitem" [attr.data-master]="row.logicalname" [disabled]="busy()" (click)="turnMaster(row)">{{ (row.is_master ? 'governanceDomains.masterOff' : 'governanceDomains.masterOn') | translate }}</button>
+          <hr role="separator" />
+          <button type="button" role="menuitem" class="danger" [attr.data-take-out]="row.logicalname" [disabled]="busy()" (click)="takeOut(row)">{{ 'governanceDomains.takeOut' | translate }}</button>
+        </base-menu>
       </ng-template>
       <button emptyAction type="button" class="btn btn-primary" data-add-types (click)="begin()">{{ 'governanceDomains.addTypes' | translate }}</button>
     </base-data-table>
@@ -50,8 +55,9 @@ import { type DataDomain, type DomainReport, type DomainType, DomainsService } f
 })
 export class DomainTypesComponent {
   private readonly service = inject(DomainsService);
+  private readonly admin = inject(AdminService);
   private readonly dialogs = inject(DialogService);
-  private readonly names = inject(EntityNames);
+  protected readonly names = inject(EntityNames);
   private readonly words = inject(DomainWords);
 
   readonly domain = input.required<DataDomain>();
@@ -73,6 +79,7 @@ export class DomainTypesComponent {
   protected readonly columns = computed<DataColumn<DomainType>[]>(() => [
     { key: 'name', label: this.words.say('name'), value: row => this.names.label(row.logicalname), link: row => `/xrm/admin/entity-settings?entity=${row.logicalname}` },
     { key: 'personal_attributes', label: this.words.say('personalFields'), kind: 'number' },
+    { key: 'is_master', label: this.words.say('master'), kind: 'yes-no' },
   ]);
 
   protected begin(): void {
@@ -88,6 +95,13 @@ export class DomainTypesComponent {
       await firstValueFrom(this.service.addTypes(this.domain().id, types));
       this.adding.set(false);
     });
+  }
+
+  /** Whether one trusted version is kept of what several systems send (docs/master-data.md). */
+  protected async turnMaster(row: DomainType): Promise<void> {
+    const [way, type] = [row.is_master ? 'masterOff' : 'masterOn', this.names.label(row.logicalname)];
+    if (!await this.dialogs.confirm({ title: this.words.say(`${way}Ask`, { type }), message: this.words.say(`${way}Text`), confirmText: this.words.say(way) })) return;
+    void this.send(() => firstValueFrom(this.admin.updateEntity(row.id, { master_data: { is_master: !row.is_master, hub_style: null } })));
   }
 
   protected async takeOut(row: DomainType): Promise<void> {

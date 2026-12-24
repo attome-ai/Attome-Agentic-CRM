@@ -50,7 +50,7 @@ export interface PolicyException {
   requested_by: string | null;
 }
 
-export interface DomainType { logicalname: string; name: string; personal_attributes: number }
+export interface DomainType { id: string; logicalname: string; name: string; personal_attributes: number; is_master: boolean }
 export interface DomainHold { id: string; entity_logicalname: string; record_id: string | null; matter_reference: string; placed_at: string; released_at: string | null }
 export interface DomainDataRequest { id: string; subject_reference: string; request_type: string; status: string; requested_at: string; fulfilled_at: string | null }
 export interface DomainReport {

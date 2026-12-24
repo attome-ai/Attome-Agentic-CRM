@@ -11,7 +11,11 @@ entity as master data. The hub style is `registry`, `consolidation` or `coexiste
 entity must belong to a data domain, whose owners and stewards are the ones who act on it. Making
 an entity master creates two side tables for it: `<entity>__contribution` (what each source system
 sent) and `<entity>__provenance` (where each golden value came from). The setting travels in
-changesets as `set_entity_master_data`.
+changesets as `set_entity_master_data`. In the web app it is switched on under Governance domains, on
+the Record types tab of the entity's domain.
+
+Set back to `is_master: false`, the records stay as they are and the contributions stay stored, but
+imports write the records directly again.
 
 ## Contributions and the golden record
 
@@ -29,7 +33,7 @@ records the contribution, system, time and rule that chose it.
 
 ## Stewards
 
-An administrator, or an owner or steward of the entity's data domain, may:
+An administrator of the data model, or an owner or steward of the entity's data domain, may:
 
 | Route | What it does |
 |---|---|
@@ -40,12 +44,14 @@ An administrator, or an owner or steward of the entity's data domain, may:
 | `POST .../contributions/{cid}/detach` | Takes an attached contribution out of its golden record and rebuilds without it. |
 | `POST /api/v1/master/{entity}/{id}/certify` | Sets `draft`, `certified` or `retired`. |
 | `GET /api/v1/master/held` | The held contributions across the master entities the steward may act on. |
+| `GET /api/v1/master/entities` | The master entities the caller may see, the systems that send each, and whether they `may_act`. |
 
 A steward of another domain, or anyone else, is refused. Pins and certifications are audited.
 
-A master entity's form has a Golden record tab: each value with the source system, date and rule
-that chose it, pin and unpin, and the contributions with Detach. `/xrm/admin/master-data` holds the
-cross-reference search and the held queue.
+A master entity's form has a Sources tab: each value with the source system, date and rule that chose
+it, pin and unpin, and the contributions with Leave out (detach). `/xrm/admin/master-data` finds a
+record by its number in another system and lists the held contributions, to check again (release) or
+refuse (reject).
 
 ## Reading
 
