@@ -26,6 +26,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use attome_core::filter::{DynamicValues, TagScope, expand_dynamic};
 use attome_core::{
     AttrInfo, EntityMeta, EntityMetaRegistry, FieldCastError, FieldType, Filter, FilterSchema,
     RelationshipRegistry, cast_for_attr, data_definition::system_column_type, is_multi_choice_attr,
@@ -823,17 +824,30 @@ impl<'a> Builder<'a> {
             name: field,
             cast,
             multi: col.multi,
+            tags: TagScope {
+                entity: scope.entity.logicalname.clone(),
+                user_id: self.env.ctx.user_id,
+            },
         };
-        let first = self.binds.borrow().len() + 1;
-        let (sql, new) = attome_core::compile_filter(&filter, &schema, first)?;
-        // The filter compiler names the column bare; put the scope's alias on.
-        let Some(rest) = sql.strip_prefix(&quote_ident(field)) else {
-            return Err(AppError::Validation(format!(
-                "operator {op} is not available here: {field}"
-            )));
+        // A list's own filters may say `@me` or `@this_month`.
+        let mut parts = Vec::new();
+        for filter in expand_dynamic(&filter, &DynamicValues::of(self.env.ctx))? {
+            let first = self.binds.borrow().len() + 1;
+            let (sql, new) = attome_core::compile_filter(&filter, &schema, first)?;
+            // The filter compiler names the column bare; put the scope's alias on.
+            let Some(rest) = sql.strip_prefix(&quote_ident(field)) else {
+                return Err(AppError::Validation(format!(
+                    "operator {op} is not available here: {field}"
+                )));
+            };
+            self.binds.borrow_mut().extend(new);
+            parts.push(format!("{c}{rest}"));
+        }
+        let sql = if parts.len() == 1 {
+            parts.remove(0)
+        } else {
+            format!("({})", parts.join(" AND "))
         };
-        self.binds.borrow_mut().extend(new);
-        let sql = format!("{c}{rest}");
         Ok(if negate {
             format!("(NOT ({sql}))")
         } else {
@@ -847,6 +861,7 @@ struct OneField<'f> {
     name: &'f str,
     cast: &'static str,
     multi: bool,
+    tags: TagScope,
 }
 
 impl FilterSchema for OneField<'_> {
@@ -860,6 +875,10 @@ impl FilterSchema for OneField<'_> {
 
     fn is_multi_choice(&self, field: &str) -> bool {
         field == self.name && self.multi
+    }
+
+    fn tag_scope(&self) -> Option<TagScope> {
+        Some(self.tags.clone())
     }
 }
 
@@ -1145,7 +1164,7 @@ fn cursor_condition(
 }
 
 #[cfg(test)]
-pub(super) mod fixtures {
+pub(crate) mod fixtures {
     use std::collections::HashSet;
 
     use attome_core::{RelationshipCascade, RelationshipDef};
@@ -1678,6 +1697,40 @@ mod tests {
             &reader(),
             &global(),
         ));
+    }
+
+    // regression: deleting everything a list shows failed when its view said
+    // "my records" or a tag narrowed it.
+    #[test]
+    fn a_lists_dynamic_values_and_tag_compile() {
+        let tag = Uuid::now_v7().to_string();
+        let c = run(
+            json!({"entity": "account", "where": {"kind": "and", "all": [
+                {"kind": "compare", "field": "owner_ref", "op": "eq", "value": "@me"},
+                {"kind": "compare", "field": "created_on", "op": "eq", "value": "@today"},
+                {"kind": "compare", "field": "id", "op": "tagged", "value": tag}
+            ]}}),
+            &reader(),
+            &global(),
+        )
+        .unwrap();
+        assert!(c.sql.contains("t.\"owner_ref\" = $1::uuid"), "{}", c.sql);
+        assert!(
+            c.sql.contains(
+                "(t.\"created_on\" >= $2::timestamptz AND t.\"created_on\" < $3::timestamptz)"
+            ),
+            "{}",
+            c.sql
+        );
+        assert!(
+            c.sql
+                .contains("t.\"id\" IN (SELECT l.record_id FROM tag_link l"),
+            "{}",
+            c.sql
+        );
+        assert_eq!(c.binds[0], Uuid::from_u128(7).to_string());
+        assert_eq!(c.binds[3], "account");
+        assert_eq!(c.binds[4], tag);
     }
 
     #[test]

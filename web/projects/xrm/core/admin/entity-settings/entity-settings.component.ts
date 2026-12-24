@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
-import { ApiError, SdkService, LangService, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, inject, input, OnInit, signal } from '@angular/core';
+import { ApiError, LangService, LocalFormat, SdkService, TranslatePipe, newId } from '@attome/base';
+import { CellDirective, type DataColumn, DataTableComponent, ModalComponent, PageHeaderComponent, RowActionsDirective } from '@attome/base/ui';
 import { ModelService } from '@attome/xrm/model';
 import type { ModelCommand, ObjectSummary } from '@attome/xrm/model';
 import { catchError, forkJoin, map, of, switchMap } from 'rxjs';
@@ -80,160 +81,120 @@ export function labelCounts(attributes: AttributeMeta[]): { label: string; count
     .sort((x, y) => order.indexOf(x.label) - order.indexOf(y.label));
 }
 
-/** A UUIDv7 for a new settings object. */
-function newId(now = Date.now()): string {
-  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
-  let ts = now;
-  for (let i = 5; i >= 0; i--) {
-    bytes[i] = ts % 256;
-    ts = Math.floor(ts / 256);
-  }
-  bytes[6] = (bytes[6] & 0x0f) | 0x70;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
 interface SettingsObject { id: string; hash: string; doc: EntitySettingsDoc }
 interface RetentionRule { name: string; entity_logicalname: string; period_days: number; action: string; is_active: boolean }
 interface LegalHold { id: string; entity_logicalname: string; matter_reference: string }
 
+/** One record type in the table. */
+interface SettingsRow { id: string; name: string; logicalname: string; preset: string; values: Record<string, EffectiveSetting> }
+
 /**
- * A31-T5 — the entity settings page: one entity's switches (a preset and
- * per-switch overrides, each with what it costs to keep on), its
- * data-protection card (labels, encryption, retention, holds) and a table
- * comparing every entity's effective settings.
+ * A31-T5: which features each record type uses. The table compares all of
+ * them; a row opens its settings (a preset, what differs from it and what
+ * each feature costs) with how the type's data is protected.
  */
 @Component({
   selector: 'xrm-entity-settings',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
-  styleUrls: ['../config-admin.css'],
+  imports: [CellDirective, DataTableComponent, ModalComponent, PageHeaderComponent, RowActionsDirective, TranslatePipe],
   template: `
-    <section class="config-admin" data-entity-settings>
-      <h2>{{ 'entitySettings.title' | translate }}</h2>
-      <p class="config-intro">{{ 'entitySettings.intro' | translate }}</p>
-      @if (error(); as e) { <p class="config-error" role="alert">{{ e }}</p> }
-      @if (loading()) {
-        <p class="config-state">{{ 'entitySettings.loading' | translate }}</p>
-      } @else {
-        <label class="config-field">
-          <span>{{ 'entitySettings.entity' | translate }}</span>
-          <select data-entity-pick [value]="selected() ?? ''" (change)="select($any($event.target).value)">
-            <option value="">{{ 'entitySettings.pick' | translate }}</option>
-            @for (e of entities(); track e.id) { <option [value]="e.id">{{ e.name }}</option> }
-          </select>
-        </label>
+    <section class="page-stack" data-entity-settings>
+      <base-page-header [heading]="'entitySettings.title' | translate" [lead]="'entitySettings.intro' | translate" />
+      @if (saved(); as name) {
+        <p class="notice" data-tone="good" role="status" data-testid="settings-saved"><i class="las la-check-circle" aria-hidden="true"></i>{{ 'entitySettings.saved' | translate: { name } }}</p>
+      }
+      <base-data-table [columns]="columns()" [rows]="rows()" [error]="loadError()" [label]="'entitySettings.title' | translate" [searchLabel]="'entitySettings.search' | translate"
+                       sort="name" testId="entity-settings" [selected]="selected()" (retry)="load()">
+        @for (feature of boolSwitches; track feature) {
+          <ng-template [baseCell]="rows()" [column]="feature" let-row>
+            @if (row.values[feature].value === true) {
+              <i class="las la-check" aria-hidden="true"></i><span class="visually-hidden">{{ 'entitySettings.on' | translate }}</span>
+            } @else {
+              <span class="muted" aria-hidden="true">–</span><span class="visually-hidden">{{ 'entitySettings.off' | translate }}</span>
+            }
+          </ng-template>
+        }
+        <ng-template [baseRowActions]="rows()" let-row>
+          <button type="button" class="btn btn-sm" data-testid="settings-change" [attr.aria-label]="'entitySettings.changeOf' | translate: { name: row.name }" (click)="select(row.id)">{{ 'entitySettings.change' | translate }}</button>
+        </ng-template>
+      </base-data-table>
+    </section>
 
-        @if (selected(); as id) {
-          <div class="config-card" data-settings-editor>
-            <h3>{{ 'entitySettings.switches' | translate }}</h3>
-            <label class="config-field">
-              <span>{{ 'entitySettings.preset' | translate }}</span>
-              <select data-preset [value]="draft().preset ?? 'standard'" (change)="setPreset($any($event.target).value)">
-                @for (p of presets; track p) { <option [value]="p">{{ 'entitySettings.presets.' + p | translate }}</option> }
-              </select>
-            </label>
-            <table class="config-table">
-              <thead>
-                <tr>
-                  <th scope="col">{{ 'entitySettings.switch' | translate }}</th>
-                  <th scope="col">{{ 'entitySettings.value' | translate }}</th>
-                  <th scope="col">{{ 'entitySettings.cost' | translate }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (name of boolSwitches; track name) {
-                  <tr [attr.data-switch]="name">
-                    <th scope="row">{{ 'entitySettings.names.' + name | translate }}</th>
-                    <td>
-                      <input type="checkbox" [checked]="draftEffective()[name].value === true"
-                             (change)="setSwitch(name, $any($event.target).checked)" />
-                      @if (draftEffective()[name].source === 'set_here') {
-                        <span class="config-badge" data-set-here>{{ 'entitySettings.setHere' | translate }}</span>
-                      }
-                    </td>
-                    <td class="config-note">{{ 'entitySettings.costs.' + name | translate }}</td>
-                  </tr>
-                }
-                <tr data-switch="audit_level">
-                  <th scope="row">{{ 'entitySettings.names.audit_level' | translate }}</th>
-                  <td>
-                    <select [value]="draftEffective()['audit_level'].value" (change)="setSwitch('audit_level', $any($event.target).value)">
-                      @for (l of auditLevels; track l) { <option [value]="l">{{ 'entitySettings.audit.' + l | translate }}</option> }
-                    </select>
-                  </td>
-                  <td class="config-note">{{ 'entitySettings.costs.audit_level' | translate }}</td>
-                </tr>
-              </tbody>
-            </table>
-            <div class="config-actions">
-              <button type="button" data-save [disabled]="busy() || !dirty()" (click)="save(id)">{{ 'entitySettings.save' | translate }}</button>
-              @if (saved()) { <span class="config-state" data-saved>{{ 'entitySettings.saved' | translate }}</span> }
-            </div>
-          </div>
-
-          <div class="config-card" data-protection>
-            <h3>{{ 'entitySettings.protection' | translate }}</h3>
-            <h4>{{ 'entitySettings.labels' | translate }}</h4>
-            <ul>
-              @for (l of labels(); track l.label) {
-                <li [attr.data-label]="l.label">{{ 'entitySettings.label.' + l.label | translate }} <strong>{{ l.count }}</strong></li>
+    @if (chosen(); as type) {
+      <base-modal side [open]="true" [heading]="'entitySettings.of' | translate: { name: type.name }" testId="settings-panel" (closed)="select('')">
+        <form id="record-type-settings" class="field-stack" (submit)="$event.preventDefault(); save(type.id)">
+          <label class="field">
+            <span>{{ 'entitySettings.preset' | translate }}</span>
+            <select data-testid="settings-preset" (change)="setPreset($any($event.target).value)">
+              @for (preset of presets; track preset) {
+                <option [value]="preset" [selected]="preset === (draft().preset ?? 'standard')">{{ 'entitySettings.presets.' + preset | translate }}</option>
               }
-            </ul>
-            <h4>{{ 'entitySettings.encryption' | translate }}</h4>
-            <p class="config-note">{{ 'entitySettings.encryptionNote' | translate }}</p>
-            <h4>{{ 'entitySettings.retention' | translate }}</h4>
+            </select>
+            <span class="hint">{{ 'entitySettings.presetHint' | translate }}</span>
+          </label>
+          <ul class="row-list" [attr.aria-label]="'entitySettings.switches' | translate">
+            @for (feature of boolSwitches; track feature) {
+              <li [attr.data-switch]="feature">
+                <label class="checkbox-row">
+                  <input type="checkbox" role="switch" [checked]="draftEffective()[feature].value === true" (change)="setSwitch(feature, $any($event.target).checked)" />
+                  <span class="row-text">{{ 'entitySettings.names.' + feature | translate }}<span class="row-note">{{ 'entitySettings.costs.' + feature | translate }}</span></span>
+                </label>
+                @if (draftEffective()[feature].source === 'set_here') { <span class="badge" data-tone="info" data-set-here>{{ 'entitySettings.setHere' | translate }}</span> }
+              </li>
+            }
+          </ul>
+          <label class="field" data-switch="audit_level">
+            <span>{{ 'entitySettings.names.audit_level' | translate }}</span>
+            <select data-testid="settings-audit" (change)="setSwitch('audit_level', $any($event.target).value)">
+              @for (level of auditLevels; track level) {
+                <option [value]="level" [selected]="level === draftEffective()['audit_level'].value">{{ 'entitySettings.audit.' + level | translate }}</option>
+              }
+            </select>
+            <span class="hint">{{ 'entitySettings.costs.audit_level' | translate }}</span>
+          </label>
+          @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
+        </form>
+
+        <h3>{{ 'entitySettings.protection' | translate }}</h3>
+        <dl class="facts" data-protection>
+          <dt>{{ 'entitySettings.labels' | translate }}</dt>
+          <dd>
+            @for (label of labels(); track label.label) {
+              <span class="badge" [attr.data-label]="label.label">{{ 'entitySettings.label.' + label.label | translate }} {{ format.number(label.count) }}</span>
+            } @empty { — }
+          </dd>
+          <dt>{{ 'entitySettings.retention' | translate }}</dt>
+          <dd>
             @let rules = retention();
             @if (rules === null) {
-              <p class="config-note" data-retention-hidden>{{ 'entitySettings.notVisible' | translate }}</p>
-            } @else if (!rules.length) {
-              <p class="config-note" data-retention-none>{{ 'entitySettings.noRetention' | translate }}</p>
+              <span class="muted" data-retention-hidden>{{ 'entitySettings.notVisible' | translate }}</span>
             } @else {
-              <ul>
-                @for (r of rules; track r.name) {
-                  <li data-retention-rule>{{ 'entitySettings.retentionRule' | translate: { name: r.name, days: r.period_days, action: r.action } }}</li>
-                }
-              </ul>
-            }
-            <h4>{{ 'entitySettings.holds' | translate }}</h4>
-            @let activeHolds = holds();
-            @if (activeHolds === null) {
-              <p class="config-note">{{ 'entitySettings.notVisible' | translate }}</p>
-            } @else {
-              <p class="config-note" data-holds>{{ 'entitySettings.holdCount' | translate: { count: activeHolds.length } }}</p>
-            }
-          </div>
-        }
-
-        <h3>{{ 'entitySettings.compare' | translate }}</h3>
-        <div class="table-wrap" tabindex="0" role="region" [attr.aria-label]="'entitySettings.compare' | translate">
-          <table class="config-table" data-compare>
-            <thead>
-              <tr>
-                <th scope="col">{{ 'entitySettings.entity' | translate }}</th>
-                <th scope="col">{{ 'entitySettings.preset' | translate }}</th>
-                @for (name of boolSwitches; track name) { <th scope="col">{{ 'entitySettings.names.' + name | translate }}</th> }
-                <th scope="col">{{ 'entitySettings.names.audit_level' | translate }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (row of compareRows(); track row.id) {
-                <tr [attr.data-compare-row]="row.logicalname">
-                  <th scope="row">{{ row.name }}</th>
-                  <td>{{ 'entitySettings.presets.' + row.preset | translate }}</td>
-                  @for (name of boolSwitches; track name) {
-                    <td [attr.data-on]="row.values[name].value === true">{{ (row.values[name].value === true ? 'entitySettings.on' : 'entitySettings.off') | translate }}</td>
-                  }
-                  <td>{{ 'entitySettings.audit.' + row.values['audit_level'].value | translate }}</td>
-                </tr>
+              @for (rule of rules; track rule.name) {
+                <div data-retention-rule>{{ 'entitySettings.retentionRule.' + rule.action | translate: { days: format.number(rule.period_days) } }} <span class="muted">{{ rule.name }}</span></div>
+              } @empty {
+                <span data-retention-none>{{ 'entitySettings.noRetention' | translate }}</span>
               }
-            </tbody>
-          </table>
-        </div>
-      }
-    </section>
+            }
+          </dd>
+          <dt>{{ 'entitySettings.holds' | translate }}</dt>
+          <dd>
+            @let active = holds();
+            @if (active === null) {
+              <span class="muted">{{ 'entitySettings.notVisible' | translate }}</span>
+            } @else {
+              <span data-holds>{{ 'entitySettings.holdCount' | translate: { count: active.length, n: format.number(active.length) } }}</span>
+            }
+          </dd>
+        </dl>
+        <p class="hint">{{ 'entitySettings.encryptionNote' | translate }}</p>
+
+        <ng-container modalActions>
+          <button type="button" class="btn" (click)="select('')">{{ 'work.keep' | translate }}</button>
+          <button type="submit" form="record-type-settings" class="btn-primary" data-testid="settings-save" [disabled]="busy() || !dirty()">{{ 'entitySettings.save' | translate }}</button>
+        </ng-container>
+      </base-modal>
+    }
   `,
 })
 export class EntitySettingsComponent implements OnInit {
@@ -241,16 +202,22 @@ export class EntitySettingsComponent implements OnInit {
   private readonly model = inject(ModelService);
   private readonly sdk = inject(SdkService);
   private readonly lang = inject(LangService);
+  protected readonly format = inject(LocalFormat);
+
+  /** `?entity=`: the record type whose settings open with the page. */
+  readonly entity = input<string>();
 
   readonly boolSwitches = BOOL_SWITCHES;
   readonly auditLevels = AUDIT_LEVELS;
   readonly presets = PRESETS;
 
-  readonly loading = signal(true);
   readonly busy = signal(false);
-  readonly saved = signal(false);
+  /** The record type that was saved last, by name. */
+  readonly saved = signal<string | null>(null);
+  readonly loadError = signal<string | null>(null);
   readonly error = signal<string | null>(null);
-  readonly entities = signal<EntityMeta[]>([]);
+  /** `null` until they are here. */
+  readonly entities = signal<EntityMeta[] | null>(null);
   /** Settings objects by entity id. */
   readonly objects = signal<Record<string, SettingsObject>>({});
   readonly selected = signal<string | null>(null);
@@ -268,25 +235,40 @@ export class EntitySettingsComponent implements OnInit {
     if (!id) return false;
     return settingsCommands(id, this.objects()[id]?.doc ?? null, this.draft()).length > 0;
   });
-  readonly compareRows = computed(() => this.entities().map(e => {
+  readonly rows = computed<SettingsRow[] | null>(() => this.entities()?.map(e => {
     const doc = this.objects()[e.id]?.doc ?? null;
     return { id: e.id, name: e.name, logicalname: e.logicalname, preset: doc?.preset ?? 'standard', values: effective(doc) };
-  }));
+  }) ?? null);
+  readonly chosen = computed(() => this.rows()?.find(row => row.id === this.selected()) ?? null);
+  readonly columns = computed<DataColumn<SettingsRow>[]>(() => {
+    const t = (key: string) => this.lang.translate(`entitySettings.${key}`);
+    return [
+      { key: 'name', label: t('entity') },
+      { key: 'preset', label: t('preset'), value: row => t(`presets.${row.preset}`) },
+      ...BOOL_SWITCHES.map((name): DataColumn<SettingsRow> => ({
+        key: name, label: t(`names.${name}`), kind: 'yes-no', wideOnly: true, value: row => row.values[name].value === true,
+      })),
+      { key: 'audit_level', label: t('names.audit_level'), wideOnly: true, value: row => t(`audit.${row.values['audit_level'].value}`) },
+    ];
+  });
 
   ngOnInit(): void {
+    this.load();
+  }
+
+  load(): void {
+    this.loadError.set(null);
     forkJoin({
       entities: this.admin.listEntities(),
       objects: this.loadObjects(),
     }).subscribe({
       next: ({ entities, objects }) => {
-        this.entities.set([...entities].sort((a, b) => a.name.localeCompare(b.name)));
         this.objects.set(objects);
-        this.loading.set(false);
+        this.entities.set(entities);
+        const asked = entities.find(e => e.logicalname === this.entity());
+        if (asked) this.select(asked.id);
       },
-      error: (e: ApiError) => {
-        this.error.set(this.lang.errorText(e));
-        this.loading.set(false);
-      },
+      error: (e: ApiError) => this.loadError.set(this.lang.errorText(e)),
     });
   }
 
@@ -307,12 +289,14 @@ export class EntitySettingsComponent implements OnInit {
   }
 
   select(id: string): void {
-    this.saved.set(false);
+    this.error.set(null);
     this.selected.set(id || null);
     if (!id) return;
+    this.saved.set(null);
     const doc = this.objects()[id]?.doc;
     this.draft.set(doc ? { ...doc, switches: { ...(doc.switches ?? {}) } } : {});
-    const entity = this.entities().find(e => e.id === id);
+    const entity = this.entities()?.find(e => e.id === id);
+    this.attributes.set([]);
     this.admin.getEntity(id).subscribe({
       next: detail => this.attributes.set(detail.attributes),
       error: () => this.attributes.set([]),
@@ -324,13 +308,11 @@ export class EntitySettingsComponent implements OnInit {
   }
 
   setPreset(preset: string): void {
-    this.saved.set(false);
     this.draft.update(d => ({ ...d, preset }));
   }
 
   /** A switch set here; set back to its preset's value, it is dropped. */
   setSwitch(name: string, value: boolean | string): void {
-    this.saved.set(false);
     this.draft.update(d => {
       const switches = { ...(d.switches ?? {}) };
       if (presetValues(d.preset ?? 'standard')[name] === value) delete switches[name];
@@ -344,17 +326,19 @@ export class EntitySettingsComponent implements OnInit {
     const commands = settingsCommands(entityId, existing?.doc ?? null, this.draft());
     if (!commands.length || this.busy()) return;
     const objectId = existing?.id ?? newId();
-    const name = this.entities().find(e => e.id === entityId)?.logicalname ?? entityId;
+    const type = this.entities()?.find(e => e.id === entityId);
+    const name = type?.logicalname ?? entityId;
     this.busy.set(true);
     this.error.set(null);
     this.model.saveDraft('entity_settings', objectId, existing?.hash ?? '', existing ? null : name, commands).pipe(
       switchMap(draft => this.model.publish('entity_settings', objectId).pipe(map(() => draft))),
     ).subscribe({
       next: draft => {
-        this.busy.set(false);
-        this.saved.set(true);
         const doc = { ...this.draft(), entity: entityId };
         this.objects.update(o => ({ ...o, [entityId]: { id: objectId, hash: draft.content_hash, doc } }));
+        this.busy.set(false);
+        this.selected.set(null);
+        this.saved.set(type?.name ?? name);
       },
       error: (e: ApiError) => {
         this.busy.set(false);

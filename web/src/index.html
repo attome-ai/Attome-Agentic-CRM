@@ -7,7 +7,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <!-- B19-T1: installable app. -->
   <link rel="manifest" href="manifest.webmanifest">
-  <meta name="theme-color" content="#111827">
+  <meta name="theme-color" content="#f5f6fb" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0d1117" media="(prefers-color-scheme: dark)">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <!-- Fonts (Cairo/DM Sans/Inter/Playfair Display) and the line-awesome icon
        font are self-hosted via @fontsource/* + line-awesome (package.json)
@@ -38,6 +39,15 @@
        weight rather than falling through to a system font. -->
 </head>
 <body>
-  <app-root></app-root>
+  <app-root>
+    <!-- Shown until the app has started, and gone with its first page. -->
+    <div class="app-start" role="status" aria-label="Attome">
+      <svg width="48" height="48" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+        <rect width="28" height="28" rx="7" fill="var(--color-accent)"/>
+        <path d="M7 20L14 8L21 20M9.5 16H18.5" stroke="var(--color-on-accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span class="app-start-bar"></span>
+    </div>
+  </app-root>
 </body>
 </html>

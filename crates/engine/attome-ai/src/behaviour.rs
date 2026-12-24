@@ -548,7 +548,7 @@ pub async fn trip(state: &EngineState, d: &Departure) -> Result<bool, AppError> 
         &state.base.config.notification,
         subject.clone(),
         body.clone(),
-        "/xrm/ai/agents",
+        "/xrm/ai/agents/performance",
     )
     .await;
     if let Some(owner) = owner {
@@ -562,7 +562,7 @@ pub async fn trip(state: &EngineState, d: &Departure) -> Result<bool, AppError> 
             subject: Some(subject),
             body_html: None,
             body_text: Some(body),
-            route: Some("/xrm/ai/agents".to_owned()),
+            route: Some("/xrm/ai/agents/performance".to_owned()),
             variables: std::collections::HashMap::new(),
             priority: "high".to_owned(),
             escalate_after_minutes: None,

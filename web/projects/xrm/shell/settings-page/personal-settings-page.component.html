@@ -1,55 +1,52 @@
-<section class="admin-page settings-page">
-  <header class="page-header">
-    <h1>{{ 'settingsPage.title' | translate }}</h1>
-    <p class="page-subtitle">{{ 'settingsPage.subtitle' | translate }}</p>
-  </header>
-
-  @if (error()) {
-    <p class="settings-error" role="alert">{{ error() }}</p>
-  }
+<div class="page-stack">
+  <base-page-header [heading]="'settingsPage.title' | translate" [lead]="'settingsPage.subtitle' | translate" />
 
   @if (loading()) {
-    <p class="settings-muted">{{ 'settingsPage.loading' | translate }}</p>
+    <base-message kind="loading" [rows]="6" />
+  } @else if (loadError(); as message) {
+    <base-message kind="error" [text]="message" (retry)="load()" />
   } @else {
-    <ul class="settings-list">
-      @for (row of rows(); track row.key) {
-        <li class="settings-row" [attr.data-testid]="'setting-' + row.key">
-          <div class="settings-label">
-            <label [attr.for]="'setting-' + row.key">{{ row.label | translate }}</label>
-            @if (row.source !== 'user' && row.source !== 'default') {
-              <span class="settings-source">{{ ('settingsPage.source.' + row.source) | translate }}</span>
-            }
-            @if (savedKey() === row.key) {
-              <span class="settings-saved" aria-live="polite">{{ 'settingsPage.saved' | translate }}</span>
+    @if (error(); as message) {
+      <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+    }
+    @for (section of sections(); track section.title) {
+      <section class="card">
+        <h2>{{ section.title | translate }}</h2>
+        @for (row of section.rows; track row.key) {
+          <div class="row" [attr.data-testid]="'setting-' + row.key">
+            <div class="about">
+              <label [id]="'name-' + row.key" [attr.for]="row.control === 'segments' ? null : 'setting-' + row.key">{{ labelKey(row.key) | translate }}</label>
+              @if (savedKey() === row.key) {
+                <span class="success-msg" role="status">{{ 'settingsPage.saved' | translate }}</span>
+              } @else if (row.source !== 'user' && row.source !== 'default') {
+                <span class="hint">{{ ('settingsPage.source.' + row.source) | translate }}</span>
+              }
+            </div>
+            @switch (row.control) {
+              @case ('segments') {
+                <div class="seg" role="group" [attr.aria-labelledby]="'name-' + row.key">
+                  @for (option of row.options; track option) {
+                    <button type="button" [attr.aria-pressed]="row.value === option" [disabled]="busyKey() === row.key" (click)="save(row.key, option)">
+                      {{ optionKey(option) | translate }}
+                    </button>
+                  }
+                </div>
+              }
+              @case ('list') {
+                <select [id]="'setting-' + row.key" [disabled]="busyKey() === row.key" (change)="save(row.key, $any($event.target).value)">
+                  @for (choice of row.choices; track choice.value) {
+                    <option [value]="choice.value" [selected]="choice.value === row.value">{{ choice.name }}</option>
+                  }
+                </select>
+              }
+              @case ('switch') {
+                <input [id]="'setting-' + row.key" type="checkbox" role="switch" [disabled]="busyKey() === row.key"
+                       [checked]="row.value === true" (change)="save(row.key, $any($event.target).checked)" />
+              }
             }
           </div>
-          @switch (row.control.kind) {
-            @case ('choice') {
-              <select [id]="'setting-' + row.key" [disabled]="busyKey() === row.key"
-                      [ngModel]="row.value" (ngModelChange)="save(row.key, $event)">
-                @if (row.control.kind === 'choice') {
-                  @for (option of row.control.options; track option) {
-                    <option [value]="option">{{ optionKey(option) | translate }}</option>
-                  }
-                }
-              </select>
-            }
-            @case ('text') {
-              <input [id]="'setting-' + row.key" type="text" dir="ltr"
-                     [disabled]="busyKey() === row.key"
-                     [value]="row.value ?? ''"
-                     [placeholder]="row.control.kind === 'text' ? row.control.placeholder : ''"
-                     (change)="saveText(row.key, $event)" />
-            }
-            @case ('toggle') {
-              <input [id]="'setting-' + row.key" type="checkbox"
-                     [disabled]="busyKey() === row.key"
-                     [checked]="row.value === true"
-                     (change)="save(row.key, $any($event.target).checked)" />
-            }
-          }
-        </li>
-      }
-    </ul>
+        }
+      </section>
+    }
   }
-</section>
+</div>

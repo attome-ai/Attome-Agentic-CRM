@@ -1,19 +1,13 @@
 <xrm-governance-nav />
 
-<div class="page-header">
-  <div>
-    <h2>{{ 'governance.stateModels.title' | translate }}</h2>
-    <p class="subtitle">{{ 'governance.stateModels.subtitle' | translate }}</p>
-  </div>
-  <div class="gov-actions">
-    <button type="button" class="btn-ghost" (click)="loadModels()" [disabled]="loading()">
+<base-page-header [heading]="'governance.stateModels.title' | translate" [lead]="'governance.stateModels.subtitle' | translate">
+  <button type="button" class="btn" (click)="loadModels()" [disabled]="loading()">
       <i class="las la-sync" aria-hidden="true"></i> {{ 'governance.common.refresh' | translate }}
     </button>
     <button type="button" class="btn-primary" (click)="startCreate()">
       <i class="las la-plus" aria-hidden="true"></i> {{ 'governance.stateModels.new' | translate }}
     </button>
-  </div>
-</div>
+</base-page-header>
 
 <!-- ── Messages ───────────────────────────────────────────────────────── -->
 @if (conflict()) {
@@ -34,16 +28,16 @@
 
 <!-- ── List ───────────────────────────────────────────────────────────── -->
 <section class="card" aria-labelledby="sm-list-title">
-  <h3 id="sm-list-title">
+  <h2 id="sm-list-title">
     {{ 'governance.stateModels.listTitle' | translate }}
     <span class="count">{{ models().length }}</span>
-  </h3>
+  </h2>
   @if (loading()) {
-    <p class="state-msg">{{ 'governance.common.loading' | translate }}</p>
+    <base-message kind="loading" />
   } @else if (error()) {
-    <p class="error-msg" role="alert">{{ error() }}</p>
+    <base-message kind="error" [text]="error()" (retry)="reload()" />
   } @else if (models().length === 0) {
-    <div class="empty-state"><p>{{ 'governance.stateModels.empty' | translate }}</p></div>
+    <base-message kind="empty" [heading]="'governance.stateModels.empty' | translate" />
   } @else {
     <div class="table-wrap">
       <table>
@@ -81,7 +75,7 @@
 <!-- ── Create ─────────────────────────────────────────────────────────── -->
 @if (mode() === 'create') {
   <section class="create-panel" aria-labelledby="sm-create-title">
-    <h3 id="sm-create-title">{{ 'governance.stateModels.createTitle' | translate }}</h3>
+    <h2 id="sm-create-title">{{ 'governance.stateModels.createTitle' | translate }}</h2>
     <div class="form-row-2">
       <div class="field">
         <label for="sm-c-entity">{{ 'governance.common.entity' | translate }}</label>
@@ -131,7 +125,7 @@
       <button type="button" class="btn-primary" (click)="create()" [disabled]="!canCreate()">
         <i class="las la-check" aria-hidden="true"></i> {{ 'governance.stateModels.create' | translate }}
       </button>
-      <button type="button" class="btn-ghost" (click)="cancel()">{{ 'governance.common.cancel' | translate }}</button>
+      <button type="button" class="btn" (click)="cancel()">{{ 'governance.common.cancel' | translate }}</button>
     </div>
   </section>
 }
@@ -139,14 +133,14 @@
 <!-- ── Edit ───────────────────────────────────────────────────────────── -->
 @if (mode() === 'edit') {
   @if (detailLoading() && !detail()) {
-    <p class="state-msg">{{ 'governance.common.loading' | translate }}</p>
+    <base-message kind="loading" />
   } @else if (detail(); as d) {
     <section class="card" aria-labelledby="sm-edit-title">
       <div class="section-header">
-        <h3 id="sm-edit-title">
+        <h2 id="sm-edit-title">
           {{ 'governance.stateModels.editTitle' | translate: { name: d.name } }}
           <span class="hint cell-mono">{{ d.entity_logicalname }}</span>
-        </h3>
+        </h2>
         <button type="button" class="btn-text" (click)="cancel()">
           <i class="las la-times" aria-hidden="true"></i> {{ 'governance.common.close' | translate }}
         </button>
@@ -196,7 +190,7 @@
             <button type="button" class="btn-primary" (click)="saveModel()" [disabled]="busy()">
               <i class="las la-check" aria-hidden="true"></i> {{ 'governance.common.save' | translate }}
             </button>
-            <button type="button" class="btn-danger-outline" (click)="deleteModel()" [disabled]="busy()">
+            <button type="button" class="btn-danger" (click)="deleteModel()" [disabled]="busy()">
               <i class="las la-trash" aria-hidden="true"></i> {{ 'governance.stateModels.deleteModel' | translate }}
             </button>
           </div>
@@ -213,10 +207,10 @@
                                  [readonly]="busy()" (addTransition)="addFromCanvas($event)"
                                  (removeTransition)="removeFromCanvas($event)" />
 
-      <h4>
+      <h3>
         {{ 'governance.stateModels.transitions' | translate }}
         <span class="count">{{ d.transitions.length }}</span>
-      </h4>
+      </h3>
       <p class="hint">{{ 'governance.stateModels.transitionsHint' | translate }}</p>
       <div class="table-wrap">
         <table class="sm-transitions">
@@ -260,7 +254,7 @@
                   <td>
                     <xrm-expression-editor [entity]="detail()?.entity_logicalname ?? ''" [rows]="1" [preview]="false"
                                            [label]="'governance.stateModels.guard' | translate"
-                                           [value]="td.guard_expression ?? ''"
+                                           [value]="td.guard_expression"
                                            (valueChange)="setTransitionDraft(t.id, 'guard_expression', $event)" />
                   </td>
                   <td>
@@ -280,7 +274,7 @@
                             data-testid="sm-transition-save" [disabled]="!canSaveTransition(t)">
                       <i class="las la-check" aria-hidden="true"></i> {{ 'governance.common.save' | translate }}
                     </button>
-                    <button type="button" class="btn-sm-danger" (click)="deleteTransition(t)" [disabled]="busy()"
+                    <button type="button" class="btn-danger btn-sm" (click)="deleteTransition(t)" [disabled]="busy()"
                             [attr.aria-label]="'governance.stateModels.deleteTransitionAria' | translate: { from: t.from_state, to: t.to_state }">
                       <i class="las la-trash" aria-hidden="true"></i>
                     </button>
@@ -315,7 +309,7 @@
               <td>
                 <xrm-expression-editor [entity]="detail()?.entity_logicalname ?? ''" [rows]="1" [preview]="false"
                                        [label]="'governance.stateModels.guard' | translate"
-                                       [value]="newTransition().guard_expression ?? ''"
+                                       [value]="newTransition().guard_expression"
                                        (valueChange)="setNewTransition('guard_expression', $event)" />
               </td>
               <td>
@@ -331,7 +325,7 @@
                        [ngModel]="newTransition().display_order" (ngModelChange)="setNewTransition('display_order', $event)" />
               </td>
               <td class="actions">
-                <button type="button" class="btn-sm-accent" (click)="addTransition()" [disabled]="!canAddTransition()">
+                <button type="button" class="btn btn-sm" (click)="addTransition()" [disabled]="!canAddTransition()">
                   <i class="las la-plus" aria-hidden="true"></i> {{ 'governance.stateModels.addTransition' | translate }}
                 </button>
               </td>

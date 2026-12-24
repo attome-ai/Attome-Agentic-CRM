@@ -1,6 +1,7 @@
 import { Injectable, Injector, Pipe, PipeTransform, inject, signal } from '@angular/core';
 import { LangService } from '@attome/base';
-import { ARABIC_SIDEBAR_LABELS, AdminService } from '@attome/xrm/core/admin/data';
+import { ARABIC_SIDEBAR_LABELS, AdminService, humanise } from '@attome/xrm/core/admin/data';
+import { RecordNames } from './record-names';
 import { SCREEN_TEXTS_AR } from './screen-texts.ar';
 
 /** Arabic for the names and texts the product ships with its queries, rules,
@@ -110,41 +111,54 @@ export function shippedArabic(name: string, type?: { english: string; label: str
   return `${type.label}: ${list[1] === 'Active' ? 'السجلات النشطة' : list[1] === 'Inactive' ? 'السجلات غير النشطة' : 'كل السجلات'}`;
 }
 
-/** Names of the record types by id and by API name, loaded once when first needed. */
+const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** Names of the record types: by API name for everyone, and by id for the administration screens. */
 @Injectable({ providedIn: 'root' })
 export class EntityNames {
   private readonly injector = inject(Injector);
   private readonly lang = inject(LangService);
-  private readonly byRef = signal<ReadonlyMap<string, { english: string; label: string }>>(new Map());
+  private readonly names = inject(RecordNames);
+  private readonly byId = signal<ReadonlyMap<string, { english: string; label: string }>>(new Map());
   private asked = '';
 
   of(ref: string): { english: string; label: string } | null {
+    if (!ID.test(ref)) {
+      const type = this.names.type(ref);
+      return type ? { english: type.given_name, label: type.name } : null;
+    }
     const lang = this.lang.current();
     if (this.asked !== lang) {
       this.asked = lang;
       // Not while the screen is being drawn: the answer writes a signal.
       queueMicrotask(() => this.injector.get(AdminService).listEntities().subscribe({
-        next: all => this.byRef.set(new Map(all.flatMap(e => {
-          const names = { english: e.stored_name ?? e.name, label: e.name };
-          return [[e.id, names], [e.logicalname, names]] as const;
-        }))),
+        next: all => this.byId.set(new Map(all.map(e => [e.id, { english: e.stored_name ?? e.name, label: e.name }] as const))),
         // The screen still works with the names as stored.
         error: () => undefined,
       }));
     }
-    return this.byRef().get(ref) ?? null;
+    return this.byId().get(ref) ?? null;
+  }
+
+  /** Its name to show; its API name in words until it is known. */
+  label(ref: string): string {
+    return this.of(ref)?.label ?? (ID.test(ref) ? '' : humanise(ref));
+  }
+
+  /** The name of a view, a query or a rule that came with an app, in the reader's language; any other name as it was written. */
+  shipped(name: string | null | undefined, entity?: string | null): string {
+    if (!name || this.lang.current() !== 'ar') return name ?? '';
+    return shippedArabic(name, entity && DEFAULT_LIST.test(name) ? this.of(entity) : null) ?? name;
   }
 }
 
 /** `{{ view.name | shippedName: view.entity_name }}`: a shipped name in the reader's language. */
 @Pipe({ name: 'shippedName', standalone: true, pure: false })
 export class ShippedNamePipe implements PipeTransform {
-  private readonly lang = inject(LangService);
   private readonly entities = inject(EntityNames);
 
   transform(name: string | null | undefined, entity?: string | null): string {
-    if (!name || this.lang.current() !== 'ar') return name ?? '';
-    return shippedArabic(name, entity && DEFAULT_LIST.test(name) ? this.entities.of(entity) : null) ?? name;
+    return this.entities.shipped(name, entity);
   }
 }
 
@@ -154,6 +168,6 @@ export class EntityNamePipe implements PipeTransform {
   private readonly entities = inject(EntityNames);
 
   transform(ref: string | null | undefined): string {
-    return ref ? this.entities.of(ref)?.label ?? ref : '';
+    return ref ? this.entities.label(ref) : '';
   }
 }

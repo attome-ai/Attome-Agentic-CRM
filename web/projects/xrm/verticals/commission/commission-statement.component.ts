@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { ApiError, SdkService, LangService, LocalDatePipe, LocalNumberPipe, TranslatePipe } from '@attome/base';
+import { ApiError, DayPipe, LangService, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import { EntityService } from '@attome/xrm/core/entity';
+import { AppMissingComponent } from '@attome/xrm/core/generic/components';
 
 /** One explanation step: a catalogue key under `commission.` and its values. */
 export interface StatementStep {
@@ -43,84 +45,104 @@ interface Period {
   selector: 'xrm-commission-statement',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, LocalNumberPipe, TranslatePipe],
+  imports: [AppMissingComponent, DayPipe, MessageComponent, PageHeaderComponent, TranslatePipe],
   template: `
-    <section class="cs" [attr.dir]="dir()" aria-labelledby="cs-title">
-      <h2 id="cs-title">{{ 'commission.statement.title' | translate }}</h2>
-      @if (periods().length) {
-        <label class="cs-period">
-          <span>{{ 'commission.statement.period' | translate }}</span>
-          <select [value]="periodId() ?? ''" (change)="choose($any($event.target).value)">
-            @for (p of periods(); track p.id) {
-              <option [value]="p.id" [attr.data-period]="p.id">
-                {{ p.name }} · {{ p.startsOn | localDate: { dateStyle: 'medium' } }} – {{ p.endsOn | localDate: { dateStyle: 'medium' } }}
-              </option>
-            }
-          </select>
-        </label>
-      } @else {
-        <p class="cs-muted">{{ 'commission.statement.noPeriods' | translate }}</p>
-      }
-      @if (error(); as message) { <p class="cs-error" role="alert">{{ message }}</p> }
-      @if (rows().length) {
-        <ul class="cs-rows">
-          @for (r of rows(); track r.id) {
-            <li class="cs-row" [attr.data-row]="r.id">
-              <div class="cs-head">
-                <span class="cs-kind">{{ 'commission.statement.kind.' + r.kind | translate }}</span>
-                <strong>
-                  @if (r.amount !== null) { {{ +r.amount | localNumber }} } @else { {{ 'commission.statement.hidden' | translate }} }
-                </strong>
-              </div>
-              @if (steps(r); as list) {
-                @if (list.length) {
-                  <details>
-                    <summary>{{ 'commission.statement.how' | translate }}</summary>
-                    <ol>
-                      @for (s of list; track $index) {
-                        <li data-step>{{ s.key | translate: s.values }}</li>
-                      }
-                    </ol>
-                  </details>
-                }
+    <section class="page-stack" [attr.dir]="dir()">
+      <base-page-header [heading]="'commission.statement.title' | translate" [lead]="'commission.statement.lead' | translate">
+        @if (periods().length) {
+          <label class="inline-field">
+            <span>{{ 'commission.statement.period' | translate }}</span>
+            <select (change)="choose($any($event.target).value)">
+              @for (p of periods(); track p.id) {
+                <option [value]="p.id" [selected]="p.id === periodId()" [attr.data-period]="p.id">{{ p.name }} · {{ p.startsOn | day }} – {{ p.endsOn | day }}</option>
               }
-              @if (note(r); as text) { <p class="cs-note">{{ text }}</p> }
+            </select>
+          </label>
+        }
+      </base-page-header>
+
+      @if (missing()) {
+        <xrm-app-missing />
+      } @else if (error(); as message) {
+        <base-message kind="error" [text]="message" (retry)="retry()" />
+      } @else if (loading()) {
+        <base-message kind="loading" [rows]="4" />
+      } @else if (!periods().length) {
+        <base-message kind="empty" icon="las la-hand-holding-usd" [heading]="'commission.statement.noPeriods' | translate" [text]="'commission.statement.noPeriodsText' | translate" />
+      } @else if (!rows().length) {
+        <base-message kind="empty" icon="las la-hand-holding-usd" [heading]="'commission.statement.empty' | translate" [text]="'commission.statement.emptyText' | translate" />
+      } @else {
+        @if (total() !== null) {
+          <div class="figures">
+            <div class="figure" data-total>
+              <span class="figure-name">{{ 'commission.statement.total' | translate }}</span>
+              <span class="figure-value">{{ format.money(total(), null, true) }}</span>
+            </div>
+          </div>
+        }
+        <ul class="card row-list">
+          @for (r of rows(); track r.id) {
+            <li [attr.data-row]="r.id">
+              <div class="row-text">
+                <strong>{{ 'commission.statement.kind.' + r.kind | translate }}</strong>
+                @if (note(r); as text) { <span class="row-note" dir="auto">{{ text }}</span> }
+                @if (steps(r); as list) {
+                  @if (list.length) {
+                    <details>
+                      <summary>{{ 'commission.statement.how' | translate }}</summary>
+                      <ol>
+                        @for (s of list; track $index) { <li data-step>{{ s.key | translate: s.values }}</li> }
+                      </ol>
+                    </details>
+                  }
+                }
+              </div>
+              <strong class="cs-amount">{{ r.amount === null ? ('commission.statement.hidden' | translate) : format.money(r.amount, null, true) }}</strong>
             </li>
           }
         </ul>
-      } @else if (periodId() && !loading()) {
-        <p class="cs-muted">{{ 'commission.statement.empty' | translate }}</p>
       }
     </section>
   `,
   styles: [`
-    :host { display: block; }
-    .cs { display: flex; flex-direction: column; gap: 0.75rem; padding-block: 1rem; padding-inline: 1rem; }
-    .cs h2 { margin-block: 0; font-size: 1.125rem; }
-    .cs-period { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
-    .cs-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
-    .cs-row { padding-block: 0.5rem; padding-inline: 0.75rem; border: 1px solid var(--color-border); border-radius: 0.5rem; }
-    .cs-head { display: flex; justify-content: space-between; gap: 0.5rem; }
-    .cs-kind { color: var(--color-text-secondary); }
-    .cs-row ol { margin-block: 0.375rem 0; padding-inline-start: 1.25rem; }
-    .cs-note { margin-block: 0.25rem 0; color: var(--color-text-secondary); }
-    .cs-muted { color: var(--color-text-secondary); margin: 0; }
-    .cs-error { color: var(--color-danger); margin: 0; }
+    .cs-amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    summary { color: var(--color-accent-hover); font-size: var(--text-label); cursor: pointer; }
+    ol { margin-block: .375rem 0; padding-inline-start: 1.25rem; }
   `],
 })
 export class CommissionStatementComponent {
   private readonly sdk = inject(SdkService);
   private readonly entities = inject(EntityService);
   private readonly lang = inject(LangService);
+  readonly format = inject(LocalFormat);
 
   readonly periods = signal<Period[]>([]);
   readonly periodId = signal<string | null>(null);
   readonly rows = signal<StatementRow[]>([]);
-  readonly loading = signal(false);
+  readonly loading = signal(true);
   readonly error = signal<string | null>(null);
+  /** The app this page belongs to is not installed here. */
+  readonly missing = signal(false);
   readonly dir = computed(() => (this.lang.isRtl() ? 'rtl' : 'ltr'));
 
+  /** What the period comes to; null when this person may not see an amount in it. */
+  readonly total = computed(() => {
+    const amounts = this.rows().map(r => r.amount);
+    return amounts.every(a => a !== null) ? amounts.reduce((sum, a) => sum + Number(a), 0) : null;
+  });
+
   constructor() {
+    this.loadPeriods();
+  }
+
+  retry(): void {
+    const id = this.periodId();
+    if (id) this.choose(id); else this.loadPeriods();
+  }
+
+  private loadPeriods(): void {
+    this.loading.set(true);
+    this.error.set(null);
     this.entities.list('comp_period', {
       sorts: [{ field: 'starts_on', dir: 'desc' }],
       limit: 24,
@@ -135,10 +157,13 @@ export class CommissionStatementComponent {
         this.periods.set(periods);
         const today = new Date().toISOString().slice(0, 10);
         const current = periods.find(p => p.startsOn <= today && today <= p.endsOn) ?? periods[0];
-        if (current) this.choose(current.id);
+        if (current) this.choose(current.id); else this.loading.set(false);
       },
-      error: (e: ApiError) => this.error.set(e.status === 404
-        ? this.lang.translate('appNotInstalled') : this.lang.errorText(e)),
+      error: (e: ApiError) => {
+        this.loading.set(false);
+        if (e.status === 404) this.missing.set(true);
+        else this.error.set(this.lang.errorText(e));
+      },
     });
   }
 
@@ -150,7 +175,7 @@ export class CommissionStatementComponent {
     this.sdk.get<{ items: StatementRow[] }>('/api/v1/commission/statements/me', { query: { period_id: id, page_size: '200' } })
       .subscribe({
         next: page => { this.loading.set(false); if (this.periodId() === id) this.rows.set(page.items); },
-        error: (e: ApiError) => { this.loading.set(false); this.error.set(e.message); },
+        error: (e: ApiError) => { this.loading.set(false); this.error.set(this.lang.errorText(e)); },
       });
   }
 

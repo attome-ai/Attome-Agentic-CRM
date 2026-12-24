@@ -2,36 +2,30 @@ import { NgComponentOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, linkedSignal, signal, Type, untracked } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { MessageComponent } from '@attome/base/ui';
+import { EntityRouteRegistry, readRecordAddress, resolveEntityUrlPath } from '@attome/xrm/core/entity/data';
+import { PageNotFoundComponent } from '@attome/xrm/core/generic/components';
 import { combineLatest } from 'rxjs';
 
 import { MissingFormPageComponent } from './pages/missing-form-page.component';
-import { EntityRouteRegistry, resolveEntityUrlPath } from '@attome/xrm/core/entity/data';
 import { RuntimeFormSwitch } from './runtime-form-switch';
-
-type EntityAction = 'list' | 'form';
 
 // Paths already warned about as ambiguous, so the warning fires once per
 // path per session rather than on every change-detection pass.
 const warnedAmbiguousPaths = new Set<string>();
 
-// No server round-trip: URL -> logical name is resolved synchronously
-// (entity-url.utils.ts). Logical names do NOT all start with 'xrm_' —
-// `trd_*` trading entities, prefix-less vertical entities (`account`) and
-// three-letter project prefixes (`bmd_*`) exist too — so the canonical URL is
-// `/xrm/{module}/{entity}` for `xrm_*` names and `/xrm/entity/{logicalname}`
-// for every other name. A non-canonical `/xrm/{prefix}/{entity}` path still
-// resolves: `resolveEntityUrlPath` prefers whichever candidate
-// (`xrm_{prefix}_{entity}`, then `{prefix}_{entity}`) has a form registered
-// in `EntityRouteRegistry`, and falls back to the `xrm_` reading. An invalid
-// entity name is not pre-checked here and instead surfaces as
-// query/execute's own error response (a hardened, privilege-gated path per
-// D-036).
+// No server round-trip: which record type an address means is resolved here
+// (entity-url.utils.ts). The canonical address is `/xrm/entity/{logicalname}`
+// with `/list`, `/form` or nothing after it; `/xrm/{prefix}/{entity}/list`
+// still resolves, to whichever candidate has a form registered. A record type
+// that does not exist is not checked here: its list or form says so when the
+// server answers. An address that names no records at all gets the shared
+// "Page not found" page.
 @Component({
   selector:   'attome-metadata-router',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [NgComponentOutlet],
-  styleUrls:  ['../../../styles/xrm-form.css'],
+  imports:    [MessageComponent, NgComponentOutlet, PageNotFoundComponent],
   styles: [':host { display: block; width: 100%; height: 100%; position: relative; }'],
   template: `
     @for (page of pages(); track page.key) {
@@ -40,9 +34,9 @@ const warnedAmbiguousPaths = new Set<string>();
         [ngComponentOutletInputs]="page.inputs"
       />
     } @empty {
-      <div class="xf-loading">
-        <i class="las la-circle-notch" style="animation:xf-spin .9s linear infinite"></i>
-      </div>
+      @if (!address()) { <xrm-page-not-found /> }
+      @else if (listPageFailed()) { <base-message kind="error" (retry)="loadListPage()" /> }
+      @else { <base-message kind="loading" /> }
     }
   `,
 })
@@ -56,20 +50,14 @@ export class EntityRouterComponent {
     { requireSync: true },
   );
 
-  private readonly resolution = computed(() => {
-    const [urlSegments] = this.routeState();
-    const parts = urlSegments.map(s => s.path);
-    // Everything before the last segment (the 'list'/'form' action keyword)
-    // is the entity URL path relative to '/xrm/' ('core/entity/info',
-    // 'entity/trd_symbol', …) — this route matches under the 'xrm' parent
-    // path (app.routes.ts), which isn't part of `route.url`, so it's
-    // prepended back on before resolving to a logical name.
-    const urlPath = `xrm/${parts.slice(0, -1).join('/')}`;
-    return {
-      urlPath,
-      ...resolveEntityUrlPath(urlPath, name => this.registry.isRegistered(name)),
-    };
+  /** What the address asks for; `null` when it names no records. */
+  protected readonly address = computed(() => {
+    const [urlSegments, queryParams] = this.routeState();
+    return readRecordAddress(urlSegments.map(s => s.path), (queryParams['id'] as string | undefined) ?? null);
   });
+
+  private readonly resolution = computed(() =>
+    resolveEntityUrlPath(this.address()?.urlPath ?? '', name => this.registry.isRegistered(name)));
 
   private readonly logicalname = computed(() => this.resolution().logicalname);
 
@@ -80,14 +68,7 @@ export class EntityRouterComponent {
    * has just been saved (no id, then its id) keeps its form.
    */
   protected readonly pageKey = linkedSignal<{ form: boolean; name: string; id: string | null }, number>({
-    source: () => {
-      const [urlSegments, queryParams] = this.routeState();
-      return {
-        form: urlSegments.at(-1)?.path === 'form',
-        name: this.logicalname(),
-        id: (queryParams['id'] as string | undefined) ?? null,
-      };
-    },
+    source: () => ({ form: this.address()?.action === 'form', name: this.logicalname(), id: this.address()?.id ?? null }),
     computation: (now, before) => {
       if (!before) return 0;
       const was = before.source;
@@ -105,7 +86,10 @@ export class EntityRouterComponent {
   // unrelated change detection pass) is a cheap no-op.
   constructor() {
     effect(() => {
-      const { urlPath, logicalname, ambiguous } = this.resolution();
+      const address = this.address();
+      const { logicalname, ambiguous } = this.resolution();
+      if (!address) return;
+      const { urlPath } = address;
       untracked(() => {
         if (ambiguous.length > 0 && !warnedAmbiguousPaths.has(urlPath)) {
           warnedAmbiguousPaths.add(urlPath);
@@ -120,35 +104,35 @@ export class EntityRouterComponent {
     // AA14-T6: a list route imports the generic list page only now, unless
     // the entity brings its own list.
     effect(() => {
-      const [urlSegments] = this.routeState();
       const logicalname = this.logicalname();
-      if ((urlSegments.at(-1)?.path ?? 'list') !== 'list' || this.registry.isPending(logicalname)) return;
+      if (this.address()?.action !== 'list' || this.registry.isPending(logicalname)) return;
       if (this.registry.get(logicalname)?.listComponent || untracked(this.listPage) !== null) return;
       untracked(() => this.loadListPage());
     });
     // AA14-T6: a form route imports its form only now, once the entity's
     // registration (above) has said where it lives.
     effect(() => {
-      const [urlSegments] = this.routeState();
       const logicalname = this.logicalname();
-      if (urlSegments.at(-1)?.path !== 'form' || this.registry.isPending(logicalname)) return;
+      if (this.address()?.action !== 'form' || this.registry.isPending(logicalname)) return;
       untracked(() => this.registry.loadForm(logicalname));
     });
   }
 
   /** AA14-T6: the generic list page (core/entity/list-page) once imported. */
   private readonly listPage = signal<Type<unknown> | null>(null);
+  protected readonly listPageFailed = signal(false);
   private listPageLoading = false;
 
-  private loadListPage(): void {
+  protected loadListPage(): void {
     if (this.listPageLoading) return;
     this.listPageLoading = true;
+    this.listPageFailed.set(false);
     import('@attome/xrm/core/entity/list-page')
       .then(m => this.listPage.set(m.EntityListPageComponent))
       .catch((err: unknown) => {
-        // The spinner stays; a reload retries. Logged so a failed chunk is seen.
         console.error('[entity-router] the record list failed to load', err);
         this.listPageLoading = false;
+        this.listPageFailed.set(true);
       });
   }
 
@@ -160,17 +144,14 @@ export class EntityRouterComponent {
    * internally, so this recomputes correctly once the loader resolves.
    */
   readonly resolved = computed(() => {
-    const [urlSegments, queryParams] = this.routeState();
-    const parts  = urlSegments.map(s => s.path);
-    const action = (parts.at(-1) ?? 'list') as EntityAction;
+    const address = this.address();
     const logicalname = this.logicalname();
-    const editId = queryParams['id'] as string | undefined ?? null;
-
-    if (this.registry.isPending(logicalname)) return null;
+    if (!address || this.registry.isPending(logicalname)) return null;
+    const editId = address.id;
 
     const override = this.registry.get(logicalname);
 
-    if (action === 'list') {
+    if (address.action === 'list') {
       const list = override?.listComponent ?? this.listPage();
       if (!list) return null;
       return {

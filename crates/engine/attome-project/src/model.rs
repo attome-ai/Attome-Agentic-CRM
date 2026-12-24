@@ -231,9 +231,9 @@ impl std::fmt::Debug for PortfolioSummaryResponse {
 #[derive(Serialize, ToSchema)]
 pub struct CapacityRow {
     pub resource_id: Uuid,
-    /// `user_account.user_name` — `None` for a legacy row with no
-    /// username set, same optionality the column itself carries.
-    pub resource_name: Option<String>,
+    /// What the person is called; their email address when the account has no
+    /// name.
+    pub resource_name: String,
     /// Business-calendar working hours over `[from, to]`, net of any
     /// `resource_availability` leave overlapping the period.
     pub capacity_hours: f64,

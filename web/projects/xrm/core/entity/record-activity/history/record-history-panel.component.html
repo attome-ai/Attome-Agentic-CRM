@@ -2,7 +2,7 @@
   @if (v.text === null) {
     <span class="rh-empty">{{ 'recordHistory.emptyValue' | translate }}</span>
   } @else if (v.isDate) {
-    <time [attr.datetime]="v.text">{{ v.text | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}</time>
+    <time [attr.datetime]="v.text">{{ v.text | moment }}</time>
   } @else {
     {{ v.text }}
   }
@@ -14,7 +14,7 @@
   }
 
   @if (changes().length === 0 && !loading() && !error()) {
-    <p class="rh-hint" data-testid="history-empty">{{ 'recordHistory.empty' | translate }}</p>
+    <p class="muted" data-testid="history-empty">{{ 'recordHistory.empty' | translate }}</p>
   }
 
   @for (change of changes(); track change.audit_id; let i = $index) {
@@ -29,7 +29,7 @@
           {{ 'recordHistory.by' | translate: { user: change.user_display_name || ('recordHistory.system' | translate) } }}
         </span>
         <time class="rh-when" [attr.datetime]="change.changed_on">
-          {{ change.changed_on | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}
+          {{ change.changed_on | moment }}
         </time>
       </header>
 
@@ -74,7 +74,7 @@
       <i class="las la-spinner" aria-hidden="true"></i> {{ 'recordHistory.loading' | translate }}
     </p>
   } @else if (nextCursor()) {
-    <button type="button" class="rh-more" (click)="loadMore()" data-testid="history-load-more">
+    <button type="button" class="btn btn-sm" (click)="loadMore()" data-testid="history-load-more">
       {{ 'recordHistory.loadMore' | translate }}
     </button>
   }

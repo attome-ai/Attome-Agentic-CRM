@@ -1,6 +1,6 @@
 # Branding
 
-An administrator gives Attome the customer's colours, corner radius and name policy without a
+An administrator gives Attome the customer's name, logo, colours, corners and fonts without a
 rebuild. A theme is a set of optional tokens; each scope sets only what it changes.
 
 ## Scopes and the order they merge
@@ -17,28 +17,32 @@ under, merged from the broadest outwards, so a later scope overrides only the to
 `GET /api/v1/branding/public` needs no session and uses the deployment and domain themes only;
 the sign-in page uses it. `GET /api/v1/branding/me` adds the caller's app and business unit.
 Both return the CSS variables to apply, the fonts and `hide_vendor_name`, with an ETag; a client
-holding the current ETag gets `304`. The public answer may be cached for five minutes.
+holding the current ETag gets `304`. The public answer may be cached for five minutes; the caller's
+own is checked again every time, so a published look shows on the next page load.
 
 ## Tokens
 
 | Token | Meaning |
 |---|---|
-| `primary`, `accent` | Brand colours: buttons, links, highlights |
-| `surface`, `text` | Page background and body text, light mode |
+| `primary` | The company colour: buttons, links, whatever is chosen |
+| `accent` | A colour of their own for buttons and links; the company colour where it is not set |
+| `surface`, `text` | Cards and text, light mode |
 | `surface_dark`, `text_dark` | The same in dark mode |
 | `success`, `warning`, `danger`, `info` | Status colours |
 | `font_latin`, `font_arabic`, `arabic_line_height` | Font families and Arabic line height |
 | `radius_px` | Corner radius, 0 to 24 |
-| `density` | `comfortable` or `compact` |
-| `hide_vendor_name` | Leave the Attome name out of the product |
+| `density` | `comfortable` or `compact`; stored and returned, not used by the web app |
+| `hide_vendor_name` | Write `app_name` wherever a text would say Attome |
 | `app_name` | The product name in emails, documents and the browser, 1 to 60 characters |
 
-Colours are `#RRGGBB`. Today the web app applies the light-mode colours `primary`, `accent`,
-`surface`, `text`, `success` and `danger`, and the fonts and Arabic line height in both modes. A
-font name may hold letters, digits, spaces and hyphens (at most 64 characters); the font itself
-must be installed on the viewer's machine or served by the page, or the product's font shows. The
-other tokens are stored, checked and returned, and the web app picks them up as it learns to use
-them.
+Colours are `#RRGGBB`. The company colour and the status colours are set for light mode; dark mode
+shows the company colour a shade lighter and keeps the product's status colours. The words on a
+button turn dark where white could not be read on its colour. A card's corners are half as round
+again as those of buttons and fields.
+
+A font name may hold letters, digits, spaces and hyphens (at most 64 characters). The web app loads
+the font from the theme's own file (`font_latin`, `font_arabic` below). Without a file it shows only
+on machines that have the font, and the product's font everywhere else.
 
 ## The contrast check
 
@@ -46,7 +50,9 @@ A theme that would be hard to read cannot be published. Tokens a theme leaves ou
 the product's own colours. The rules (WCAG 2.2):
 
 - `text` on `surface` and `text_dark` on `surface_dark`: at least 4.5:1.
-- `primary` and each status colour on `surface`: at least 3:1.
+- `accent` (else `primary`) and each status colour on `surface`: at least 4.5:1, because links and
+  status words are written in them.
+- `primary` on `surface`: at least 3:1.
 - Any two status colours: at least ΔE 20 apart (CIE76), so success and danger never look alike.
 
 `POST /api/v1/admin/themes/preview-check` with `{"tokens": {...}}` runs the check and saves
@@ -79,8 +85,12 @@ POST /api/v1/admin/themes/rollback
 published one. `GET /api/v1/admin/themes` lists every version. Each change writes a
 `Configuration` audit event.
 
-The Branding page (`/xrm/admin/branding`) does the same: colour pickers, a live contrast check,
-a preview, save as draft, publish, and the version list with each version's changes.
+The Branding page (`/xrm/admin/branding`) does the same for the whole deployment: name and logo,
+the company colour with the others behind "More colours", corners and fonts. A small page beside them
+shows the light and the dark look while you change them. A colour that cannot be read is named in
+words, with the nearest shade that can. "Save draft" keeps the changes for administrators, "Publish"
+gives them to everybody, and "Earlier versions" lists what was different and can use any of them
+again.
 
 ## A draft from brand guidelines
 
@@ -112,14 +122,17 @@ Content-Type: image/svg+xml
 
 A file is at most 2 MB and must start the way its type does. An SVG containing a script, an
 event handler, a `javascript:` link, a foreign object or a reference to another site is refused.
-A new draft keeps the previous version's files until it is given new ones; only a draft takes
-uploads. `GET /api/v1/admin/themes/{id}/assets` lists a version's files.
+A new draft starts with the files of the draft before it, else of the published version, until it is
+given new ones; only a draft takes uploads. `GET /api/v1/admin/themes/{id}/assets` lists a version's
+files, and `GET /api/v1/admin/themes/{id}/assets/{kind}` returns one of them, also from a draft
+nobody else can see yet.
 
 Once published, the branding routes return `logo_url`, `logo_dark_url`, `favicon_url`,
 `font_latin_url` and `font_arabic_url`, each pointing at `GET /api/v1/branding/asset?kind=...`.
 That route needs no session, serves the most specific published file for the host, and sends
 `nosniff` and a `sandbox` content security policy, so an SVG opened on its own runs nothing. The
-guidelines PDF is never public. The web app sets the browser tab's icon from `favicon_url`.
+guidelines PDF is never public. The web app shows `logo_url` in its head and on the sign-in page,
+sets the browser tab's icon from `favicon_url` and loads the fonts.
 
 ## Emails and documents
 
@@ -136,7 +149,8 @@ fetch it on a local machine.
 ## Hiding the vendor name
 
 `hide_vendor_name: true` is an ordinary token: any administrator may publish it (V2-D490). There
-is no separate white-label switch.
+is no separate white-label switch. Every text of the web app that says Attome then says `app_name`;
+a theme without an `app_name` changes nothing.
 
 ## A custom domain
 

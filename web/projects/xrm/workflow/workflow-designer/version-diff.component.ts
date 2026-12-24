@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
-import { ApiError, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import { type GraphDoc, type GraphDocEdge, type GraphDocNode, edgeKey } from '@attome/xrm/canvas';
 
 import { type VersionSummary, WorkflowAdminService } from '../services/workflow-admin.service';
@@ -77,7 +78,7 @@ export function defaultBase(versions: readonly VersionSummary[], current: string
   selector: 'xrm-version-diff',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [MessageComponent, TranslatePipe],
   template: `
     <section class="vd" data-testid="version-diff" [attr.aria-label]="'workflowDesigner.diff.title' | translate">
       <div class="vd-head">
@@ -90,10 +91,10 @@ export function defaultBase(versions: readonly VersionSummary[], current: string
             }
           </select>
         }
-        <button type="button" class="vd-close" data-testid="vd-close" (click)="closed.emit()">{{ 'workflowDesigner.diff.close' | translate }}</button>
+        <button type="button" class="icon-btn" data-testid="vd-close" (click)="closed.emit()">{{ 'workflowDesigner.diff.close' | translate }}</button>
       </div>
       @if (error(); as e) {
-        <p class="vd-error" role="alert">{{ e }}</p>
+        <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ e }}</p>
       } @else if (others().length === 0 && !loading()) {
         <p class="vd-muted" data-testid="vd-only">{{ 'workflowDesigner.diff.onlyVersion' | translate }}</p>
       } @else if (diff(); as d) {
@@ -133,22 +134,22 @@ export function defaultBase(versions: readonly VersionSummary[], current: string
           <ul data-testid="vd-edges-removed">@for (e of d.edgesRemoved; track $index) { <li><bdi dir="ltr">{{ edge(e) }}</bdi></li> }</ul>
         }
       } @else {
-        <p class="vd-muted">{{ 'workflowDesigner.loading' | translate }}</p>
+        <base-message kind="loading" [rows]="2" />
       }
     </section>
   `,
   styles: [`
-    .vd { border: 1px solid var(--color-border, #ddd); border-radius: 8px; padding: .75rem; display: grid; gap: .375rem; font-size: .8125rem; }
+    .vd { border: 1px solid var(--color-border); border-radius: var(--radius); padding: .75rem; display: grid; gap: .375rem; font-size: var(--text-label); }
     .vd-head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-    .vd h3 { margin: 0; font-size: 1rem; }
-    .vd h4 { margin: .25rem 0 0; font-size: .8125rem; }
+    .vd h3 { margin: 0; font-size: var(--text-section); }
+    .vd h4 { margin: .25rem 0 0; font-size: var(--text-label); }
     .vd ul { margin: 0; padding-inline-start: 1.25rem; }
-    .vd-close { margin-inline-start: auto; }
-    .vd-muted { color: var(--color-text-secondary, #666); margin: 0; }
-    .vd-error { color: var(--color-danger, #c53030); margin: 0; }
+    .vd-muted { color: var(--color-text-secondary); margin: 0; }
+    .vd-error { color: var(--color-danger); margin: 0; }
   `],
 })
 export class VersionDiffComponent implements OnInit {
+  private readonly lang = inject(LangService);
   readonly definitionId = input.required<string>();
   readonly versionId = input.required<string>();
   /** The graph as it stands in the designer, saved or not. */
@@ -182,7 +183,7 @@ export class VersionDiffComponent implements OnInit {
         if (first) this.pick(first.id);
         else this.loading.set(false);
       },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 
@@ -198,7 +199,7 @@ export class VersionDiffComponent implements OnInit {
         this.base.set({ nodes: Array.isArray(g.nodes) ? g.nodes : [], edges: Array.isArray(g.edges) ? g.edges : [] });
         this.loading.set(false);
       },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 

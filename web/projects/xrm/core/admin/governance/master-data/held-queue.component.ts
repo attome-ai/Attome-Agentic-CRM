@@ -3,7 +3,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { LangService, MomentPipe, TranslatePipe } from '@attome/base';
 import type { ApiError } from '@attome/base';
 import { MasterDataService, type MasterHeldContribution } from '@attome/xrm/core/admin/data';
 
@@ -21,17 +21,17 @@ export const HELD_PAGE_SIZE = 25;
   selector: 'xrm-master-held-queue',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, FormsModule, TranslatePipe],
+  imports: [FormsModule, MomentPipe, TranslatePipe],
   styleUrl: './master-data.css',
   template: `
     @if (error(); as e) {
-      <p class="md-error" role="alert" data-testid="held-error">{{ e }}</p>
+      <p class="notice" data-tone="danger" role="alert" data-testid="held-error"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ e }}</p>
     }
     @if (notice(); as n) {
       <p class="md-notice" role="status" data-testid="held-notice">{{ n }}</p>
     }
     @if (!loading() && items().length === 0) {
-      <p class="md-hint" data-testid="held-empty">{{ 'masterData.held.empty' | translate }}</p>
+      <p class="muted" data-testid="held-empty">{{ 'masterData.held.empty' | translate }}</p>
     }
     <ul class="md-cards">
       @for (h of items(); track h.id) {
@@ -43,7 +43,7 @@ export const HELD_PAGE_SIZE = 25;
           @if (h.held_reason) {
             <p class="md-card__reason">{{ h.held_reason }}</p>
           }
-          <time class="md-item__date" [attr.datetime]="h.received_at">{{ h.received_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}</time>
+          <time class="md-item__date" [attr.datetime]="h.received_at">{{ h.received_at | moment }}</time>
           @if (rejecting() === h.id) {
             <form class="md-reject" (ngSubmit)="reject(h)">
               <label>{{ 'masterData.held.reason' | translate }}
@@ -54,7 +54,7 @@ export const HELD_PAGE_SIZE = 25;
                       [disabled]="!reason().trim() || busy() === h.id">
                 {{ 'masterData.held.reject' | translate }}
               </button>
-              <button type="button" class="btn btn-secondary btn-sm" (click)="rejecting.set(null)">
+              <button type="button" class="btn btn-sm" (click)="rejecting.set(null)">
                 {{ 'masterData.cancel' | translate }}
               </button>
             </form>
@@ -64,7 +64,7 @@ export const HELD_PAGE_SIZE = 25;
                       [disabled]="busy() === h.id" (click)="release(h)">
                 {{ 'masterData.held.release' | translate }}
               </button>
-              <button type="button" class="btn btn-secondary btn-sm" data-testid="held-reject"
+              <button type="button" class="btn btn-sm" data-testid="held-reject"
                       [disabled]="busy() === h.id" (click)="startReject(h)">
                 {{ 'masterData.held.reject' | translate }}
               </button>
@@ -74,7 +74,7 @@ export const HELD_PAGE_SIZE = 25;
       }
     </ul>
     @if (total() > items().length) {
-      <button type="button" class="btn btn-secondary btn-sm" data-testid="held-more" (click)="more()">
+      <button type="button" class="btn btn-sm" data-testid="held-more" (click)="more()">
         {{ 'masterData.held.more' | translate }}
       </button>
     }

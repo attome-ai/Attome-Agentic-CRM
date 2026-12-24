@@ -2,7 +2,7 @@ import {
   ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, input, output, signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { LangService, TranslatePipe } from '@attome/base';
+import { LangService, LocalFormat, TranslatePipe } from '@attome/base';
 import type { ApiError } from '@attome/base';
 import { ConfirmService } from '@attome/base/dialog';
 import {
@@ -29,7 +29,6 @@ const POLL_MS = 5000;
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [TranslatePipe],
-  styleUrls: ['../../../../../styles/admin-page.css', './field-run-status.component.css'],
   templateUrl: './field-run-status.component.html',
 })
 export class FieldRunStatusComponent implements OnInit {
@@ -37,9 +36,11 @@ export class FieldRunStatusComponent implements OnInit {
   private readonly lang = inject(LangService);
   private readonly confirm = inject(ConfirmService);
   private readonly destroyRef = inject(DestroyRef);
+  protected readonly format = inject(LocalFormat);
 
   readonly entityId = input.required<string>();
-  readonly fieldId = input.required<string>();
+  /** The field it changes; a run that changes several has none, and then nothing can be abandoned. */
+  readonly fieldId = input('');
   readonly runId = input.required<string>();
 
   /** The run was abandoned: the field is free again. */
@@ -69,7 +70,7 @@ export class FieldRunStatusComponent implements OnInit {
   readonly canResume = computed(() => this.status()?.status === 'paused');
   readonly canAbandon = computed(() => {
     const s = this.status();
-    return s === null || s.status === 'failed';
+    return !!this.fieldId() && (s === null || s.status === 'failed');
   });
 
   ngOnInit(): void {

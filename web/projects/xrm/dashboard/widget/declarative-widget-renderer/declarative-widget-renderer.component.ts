@@ -1,11 +1,10 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
-import { LangService, LocalDatePipe, LocalNumberPipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
+import { LangService, LocalFormat, TranslatePipe } from '@attome/base';
 
 import type {
   ColumnFormat,
   DeclarativeWidgetColumn,
   DeclarativeWidgetConfig,
-  LinkSpec,
 } from './declarative-widget.types';
 import { isSafeLinkTarget, resolveConditionalColor, substitutePlaceholders } from './declarative-widget.util';
 
@@ -31,23 +30,23 @@ import { isSafeLinkTarget, resolveConditionalColor, substitutePlaceholders } fro
  */
 @Component({
   selector: 'xrm-declarative-widget-renderer',
+  imports: [TranslatePipe],
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  providers: [LocalNumberPipe, LocalDatePipe],
-  styleUrls: ['./declarative-widget-renderer.component.css'],
   templateUrl: './declarative-widget-renderer.component.html',
+  styles: `
+    :host { display: block; }
+    p { margin: 0; padding: .75rem 1rem; }
+    .marked { background: color-mix(in srgb, var(--mark) 16%, transparent); color: var(--color-text-primary); }
+    .mark { flex: none; inline-size: .5rem; block-size: .5rem; border-radius: 50%; background: var(--mark); }
+  `,
 })
 export class DeclarativeWidgetRendererComponent {
   private readonly lang = inject(LangService);
-  private readonly localNumber = inject(LocalNumberPipe);
-  private readonly localDate = inject(LocalDatePipe);
+  private readonly format = inject(LocalFormat);
 
   readonly config = input.required<DeclarativeWidgetConfig>();
-  readonly rows = input<Record<string, unknown>[]>([]);
-  readonly loading = input(false);
-  readonly error = input<string | null>(null);
-  protected readonly noRecords = computed(() => this.lang.translate('recordTools.noRecords'));
-  readonly emptyMessage = input<string | null>(null);
+  readonly rows = input<readonly Record<string, unknown>[]>([]);
 
   // Dashboard 10/10 Phase 4.5: an `action` link renders as plain text. No host
   // ever invoked the action it named, so a button would promise something
@@ -59,56 +58,36 @@ export class DeclarativeWidgetRendererComponent {
     return this.lang.current() === 'ar' && column.label_ar ? column.label_ar : column.label;
   }
 
+  /** It holds an amount or a count, which line up at the end. */
+  isFigure({ format }: DeclarativeWidgetColumn): boolean { return format?.kind === 'number' || format?.kind === 'currency'; }
+
   cellDisplay(row: Record<string, unknown>, column: DeclarativeWidgetColumn): string {
     const raw = row[column.field];
     const format: ColumnFormat = column.format ?? { kind: 'text' };
+    if (raw === null || raw === undefined || raw === '') return '';
     switch (format.kind) {
       case 'number': {
-        const n = typeof raw === 'number' ? raw : Number(raw);
-        if (raw === null || raw === undefined || raw === '') return '';
-        if (Number.isNaN(n)) return String(raw);
-        const options =
-          format.decimals != null
-            ? { minimumFractionDigits: format.decimals, maximumFractionDigits: format.decimals }
-            : undefined;
-        return this.localNumber.transform(n, options);
+        const { decimals } = format;
+        return Number.isNaN(Number(raw)) ? String(raw)
+          : this.format.number(Number(raw), decimals != null ? { minimumFractionDigits: decimals, maximumFractionDigits: decimals } : undefined);
       }
-      case 'currency': {
-        const n = typeof raw === 'number' ? raw : Number(raw);
-        if (raw === null || raw === undefined || raw === '') return '';
-        if (Number.isNaN(n)) return String(raw);
-        return this.localNumber.transform(n, { style: 'currency', currency: format.currency_code ?? 'USD' });
-      }
-      case 'date': {
-        if (raw === null || raw === undefined || raw === '') return '';
-        const dateStyle = mapDateStyle(format.pattern);
-        try {
-          return this.localDate.transform(raw as string | number | Date, dateStyle ? { dateStyle } : undefined);
-        } catch {
-          return String(raw);
-        }
-      }
-      case 'badge':
-      case 'text':
+      case 'currency':
+        return Number.isNaN(Number(raw)) ? String(raw) : this.format.money(Number(raw), format.currency_code);
+      case 'date':
+        return this.day(String(raw), format.pattern);
       default:
-        return raw === null || raw === undefined ? '' : String(raw);
+        return String(raw);
     }
+  }
+
+  /** A day as the product writes days; the longer forms name the month, or the weekday too. */
+  private day(value: string, pattern: string | undefined): string {
+    if (Number.isNaN(Date.parse(value))) return value;
+    return ['long', 'full'].includes(pattern?.trim().toLowerCase() ?? '') ? this.format.fullDay(value) : this.format.day(value);
   }
 
   cellColor(row: Record<string, unknown>, column: DeclarativeWidgetColumn): string | null {
     return resolveConditionalColor(row, column.conditional_colors);
-  }
-
-  /** Same `color-mix()` tinted-background technique
-   * `xrm-choice-pill.component.ts` already uses — kept identical so a
-   * declarative widget's colored cells match the rest of the design system
-   * rather than inventing a second "colored chip" look. */
-  cellBackground(color: string | null): string | null {
-    return color ? `color-mix(in srgb, ${color} 16%, transparent)` : null;
-  }
-
-  linkKind(column: DeclarativeWidgetColumn): LinkSpec['kind'] | null {
-    return column.link?.kind ?? null;
   }
 
   /** `null` when the column has no external link, or when the resolved
@@ -122,16 +101,4 @@ export class DeclarativeWidgetRendererComponent {
     const resolved = substitutePlaceholders(column.link.target, row);
     return isSafeLinkTarget(resolved) ? resolved : null;
   }
-
-}
-
-/** A tiny, closed allow-list — the backend's own `format.pattern` is a free
- * (but character-restricted) string admins may type, and the only shapes
- * this renderer actually understands are `Intl.DateTimeFormat`'s four named
- * styles. Anything else falls back to the locale default rather than being
- * interpreted as a format mini-language. */
-function mapDateStyle(pattern: string | undefined): 'short' | 'medium' | 'long' | 'full' | undefined {
-  if (!pattern) return undefined;
-  const normalized = pattern.trim().toLowerCase();
-  return (['short', 'medium', 'long', 'full'] as const).find(style => style === normalized);
 }

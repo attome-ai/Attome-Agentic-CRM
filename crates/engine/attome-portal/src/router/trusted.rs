@@ -872,7 +872,7 @@ async fn account_email(
             .await?
         {
             EmailAdd::Send { to, token } => {
-                let url = link(&state, &portal, "verify-email", &token.bearer);
+                let url = link(&state, &portal.keyword, "verify-email", &token.bearer);
                 email_link(
                     &mut tx,
                     attome_email::delivery::EmailDeliveryKind::EmailVerification,

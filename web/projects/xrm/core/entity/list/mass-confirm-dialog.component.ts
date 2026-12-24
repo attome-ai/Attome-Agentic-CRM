@@ -1,12 +1,6 @@
-import {
-  ChangeDetectionStrategy, Component, computed, inject, input, output, signal,
-} from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { ApiError, SdkService, TranslatePipe } from '@attome/base';
-import type { MassCondition } from './mass-condition';
-
-export { filtersToCondition } from './mass-condition';
-export type { MassCondition } from './mass-condition';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { ApiError, LangService, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
+import { MessageComponent, ModalComponent } from '@attome/base/ui';
 
 /** `attome_records::mass::MassKind`. */
 export type MassKind = 'update' | 'delete' | 'reassign' | 'restore';
@@ -20,140 +14,120 @@ export interface MassEstimate {
   path: 'inline' | 'background';
 }
 
-/** `attome_records::mass::MassRun`, as far as the list needs it. */
+/** `attome_records::mass::MassRun`, as far as a list needs it. */
 export interface MassRun {
   operation: { id: string; status: string; estimated_rows?: number | null; rows_done: number };
   estimate?: MassEstimate | null;
 }
 
-/** A duration in seconds as its largest whole unit. Pure. */
-export function durationLabel(secs: number): string {
-  const s = Math.max(0, Math.ceil(secs));
-  if (s < 60) return `${s} s`;
-  if (s < 3600) return `${Math.ceil(s / 60)} min`;
-  return `${Math.ceil(s / 3600)} h`;
-}
-
 /**
- * The estimate-confirm step before a mass action (roadmap AA10-T8). On
- * `show()` it asks `POST /api/v1/{entity}/mass/estimate` how many records
- * the filter selects and how long the change would take, and says when it
- * will run in the background; only then can the person confirm, and the
- * start sends the rows they were shown as `confirm_estimate_rows`, so the
- * server refuses it if the filter now selects more. Nothing starts without
- * an estimate on screen. Logical CSS only.
+ * The step before many records change at once (AA10-T8). It asks the server
+ * how many of the chosen records the person may change and how long that
+ * takes, and only then can they go on. The start names the number they were
+ * shown, so the server refuses it when there are more by then.
  */
 @Component({
   selector: 'xrm-mass-confirm-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe],
+  imports: [MessageComponent, ModalComponent, TranslatePipe],
   template: `
-    @if (open()) {
-    <div class="mc-backdrop" role="presentation" (click)="close()">
-      <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events -->
-      <section class="mc-dialog" role="dialog" aria-modal="true"
-        [attr.aria-label]="('massConfirm.title.' + kind()) | translate" (click)="$event.stopPropagation()">
-        <h3>{{ ('massConfirm.title.' + kind()) | translate }}</h3>
-        @if (error(); as message) { <p class="mc-error" role="alert">{{ message }}</p> }
-        @if (estimate(); as e) {
-          <p data-estimate-rows>
-            {{ (e.exceeds ? 'massConfirm.rowsAbout' : 'massConfirm.rowsExact') | translate: { count: e.estimated_rows } }}
-          </p>
-          <p data-estimate-time>{{ 'massConfirm.time' | translate: { time: duration(e.estimated_seconds) } }}</p>
-          @if (e.path === 'background') {
-            <p class="mc-note" data-background-note>{{ 'massConfirm.background' | translate }}</p>
+    <base-modal testId="mass-confirm" [open]="open()" [heading]="'massConfirm.title.' + kind() | translate" (closed)="close()">
+      @if (error(); as text) {
+        <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p>
+      }
+      @if (estimate(); as size) {
+        <form id="mass-confirm" class="field-stack" (submit)="$event.preventDefault(); $event.stopPropagation(); start()">
+          <p data-estimate-rows>{{ rows(size) }}</p>
+          @if (size.path === 'background') {
+            <p class="notice" data-background-note><i class="las la-info-circle" aria-hidden="true"></i>{{ 'massConfirm.background' | translate: { time: format.duration(size.estimated_seconds * 1000) } }}</p>
           }
-          <label class="mc-reason">
+          <label class="field">
             <span>{{ 'massConfirm.reason' | translate }}</span>
-            <textarea rows="2" [ngModel]="reason()" (ngModelChange)="reason.set($event)" [disabled]="starting()"></textarea>
+            <textarea rows="2" [value]="reason()" [disabled]="starting()" (input)="reason.set($any($event.target).value)"></textarea>
           </label>
-        } @else if (!error()) {
-          <p>{{ 'massConfirm.estimating' | translate }}</p>
-        }
-        <footer>
-          <button type="button" class="mc-cancel" [disabled]="starting()" (click)="close()">{{ 'massConfirm.cancel' | translate }}</button>
-          <button type="button" class="mc-confirm" data-confirm [disabled]="!canStart()" (click)="start()">
-            {{ ('massConfirm.confirm.' + kind()) | translate }}
-          </button>
-        </footer>
-      </section>
-    </div>
-    }
+        </form>
+      } @else if (!error()) {
+        <base-message kind="loading" [heading]="'massConfirm.estimating' | translate" [rows]="2" />
+      }
+      <ng-container modalActions>
+        <button type="button" class="btn" [disabled]="starting()" (click)="close()">{{ 'work.keep' | translate }}</button>
+        <button type="submit" form="mass-confirm" data-confirm [class]="kind() === 'delete' ? 'btn btn-danger-fill' : 'btn btn-primary'" [disabled]="!canStart()">
+          {{ 'massConfirm.confirm.' + kind() | translate }}
+        </button>
+      </ng-container>
+    </base-modal>
   `,
-  styles: [`
-    .mc-backdrop { position: fixed; inset: 0; background: var(--color-overlay, #0f172a73); display: grid; place-items: center; z-index: 1000; }
-    .mc-dialog { background: var(--surface, #ffffff); color: inherit; border-radius: 0.8rem; padding-block: 1.25rem; padding-inline: 1.5rem; inline-size: min(32rem, 92vw); }
-    .mc-note { padding-block: 0.5rem; padding-inline: 0.75rem; border-inline-start: 3px solid var(--primary, #2563eb); background: var(--surface-muted, #f1f5f9); }
-    .mc-reason { display: grid; gap: 0.3rem; margin-block: 0.75rem; }
-    .mc-error { color: var(--danger, #b91c1c); }
-    footer { display: flex; justify-content: flex-end; gap: 0.5rem; margin-block-start: 1rem; }
-  `],
 })
 export class MassConfirmDialogComponent {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
+  protected readonly format = inject(LocalFormat);
 
+  readonly open = input.required<boolean>();
   readonly entity = input.required<string>();
   readonly kind = input<MassKind>('delete');
-  /** `null`: every record. */
-  readonly filter = input<MassCondition | null>(null);
+  readonly recordIds = input.required<readonly string[]>();
   readonly payload = input<Record<string, unknown>>({});
 
-  /** The operation started, inline or in the background. */
+  readonly closed = output<void>();
+  /** It began: a small one is done by now, a large one runs on. */
   readonly started = output<MassRun>();
 
-  readonly open = signal(false);
   readonly estimate = signal<MassEstimate | null>(null);
   readonly error = signal<string | null>(null);
   readonly starting = signal(false);
   readonly reason = signal('');
-  readonly canStart = computed(() => this.estimate() !== null && !this.starting());
+  protected readonly canStart = computed(() => !!this.estimate()?.estimated_rows && !this.starting());
 
-  readonly duration = durationLabel;
-
-  show(): void {
-    this.open.set(true);
-    this.estimate.set(null);
-    this.error.set(null);
-    this.reason.set('');
-    this.sdk.post<MassEstimate>(`/api/v1/${this.entity()}/mass/estimate`, { body: this.body() }).subscribe({
-      next: estimate => this.estimate.set(estimate),
-      error: (e: ApiError) => this.error.set(e.message),
+  constructor() {
+    effect(() => {
+      if (this.open()) untracked(() => this.ask());
     });
   }
 
   close(): void {
-    if (this.starting()) return;
-    this.open.set(false);
+    if (!this.starting()) this.closed.emit();
   }
 
   start(): void {
     const estimate = this.estimate();
-    if (!estimate || this.starting()) return;
+    if (!estimate || !this.canStart()) return;
     this.starting.set(true);
     this.error.set(null);
-    const reason = this.reason().trim();
-    this.sdk.post<MassRun>(
-      `/api/v1/${this.entity()}/mass`,
-      { body: {
-      ...this.body(),
-      reason: reason || undefined,
-      confirm_estimate_rows: estimate.estimated_rows,
-    } },
-    ).subscribe({
+    const body = { ...this.question(), reason: this.reason().trim() || undefined, confirm_estimate_rows: estimate.estimated_rows };
+    this.sdk.post<MassRun>(`/api/v1/${this.entity()}/mass`, { body }).subscribe({
       next: run => {
         this.starting.set(false);
-        this.open.set(false);
         this.started.emit(run);
+        this.closed.emit();
       },
       error: (e: ApiError) => {
         this.starting.set(false);
-        this.error.set(e.message);
+        this.error.set(this.lang.errorText(e));
       },
     });
   }
 
-  private body(): { kind: MassKind; filter: MassCondition | null; payload: Record<string, unknown> } {
-    return { kind: this.kind(), filter: this.filter(), payload: this.payload() };
+  /** How many it is about; and that some are left out, when the person may not change them all. */
+  protected rows(size: MassEstimate): string {
+    const count = size.estimated_rows;
+    const all = this.recordIds().length;
+    const values = { count, n: this.format.number(count), all: this.format.number(all) };
+    return this.lang.translate(size.exceeds ? 'massConfirm.rowsAbout' : count < all ? 'massConfirm.rowsSome' : 'massConfirm.rowsExact', values);
+  }
+
+  private ask(): void {
+    this.estimate.set(null);
+    this.error.set(null);
+    this.reason.set('');
+    this.sdk.post<MassEstimate>(`/api/v1/${this.entity()}/mass/estimate`, { body: this.question() }).subscribe({
+      next: estimate => this.estimate.set(estimate),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
+    });
+  }
+
+  private question() {
+    return { kind: this.kind(), filter: { kind: 'compare', field: 'id', op: 'in', value: [...this.recordIds()] }, payload: this.payload() };
   }
 }

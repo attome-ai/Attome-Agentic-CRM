@@ -4,6 +4,7 @@ import { LocalNumberPipe } from './local-number.pipe';
 import { LangService } from './lang.service';
 import { ATTOME_CONFIG } from './config';
 import { provideAttomeI18n } from './provide';
+import { UserPreferencesService } from './user-preferences.service';
 
 describe('LocalNumberPipe', () => {
   afterEach(() => localStorage.clear());
@@ -20,18 +21,16 @@ describe('LocalNumberPipe', () => {
     return { pipe, lang };
   }
 
-  it('formats with the en-US grouping while the language is en', () => {
+  it('groups thousands while the language is en', () => {
     const { pipe } = setUp();
     expect(pipe.transform(1234)).toBe('1,234');
   });
 
-  it('formats with Arabic-Indic digits once the language is switched to ar', async () => {
+  it('keeps Western digits in Arabic until the person chooses Arabic ones', async () => {
     const { pipe, lang } = setUp();
     await lang.set('ar');
-    // '1234' in Arabic-Indic digits. Bare 'ar' resolves to Western digits
-    // under current CLDR/ICU data — LangService.intlLocale() maps it to
-    // 'ar-SA', the region-qualified locale that gets the 'arab' numbering
-    // system by default.
+    expect(pipe.transform(1234)).toBe('1,234');
+    TestBed.inject(UserPreferencesService).setDigits('arab');
     expect(pipe.transform(1234)).toBe('١٬٢٣٤');
   });
 

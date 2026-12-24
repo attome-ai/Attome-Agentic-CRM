@@ -49,7 +49,8 @@ is better.
 
 ## Computing
 
-`POST /api/v1/metrics/{id}/compute` computes one metric for its current period.
+`POST /api/v1/metrics/{id}/compute` computes one metric for its current period, or for the period
+that holds the day given as `period_start`.
 `POST /api/v1/metrics/{id}/compute-tree` computes the metric and everything it is built from: its
 children (metrics whose `parent_ref` names it) and the metrics its formula reads, transitively. A
 metric is always computed after its inputs, so a formula reads the snapshots of the same run. The

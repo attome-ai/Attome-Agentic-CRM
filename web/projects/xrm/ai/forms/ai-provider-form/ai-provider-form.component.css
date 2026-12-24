@@ -1,4 +1,4 @@
-/* ai-provider-form — form-specific overrides, if any. Shared xf-* rules live in xrm-form.css. */
+/* ai-provider-form — form-specific overrides, if any. Shared xf-* rules live in shared form styles (styles/forms.css). */
 
 /* The fetched model shortlist. A plain list, deliberately: these are not
    records yet — an operator reads them and then authors the AI Model rows
@@ -19,18 +19,18 @@
   align-items: baseline;
   gap: .5rem;
   padding: .35rem .5rem;
-  border-radius: 6px;
-  background: var(--surface-2, rgb(0 0 0 / 4%));
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
 }
 
 .ai-provider-models code {
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  font-size: .85rem;
+  font-size: var(--text-body);
 }
 
 .ai-provider-models span {
-  color: var(--text-muted, #6b7280);
-  font-size: .85rem;
+  color: var(--color-text-secondary);
+  font-size: var(--text-body);
 }
 
 /* Ticking models to add. The whole row is the label, so the click target is
@@ -56,11 +56,6 @@
 
 .ai-provider-models .ai-provider-added {
   margin-inline-start: auto;
-  color: var(--success, #16a34a);
+  color: var(--color-success);
 }
 
-.ai-provider-models + .xf-error-banner,
-.ai-provider-models + .xf-helper,
-.ai-provider-models ~ .xf-btn {
-  margin-top: .75rem;
-}

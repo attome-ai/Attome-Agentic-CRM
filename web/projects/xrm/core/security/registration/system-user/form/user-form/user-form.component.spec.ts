@@ -1,16 +1,15 @@
 import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import { Component, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
 import { EMPTY, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SdkService, ATTOME_CONFIG, LangService } from '@attome/base';
+import { ATTOME_CONFIG } from '@attome/base';
 import type { EntitySchema } from '@attome/xrm';
 import { EntityService, FileUploadService, ImageUploadComponent, XrmBaseFormComponent, RecordTabPanelsComponent } from '@attome/xrm/core/entity';
-import { RelatedGridComponent, TagsPanelComponent } from '@attome/xrm/core/entity/tabs';
+import { JoinedRecordsComponent } from '@attome/xrm/core/entity/tabs';
 import { UserSecurityPanelComponent } from '../user-security-panel/user-security-panel.component';
 import { UserFormComponent } from './user-form.component';
-import { sdkFromApi } from '../../../../../../testing/sdk-from-api';
+import { pageProviders } from '../../../../../../testing/page-providers';
 
 // Regression coverage for the audit's finding 2b (AUDIT-2026-09-20 §2).
 //
@@ -83,10 +82,16 @@ function stubRecordTabs(): void {
 }
 
 function blankSidePanels(): void {
-  for (const cmp of [ImageUploadComponent, RelatedGridComponent, TagsPanelComponent, UserSecurityPanelComponent]) {
+  for (const cmp of [ImageUploadComponent, JoinedRecordsComponent, UserSecurityPanelComponent]) {
     TestBed.overrideComponent(cmp, { set: { template: '' } });
   }
   stubRecordTabs();
+}
+
+/** A server that never answers. */
+function inertApi() {
+  const never = () => vi.fn().mockReturnValue(EMPTY);
+  return { get: never(), getAllPages: never(), post: never(), put: never(), patch: never(), delete: never() };
 }
 
 const files = { getDownloadUrl: vi.fn().mockReturnValue(of({ download_url: 'https://files.test/ada.png' })) };
@@ -111,13 +116,10 @@ describe('UserFormComponent — version-conflict surfacing', () => {
       providers: [
         { provide: EntityService, useValue: { ...inertEntityServiceMethods(), ...svc } },
         { provide: FileUploadService, useValue: files },
-        // EMPTY, not a shape: the blanked side panels still run ngOnInit, and a
-        // stub that emits makes each one parse a response it never asked for.
-        { provide: SdkService, useValue: sdkFromApi({ get: vi.fn().mockReturnValue(EMPTY), getAllPages: vi.fn().mockReturnValue(EMPTY), post: vi.fn().mockReturnValue(EMPTY), put: vi.fn().mockReturnValue(EMPTY), patch: vi.fn().mockReturnValue(EMPTY), delete: vi.fn().mockReturnValue(EMPTY) }) },
-        { provide: Router, useValue: { navigate: vi.fn(), parseUrl: () => ({ queryParamMap: { get: () => null } }), url: '/' } },
+        // EMPTY, not a shape: what is around the form asks too, and a stub
+        // that emits makes it parse a response it never asked for.
+        ...pageProviders(inertApi()),
         { provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } },
-        // Echoes the key, so assertions target structure rather than a catalog.
-        { provide: LangService, useValue: { current: () => 'en', translate: (key: string) => key } },
       ],
     });
   });
@@ -129,6 +131,7 @@ describe('UserFormComponent — version-conflict surfacing', () => {
     fixture.componentRef.setInput('name', 'user_account');
     fixture.componentRef.setInput('id', 'rec-1');
     fixture.detectChanges();
+    fixture.componentInstance.edit();
     const control = fixture.componentInstance.form().get('name');
     control!.setValue('Ada Lovelace');
     control!.markAsDirty();
@@ -193,7 +196,7 @@ describe('UserFormComponent — version-conflict surfacing', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector(ALERT)).toBeNull();
-    expect(fixture.nativeElement.textContent).toContain('Email is required.');
+    expect(fixture.nativeElement.textContent).toContain('words for the error');
   });
 });
 
@@ -235,20 +238,19 @@ describe('UserFormComponent — content', () => {
       providers: [
         { provide: EntityService, useValue: { ...inertEntityServiceMethods(), ...svc } },
         { provide: FileUploadService, useValue: files },
-        { provide: SdkService, useValue: sdkFromApi({ get: vi.fn().mockReturnValue(EMPTY), getAllPages: vi.fn().mockReturnValue(EMPTY), post: vi.fn().mockReturnValue(EMPTY), put: vi.fn().mockReturnValue(EMPTY), patch: vi.fn().mockReturnValue(EMPTY), delete: vi.fn().mockReturnValue(EMPTY) }) },
-        { provide: Router, useValue: { navigate: vi.fn(), parseUrl: () => ({ queryParamMap: { get: () => null } }), url: '/' } },
+        ...pageProviders(inertApi()),
         { provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } },
-        { provide: LangService, useValue: { current: () => 'en', translate: (key: string) => key } },
       ],
     });
   });
 
-  function render(id: string | null) {
+  function render(id: string | null, editing = true) {
     blankSidePanels();
     const fixture = TestBed.createComponent(UserFormComponent);
     fixture.componentRef.setInput('name', 'user_account');
     if (id) fixture.componentRef.setInput('id', id);
     fixture.detectChanges();
+    if (id && editing) { fixture.componentInstance.edit(); fixture.detectChanges(); }
     return fixture;
   }
 
@@ -267,32 +269,23 @@ describe('UserFormComponent — content', () => {
     expect(el(f, '#timezone')).not.toBeNull();
   });
 
-  it('flags an invalid email on the field itself', () => {
+  it('flags an address or a time zone that is none on the field itself', () => {
     const f = render('rec-1');
-    const ctrl = f.componentInstance.form().get('email')!;
-    ctrl.setValue('not-an-email');
-    ctrl.markAsTouched();
-    f.detectChanges();
-    expect(el(f, '[data-testid="email-error"]')).not.toBeNull();
-    const input = el(f, '#email')!;
-    expect(input.getAttribute('aria-invalid')).toBe('true');
-    // The input's description is the error text, not just any element.
-    const described = el(f, `#${input.getAttribute('aria-describedby')}`)!;
-    expect(described.getAttribute('data-testid')).toBe('email-error');
-  });
-
-  it('rejects a timezone Intl does not know, and accepts blank', () => {
-    const f = render('rec-1');
-    const ctrl = f.componentInstance.form().get('timezone')!;
-    ctrl.setValue('Mars/Olympus');
-    ctrl.markAsTouched();
-    f.detectChanges();
-    expect(el(f, '[data-testid="timezone-error"]')).not.toBeNull();
-    ctrl.setValue('Asia/Dubai');
-    f.detectChanges();
-    expect(el(f, '[data-testid="timezone-error"]')).toBeNull();
-    ctrl.setValue('');
-    expect(ctrl.valid).toBe(true);
+    const says = (name: string) => el(f, `attome-field-input:has(#${name}) [data-testid="field-check-error"]`)?.textContent?.trim();
+    const set = (name: string, value: string) => {
+      const ctrl = f.componentInstance.form().get(name)!;
+      ctrl.setValue(value);
+      ctrl.markAsTouched();
+      f.componentRef.changeDetectorRef.markForCheck();
+      f.detectChanges();
+      return ctrl;
+    };
+    expect(set('email', 'not-an-email').valid).toBe(false);
+    expect(says('email')).toBe('xrmForm.check.format.email');
+    expect(set('timezone', 'Mars/Olympus').valid).toBe(false);
+    expect(says('timezone')).toBe('xrmForm.check.timezone');
+    expect(set('timezone', 'Asia/Dubai').valid).toBe(true);
+    expect(set('timezone', '').valid).toBe(true);
   });
 
   it('explains a refused save instead of silently doing nothing', () => {
@@ -311,6 +304,8 @@ describe('UserFormComponent — content', () => {
   it('tells the admin how a new user will sign in', () => {
     const f = render(null);
     expect(el(f, '[data-testid="create-signin-note"]')!.textContent).toContain('userForm.createSignInNote');
+    // The rest is about an account that exists.
+    expect(f.componentInstance.tabs().map(t => t.id)).toEqual(['details']);
     expect(el(f, 'xrm-user-security-panel')).toBeNull();
   });
 
@@ -320,29 +315,19 @@ describe('UserFormComponent — content', () => {
     expect(f.componentInstance.lastLogin()).toBe('2026-09-01T08:00:00Z');
   });
 
-  it('translates tab labels', () => {
+  it('has its own three tabs before the ones every record has', () => {
     const f = render('rec-1');
-    const labels = Array.from(f.nativeElement.querySelectorAll('[role="tab"]')).map(t => (t as HTMLElement).textContent!.trim());
-    // Details, Access and Settings are the form's own; the platform record
-    // tabs follow (D-773), without Tags, which sit in Details.
-    expect(labels.slice(0, 3)).toEqual(['userForm.tabs.details', 'userForm.tabs.access', 'userForm.tabs.settings']);
-    expect(labels).toContain('xrmForm.tabs.notes');
-    expect(labels).toContain('xrmForm.tabs.documents');
-    expect(labels).not.toContain('xrmForm.tabs.tags');
+    expect(f.componentInstance.tabs().slice(0, 3).map(t => t.label)).toEqual(['userForm.tabs.details', 'userForm.tabs.access', 'userForm.tabs.settings']);
+    expect(f.componentInstance.tabs().map(t => t.id)).toEqual(expect.arrayContaining(['notes', 'documents']));
   });
 
-  it('heads the page with who is being edited, and no status badge', () => {
-    const f = render('rec-1');
-    expect(el(f, '[data-testid="header-title"]')!.textContent!.trim()).toBe('ada');
-    expect(el(f, '[data-testid="header-status"]')).toBeNull();
-  });
-
-  it('shows no avatar icon and no email line in the header', () => {
-    const f = render('rec-1');
-    expect(el(f, '[data-testid="header-avatar"]')).toBeNull();
-    expect(el(f, '[data-testid="header-initials"]')).toBeNull();
-    expect(el(f, '.xf-meta-email')).toBeNull();
-    expect(el(f, '.xf-identity')!.textContent).not.toContain('ada@example.com');
+  it('heads the page with who it is, or with the address when there is no name', () => {
+    const f = render('rec-1', false);
+    expect(el(f, '[data-testid="record-title"]')!.textContent!.trim()).toBe('ada');
+    svc.get.mockReturnValue(of({ id: 'rec-1', row_version: 2, data: { email: 'ada@example.com', user_name: null } }));
+    f.componentInstance.reload();
+    f.detectChanges();
+    expect(el(f, '[data-testid="record-title"]')!.textContent!.trim()).toBe('ada@example.com');
   });
 
   it('follows the security panel when the account is deactivated', () => {
@@ -366,17 +351,13 @@ describe('UserFormComponent — content', () => {
     expect(svc.update).not.toHaveBeenCalled();
   });
 
-  it('locks Details for a deactivated account instead of letting the save 404', () => {
-    const f = render('rec-1');
+  it('offers no change of a deactivated account, which the save would refuse', () => {
+    const f = render('rec-1', false);
     f.componentInstance.accountActive.set(false);
-    const ctrl = f.componentInstance.form().get('phone')!;
-    ctrl.setValue('+971 50 000 0000');
-    ctrl.markAsDirty();
-    f.componentInstance.form().updateValueAndValidity();
     f.detectChanges();
-    expect(el(f, '[data-testid="deactivated-notice"]')).not.toBeNull();
-    expect((el(f, '#user-panel-details fieldset') as HTMLFieldSetElement).disabled).toBe(true);
-    expect((el(f, 'button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
+    expect(el(f, '[data-testid="entity-edit"]')).toBeNull();
+    f.componentInstance.edit();
+    f.componentInstance.form().get('phone')!.setValue('+971500000000');
     f.componentInstance.save();
     expect(svc.update).not.toHaveBeenCalled();
   });

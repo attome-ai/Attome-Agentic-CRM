@@ -1,6 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { ApiError, SdkService, LangService, LocalNumberPipe, TranslatePipe } from '@attome/base';
+import { Router } from '@angular/router';
+import { ApiError, LangService, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
+import { ComboComponent, ComboOption, MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import { EntityService } from '@attome/xrm/core/entity';
+import { AddRecordComponent } from '@attome/xrm/core/entity/pickers';
+import { RecordNames } from '@attome/xrm/core/shipped-names';
 import { forkJoin, of } from 'rxjs';
 import { catchError, map } from 'rxjs/operators';
 
@@ -56,63 +60,110 @@ export function listTotal(bundlePrice: number | null, options: OptionChoice[], c
  * (`POST /api/v1/sales/cpq/validate`, the same rules an agent gets) and
  * each problem is explained; the price is the bundle's list price plus
  * the chosen options' from the price list, updated as choices change. The
- * quote line itself is priced by the CPQ waterfall when it is saved.
- * Arabic names are used in Arabic; layout uses logical properties only.
+ * quote line itself is priced by the CPQ waterfall when it is saved. The
+ * address names the bundle and the price list; opened without a bundle the
+ * page asks for one of the products that have option groups.
  */
 @Component({
   selector: 'xrm-configurator',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalNumberPipe, TranslatePipe],
+  imports: [AddRecordComponent, ComboComponent, MessageComponent, PageHeaderComponent, TranslatePipe],
   template: `
-    <section class="cfg" aria-labelledby="cfg-title">
-      <h2 id="cfg-title">{{ 'configurator.title' | translate }}</h2>
-      @if (error(); as message) { <p class="cfg-error" role="alert">{{ message }}</p> }
-      @for (q of questions(); track q.id) {
-        <fieldset class="cfg-q" [attr.data-question]="q.id">
-          <legend>{{ label(q.name, q.nameAr) }}
-            <small>{{ (q.max === 1 ? 'configurator.pickOne' : 'configurator.pickUpTo') | translate: { max: q.max ?? q.options.length, min: q.min } }}</small>
-          </legend>
-          @for (o of q.options; track o.productId) {
-            <label class="cfg-option">
-              <input [type]="q.max === 1 ? 'radio' : 'checkbox'" [name]="q.id" [attr.data-option]="o.productId"
-                     [checked]="chosen().has(o.productId)" (change)="toggle(q, o.productId)" />
-              <span>{{ label(o.name, o.nameAr) }}</span>
-              @if (o.listPrice !== null) { <span class="cfg-price">{{ o.listPrice | localNumber }}</span> }
+    <section class="page-stack">
+      <base-page-header [heading]="'configurator.title' | translate" [lead]="'configurator.lead' | translate" />
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
+
+      @if (failed(); as message) {
+        <base-message kind="error" [text]="message" (retry)="loadChoices()" />
+      } @else if (bundles() === null) {
+        <base-message kind="loading" [rows]="4" />
+      } @else if (!bundles()!.length && !bundleId()) {
+        <base-message kind="empty" icon="las la-boxes" [heading]="'configurator.none' | translate" [text]="'configurator.noneText' | translate" data-testid="cfg-none">
+          <xrm-add-record entity="product_option_group">{{ 'configurator.addGroup' | translate }}</xrm-add-record>
+        </base-message>
+      } @else {
+        <div class="filter-bar cfg-pick">
+          <label class="field">
+            <span>{{ 'configurator.bundle' | translate }}</span>
+            <base-combo [options]="bundles()!" [value]="bundleId()" [text]="names.record('product', bundleId()) ?? ''" (valueChange)="pick({ bundleId: $event })"
+                        required [placeholder]="'configurator.chooseBundle' | translate" testId="cfg-bundle" />
+          </label>
+          @if (priceLists().length) {
+            <label class="field">
+              <span>{{ 'configurator.priceList' | translate }}</span>
+              <base-combo [options]="priceLists()" [value]="priceListId()" (valueChange)="pick({ priceListId: $event })"
+                          [placeholder]="'configurator.choosePriceList' | translate" testId="cfg-price-list" />
             </label>
           }
-        </fieldset>
+        </div>
+        @if (!bundleId()) {
+          <base-message kind="empty" icon="las la-boxes" [heading]="'configurator.chooseFirst' | translate" [text]="'configurator.chooseFirstText' | translate" data-testid="cfg-choose" />
+        } @else if (loading()) {
+          <base-message kind="loading" [rows]="4" />
+        } @else {
+          <div class="with-aside">
+            <div>
+              @for (q of questions(); track q.id) {
+                <fieldset class="card cfg-q" [attr.data-question]="q.id">
+                  <legend>{{ label(q.name, q.nameAr) }}</legend>
+                  <p class="hint">{{ (q.max === 1 ? 'configurator.pickOne' : 'configurator.pickUpTo') | translate: { max: q.max ?? q.options.length, min: q.min } }}</p>
+                  @for (o of q.options; track o.productId) {
+                    <label class="cfg-option">
+                      <input [type]="q.max === 1 ? 'radio' : 'checkbox'" [name]="q.id" [attr.data-option]="o.productId"
+                             [checked]="chosen().has(o.productId)" (change)="toggle(q, o.productId)" />
+                      <span dir="auto">{{ label(o.name, o.nameAr) }}</span>
+                      @if (o.listPrice !== null) { <span class="cfg-price">{{ format.money(o.listPrice, currency()) }}</span> }
+                    </label>
+                  }
+                </fieldset>
+              } @empty {
+                <base-message kind="empty" [heading]="'configurator.noOptions' | translate" />
+              }
+            </div>
+            <aside>
+              <div class="card">
+                <h2>{{ 'configurator.summary' | translate }}</h2>
+                <ul class="cfg-lines">
+                  @for (line of lines(); track line.id) {
+                    <li><span dir="auto">{{ line.name }}</span><span>{{ line.price === null ? '—' : format.money(line.price, currency(), true) }}</span></li>
+                  }
+                </ul>
+                <p class="cfg-total"><span>{{ 'configurator.total' | translate }}</span><strong data-total>{{ format.money(total(), currency(), true) }}</strong></p>
+                @if (problems().length) {
+                  <div class="notice" data-tone="warning" role="status">
+                    <i class="las la-exclamation-triangle" aria-hidden="true"></i>
+                    <div>@for (p of problems(); track $index) { <div data-problem>{{ explain(p) }}</div> }</div>
+                  </div>
+                } @else if (questions().length) {
+                  <p class="notice" data-tone="good" role="status"><i class="las la-check-circle" aria-hidden="true"></i>{{ 'configurator.fits' | translate }}</p>
+                }
+              </div>
+            </aside>
+          </div>
+        }
       }
-      @if (problems().length) {
-        <ul class="cfg-problems" role="status">
-          @for (p of problems(); track $index) {
-            <li data-problem>{{ explain(p) }}</li>
-          }
-        </ul>
-      }
-      <p class="cfg-total">
-        <span>{{ 'configurator.total' | translate }}</span>
-        <strong data-total>{{ total() | localNumber }}</strong>
-      </p>
     </section>
   `,
   styles: [`
-    :host { display: block; }
-    .cfg { display: flex; flex-direction: column; gap: 0.75rem; padding-block: 1rem; padding-inline: 1rem; }
-    .cfg h2 { margin-block: 0; font-size: 1.125rem; }
-    .cfg-q { border: 1px solid var(--color-border); border-radius: 0.5rem; padding-block: 0.5rem; padding-inline: 0.75rem; }
-    .cfg-q legend small { margin-inline-start: 0.5rem; color: var(--color-text-secondary); font-weight: normal; }
-    .cfg-option { display: flex; gap: 0.5rem; align-items: center; padding-block: 0.25rem; }
-    .cfg-price { margin-inline-start: auto; color: var(--color-text-secondary); }
-    .cfg-problems { margin: 0; padding-inline-start: 1.25rem; color: var(--color-danger); }
-    .cfg-total { display: flex; justify-content: space-between; margin: 0; font-size: 1.0625rem; }
-    .cfg-error { color: var(--color-danger); margin: 0; }
+    .cfg-pick > .field { flex: 1 1 14rem; max-inline-size: 24rem; }
+    .cfg-q { display: grid; gap: .25rem; margin: 0; }
+    .cfg-q .hint { margin: 0 0 .5rem; }
+    .cfg-option { display: flex; align-items: center; gap: .625rem; min-block-size: var(--control-height); }
+    .cfg-price { margin-inline-start: auto; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+    .cfg-lines { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+    .cfg-lines li, .cfg-total { display: flex; justify-content: space-between; gap: 1rem; font-variant-numeric: tabular-nums; }
+    .cfg-total { margin-block: .75rem; padding-block-start: .75rem; border-block-start: 1px solid var(--color-line); font-size: var(--text-section); }
+    .cfg-total + .notice { margin: 0; }
   `],
 })
 export class ConfiguratorComponent {
   private readonly sdk = inject(SdkService);
   private readonly entities = inject(EntityService);
   private readonly lang = inject(LangService);
+  private readonly router = inject(Router);
+  readonly names = inject(RecordNames);
+  readonly format = inject(LocalFormat);
 
   /** The bundle product. */
   readonly bundleId = input<string | null>(null);
@@ -123,17 +174,58 @@ export class ConfiguratorComponent {
   readonly chosen = signal<ReadonlySet<string>>(new Set());
   readonly problems = signal<CpqProblem[]>([]);
   readonly bundlePrice = signal<number | null>(null);
+  readonly loading = signal(false);
   readonly error = signal<string | null>(null);
+  /** Why there is nothing to choose from. */
+  readonly failed = signal<string | null>(null);
+
+  /** The products that have option groups; null while they are read. */
+  readonly bundles = signal<ComboOption[] | null>(null);
+  readonly priceLists = signal<(ComboOption & { currency: string })[]>([]);
+  readonly currency = computed(() => this.priceLists().find(l => l.value === this.priceListId())?.currency ?? null);
+  /** The bundle and what was chosen for it, as the quote would list them. */
+  readonly lines = computed(() => {
+    const bundle = this.bundleId();
+    const chosen = this.questions().flatMap(q => q.options).filter(o => this.chosen().has(o.productId))
+      .map(o => ({ id: o.productId, name: this.label(o.name, o.nameAr), price: o.listPrice }));
+    return bundle ? [{ id: bundle, name: this.bundleName(bundle), price: this.bundlePrice() }, ...chosen] : chosen;
+  });
 
   readonly total = computed(() =>
     listTotal(this.bundlePrice(), this.questions().flatMap(q => q.options), this.chosen()));
 
   constructor() {
+    this.loadChoices();
     effect(() => {
       const bundle = this.bundleId();
       const priceList = this.priceListId();
       untracked(() => { if (bundle) this.load(bundle, priceList); });
     });
+  }
+
+  /** The bundles and the price lists to choose from. */
+  loadChoices(): void {
+    this.failed.set(null);
+    forkJoin({
+      groups: this.entities.list('product_option_group', { limit: 500 }),
+      lists: this.entities.list('price_list', { sorts: [{ field: 'name', dir: 'asc' }], limit: 200 }).pipe(catchError(() => of(null))),
+    }).subscribe({
+      next: ({ groups, lists }) => {
+        const bundles = new Map(groups.data.map(g => [String(g.data['bundle_product_ref'] ?? ''), g.lookups?.['bundle_product_ref']?.name ?? '']));
+        this.bundles.set([...bundles].filter(([id, name]) => id && name).map(([value, label]) => ({ value, label }))
+          .sort((a, b) => a.label.localeCompare(b.label)));
+        this.priceLists.set((lists?.data ?? []).filter(l => l.data['is_active_list'] !== false).map(l => ({
+          value: l.id, label: String(l.data['name'] ?? ''), note: String(l.data['currency'] ?? ''), currency: String(l.data['currency'] ?? ''),
+        })));
+      },
+      error: (e: ApiError) => this.failed.set(this.lang.errorText(e)),
+    });
+  }
+
+  /** The choice goes into the address, so it can be sent on and opened again. */
+  pick(change: { bundleId?: string | null; priceListId?: string | null }): void {
+    const only = this.priceLists().length === 1 && !this.priceListId() ? { priceListId: this.priceLists()[0].value } : {};
+    void this.router.navigate([], { queryParams: { ...only, ...change }, queryParamsHandling: 'merge' });
   }
 
   label(name: string, nameAr: string | null): string {
@@ -173,8 +265,14 @@ export class ConfiguratorComponent {
     });
   }
 
+  private bundleName(id: string): string {
+    return this.bundles()?.find(b => b.value === id)?.label || this.names.record('product', id) || '';
+  }
+
   private load(bundle: string, priceList: string | null): void {
     this.error.set(null);
+    this.problems.set([]);
+    this.loading.set(true);
     const prices$ = priceList
       ? this.sdk.get<{ items: PricedProduct[] }>(
         `/api/v1/sales/price-lists/${encodeURIComponent(priceList)}/products`,
@@ -196,7 +294,7 @@ export class ConfiguratorComponent {
           return p?.list_price != null ? Number(p.list_price) : null;
         };
         this.bundlePrice.set(price(bundle));
-        if (!groups.data.length) { this.questions.set([]); return; }
+        if (!groups.data.length) { this.questions.set([]); this.chosen.set(new Set()); this.loading.set(false); return; }
         forkJoin(groups.data.map(g => this.entities.list('product_option', {
           filters: [{ field: 'group_ref', op: 'eq', value: g.id }],
           limit: 100,
@@ -213,17 +311,18 @@ export class ConfiguratorComponent {
                 const id = String(o.data['product_ref'] ?? '');
                 if (o.data['is_default'] === true) defaults.add(id);
                 const p = prices.find(x => x.product_id === id);
-                return { productId: id, name: p?.name ?? id, nameAr: p?.name_ar ?? null, listPrice: price(id) };
+                return { productId: id, name: p?.name ?? this.names.record('product', id) ?? '', nameAr: p?.name_ar ?? null, listPrice: price(id) };
               }),
             }));
             this.questions.set(questions);
             this.chosen.set(defaults);
+            this.loading.set(false);
             this.validate();
           },
-          error: (e: ApiError) => this.error.set(e.message),
+          error: (e: ApiError) => { this.loading.set(false); this.error.set(this.lang.errorText(e)); },
         });
       },
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => { this.loading.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 
@@ -238,7 +337,7 @@ export class ConfiguratorComponent {
     } },
     ).subscribe({
       next: r => this.problems.set(r.problems),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 }

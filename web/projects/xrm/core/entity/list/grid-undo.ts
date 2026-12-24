@@ -1,9 +1,8 @@
 /**
  * B6-T4: the editable grid's unsaved state and its undo history, pure. A
  * batch is one user action: a cell edit, a paste, a fill or an added row.
- * Undo takes back the last batch; undo all returns to how the session
- * started. Saving ends the session's history, since saved changes are the
- * records' own history from then on.
+ * Undo takes back the last batch. Saving ends the history, since saved
+ * changes are the records' own history from then on.
  */
 import type { EntityRecord } from '@attome/xrm';
 
@@ -45,12 +44,6 @@ export function record(history: History, before: GridState): History {
 export function undoLast(history: History): { state: GridState; history: History } | null {
   const state = history.past[history.past.length - 1];
   return state ? { state, history: { past: history.past.slice(0, -1) } } : null;
-}
-
-/** The state the session started with and an empty history; `null` when nothing was done. */
-export function undoAll(history: History): { state: GridState; history: History } | null {
-  const state = history.past[0];
-  return state ? { state, history: { past: [] } } : null;
 }
 
 /** `state` with `field` of row `rowId` set to `next`, or cleared when it equals `original`. */

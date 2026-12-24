@@ -1,0 +1,101 @@
+<div class="page-stack">
+  <base-page-header [heading]="'serviceInbox.title' | translate" [lead]="'serviceInbox.lead' | translate">
+    <xrm-service-presence />
+  </base-page-header>
+
+  @if (listError(); as message) {
+    <section class="card"><base-message kind="error" [text]="message" (retry)="start()" /></section>
+  } @else if (loaded() && !mailboxes().length) {
+    <section class="card">
+      <base-message kind="empty" icon="las la-inbox" [heading]="'serviceInbox.noMailboxes' | translate" [text]="'serviceInbox.noMailboxesText' | translate">
+        @if (canSetUp()) {
+          <a class="btn btn-primary" [routerLink]="setUpPage" data-testid="ib-set-up">{{ 'serviceInbox.setUp' | translate }}</a>
+        }
+      </base-message>
+    </section>
+  } @else {
+    <div class="filter-bar">
+      <div class="seg" role="group" [attr.aria-label]="'serviceInbox.filter' | translate">
+        @for (f of filters; track f) {
+          <button type="button" [attr.aria-pressed]="filter() === f" [attr.data-filter]="f" (click)="filter.set(f)">{{ 'serviceInbox.filters.' + f | translate }}</button>
+        }
+      </div>
+      @if (mailboxes().length > 1) {
+        <select data-testid="ib-mailbox" [attr.aria-label]="'serviceInbox.mailbox' | translate" [value]="mailbox() ?? ''" (change)="selectMailbox(value($event))">
+          @for (m of mailboxes(); track m.id) { <option [value]="m.id" [selected]="m.id === mailbox()">{{ m.name }}</option> }
+        </select>
+      }
+    </div>
+
+    <div class="panes" [attr.data-open]="selected() ? '' : null">
+      <section [attr.aria-label]="'serviceInbox.conversations' | translate">
+        @if (!loaded()) {
+          <base-message kind="loading" />
+        } @else if (shown().length) {
+          <ul class="pick-list pane-body">
+            @for (r of shown(); track r.entity + r.id) {
+              <li>
+                <button type="button" data-testid="ib-row" [attr.aria-current]="selected()?.id === r.id ? 'true' : null" (click)="select(r)">
+                  <span class="inbox-title" dir="auto">{{ r.title || ('names.unnamed' | translate) }}</span>
+                  <span class="inbox-line">
+                    @if (r.status) { <base-status [state]="r.status" /> } @else { <span class="chip">{{ 'serviceInbox.entity.' + r.entity | translate }}</span> }
+                    <span class="row-note">{{ 'serviceInbox.messages' | translate: { count: r.messages } }}, {{ r.last | ago }}</span>
+                  </span>
+                </button>
+              </li>
+            }
+          </ul>
+        } @else {
+          <base-message kind="empty" icon="las la-inbox" [heading]="'serviceInbox.empty' | translate" [text]="(rows().length ? 'serviceInbox.emptyFilter' : 'serviceInbox.emptyText') | translate" />
+        }
+      </section>
+
+      <section [attr.aria-label]="'serviceInbox.conversation' | translate">
+        @if (selected(); as s) {
+          <header class="pane-head">
+            <button type="button" class="icon-btn inbox-back" [attr.aria-label]="'serviceInbox.back' | translate" (click)="select(null)">
+              <i class="las la-arrow-left flip-rtl" aria-hidden="true"></i>
+            </button>
+            <h2 dir="auto">{{ s.title || ('names.unnamed' | translate) }}</h2>
+            <a class="btn btn-sm" [routerLink]="['/xrm/entity', s.entity, 'form']" [queryParams]="{ id: s.id }">{{ 'serviceInbox.openRecord' | translate }}</a>
+          </header>
+          <div class="pane-body inbox-detail" data-testid="ib-detail">
+            @if (error(); as message) {
+              <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+            }
+            @if (notice(); as n) {
+              <p class="notice" data-tone="good" role="status"><i class="las la-check-circle" aria-hidden="true"></i>{{ n | translate }}</p>
+            }
+            <xrm-record-viewers [entity]="s.entity" [recordId]="s.id" />
+            @if (s.entity === 'service_ticket') {
+              <div class="form-row-2">
+                <label class="field">
+                  <span>{{ 'serviceInbox.statusLabel' | translate }}</span>
+                  <select data-testid="ib-status" [value]="s.status ?? ''" [disabled]="busy()" (change)="setStatus(s, value($event))">
+                    @for (st of statuses; track st) { <option [value]="st" [selected]="st === s.status">{{ 'serviceInbox.status.' + st | translate }}</option> }
+                  </select>
+                </label>
+                <div class="field">
+                  <span>{{ 'serviceInbox.assignee' | translate }}</span>
+                  <div class="btn-row">
+                    <xrm-record-name [id]="s.assignee" avatar />
+                    @if (s.assignee !== me()) {
+                      <button type="button" class="btn" data-testid="ib-assign" [disabled]="busy()" (click)="assignToMe(s)">{{ 'serviceInbox.assignToMe' | translate }}</button>
+                    }
+                  </div>
+                </div>
+              </div>
+            } @else {
+              <div class="btn-row">
+                <button type="button" class="btn-primary" data-testid="ib-convert" [disabled]="busy()" (click)="convert(s)">{{ 'serviceInbox.convert' | translate }}</button>
+              </div>
+            }
+            <xrm-notes-panel [entityName]="s.entity" [recordId]="s.id" />
+          </div>
+        } @else {
+          <base-message kind="empty" icon="las la-envelope-open" [heading]="'serviceInbox.pick' | translate" [text]="'serviceInbox.pickText' | translate" />
+        }
+      </section>
+    </div>
+  }
+</div>

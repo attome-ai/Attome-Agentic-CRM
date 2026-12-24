@@ -33,6 +33,8 @@ use attome_audit::security::{MandatoryCategory, SecurityEvent, write_security_ev
 use attome_audit::{AuditOperation, audit_service};
 use attome_core::EngineState;
 use attome_core::changeset::RecordingCtx;
+use attome_core::links;
+use attome_core::meta_registry::AttrInfo;
 use attome_model::store::{self, ObjectSpec};
 use attome_model::{Issue, Kind, KindRegistry, Layer, ObjectId, ObjectRef};
 use attome_security::SecurityContextExt;
@@ -50,6 +52,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
+
+use crate::field_access::FieldAccess;
 
 /// The process-wide kind registry (`attome_metadata::model_edit`).
 pub fn kinds() -> &'static KindRegistry {
@@ -324,6 +328,8 @@ pub(crate) struct KindView {
     /// The JSON Schema of the kind's documents.
     #[schema(value_type = Object)]
     json_schema: Value,
+    /// How many objects of the kind there are.
+    object_count: i64,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -335,6 +341,29 @@ pub(crate) struct ObjectSummaryView {
     version_no: i64,
     state: String,
     content_hash: String,
+    /// The entity it is about, by its logical name; absent for one about none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    entity: Option<String>,
+    /// What people read as its name, where that is not `name`: a page's
+    /// title, a component's label, an app's name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title_ar: Option<String>,
+    /// An app's icon, as whole class names.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    icon: Option<String>,
+    /// Where a page is used: `app_home`, `workspace`, `custom`, `record` or
+    /// `portal`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    page_type: Option<String>,
+    /// Who a page is for, where it says so: `public`, `portal` or `internal`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audience: Option<String>,
+    /// When its newest version was last saved.
+    changed_at: DateTime<Utc>,
+    /// Whether a version of it is in use; the newest may be a draft over it.
+    published: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -342,6 +371,9 @@ pub(crate) struct ObjectVersionView {
     id: Uuid,
     kind: String,
     name: String,
+    /// The app it came with; `customer` for the deployment's own.
+    app: String,
+    owner_layer: String,
     version_no: i64,
     kind_schema_version: i32,
     state: String,
@@ -428,7 +460,9 @@ pub(crate) struct CommandsRequest {
     /// The content hash of the document the commands were made against; empty
     /// for an object that does not exist yet.
     base_hash: String,
-    /// The object's name; required when it does not exist yet.
+    /// The object's name; required when it does not exist yet. For one that
+    /// exists, another name than its own renames it, which only an object of
+    /// the deployment allows: packs and the platform find theirs by name.
     name: Option<String>,
     /// `add`, `remove`, `move` and `set` edits, applied in order.
     #[schema(value_type = Vec<Object>)]
@@ -475,8 +509,10 @@ fn object_ref(kind: &dyn Kind, id: Uuid) -> ObjectRef {
     security(("session_cookie" = []), ("api_key" = [])),
 )]
 async fn list_kinds(
+    State(state): State<EngineState>,
     _ctx: Authorized<Privilege<area::DataModel>>,
-) -> Json<PaginatedResponse<KindView>> {
+) -> Result<Json<PaginatedResponse<KindView>>, AppError> {
+    let counts = store::count_objects(&state.base.db).await?;
     let items: Vec<KindView> = kinds()
         .iter()
         .map(|kind| KindView {
@@ -484,16 +520,17 @@ async fn list_kinds(
             schema_version: kind.schema_version(),
             description: kind.agent_tool_description().to_owned(),
             json_schema: kind.json_schema(),
+            object_count: counts.get(kind.name().as_str()).copied().unwrap_or(0),
         })
         .collect();
     let total = i64::try_from(items.len()).unwrap_or(i64::MAX);
-    Json(PaginatedResponse {
+    Ok(Json(PaginatedResponse {
         items,
         total,
         page: 1,
         page_size: total.max(1),
         warnings: Vec::new(),
-    })
+    }))
 }
 
 /// List a kind's objects
@@ -520,11 +557,27 @@ async fn list_objects(
 ) -> Result<Json<PaginatedResponse<ObjectSummaryView>>, AppError> {
     let kind = kind(&kind_name)?;
     let page = store::list_objects(&state.base.db, kind.name().as_str(), &page).await?;
+    let entities = state.entities.load();
     Ok(Json(PaginatedResponse {
         items: page
             .items
             .into_iter()
             .map(|o| ObjectSummaryView {
+                entity: o
+                    .entity
+                    .as_deref()
+                    .and_then(|named| match Uuid::parse_str(named) {
+                        Ok(id) => entities.get_by_id(id),
+                        Err(_) => entities.get(named),
+                    })
+                    .map(|meta| meta.logicalname.clone()),
+                title: o.title,
+                title_ar: o.title_ar,
+                icon: o.icon,
+                page_type: o.page_type,
+                audience: o.audience,
+                changed_at: o.changed_at,
+                published: o.published,
                 id: o.id,
                 name: o.name,
                 app: o.app,
@@ -546,6 +599,8 @@ fn version_view(v: store::ObjectVersion) -> ObjectVersionView {
         id: v.object_id,
         kind: v.kind,
         name: v.name,
+        app: v.app,
+        owner_layer: v.owner_layer,
         version_no: v.version_no,
         kind_schema_version: v.kind_schema_version,
         state: v.state,
@@ -921,6 +976,9 @@ async fn apply_commands(
     crate::workspace::build_tools::require_authoring_open(&state).await?;
     let kind = kind(&kind_name)?;
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
+    if let Some(name) = &request.name {
+        store::rename(&mut tx, kind.name().as_str(), id, name).await?;
+    }
     let edited = attome_metadata::model_edit::edit(
         &state.base.db,
         &mut tx,
@@ -1147,6 +1205,8 @@ pub struct PublishImpactReport {
     pub dependents: Value,
     /// How many objects read it.
     pub dependents_total: i64,
+    /// The choice fields that take their values from it, for an option set.
+    pub fields: Vec<ImpactField>,
     /// The entities and flows a customer test touching them would see change.
     pub affected_entities: Vec<String>,
     pub affected_flows: Vec<String>,
@@ -1156,6 +1216,13 @@ pub struct PublishImpactReport {
     pub warnings: Vec<String>,
     /// The object decides access: a sharing rule or an agent.
     pub security_change: bool,
+}
+
+/// A choice field that takes its values from an option set.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ImpactField {
+    pub entity: String,
+    pub field: String,
 }
 
 /// Most dependents one impact report lists.
@@ -1237,6 +1304,18 @@ async fn publish_impact_report(
         Some(newest.name.as_str()),
     )
     .await?;
+    let fields = if kind.name() == attome_model::kinds::OPTION_SET {
+        option_merge::fields_of(&state.base.db, &newest.name)
+            .await?
+            .into_iter()
+            .map(|f| ImpactField {
+                entity: f.entity,
+                field: f.field,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let gate = attome_ai::publish_gate::check(&state.base.db, kind.name().as_str(), id).await?;
     let mut blocked = gate.blocked;
     let mut warnings = gate.warnings;
@@ -1261,6 +1340,7 @@ async fn publish_impact_report(
         issues: issues_json(&issues),
         dependents: serde_json::to_value(&dependents.items).map_err(AppError::internal)?,
         dependents_total: dependents.total,
+        fields,
         affected_entities: impact.entities.into_iter().collect(),
         affected_flows: impact.flows.into_iter().collect(),
         blocked,
@@ -1374,18 +1454,42 @@ struct CookedForm {
 #[derive(Deserialize)]
 struct CookedSection {
     label: String,
+    #[serde(default)]
+    label_ar: Option<String>,
     fields: Vec<Uuid>,
     #[serde(default)]
     columns: Option<u8>,
     /// D24-T11: `always` (absent) or `any_filled`.
     #[serde(default)]
     visible_when: Option<String>,
+    #[serde(default)]
+    related: Vec<CookedRelated>,
+}
+
+/// A list of the records that point at the one on the form.
+#[derive(Deserialize)]
+struct CookedRelated {
+    entity: Uuid,
+    /// The lookup the list follows; absent when the form leaves it to the entity.
+    #[serde(default)]
+    via: Option<Uuid>,
+    #[serde(default)]
+    label: Option<String>,
+    #[serde(default)]
+    label_ar: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct CookedTab {
     label: String,
+    #[serde(default)]
+    label_ar: Option<String>,
     sections: usize,
+}
+
+/// A label somebody wrote; a blank one is none.
+fn written(label: Option<&String>) -> Option<String> {
+    label.filter(|text| !text.trim().is_empty()).cloned()
 }
 
 #[derive(Serialize, ToSchema)]
@@ -1407,6 +1511,9 @@ pub(crate) struct FormPlan {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct FormPlanTab {
     label: String,
+    /// What it is called in Arabic; absent when `label` serves both.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label_ar: Option<String>,
     /// How many of the plan's sections, after the previous tabs', it holds.
     sections: usize,
 }
@@ -1414,6 +1521,9 @@ pub(crate) struct FormPlanTab {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct FormPlanSection {
     label: String,
+    /// What it is called in Arabic; absent when `label` serves both.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label_ar: Option<String>,
     /// A12-T2: the columns its fields are laid out in, 1 to 4.
     columns: u8,
     /// D24-T11: `any_filled` when the section is shown only while one of its
@@ -1421,6 +1531,24 @@ pub(crate) struct FormPlanSection {
     #[serde(skip_serializing_if = "Option::is_none")]
     visible_when: Option<String>,
     fields: Vec<FormPlanField>,
+    /// The lists of related records under its fields.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    related: Vec<FormPlanRelated>,
+}
+
+/// A list of the records that point at the one on the form.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct FormPlanRelated {
+    /// The listed records' entity, by its logical name.
+    entity: String,
+    /// The lookup of that entity that holds the form's record.
+    via: String,
+    /// What the list is called; absent when it is called what the entity is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label: Option<String>,
+    /// What it is called in Arabic; absent when `label` serves both.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label_ar: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -1442,12 +1570,31 @@ pub(crate) struct FormPlanField {
     masked: bool,
 }
 
-/// A12-T2: what a caller may do with one attribute on a form.
-#[derive(Clone, Copy)]
-struct FieldAccess {
-    shown: bool,
-    masked: bool,
-    writable: bool,
+/// The lookup a related list follows to the form's record: the one the form
+/// names, else the one called after the record's entity (`account_ref`), else
+/// the first by name. `None` when the listed entity has no such lookup. Pure.
+fn followed_lookup<'a>(
+    attrs: &'a [AttrInfo],
+    target: Uuid,
+    target_name: &str,
+    named: Option<&str>,
+) -> Option<&'a AttrInfo> {
+    let mut lookups: Vec<&AttrInfo> = attrs
+        .iter()
+        .filter(|attr| attr.lookup_entity_ref == Some(target))
+        .collect();
+    lookups.sort_by(|a, b| a.logicalname.cmp(&b.logicalname));
+    match named {
+        Some(named) => lookups.into_iter().find(|attr| attr.logicalname == named),
+        None => {
+            let own = format!("{target_name}_ref");
+            lookups
+                .iter()
+                .find(|attr| attr.logicalname == own)
+                .or(lookups.first())
+                .copied()
+        }
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -1468,7 +1615,9 @@ struct AttributeRow {
 /// from one bounded query (a form holds at most 400 fields). A12-T2: with its
 /// kind, its tabs and each section's columns, for a caller who may read the
 /// entity's records; a field the caller may not read is left out, and one
-/// it may not change, or sees only masked, is marked read-only.
+/// it may not change, or sees only masked, is marked read-only. A section's
+/// lists of related records name the lookup each one follows; a list of
+/// records the caller may not read is left out.
 #[utoipa::path(
     get,
     path = "/api/v1/model/forms/{id}/plan",
@@ -1524,31 +1673,13 @@ async fn form_plan(
         registry
             .get(&entity)
             .map(|meta| {
+                let name = meta.primary_name_attribute.as_deref();
                 meta.attrs
                     .iter()
                     .map(|attr| {
-                        let projection = attome_security::field_gate::projection(
-                            &ctx,
-                            &entity,
-                            attr,
-                            meta.primary_name_attribute.as_deref(),
-                            attome_security::field_gate::Surface::Interactive,
-                        );
-                        let writable = !attr.requires_field_write_grant()
-                            || ctx.has_field_write_grant(&entity, &attr.logicalname);
                         (
                             attr.logicalname.clone(),
-                            FieldAccess {
-                                shown: !matches!(
-                                    projection,
-                                    attome_core::field_mask::ColumnAccess::Hidden
-                                ),
-                                masked: matches!(
-                                    projection,
-                                    attome_core::field_mask::ColumnAccess::Masked(_)
-                                ),
-                                writable,
-                            },
+                            FieldAccess::of(&state, &ctx, &entity, attr, name),
                         )
                     })
                     .collect()
@@ -1558,7 +1689,10 @@ async fn form_plan(
     let ids: Vec<Uuid> = form
         .sections
         .iter()
-        .flat_map(|s| s.fields.iter().copied())
+        .flat_map(|s| {
+            let followed = s.related.iter().filter_map(|list| list.via);
+            s.fields.iter().copied().chain(followed)
+        })
         .collect();
     let rows: Vec<AttributeRow> = sqlx::query_as(
         "SELECT id, logicalname, name, type AS field_type, required, \
@@ -1571,11 +1705,48 @@ async fn form_plan(
     .map_err(AppError::internal)?;
     let by_id: std::collections::BTreeMap<Uuid, AttributeRow> =
         rows.into_iter().map(|row| (row.id, row)).collect();
+    let related = |section: &CookedSection| -> Vec<FormPlanRelated> {
+        let registry = state.entities.load();
+        section
+            .related
+            .iter()
+            .filter_map(|list| {
+                let meta = registry.get_by_id(list.entity)?;
+                if !ctx.allows(&meta.logicalname, "read") {
+                    return None;
+                }
+                // A lookup since removed leaves its list out: another one
+                // would list the wrong records.
+                let named = match list.via {
+                    Some(id) => Some(by_id.get(&id)?.logicalname.as_str()),
+                    None => None,
+                };
+                let via = followed_lookup(&meta.attrs, form.entity, &entity, named)?;
+                let shown = !matches!(
+                    attome_security::field_gate::projection(
+                        &ctx,
+                        &meta.logicalname,
+                        via,
+                        meta.primary_name_attribute.as_deref(),
+                        attome_security::field_gate::Surface::Interactive,
+                    ),
+                    attome_core::field_mask::ColumnAccess::Hidden
+                );
+                shown.then(|| FormPlanRelated {
+                    entity: meta.logicalname.clone(),
+                    via: via.logicalname.clone(),
+                    label: written(list.label.as_ref()),
+                    label_ar: written(list.label_ar.as_ref()),
+                })
+            })
+            .collect()
+    };
     let sections = form
         .sections
         .iter()
         .map(|section| FormPlanSection {
             label: section.label.clone(),
+            label_ar: written(section.label_ar.as_ref()),
             columns: section.columns.unwrap_or(1).clamp(1, 4),
             visible_when: section.visible_when.clone().filter(|v| v == "any_filled"),
             // A field whose attribute has since been removed, or that the
@@ -1588,22 +1759,19 @@ async fn form_plan(
                     let access = access
                         .get(&row.logicalname)
                         .copied()
-                        .unwrap_or(FieldAccess {
-                            shown: true,
-                            masked: false,
-                            writable: true,
-                        });
+                        .unwrap_or(FieldAccess::OPEN);
                     access.shown.then(|| FormPlanField {
                         attribute: row.logicalname.clone(),
                         label: row.name.clone().unwrap_or_else(|| row.logicalname.clone()),
                         field_type: row.field_type.unwrap_or(0),
                         required: row.required.unwrap_or(false),
                         ai: row.ai.unwrap_or(false),
-                        read_only: access.masked || !access.writable,
+                        read_only: access.read_only(),
                         masked: access.masked,
                     })
                 })
                 .collect(),
+            related: related(section),
         })
         .collect();
     let plan = FormPlan {
@@ -1617,6 +1785,7 @@ async fn form_plan(
             .iter()
             .map(|tab| FormPlanTab {
                 label: tab.label.clone(),
+                label_ar: written(tab.label_ar.as_ref()),
                 sections: tab.sections,
             })
             .collect(),
@@ -1809,6 +1978,7 @@ async fn default_form_plan(
         form_kind: "main".to_owned(),
         sections: vec![FormPlanSection {
             label,
+            label_ar: None,
             columns: 1,
             visible_when: None,
             fields: rows
@@ -1824,6 +1994,7 @@ async fn default_form_plan(
                     masked: false,
                 })
                 .collect(),
+            related: Vec::new(),
         }],
         tabs: Vec::new(),
     }))
@@ -2246,6 +2417,8 @@ async fn blueprint_rollback(
 pub(crate) struct MenuView {
     id: Uuid,
     name: String,
+    /// Each `{label, items: [{label, kind, target?, url?, badge?, route?}]}`;
+    /// `route` is the item's address in the web app.
     #[schema(value_type = Vec<Object>)]
     groups: Vec<Value>,
     /// `<group>/<item>` of this caller's landing page, when the menu sets one.
@@ -2309,6 +2482,125 @@ pub(crate) fn menu_for(
     (groups, landing)
 }
 
+/// A published menu as an app somebody can pick.
+pub(crate) struct MenuApp {
+    pub(crate) id: Uuid,
+    pub(crate) name: String,
+    pub(crate) icon: Option<String>,
+}
+
+/// The app a published menu makes for a holder of `roles`; none when it holds
+/// nothing they may see. Pure.
+fn menu_app(id: Uuid, menu: &Value, roles: &[Uuid], is_admin: bool) -> Option<MenuApp> {
+    let said = |value: &Value| {
+        value
+            .as_str()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    (!menu_for(menu, roles, is_admin).0.is_empty()).then(|| MenuApp {
+        id,
+        name: said(&menu["settings"]["name"])
+            .or_else(|| said(&menu["name"]))
+            .unwrap_or_default(),
+        icon: said(&menu["settings"]["icon"]),
+    })
+}
+
+/// Every published menu with something in it for a holder of `roles`, by name.
+pub(crate) async fn menu_apps(
+    state: &EngineState,
+    roles: &[Uuid],
+    is_admin: bool,
+) -> Result<Vec<MenuApp>, AppError> {
+    ensure_cooked(state).await?;
+    let mut apps: Vec<MenuApp> = cooked()
+        .hashes("navigation")
+        .into_iter()
+        .filter_map(|(key, _)| {
+            let id = Uuid::parse_str(key.strip_prefix("navigation:")?).ok()?;
+            let menu = cooked().get::<Value>("navigation", &key)?;
+            menu_app(id, &menu, roles, is_admin)
+        })
+        .collect();
+    apps.sort_by_key(|app| app.name.to_lowercase());
+    Ok(apps)
+}
+
+/// Where an item of a menu opens in the web app; none for what no page
+/// shows. `list_of` and `form_of` say which record type a view and a form
+/// belong to. Pure.
+fn menu_route(
+    item: &Value,
+    list_of: &HashMap<Uuid, String>,
+    form_of: &HashMap<Uuid, String>,
+) -> Option<String> {
+    let url = item["url"].as_str().filter(|url| url.starts_with('/'));
+    let id = item["target"]
+        .as_str()
+        .and_then(|text| Uuid::parse_str(text).ok());
+    match (item["kind"].as_str()?, id) {
+        ("url", _) => url.map(str::to_owned),
+        ("view", Some(id)) => list_of
+            .get(&id)
+            .map(|entity| format!("{}?view={id}", links::records(entity))),
+        ("form", Some(id)) => form_of.get(&id).map(|entity| links::new_record(entity)),
+        ("page", Some(id)) => Some(links::page(id)),
+        ("dashboard", Some(id)) => Some(links::dashboard(id)),
+        ("report", Some(id)) => Some(links::record("attome_report", id)),
+        _ => None,
+    }
+}
+
+/// Gives every item the address it opens (`route`).
+async fn add_menu_routes(state: &EngineState, groups: &mut [Value]) -> Result<(), AppError> {
+    let targets = |groups: &[Value], kind: &str| -> Vec<Uuid> {
+        groups
+            .iter()
+            .filter_map(|group| group["items"].as_array())
+            .flatten()
+            .filter(|item| item["kind"] == kind)
+            .filter_map(|item| Uuid::parse_str(item["target"].as_str()?).ok())
+            .collect()
+    };
+    let views = targets(groups, "view");
+    let list_of: HashMap<Uuid, String> = if views.is_empty() {
+        HashMap::new()
+    } else {
+        sqlx::query_as::<_, (Uuid, String)>(
+            "SELECT v.id, e.logicalname FROM view v \
+             JOIN entity_info e ON e.id = v.entity_logical_name \
+             WHERE v.id = ANY($1) AND v.is_active = true",
+        )
+        .bind(&views)
+        .fetch_all(&state.base.db)
+        .await
+        .map_err(AppError::internal)?
+        .into_iter()
+        .collect()
+    };
+    let registry = state.entities.load();
+    let form_of: HashMap<Uuid, String> = targets(groups, "form")
+        .into_iter()
+        .filter_map(|id| {
+            let form = cooked().get::<CookedForm>("form", &format!("form:{id}"))?;
+            let entity = registry.get_by_id(form.entity)?;
+            Some((id, entity.logicalname.clone()))
+        })
+        .collect();
+    for item in groups
+        .iter_mut()
+        .filter_map(|group| group["items"].as_array_mut())
+        .flatten()
+    {
+        if let Some(route) = menu_route(item, &list_of, &form_of) {
+            item["route"] = route.into();
+        }
+    }
+    Ok(())
+}
+
 /// A published menu
 ///
 /// A published menu, filtered to what the caller may see (A21-T2).
@@ -2334,7 +2626,8 @@ async fn menu(
         .get::<Value>("navigation", &format!("navigation:{id}"))
         .ok_or(AppError::NotFound)?;
     let roles = ctx.role_ids.clone().unwrap_or_default();
-    let (groups, landing) = menu_for(&cooked_menu, &roles, ctx.is_admin);
+    let (mut groups, landing) = menu_for(&cooked_menu, &roles, ctx.is_admin);
+    add_menu_routes(&state, &mut groups).await?;
     Ok(Json(MenuView {
         id,
         name: cooked_menu["name"].as_str().unwrap_or_default().to_owned(),
@@ -3910,6 +4203,61 @@ mod menu_tests {
         let (groups, _) = menu_for(&menu, &[], true);
         assert_eq!(groups.len(), 2, "an administrator sees everything");
     }
+
+    #[test]
+    fn a_menu_is_an_app_for_whoever_sees_something_in_it() {
+        let (id, sales) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut menu = json!({
+            "name": "sales",
+            "groups": [{ "label": "Boards", "items": [
+                { "label": "Pipeline", "kind": "url", "url": "/p", "roles": [sales.to_string()] }
+            ] }],
+            "settings": { "name": " Sales ", "icon": "las la-chart-line" }
+        });
+        let app = menu_app(id, &menu, &[sales], false).expect("sales sees the board");
+        assert_eq!(app.name, "Sales");
+        assert_eq!(app.icon.as_deref(), Some("las la-chart-line"));
+        assert!(menu_app(id, &menu, &[], false).is_none(), "nothing in it");
+        menu["settings"] = json!({ "name": "" });
+        let app = menu_app(id, &menu, &[], true).expect("an administrator sees all");
+        assert_eq!((app.name.as_str(), app.icon), ("sales", None));
+    }
+
+    // regression: only a form in an app's menu led anywhere.
+    #[test]
+    fn every_item_of_a_menu_has_the_address_it_opens() {
+        let (view, form, other) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let list_of = HashMap::from([(view, "deal".to_owned())]);
+        let form_of = HashMap::from([(form, "lead".to_owned())]);
+        let route = |kind: &str, target: Uuid| {
+            let item = json!({ "label": "x", "kind": kind, "target": target.to_string() });
+            menu_route(&item, &list_of, &form_of)
+        };
+        assert_eq!(
+            route("view", view),
+            Some(format!("/xrm/entity/deal/list?view={view}"))
+        );
+        assert_eq!(
+            route("form", form).as_deref(),
+            Some("/xrm/entity/lead/form")
+        );
+        assert_eq!(route("page", other), Some(format!("/xrm/pages/{other}")));
+        assert_eq!(
+            route("dashboard", other),
+            Some(format!("/xrm/dashboard/view?id={other}"))
+        );
+        assert_eq!(route("view", other), None, "the view is gone");
+        assert_eq!(route("flow", other), None, "no page shows a flow");
+        let link = |url: &str| {
+            menu_route(
+                &json!({ "label": "x", "kind": "url", "url": url }),
+                &list_of,
+                &form_of,
+            )
+        };
+        assert_eq!(link("/xrm/my-work").as_deref(), Some("/xrm/my-work"));
+        assert_eq!(link("https://acme.sa/help"), None, "it leaves the app");
+    }
 }
 
 #[cfg(test)]
@@ -3936,6 +4284,35 @@ mod runtime_form_tests {
             tabs: Vec::new(),
             targeting,
         }
+    }
+
+    fn lookup(name: &str, target: Option<Uuid>) -> AttrInfo {
+        serde_json::from_value(json!({
+            "logicalname": name, "field_type_int": 11, "is_sensitive": false,
+            "is_sortable": true, "is_filterable": true, "lookup_entity_ref": target,
+        }))
+        .expect("an attribute as the registry holds it")
+    }
+
+    // regression: related lists were kept with the form and never drawn.
+    #[test]
+    fn a_related_list_follows_the_lookup_to_the_form_s_record() {
+        let (account, contact) = (Uuid::now_v7(), Uuid::now_v7());
+        let attrs = [
+            lookup("agency_ref", Some(account)),
+            lookup("account_ref", Some(account)),
+            lookup("contact_ref", Some(contact)),
+        ];
+        let found = |named: Option<&str>| {
+            followed_lookup(&attrs, account, "account", named).map(|a| a.logicalname.as_str())
+        };
+        assert_eq!(found(None), Some("account_ref"));
+        assert_eq!(found(Some("agency_ref")), Some("agency_ref"));
+        // A lookup to something else would list the wrong records.
+        assert_eq!(found(Some("contact_ref")), None);
+        let other = followed_lookup(&attrs[..1], account, "account", None);
+        assert_eq!(other.map(|a| a.logicalname.as_str()), Some("agency_ref"));
+        assert!(followed_lookup(&attrs, Uuid::now_v7(), "deal", None).is_none());
     }
 
     // feature: A12

@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { LangService } from '@attome/base';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { CanvasComponent, flatten, moveCommand } from './canvas.component';
+import { CanvasComponent, CanvasNode, flatten, moveCommand } from './canvas.component';
 import { CommandStack } from './command-stack';
 import { EditCommand, applyCommand, inverseOf } from './commands';
 
@@ -17,6 +17,7 @@ const DOC = {
   },
 };
 
+const canvasUnchanged = (canvas: CanvasComponent) => !canvas.stack().dirty();
 const ids = (doc: unknown) => flatten(doc, '/root', 'children').map(p => p.node['id']);
 
 describe('edit commands (Y14-T1)', () => {
@@ -34,6 +35,18 @@ describe('edit commands (Y14-T1)', () => {
       expect(applyCommand(after, inverseOf(DOC, c))).toEqual(DOC);
     }
     expect(DOC.root.children).toHaveLength(3);
+  });
+
+  // regression: every letter typed copied the whole document, so every part of a page was drawn, and its records read, again.
+  it('leaves what it does not touch as the same object', () => {
+    const [text, , box] = DOC.root.children;
+    const typed = applyCommand(DOC, { op: 'set', path: '/root/children/1/props/text_en', value: 'Bee' });
+    expect(typed.root.children[1]).not.toBe(DOC.root.children[1]);
+    expect(typed.root.children[0]).toBe(text);
+    expect(typed.root.children[2]).toBe(box);
+    const moved = applyCommand(DOC, { op: 'move', from: '/root/children/0', to: '/root/children/1/children/0' });
+    expect(moved.root.children[1].children?.[0]).toBe(text);
+    expect(box.children).toHaveLength(1);
   });
 });
 
@@ -65,6 +78,44 @@ describe('CommandStack (Y14-T1)', () => {
     expect(stack.dirty()).toBe(false);
     expect(stack.canUndo()).toBe(true);
   });
+
+  it('takes a typed word back in one step', () => {
+    const stack = new CommandStack(DOC);
+    const type = (value: string) => stack.exec({ op: 'set', path: '/root/children/0/props/text_en', value }, true);
+    type('H'); type('Hi');
+    expect(stack.pending()).toEqual([{ op: 'set', path: '/root/children/0/props/text_en', value: 'Hi' }]);
+    type('Hi!');
+    stack.undo();
+    expect(stack.doc().root.children[0].props?.text_en).toBe('Hi');
+    stack.undo();
+    expect(stack.doc()).toEqual(DOC);
+  });
+
+  it('takes back together what was changed together', () => {
+    const stack = new CommandStack(DOC);
+    expect(stack.exec([{ op: 'set', path: '/page_type', value: 'record' }, { op: 'set', path: '/entity', value: 't1' }])).toBe(true);
+    expect(stack.pending()).toHaveLength(2);
+    stack.undo();
+    expect(stack.doc()).toEqual(DOC);
+    stack.redo();
+    expect(stack.doc()).toMatchObject({ page_type: 'record', entity: 't1' });
+    // One of them does not apply: none does.
+    expect(stack.exec([{ op: 'set', path: '/page_type', value: 'custom' }, { op: 'remove', path: '/no_such' }])).toBe(false);
+    expect(stack.doc()).toMatchObject({ page_type: 'record' });
+  });
+
+  // regression: a save that failed took the changes with it.
+  it('counts only what the server took as saved', () => {
+    const stack = new CommandStack(DOC);
+    stack.exec({ op: 'remove', path: '/root/children/0' });
+    const sent = stack.pending().length;
+    expect(stack.dirty()).toBe(true);
+    // Changed while the save was under way.
+    stack.exec({ op: 'remove', path: '/root/children/0' });
+    stack.saved(sent);
+    expect(stack.pending()).toHaveLength(1);
+    expect(stack.dirty()).toBe(true);
+  });
 });
 
 describe('CanvasComponent (Y14-T1)', () => {
@@ -89,18 +140,21 @@ describe('CanvasComponent (Y14-T1)', () => {
   const key = (root: HTMLElement, k: string, init: KeyboardEventInit = {}) =>
     (root.querySelector('[data-testid="canvas-tree"]') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, ...init }));
 
-  it('selects with a click and the keyboard, and shows the properties', () => {
+  it('selects with a click and the keyboard', () => {
     const fixture = render();
     const root: HTMLElement = fixture.nativeElement;
     node(root, '/root/children/1').click();
     fixture.detectChanges();
     expect(node(root, '/root/children/1').getAttribute('aria-selected')).toBe('true');
-    expect(root.querySelector('[data-prop="text_en"]')).not.toBeNull();
+    expect(node(root, '/root/children/1').querySelector('[data-testid="canvas-tools"]')).not.toBeNull();
     key(root, 'ArrowDown');
     fixture.detectChanges();
     expect(fixture.componentInstance.selected()).toEqual(['/root/children/2']);
     node(root, '/root/children/0').dispatchEvent(new MouseEvent('click', { ctrlKey: true, bubbles: true }));
     expect(fixture.componentInstance.selected()).toEqual(['/root/children/2', '/root/children/0']);
+    // The background is no part of its own.
+    node(root, '/root').click();
+    expect(fixture.componentInstance.selected()).toEqual([]);
   });
 
   it('moves by drag and drop and by the keyboard', () => {
@@ -119,24 +173,126 @@ describe('CanvasComponent (Y14-T1)', () => {
     expect(fixture.componentInstance.selected()).toEqual(['/root/children/0']);
   });
 
-  it('undoes and redoes, and saves the commands', () => {
+  it('undoes and redoes by the keyboard, and keeps what a save has to send', () => {
     const fixture = render();
     const root: HTMLElement = fixture.nativeElement;
-    const saved: EditCommand[][] = [];
-    fixture.componentInstance.save.subscribe(c => saved.push(c));
+    const canvas = fixture.componentInstance;
     node(root, '/root/children/0').click();
     key(root, 'Delete');
     fixture.detectChanges();
-    expect(ids(fixture.componentInstance.stack().doc())).toEqual(['main', 'b', 'box', 'c']);
+    expect(ids(canvas.stack().doc())).toEqual(['main', 'b', 'box', 'c']);
     key(root, 'z', { ctrlKey: true });
-    fixture.detectChanges();
-    expect(fixture.componentInstance.stack().doc()).toEqual(DOC);
+    expect(canvas.stack().doc()).toEqual(DOC);
     key(root, 'y', { ctrlKey: true });
+    expect(ids(canvas.stack().doc())).toEqual(['main', 'b', 'box', 'c']);
+    expect(canvas.stack().pending().map(c => c.op)).toEqual(['remove', 'add', 'remove']);
+  });
+
+  it('moves and removes with the buttons on the chosen part', () => {
+    const fixture = render();
+    const root: HTMLElement = fixture.nativeElement;
+    node(root, '/root/children/0').click();
     fixture.detectChanges();
+    const tools = () => Array.from(root.querySelectorAll<HTMLButtonElement>('[data-testid="canvas-tools"] button'));
+    expect(tools()[0].disabled).toBe(true);
+    tools()[1].click();
+    fixture.detectChanges();
+    expect(ids(fixture.componentInstance.stack().doc())).toEqual(['main', 'b', 'a', 'box', 'c']);
+    expect(fixture.componentInstance.selected()).toEqual(['/root/children/1']);
+    tools()[2].click();
     expect(ids(fixture.componentInstance.stack().doc())).toEqual(['main', 'b', 'box', 'c']);
-    (root.querySelector('[data-testid="canvas-save"]') as HTMLButtonElement).click();
-    expect(saved).toHaveLength(1);
-    expect(saved[0].map(c => c.op)).toEqual(['remove', 'add', 'remove']);
+  });
+
+  it('puts a new part where it fits, and says when nothing takes it', () => {
+    const fixture = render();
+    const canvas = fixture.componentInstance;
+    const part = (id: string): CanvasNode => ({ id, type: 'text' });
+    // Into the chosen container, after the chosen part, at the end without a choice.
+    canvas.select('/root/children/2');
+    expect(canvas.insert(part('in'))).toBe(true);
+    canvas.select('/root/children/0');
+    canvas.insert(part('after'));
+    canvas.select(null);
+    canvas.insert(part('end'));
+    expect(ids(canvas.stack().doc())).toEqual(['main', 'a', 'after', 'b', 'box', 'c', 'in', 'end']);
+    // The last container that takes it: here the box, at its end.
+    expect(canvas.selected()).toEqual(['/root/children/3/children/2']);
+    // While nothing is chosen, what is open takes it.
+    canvas.select(null);
+    fixture.componentRef.setInput('open', '/root/children/3');
+    canvas.insert(part('open'));
+    expect(ids(canvas.stack().doc())).toEqual(['main', 'a', 'after', 'b', 'box', 'c', 'in', 'end', 'open']);
+    fixture.componentRef.setInput('allows', () => false);
+    expect(canvas.insert(part('nowhere'))).toBe(false);
+  });
+
+  // negative: nothing lands where it cannot be saved.
+  it('drops only where a part may go', () => {
+    const fixture = render();
+    const root: HTMLElement = fixture.nativeElement;
+    const canvas = fixture.componentInstance;
+    // Containers stay on the first level.
+    fixture.componentRef.setInput('allows', (child: CanvasNode, parent: CanvasNode) => child['type'] !== 'container' || parent['id'] === 'main');
+    fixture.detectChanges();
+    expect(canvas.homesOf(canvas.placed()[3]).map(h => h.node['id'])).toEqual(['main']);
+    expect(canvas.homesOf(canvas.placed()[1]).map(h => h.node['id'])).toEqual(['main', 'box']);
+    canvas.dragNew({ id: 'box2', type: 'container', children: [] });
+    node(root, '/root/children/2/children/0').dispatchEvent(new Event('drop', { cancelable: true }));
+    fixture.detectChanges();
+    // Beside the container the pointer was in, not inside it.
+    expect(ids(canvas.stack().doc())).toEqual(['main', 'a', 'b', 'box2', 'box', 'c']);
+  });
+
+  it('moves a part to another place without dragging', () => {
+    const fixture = render();
+    const canvas = fixture.componentInstance;
+    const [, first, , box] = canvas.placed();
+    canvas.moveInto(first, box);
+    expect(ids(canvas.stack().doc())).toEqual(['main', 'b', 'box', 'c', 'a']);
+    expect(canvas.selected()).toEqual(['/root/children/1/children/1']);
+  });
+
+  it('takes out everything that is chosen, in one step', () => {
+    const fixture = render();
+    const root: HTMLElement = fixture.nativeElement;
+    const canvas = fixture.componentInstance;
+    canvas.select('/root/children/0');
+    canvas.select('/root/children/2/children/0', true);
+    canvas.select('/root/children/2', true);
+    fixture.detectChanges();
+    key(root, 'Delete');
+    expect(ids(canvas.stack().doc())).toEqual(['main', 'b']);
+    expect(canvas.selected()).toEqual([]);
+    canvas.undo();
+    expect(canvas.stack().doc()).toEqual(DOC);
+  });
+
+  it('says which way a part that has no order is pushed', () => {
+    const fixture = render();
+    const root: HTMLElement = fixture.nativeElement;
+    const pushed: [string, number, number, boolean][] = [];
+    fixture.componentRef.setInput('ordered', (part: CanvasNode) => part['type'] === 'container');
+    fixture.componentInstance.nudged.subscribe(({ part, across, down, size }) => pushed.push([String(part.node['id']), across, down, size]));
+    node(root, '/root/children/0').click();
+    fixture.detectChanges();
+    // It is neither earlier nor later than the others, and is not dragged into a list.
+    expect(node(root, '/root/children/0').querySelectorAll('[data-testid="canvas-tools"] button')).toHaveLength(1);
+    expect(node(root, '/root/children/0').draggable).toBe(false);
+    key(root, 'ArrowRight', { altKey: true });
+    key(root, 'ArrowUp', { altKey: true, shiftKey: true });
+    // Where lines begin on the right, the same key goes towards their beginning.
+    root.style.direction = 'rtl';
+    key(root, 'ArrowRight', { altKey: true });
+    expect(pushed).toEqual([['a', 1, 0, false], ['a', 0, -1, true], ['a', -1, 0, false]]);
+    expect(canvasUnchanged(fixture.componentInstance)).toBe(true);
+  });
+
+  it('tells what is being dragged until it is let go', () => {
+    const canvas = render().componentInstance;
+    canvas.dragNew({ id: 'new', type: 'text' });
+    expect(canvas.dragging()).toMatchObject({ node: { id: 'new' }, from: null });
+    canvas.dragEnd();
+    expect(canvas.dragging()).toBeNull();
   });
 
   it('shows where other editors are', () => {

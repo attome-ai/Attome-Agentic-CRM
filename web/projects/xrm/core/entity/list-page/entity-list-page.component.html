@@ -1,119 +1,36 @@
-<ng-template #splitToggle>
-  <button type="button" class="view-kind-option view-split-toggle" data-testid="split-toggle"
-    [class.active]="split()" [attr.aria-pressed]="split()"
-    [attr.aria-label]="'entityViews.split.toggle' | translate"
-    [attr.title]="'entityViews.split.toggle' | translate"
-    (click)="split.set(!split())">
-    <i class="las la-columns" aria-hidden="true"></i>
-  </button>
-</ng-template>
-
-<ng-template #kindSwitcher>
-  @if (availableKinds().length > 1) {
-  <div class="view-kind-switcher" role="radiogroup" [attr.aria-label]="'entityViews.switcher.label' | translate">
-    @for (kind of availableKinds(); track kind) {
-    <button type="button" class="view-kind-option" role="radio"
-      [class.active]="kind === activeKind()"
-      [attr.aria-checked]="kind === activeKind()"
-      [attr.aria-label]="'entityViews.switcher.' + kind | translate"
-      [attr.title]="'entityViews.switcher.' + kind | translate"
-      (click)="selectKind(kind)">
-      <i [class]="kindIcon(kind)" aria-hidden="true"></i>
-    </button>
-    }
-  </div>
-  }
-</ng-template>
-
-@if (views() === null) {
-  @if (showViewsLoading()) {
-<div class="view-page-loading" role="status">
-  <i class="las la-circle-notch la-spin" aria-hidden="true"></i>
-  <span>{{ 'entityViews.switcher.loading' | translate }}</span>
-</div>
-  }
+@if (phone()) {
+  <h1 class="visually-hidden">{{ title() }}</h1>
 } @else {
-  <!-- AA14-T6: the split view and the boards come from core/entity/views,
-       which a plain record list does not need; each loads when shown. -->
-  @switch (activeKind()) {
-    @case ('list') {
-    @if (split()) {
-    <div class="view-page">
-      <div class="view-page-toolbar">
-        <div class="view-page-toolbar-start">
-          <ng-container [ngTemplateOutlet]="kindSwitcher" />
-          <ng-container [ngTemplateOutlet]="splitToggle" />
-        </div>
+  <base-page-header [heading]="title()" [lead]="lead() || '\u00a0'">
+    <xrm-list-tools [query]="query" [(editing)]="editing" />
+    @if (adds() && !editing()) { <xrm-new-record main [entity]="name()" [label]="newLabel()" (create)="onCreate($event)" /> }
+  </base-page-header>
+}
+@if (query.problem(); as text) {
+  <div class="card"><base-message kind="error" [text]="text" (retry)="query.load()" /></div>
+} @else {
+  <xrm-list-toolbar [query]="query" [editing]="editing()">
+    @if (phone()) { <xrm-list-tools short [query]="query" [(editing)]="editing" /> }
+  </xrm-list-toolbar>
+  <!-- AA14-T6: what a plain list does not need loads when it is shown. -->
+  @switch (drawn()) {
+    @case ('list') { <xrm-record-table [query]="query" [canAdd]="adds()" [(editing)]="editing" (add)="onCreate()" /> }
+    @case ('split') { @defer (on immediate) { <xrm-split-view [query]="query" /> } }
+    @case ('kanban') { @defer (on immediate) { <xrm-kanban-board [query]="query" [canAdd]="adds()" (add)="onCreate(null, $event)" /> } }
+    @case ('calendar') { @defer (on immediate) { <xrm-calendar-view [query]="query" /> } }
+    @case ('timeline') { @defer (on immediate) { <xrm-timeline-view [query]="query" /> } }
+    @case ('map') { @defer (on immediate) { <xrm-map-view [query]="query" /> } }
+    @case ('chart') {
+      <div class="card">
+        @if (chartFailed()) {
+          <base-message kind="error" [text]="'entityViews.chart.loadFailed' | translate" (retry)="loadChart()" />
+        } @else if (chart()) {
+          @if (query.view(); as view) { <ng-container *ngComponentOutlet="chart(); inputs: { view: view }" /> }
+        } @else { <base-message kind="loading" [rows]="6" /> }
       </div>
-      @defer (on immediate) { <xrm-split-view [entityName]="name()" [viewId]="selectedView()?.id ?? null" (openRecord)="onEditId($event)" /> }
-    </div>
-    } @else {
-    <attome-metadata-list
-      [entityName]="name()"
-      [allowCreate]="true"
-      [heading]="true"
-      [viewKindFilter]="listPickerKinds"
-      (newClick)="onCreate($event)"
-      (editClick)="onEdit($event)"
-    >
-      <div xrmListToolbarStart class="view-kind-slot">
-        <ng-container [ngTemplateOutlet]="kindSwitcher" />
-        <ng-container [ngTemplateOutlet]="splitToggle" />
-      </div>
-    </attome-metadata-list>
-    }
-    }
-    @default {
-    <div class="view-page">
-      <div class="view-page-toolbar">
-        <div class="view-page-toolbar-start">
-          <ng-container [ngTemplateOutlet]="kindSwitcher" />
-          @if (kindViews().length > 1) {
-          <label class="view-page-select">
-            <span class="sr-only">{{ 'entityViews.switcher.view' | translate }}</span>
-            <select [value]="selectedView()?.id ?? ''" (change)="selectView($any($event.target).value)">
-              @for (view of kindViews(); track view.id) {
-              <option [value]="view.id" [selected]="view.id === selectedView()?.id">{{ view.name }}</option>
-              }
-            </select>
-          </label>
-          } @else if (selectedView(); as view) {
-          <span class="view-page-name"><i [class]="view.icon || kindIcon(activeKind())" aria-hidden="true"></i>{{ view.name }}</span>
-          }
-        </div>
-        <button type="button" class="view-page-new" (click)="onCreate()">
-          <i class="las la-plus" aria-hidden="true"></i> {{ 'entityViews.switcher.new' | translate }}
-        </button>
-      </div>
-      @switch (activeKind()) {
-        @case ('kanban') {
-        @defer (on immediate) { <xrm-kanban-board [entityName]="name()" [viewId]="selectedView()?.id ?? null" (cardClick)="onEditId($event)" /> }
-        }
-        @case ('calendar') {
-        @defer (on immediate) { <xrm-calendar-view [entityName]="name()" [viewId]="selectedView()?.id ?? null" (recordClick)="onEditId($event)" /> }
-        }
-        @case ('timeline') {
-        @defer (on immediate) { <xrm-timeline-view [entityName]="name()" [viewId]="selectedView()?.id ?? null" (recordClick)="onEditId($event)" /> }
-        }
-        @case ('map') {
-        @defer (on immediate) { <xrm-map-view [entityName]="name()" [viewId]="selectedView()?.id ?? null" (recordClick)="onEditId($event)" /> }
-        }
-        @case ('chart') {
-          @if (chartViewComponent(); as chartView) {
-            @if (selectedView(); as view) {
-            <ng-container *ngComponentOutlet="chartView; inputs: { view: view }" />
-            }
-          } @else if (chartLoadFailed()) {
-          <div class="view-page-loading" role="alert">{{ 'entityViews.chart.loadFailed' | translate }}</div>
-          } @else {
-          <div class="view-page-loading" role="status">
-            <i class="las la-circle-notch la-spin" aria-hidden="true"></i>
-            <span>{{ 'entityViews.chart.loading' | translate }}</span>
-          </div>
-          }
-        }
-      }
-    </div>
     }
   }
+}
+@if (phone() && adds() && !editing()) {
+  <div class="floating"><xrm-new-record main [entity]="name()" [label]="newLabel()" (create)="onCreate($event)" /></div>
 }

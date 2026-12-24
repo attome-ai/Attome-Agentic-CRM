@@ -1,12 +1,16 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
-import { FormsModule } from '@angular/forms';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ApiError, LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import {
+  CellDirective, DataColumn, DataTableComponent, MenuComponent, MessageComponent, ModalComponent, PageHeaderComponent, RowActionsDirective,
+} from '@attome/base/ui';
 import {
   CandidateExplanation, DuplicateCandidate, DuplicateStats, DuplicatesService, MATCH_COMPARATORS,
   MatchComparator, MatchField, MatchRule, MergeResponse, ON_SAVE_MODES, OnSave, RulePreview,
 } from '@attome/xrm/core/admin/data';
+import { FieldNamePipe, FieldNames } from '@attome/xrm/core/entity/data';
 import { MergeDialogComponent, MergeUndoBarComponent } from '@attome/xrm/core/entity/duplicates';
+import { FieldPickerComponent, TypePickerComponent } from '@attome/xrm/core/entity/pickers';
+import { EntityNamePipe, EntityNames, RecordNameComponent } from '@attome/xrm/core/shipped-names';
 
 /** Catalogue keys, spelled out so the catalogue coverage check sees each one. */
 const COMPARATOR_KEYS: Record<MatchComparator, string> = {
@@ -36,95 +40,140 @@ interface DraftField {
 }
 
 /**
- * D-432 / M13, A15-T10 — the duplicate review queue.
+ * D-432 / M13, A15-T10 — the duplicate review queue, in two tabs.
  *
  * - Pairs the sweep and scans found (`duplicate_candidate`, open only): Merge
  *   opens the side-by-side merge dialog (record A stays unless swapped; the
  *   merge closes the pair in the same transaction), followed by an Undo bar;
  *   Not a match dismisses the pair so it is never suggested again; Why?
- *   shows the explain panel, field by field (comparator, weight, score and
- *   both stored keys).
- * - Counts per entity (open, merged, not a match).
+ *   shows, field by field, the comparison, its weight and score, and both
+ *   stored keys. Under it, the counts per record type.
  * - The match rules: each with its on-save mode, last scan and a Scan now
- *   button (a resumable full-table job), and a rule editor offering every
- *   runnable comparator and on-save mode, a Preview over a sample of live
- *   rows before saving, and Suggest rules (the `duplicates.propose_rules`
- *   agent action, which saves nothing: its draft fills the editor).
+ *   button (a resumable full-table job). A new rule offers every runnable
+ *   comparator and on-save mode, must be tried over a sample of live rows
+ *   before it can be saved, and can start from a suggestion (the
+ *   `duplicates.propose_rules` agent action, which saves nothing).
  */
 @Component({
   selector: 'xrm-duplicates-manager',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, FormsModule, TranslatePipe, MergeDialogComponent, MergeUndoBarComponent],
-  styleUrls: ['../../../styles/admin-page.css', './duplicates-manager.component.css'],
+  imports: [
+    CellDirective, DataTableComponent, EntityNamePipe, FieldNamePipe, FieldPickerComponent, MenuComponent, MergeDialogComponent,
+    MergeUndoBarComponent, MessageComponent, ModalComponent, PageHeaderComponent, RecordNameComponent, RowActionsDirective, TranslatePipe,
+    TypePickerComponent,
+  ],
+  styles: `
+    fieldset { margin: 0; }
+    /* A field, how it is compared, how much it counts, and the bin. */
+    .rule-field { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(4.5rem, 1fr) auto; align-items: end; gap: .5rem .75rem; }
+    @media (max-width: 720px) { .rule-field { grid-template-columns: minmax(0, 1fr) auto; } .rule-field > .field { grid-column: 1; } .rule-field > .icon-btn { grid-area: 1 / 2; } }
+  `,
   templateUrl: './duplicates-manager.component.html',
 })
-export class DuplicatesManagerComponent implements OnInit {
+export class DuplicatesManagerComponent {
   private readonly svc = inject(DuplicatesService);
   private readonly lang = inject(LangService);
+  private readonly fieldNames = inject(FieldNames);
+  private readonly typeNames = inject(EntityNames);
+  protected readonly format = inject(LocalFormat);
 
   readonly comparators = MATCH_COMPARATORS;
   readonly onSaveModes = ON_SAVE_MODES;
   readonly comparatorKey = (c: MatchComparator): string => COMPARATOR_KEYS[c];
   readonly onSaveKey = (m: OnSave): string => ON_SAVE_KEYS[m];
 
-  readonly items = signal<DuplicateCandidate[]>([]);
-  readonly loading = signal(true);
-  readonly error = signal<string | null>(null);
-  readonly busyId = signal<string | null>(null);
+  readonly tab = signal<'pairs' | 'rules'>('pairs');
   readonly entityFilter = signal('');
-
+  /** The pairs, best match first; `null` while they load. */
+  readonly items = signal<DuplicateCandidate[] | null>(null);
+  readonly total = signal(0);
+  readonly error = signal('');
   readonly stats = signal<DuplicateStats[]>([]);
-  readonly rules = signal<MatchRule[]>([]);
-  readonly scanNote = signal<Record<string, string>>({});
+  readonly rules = signal<MatchRule[] | null>(null);
+  readonly rulesError = signal('');
+  readonly busyId = signal<string | null>(null);
+  /** What came of the last thing done here. */
+  readonly note = signal<{ text: string; failed: boolean } | null>(null);
 
   /** The pair whose merge dialog is open. */
   readonly merging = signal<DuplicateCandidate | null>(null);
   /** The last merge made here, for its Undo bar. */
   readonly lastMerge = signal<{ entity: string; mergeId: string } | null>(null);
-  readonly dismissingId = signal<string | null>(null);
+  readonly dismissing = signal<DuplicateCandidate | null>(null);
   readonly dismissNote = signal('');
-  readonly explainingId = signal<string | null>(null);
+  readonly explaining = signal<DuplicateCandidate | null>(null);
   readonly explanation = signal<CandidateExplanation | null>(null);
 
-  // ── Rule editor ────────────────────────────────────────────────────────
+  readonly pairColumns = computed<DataColumn<DuplicateCandidate>[]>(() => {
+    const t = (key: string) => this.lang.translate(key);
+    return [
+      { key: 'entity_logicalname', label: t('duplicatesManager.entity'), value: pair => this.typeNames.label(pair.entity_logicalname) },
+      { key: 'record_a', label: t('duplicatesManager.recordA'), sortable: false },
+      { key: 'record_b', label: t('duplicatesManager.recordB'), sortable: false },
+      {
+        key: 'score', label: t('duplicatesManager.score'), kind: 'number', value: pair => this.format.percent(pair.score),
+        note: pair => pair.auto_merge_eligible ? t('duplicatesManager.auto') : '',
+      },
+      { key: 'detected_at', label: t('duplicatesManager.detected'), kind: 'ago', wideOnly: true },
+    ];
+  });
+
+  readonly ruleColumns = computed<DataColumn<MatchRule>[]>(() => {
+    const t = (key: string) => this.lang.translate(key);
+    return [
+      { key: 'name', label: t('duplicatesManager.ruleName') },
+      { key: 'entity_logicalname', label: t('duplicatesManager.entity'), value: rule => this.typeNames.label(rule.entity_logicalname) },
+      { key: 'fields', label: t('duplicatesManager.ruleFields'), value: rule => this.fieldsText(rule), sortable: false },
+      { key: 'on_save', label: t('duplicatesManager.onSave'), value: rule => t(ON_SAVE_KEYS[rule.on_save]) },
+      { key: 'last_scan_at', label: t('duplicatesManager.lastScan'), kind: 'ago', wideOnly: true },
+    ];
+  });
+
+  // ── A new rule ───────────────────────────────────────────────────────────
   readonly editorOpen = signal(false);
   readonly draftEntity = signal('');
   readonly draftName = signal('');
   readonly draftThreshold = signal(0.8);
+  readonly alike = computed(() => Math.round(this.draftThreshold() * 100));
   readonly draftOnSave = signal<OnSave>('warn');
   readonly draftFields = signal<DraftField[]>([{ field: '', comparator: 'normalized', weight: 1 }]);
   readonly rulePreview = signal<RulePreview | null>(null);
   readonly editorBusy = signal(false);
   readonly editorError = signal<string | null>(null);
-  readonly canSubmitRule = computed(() =>
-    !!this.draftEntity().trim() && this.draftFields().some(f => f.field.trim()) && !this.editorBusy());
+  readonly canSubmitRule = computed(() => !!this.draftEntity() && this.draftFields().some(f => f.field) && !this.editorBusy());
 
-  ngOnInit(): void { this.load(); }
+  constructor() { this.load(); }
 
   load(): void {
-    this.loading.set(true);
-    this.error.set(null);
-    const entity = this.entityFilter().trim() || undefined;
-    this.svc.listCandidates(1, 50, 'open', entity).subscribe({
-      next: res => { this.items.set(res.items); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
+    const entity = this.entityFilter() || undefined;
+    this.items.set(null);
+    this.rules.set(null);
+    this.error.set('');
+    this.rulesError.set('');
+    this.svc.listCandidates(1, 200, 'open', entity).subscribe({
+      next: page => { this.items.set(page.items); this.total.set(page.total); },
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
     this.svc.stats(entity).subscribe({ next: s => this.stats.set(s), error: () => this.stats.set([]) });
-    this.svc.listMatchRules(1, 100, entity).subscribe({ next: r => this.rules.set(r.items), error: () => this.rules.set([]) });
+    this.svc.listMatchRules(1, 200, entity).subscribe({
+      next: page => this.rules.set(page.items),
+      error: (e: ApiError) => this.rulesError.set(this.lang.errorText(e)),
+    });
   }
 
-  // ── Pairs ──────────────────────────────────────────────────────────────
-
-  openMerge(c: DuplicateCandidate): void {
-    this.dismissingId.set(null);
-    this.explainingId.set(null);
-    this.merging.set(c);
+  filterBy(entity: string | null): void {
+    if ((entity ?? '') === this.entityFilter()) return;
+    this.entityFilter.set(entity ?? '');
+    this.load();
   }
 
-  onMerged(c: DuplicateCandidate, result: MergeResponse): void {
+  // ── Pairs ────────────────────────────────────────────────────────────────
+
+  onMerged(pair: DuplicateCandidate, result: MergeResponse): void {
     this.merging.set(null);
-    this.lastMerge.set({ entity: c.entity_logicalname, mergeId: result.merge_log_id });
+    this.note.set(null);
+    this.lastMerge.set({ entity: pair.entity_logicalname, mergeId: result.merge_log_id });
     this.load();
   }
 
@@ -133,61 +182,48 @@ export class DuplicatesManagerComponent implements OnInit {
     this.load();
   }
 
-  toggleDismiss(c: DuplicateCandidate): void {
-    if (this.dismissingId() === c.id) {
-      this.dismissingId.set(null);
-    } else {
-      this.dismissingId.set(c.id);
-      this.merging.set(null);
-      this.dismissNote.set('');
-    }
+  closeDismiss(): void {
+    this.dismissing.set(null);
+    this.dismissNote.set('');
   }
 
-  confirmDismiss(c: DuplicateCandidate): void {
-    this.busyId.set(c.id);
-    this.svc.dismissCandidate(c.id, c.row_version, this.dismissNote().trim() || undefined).subscribe({
-      next: () => { this.busyId.set(null); this.dismissingId.set(null); this.load(); },
-      error: (e: ApiError) => { this.busyId.set(null); this.error.set(this.lang.errorText(e)); },
+  confirmDismiss(): void {
+    const pair = this.dismissing();
+    if (!pair) return;
+    this.busyId.set(pair.id);
+    this.svc.dismissCandidate(pair.id, pair.row_version, this.dismissNote().trim() || undefined).subscribe({
+      next: () => { this.settle(this.lang.translate('duplicatesManager.dismissed'), false); this.closeDismiss(); this.load(); },
+      error: (e: ApiError) => { this.settle(this.lang.errorText(e), true); this.closeDismiss(); },
     });
   }
 
-  toggleExplain(c: DuplicateCandidate): void {
-    if (this.explainingId() === c.id) {
-      this.explainingId.set(null);
-      return;
-    }
-    this.explainingId.set(c.id);
+  explain(pair: DuplicateCandidate): void {
+    this.explaining.set(pair);
     this.explanation.set(null);
-    this.svc.explainCandidate(c.id).subscribe({
-      next: x => { if (this.explainingId() === c.id) this.explanation.set(x); },
-      error: (e: ApiError) => { this.explainingId.set(null); this.error.set(this.lang.errorText(e)); },
+    this.svc.explainCandidate(pair.id).subscribe({
+      next: x => { if (this.explaining()?.id === pair.id) this.explanation.set(x); },
+      error: (e: ApiError) => { this.explaining.set(null); this.settle(this.lang.errorText(e), true); },
     });
   }
 
-  percent(score: number | null): string {
-    return score === null ? '' : `${Math.round(score * 100)}%`;
+  private settle(text: string, failed: boolean): void {
+    this.busyId.set(null);
+    this.note.set({ text, failed });
   }
 
-  // ── Rules ──────────────────────────────────────────────────────────────
+  // ── Rules ────────────────────────────────────────────────────────────────
 
   fieldsText(rule: MatchRule): string {
     return rule.fields
-      .map(f => `${f.field} (${this.lang.translate(COMPARATOR_KEYS[f.comparator])})`)
+      .map(f => `${this.fieldNames.of(rule.entity_logicalname, f.field)} (${this.lang.translate(COMPARATOR_KEYS[f.comparator])})`)
       .join(', ');
   }
 
   scan(rule: MatchRule): void {
     this.busyId.set(rule.id);
     this.svc.scanMatchRule(rule.id).subscribe({
-      next: r => {
-        this.busyId.set(null);
-        const key = r.queued ? 'duplicatesManager.scanQueued' : 'duplicatesManager.scanRunning';
-        this.scanNote.update(m => ({ ...m, [rule.id]: this.lang.translate(key) }));
-      },
-      error: (e: ApiError) => {
-        this.busyId.set(null);
-        this.scanNote.update(m => ({ ...m, [rule.id]: this.lang.errorText(e) }));
-      },
+      next: r => this.settle(this.lang.translate(r.queued ? 'duplicatesManager.scanQueued' : 'duplicatesManager.scanRunning', { name: rule.name }), false),
+      error: (e: ApiError) => this.settle(this.lang.errorText(e), true),
     });
   }
 
@@ -195,7 +231,20 @@ export class DuplicatesManagerComponent implements OnInit {
     this.editorOpen.set(true);
     this.editorError.set(null);
     this.rulePreview.set(null);
-    if (!this.draftEntity()) this.draftEntity.set(this.entityFilter().trim());
+    if (!this.draftEntity()) this.draftEntity.set(this.entityFilter());
+  }
+
+  chooseType(entity: string | null): void {
+    if ((entity ?? '') === this.draftEntity()) return;
+    this.draftEntity.set(entity ?? '');
+    this.draftFields.set([{ field: '', comparator: 'normalized', weight: 1 }]);
+    this.rulePreview.set(null);
+  }
+
+  setAlike(percent: number): void {
+    if (!Number.isFinite(percent)) return;
+    this.draftThreshold.set(Math.min(100, Math.max(1, percent)) / 100);
+    this.rulePreview.set(null);
   }
 
   addField(): void {
@@ -204,6 +253,7 @@ export class DuplicatesManagerComponent implements OnInit {
 
   removeField(index: number): void {
     this.draftFields.update(f => f.filter((_, i) => i !== index));
+    this.rulePreview.set(null);
   }
 
   setField(index: number, patch: Partial<DraftField>): void {
@@ -213,60 +263,63 @@ export class DuplicatesManagerComponent implements OnInit {
 
   private wireFields(): MatchField[] {
     return this.draftFields()
-      .filter(f => f.field.trim())
-      .map(f => ({ field: f.field.trim(), comparator: f.comparator, weight: Number(f.weight) || 1, min_similarity: null }));
+      .filter(f => f.field)
+      .map(f => ({ field: f.field, comparator: f.comparator, weight: Number(f.weight) || 1, min_similarity: null }));
   }
 
   previewRule(): void {
-    this.editorBusy.set(true);
-    this.editorError.set(null);
-    this.svc.previewMatchRule({
-      entity: this.draftEntity().trim(), fields: this.wireFields(), threshold: Number(this.draftThreshold()),
-    }).subscribe({
+    this.startEditing();
+    this.svc.previewMatchRule({ entity: this.draftEntity(), fields: this.wireFields(), threshold: this.draftThreshold() }).subscribe({
       next: p => { this.editorBusy.set(false); this.rulePreview.set(p); },
-      error: (e: ApiError) => { this.editorBusy.set(false); this.editorError.set(this.lang.errorText(e)); },
+      error: (e: ApiError) => this.refuse(this.lang.errorText(e)),
     });
   }
 
   /** `duplicates.propose_rules`: the model's draft fills the editor; nothing is saved. */
   suggestRules(): void {
-    this.editorBusy.set(true);
-    this.editorError.set(null);
-    this.svc.proposeRules(this.draftEntity().trim()).subscribe({
+    this.startEditing();
+    this.svc.proposeRules(this.draftEntity()).subscribe({
       next: proposal => {
+        if (!proposal) { this.refuse(this.lang.translate('duplicatesManager.suggestFailed')); return; }
         this.editorBusy.set(false);
-        if (!proposal) {
-          this.editorError.set(this.lang.translate('duplicatesManager.suggestFailed'));
-          return;
-        }
         this.draftFields.set(proposal.draft.fields.map(f => ({ field: f.field, comparator: f.comparator, weight: f.weight })));
         this.draftThreshold.set(proposal.draft.threshold);
         this.rulePreview.set(proposal.preview);
       },
-      error: (e: ApiError) => { this.editorBusy.set(false); this.editorError.set(this.lang.errorText(e)); },
+      error: (e: ApiError) => this.refuse(this.lang.errorText(e)),
     });
   }
 
   saveRule(): void {
-    const entity = this.draftEntity().trim();
-    this.editorBusy.set(true);
-    this.editorError.set(null);
+    if (!this.canSubmitRule() || !this.rulePreview()) return;
+    const entity = this.draftEntity();
+    this.startEditing();
     this.svc.createMatchRule({
       entity,
-      name: this.draftName().trim() || entity,
+      name: this.draftName().trim() || this.typeNames.label(entity),
       fields: this.wireFields(),
-      threshold: Number(this.draftThreshold()),
+      threshold: this.draftThreshold(),
       on_save: this.draftOnSave(),
     }).subscribe({
       next: () => {
         this.editorBusy.set(false);
         this.editorOpen.set(false);
         this.draftName.set('');
-        this.draftFields.set([{ field: '', comparator: 'normalized', weight: 1 }]);
-        this.rulePreview.set(null);
+        this.chooseType('');
+        this.tab.set('rules');
         this.load();
       },
-      error: (e: ApiError) => { this.editorBusy.set(false); this.editorError.set(this.lang.errorText(e)); },
+      error: (e: ApiError) => this.refuse(this.lang.errorText(e)),
     });
+  }
+
+  private startEditing(): void {
+    this.editorBusy.set(true);
+    this.editorError.set(null);
+  }
+
+  private refuse(text: string): void {
+    this.editorBusy.set(false);
+    this.editorError.set(text);
   }
 }

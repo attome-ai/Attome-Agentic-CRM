@@ -1,118 +1,140 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent, PagerComponent } from '@attome/base/ui';
 
 import { AGEING_BUCKETS, AgeingRow, AgeingTotals, BillingService } from '../data/billing.service';
-import { formatAmount } from '../data/money';
+
+type Bucket = (typeof AGEING_BUCKETS)[number];
+
+/** `day` (`YYYY-MM-DD`) moved back by `days`. Pure. */
+function before(day: string, days: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/**
+ * The address filter of the invoice list that holds one amount of the
+ * report: the account's unpaid invoices due in that bucket's days. Pure.
+ */
+export function invoicesBehind(asOf: string, account: string | null, bucket: Bucket | null): string {
+  const due: Record<Bucket, { operator: string; value: string; valueTo?: string }> = {
+    current: { operator: 'after', value: asOf },
+    days_1_30: { operator: 'between', value: before(asOf, 30), valueTo: before(asOf, 1) },
+    days_31_60: { operator: 'between', value: before(asOf, 60), valueTo: before(asOf, 31) },
+    days_61_90: { operator: 'between', value: before(asOf, 90), valueTo: before(asOf, 61) },
+    over_90: { operator: 'before', value: before(asOf, 91) },
+  };
+  return JSON.stringify([
+    ...(account ? [{ field: 'account_ref', operator: 'eq', value: account }] : []),
+    ...(bucket ? [{ field: 'due_date', ...due[bucket] }] : []),
+    { field: 'open_total', operator: 'gt', value: 0 },
+  ]);
+}
 
 /**
  * The receivables ageing (roadmap F4-T16): what each account owes, per
- * currency, in the five buckets by days past due, with the book's totals
- * per currency above. Each account links to its statement. Amounts keep
- * their currency's decimals (three for KWD, BHD, OMR and JOD). Logical CSS
- * only, and the page takes the language's direction.
+ * currency, in five groups by days past due, with everything owed per
+ * currency above. An account leads to its statement, an amount to the
+ * invoices behind it. Amounts keep their currency's decimals (three for KWD,
+ * BHD, OMR and JOD).
  */
 @Component({
   selector: 'xrm-ageing-report',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslatePipe],
+  imports: [MessageComponent, PageHeaderComponent, PagerComponent, RouterLink, TranslatePipe],
   template: `
-    <section class="agr" [attr.dir]="dir()" aria-labelledby="agr-title">
-      <header class="agr-head">
-        <h2 id="agr-title">{{ 'billingAgeing.title' | translate }}</h2>
-        <label>{{ 'billingAgeing.asOf' | translate }}
-          <input type="date" [value]="asOf()" (change)="setAsOf($event)">
+    <section class="page-stack" [attr.dir]="dir()">
+      <base-page-header [heading]="'billingAgeing.title' | translate" [lead]="'billingAgeing.lead' | translate">
+        <label class="inline-field"><span>{{ 'billingAgeing.asOf' | translate }}</span>
+          <input type="date" data-testid="ageing-day" [value]="asOf()" (change)="setAsOf($event)" />
         </label>
-      </header>
-      @if (error(); as message) { <p class="agr-error" role="alert">{{ message }}</p> }
-      <table class="agr-table">
-        <thead>
-          <tr>
-            <th scope="col">{{ 'billingAgeing.account' | translate }}</th>
-            <th scope="col">{{ 'billingAgeing.currency' | translate }}</th>
-            @for (bucket of buckets; track bucket) {
-              <th scope="col" class="num">{{ 'billingAgeing.bucket.' + bucket | translate }}</th>
-            }
-            <th scope="col" class="num">{{ 'billingAgeing.total' | translate }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (total of totals(); track total.currency) {
-            <tr class="agr-totals" [attr.data-totals]="total.currency">
-              <th scope="row">{{ 'billingAgeing.allAccounts' | translate }}</th>
-              <td>{{ total.currency }}</td>
-              @for (bucket of buckets; track bucket) {
-                <td class="num">{{ money(total[bucket], total.currency) }}</td>
+      </base-page-header>
+
+      @if (error(); as message) {
+        <base-message kind="error" [text]="message" (retry)="load()" />
+      } @else if (rows() === null) {
+        <base-message kind="loading" [rows]="6" />
+      } @else if (!rows()!.length) {
+        <base-message kind="empty" icon="las la-check-circle" [heading]="'billingAgeing.empty' | translate" [text]="'billingAgeing.emptyText' | translate" />
+      } @else {
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">{{ 'billingAgeing.account' | translate }}</th>
+                @for (bucket of buckets; track bucket) { <th scope="col" class="num">{{ 'billingAgeing.bucket.' + bucket | translate }}</th> }
+                <th scope="col" class="num">{{ 'billingAgeing.total' | translate }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (total of totals(); track total.currency) {
+                <tr class="agr-totals" [attr.data-totals]="total.currency">
+                  <th scope="row">{{ 'billingAgeing.allAccounts' | translate }}</th>
+                  @for (bucket of buckets; track bucket) { <td class="num">{{ shown(total[bucket], total.currency) }}</td> }
+                  <td class="num">{{ shown(total.total, total.currency) }}</td>
+                </tr>
               }
-              <td class="num">{{ money(total.total, total.currency) }}</td>
-            </tr>
-          }
-          @for (row of rows(); track row.account_id + row.currency) {
-            <tr [attr.data-account]="row.account_id">
-              <th scope="row">
-                <a [routerLink]="['/xrm/billing/accounts', row.account_id, 'statement']">
-                  <bdi>{{ row.account_name ?? row.account_id }}</bdi>
-                </a>
-              </th>
-              <td>{{ row.currency }}</td>
-              @for (bucket of buckets; track bucket) {
-                <td class="num">{{ money(row[bucket], row.currency) }}</td>
+              @for (row of rows(); track row.account_id + row.currency) {
+                <tr [attr.data-account]="row.account_id">
+                  <th scope="row">
+                    <a class="cell-link" [routerLink]="['/xrm/billing/accounts', row.account_id, 'statement']" dir="auto">{{ row.account_name || ('names.unnamed' | translate) }}</a>
+                  </th>
+                  @for (bucket of buckets; track bucket) {
+                    <td class="num">
+                      @if (owed(row[bucket])) {
+                        <a class="agr-amount" routerLink="/xrm/entity/invoice/list" [queryParams]="{ filters: behind(row.account_id, bucket) }">{{ shown(row[bucket], row.currency) }}</a>
+                      } @else { — }
+                    </td>
+                  }
+                  <td class="num">
+                    <a class="agr-amount" routerLink="/xrm/entity/invoice/list" [queryParams]="{ filters: behind(row.account_id, null) }"><strong>{{ shown(row.total, row.currency) }}</strong></a>
+                  </td>
+                </tr>
               }
-              <td class="num">{{ money(row.total, row.currency) }}</td>
-            </tr>
-          } @empty {
-            <tr><td [attr.colspan]="buckets.length + 3" class="agr-muted">{{ 'billingAgeing.empty' | translate }}</td></tr>
-          }
-        </tbody>
-      </table>
-      @if (pages() > 1) {
-        <nav class="agr-pages" [attr.aria-label]="'billingAgeing.pages' | translate">
-          <button type="button" (click)="go(page() - 1)" [disabled]="page() <= 1">{{ 'billingAgeing.previous' | translate }}</button>
-          <span>{{ page() }} / {{ pages() }}</span>
-          <button type="button" (click)="go(page() + 1)" [disabled]="page() >= pages()">{{ 'billingAgeing.next' | translate }}</button>
-        </nav>
+            </tbody>
+          </table>
+          @if (total() > pageSize) { <base-pager [page]="page()" [pageSize]="pageSize" [total]="total()" (pageChange)="go($event)" /> }
+        </div>
       }
     </section>
   `,
   styles: [`
-    :host { display: block; padding-block: 1rem; padding-inline: 1rem; }
-    .agr { display: flex; flex-direction: column; gap: 1rem; }
-    .agr-head { display: flex; flex-wrap: wrap; gap: 1rem; align-items: end; justify-content: space-between; }
-    .agr-head h2 { margin-block: 0; font-size: 1.125rem; }
-    .agr-head label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.8125rem; }
-    .agr-table { inline-size: 100%; border-collapse: collapse; }
-    .agr-table th, .agr-table td { padding-block: 0.375rem; padding-inline: 0.5rem; text-align: start;
-      border-block-end: 1px solid var(--color-border); }
-    .agr-table .num { text-align: end; font-variant-numeric: tabular-nums; unicode-bidi: isolate; direction: ltr; }
-    .agr-totals th, .agr-totals td { font-weight: 600; background: var(--color-surface-alt, transparent); }
-    .agr-pages { display: flex; gap: 0.75rem; align-items: center; justify-content: flex-end; }
-    .agr-muted { color: var(--color-text-secondary); font-size: 0.8125rem; }
-    .agr-error { color: var(--color-danger); }
+    .agr-totals > * { background: var(--color-surface-muted); font-weight: 600; }
+    .agr-amount { color: inherit; text-decoration: none; }
+    .agr-amount:hover { color: var(--color-accent-hover); text-decoration: underline; }
   `],
 })
 export class AgeingReportComponent implements OnInit {
   private readonly billing = inject(BillingService);
   private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
 
   readonly buckets = AGEING_BUCKETS;
   readonly asOf = signal(new Date().toISOString().slice(0, 10));
   readonly page = signal(1);
   readonly pageSize = 50;
   readonly total = signal(0);
-  readonly rows = signal<AgeingRow[]>([]);
+  /** Null while they are read. */
+  readonly rows = signal<AgeingRow[] | null>(null);
   readonly totals = signal<AgeingTotals[]>([]);
   readonly error = signal<string | null>(null);
 
   readonly dir = computed(() => (this.lang.isRtl() ? 'rtl' : 'ltr'));
-  readonly pages = computed(() => Math.max(1, Math.ceil(this.total() / this.pageSize)));
 
   ngOnInit(): void {
     this.load();
   }
 
-  money(amount: string, currency: string): string {
-    return formatAmount(amount, currency, this.lang.intlLocale());
+  owed(amount: string): boolean { return Number(amount) !== 0; }
+
+  /** An amount with its currency; a dash where nothing is owed. */
+  shown(amount: string, currency: string): string {
+    return this.owed(amount) ? this.format.money(amount, currency, true) : '—';
+  }
+
+  behind(account: string, bucket: Bucket | null): string {
+    return invoicesBehind(this.asOf(), account, bucket);
   }
 
   setAsOf(event: Event): void {
@@ -124,7 +146,6 @@ export class AgeingReportComponent implements OnInit {
   }
 
   go(page: number): void {
-    if (page < 1 || page > this.pages()) return;
     this.page.set(page);
     this.load();
   }
@@ -136,11 +157,11 @@ export class AgeingReportComponent implements OnInit {
         this.rows.set(result.items);
         this.total.set(result.total);
       },
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
     this.billing.ageingTotals(this.asOf()).subscribe({
       next: result => this.totals.set(result.items),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 }

@@ -49,6 +49,12 @@ export interface ConversionMapOption {
   target_entity: string;
 }
 
+/** G2-T3: a record a conversion made. */
+export interface ConvertedRecord {
+  entity: string;
+  id:     string;
+}
+
 /** A knowledge passage suggested while a request is written. */
 export interface KnowledgeSuggestion {
   item_id: string;
@@ -99,12 +105,6 @@ export interface OrderPlaced {
   items:           { id: string; offering_id: string; status: string; approval_request_id: string | null }[];
 }
 
-/** G3-T3: a person an order can be placed for. */
-export interface OrderRecipient {
-  id:    string;
-  label: string;
-}
-
 /** Whether an order item can still be cancelled. Pure. */
 export function itemCancellable(status: string): boolean {
   return status === 'awaiting_approval' || status === 'fulfilling';
@@ -132,7 +132,7 @@ function text(value: unknown): string | null {
 
 /**
  * The internal "New Request" picker's client — authenticated, distinct from
- * `ServicePortalService` (which calls the anonymous, bypass
+ * the public service portal (which calls the anonymous, bypass
  * `/api/v1/service-portal/*` routes). This one calls the catalog +
  * create-from-offering routes (`attome_service::offering`), which stay
  * license/privilege-gated like any other admin surface.
@@ -189,9 +189,10 @@ export class ServiceAdminService {
       }))));
   }
 
-  /** G2-T3: converts a request with one map. */
-  convertWorkRequest(id: string, mapId: string): Observable<unknown> {
-    return this.sdk.post(`/api/v1/work-request/${id}/convert`, { body: { map_ids: [mapId] } });
+  /** G2-T3: converts a request with one map; answers with the records it made. */
+  convertWorkRequest(id: string, mapId: string): Observable<ConvertedRecord[]> {
+    return this.sdk.post<{ records?: ConvertedRecord[] }>(`/api/v1/work-request/${id}/convert`, { body: { map_ids: [mapId] } })
+      .pipe(map(made => made.records ?? []));
   }
 
   /** G2-T4: knowledge passages that match what a request says so far. */
@@ -208,15 +209,15 @@ export class ServiceAdminService {
       .pipe(map(page => page.items ?? []));
   }
 
-  /** G3-T3: places a cart as one order for `requesterId`. */
+  /** G3-T3: places a cart as one order for `requesterId`, called after what is in it. */
   placeOrder(requesterId: string, lines: CartLine[]): Observable<OrderPlaced> {
-    return this.sdk.post<OrderPlaced>(
-      '/api/v1/service-orders',
-      { body: {
-      requester_id: requesterId,
-      lines: lines.map(l => ({ offering_id: l.offering.id, quantity: l.quantity })) },
+    return this.sdk.post<OrderPlaced>('/api/v1/service-orders', {
+      body: {
+        requester_id: requesterId,
+        title: lines.map(l => l.offering.name).join(', ').slice(0, 200),
+        lines: lines.map(l => ({ offering_id: l.offering.id, quantity: l.quantity })),
       },
-    );
+    });
   }
 
   /** G3-T3: the caller's orders. */
@@ -228,22 +229,6 @@ export class ServiceAdminService {
   /** G3-T3: cancels one order item. */
   cancelOrderItem(itemId: string): Observable<unknown> {
     return this.sdk.post(`/api/v1/service-orders/items/${itemId}/cancel`, { body: {} });
-  }
-
-  /** G3-T3: people an order can be placed for (the first 200). */
-  listRecipients(): Observable<OrderRecipient[]> {
-    return this.sdk.get<{ items: Record<string, unknown>[] }>(
-      '/api/v1/user_account',
-      { query: {
-        select: 'id,user_name,email',
-        sort: 'email',
-        page_size: '200',
-      } },
-    )
-      .pipe(map(page => (page.items ?? []).map(row => ({
-        id: String(row['id']),
-        label: text(row['user_name']) ?? text(row['email']) ?? String(row['id']),
-      }))));
   }
 
   createWorkRequestFromOffering(

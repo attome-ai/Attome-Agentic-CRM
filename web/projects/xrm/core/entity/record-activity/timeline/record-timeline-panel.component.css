@@ -4,56 +4,55 @@
 
 .rt-digest {
   padding: 10px 12px;
-  border: 1px solid var(--color-border, #24324d);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--color-accent, #14b8a6) 8%, transparent);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
 }
 
-.rt-digest-text { margin: 0 0 6px; white-space: pre-line; color: var(--color-text-primary, #e5eefc); }
+.rt-digest-text { margin: 0 0 6px; white-space: pre-line; color: var(--color-text-primary); }
 .rt-cites { display: flex; flex-wrap: wrap; gap: 6px; }
 
 .rt-cite {
   padding: 2px 8px;
-  border: 1px solid var(--color-border, #24324d);
-  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-round);
   background: transparent;
-  color: var(--color-text-secondary, #94a3b8);
+  color: var(--color-text-secondary);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-note);
   cursor: pointer;
 }
 
 .rt-cite:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent, #14b8a6) 40%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 40%, transparent);
 }
 
-.rt-item-cited { background: color-mix(in srgb, var(--color-accent, #14b8a6) 10%, transparent); }
+.rt-item-cited { background: color-mix(in srgb, var(--color-accent) 10%, transparent); }
 
 .rt-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border: 1px solid var(--color-border, #24324d);
-  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-round);
   background: transparent;
-  color: var(--color-text-secondary, #94a3b8);
+  color: var(--color-text-secondary);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-note);
   cursor: pointer;
 }
 
 .rt-chip-on {
-  border-color: var(--color-accent, #14b8a6);
-  background: color-mix(in srgb, var(--color-accent, #14b8a6) 14%, transparent);
-  color: var(--color-text-primary, #e5eefc);
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  color: var(--color-text-primary);
 }
 
-.rt-chip:focus-visible,
-.rt-more:focus-visible {
+.rt-chip:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent, #14b8a6) 40%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 40%, transparent);
 }
 
 .rt-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
@@ -62,7 +61,7 @@
   display: flex;
   gap: 10px;
   padding: 10px 0;
-  border-block-end: 1px solid var(--color-border, #24324d);
+  border-block-end: 1px solid var(--color-border);
 }
 
 .rt-icon {
@@ -72,81 +71,42 @@
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--color-accent, #14b8a6) 12%, transparent);
-  color: var(--color-accent, #14b8a6);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  color: var(--color-accent);
 }
 
 .rt-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.rt-summary { color: var(--color-text-primary, #e5eefc); overflow-wrap: anywhere; }
-.rt-meta { display: flex; gap: 10px; font-size: 12px; color: var(--color-text-secondary, #94a3b8); }
+.rt-summary { color: var(--color-text-primary); overflow-wrap: anywhere; }
+.rt-meta { display: flex; gap: 10px; font-size: var(--text-note); color: var(--color-text-secondary); }
 
-.rt-hint { margin: 0; font-size: 13px; color: var(--color-text-secondary, #94a3b8); }
-.rt-error { margin: 0; color: #f87171; }
-
-.rt-more {
-  align-self: flex-start;
-  padding: 6px 12px;
-  border: 1px solid var(--color-border, #24324d);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--color-text-secondary, #94a3b8);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
+.rt-hint { margin: 0; font-size: var(--text-label); color: var(--color-text-secondary); }
+.rt-error { margin: 0; color: var(--color-danger); }
 
 /* B1-T2: inline actions, the pinned entries, gap markers and pin buttons. */
 .rt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 
-.rt-fresh {
-  margin-inline-start: auto;
-  padding: 4px 10px;
-  border: 1px solid var(--color-accent, #14b8a6);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--color-accent, #14b8a6) 14%, transparent);
-  color: var(--color-text-primary, #e5eefc);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
 .rt-form { display: flex; flex-direction: column; gap: 8px; }
-.rt-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.rt-form label { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-label); }
 .rt-form textarea { min-block-size: 64px; font: inherit; }
 .rt-form-actions { display: flex; gap: 8px; }
 
 .rt-pinned {
   padding-block: 4px;
   padding-inline: 10px;
-  border: 1px dashed var(--color-border, #24324d);
-  border-radius: 8px;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius);
 }
 
-.rt-pinned-title { margin-block: 4px; font-size: 13px; color: var(--color-text-secondary, #94a3b8); }
+.rt-pinned-title { margin-block: 4px; font-size: var(--text-label); color: var(--color-text-secondary); }
 
 .rt-gap {
   padding-block: 6px;
   text-align: center;
-  font-size: 12px;
-  color: var(--color-text-secondary, #94a3b8);
-  border-block-end: 1px dashed var(--color-border, #24324d);
+  font-size: var(--text-note);
+  color: var(--color-text-secondary);
+  border-block-end: 1px dashed var(--color-border);
 }
 
 .rt-item-actions { margin-inline-start: auto; display: flex; gap: 4px; align-items: flex-start; }
 
-.rt-icon-btn {
-  padding: 2px 6px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--color-text-secondary, #94a3b8);
-  cursor: pointer;
-}
-
-.rt-icon-btn-on { color: var(--color-accent, #14b8a6); border-color: var(--color-accent, #14b8a6); }
-
-.rt-icon-btn:focus-visible,
-.rt-fresh:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent, #14b8a6) 40%, transparent);
-}
+.rt-icon-btn-on { color: var(--color-accent); border-color: var(--color-accent); }

@@ -1,79 +1,150 @@
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService } from '@attome/base';
-import { of } from 'rxjs';
+import { BrandService } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
+import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { BrandingComponent, ThemeRow } from './branding.component';
-import { sdkFromApi } from '../../../../testing/sdk-from-api';
+import { pageProviders } from '../../../../testing/page-providers';
+import { BrandingComponent, type ThemeRow } from './branding.component';
 
-const published: ThemeRow = {
-  id: '0190a0a0-0000-7000-8000-000000000001', scope_kind: 'deployment', scope_ref: '', version: 1,
-  status: 'published', tokens: { primary: '#123456' }, created_at: '2026-10-14T00:00:00Z',
-  published_at: '2026-10-14T00:00:00Z', row_version: 2,
+const inUse: ThemeRow = {
+  id: 't-2', scope_kind: 'deployment', scope_ref: '', version: 2, status: 'published', tokens: { primary: '#123456', density: 'compact' },
+  created_at: '2026-10-14T00:00:00Z', published_at: '2026-10-14T00:00:00Z', row_version: 2,
 };
-const retired: ThemeRow = { ...published, id: '0190a0a0-0000-7000-8000-000000000002', version: 0, status: 'retired' };
+const earlier: ThemeRow = { ...inUse, id: 't-1', version: 1, status: 'retired', tokens: { app_name: 'Najd Desk' }, published_at: '2026-09-01T00:00:00Z' };
+const draft: ThemeRow = { ...inUse, id: 't-3', version: 3, status: 'draft', tokens: { primary: '#0b4f6c' }, published_at: null, row_version: 5 };
 
 describe('BrandingComponent (B13-T9)', () => {
-  beforeEach(() => vi.useFakeTimers());
+  // The colours are checked a moment after the last change.
+  beforeEach(() => vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'], now: new Date('2026-12-24T09:00:00Z') }));
   afterEach(() => vi.useRealTimers());
 
-  function create(post = vi.fn().mockReturnValue(of({ passed: true, failures: [] }))) {
-    const get = vi.fn((path: string) => path.endsWith('/diff')
-      ? of({ items: [{ field: 'primary', before: '#000000', after: '#123456' }] })
-      : of({ items: [published, retired], total: 2, page: 1, page_size: 100 }));
+  async function open(versions: ThemeRow[], checked: object = { passed: true, failures: [] }) {
+    const saved = { ...draft, row_version: 6 };
+    const api = {
+      getAllPages: vi.fn(() => of(versions)),
+      get: vi.fn(() => of({ items: versions.length ? [{ kind: 'logo', sha256: 'abcdef0123456789' }] : [] })),
+      post: vi.fn((path: string) => of(path.endsWith('/preview-check') ? checked : saved)),
+      patch: vi.fn(() => of(saved)),
+    };
+    const loadMine = vi.fn();
+    const confirm = vi.fn(async () => true);
     TestBed.configureTestingModule({
-      imports: [BrandingComponent],
-      providers: [
-        { provide: SdkService, useValue: sdkFromApi({ get, post }) },
-        { provide: LangService, useValue: { translate: (key: string) => key } },
-      ],
+      providers: [...pageProviders(api), { provide: BrandService, useValue: { loadMine } }, { provide: DialogService, useValue: { confirm } }],
     });
     const fixture = TestBed.createComponent(BrandingComponent);
-    fixture.detectChanges();
-    return { fixture, get, post };
+    const page: HTMLElement = fixture.nativeElement;
+    const settle = async (): Promise<void> => { await fixture.whenStable(); vi.advanceTimersByTime(300); await fixture.whenStable(); fixture.detectChanges(); };
+    await settle();
+    const one = <T extends HTMLElement = HTMLElement>(selector: string): T => page.querySelector<T>(selector)!;
+    const click = async (selector: string): Promise<void> => { one(selector).click(); await settle(); };
+    const write = async (selector: string, value: string, event = 'input'): Promise<void> => {
+      const field = one<HTMLInputElement>(selector);
+      field.value = value;
+      field.dispatchEvent(new Event(event, { bubbles: true }));
+      await settle();
+    };
+    return { api, loadMine, confirm, page, one, click, write, settle };
   }
 
-  it('loads the published colours and lists the versions', () => {
-    const { fixture } = create();
-    const el: HTMLElement = fixture.nativeElement;
-    expect(fixture.componentInstance.tokens().primary).toBe('#123456');
-    expect(el.querySelectorAll('tbody tr').length).toBe(2);
-    expect(el.querySelector('[data-version="0"]')?.textContent).toContain('brandingPage.rollback');
+  it('starts from the look in use, and saves a new draft that keeps what the page does not show', async () => {
+    const { api, one, click, write, page } = await open([inUse, earlier]);
+    expect(one<HTMLInputElement>('#shade-primary').value).toBe('#123456');
+    expect(one<HTMLImageElement>('[data-kind="logo"] img').src).toContain('/api/v1/admin/themes/t-2/assets/logo?v=abcdef012345');
+    expect([one<HTMLButtonElement>('[data-testid="save-draft"]').disabled, one<HTMLButtonElement>('[data-testid="publish"]').disabled]).toEqual([true, true]);
+    await write('[data-testid="brand-name"]', ' Najd Desk ');
+    await click('[data-testid="save-draft"]');
+    expect(api.post).toHaveBeenCalledWith('/api/v1/admin/themes', {
+      scope_kind: 'deployment', scope_ref: '', tokens: { app_name: 'Najd Desk', density: 'compact', primary: '#123456' },
+    });
+    expect(page.querySelector('.notice[data-tone="good"]')?.textContent).toContain('brandingPage.draftSaved');
   });
 
-  it('checks contrast as colours change and shows failures', () => {
-    const post = vi.fn().mockReturnValue(of({
-      passed: false, failures: [{ pair: 'text/surface', mode: 'light', ratio: 1.5, required: 4.5 }],
-    }));
-    const { fixture } = create(post);
-    fixture.componentInstance.setColour('text', '#eeeeee');
-    fixture.componentInstance.setColour('surface', 'not a colour');
-    vi.advanceTimersByTime(300);
-    fixture.detectChanges();
-    expect(post).toHaveBeenCalledWith('/api/v1/admin/themes/preview-check', { tokens: { primary: '#123456', text: '#eeeeee' } });
-    expect(fixture.nativeElement.querySelector('[data-contrast="fail"]')?.textContent).toContain('text/surface');
+  it('shows the change in the preview before anybody else sees it', async () => {
+    const { one, write } = await open([inUse]);
+    const preview = one('[data-testid="brand-preview"]');
+    expect(preview.style.getPropertyValue('--color-accent')).toBe('#123456');
+    await write('#shade-primary', '#0b4f6c');
+    expect(preview.style.getPropertyValue('--color-accent')).toBe('#0b4f6c');
+    await write('[data-token="primary"] .mono-input', 'no colour', 'change');
+    expect(preview.style.getPropertyValue('--color-accent')).toBe('#0b4f6c');
+    await write('[data-token="primary"] .mono-input', 'A11D33', 'change');
+    expect(preview.style.getPropertyValue('--color-accent')).toBe('#a11d33');
   });
 
-  it('publishes with the row version as If-Match and shows a version diff', () => {
-    const { fixture, post, get } = create();
-    const draft: ThemeRow = { ...published, status: 'draft', row_version: 1 };
-    fixture.componentInstance.publish(draft);
-    expect(post).toHaveBeenCalledWith(`/api/v1/admin/themes/${draft.id}/publish`, {}, { ifMatch: 1 });
-    fixture.componentInstance.showChanges(published);
-    fixture.detectChanges();
-    expect(get).toHaveBeenCalledWith(`/api/v1/admin/themes/${published.id}/diff`);
-    expect(fixture.nativeElement.querySelector('[data-changes]')?.textContent).toContain('primary');
+  it('publishes the draft that is on screen, saved first', async () => {
+    const { api, loadMine, click, write } = await open([draft, inUse]);
+    await write('#shade-primary', '#a11d33');
+    await click('[data-testid="publish"]');
+    expect(api.patch).toHaveBeenCalledWith('/api/v1/admin/themes/t-3', { tokens: { primary: '#a11d33' } }, 5);
+    expect(api.post).toHaveBeenCalledWith('/api/v1/admin/themes/t-3/publish', {}, { ifMatch: 6 });
+    expect(loadMine).toHaveBeenCalledOnce();
   });
 
-  it('uploads a logo to the saved draft', () => {
-    const { fixture, post } = create();
-    const draft: ThemeRow = { ...published, status: 'draft', row_version: 1 };
-    fixture.componentInstance.saved.set(draft);
-    fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('[data-assets]')).not.toBeNull();
+  it('says in words what cannot be read, offers a shade that can and does not publish until then', async () => {
+    const { page, one, click } = await open([draft], {
+      passed: false,
+      failures: [
+        { pair: 'primary/surface', mode: 'light', ratio: 2, required: 3 },
+        { pair: 'accent/surface', mode: 'light', ratio: 2, required: 4.5 },
+        { pair: 'success/info', mode: 'distinct', ratio: 12, required: 20 },
+      ],
+    });
+    // Links take the company colour: one fault, not two.
+    expect([...page.querySelectorAll('[data-fault]')].map(fault => fault.querySelector('p')?.textContent)).toEqual([
+      'brandingPage.faint brandingPage.token.primary', 'brandingPage.alike brandingPage.token.success brandingPage.token.info',
+    ]);
+    expect(one<HTMLButtonElement>('[data-testid="publish"]').disabled).toBe(true);
+    await click('[data-token="primary"] + p ~ [data-fault="accent/surface"] button');
+    expect(one<HTMLInputElement>('#shade-primary').value).toBe('#0b4f6c');
+  });
+
+  it('puts a file into the draft, which it makes first where there is none', async () => {
+    const { api, one, settle } = await open([inUse]);
     const file = new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' });
-    fixture.componentInstance.upload('logo', file);
-    expect(post).toHaveBeenCalledWith(`/api/v1/admin/themes/${draft.id}/assets?kind=logo`, file);
-    expect(fixture.componentInstance.uploaded()).toEqual(['logo']);
+    const field = one<HTMLInputElement>('#brand-logo_dark');
+    Object.defineProperty(field, 'files', { configurable: true, value: [file] });
+    field.dispatchEvent(new Event('change'));
+    await settle();
+    expect(api.post).toHaveBeenCalledWith('/api/v1/admin/themes', expect.objectContaining({ tokens: inUse.tokens }));
+    expect(api.post).toHaveBeenCalledWith('/api/v1/admin/themes/t-3/assets?kind=logo_dark', file);
+  });
+
+  it('names a font after its file, and sends the file as a font', async () => {
+    const { api, one, settle } = await open([draft]);
+    const field = one<HTMLInputElement>('#brand-font_arabic');
+    Object.defineProperty(field, 'files', { configurable: true, value: [new File(['x'], 'Naskh_Bold.v2.woff2', { type: '' })] });
+    field.dispatchEvent(new Event('change'));
+    await settle();
+    expect(api.patch).toHaveBeenCalledWith('/api/v1/admin/themes/t-3', { tokens: { font_arabic: 'Naskh Bold v2', primary: '#0b4f6c' } }, 5);
+    const sent = api.post.mock.calls.find(([path]) => path.endsWith('kind=font_arabic')) as unknown as [string, Blob];
+    expect(sent[1].type).toBe('font/woff2');
+  });
+
+  it('lists the versions with what is different, and uses an earlier one again after a question', async () => {
+    const { api, confirm, one, click } = await open([draft, inUse, earlier]);
+    await click('[data-testid="versions"]');
+    expect(one('[data-version="1"]').textContent).toContain('brandingPage.differs brandingPage.part.app_name and brandingPage.token.primary');
+    expect(one('[data-version="2"] button')).toBeNull();
+    await click('[data-version="1"] button');
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(api.post).toHaveBeenCalledWith('/api/v1/admin/themes/rollback', { scope_kind: 'deployment', scope_ref: '', version: 1 });
+  });
+
+  it('goes back from a draft to the look in use', async () => {
+    const { api, one, click } = await open([draft, inUse]);
+    await click('[data-testid="back-to-use"]');
+    expect(one<HTMLInputElement>('#shade-primary').value).toBe('#123456');
+    await click('[data-testid="save-draft"]');
+    expect(api.patch).toHaveBeenCalledWith('/api/v1/admin/themes/t-3', { tokens: { density: 'compact', primary: '#123456' } }, 5);
+  });
+
+  it('says why nothing could be read, and asks again', async () => {
+    const api = { getAllPages: vi.fn(() => throwError(() => ({ status: 503 }))), get: vi.fn(() => of({ items: [] })), post: vi.fn(() => of({ passed: true, failures: [] })) };
+    TestBed.configureTestingModule({ providers: [...pageProviders(api), { provide: BrandService, useValue: {} }] });
+    const fixture = TestBed.createComponent(BrandingComponent);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('base-message')?.textContent).toContain('words for the error');
   });
 });

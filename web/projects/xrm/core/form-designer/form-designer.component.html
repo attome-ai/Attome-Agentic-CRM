@@ -1,0 +1,137 @@
+@if (missing()) {
+  <div class="page-stack">
+    <base-message kind="empty" icon="las la-file-alt" [heading]="'formDesigner.noForm' | translate" [text]="'formDesigner.noFormText' | translate">
+      <a class="btn-primary" routerLink="/xrm/admin/forms">{{ 'formDesigner.allForms' | translate }}</a>
+    </base-message>
+  </div>
+} @else {
+  @if (initial(); as doc) {
+    <xrm-designer [heading]="heading()" [lead]="lead()" back="/xrm/admin/forms" [backLabel]="'formDesigner.allForms' | translate"
+                  [canvas]="canvas()" [state]="state()" [dirty]="dirty()" [busy]="busy()" [version]="version()" [error]="error()" [notice]="notice()"
+                  [publishable]="true" [devices]="devices" [(device)]="device" [(language)]="language" [(preview)]="preview"
+                  (save)="save()" (publish)="publish()">
+
+      <div designerParts class="field-stack">
+        <div role="tablist" [attr.aria-label]="'canvas.pane.parts' | translate">
+          @for (group of palettes; track group) {
+            <button type="button" role="tab" aria-controls="fd-palette" [id]="'fd-tab-' + group" [attr.aria-selected]="palette() === group" (click)="palette.set(group)">{{ 'formDesigner.' + group | translate }}</button>
+          }
+        </div>
+        <div id="fd-palette" role="tabpanel" class="field-stack" [attr.aria-labelledby]="'fd-tab-' + palette()">
+          @switch (palette()) {
+            @case ('fields') {
+              <xrm-tool-list [tools]="fieldTools()" [canvas]="canvas()" [searchLabel]="'formDesigner.findField' | translate"
+                             [empty]="'formDesigner.allPlaced' | translate" [refusal]="'formDesigner.needSection' | translate" />
+            }
+            @case ('layout') { <xrm-tool-list [tools]="layoutTools()" [canvas]="canvas()" /> }
+            @case ('lists') {
+              <p class="muted">{{ 'formDesigner.listsLead' | translate }}</p>
+              <xrm-tool-list [tools]="listTools()" [canvas]="canvas()" [searchLabel]="'formDesigner.findList' | translate"
+                             [empty]="'formDesigner.noLists' | translate" [refusal]="'formDesigner.needSection' | translate" />
+            }
+          }
+        </div>
+      </div>
+
+      <div [hidden]="preview()" [attr.dir]="direction()" [attr.lang]="language()">
+        <xrm-canvas [doc]="doc" [nameOf]="nameOf" [allows]="fits" [placeOf]="placeOf" [open]="openPath()" (changed)="onChanged($event)" (selectionChange)="follow($event)">
+          <ng-template [xrmPart]="doc.root" let-node let-part="part">
+            @switch (node.type) {
+              @case ('form') {
+                @if (tabs(); as all) {
+                  <div class="fd-tabs">
+                    <div role="tablist" [attr.aria-label]="'formDesigner.tabs' | translate">
+                      @for (tab of all; track $index) {
+                        <button type="button" role="tab" dir="auto" [attr.aria-selected]="openTab() === $index" (click)="chooseTab($index, $event)" (dragenter)="peek($index)">{{ partName(tab) || ('names.unnamed' | translate) }}</button>
+                      }
+                    </div>
+                    <button type="button" class="btn-link" data-testid="form-add-tab" (click)="addTab($event)"><i class="las la-plus" aria-hidden="true"></i>{{ 'formDesigner.tab' | translate }}</button>
+                  </div>
+                }
+                <xrm-parts class="fd-stack" [of]="part" [at]="tabs() ? openTab() : null" [empty]="'formDesigner.emptyForm' | translate" />
+              }
+              @case ('tab') { <xrm-parts class="fd-stack" [of]="part" [empty]="'formDesigner.emptyTab' | translate" /> }
+              @case ('section') {
+                <section class="xf-section">
+                  <div class="xf-section-header">
+                    <div class="xf-section-meta"><h2 class="xf-section-title" dir="auto">{{ partName(node) || ('names.unnamed' | translate) }}</h2></div>
+                    <span class="hint">{{ sectionNote(node) }}</span>
+                  </div>
+                  <div class="xf-section-body"><xrm-parts [class]="gridOf(node)" [of]="part" [empty]="'formDesigner.dropHere' | translate" /></div>
+                </section>
+              }
+              @case ('field') {
+                @if (fieldOf(node); as field) {
+                  <div class="fd-field">
+                    <span class="fd-label" dir="auto">{{ fieldName(field.id) }}@if (field.is_required) { <span class="xf-required">{{ 'formDesigner.required' | translate }}</span> }</span>
+                    <span class="fd-box"><i [class]="iconOf(field.field_type)" aria-hidden="true"></i>{{ 'fieldTypes.' + field.field_type | translate }}</span>
+                  </div>
+                } @else if (known()) {
+                  <p class="notice" data-tone="danger"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ 'formDesigner.fieldGone' | translate }}</p>
+                }
+              }
+              @case ('related') {
+                <div class="fd-list">
+                  <h3 dir="auto"><i class="las la-list" aria-hidden="true"></i>{{ listName(node) || ('formDesigner.related' | translate) }}</h3>
+                  <span class="skeleton"></span><span class="skeleton"></span>
+                </div>
+              }
+            }
+          </ng-template>
+        </xrm-canvas>
+      </div>
+
+      @if (preview()) {
+        <form [formGroup]="trial()" [attr.dir]="direction()" [attr.lang]="language()" data-testid="form-preview" (submit)="$event.preventDefault()">
+          @if (tabs(); as all) {
+            <div role="tablist" class="fd-tabs" [attr.aria-label]="'formDesigner.tabs' | translate">
+              @for (tab of all; track $index) {
+                <button type="button" role="tab" dir="auto" [attr.aria-selected]="openTab() === $index" (click)="peek($index)">{{ partName(tab) || ('names.unnamed' | translate) }}</button>
+              }
+            </div>
+          }
+          <div class="fd-stack">
+            @for (section of shownSections(); track $index) {
+              <xrm-plan-section [heading]="section.heading" [columns]="section.columns" [fields]="section.fields" [lists]="section.lists" [entity]="entityName()" />
+            }
+          </div>
+        </form>
+      }
+
+      <div designerSettings class="field-stack">
+        @if (part(); as chosen) {
+          <xrm-part-settings [canvas]="canvas()" [heading]="nameOf(chosen)" [note]="partNote()" [fields]="partFields()">
+            @if (fieldOf(chosen); as field) {
+              <dl class="facts">
+                <dt>{{ 'formDesigner.fieldType' | translate }}</dt><dd>{{ 'fieldTypes.' + field.field_type | translate }}@if (field.lookup_entity_name; as target) { · <span dir="auto">{{ target }}</span> }</dd>
+                <dt>{{ 'formDesigner.apiName' | translate }}</dt><dd><code dir="ltr">{{ field.logicalname }}</code></dd>
+                <dt>{{ 'formDesigner.required' | translate }}</dt><dd>{{ (field.is_required ? 'ui.yes' : 'ui.no') | translate }}</dd>
+              </dl>
+              <a class="btn-link" routerLink="/xrm/admin/entity" [queryParams]="{ id: entityId() }">{{ 'formDesigner.changeField' | translate }}</a>
+            }
+          </xrm-part-settings>
+        } @else {
+          <h2>{{ 'formDesigner.theForm' | translate }}</h2>
+          @if (!isOwn()) {
+            <label class="field"><span>{{ 'formDesigner.name' | translate }}</span><input type="text" dir="auto" data-testid="form-name" [value]="name()" (input)="rename($event)" /></label>
+          }
+          @switch (use()) {
+            @case ('this') { <p class="notice" data-tone="good" data-testid="form-use"><i class="las la-check-circle" aria-hidden="true"></i>{{ 'formDesigner.useThis' | translate }}</p> }
+            @case ('chosen') {
+              <p class="notice" data-tone="good" data-testid="form-use"><i class="las la-check-circle" aria-hidden="true"></i>{{ 'formDesigner.useThis' | translate }}</p>
+              <button type="button" class="btn" data-testid="form-stop-using" [disabled]="busy()" (click)="useThis(false)">{{ 'formDesigner.stopUsing' | translate }}</button>
+            }
+            @case ('soon') { <p class="notice" data-tone="info" data-testid="form-use"><i class="las la-info-circle" aria-hidden="true"></i>{{ 'formDesigner.useSoon' | translate }}</p> }
+            @case ('other') {
+              <p class="notice" data-tone="info" data-testid="form-use"><i class="las la-info-circle" aria-hidden="true"></i>{{ (published() ? 'formDesigner.useOther' : 'formDesigner.useOtherPublish') | translate }}</p>
+              <button type="button" class="btn" data-testid="form-use-this" [disabled]="busy() || !published()" (click)="useThis(true)">{{ 'formDesigner.useIt' | translate }}</button>
+            }
+          }
+        }
+        <xrm-design-checks data-testid="form-checks" [checks]="left()" />
+      </div>
+    </xrm-designer>
+  } @else {
+    <div class="page-stack"><base-message [kind]="error() ? 'error' : 'loading'" [text]="error()" (retry)="load(id())" /></div>
+  }
+}

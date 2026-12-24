@@ -2,7 +2,8 @@ import {
   ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import { MasterDataService, type MasterProvenance } from '@attome/xrm/core/admin/data';
 import { forkJoin } from 'rxjs';
@@ -21,17 +22,17 @@ import { goldenRows, shown, type GoldenRow } from './golden-rows';
   selector: 'xrm-golden-record-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, TranslatePipe, ContributionsListComponent],
+  imports: [ContributionsListComponent, MessageComponent, MomentPipe, TranslatePipe],
   styleUrl: './master-data.css',
   template: `
     <section class="md-panel" data-testid="golden-panel" [attr.aria-label]="'masterData.golden.title' | translate">
       @if (error(); as e) {
-        <p class="md-error" role="alert" data-testid="golden-error">{{ e }}</p>
+        <p class="notice" data-tone="danger" role="alert" data-testid="golden-error"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ e }}</p>
       }
       @if (loading()) {
-        <p class="md-hint">{{ 'masterData.loading' | translate }}</p>
+        <base-message kind="loading" [rows]="2" />
       } @else if (rows().length === 0) {
-        <p class="md-hint" data-testid="golden-empty">{{ 'masterData.golden.empty' | translate }}</p>
+        <p class="muted" data-testid="golden-empty">{{ 'masterData.golden.empty' | translate }}</p>
       } @else {
         <ul class="md-rows">
           @for (row of rows(); track row.attribute) {
@@ -62,7 +63,7 @@ import { goldenRows, shown, type GoldenRow } from './golden-rows';
               <p class="md-source">
                 {{ sourceText(row.provenance) }}
                 @if (row.provenance.received_at) {
-                  · <time [attr.datetime]="row.provenance.received_at">{{ row.provenance.received_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}</time>
+                  · <time [attr.datetime]="row.provenance.received_at">{{ row.provenance.received_at | moment }}</time>
                 }
                 · {{ ruleKey(row.provenance.rule) | translate }}
               </p>

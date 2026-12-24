@@ -1,89 +1,80 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { Router } from '@angular/router';
-import { ApiError, TranslatePipe } from '@attome/base';
-import { entityFormRoute, EntityService } from '@attome/xrm/core/entity';
-import { EntityRecord } from '@attome/xrm';
+import { Router, RouterLink } from '@angular/router';
+import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
+import type { EntityRecord } from '@attome/xrm';
+import { EntityService, entityFormRoute, entityListRoute } from '@attome/xrm/core/entity/data';
 import { DashboardService } from '@attome/xrm/dashboard/data';
+import { nameIn } from '../../viewer/words/dashboard-words';
 
-/** M26 (Dashboard) gap-fill — the template gallery (plan §3 "`is_template`
- * filter + a gallery view"). `/xrm/dashboard-templates` (wired alongside the
- * other bespoke dashboard routes in `xrm-shell.routes.ts`). Moved from
- * `@attome/xrm/report` to `@attome/xrm/dashboard` (R-10 step 1) — new-module
- * UI belongs in the module that owns it.
- *
- * Reads `attome_dashboard` through the ordinary generic-entity list path
- * (`EntityService.list`, filtered `is_template = true`) rather than a
- * bespoke endpoint — same "the generic engine already has this" posture
- * every other list in this module follows. No server-rendered thumbnail:
- * that needs M57 (out of scope here, see the module plan and
- * `crates/engine/attome-dashboard/src/seed.rs`'s "Template Gallery" view comment),
- * so every card shows a placeholder icon instead.
- *
- * "Use as Template" calls the existing `POST /api/v1/attome-dashboard/{id}/clone`
- * (`attome-dashboard`'s `lifecycle.rs`, via `DashboardService.clone`) directly —
- * the clone starts life as an ordinary `draft` dashboard the caller owns,
- * same as cloning any other dashboard; nothing template-specific happens to
- * the copy.
+const DASHBOARD = 'attome_dashboard';
+
+/**
+ * Dashboards to begin with: those somebody marked as a template. Using one
+ * makes a copy that belongs to the person who asked for it, as a draft.
  */
 @Component({
   selector:   'attome-dashboard-template-gallery',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
-  styleUrls: ['./dashboard-template-gallery.component.css'],
+  imports: [MessageComponent, PageHeaderComponent, RouterLink, TranslatePipe],
   templateUrl: './dashboard-template-gallery.component.html',
+  styles: `
+    .card { display: flex; flex-direction: column; gap: .5rem; }
+    h2, p { margin: 0; }
+    .card > button { margin-block-start: auto; align-self: start; }
+  `,
 })
 export class DashboardTemplateGalleryComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly entities = inject(EntityService);
-  private readonly dashboardApi = inject(DashboardService);
+  private readonly dashboards = inject(DashboardService);
   private readonly router = inject(Router);
 
+  protected readonly listRoute = entityListRoute(DASHBOARD);
   readonly loading = signal(true);
   readonly error = signal<string | null>(null);
-  readonly templates = signal<EntityRecord[]>([]);
-  /** Id of the template currently being cloned, so its own card can show a
-   * busy state without disabling every other card's button. */
+  /** Why no copy could be made; the templates stay. */
+  protected readonly fault = signal('');
+  readonly templates = signal<readonly EntityRecord[]>([]);
+  /** The template that is being copied. */
   readonly cloning = signal<string | null>(null);
 
-  ngOnInit(): void {
-    this.load();
-  }
+  ngOnInit(): void { this.load(); }
 
-  private load(): void {
+  load(): void {
     this.loading.set(true);
     this.error.set(null);
-    this.entities
-      .list('attome_dashboard', {
-        filters: [{ field: 'is_template', op: 'eq', value: 'true' }],
-      })
-      .subscribe({
-        next: (res) => {
-          this.templates.set(res.data);
-          this.loading.set(false);
-        },
-        error: (e: ApiError) => {
-          this.error.set(e.message);
-          this.loading.set(false);
-        },
-      });
+    this.entities.list(DASHBOARD, { filters: [{ field: 'is_template', op: 'eq', value: 'true' }] }).subscribe({
+      next: found => {
+        this.templates.set(found.data);
+        this.loading.set(false);
+      },
+      error: (e: ApiError) => {
+        this.error.set(this.lang.errorText(e));
+        this.loading.set(false);
+      },
+    });
   }
 
-  useAsTemplate(templateId: string): void {
-    this.cloning.set(templateId);
-    this.dashboardApi.clone(templateId).subscribe({
-      next: (res) => {
+  useAsTemplate(id: string): void {
+    this.cloning.set(id);
+    this.fault.set('');
+    this.dashboards.clone(id).subscribe({
+      next: copy => {
         this.cloning.set(null);
-        // `entityFormRoute`, not a hand-typed path: 'attome_dashboard' maps to
-        // URL segment 'dashboard' (logicalToUrlPath), not a literal
-        // 'attome_dashboard' segment — this previously navigated to a URL that
-        // reconstructed to the nonexistent logicalname 'xrm_dashboard'
-        // (found as part of the M26 Phase 2 backlog).
-        this.router.navigate(entityFormRoute('attome_dashboard'), { queryParams: { id: res.id } });
+        void this.router.navigate(entityFormRoute(DASHBOARD), { queryParams: { id: copy.id } });
       },
       error: (e: ApiError) => {
         this.cloning.set(null);
-        this.error.set(e.message);
+        this.fault.set(this.lang.errorText(e));
       },
     });
+  }
+
+  protected nameOf({ data }: EntityRecord): string { return nameIn(data, this.lang.current()); }
+
+  protected aboutOf({ data }: EntityRecord): string {
+    return String((this.lang.current() === 'ar' && data['description_ar']) || data['description'] || '');
   }
 }

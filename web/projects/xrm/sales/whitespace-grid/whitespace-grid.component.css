@@ -17,6 +17,6 @@
   text-align: start;
 }
 
-.ws-table td[data-status='owned'] { background: var(--color-success-soft, transparent); }
-.ws-table td[data-status='opportunity'] { background: var(--color-accent-soft, transparent); }
-.ws-table td[data-status='competitor'] { background: var(--color-danger-soft, transparent); }
+.ws-table td[data-status='owned'] { background: var(--color-success-soft); }
+.ws-table td[data-status='opportunity'] { background: var(--color-accent-soft); }
+.ws-table td[data-status='competitor'] { background: var(--color-danger-soft); }

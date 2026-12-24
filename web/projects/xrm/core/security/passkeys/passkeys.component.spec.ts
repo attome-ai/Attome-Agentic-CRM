@@ -1,10 +1,11 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Observable, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SdkService, LangService, PASSKEY_BROWSER } from '@attome/base';
+import { SdkService, PASSKEY_BROWSER } from '@attome/base';
 import { ConfirmService } from '@attome/base/dialog';
 import { StepUpService } from '@attome/base/step-up';
 
+import { pageProviders } from '../../../testing/page-providers';
 import { PASSKEY_MANAGE, PasskeysComponent } from './passkeys.component';
 import { sdkFromApi } from '../../../testing/sdk-from-api';
 
@@ -27,14 +28,11 @@ describe('PasskeysComponent', () => {
     await TestBed.configureTestingModule({
       imports: [PasskeysComponent],
       providers: [
+        ...pageProviders({}),
         { provide: SdkService, useValue: sdkFromApi(api) },
         { provide: PASSKEY_BROWSER, useValue: browser },
         { provide: StepUpService, useValue: stepUp },
         { provide: ConfirmService, useValue: { confirm } },
-        {
-          provide: LangService,
-          useValue: { translate: (key: string) => key, errorText: () => 'error', intlLocale: () => 'en-US' },
-        },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(PasskeysComponent);
@@ -91,7 +89,7 @@ describe('PasskeysComponent', () => {
     stepUp.run.mockReturnValue(throwError(() => ({ status: 401, kind: 'reauth_required', message: 'no' })));
     await render();
     await fixture.componentInstance.add();
-    expect(fixture.componentInstance.error()).toBe('error');
+    expect(fixture.componentInstance.error()).toBe('words for the error');
   });
 
   it('removes a passkey after confirming, stepped up', async () => {

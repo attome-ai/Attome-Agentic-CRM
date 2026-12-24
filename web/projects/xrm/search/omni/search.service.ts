@@ -8,6 +8,11 @@ export type SearchResponse = ApiComponents['schemas']['SearchResponse'];
 export type SearchHit = ApiComponents['schemas']['SearchHit'];
 export type SearchTotal = ApiComponents['schemas']['Total'];
 
+/** How long typing pauses before a search is sent. */
+export const DEBOUNCE_MS = 200;
+/** Below this, a query matches most of the records and costs a round trip to say so. */
+export const MIN_QUERY_LENGTH = 2;
+
 /** How a hit was found, derived from `matched_legs`. */
 export type MatchQuality = 'exact' | 'lexical' | 'prefix' | 'approximate';
 

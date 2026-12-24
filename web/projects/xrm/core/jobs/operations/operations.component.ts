@@ -1,15 +1,14 @@
-import {
-  ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal,
-} from '@angular/core';
-import { DatePipe } from '@angular/common';
-import { ApiError, SdkService, TranslatePipe } from '@attome/base';
-import { ageLabel } from '../lanes/job-lanes.component';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { type ApiError, LangService, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
+import { CellDirective, type DataColumn, DataTableComponent, PageHeaderComponent, RowActionsDirective } from '@attome/base/ui';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { PERSON, RecordNames } from '@attome/xrm/core/shipped-names';
 
 /** `attome_api::jobs_admin::OperationSummary`. */
 export interface OperationSummary {
   id: string;
-  /** `mass`, `bulk`, `bulk_transform`, `staged_import`, `import` or `index_build`. */
-  kind: string;
+  kind: 'mass' | 'bulk' | 'bulk_transform' | 'staged_import' | 'import' | 'index_build';
   action?: string | null;
   entity: string;
   status: string;
@@ -24,227 +23,169 @@ export interface OperationSummary {
   seconds_left?: number | null;
 }
 
-interface OperationsPage {
-  items: OperationSummary[];
-  next_cursor?: string | null;
-}
+interface OperationsPage { items: OperationSummary[]; next_cursor?: string | null }
 
 /** A control on a mass operation (`POST /api/v1/mass/{id}/{control}`). */
 export type MassControl = 'pause' | 'resume' | 'cancel' | 'undo';
 
-/** How often the screen refreshes while anything is working. */
+/** How long the page waits before it looks again while something is working. */
 export const OPERATIONS_POLL_MS = 5000;
 
-/** Status words that mean the operation is still working, whatever its kind. */
-const WORKING = new Set(['queued', 'pending', 'running', 'processing', 'undoing', 'staged']);
+const WORKING = new Set(['estimating', 'queued', 'pending', 'running', 'processing', 'applying', 'approving', 'undoing', 'staged']);
+/** What an operation does, where the page has words for it (`operations.does`). */
+const DOES = new Set(['create', 'update', 'upsert', 'delete', 'reassign', 'restore', 'trim', 'upper', 'lower', 'set_to_value']);
 
 export function isWorking(op: OperationSummary): boolean {
   return WORKING.has(op.status);
 }
 
 /**
- * The controls a mass operation offers in its status, mirroring
- * `attome_records::mass::next_status`: pause while queued or running,
- * resume while paused, cancel until it finishes, undo once done (or
- * cancelled, which undoes the part that ran). Other kinds have their own
- * screens and no controls here. Pure.
+ * What somebody may do with an operation now, as
+ * `attome_records::mass::next_status` allows it. Only mass changes are steered
+ * here; imports have pages of their own.
  */
 export function controlsFor(op: OperationSummary): MassControl[] {
   if (op.kind !== 'mass' || op.row_version === null || op.row_version === undefined) return [];
   switch (op.status) {
     case 'queued':
-    case 'running':   return ['pause', 'cancel'];
-    case 'paused':    return ['resume', 'cancel'];
+    case 'running': return ['pause', 'cancel'];
+    case 'paused': return ['resume', 'cancel'];
     case 'done':
     case 'cancelled': return ['undo'];
-    default:          return [];
+    default: return [];
   }
 }
 
-/** Percent done, or `null` when the total is unknown. Pure. */
+/** Percent done, or `null` while the total is unknown. */
 export function progressPercent(op: OperationSummary): number | null {
   const total = op.estimated_rows;
-  if (!total || total <= 0) return null;
-  return Math.min(100, Math.round(((op.rows_done ?? 0) / total) * 100));
+  return total && total > 0 ? Math.min(100, Math.round(((op.rows_done ?? 0) / total) * 100)) : null;
 }
 
 /**
- * Every long-running operation in one list (roadmap AA10-T8): mass
- * operations, bulk edits and transforms, imports and, for administrators,
- * the indexes being built now — with progress, time left, who started it
- * and why. Refreshes every 5 s while any row is working. A mass operation
- * can be paused, resumed, cancelled and undone here; each control sends the
- * row version the screen last saw, so a stale screen gets a conflict
- * instead of acting on a state it never showed. Logical CSS only.
+ * AA10-T8: every long-running change in one list (mass changes, imports, the
+ * indexes being built) with its progress. While one is working the page looks
+ * again every few seconds. A control sends the row version the page saw, so a
+ * page that is behind gets a refusal instead of acting on what it never showed.
  */
 @Component({
   selector: 'xrm-operations',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, TranslatePipe],
+  imports: [CellDirective, DataTableComponent, PageHeaderComponent, RowActionsDirective, TranslatePipe],
   template: `
-    <section class="ops">
-      <div class="ops-head">
-        <h2>{{ 'operations.title' | translate }}</h2>
-        <button type="button" (click)="load()" [disabled]="busy()">{{ 'operations.refresh' | translate }}</button>
-      </div>
-      @if (error(); as message) { <p class="ops-error" role="alert">{{ message }}</p> }
-      @if (!items().length && !busy()) {
-        <p class="ops-empty">{{ 'operations.empty' | translate }}</p>
-      } @else {
-      <table class="ops-table">
-        <thead>
-          <tr>
-            <th scope="col">{{ 'operations.what' | translate }}</th>
-            <th scope="col">{{ 'operations.status' | translate }}</th>
-            <th scope="col">{{ 'operations.progress' | translate }}</th>
-            <th scope="col">{{ 'operations.timeLeft' | translate }}</th>
-            <th scope="col">{{ 'operations.startedBy' | translate }}</th>
-            <th scope="col">{{ 'operations.reason' | translate }}</th>
-            <th scope="col">{{ 'operations.started' | translate }}</th>
-            <th scope="col"><span class="ops-sr">{{ 'operations.actions' | translate }}</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (op of items(); track op.id) {
-            <tr [attr.data-op]="op.id" [attr.data-status]="op.status">
-              <th scope="row">
-                {{ ('operations.kind.' + op.kind) | translate }}
-                @if (op.action) { <span class="ops-muted">{{ op.action }}</span> }
-                <div class="ops-entity">{{ op.entity }}</div>
-              </th>
-              <td>{{ op.status }}</td>
-              <td>
-                @let p = percent(op);
-                @if (p !== null) {
-                  <progress max="100" [value]="p" [attr.aria-label]="'operations.progress' | translate"></progress>
-                  <span class="ops-muted">{{ op.rows_done ?? 0 }} / {{ op.estimated_rows }}</span>
-                } @else if (op.rows_done !== null && op.rows_done !== undefined) {
-                  {{ op.rows_done }}
-                } @else { — }
-              </td>
-              <td>{{ op.seconds_left === null || op.seconds_left === undefined ? '—' : age(op.seconds_left) }}</td>
-              <td class="ops-muted">{{ op.started_by ?? '—' }}</td>
-              <td>{{ op.reason ?? '—' }}</td>
-              <td>{{ op.created_at | date: 'short' }}</td>
-              <td class="ops-actions">
-                @for (control of controls(op); track control) {
-                  <button type="button" [attr.data-control]="control" [disabled]="acting() === op.id"
-                    (click)="act(op, control)">{{ ('operations.control.' + control) | translate }}</button>
-                }
-              </td>
-            </tr>
+    <section class="page-stack">
+      <base-page-header [heading]="'operations.title' | translate" [lead]="'operations.lead' | translate" />
+      @if (failed(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
+
+      <base-data-table testId="operations" [columns]="columns()" [rows]="items()" [error]="first.error()"
+                       [label]="'operations.title' | translate" [emptyHeading]="'operations.none' | translate" [emptyText]="'operations.noneText' | translate" (retry)="reload()">
+        <ng-template [baseCell]="items()" column="progress" let-op>
+          @if (percent(op); as done) { <progress max="100" [value]="done" [attr.aria-label]="'operations.progress' | translate"></progress> }
+          {{ progress(op) }}
+        </ng-template>
+        <ng-template [baseRowActions]="items()" let-op>
+          @for (control of controls(op); track control) {
+            <button type="button" class="btn btn-sm" [class.btn-danger]="control === 'cancel'" [attr.data-control]="control" [disabled]="acting()" (click)="act(op, control)">
+              {{ 'operations.control.' + control | translate }}</button>
           }
-        </tbody>
-      </table>
-      @if (nextCursor()) {
-        <button type="button" class="ops-more" (click)="more()" [disabled]="busy()">{{ 'operations.more' | translate }}</button>
-      }
+        </ng-template>
+      </base-data-table>
+      @if (cursor()) {
+        <div class="btn-row-inline"><button type="button" class="btn" data-testid="operations-more" [disabled]="acting()" (click)="more()">{{ 'operations.more' | translate }}</button></div>
       }
     </section>
   `,
-  styles: [`
-    .ops-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-    .ops-table { inline-size: 100%; border-collapse: collapse; }
-    .ops-table th, .ops-table td { padding-block: 0.4rem; padding-inline: 0.6rem; text-align: start; border-block-end: 1px solid var(--border, #e5e7eb); vertical-align: top; }
-    .ops-table progress { inline-size: 8rem; margin-inline-end: 0.5rem; }
-    .ops-entity, .ops-muted { color: var(--text-muted, #6b7280); font-weight: 400; font-size: 0.85rem; }
-    .ops-muted { margin-inline-start: 0.4rem; }
-    .ops-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
-    .ops-error { color: var(--danger, #b91c1c); }
-    .ops-more { margin-block-start: 0.75rem; }
-    .ops-sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-  `],
 })
-export class OperationsComponent implements OnInit {
+export class OperationsComponent {
   private readonly sdk = inject(SdkService);
+  private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
+  private readonly names = inject(RecordNames);
+  private readonly dialog = inject(DialogService);
 
-  readonly items = signal<OperationSummary[]>([]);
-  readonly nextCursor = signal<string | null>(null);
-  readonly busy = signal(false);
-  readonly error = signal<string | null>(null);
-  /** The operation a control is being sent for. */
-  readonly acting = signal<string | null>(null);
-  readonly anyWorking = computed(() => this.items().some(isWorking));
+  private readonly turn = signal(0);
+  protected readonly first = answerTo(() => this.turn() + 1, () =>
+    this.sdk.get<OperationsPage>('/api/v1/admin/operations', { query: { page_size: '200' } }));
+  private readonly older = signal<OperationsPage | null>(null);
+  protected readonly cursor = computed(() => (this.older() ?? this.first.value())?.next_cursor);
+  protected readonly items = computed(() => {
+    const newest = this.first.value()?.items;
+    if (!newest) return undefined;
+    const known = new Set(newest.map(op => op.id));
+    return [...newest, ...(this.older()?.items ?? []).filter(op => !known.has(op.id))];
+  });
+  protected readonly acting = signal(false);
+  protected readonly failed = signal<string | null>(null);
+  protected readonly controls = controlsFor;
+  protected readonly percent = progressPercent;
 
-  readonly age = ageLabel;
-  readonly controls = controlsFor;
-  readonly percent = progressPercent;
-
-  private timer: ReturnType<typeof setTimeout> | null = null;
+  protected readonly columns = computed<DataColumn<OperationSummary>[]>(() => {
+    const say = (key: string) => this.lang.translate(`operations.${key}`);
+    return [
+      { key: 'what', label: say('what'), value: op => this.what(op), note: op => this.names.type(op.entity)?.name ?? op.entity },
+      { key: 'status', label: say('status'), kind: 'status' },
+      { key: 'progress', label: say('progress'), sortable: false },
+      { key: 'seconds_left', label: say('left'), kind: 'number', written: op => this.format.duration((op.seconds_left ?? 0) * 1000) },
+      { key: 'started_by', label: say('by'), value: op => this.names.record(PERSON, op.started_by), note: op => op.reason },
+      { key: 'created_at', label: say('started'), kind: 'moment' },
+    ];
+  });
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.stopPolling());
+    effect(cleanup => {
+      if (!this.first.value()?.items.some(isWorking)) return;
+      const timer = setTimeout(() => this.reload(), OPERATIONS_POLL_MS);
+      cleanup(() => clearTimeout(timer));
+    });
   }
 
-  ngOnInit(): void {
-    this.load();
+  protected reload(): void { this.turn.update(turn => turn + 1); }
+
+  protected more(): void {
+    const cursor = this.cursor();
+    if (!cursor || this.acting()) return;
+    this.run(this.sdk.get<OperationsPage>('/api/v1/admin/operations', { query: { page_size: '200', cursor } }), page =>
+      this.older.update(older => ({ items: [...(older?.items ?? []), ...page.items], next_cursor: page.next_cursor })));
   }
 
-  /** The first page again; schedules the next refresh while anything works. */
-  load(): void {
-    this.stopPolling();
-    this.busy.set(true);
-    this.error.set(null);
-    this.sdk.get<OperationsPage>('/api/v1/admin/operations').subscribe({
-      next: page => {
-        this.items.set(page.items);
-        this.nextCursor.set(page.next_cursor ?? null);
-        this.busy.set(false);
-        this.schedule();
+  protected async act(op: OperationSummary, control: MassControl): Promise<void> {
+    if (this.acting() || op.row_version === null || op.row_version === undefined) return;
+    if ((control === 'cancel' || control === 'undo') && !await this.dialog.confirm({
+      title: this.lang.translate(`operations.ask.${control}`),
+      message: this.lang.translate(`operations.ask.${control}Text`),
+      confirmText: this.lang.translate(`operations.control.${control}`),
+      variant: 'danger',
+    })) return;
+    this.run(this.sdk.post<unknown>(`/api/v1/mass/${encodeURIComponent(op.id)}/${control}`, { body: {} }, { ifMatch: op.row_version }), () => this.reload());
+  }
+
+  protected progress(op: OperationSummary): string {
+    const done = op.rows_done;
+    if (done === null || done === undefined) return '';
+    return op.estimated_rows
+      ? this.lang.translate('operations.of', { done: this.format.number(done), total: this.format.number(op.estimated_rows) })
+      : this.format.number(done);
+  }
+
+  private run<T>(call: ReturnType<typeof this.sdk.get<T>>, then: (answer: T) => void): void {
+    this.acting.set(true);
+    this.failed.set(null);
+    call.subscribe({
+      next: answer => {
+        this.acting.set(false);
+        then(answer);
       },
       error: (e: ApiError) => {
-        this.error.set(e.message);
-        this.busy.set(false);
+        this.acting.set(false);
+        this.failed.set(this.lang.errorText(e));
+        this.reload();
       },
     });
   }
 
-  more(): void {
-    const cursor = this.nextCursor();
-    if (!cursor) return;
-    this.busy.set(true);
-    this.sdk.get<OperationsPage>('/api/v1/admin/operations', { query: { cursor } }).subscribe({
-      next: page => {
-        this.items.update(items => [...items, ...page.items]);
-        this.nextCursor.set(page.next_cursor ?? null);
-        this.busy.set(false);
-      },
-      error: (e: ApiError) => {
-        this.error.set(e.message);
-        this.busy.set(false);
-      },
-    });
-  }
-
-  act(op: OperationSummary, control: MassControl): void {
-    if (op.row_version === null || op.row_version === undefined) return;
-    this.acting.set(op.id);
-    this.error.set(null);
-    this.sdk.post(`/api/v1/mass/${encodeURIComponent(op.id)}/${control}`, { body: {} }, { ifMatch: op.row_version }).subscribe({
-      next: () => {
-        this.acting.set(null);
-        this.load();
-      },
-      error: (e: ApiError) => {
-        // A 409 means the operation moved on since this screen loaded:
-        // show why and reload what it is now.
-        this.acting.set(null);
-        this.error.set(e.message);
-        this.load();
-      },
-    });
-  }
-
-  private schedule(): void {
-    if (!this.anyWorking()) return;
-    this.timer = setTimeout(() => this.load(), OPERATIONS_POLL_MS);
-  }
-
-  private stopPolling(): void {
-    if (this.timer !== null) {
-      clearTimeout(this.timer);
-      this.timer = null;
-    }
+  private what({ kind, action }: OperationSummary): string {
+    if (kind.endsWith('import') || kind === 'index_build' || !action || !DOES.has(action)) return this.lang.translate(`operations.kind.${kind}`);
+    return this.lang.translate(`operations.does.${action}`);
   }
 }

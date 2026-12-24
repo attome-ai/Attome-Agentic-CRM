@@ -9,7 +9,8 @@
 //! - the row scope from the grant's conditions only, each `value_ref`
 //!   resolved from the principal's own `webportal_user` row (a null or
 //!   missing value becomes `MatchNothing`, never "match everything");
-//! - the field profile, default-deny;
+//! - the field profile, default-deny; an amount in it brings the currency it
+//!   is in;
 //! - for every readable or writable lookup, the principal's own read scope on
 //!   the lookup's target entity (plan §9.6 I-8): no read grant there means the
 //!   lookup's values are never shown and can't be written;
@@ -241,6 +242,16 @@ async fn build_template(
             filterable.insert(field);
         }
     }
+
+    // An amount without its currency says the wrong thing: its code is read
+    // with it, and stays unwritable and unfilterable unless granted itself.
+    let codes: Vec<String> = attrs
+        .iter()
+        .filter(|a| a.field_type() == FieldType::Currency && readable.contains(&a.logicalname))
+        .map(|a| attome_core::money::companion(&a.logicalname))
+        .filter(|code| still_ok(code))
+        .collect();
+    readable.extend(codes);
 
     let portal_user_field: Option<String> = sqlx::query_scalar::<_, Option<String>>(
         "SELECT portal_user_field FROM webportal_entity \

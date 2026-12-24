@@ -61,18 +61,18 @@ export function normaliseUserCode(code: string): string {
           </form>
         }
       }
-      @if (error(); as message) { <p class="da-error" role="alert">{{ message }}</p> }
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
     </main>
   `,
   styles: [`
     :host { display: block; }
-    .da { max-inline-size: 32rem; margin-inline: auto; padding: var(--space-4, 1rem); display: grid; gap: .75rem; }
+    .da { max-inline-size: 32rem; margin-inline: auto; padding: 1rem; display: grid; gap: .75rem; }
     .da-form { display: grid; gap: .5rem; }
-    .da-form input { font-size: 1.5rem; letter-spacing: .2em; text-transform: uppercase; }
+    .da-form input { font-size: var(--text-title); letter-spacing: .2em; text-transform: uppercase; }
     .da-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
-    .da-muted { color: var(--color-text-secondary, #666); margin: 0; }
-    .da-warn { color: var(--color-warning, #8a5300); margin: 0; }
-    .da-error { color: var(--color-danger, #c53030); margin: 0; }
+    .da-muted { color: var(--color-text-secondary); margin: 0; }
+    .da-warn { color: var(--color-warning); margin: 0; }
+    .da-error { color: var(--color-danger); margin: 0; }
   `],
 })
 export class DeviceApprovalComponent implements OnInit {

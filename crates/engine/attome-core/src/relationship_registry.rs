@@ -40,15 +40,10 @@ pub const RELATIONSHIP_VERSION_CHANNEL: &str = "relationship_version";
 /// three-way shape (D-088) for a consistent policy vocabulary across lookup
 /// fields and M:M relationships, rather than inventing a second one.
 ///
-/// **Metadata-only in this phase.** The value is stored, validated (a
-/// Postgres `CHECK` constraint backs it, same defensive posture as
-/// `OnTargetDelete::from_db_str`), and returned to admin callers, but
-/// nothing yet enforces it at entity-delete time — that is relationship
-/// *semantics* beyond simple link/unlink, explicitly out of scope for this
-/// change (M38's territory). The one required behavior — "soft-deleting
-/// either side hides the link" — holds regardless of this policy, because
-/// every `/related/{relationship}` read filters `is_active` on both endpoint
-/// rows independent of `cascade`.
+/// A delete enforces it (A7-T1, `attome_records::cascade`): `Restrict` refuses
+/// the delete, `CascadeDeactivate` ends the links with it, and `Orphan` leaves
+/// them. Under every one of the three, a link to a soft-deleted record is
+/// hidden, because `/related/{relationship}` reads only live endpoints.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RelationshipCascade {
     /// A7-T1: deleting either side is refused (409 `cascade_restricted`)

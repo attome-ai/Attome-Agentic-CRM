@@ -51,7 +51,7 @@
       <input id="as-reason" type="text" [ngModel]="reason()" (ngModelChange)="reason.set($event)"
              [placeholder]="'pages.recordedWithTheActionEG' | translate" />
     </div>
-    <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm" [disabled]="loading()" (click)="load()">
+    <button type="button" class="btn btn-sm" [disabled]="loading()" (click)="load()">
       <i class="las la-sync" aria-hidden="true"></i>
       {{ loading() ? ('formPages.loading' | translate) : ('pages.refresh' | translate) }}
     </button>
@@ -81,9 +81,7 @@
       {{ 'pages.loadingLiveSessions' | translate }}
     </div>
   } @else if (sessions().length === 0) {
-    <p class="xf-empty">
-      {{ 'pages.noSessionsMatchThisFilterSessions' | translate }}
-    </p>
+    <p class="muted">{{ 'pages.noSessionsMatchThisFilterSessions' | translate }}</p>
   } @else {
     <div class="xf-table-wrap">
       <table class="xf-table as__table">
@@ -118,16 +116,12 @@
                   @if (session.agent_definition_ref) {
                     <span class="as__meta">{{ 'pages.agent' | translate: { agent_definition_ref: shortId(session.agent_definition_ref) } }}</span>
                   }
-                  <span class="as__meta">{{ 'pages.started' | translate: { started_at: (session.started_at | localDate: { dateStyle: 'short', timeStyle: 'short' }) } }}</span>
+                  <span class="as__meta">{{ 'pages.started' | translate: { started_at: (session.started_at | moment) } }}</span>
                 </div>
               </th>
 
               <td>
-                <span class="as__status" [class.as__status--live]="session.status === 'active'"
-                      [class.as__status--paused]="session.status === 'paused'"
-                      [class.as__status--dead]="session.status === 'revoked' || session.status === 'ended'">
-                  {{ session.status }}
-                </span>
+                <base-status [state]="session.status" />
                 @if (session.tainted) {
                   <span class="as__tainted"
                         [title]="'pages.thisSessionsContextIsTaintedThe' | translate">
@@ -195,31 +189,31 @@
                   <p class="as__killwarn" role="alert">
                     {{ 'pages.killIsFinalThisSessionIs' | translate }} <strong>{{ 'pages.notResumable' | translate }}</strong> {{ 'pages.andMustBeStartedFreshIt' | translate }}
                   </p>
-                  <button type="button" class="xf-btn xf-btn-sm as__danger"
+                  <button type="button" class="btn btn-sm as__danger"
                           [disabled]="busyId() === session.id" (click)="confirmKill(session)">
                     {{ 'pages.confirmKill' | translate }}
                   </button>
-                  <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm" (click)="cancelKill()">
+                  <button type="button" class="btn btn-sm" (click)="cancelKill()">
                     {{ 'formPages.cancel' | translate }}
                   </button>
                 } @else {
-                  <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm"
+                  <button type="button" class="btn btn-sm"
                           [disabled]="!canPause(session) || busyId() === session.id"
                           (click)="pause(session)">{{ 'pages.pause' | translate }}</button>
-                  <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm"
+                  <button type="button" class="btn btn-sm"
                           [disabled]="!canResume(session) || busyId() === session.id"
                           (click)="resume(session)">{{ 'pages.resume' | translate }}</button>
-                  <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm as__danger-outline"
+                  <button type="button" class="btn btn-sm as__danger-outline"
                           [disabled]="!canKill(session) || busyId() === session.id"
                           (click)="askKill(session)">{{ 'pages.kill' | translate }}</button>
-                  <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm"
+                  <button type="button" class="btn btn-sm"
                           [attr.aria-expanded]="traceFor() === session.id"
                           (click)="toggleTrace(session)">{{ 'agentSessions.trace' | translate }}</button>
-                  <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm" data-testid="undo-run"
+                  <button type="button" class="btn btn-sm" data-testid="undo-run"
                           [attr.aria-expanded]="undoFor() === session.id"
                           (click)="previewUndo(session)">{{ 'agentSessions.undo.button' | translate }}</button>
                   @if (session.agent_definition_ref) {
-                    <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm as__danger-outline" data-testid="rollback-open"
+                    <button type="button" class="btn btn-sm as__danger-outline" data-testid="rollback-open"
                             [attr.aria-expanded]="undoFor() === session.id && rollbackAgent() !== null"
                             (click)="openRollback(session)">{{ 'agentSessions.rollback.button' | translate }}</button>
                   }
@@ -293,7 +287,7 @@
           <h3>{{ 'agentSessions.undo.title' | translate }}</h3>
         }
         @if (undoError(); as message) {
-          <p class="as__undo-error" role="alert">{{ message }}</p>
+          <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
         }
         @if (undoRun(); as run) {
           <p role="status" data-testid="undo-progress">
@@ -303,10 +297,10 @@
             {{ 'agentSessions.undo.failedCount' | translate: { count: undoCount('failed') } }}
           </p>
         } @else if (undoBusy()) {
-          <p>{{ 'agentSessions.undo.loading' | translate }}</p>
+          <base-message kind="loading" [rows]="2" />
         } @else {
           @if (undoSteps().length === 0) {
-            <p>{{ 'agentSessions.undo.nothing' | translate }}</p>
+            <p class="muted">{{ 'agentSessions.undo.nothing' | translate }}</p>
           }
           @if (undoRestores().length > 0) {
             <h4>{{ 'agentSessions.undo.restore' | translate }}</h4>
@@ -333,12 +327,12 @@
             </ul>
           }
           <div class="as__undo-actions">
-            <button type="button" class="xf-btn xf-btn-primary xf-btn-sm" data-testid="undo-confirm"
+            <button type="button" class="btn-primary btn-sm" data-testid="undo-confirm"
                     [disabled]="rollbackAgent() ? rollbackSessions() === 0 : undoRestores().length === 0"
                     (click)="confirmUndo()">
               {{ (rollbackAgent() ? 'agentSessions.rollback.confirm' : 'agentSessions.undo.confirm') | translate }}
             </button>
-            <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm" (click)="cancelUndo()">
+            <button type="button" class="btn btn-sm" (click)="cancelUndo()">
               {{ 'agentSessions.undo.cancel' | translate }}
             </button>
           </div>
@@ -348,10 +342,10 @@
 
     @if (totalPages() > 1) {
       <div class="as__pager">
-        <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm"
+        <button type="button" class="btn btn-sm"
                 [disabled]="page() <= 1 || loading()" (click)="previousPage()">{{ 'pages.previous' | translate }}</button>
         <span class="as__pagemeta">{{ 'pages.pageOfSessions' | translate: { page: page(), totalPages: totalPages(), total: total() } }}</span>
-        <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm"
+        <button type="button" class="btn btn-sm"
                 [disabled]="page() >= totalPages() || loading()" (click)="nextPage()">{{ 'pages.next' | translate }}</button>
       </div>
     }

@@ -239,7 +239,7 @@ pub async fn fire(state: &EngineState, timer: &Timer) -> Result<(), AppError> {
             subject: Some(format!("No first touch yet: {lead_name}")),
             body_html: None,
             body_text: Some(body.clone()),
-            route: Some(format!("/xrm/entity/lead/form?id={id}")),
+            route: Some(attome_core::links::record("lead", id)),
             variables: std::collections::HashMap::new(),
             priority: "high".to_owned(),
             escalate_after_minutes: None,

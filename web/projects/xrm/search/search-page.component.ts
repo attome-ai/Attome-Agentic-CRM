@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { LangService, TranslatePipe } from '@attome/base';
+import { PageHeaderComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import { entityFormRoute } from '@attome/xrm/core/entity';
 import { groupHits, isRelaxed } from '@attome/xrm/search/omni';
@@ -67,7 +68,7 @@ export function pushRecent(recent: string[], q: string): string[] {
   selector: 'xrm-search-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslatePipe],
+  imports: [PageHeaderComponent, RouterLink, TranslatePipe],
   templateUrl: './search-page.component.html',
   styleUrls: ['./search-page.component.css'],
 })
@@ -154,7 +155,7 @@ export class SearchPageComponent {
       },
       error: (e: ApiError) => {
         this.loading.set(false);
-        this.error.set(e.message ?? this.lang.translate('searchPage.failed'));
+        this.error.set(this.lang.errorText(e));
       },
     });
   }
@@ -177,7 +178,7 @@ export class SearchPageComponent {
     if (!name || !q) return;
     this.search.saveSearch(name, q, this.saveAlert()).subscribe({
       next: () => this.saved.set(true),
-      error: (e: ApiError) => this.error.set(e.message ?? this.lang.translate('searchPage.saveFailed')),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 

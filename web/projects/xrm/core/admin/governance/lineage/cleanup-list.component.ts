@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { TranslatePipe } from '@attome/base';
+import { LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import { LineageService, type LineageCleanup } from '@attome/xrm/core/admin/data';
 
@@ -14,15 +15,15 @@ import { LineageService, type LineageCleanup } from '@attome/xrm/core/admin/data
   selector: 'xrm-lineage-cleanup',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [MessageComponent, TranslatePipe],
   styleUrls: ['../governance.css', './lineage.component.css'],
   template: `
     <section class="card" aria-labelledby="lc-title" data-cleanup>
       <h3 id="lc-title">{{ 'governance.lineage.cleanup.title' | translate }}</h3>
       @if (loading()) {
-        <p class="state-msg">{{ 'governance.common.loading' | translate }}</p>
+        <base-message kind="loading" [rows]="2" />
       } @else if (error(); as e) {
-        <p class="error-msg" role="alert">{{ e }}</p>
+        <base-message kind="error" [text]="e" (retry)="load()" />
       } @else if (cleanup(); as c) {
         @if (c.dangling.length === 0 && c.cycles.length === 0 && c.unused_attributes.length === 0) {
           <p class="gov-muted" data-cleanup-clean>{{ 'governance.lineage.cleanup.clean' | translate }}</p>
@@ -60,6 +61,7 @@ import { LineageService, type LineageCleanup } from '@attome/xrm/core/admin/data
   `,
 })
 export class CleanupListComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(LineageService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -71,9 +73,15 @@ export class CleanupListComponent implements OnInit {
   readonly error = signal<string | null>(null);
 
   ngOnInit(): void {
+    this.load();
+  }
+
+  load(): void {
+    this.loading.set(true);
+    this.error.set(null);
     this.svc.cleanup().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: c => { this.cleanup.set(c); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 }

@@ -1,6 +1,4 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { LangService } from '@attome/base';
 import { EntityService } from '@attome/xrm/core/entity';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CalendarCampaign, MarketingCalendarComponent, budgetRows, entriesForMonth, monthRange,
 } from './marketing-calendar.component';
+import { pageProviders } from '../../testing/page-providers';
 
 const launch: CalendarCampaign = {
   id: 'c1', name: 'Ramadan launch', type: 'email', status: 'active',
@@ -48,10 +47,11 @@ describe('marketing calendar helpers (E29-T1)', () => {
 });
 
 describe('MarketingCalendarComponent (E29-T1)', () => {
-  const entities = { list: vi.fn() };
+  const entities = { list: vi.fn(), getSchema: vi.fn() };
 
   beforeEach(() => {
     vi.resetAllMocks();
+    entities.getSchema.mockReturnValue(of({ fields: [], allowed_actions: ['create'] }));
     entities.list.mockImplementation((entity: string) => {
       if (entity === 'campaign') {
         return of({ data: [{ id: 'c1', data: { name: 'Ramadan launch', start_date: '2026-03-02', end_date: '2026-03-28', budget: '10000' } }] });
@@ -64,38 +64,37 @@ describe('MarketingCalendarComponent (E29-T1)', () => {
     });
     TestBed.configureTestingModule({
       imports: [MarketingCalendarComponent],
-      providers: [
-        { provide: EntityService, useValue: entities },
-        {
-          provide: LangService,
-          useValue: { translate: (k: string) => k, current: signal('en'), intlLocale: () => 'en-GB' },
-        },
-      ],
+      providers: [...pageProviders({ get: vi.fn(() => of({ items: [] })) }), { provide: EntityService, useValue: entities }],
     });
   });
 
-  function render() {
+  function render(month = '2026-03') {
     const fixture = TestBed.createComponent(MarketingCalendarComponent);
-    fixture.componentInstance.year.set(2026);
-    fixture.componentInstance.month.set(3);
-    fixture.componentInstance.shift(0);
+    fixture.componentInstance.month.set(month);
     fixture.detectChanges();
-    return fixture;
+    return { fixture, el: fixture.nativeElement as HTMLElement };
   }
 
   it('shows the month and the budget without the finance pack', () => {
-    const fixture = render();
-    const el: HTMLElement = fixture.nativeElement;
-    expect(el.querySelector('[data-testid="mc-month"]')?.textContent).toContain('March 2026');
-    expect(el.querySelectorAll('[data-testid="mc-entry"]').length).toBe(3);
-    expect(el.querySelector('[data-campaign="c1"] [data-remaining]')?.textContent).toContain('10,000');
+    const { el } = render();
+    expect(el.querySelector('[data-testid="period-name"]')?.textContent).toContain('March 2026');
+    expect(el.querySelector('[data-day="2026-03-10"] [data-entry="e1"]')?.textContent).toContain('Expo');
+    expect(el.querySelector('[data-day="2026-03-02"] a')?.getAttribute('href')).toBe('/xrm/entity/campaign/form?id=c1');
+    expect(el.querySelectorAll('[data-entry]').length).toBe(3);
+    expect(el.querySelector('[data-testid="mc-budget"] tbody tr')?.textContent).toContain('10,000');
+  });
+
+  // regression: a month with nothing in it was one line of text instead of a calendar.
+  it('draws the month also when nothing is planned', () => {
+    const { el } = render('2026-05');
+    expect(el.querySelectorAll('[data-day]').length).toBe(42);
+    expect(el.querySelector('[data-testid="month-empty"]')).not.toBeNull();
   });
 
   it('asks for the next month', () => {
-    const fixture = render();
-    (fixture.nativeElement.querySelector('[data-testid="mc-next"]') as HTMLButtonElement).click();
+    const { fixture, el } = render();
+    el.querySelector<HTMLButtonElement>('[data-testid="period-on"]')!.click();
     fixture.detectChanges();
-    expect(entities.list).toHaveBeenLastCalledWith('budget_line', expect.anything());
     const campaignCalls = entities.list.mock.calls.filter(c => c[0] === 'campaign');
     expect(campaignCalls.at(-1)?.[1].filters[0]).toEqual({ field: 'start_date', op: 'lte', value: '2026-04-30' });
   });

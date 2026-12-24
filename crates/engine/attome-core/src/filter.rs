@@ -33,6 +33,7 @@
 //! family at all) and is not migrated onto this compiler; see that module's
 //! own doc comment.
 
+use attome_server::security::SecurityContext;
 use attome_types::AppError;
 use serde_json::Value;
 use utoipa::ToSchema;
@@ -436,16 +437,113 @@ pub struct DynamicValues {
     pub today: chrono::NaiveDate,
 }
 
-/// The most days `@last_n_days(n)` reaches back.
+impl DynamicValues {
+    /// What they stand for when `ctx` asks now.
+    pub fn of(ctx: &SecurityContext) -> Self {
+        Self {
+            user_id: ctx.user_id,
+            team_ids: ctx.team_ids.clone(),
+            unit_ids: ctx.accessible_org_ids.clone(),
+            today: chrono::Utc::now().date_naive(),
+        }
+    }
+}
+
+/// The fields of one record type as a filter may name them: the attributes
+/// the caller may read, and the columns every table carries (`created_at`,
+/// `owner_ref`). An export and a bulk edit read a list's filters through it,
+/// so they select the records the list shows.
+#[derive(Debug)]
+pub struct RecordFilters<'a> {
+    /// The record type's logical name.
+    pub entity: &'a str,
+    pub user_id: uuid::Uuid,
+    pub attrs: &'a [AttrInfo],
+    /// The names of the attributes the caller may read.
+    pub readable: &'a std::collections::HashSet<&'a str>,
+}
+
+impl RecordFilters<'_> {
+    fn attr(&self, field: &str) -> Option<&AttrInfo> {
+        self.attrs.iter().find(|a| a.logicalname == field)
+    }
+
+    /// Every filter as a condition, dynamic values replaced, with the values
+    /// to bind from `$first` on.
+    pub fn compile(
+        &self,
+        filters: &[Filter],
+        dynamic: &DynamicValues,
+        first: usize,
+    ) -> Result<(Vec<String>, Vec<Bind>), AppError> {
+        let (mut conds, mut binds) = (Vec::new(), Vec::new());
+        for filter in filters {
+            for filter in expand_dynamic(filter, dynamic)? {
+                let (cond, new) = compile(&filter, self, first + binds.len())?;
+                conds.push(cond);
+                binds.extend(new);
+            }
+        }
+        Ok((conds, binds))
+    }
+}
+
+impl FilterSchema for RecordFilters<'_> {
+    fn cast(&self, field: &str) -> Result<&'static str, FieldCastError> {
+        match self.attr(field) {
+            Some(attr) if self.readable.contains(field) => cast_for_attr(attr),
+            // Never told apart from a field that does not exist.
+            Some(_) => Err(FieldCastError::Unknown),
+            None => crate::data_definition::system_column_type(field)
+                .ok_or(FieldCastError::Unknown)
+                .and_then(|t| parameter_cast(t.as_str()).ok_or(FieldCastError::UnsupportedType)),
+        }
+    }
+
+    fn is_multi_choice(&self, field: &str) -> bool {
+        self.attr(field).is_some_and(is_multi_choice_attr)
+    }
+
+    fn is_geolocation(&self, field: &str) -> bool {
+        self.attr(field).is_some_and(is_geolocation_attr)
+    }
+
+    fn tag_scope(&self) -> Option<TagScope> {
+        Some(TagScope {
+            entity: self.entity.to_owned(),
+            user_id: self.user_id,
+        })
+    }
+}
+
+/// The most days `@last_n_days(n)` reaches back, and `@next_n_days(n)` ahead.
 const MAX_DYNAMIC_DAYS: i64 = 3660;
+
+const LAST_N_DAYS: &str = "@last_n_days";
+const NEXT_N_DAYS: &str = "@next_n_days";
+
+/// `@last_n_days(n)` or `@next_n_days(n)` as its name and its number of days,
+/// which is absent when it is not a number from 1 to the most allowed. `None`
+/// for any other text.
+pub fn dynamic_days(value: &str) -> Option<(&'static str, Option<i64>)> {
+    [LAST_N_DAYS, NEXT_N_DAYS].into_iter().find_map(|name| {
+        let days = value
+            .strip_prefix(name)?
+            .strip_prefix('(')?
+            .strip_suffix(')')?;
+        let days = days.trim().parse::<i64>().ok();
+        Some((name, days.filter(|n| (1..=MAX_DYNAMIC_DAYS).contains(n))))
+    })
+}
 
 /// A13-T1: replaces a dynamic value with what it stands for, so a saved view
 /// such as "my open deals this month" works for every user. `@me` is the
 /// caller; `@my_team` and `@my_unit` the caller's teams and units (`eq`
-/// becomes `in`); `@today`, `@this_month` and `@last_n_days(n)` a date range
-/// in UTC, turned into bounds (`eq` becomes from the start to before the end;
-/// `gt`, `gte`, `lt`, `lte` compare with the matching edge). A value that is
-/// not exactly one of these, `@`-prefixed or not, is left as written.
+/// becomes `in`); `@today`, `@this_month`, `@last_n_days(n)` and
+/// `@next_n_days(n)` a date range in UTC, turned into bounds (`eq` becomes from
+/// the start to before the end; `gt`, `gte`, `lt`, `lte` compare with the
+/// matching edge). A value that is not exactly one of these, `@`-prefixed or
+/// not, is left as written.
 pub fn expand_dynamic(filter: &Filter, dynamic: &DynamicValues) -> Result<Vec<Filter>, AppError> {
     let Some(token) = filter.value.as_ref().and_then(Value::as_str).map(str::trim) else {
         return Ok(vec![filter.clone()]);
@@ -501,18 +599,17 @@ pub fn expand_dynamic(filter: &Filter, dynamic: &DynamicValues) -> Result<Vec<Fi
                 .unwrap_or(start + chrono::Duration::days(31));
             (start, end)
         }
-        other => match other
-            .strip_prefix("@last_n_days(")
-            .and_then(|rest| rest.strip_suffix(')'))
-            .map(|n| n.trim().parse::<i64>())
-        {
-            Some(Ok(n)) if (1..=MAX_DYNAMIC_DAYS).contains(&n) => (
-                dynamic.today - chrono::Duration::days(n),
-                dynamic.today + chrono::Duration::days(1),
-            ),
-            Some(_) => {
+        other => match dynamic_days(other) {
+            Some((name, Some(n))) => {
+                let (back, ahead) = if name == LAST_N_DAYS { (n, 0) } else { (0, n) };
+                (
+                    dynamic.today - chrono::Duration::days(back),
+                    dynamic.today + chrono::Duration::days(ahead + 1),
+                )
+            }
+            Some((name, None)) => {
                 return Err(AppError::Validation(format!(
-                    "{}: @last_n_days takes 1 to {MAX_DYNAMIC_DAYS}",
+                    "{}: {name} takes 1 to {MAX_DYNAMIC_DAYS}",
                     filter.field
                 )));
             }
@@ -870,6 +967,22 @@ mod tests {
         .unwrap();
         assert_eq!(recent[0].value, Some(Value::String("2026-10-08".into())));
 
+        let coming = expand_dynamic(
+            &text_filter("close_date", "eq", "@next_n_days(6)"),
+            &dynamic(),
+        )
+        .unwrap();
+        assert_eq!(
+            coming
+                .iter()
+                .map(|f| (f.op.as_str(), f.value.clone()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("gte", Some(Value::String("2026-10-15".into()))),
+                ("lt", Some(Value::String("2026-10-22".into()))),
+            ]
+        );
+
         let today = expand_dynamic(&text_filter("due", "lte", "@today"), &dynamic()).unwrap();
         assert_eq!(
             (today[0].op.as_str(), today[0].value.clone()),
@@ -888,6 +1001,13 @@ mod tests {
         assert!(
             expand_dynamic(
                 &text_filter("created_at", "gte", "@last_n_days(0)"),
+                &dynamic()
+            )
+            .is_err()
+        );
+        assert!(
+            expand_dynamic(
+                &text_filter("created_at", "lte", "@next_n_days(soon)"),
                 &dynamic()
             )
             .is_err()
@@ -1273,6 +1393,45 @@ mod tests {
             12,
             Some(serde_json::json!({"multi": true}))
         )));
+    }
+
+    // regression: an export or a bulk edit of "my records with this tag"
+    // was refused, or compared the owner with the text "@me".
+    #[test]
+    fn a_record_types_filters_take_what_a_list_takes() {
+        let readable = std::collections::HashSet::new();
+        let fields = RecordFilters {
+            entity: "account",
+            user_id: uuid::Uuid::from_u128(7),
+            attrs: &[],
+            readable: &readable,
+        };
+        let tag = uuid::Uuid::now_v7().to_string();
+        let (conds, binds) = fields
+            .compile(
+                &[
+                    text_filter("owner_ref", "eq", "@me"),
+                    text_filter("created_at", "eq", "@this_month"),
+                    text_filter("id", "tagged", &tag),
+                ],
+                &dynamic(),
+                3,
+            )
+            .unwrap();
+        assert_eq!(conds.len(), 4);
+        assert_eq!(conds[0], "\"owner_ref\" = $3::uuid");
+        assert_eq!(conds[1], "\"created_at\" >= $4::timestamptz");
+        assert_eq!(conds[2], "\"created_at\" < $5::timestamptz");
+        assert!(conds[3].contains("l.entity = $6"), "{}", conds[3]);
+        assert_eq!(binds[0], uuid::Uuid::from_u128(7).to_string());
+        assert_eq!(binds[3], "account");
+
+        // negative: a field the type does not have is refused.
+        assert!(
+            fields
+                .compile(&[text_filter("salary", "eq", "1")], &dynamic(), 1)
+                .is_err()
+        );
     }
 }
 

@@ -76,7 +76,7 @@
             {
               "do": "navigate",
               "on": "select",
-              "target": "/xrm/activity/{id}"
+              "target": "/xrm/entity/activity/form?id={id}"
             }
           ],
           "id": "open_list",

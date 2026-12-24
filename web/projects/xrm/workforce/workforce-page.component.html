@@ -1,157 +1,179 @@
-<section class="wf-page" data-testid="workforce-page">
-  <header class="wf-head">
-    <h2 class="wf-title">{{ 'xrm.workforce.title' | translate }}</h2>
-    <label class="wf-field">
-      <span>{{ 'xrm.workforce.group' | translate }}</span>
-      <select [value]="group()" (change)="pickGroup($any($event.target).value)" data-testid="workforce-group">
-        @for (g of groups(); track g.id) { <option [value]="g.id">{{ g.label }}</option> }
-      </select>
-    </label>
-  </header>
+<div class="page-stack" data-testid="workforce-page">
+  <base-page-header [heading]="'xrm.workforce.title' | translate" />
 
-  <nav class="wf-tabs" role="tablist">
+  @if (missing()) {
+    <xrm-app-missing />
+  } @else {
+
+  <div class="filter-bar">
+    <label for="workforce-group">{{ 'xrm.workforce.group' | translate }}</label>
+    <select id="workforce-group" [disabled]="!groups().length" (change)="pickGroup($any($event.target).value)" data-testid="workforce-group">
+      @for (g of groups(); track g.id) { <option [value]="g.id" [selected]="g.id === shownGroup()">{{ g.label }}</option> }
+      @empty { <option value="">{{ 'xrm.workforce.noGroups' | translate }}</option> }
+    </select>
+  </div>
+
+  <div role="tablist" [attr.aria-label]="'xrm.workforce.title' | translate">
     @for (t of tabs; track t) {
-      <button type="button" role="tab" class="wf-tab" [class.wf-active]="tab() === t"
-              [attr.aria-selected]="tab() === t" (click)="pickTab(t)">{{ tabKey(t) | translate }}</button>
+      <button type="button" role="tab" [attr.aria-selected]="shownTab() === t" (click)="pickTab(t)">{{ tabKey(t) | translate }}</button>
     }
-  </nav>
+  </div>
 
   @if (error(); as message) {
-    <p class="wf-error" role="alert" data-testid="workforce-error">{{ message }}</p>
+    <p class="notice" data-tone="danger" role="alert" data-testid="workforce-error"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
   }
   @if (notice(); as message) {
-    <p class="wf-note" role="status">{{ message }}</p>
+    <p class="notice" data-tone="good" role="status"><i class="las la-check" aria-hidden="true"></i>{{ message }}</p>
   }
 
-  @switch (tab()) {
+  @switch (shownTab()) {
     @case ('schedules') {
-      <div class="wf-bar">
-        <label class="wf-field">
-          <span>{{ 'xrm.workforce.from' | translate }}</span>
-          <input type="date" [value]="buildFrom()" (input)="buildFrom.set($any($event.target).value)" />
-        </label>
-        <label class="wf-field">
-          <span>{{ 'xrm.workforce.to' | translate }}</span>
-          <input type="date" [value]="buildTo()" (input)="buildTo.set($any($event.target).value)" />
-        </label>
-        <button type="button" class="wf-btn" (click)="build()" [disabled]="busy()">{{ 'xrm.workforce.build' | translate }}</button>
-      </div>
+      <form class="filter-bar" (submit)="$event.preventDefault(); build()">
+        <label for="workforce-from">{{ 'xrm.workforce.from' | translate }}</label>
+        <input id="workforce-from" type="date" [value]="buildFrom()" (input)="buildFrom.set($any($event.target).value)" />
+        <label for="workforce-to">{{ 'xrm.workforce.to' | translate }}</label>
+        <input id="workforce-to" type="date" [value]="buildTo()" (input)="buildTo.set($any($event.target).value)" />
+        <button type="submit" class="btn" [disabled]="busy() || !shownGroup()">{{ 'xrm.workforce.build' | translate }}</button>
+      </form>
 
-      <ul class="wf-list">
-        @for (s of schedules(); track s.id) {
-          <li>
-            <button type="button" class="wf-link" (click)="open(s.id)" [attr.data-schedule]="s.id">
-              {{ s.period_from | localDate: { dateStyle: 'medium', timeZone: 'UTC' } : 'both' }}
-              <span aria-hidden="true">–</span>
-              {{ s.period_to | localDate: { dateStyle: 'medium', timeZone: 'UTC' } : 'both' }}
-              <span class="wf-status">{{ s.status }}</span>
-            </button>
-          </li>
-        } @empty {
-          <li class="wf-note">{{ 'xrm.workforce.noSchedules' | translate }}</li>
-        }
-      </ul>
+      @if (schedules().length) {
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">{{ 'xrm.workforce.period' | translate }}</th><th scope="col">{{ 'xrm.workforce.status' | translate }}</th></tr></thead>
+            <tbody>
+              @for (s of schedules(); track s.id) {
+                <tr [class.editing]="detail()?.id === s.id">
+                  <td><button type="button" class="btn-link" (click)="open(s.id)" [attr.data-schedule]="s.id">{{ s.period_from | day }} – {{ s.period_to | day }}</button></td>
+                  <td><base-status [state]="s.status" /></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <base-message kind="empty" icon="las la-calendar" [heading]="'xrm.workforce.noSchedules' | translate" [text]="'xrm.workforce.noSchedulesHint' | translate" />
+      }
 
       @if (detail(); as d) {
-        @if (isDraft()) {
-          <div class="wf-bar">
-            @if (confirmPublish()) {
-              <span>{{ 'xrm.workforce.confirmPublish' | translate }}</span>
+        <section class="card">
+          <header class="section-header">
+            <h2>{{ d.period_from | day }} – {{ d.period_to | day }}</h2>
+            @if (isDraft()) {
+              <button type="button" class="btn btn-primary" (click)="confirmPublish.set(true)" [disabled]="busy()" data-testid="workforce-publish">{{ 'xrm.workforce.publish' | translate }}</button>
             }
-            <button type="button" class="wf-btn wf-primary" (click)="publish()" [disabled]="busy()"
-                    data-testid="workforce-publish">
-              {{ (confirmPublish() ? 'xrm.workforce.publishConfirm' : 'xrm.workforce.publish') | translate }}
-            </button>
-          </div>
-        }
-        <xrm-workforce-schedule-grid [schedule]="d" [users]="users()" (selectAssignment)="edit($event)" />
-        @if (editing(); as a) {
-          <aside class="wf-panel" data-testid="workforce-edit">
-            <h4>{{ 'xrm.workforce.editTitle' | translate }}</h4>
-            <p>{{ a.start_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}</p>
-            <label class="wf-field">
-              <span>{{ 'xrm.workforce.person' | translate }}</span>
-              <select [value]="moveTo()" (change)="moveTo.set($any($event.target).value)">
-                @for (u of users(); track u.id) { <option [value]="u.id">{{ u.label }}</option> }
-              </select>
-            </label>
-            <div class="wf-bar">
-              <button type="button" class="wf-btn wf-primary" (click)="saveMove()" [disabled]="busy()">{{ 'xrm.workforce.save' | translate }}</button>
-              <button type="button" class="wf-btn" (click)="editing.set(null)">{{ 'xrm.workforce.cancel' | translate }}</button>
-            </div>
-          </aside>
-        }
+          </header>
+          <xrm-workforce-schedule-grid [schedule]="d" [users]="users()" (selectAssignment)="edit($event)" />
+        </section>
       }
     }
     @case ('swaps') {
-      <ul class="wf-list" data-testid="workforce-swaps">
-        @for (s of swaps(); track s.id) {
-          <li class="wf-row">
-            <span>{{ userName(s.to_user_ref) }}</span>
-            <span class="wf-status">{{ s.status }}</span>
-            <button type="button" class="wf-btn wf-primary" (click)="decide(s, true)" [disabled]="busy()">{{ 'xrm.workforce.approve' | translate }}</button>
-            <button type="button" class="wf-btn" (click)="decide(s, false)" [disabled]="busy()">{{ 'xrm.workforce.reject' | translate }}</button>
-          </li>
-        } @empty {
-          <li class="wf-note">{{ 'xrm.workforce.noSwaps' | translate }}</li>
-        }
-      </ul>
+      @if (swaps().length) {
+        <div class="table-wrap" data-testid="workforce-swaps">
+          <table>
+            <thead><tr><th scope="col">{{ 'xrm.workforce.person' | translate }}</th><th scope="col">{{ 'xrm.workforce.status' | translate }}</th><th scope="col"><span class="visually-hidden">{{ 'xrm.workforce.approve' | translate }}</span></th></tr></thead>
+            <tbody>
+              @for (s of swaps(); track s.id) {
+                <tr>
+                  <td>{{ userName(s.to_user_ref) }}</td>
+                  <td><base-status [state]="s.status" /></td>
+                  <td class="actions">
+                    <button type="button" class="btn btn-sm" (click)="decide(s, false)" [disabled]="busy()">{{ 'xrm.workforce.reject' | translate }}</button>
+                    <button type="button" class="btn btn-sm" (click)="decide(s, true)" [disabled]="busy()">{{ 'xrm.workforce.approve' | translate }}</button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <base-message kind="empty" icon="las la-exchange-alt" [heading]="'xrm.workforce.noSwaps' | translate" />
+      }
     }
     @case ('intraday') {
-      <ul class="wf-list" data-testid="workforce-proposals">
-        @for (o of proposals(); track o.id) {
-          <li class="wf-row">
-            <span>{{ o.kind }}</span>
-            <span>{{ o.start_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}</span>
-            <span>{{ o.reason }}</span>
-            <button type="button" class="wf-btn wf-primary" (click)="send(o)" [disabled]="busy()">{{ 'xrm.workforce.send' | translate }}</button>
-          </li>
-        } @empty {
-          <li class="wf-note">{{ 'xrm.workforce.noProposals' | translate }}</li>
-        }
-      </ul>
+      @if (proposals().length) {
+        <div class="table-wrap" data-testid="workforce-proposals">
+          <table>
+            <thead><tr><th scope="col">{{ 'xrm.workforce.what' | translate }}</th><th scope="col">{{ 'xrm.workforce.from' | translate }}</th><th scope="col">{{ 'xrm.workforce.why' | translate }}</th><th scope="col"><span class="visually-hidden">{{ 'xrm.workforce.send' | translate }}</span></th></tr></thead>
+            <tbody>
+              @for (o of proposals(); track o.id) {
+                <tr>
+                  <td>{{ (o.kind === 'vto' ? 'xrm.workforce.me.vto' : 'xrm.workforce.me.overtime') | translate }}</td>
+                  <td class="nowrap">{{ o.start_at | moment }}</td>
+                  <td>{{ o.reason || '—' }}</td>
+                  <td class="actions"><button type="button" class="btn btn-sm" (click)="send(o)" [disabled]="busy()">{{ 'xrm.workforce.send' | translate }}</button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <base-message kind="empty" icon="las la-clock" [heading]="'xrm.workforce.noProposals' | translate" />
+      }
     }
     @case ('adherence') {
-      <p class="wf-note">{{ 'xrm.workforce.inAdherence' | translate: { count: inAdherence(), total: live().length } }}</p>
-      <table class="wf-table" data-testid="workforce-live">
-        <thead>
-          <tr>
-            <th scope="col">{{ 'xrm.workforce.person' | translate }}</th>
-            <th scope="col">{{ 'xrm.workforce.scheduled' | translate }}</th>
-            <th scope="col">{{ 'xrm.workforce.actual' | translate }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (r of live(); track r.user_id) {
-            <tr [class.wf-out]="!r.in_adherence">
-              <td>{{ userName(r.user_id) }}</td>
-              <td>{{ r.scheduled }}</td>
-              <td>{{ r.actual }}</td>
-            </tr>
-          }
-        </tbody>
-      </table>
+      @if (live().length) {
+        <p class="page-lead">{{ 'xrm.workforce.inAdherence' | translate: { count: inAdherence(), total: live().length } }}</p>
+        <div class="table-wrap">
+          <table data-testid="workforce-live">
+            <thead><tr><th scope="col">{{ 'xrm.workforce.person' | translate }}</th><th scope="col">{{ 'xrm.workforce.scheduled' | translate }}</th><th scope="col">{{ 'xrm.workforce.actual' | translate }}</th></tr></thead>
+            <tbody>
+              @for (r of live(); track r.user_id) {
+                <tr>
+                  <td>{{ userName(r.user_id) }}</td>
+                  <td>{{ r.scheduled }}</td>
+                  <td><base-status [tone]="r.in_adherence ? 'good' : 'danger'" [label]="r.actual" /></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <base-message kind="empty" icon="las la-user-clock" [heading]="'xrm.workforce.nobodyNow' | translate" />
+      }
     }
     @case ('kpis') {
-      <table class="wf-table" data-testid="workforce-kpis">
-        <thead>
-          <tr>
-            <th scope="col">{{ 'xrm.workforce.kpiName' | translate }}</th>
-            <th scope="col">{{ 'xrm.workforce.kpiValue' | translate }}</th>
-            <th scope="col">{{ 'xrm.workforce.kpiTarget' | translate }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (k of kpis(); track k.key) {
-            <tr [attr.data-kpi]="k.key">
-              <td><a [href]="k.drill">{{ kpiKey(k.key) | translate }}</a></td>
-              <td>{{ kpiText(k) }}</td>
-              <td>{{ k.target ?? '' }}</td>
-            </tr>
-          }
-        </tbody>
-      </table>
-      @if (!kpis().length) { <p class="wf-note">{{ 'xrm.workforce.noKpis' | translate }}</p> }
+      @if (kpis().length) {
+        <div class="table-wrap">
+          <table data-testid="workforce-kpis">
+            <thead><tr><th scope="col">{{ 'xrm.workforce.kpiName' | translate }}</th><th scope="col" class="num">{{ 'xrm.workforce.kpiValue' | translate }}</th><th scope="col" class="num">{{ 'xrm.workforce.kpiTarget' | translate }}</th></tr></thead>
+            <tbody>
+              @for (k of kpis(); track k.key) {
+                <tr [attr.data-kpi]="k.key">
+                  <td>
+                    @if (tabOf(k.drill); as goal) { <button type="button" class="btn-link" (click)="pickTab(goal)">{{ kpiKey(k.key) | translate }}</button> }
+                    @else { {{ kpiKey(k.key) | translate }} }
+                  </td>
+                  <td class="num">{{ kpiText(k) }}</td>
+                  <td class="num">{{ k.target === null ? '—' : k.target + '%' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <base-message kind="empty" icon="las la-chart-line" [heading]="'xrm.workforce.noKpis' | translate" />
+      }
     }
   }
-</section>
+  }
+</div>
+
+<base-modal [open]="confirmPublish()" [heading]="'xrm.workforce.publishTitle' | translate" [lead]="'xrm.workforce.confirmPublish' | translate" (closed)="confirmPublish.set(false)">
+  <ng-container modalActions>
+    <button type="button" class="btn" (click)="confirmPublish.set(false)">{{ 'xrm.workforce.cancel' | translate }}</button>
+    <button type="button" class="btn btn-primary" data-testid="workforce-publish-confirm" [disabled]="busy()" (click)="publish()">{{ 'xrm.workforce.publish' | translate }}</button>
+  </ng-container>
+</base-modal>
+
+<base-modal [open]="editing() !== null" [heading]="'xrm.workforce.editTitle' | translate" [lead]="editing()?.start_at | moment" testId="workforce-edit" (closed)="editing.set(null)">
+  <div class="field">
+    <label for="workforce-person">{{ 'xrm.workforce.person' | translate }}</label>
+    <select id="workforce-person" (change)="moveTo.set($any($event.target).value)">
+      @for (u of users(); track u.id) { <option [value]="u.id" [selected]="u.id === moveTo()">{{ u.label }}</option> }
+    </select>
+  </div>
+  <ng-container modalActions>
+    <button type="button" class="btn" (click)="editing.set(null)">{{ 'xrm.workforce.cancel' | translate }}</button>
+    <button type="button" class="btn btn-primary" (click)="saveMove()" [disabled]="busy()">{{ 'xrm.workforce.save' | translate }}</button>
+  </ng-container>
+</base-modal>

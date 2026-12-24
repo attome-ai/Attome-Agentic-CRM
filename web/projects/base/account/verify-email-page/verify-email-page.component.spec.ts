@@ -1,9 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { VerifyEmailPageComponent } from './verify-email-page.component';
-import { AuthService, ATTOME_CONFIG, provideAttomeI18n, LangService } from '@attome/base';
+import { AuthService, ATTOME_CONFIG, BrandService, provideAttomeI18n, LangService } from '@attome/base';
 import type { ApiError } from '@attome/base';
 
 /**
@@ -26,6 +26,7 @@ describe('VerifyEmailPageComponent', () => {
     const confirmEmailVerification = options.error
       ? () => throwError(() => options.error)
       : () => of({ ok: true });
+    const requestEmailVerification = vi.fn(() => of({ ok: true }));
 
     TestBed.configureTestingModule({
       imports: [VerifyEmailPageComponent],
@@ -33,7 +34,8 @@ describe('VerifyEmailPageComponent', () => {
         { provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } },
         provideAttomeI18n(),
         provideRouter([]),
-        { provide: AuthService, useValue: { confirmEmailVerification } },
+        { provide: AuthService, useValue: { confirmEmailVerification, requestEmailVerification } },
+        { provide: BrandService, useValue: { current: () => null } },
         {
           provide: ActivatedRoute,
           useValue: {
@@ -48,6 +50,7 @@ describe('VerifyEmailPageComponent', () => {
     const lang = TestBed.inject(LangService);
     return {
       lang,
+      requestEmailVerification,
       create: () => {
         const fixture = TestBed.createComponent(VerifyEmailPageComponent);
         fixture.detectChanges();
@@ -68,7 +71,7 @@ describe('VerifyEmailPageComponent', () => {
     expect(component.done()).toBe(false);
     expect(component.error()).toBe(component.lang.translate('verifyEmail.invalidLink'));
 
-    const banner = fixture.nativeElement.querySelector('.error-banner') as HTMLElement;
+    const banner = fixture.nativeElement.querySelector('[data-testid="verify-error"]') as HTMLElement;
     expect(banner.getAttribute('role')).toBe('alert');
     expect(banner.getAttribute('tabindex')).toBe('-1');
     expect(document.activeElement).toBe(banner);
@@ -106,5 +109,29 @@ describe('VerifyEmailPageComponent', () => {
 
     expect(component.error()).toBe(lang.translate('errors.unknown'));
     expect(component.error()).not.toBe(NETWORK.message);
+  });
+
+  it('sends a new link when the one in the URL is no good, and never says whether the address is known', async () => {
+    const { create, requestEmailVerification } = setUp({ token: 'tok', error: INVALID });
+    const { fixture, component } = create();
+    await settle();
+    fixture.detectChanges();
+
+    const box = fixture.nativeElement.querySelector('#ve-email') as HTMLInputElement;
+    box.value = ' new.person@example.com ';
+    box.dispatchEvent(new Event('input'));
+    fixture.nativeElement.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+
+    expect(requestEmailVerification).toHaveBeenCalledWith({ email: 'new.person@example.com' });
+    expect(fixture.nativeElement.querySelector('.page-lead').textContent).toContain(component.lang.translate('verifyEmail.sentBody'));
+  });
+
+  it('offers no new link when the server could not be reached', async () => {
+    const { create } = setUp({ token: 'tok', error: NETWORK });
+    const { fixture } = create();
+    await settle();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('#ve-email')).toBeNull();
   });
 });

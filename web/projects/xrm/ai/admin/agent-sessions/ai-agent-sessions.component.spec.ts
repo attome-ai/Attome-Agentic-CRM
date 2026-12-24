@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LangService } from '@attome/base';
+import { pageProviders } from '../../../testing/page-providers';
 import { AiAgentSessionsComponent } from './ai-agent-sessions.component';
 import { AdminAiService } from '../../services/admin-ai.service';
 import type { AgentSessionSummary } from '../../services/admin-ai.service';
@@ -37,6 +37,7 @@ describe('AiAgentSessionsComponent — retrieval mode', () => {
     await TestBed.configureTestingModule({
       imports: [AiAgentSessionsComponent],
       providers: [
+        ...pageProviders({}),
         {
           provide: AdminAiService,
           useValue: {
@@ -82,7 +83,6 @@ describe('AiAgentSessionsComponent — retrieval mode', () => {
           },
         },
         { provide: AiActionsService, useValue: { invoke: vi.fn() } },
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(AiAgentSessionsComponent);

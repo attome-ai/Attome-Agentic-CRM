@@ -1,6 +1,8 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { LangService, VersionConflictState } from '@attome/base';
+import { LangService, SdkService, VersionConflictState } from '@attome/base';
+import type { FieldSchema } from '@attome/xrm';
+import { of } from 'rxjs';
 import { describe, expect, it } from 'vitest';
 
 import { ConflictChoices, ConflictDialogComponent } from './conflict-dialog.component';
@@ -21,6 +23,7 @@ describe('ConflictDialogComponent (A16-T3)', () => {
     TestBed.configureTestingModule({
       imports: [ConflictDialogComponent],
       providers: [
+        { provide: SdkService, useValue: { post: () => of({ names: [], types: {} }) } },
         {
           provide: LangService,
           useValue: {
@@ -35,20 +38,24 @@ describe('ConflictDialogComponent (A16-T3)', () => {
     const fixture = TestBed.createComponent(ConflictDialogComponent);
     fixture.componentRef.setInput('details', details);
     fixture.componentRef.setInput('mine', { amount: 125000, stage: 'Proposal', title: 'typed, not in conflict' });
-    fixture.componentRef.setInput('labelOf', (name: string) => `Label ${name}`);
+    fixture.componentRef.setInput('fields', [
+      { name: 'amount', display_name: 'Value', field_type: 'number', options: null },
+      { name: 'stage', display_name: 'Stage', field_type: 'choice', options: { option_labels: { Proposal: 'Offer sent' } } },
+    ] as unknown as FieldSchema[]);
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
     return { fixture, root, dialog: fixture.componentInstance };
   }
 
-  it('lists each changed attribute with your value and theirs', () => {
+  it('lists each changed field by its name, with your value and theirs in words', () => {
     const { root } = setUp();
     const rows = root.querySelectorAll('[data-conflict-row]');
     expect(rows.length).toBe(2);
     const amount = root.querySelector('[data-conflict-row="amount"]') as HTMLElement;
-    expect(amount.textContent).toContain('Label amount');
-    expect(amount.textContent).toContain('125000');
-    expect(amount.textContent).toContain('120000');
+    expect(amount.textContent).toContain('Value');
+    expect(amount.textContent).toContain('125,000');
+    expect(amount.textContent).toContain('120,000');
+    expect(root.querySelector('[data-conflict-row="stage"]')?.textContent).toContain('Offer sent');
     expect(root.querySelector('[data-conflict-hidden]')).not.toBeNull();
   });
 

@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal } from '@angular/core';
-import { ApiError, SdkService, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
+import { isEmptyFieldValue } from '@attome/xrm/core/entity/rules';
 
 /** One stage of a stage process (`attome_model::kinds::stage_process`). */
 export interface ProcessStage {
@@ -21,22 +22,15 @@ export interface StageProcessView {
 
 /** The required attributes of `stage` that `values` leaves empty. */
 export function missingFor(stage: ProcessStage, values: Readonly<Record<string, unknown>>): string[] {
-  return (stage.required ?? []).filter(attribute => {
-    const value = values[attribute];
-    return value === null || value === undefined
-      || (typeof value === 'string' && value.trim() === '')
-      || (Array.isArray(value) && value.length === 0);
-  });
+  return (stage.required ?? []).filter(attribute => isEmptyFieldValue(values[attribute]));
 }
 
 /**
- * The stage bar on a record form (roadmap M7-T2): the entity's stages in
- * order with the current one marked, the current stage's checklist, and a
- * button for each stage it may move to next. A stage whose required
- * attributes are still empty names them and cannot be chosen; choosing one
- * sets the form's stage, and saving the form makes the move, which the
- * server checks again. Renders nothing for an entity without a published
- * stage process.
+ * The stage path under a record's name (roadmap M7-T2): the entity's stages
+ * from first to last, those behind it ticked and the present one marked. A
+ * stage the record may move to next is a button; one that still needs a field
+ * says which. Choosing one moves the record, which the server checks again.
+ * Draws nothing for an entity without a published stage process.
  */
 @Component({
   selector: 'xrm-stage-bar',
@@ -44,64 +38,75 @@ export function missingFor(stage: ProcessStage, values: Readonly<Record<string, 
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [TranslatePipe],
   template: `
-    @if (process(); as p) {
-      <nav class="sb" [attr.aria-label]="'stageBar.label' | translate">
-        <ol class="sb-stages">
-          @for (s of p.stages; track s.code) {
-            <li class="sb-stage" [class.sb-current]="s.code === current()" [class.sb-done]="isPast(s.code)"
-                [attr.aria-current]="s.code === current() ? 'step' : null" [attr.data-stage]="s.code">
-              {{ labelOf(s) }}
+    @if (process()) {
+      <nav [attr.aria-label]="'stageBar.label' | translate">
+        <ol>
+          @for (step of steps(); track step.code) {
+            <li [attr.data-stage]="step.code" [attr.data-step]="step.state" [attr.aria-current]="step.state === 'now' ? 'step' : null">
+              @if (step.open) {
+                <button type="button" [attr.data-next]="step.code" [disabled]="disabled() || step.missing.length > 0"
+                        [title]="'stageBar.moveTo' | translate: { stage: step.label }"
+                        [attr.aria-label]="'stageBar.moveTo' | translate: { stage: step.label }" (click)="choose.emit(step.code)">{{ step.label }}</button>
+              } @else {
+                <span>@if (step.state === 'done') { <i class="las la-check" aria-hidden="true"></i> }{{ step.label }}</span>
+              }
             </li>
           }
         </ol>
-        @if (currentStage(); as c) {
-          @if ((c.checklist ?? []).length > 0) {
-            <ul class="sb-checklist" [attr.aria-label]="'stageBar.checklist' | translate">
-              @for (item of c.checklist; track item) { <li dir="auto">{{ item }}</li> }
-            </ul>
-          }
-        }
-        <div class="sb-next">
-          @for (n of nextStages(); track n.stage.code) {
-            <div class="sb-option" [attr.data-next]="n.stage.code">
-              <button type="button" class="sb-move" [disabled]="n.missing.length > 0 || disabled()" (click)="choose.emit(n.stage.code)">
-                {{ 'stageBar.moveTo' | translate: { stage: labelOf(n.stage) } }}
-              </button>
-              @if (n.missing.length > 0) {
-                <span class="sb-missing">{{ 'stageBar.missing' | translate: { fields: n.missing.join(', ') } }}</span>
-              }
-            </div>
-          }
-        </div>
       </nav>
+      @if (!disabled()) {
+        @for (step of blocked(); track step.code) {
+          <p class="hint" [attr.data-missing]="step.code">{{ 'stageBar.missing' | translate: { stage: step.label, fields: step.missing.join(', ') } }}</p>
+        }
+        @if (checklist(); as items) {
+          <div class="hint">{{ 'stageBar.checklist' | translate }}
+            <ul>@for (item of items; track item) { <li dir="auto">{{ item }}</li> }</ul>
+          </div>
+        }
+      }
     }
-    @if (error(); as message) { <p class="sb-error" role="alert">{{ message }}</p> }
+    @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
   `,
-  styles: [`
-    :host { display: block; }
-    .sb { display: flex; flex-direction: column; gap: 0.375rem; margin-block: 0.5rem; }
-    .sb-stages { display: flex; flex-wrap: wrap; gap: 0.25rem; list-style: none; margin: 0; padding: 0; }
-    .sb-stage { padding-block: 0.25rem; padding-inline: 0.75rem; border: 1px solid var(--color-border);
-      border-radius: 999px; font-size: 0.8125rem; color: var(--color-text-secondary); }
-    .sb-done { color: inherit; }
-    .sb-current { font-weight: 600; color: inherit; border-color: currentColor; }
-    .sb-checklist { margin: 0; padding-inline-start: 1.25rem; font-size: 0.8125rem; }
-    .sb-next { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-    .sb-option { display: flex; flex-direction: column; gap: 0.125rem; }
-    .sb-missing { font-size: 0.75rem; color: var(--color-text-secondary); }
-    .sb-error { color: var(--color-danger); font-size: 0.8125rem; }
-  `],
+  styles: `
+    :host { display: flex; flex-direction: column; gap: .5rem; }
+    :host(:empty) { display: none; }
+    ol { display: flex; margin: 0; padding: 0; overflow-x: auto; list-style: none; }
+    ol > li { --point: .625rem; flex: 1 0 auto; margin-inline-end: calc(.1875rem - var(--point)); }
+    ol > li:last-child { margin-inline-end: 0; }
+    ol > li > * {
+      display: flex; align-items: center; justify-content: center; gap: .375rem;
+      inline-size: 100%; min-block-size: 2rem; padding: 0 1.375rem; border: 0; border-radius: 0;
+      background: var(--color-line); color: var(--color-text-secondary);
+      font-family: inherit; font-size: var(--text-label); font-weight: 600; white-space: nowrap;
+      clip-path: polygon(0 0, calc(100% - var(--point)) 0, 100% 50%, calc(100% - var(--point)) 100%, 0 100%, var(--point) 50%);
+    }
+    ol > li:first-child > * { clip-path: polygon(0 0, calc(100% - var(--point)) 0, 100% 50%, calc(100% - var(--point)) 100%, 0 100%); }
+    ol > li:last-child > * { clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, var(--point) 50%); }
+    :host-context([dir='rtl']) ol > li > * { clip-path: polygon(100% 0, var(--point) 0, 0 50%, var(--point) 100%, 100% 100%, calc(100% - var(--point)) 50%); }
+    :host-context([dir='rtl']) ol > li:first-child > * { clip-path: polygon(100% 0, var(--point) 0, 0 50%, var(--point) 100%, 100% 100%); }
+    :host-context([dir='rtl']) ol > li:last-child > * { clip-path: polygon(100% 0, 0 0, 0 100%, 100% 100%, calc(100% - var(--point)) 50%); }
+    [data-step='done'] > * { background: var(--color-accent-soft); color: var(--color-accent-hover); }
+    [data-step='now'] > * { background: var(--color-accent); color: var(--color-on-accent); }
+    button { cursor: pointer; }
+    button:hover:not(:disabled) { background: color-mix(in srgb, var(--color-accent) 22%, var(--color-bg-alt)); color: var(--color-accent-hover); }
+    button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -4px; }
+    button:disabled { cursor: not-allowed; opacity: 1; }
+    p, div { margin: 0; }
+    div > ul { margin: 0; padding-inline-start: 1.25rem; }
+    @media (max-width: 720px) { ol > li > * { min-block-size: 2.5rem; } }
+  `,
 })
 export class StageBarComponent {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
 
   readonly entityName = input.required<string>();
   /** The record's values as the form holds them now. */
   readonly values = input<Readonly<Record<string, unknown>>>({});
-  /** Arabic labels when the interface is in Arabic. */
-  readonly arabic = input(false);
+  /** What a field is called, for the ones a stage still needs. */
+  readonly labelOf = input<(field: string) => string>(field => field);
   readonly disabled = input(false);
-  /** A next stage was chosen; the form sets its stage and the save moves it. */
+  /** A next stage was chosen. */
   readonly choose = output<string>();
 
   readonly process = signal<StageProcessView | null>(null);
@@ -111,40 +116,37 @@ export class StageBarComponent {
     const stage = this.values()['stage'];
     return typeof stage === 'string' && stage ? stage : this.process()?.stages[0]?.code ?? null;
   });
-  readonly currentStage = computed(() => this.process()?.stages.find(s => s.code === this.current()) ?? null);
-  readonly nextStages = computed(() => {
-    const p = this.process();
-    const c = this.currentStage();
-    if (!p || !c) return [];
-    const values = this.values();
-    return (c.next ?? [])
-      .map(code => p.stages.find(s => s.code === code))
-      .filter((s): s is ProcessStage => !!s)
-      .map(stage => ({ stage, missing: missingFor(stage, values) }));
+
+  readonly steps = computed(() => {
+    const stages = this.process()?.stages ?? [];
+    const arabic = this.lang.current() === 'ar';
+    const at = stages.findIndex(stage => stage.code === this.current());
+    const next = stages[at]?.next ?? [];
+    return stages.map((stage, index) => ({
+      code: stage.code,
+      label: arabic && stage.label_ar ? stage.label_ar : stage.label_en,
+      state: index === at ? 'now' : index < at ? 'done' : 'ahead',
+      open: next.includes(stage.code) && index !== at,
+      missing: missingFor(stage, this.values()).map(this.labelOf()),
+    }));
+  });
+  readonly blocked = computed(() => this.steps().filter(step => step.open && step.missing.length > 0));
+  readonly checklist = computed(() => {
+    const items = this.process()?.stages.find(stage => stage.code === this.current())?.checklist ?? [];
+    return items.length ? items : null;
   });
 
   constructor() {
-    effect(() => {
-      const entity = this.entityName();
+    effect(onCleanup => {
       this.error.set(null);
-      this.sdk.get<StageProcessView>(`/api/v1/stage-processes/for/${encodeURIComponent(entity)}`).subscribe({
-        next: p => this.process.set(p),
+      const sub = this.sdk.get<StageProcessView>(`/api/v1/stage-processes/for/${encodeURIComponent(this.entityName())}`).subscribe({
+        next: process => this.process.set(process),
         error: (e: ApiError) => {
           this.process.set(null);
-          if (e.status !== 404) this.error.set(e.message);
+          if (e.status !== 404) this.error.set(this.lang.errorText(e));
         },
       });
+      onCleanup(() => sub.unsubscribe());
     });
-  }
-
-  labelOf(stage: ProcessStage): string {
-    return this.arabic() && stage.label_ar ? stage.label_ar : stage.label_en;
-  }
-
-  isPast(code: string): boolean {
-    const stages = this.process()?.stages ?? [];
-    const at = stages.findIndex(s => s.code === this.current());
-    const index = stages.findIndex(s => s.code === code);
-    return index >= 0 && at >= 0 && index < at;
   }
 }

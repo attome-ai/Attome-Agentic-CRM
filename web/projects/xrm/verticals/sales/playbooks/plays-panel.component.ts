@@ -59,7 +59,7 @@ export interface SalesPlay {
                 }
               </ol>
             } @else {
-              <p class="pp-muted">{{ 'plays.noSteps' | translate }}</p>
+              <p class="muted">{{ 'plays.noSteps' | translate }}</p>
             }
           </article>
         }
@@ -70,17 +70,17 @@ export interface SalesPlay {
     :host { display: block; }
     .pp { display: flex; flex-direction: column; gap: 0.75rem; padding-block: 0.75rem;
       border-block-start: 1px solid var(--color-border); }
-    .pp h3 { margin-block: 0; font-size: 1rem; }
-    .pp h4 { margin-block: 0 0.375rem; font-size: 0.875rem; }
+    .pp h3 { margin-block: 0; font-size: var(--text-section); }
+    .pp h4 { margin-block: 0 0.375rem; font-size: var(--text-body); }
     .pp-play { padding-block: 0.5rem; padding-inline: 0.75rem; border: 1px solid var(--color-border);
-      border-radius: 0.5rem; }
+      border-radius: var(--radius); }
     .pp-steps { margin: 0; padding-inline-start: 1.25rem; display: flex; flex-direction: column; gap: 0.5rem; }
     .pp-step-head { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; }
     .pp-step-head small { color: var(--color-text-secondary); }
-    .pp-kind { font-size: 0.75rem; padding-inline: 0.375rem; border-radius: 0.25rem;
+    .pp-kind { font-size: var(--text-note); padding-inline: 0.375rem; border-radius: 0.25rem;
       background: var(--color-bg-alt); }
     .pp-steps p { margin-block: 0.25rem 0; white-space: pre-wrap; color: var(--color-text-secondary); }
-    .pp-muted { color: var(--color-text-secondary); font-size: 0.8125rem; margin: 0; }
+    .pp-muted { color: var(--color-text-secondary); font-size: var(--text-label); margin: 0; }
   `],
 })
 export class PlaysPanelComponent {

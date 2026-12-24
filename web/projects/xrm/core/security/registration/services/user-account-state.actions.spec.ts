@@ -97,10 +97,10 @@ describe('user account-state selection actions', () => {
   it('calls the revoking security endpoints, not generic entity delete', () => {
     // The whole point of the override: generic DELETE would flip is_active
     // and leave the account's API keys authenticating.
-    deactivate.run('user-1').subscribe();
+    deactivate.run('user-1', null).subscribe();
     expect(post).toHaveBeenCalledWith('/api/v1/admin/security/users/user-1/disable', {});
 
-    activate.run('user-2').subscribe();
+    activate.run('user-2', null).subscribe();
     expect(post).toHaveBeenCalledWith('/api/v1/admin/security/users/user-2/enable', {});
   });
 
@@ -113,7 +113,7 @@ describe('user account-state selection actions', () => {
       del.mockImplementation(() => { order.push('delete'); return of(undefined); });
       post.mockImplementation(() => { order.push('disable'); return of(undefined); });
 
-      remove.run('user-9').subscribe();
+      remove.run('user-9', null).subscribe();
 
       expect(order).toEqual(['delete', 'disable']);
       expect(del).toHaveBeenCalledWith('/api/v1/user_account/user-9');
@@ -127,7 +127,7 @@ describe('user account-state selection actions', () => {
       del.mockImplementation(() => throwError(() => new Error('restrict')));
       const onError = vi.fn();
 
-      remove.run('user-9').subscribe({ error: onError });
+      remove.run('user-9', null).subscribe({ error: onError });
 
       expect(onError).toHaveBeenCalled();
       expect(post).not.toHaveBeenCalled();
@@ -153,8 +153,8 @@ describe('user account-state selection actions', () => {
     });
 
     it('warns about the irreversible revocation in its confirm prompt', () => {
-      expect(remove.confirmKey).toBe('entityList.deleteUserConfirm');
-      expect(remove.style).toBe('danger');
+      expect(remove.confirmKey).toBe('userForm.bulk.deleteAsk');
+      expect(remove.danger).toBe(true);
     });
   });
 });

@@ -22,7 +22,7 @@
 }
 
 .gov-filters label {
-  font-size: 12px;
+  font-size: var(--text-note);
   font-weight: 500;
   color: var(--color-text-secondary);
 }
@@ -32,16 +32,16 @@
 .gov-actions select {
   padding: 6px 8px;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--color-bg);
   color: var(--color-text-primary);
-  font-size: 13px;
+  font-size: var(--text-label);
 }
 
 .gov-notice {
   min-block-size: 1.2em;
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: var(--text-label);
   color: var(--color-text-secondary);
 }
 
@@ -51,13 +51,13 @@
   justify-content: center;
   gap: 12px;
   margin-block-start: 16px;
-  font-size: 13px;
+  font-size: var(--text-label);
   color: var(--color-text-secondary);
 }
 
 .gov-muted {
   color: var(--color-text-secondary);
-  font-size: 13px;
+  font-size: var(--text-label);
 }
 
 @media (max-width: 720px) {

@@ -1,336 +1,412 @@
+import { Location, NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
-import { ApiError, SdkService, LangService, TranslatePipe } from '@attome/base';
-import { CanvasComponent, valueAt } from '@attome/xrm/canvas';
-import type { EditCommand } from '@attome/xrm/canvas';
-import { ModelService } from '@attome/xrm/model';
-import type { ObjectSummary } from '@attome/xrm/model';
+import { RouterLink } from '@angular/router';
+import { type ApiError, LangService, LocalFormat, TranslatePipe, UnsavedWork, newId } from '@attome/base';
+import { ComboComponent, type ComboOption, MessageComponent } from '@attome/base/ui';
 import {
-  AppDoc, AppNode, AppSettings, ITEM_KINDS, ItemKind, Navigation, groupNode, groupsOf, itemNode, navProblems, navigationOf,
-  saveCommands, toCanvas, uuidv7,
-} from './app-design.model';
+  CanvasComponent, type CanvasNode, type DesignCheck, DesignChecksComponent, DesignerComponent, PartDirective, type PartField, PartSettingsComponent, PartsComponent, type Tool, ToolListComponent, designError,
+} from '@attome/xrm/canvas';
+import { AppContextService, BusinessRulesService, HOME_ROUTE, MY_WORK_ROUTE, MenuService, menuLabel } from '@attome/xrm/core/admin/data';
+import { IconPickerComponent } from '@attome/xrm/core/generic/components';
+import { EntityNames } from '@attome/xrm/core/shipped-names';
+import { ModelService } from '@attome/xrm/model';
 
-/** The model kinds an item can be picked from (the others are added by id). */
-export const PICKABLE_KINDS = ['form', 'page', 'dashboard', 'report', 'flow'] as const;
+import {
+  type AppCheck, type AppDoc, type AppNode, type Found, type Navigation, type Start, type Target, checkApp, commandsOf, entriesOf, fits, fromDesign, groupNode, itemNode,
+  rolesOf, seenBy, startsOf, textOf, toDesign,
+} from './app-doc';
+import { AppThings, OPENS, type Opens, type Thing } from './app-things';
 
-/** One object the palette offers. */
-export interface SourceObject {
-  kind: ItemKind;
-  id: string;
-  name: string;
-}
-
-/** One line of the dependency map: what an item opens, and what that reads. */
-export interface Dependency {
-  item: string;
-  kind: string;
-  target: string;
-  /** The objects the target references (a form's entity and attributes, ...). */
-  uses: string[];
-}
-
-interface ReferenceView {
-  kind?: string;
-  id?: string;
-  name?: string | null;
-  target_kind?: string;
-  target_id?: string;
-  target_name?: string | null;
-}
-
-const KIND_KEYS: Record<ItemKind, string> = {
-  view: 'appDesigner.kinds.view', form: 'appDesigner.kinds.form', dashboard: 'appDesigner.kinds.dashboard',
-  page: 'appDesigner.kinds.page', report: 'appDesigner.kinds.report', flow: 'appDesigner.kinds.flow', url: 'appDesigner.kinds.url',
-};
-const PROBLEM_KEYS = {
-  noTarget: 'appDesigner.problems.noTarget', badUrl: 'appDesigner.problems.badUrl', duplicate: 'appDesigner.problems.duplicate',
-} as const;
+/** The icon of an app that has none. */
+export const APP_ICON = 'las la-th-large';
+/** How far back the opens of an entry are counted. */
+const DAYS = 30;
 
 /**
- * A21-T3: the app designer, at `/xrm/admin/apps/:id/design`. An app's
- * navigation (A21-T1) on the shared canvas (Y14-T1): groups and their items,
- * moved, renamed in the property panel and undone like any canvas edit. The
- * palette lists the forms, pages, dashboards, reports and flows the person
- * may see; drag one onto the canvas, or click it, to add it to the selected
- * group; views and links are added by id or address. The settings panel
- * holds the app's name, icon, colours, languages and time zone; simple mode
- * hides the advanced options (who sees an item, badges, colours). The
- * dependency map lists what each item opens and what that reads. Saving
- * writes the draft (its whole menu, landing pages and settings) against the
- * draft's content hash; publishing makes it the app people use.
+ * A21-T3 — the app designer, at `/xrm/admin/apps/:id/design` (`new` starts
+ * one): an app's menu as its people see it. What it can lead to is on the
+ * left, by its real name: pages, lists, new records, dashboards, reports and
+ * addresses. The settings of the chosen group or entry are on the right, with
+ * who sees it; with nothing chosen, the app's own name and icon and where
+ * each role starts. The preview shows the menu to a role.
+ *
+ * Save writes the draft (`POST /api/v1/admin/model/navigation/{id}/commands`)
+ * against its content hash; Publish saves first, and offers the app to
+ * everybody who sees something in it.
  */
 @Component({
   selector: 'xrm-app-designer',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CanvasComponent, RouterLink, TranslatePipe],
+  imports: [
+    CanvasComponent, ComboComponent, DesignChecksComponent, DesignerComponent, IconPickerComponent, MessageComponent, NgTemplateOutlet, PartDirective, PartSettingsComponent, PartsComponent,
+    RouterLink, ToolListComponent, TranslatePipe,
+  ],
+  providers: [AppThings],
   templateUrl: './app-designer.component.html',
   styleUrl: './app-designer.component.css',
 })
 export class AppDesignerComponent {
   private readonly model = inject(ModelService);
-  private readonly sdk = inject(SdkService);
   private readonly lang = inject(LangService);
-  private readonly router = inject(Router);
-  private readonly canvas = viewChild(CanvasComponent);
-  /** The id a new app is saved under. */
-  private readonly freshId = uuidv7();
+  private readonly format = inject(LocalFormat);
+  private readonly names = inject(EntityNames);
+  private readonly menu = inject(MenuService);
+  private readonly apps = inject(AppContextService);
+  private readonly location = inject(Location);
+  protected readonly things = inject(AppThings);
 
-  /** The navigation object (route parameter); `new` starts one. */
+  /** The app (route parameter); `new` starts one. */
   readonly id = input.required<string>();
 
-  readonly kinds = ITEM_KINDS;
-  readonly kindKeys = KIND_KEYS;
-  readonly problemKeys = PROBLEM_KEYS;
+  protected readonly canvas = viewChild(CanvasComponent);
+  protected readonly preview = signal<boolean | null>(false);
+  protected readonly kinds: readonly Opens[] = OPENS.filter(kind => kind !== 'link');
+  protected readonly adding = signal<Opens>('page');
+  protected readonly fits = fits;
 
+  /** The app's own id; a new one has it from the start. */
+  protected readonly objectId = signal('');
   readonly initial = signal<AppDoc | null>(null);
   readonly current = signal<AppDoc | null>(null);
-  readonly before = signal<Partial<Navigation>>({});
-  readonly landing = signal<Navigation['landing']>([]);
-  readonly settings = signal<AppSettings>({});
-  readonly name = signal('');
-  readonly hash = signal('');
-  readonly savedVersion = signal<number | null>(null);
-  readonly published = signal<number | null>(null);
-  readonly selectedPath = signal<string | null>(null);
-  readonly sources = signal<SourceObject[]>([]);
-  readonly sourceFilter = signal('');
-  readonly byIdKind = signal<ItemKind>('view');
-  readonly byIdValue = signal('');
-  readonly byIdLabel = signal('');
-  readonly dependencies = signal<Dependency[]>([]);
-  readonly busy = signal(false);
-  readonly error = signal<string | null>(null);
+  private readonly before = signal<Partial<Navigation>>({});
+  private readonly hash = signal('');
+  protected readonly stored = computed(() => !!this.hash());
+  private readonly savedName = signal('');
+  /** Whether its name may be changed: one that came with a pack keeps its own. */
+  private readonly own = signal(true);
+  protected readonly state = signal<string | null>(null);
+  protected readonly version = signal<number | null>(null);
+  protected readonly busy = signal(false);
+  protected readonly error = signal<string | null>(null);
+  protected readonly notice = signal<string | null>(null);
+  protected readonly missing = signal(false);
 
-  readonly simple = computed(() => this.settings().simple === true);
-  readonly groups = computed(() => {
+  // ── The app itself ───────────────────────────────────────────
+
+  protected readonly heading = computed(() => menuLabel(this.written('name'), this.lang.current()).trim());
+  protected readonly icon = computed(() => this.written('icon') || APP_ICON);
+  protected readonly icons = computed(() => [...new Set([APP_ICON, this.icon(), ...this.menu.icons()])].sort());
+  /** What stays above every app's own menu. */
+  protected readonly everyday = computed(() => this.menu.work().filter(({ route }) => route === HOME_ROUTE || route === MY_WORK_ROUTE));
+
+  protected written(key: 'name' | 'icon'): string {
+    const value = this.current()?.root.props[key];
+    return typeof value === 'string' ? value : '';
+  }
+
+  protected setApp(key: 'name' | 'icon', value: string): void { this.canvas()?.setProp('/root', key, value, key === 'name'); }
+
+  /** What a group or an entry is called, as the menu says it. */
+  protected readonly nameOf = (node: CanvasNode | AppNode): string => {
+    const part = node as AppNode;
+    return part.type === 'app' ? this.heading() : menuLabel(textOf(part, 'label'), this.lang.current()) || this.lang.translate('names.unnamed');
+  };
+
+  // ── What can be added ────────────────────────────────────────
+
+  protected readonly ownTools = computed<Tool[]>(() => {
+    const say = (key: string): string => this.lang.translate(`appDesigner.${key}`);
+    return [
+      { key: 'group', label: say('group'), icon: 'las la-folder', note: say('groupNote'), make: () => groupNode(say('newGroup')) },
+      this.tool({ key: 'link', name: say('opens.link'), icon: 'las la-link', note: say('linkNote'), target: { kind: 'url', url: '' }, waiting: false }),
+    ];
+  });
+  protected readonly tools = computed<Tool[] | null>(() => this.things.of(this.adding())?.map(thing => this.tool(thing)) ?? null);
+
+  /** An entry for a thing. In a menu without groups it comes with one. */
+  private tool({ key, name, icon, note, target }: Thing): Tool {
+    const make = (): AppNode => itemNode(name, target);
+    return {
+      key, label: name, icon, note, make,
+      add: () => {
+        const canvas = this.canvas();
+        if (!canvas) return false;
+        const entry = make();
+        const alone = groupNode(this.lang.translate('appDesigner.newGroup'), [entry]);
+        return canvas.insert(entry) || canvas.exec({ op: 'add', path: '/root/children/0', value: alone }, '/root/children/0/children/0');
+      },
+    };
+  }
+
+  protected lookAt(event: Event): void { this.adding.set((event.target as HTMLSelectElement).value as Opens); }
+
+  protected onChanged(doc: unknown): void {
+    this.current.set(doc as AppDoc);
+    this.notice.set(null);
+  }
+
+  // ── The chosen group or entry ────────────────────────────────
+
+  protected readonly part = computed(() => (this.canvas()?.focus()?.node as AppNode | undefined) ?? null);
+  protected readonly partFields = computed<PartField[]>(() => [{ key: 'label', label: this.lang.translate('appDesigner.label') }]);
+  /** Another kind of thing somebody wants the chosen entry to open, before they said which. */
+  private readonly wanted = signal<{ entry: string; opens: Opens } | null>(null);
+  /** What the chosen entry opens. */
+  protected readonly opened = computed(() => {
+    const part = this.part();
+    if (part?.type !== 'item') return null;
+    const wanted = this.wanted();
+    if (wanted?.entry === part.id) return { opens: wanted.opens, key: '', gone: false, waiting: false };
+    const { opens, key, thing } = this.things.opened(targetOf(part));
+    return { opens, key, gone: thing === null && !!key, waiting: !!thing?.waiting };
+  });
+  protected readonly choices = computed<ComboOption[]>(() => {
+    const opens = this.opened()?.opens;
+    return (opens && this.things.of(opens))?.map(({ key, name, note }) => ({ value: key, label: name, note })) ?? [];
+  });
+  /** The page beside the menu: the chosen entry's, else the first one's. */
+  protected readonly pageName = computed(() => {
+    const part = this.part();
     const doc = this.current();
-    return doc ? groupsOf(doc) : [];
+    const entry = part?.type === 'item' ? part : doc && entriesOf(doc).at(0)?.item;
+    return entry ? this.nameOf(entry) : '';
   });
-  readonly problems = computed(() => navProblems(this.groups()));
-  readonly shownSources = computed(() => {
-    const q = this.sourceFilter().trim().toLowerCase();
-    return q ? this.sources().filter(s => s.name.toLowerCase().includes(q)) : this.sources();
+
+  protected changeKind(event: Event): void {
+    const opens = (event.target as HTMLSelectElement).value as Opens;
+    const part = this.part();
+    if (!part) return;
+    this.wanted.set(opens === 'link' ? null : { entry: part.id, opens });
+    if (opens === 'link') this.openWith({ kind: 'url', url: '' });
+  }
+
+  protected open(option: ComboOption | null): void {
+    const opens = this.opened()?.opens;
+    const thing = option && opens ? this.things.of(opens)?.find(one => one.key === option.value) : null;
+    if (thing) this.openWith(thing.target);
+  }
+
+  protected setAddress(event: Event): void {
+    const path = this.canvas()?.focus()?.path;
+    if (path) this.canvas()?.setProp(path, 'url', (event.target as HTMLInputElement).value, true);
+  }
+
+  private openWith(target: Target): void {
+    const focus = this.canvas()?.focus();
+    if (!focus) return;
+    const { target: _id, url: _url, ...kept } = (focus.node as AppNode).props;
+    this.wanted.set(null);
+    this.canvas()?.exec({ op: 'set', path: `${focus.path}/props`, value: { ...kept, ...target } });
+  }
+
+  // ── Roles: who sees an entry, and where they start ───────────
+
+  /** Every role of this deployment, by name; null while they are read. */
+  protected readonly roles = signal<readonly ComboOption[] | null>(null);
+  protected readonly limits = computed(() => { const part = this.part(); return part ? rolesOf(part) : []; });
+  protected readonly rolesLeft = computed(() => this.roles()?.filter(({ value }) => !this.limits().includes(value)) ?? []);
+  protected readonly starts = computed<Start[]>(() => {
+    const doc = this.current();
+    const there = new Set(this.entries().map(({ id }) => id));
+    return doc ? startsOf(doc).filter(({ item }) => there.has(item)) : [];
   });
+  protected readonly rolesWithout = computed(() => this.roles()?.filter(({ value }) => !this.starts().some(({ role }) => role === value)) ?? []);
+  protected readonly entries = computed(() => {
+    const doc = this.current();
+    return doc ? entriesOf(doc).map(({ group, item }) => ({ id: item.id, name: `${this.nameOf(group)} \u203a ${this.nameOf(item)}` })) : [];
+  });
+
+  protected roleName(id: string): string {
+    return this.roles()?.find(({ value }) => value === id)?.label ?? this.lang.translate(this.roles() ? 'names.record' : 'ui.loading');
+  }
+
+  protected limit(role: string, only: boolean): void {
+    const path = this.canvas()?.focus()?.path;
+    const others = this.limits().filter(one => one !== role);
+    if (path) this.canvas()?.setProp(path, 'roles', only ? [...others, role] : others);
+  }
+
+  protected startOn(role: string, item: string | null): void {
+    const others = this.starts().filter(one => one.role !== role);
+    this.canvas()?.setProp('/root', 'starts', item ? [...others, { role, item }] : others);
+  }
+
+  /** What stands beside an entry in the drawing: it is gone, limited, or somebody's first page. */
+  protected marksOf(node: AppNode): { icon: string; tone: string; says: string }[] {
+    const [roles, starts] = [rolesOf(node), this.starts().filter(({ item }) => item === node.id)];
+    const named = (ids: readonly string[]): string => this.format.list(ids.map(id => this.roleName(id)));
+    return [
+      ...(this.found(node) === 'gone' ? [{ icon: 'las la-exclamation-circle', tone: 'danger', says: this.lang.translate('appDesigner.isGone') }] : []),
+      ...(roles.length ? [{ icon: 'las la-lock', tone: '', says: this.lang.translate('appDesigner.onlyFor', { roles: named(roles) }) }] : []),
+      ...(starts.length ? [{ icon: 'las la-flag', tone: '', says: this.lang.translate('appDesigner.startFor', { roles: named(starts.map(({ role }) => role)) }) }] : []),
+    ];
+  }
+
+  // ── Preview ──────────────────────────────────────────────────
+
+  protected readonly seeAs = signal<string | null>(null);
+  protected readonly seen = computed(() => {
+    const doc = this.current();
+    if (!doc) return null;
+    const groups = seenBy(doc, this.seeAs());
+    const items = groups.flatMap(group => group.items);
+    const start = startsOf(doc).find(({ role }) => role === this.seeAs());
+    return { groups, start: items.find(({ id }) => id === start?.item) ?? items.at(0) };
+  });
+
+  // ── What is left to fix, and how much an entry is used ───────
+
+  private found(node: AppNode): Found {
+    const { opens, thing } = this.things.opened(targetOf(node));
+    if (opens === 'link' || thing === undefined) return 'unknown';
+    return thing === null ? 'gone' : thing.waiting ? 'waiting' : 'there';
+  }
+
+  protected readonly checks = computed<AppCheck[]>(() => { const doc = this.current(); return doc ? checkApp(doc, node => this.found(node)) : []; });
+  protected readonly left = computed(() => this.checks().map(({ key, level, name, path }): DesignCheck => ({
+    key, level, words: this.lang.translate(`appDesigner.check.${key}`, { name }), ...(path ? { show: () => this.canvas()?.select(path) } : {}),
+  })));
+
+  /** How often each entry was opened, by `<group>/<entry>`; null for an app nobody uses yet. */
+  private readonly opens = signal<ReadonlyMap<string, number> | null>(null);
+  protected readonly used = computed(() => {
+    const [opens, part, doc] = [this.opens(), this.part(), this.current()];
+    const entry = part && doc && entriesOf(doc).find(({ item }) => item.id === part.id);
+    if (!opens || !entry) return '';
+    const count = opens.get(`${textOf(entry.group, 'label')}/${textOf(entry.item, 'label')}`) ?? 0;
+    return this.lang.translate('appDesigner.used', { count, n: this.format.number(count), days: this.format.number(DAYS) });
+  });
+
+  // ── Saving ───────────────────────────────────────────────────
+
+  private readonly changed = computed(() => this.canvas()?.stack().dirty() ?? false);
+  protected readonly dirty = computed(() => this.changed() || !this.hash());
 
   constructor() {
+    inject(UnsavedWork).watch(() => this.changed());
     effect(() => {
       const id = this.id();
       untracked(() => this.load(id));
     });
-    this.loadSources();
-  }
-
-  valueOf(event: Event): string {
-    return (event.target as HTMLInputElement | HTMLSelectElement).value;
-  }
-
-  onChanged(doc: unknown): void {
-    this.current.set(doc as AppDoc);
-  }
-
-  onSelect(paths: string[]): void {
-    this.selectedPath.set(paths.at(-1) ?? null);
-  }
-
-  setSetting(change: Partial<AppSettings>): void {
-    this.settings.update(s => ({ ...s, ...change }));
-  }
-
-  toggleLanguage(lang: 'en' | 'ar'): void {
-    const langs = this.settings().languages ?? [];
-    this.setSetting({ languages: langs.includes(lang) ? langs.filter(l => l !== lang) : [...langs, lang] });
-  }
-
-  pickKind(event: Event): void {
-    const value = this.valueOf(event);
-    const kind = ITEM_KINDS.find(k => k === value);
-    if (kind) this.byIdKind.set(kind);
-  }
-
-  addGroup(): void {
-    const doc = this.current();
-    if (!doc) return;
-    const length = (doc.root.children ?? []).length;
-    const label = `${this.lang.translate('appDesigner.newGroup')} ${length + 1}`;
-    this.exec({ op: 'add', path: '/root/children/-', value: groupNode(label) }, `/root/children/${length}`);
-  }
-
-  /** Adds an item opening `source` to the selected group (a new group when there is none). */
-  addSource(source: SourceObject): void {
-    this.addItem(itemNode(source.name, source.kind, source.id));
-  }
-
-  /** Adds an item by id (a view) or address (a link). */
-  addById(): void {
-    const kind = this.byIdKind();
-    const value = this.byIdValue().trim();
-    const label = this.byIdLabel().trim() || value;
-    if (!value) return;
-    this.addItem(kind === 'url' ? itemNode(label, 'url', '', value) : itemNode(label, kind, value));
-    this.byIdValue.set('');
-    this.byIdLabel.set('');
-  }
-
-  dragSource(event: DragEvent, source: SourceObject): void {
-    event.dataTransfer?.setData('application/x-attome-source', JSON.stringify(source));
-  }
-
-  dropSource(event: DragEvent): void {
-    const raw = event.dataTransfer?.getData('application/x-attome-source');
-    if (!raw) return;
-    event.preventDefault();
-    try {
-      this.addSource(JSON.parse(raw) as SourceObject);
-    } catch {
-      // Not one of ours: the canvas's own drag handles it.
-    }
-  }
-
-  save(_commands: EditCommand[] = []): void {
-    const doc = this.current();
-    if (!doc || this.busy()) return;
-    const name = this.settings().name?.trim() || this.name().trim();
-    if (!name) {
-      this.error.set(this.lang.translate('appDesigner.nameNeeded'));
-      return;
-    }
-    const nav = navigationOf(doc, this.landing(), this.settings());
-    this.busy.set(true);
-    this.error.set(null);
-    const isNew = !this.hash();
-    this.model.saveDraft('navigation', this.objectId(), this.hash(), isNew ? name : null, saveCommands(nav, this.before()))
-      .subscribe({
-        next: saved => {
-          this.busy.set(false);
-          this.hash.set(saved.content_hash);
-          this.savedVersion.set(saved.version_no);
-          this.before.set(nav);
-          if (this.id() === 'new') this.router.navigate(['/xrm', 'admin', 'apps', saved.id, 'design']);
-        },
-        error: (e: ApiError) => {
-          this.busy.set(false);
-          this.error.set(e.status === 409 ? this.lang.translate('appDesigner.conflict') : this.lang.errorText(e));
-        },
+    // The things the menu names, and those that are offered.
+    effect(() => {
+      const doc = this.current();
+      const chosen = this.opened();
+      const kinds = new Set<Opens>(chosen ? [this.adding(), chosen.opens] : [this.adding()]);
+      const forms = !!doc && entriesOf(doc).some(({ item }) => item.props['kind'] === 'form');
+      if (doc) entriesOf(doc).forEach(({ item }) => kinds.add(this.things.opened(targetOf(item)).opens));
+      untracked(() => {
+        kinds.forEach(kind => this.things.need(kind));
+        if (forms) this.things.need('form');
       });
-  }
-
-  publish(): void {
-    if (!this.hash() || this.busy()) return;
-    this.busy.set(true);
-    this.model.publish('navigation', this.objectId()).subscribe({
-      next: v => {
-        this.busy.set(false);
-        this.published.set(v.version_no);
-      },
+    });
+    inject(BusinessRulesService).staffRoles().subscribe({
+      next: roles => this.roles.set(roles.map(({ id, name }) => ({ value: id, label: this.names.shipped(name) }))),
       error: (e: ApiError) => {
-        this.busy.set(false);
+        this.roles.set([]);
         this.error.set(this.lang.errorText(e));
       },
     });
   }
 
-  /** Lists what each item opens and, for a model object, what it reads. */
-  mapDependencies(): void {
-    const lines: Dependency[] = this.groups().flatMap(g => g.items.map(i => ({
-      item: `${g.label}/${i.label}`, kind: i.kind, target: i.kind === 'url' ? i.url ?? '' : i.target ?? '', uses: [],
-    })));
-    this.dependencies.set(lines);
-    lines.forEach((line, index) => {
-      if (!(PICKABLE_KINDS as readonly string[]).includes(line.kind) || !line.target) return;
-      this.sdk.get<{ items: ReferenceView[] }>(
-        `/api/v1/admin/model/${encodeURIComponent(line.kind)}/${encodeURIComponent(line.target)}/references`,
-        { query: { page_size: '100' } },
-      ).subscribe({
-        next: page => {
-          const uses = (page.items ?? []).map(r => {
-            const kind = r.target_kind ?? r.kind ?? '';
-            const name = r.target_name ?? r.name ?? r.target_id ?? r.id ?? '';
-            return kind ? `${kind}: ${name}` : String(name);
-          });
-          this.dependencies.update(all => all.map((d, i) => (i === index ? { ...d, uses } : d)));
-        },
-        // An object the person may not read keeps an empty line.
-        error: () => undefined,
-      });
+  save(then?: () => void): void {
+    const doc = this.current();
+    const stack = this.canvas()?.stack();
+    if (!doc || this.busy() || !this.right()) return;
+    const menu = fromDesign(doc, this.before().settings);
+    const name = textOf(doc.root, 'name');
+    const isNew = !this.hash();
+    const named = isNew || (this.own() && name !== this.savedName());
+    const count = stack?.pending().length ?? 0;
+    this.busy.set(true);
+    this.error.set(null);
+    this.notice.set(null);
+    this.model.saveDraft('navigation', this.objectId(), this.hash(), named ? name : null, commandsOf(menu, this.before())).subscribe({
+      next: saved => {
+        stack?.saved(count);
+        this.before.set(menu);
+        this.hash.set(saved.content_hash);
+        this.version.set(saved.version_no);
+        if (named) this.savedName.set(name);
+        this.state.set('draft');
+        this.busy.set(false);
+        // A reload opens the app that was just made, not another new one.
+        if (isNew) this.location.replaceState(`/xrm/admin/apps/${this.objectId()}/design`);
+        then?.();
+      },
+      error: (e: ApiError) => this.failed(e, named),
     });
   }
 
-  private objectId(): string {
-    return this.id() === 'new' ? this.freshId : this.id();
+  publish(): void {
+    if (!this.right()) return;
+    if (this.dirty()) this.save(() => this.publishSaved());
+    else this.publishSaved();
   }
 
-  private addItem(node: AppNode): void {
-    const doc = this.current();
-    if (!doc) return;
-    let list = this.targetList(doc);
-    if (!list) {
-      this.addGroup();
-      const after = this.current();
-      if (!after) return;
-      list = `/root/children/${(after.root.children ?? []).length - 1}/children`;
-    }
-    const at = this.current() ?? doc;
-    const length = (valueAt(at, list) as unknown[]).length;
-    this.exec({ op: 'add', path: `${list}/-`, value: node }, `${list}/${length}`);
+  /** Whether the server would take the menu; else the first fault is shown. */
+  private right(): boolean {
+    const broken = this.checks().find(check => check.level === 'error');
+    if (!broken) return true;
+    this.error.set(this.lang.translate('canvas.fixFirst'));
+    if (broken.path) this.canvas()?.select(broken.path);
+    return false;
   }
 
-  /** The selected group's items, or the selected item's group's; none when nothing is selected. */
-  private targetList(doc: AppDoc): string | null {
-    const path = this.selectedPath();
-    if (!path) {
-      const groups = doc.root.children ?? [];
-      return groups.length ? `/root/children/${groups.length - 1}/children` : null;
-    }
-    let node: AppNode;
-    try {
-      node = valueAt(doc, path) as AppNode;
-    } catch {
-      return null;
-    }
-    if (node.type === 'group') return `${path}/children`;
-    if (node.type === 'item') return path.slice(0, path.lastIndexOf('/'));
-    return null;
-  }
-
-  private exec(command: EditCommand, select?: string): void {
-    this.canvas()?.exec(command, select);
-  }
-
-  private loadSources(): void {
-    for (const kind of PICKABLE_KINDS) {
-      this.model.objects(kind, 1).subscribe({
-        next: page => this.sources.update(all => [
-          ...all.filter(s => s.kind !== kind),
-          ...(page.items ?? []).map((o: ObjectSummary) => ({ kind, id: o.id, name: o.name })),
-        ]),
-        // A kind the person may not list is simply not offered.
-        error: () => undefined,
-      });
-    }
-  }
-
-  private load(id: string): void {
+  private publishSaved(): void {
+    this.busy.set(true);
     this.error.set(null);
+    this.model.publish('navigation', this.objectId()).subscribe({
+      next: done => {
+        this.busy.set(false);
+        this.version.set(done.version_no);
+        this.state.set('published');
+        this.notice.set(this.lang.translate('appDesigner.published'));
+        this.apps.changed();
+      },
+      error: (e: ApiError) => this.failed(e),
+    });
+  }
+
+  private failed(e: ApiError, named = false): void {
+    this.busy.set(false);
+    this.error.set(designError(this.lang, e, named));
+  }
+
+  // ── Opening ──────────────────────────────────────────────────
+
+  protected load(id: string): void {
+    this.error.set(null);
+    this.missing.set(false);
+    this.initial.set(null);
+    this.opens.set(null);
     if (id === 'new') {
-      const nav: Navigation = { groups: [{ label: this.lang.translate('appDesigner.firstGroup'), items: [] }] };
-      this.start(nav, '', '');
+      this.objectId.set(newId());
+      this.hash.set('');
+      this.version.set(null);
+      this.state.set('draft');
+      this.own.set(true);
+      this.start({ groups: [{ label: this.lang.translate('appDesigner.newGroup'), items: [] }] }, '');
       return;
     }
+    this.objectId.set(id);
     this.model.object('navigation', id).subscribe({
-      next: v => this.start((v.doc ?? { groups: [] }) as Navigation, v.content_hash, v.name),
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
+      next: app => {
+        this.hash.set(app.content_hash);
+        this.version.set(app.version_no);
+        this.state.set(app.state);
+        this.own.set((app.owner_layer ?? 'customer') === 'customer');
+        this.start(app.doc as Navigation, app.name);
+        this.model.menuUsage(id, DAYS).subscribe({
+          next: found => this.opens.set(new Map(found.items.map(({ item, opens }) => [item, opens] as const))),
+          // Then the page does not say how much it is used.
+          error: () => undefined,
+        });
+      },
+      error: (e: ApiError) => (e.status === 404 ? this.missing.set(true) : this.error.set(this.lang.errorText(e))),
     });
   }
 
-  private start(nav: Navigation, hash: string, name: string): void {
-    const doc = toCanvas(nav);
-    this.initial.set(doc);
-    this.current.set(doc);
-    this.before.set(nav);
-    this.landing.set(nav.landing ?? []);
-    this.settings.set({ ...(nav.settings ?? {}) });
-    this.hash.set(hash);
-    this.name.set(name);
+  private start(menu: Navigation, name: string): void {
+    const design = toDesign(menu, name);
+    this.savedName.set(name);
+    this.before.set(name ? menu : {});
+    this.initial.set(design);
+    this.current.set(design);
   }
+}
+
+function targetOf({ props }: AppNode): Target {
+  return { kind: props['kind'] as Target['kind'], target: props['target'] as string | undefined, url: props['url'] as string | undefined };
 }

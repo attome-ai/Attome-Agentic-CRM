@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { ApiError, SdkService, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 
 /** One money window (`spend_report::SpendLine`). */
 export interface SpendLine {
@@ -42,11 +43,12 @@ export function forecastOver(line: SpendLine): boolean {
   selector:        'xrm-ai-spend',
   standalone:      true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:         [TranslatePipe],
+  imports: [MessageComponent, PageHeaderComponent, TranslatePipe],
   templateUrl:     './spend.component.html',
   styleUrls:       ['./spend.component.css'],
 })
 export class AiSpendComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
 
   readonly report = signal<SpendReport | null>(null);
@@ -58,7 +60,7 @@ export class AiSpendComponent implements OnInit {
   ngOnInit(): void {
     this.sdk.get<SpendReport>('/api/v1/admin/ai/spend').subscribe({
       next: report => this.report.set(report),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 

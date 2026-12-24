@@ -1002,6 +1002,30 @@ fn infer_columns(sql_cols: &[String]) -> Vec<ColumnDef> {
         .collect()
 }
 
+/// The type of what a query works out itself (a sum, a count, a yes or no).
+/// Such a column belongs to no attribute, so it stays `"text"` until somebody
+/// declares it in the table definition, and a list would neither align it nor
+/// a chart find it. The rows know: PostgreSQL writes a number as a JSON number
+/// and a boolean as a JSON boolean, never a text as either. A column without a
+/// value in these rows stays as it is.
+fn type_columns_from_rows(columns: &mut [ColumnDef], records: &[Value]) {
+    for column in columns.iter_mut().filter(|c| c.data_type == "text") {
+        let values: Vec<&Value> = records
+            .iter()
+            .filter_map(|record| record.get(&column.name))
+            .filter(|value| !value.is_null())
+            .collect();
+        if values.is_empty() {
+            continue;
+        }
+        if values.iter().all(|value| value.is_number()) {
+            "number".clone_into(&mut column.data_type);
+        } else if values.iter().all(|value| value.is_boolean()) {
+            "bool".clone_into(&mut column.data_type);
+        }
+    }
+}
+
 /// `data_type` for a physical system column, which
 /// [`enrich_columns_from_entity`] cannot learn from `entity.attrs` — the
 /// system columns are provisioned by `attome_metadata::provision::table`'s
@@ -2538,6 +2562,8 @@ async fn execute_saved_spec(
         row_count = records.len(),
         "query/execute served a stored QuerySpec"
     );
+    let mut columns = build_columns(None, &names);
+    type_columns_from_rows(&mut columns, &records);
     Ok(ExecResponse {
         metadata: ExecMeta {
             query_id: qrow.id,
@@ -2555,7 +2581,7 @@ async fn execute_saved_spec(
                 .or(qrow.view_metadata),
         },
         data: ExecData {
-            columns: build_columns(None, &names),
+            columns,
             records,
             // A page that came back full has more rows behind it, which this
             // route does not page to: no exact total then.
@@ -3428,12 +3454,7 @@ pub async fn execute_stored_query_with_definition(
     };
     // A13-T1: `@me`, `@my_team`, `@this_month` and the like, for this caller
     // today.
-    let dynamic = attome_core::filter::DynamicValues {
-        user_id: ctx.user_id,
-        team_ids: ctx.team_ids.clone(),
-        unit_ids: ctx.accessible_org_ids.clone(),
-        today: chrono::Utc::now().date_naive(),
-    };
+    let dynamic = attome_core::filter::DynamicValues::of(ctx);
     for f in &body.filters {
         // A1-T6: a system column the SQL does not select (a high-volume
         // entity's `created_at` window over a view that selects only `id`)
@@ -3935,6 +3956,7 @@ pub async fn execute_stored_query_with_definition(
             });
         }
     }
+    type_columns_from_rows(&mut columns, &records);
     let mut columns: Vec<ColumnDef> = columns
         .into_iter()
         .filter(|column| !sensitive.contains(column.name.as_str()))
@@ -4342,6 +4364,23 @@ mod contract_tests {
         enrich_columns_from_entity(&mut columns, &entity, |_| None);
 
         assert_eq!(columns[0].data_type, "text");
+    }
+
+    // regression: "Pipeline value by stage" came back as three text columns,
+    // so its chart had nothing to draw.
+    #[test]
+    fn a_worked_out_column_takes_its_type_from_the_rows() {
+        let mut columns =
+            infer_columns(&["stage", "value", "won", "phone", "empty", "mixed"].map(str::to_owned));
+        type_columns_from_rows(
+            &mut columns,
+            &[
+                serde_json::json!({ "stage": "proposal", "value": 1200.5, "won": false, "phone": "0501234567", "empty": null, "mixed": 1 }),
+                serde_json::json!({ "stage": "won", "value": null, "won": true, "phone": null, "empty": null, "mixed": "one" }),
+            ],
+        );
+        let types: Vec<&str> = columns.iter().map(|c| c.data_type.as_str()).collect();
+        assert_eq!(types, ["text", "number", "bool", "text", "text", "text"]);
     }
 
     #[test]

@@ -1,12 +1,9 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { SdkService, AuthService, LangService, UserPreferencesService } from '@attome/base';
-import { of } from 'rxjs';
+import { Router } from '@angular/router';
+import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
-
-import { ApprovalDetail, ApprovalRequestPageComponent, showValue } from './request-page.component';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
+import { pageProviders } from '../../../testing/page-providers';
+import { ApprovalDetail, ApprovalRequestPageComponent } from './request-page.component';
 
 const DETAIL: ApprovalDetail = {
   id: 'r-1',
@@ -34,80 +31,69 @@ const DETAIL: ApprovalDetail = {
 };
 
 describe('ApprovalRequestPageComponent (M9-T4)', () => {
-  function create(detail: ApprovalDetail = DETAIL) {
-    const get = vi.fn((_url: string) => of(detail));
-    const post = vi.fn((_url: string, _body: unknown) => of({}));
-    TestBed.configureTestingModule({
-      imports: [ApprovalRequestPageComponent],
-      providers: [
-        provideRouter([]),
-        { provide: SdkService, useValue: sdkFromApi({ get, post }) },
-        { provide: AuthService, useValue: { userId: () => 'u-9' } },
-        { provide: LangService, useValue: { translate: (k: string) => k, current: signal('en'), intlLocale: () => 'en-US' } },
-        { provide: UserPreferencesService, useValue: { timezone: () => 'UTC', calendar: () => null, digits: () => null } },
-      ],
-    });
+  function create(detail: ApprovalDetail | { status: number; kind: string } = DETAIL) {
+    const get = vi.fn((url: string): unknown => url.endsWith('/recommendations') ? of({ items: [] })
+      : 'id' in detail ? of(detail) : throwError(() => detail));
+    const post = vi.fn((_url: string, _body: unknown) => of({ id: 'r-2' }));
+    TestBed.configureTestingModule({ imports: [ApprovalRequestPageComponent], providers: pageProviders({ get, post }) });
     const fixture = TestBed.createComponent(ApprovalRequestPageComponent);
     fixture.componentRef.setInput('id', 'r-1');
     fixture.detectChanges();
-    return { fixture, get, post };
+    const find = (id: string) => (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    return { fixture, get, post, find, page: fixture.componentInstance };
   }
 
-  it('shows what is asked, by whom and why', () => {
-    const { fixture, get } = create();
-    expect(get).toHaveBeenCalledWith('/api/v1/approvals/r-1');
+  it('shows what is asked, about which record, by whom and why', () => {
+    const { fixture } = create();
     const text: string = fixture.nativeElement.textContent;
-    expect(text).toContain('Discount above 20%');
-    expect(text).toContain('sara');
-    expect(text).toContain('Strategic customer, three-year deal');
+    for (const part of ['Discount above 20%', 'name of o-1', 'sara', 'Strategic customer, three-year deal']) expect(text).toContain(part);
   });
 
-  it('shows each change as from and to', () => {
+  it('shows each change as now and after', () => {
     const { fixture } = create();
-    const row: HTMLElement | null = fixture.nativeElement.querySelector('[data-attribute="discount"]');
-    expect(row?.querySelector('.rq-from')?.textContent?.trim()).toBe('15');
-    expect(row?.querySelector('.rq-to')?.textContent?.trim()).toBe('25');
+    const cells = [...(fixture.nativeElement as HTMLElement).querySelectorAll('[data-attribute="discount"] td')].map(td => td.textContent?.trim());
+    expect(cells).toEqual(['Discount', '15', '25']);
   });
 
   it('lists the decisions so far with their comments', () => {
-    const { fixture } = create();
-    const decision: HTMLElement | null = fixture.nativeElement.querySelector('[data-decision="approved"]');
-    expect(decision?.textContent).toContain('approvalRequest.decision.approved');
+    const decision: HTMLElement | null = create().fixture.nativeElement.querySelector('[data-decision="approved"]');
+    expect(decision?.textContent).toContain('omar');
     expect(decision?.textContent).toContain('fine by sales');
   });
 
   it('decides with the row version and a trimmed comment', () => {
-    const { fixture, post } = create();
-    const component = fixture.componentInstance;
-    component.comment = '  ok  ';
-    component.decide('approve');
-    expect(post).toHaveBeenCalledWith('/api/v1/approvals/r-1/decide', {
-      decision: 'approve', row_version: 3, comment: 'ok',
-    });
+    const { page, post, find } = create();
+    page.comment.set('  ok  ');
+    find('rq-approve')?.click();
+    expect(post).toHaveBeenCalledWith('/api/v1/approvals/r-1/decide', { decision: 'approve', row_version: 3, comment: 'ok' });
   });
 
+  // negative: only somebody who may decide is offered the decision.
   it('offers no decision to someone who may not decide', () => {
-    const { fixture } = create({ ...DETAIL, can_decide: false });
-    expect(fixture.nativeElement.querySelector('.rq-approve')).toBeNull();
+    expect(create({ ...DETAIL, can_decide: false }).find('rq-decide')).toBeNull();
   });
 
-  it('shows values plainly', () => {
-    expect(showValue(null)).toBe('—');
-    expect(showValue('a')).toBe('a');
-    expect(showValue(25)).toBe('25');
-    expect(showValue({ a: 1 })).toBe('{"a":1}');
-  });
-
-  it('lets the requester recall a pending request with its row version', () => {
-    const { fixture, post } = create({ ...DETAIL, requested_by: 'u-9', can_decide: false });
-    const recall: HTMLButtonElement | null = fixture.nativeElement.querySelector('[data-testid="rq-recall"]');
-    expect(recall).not.toBeNull();
-    recall!.click();
+  it('lets the person who asked take a waiting request back', () => {
+    const { post, find } = create({ ...DETAIL, requested_by: 'u-9', can_decide: false });
+    find('rq-recall')?.click();
     expect(post).toHaveBeenCalledWith('/api/v1/approvals/r-1/recall', {}, { ifMatch: 3 });
   });
 
+  // negative: nobody takes back what somebody else asked for.
   it('offers no recall to someone who did not submit the request', () => {
-    const { fixture } = create();
-    expect(fixture.nativeElement.querySelector('[data-testid="rq-recall"]')).toBeNull();
+    expect(create().find('rq-recall')).toBeNull();
+  });
+
+  it('sends a corrected request again in the kind it was asked for with, and opens the new one', () => {
+    const { post, page } = create({ ...DETAIL, requested_by: 'u-9', status: 'recalled', payload: { process_id: 'p', changes: { discount: 25 } } });
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    page.correct('discount', '18');
+    page.resubmit(page.detail()!);
+    expect(post).toHaveBeenCalledWith('/api/v1/approvals/r-1/resubmit', { payload: { process_id: 'p', changes: { discount: 18 } } });
+    expect(navigate).toHaveBeenCalledWith(['/xrm/my-work/approvals', 'r-2']);
+  });
+
+  it('says plainly that a request is not there', () => {
+    expect(create({ status: 404, kind: 'not_found' }).fixture.nativeElement.textContent).toContain('approvalRequest.gone');
   });
 });

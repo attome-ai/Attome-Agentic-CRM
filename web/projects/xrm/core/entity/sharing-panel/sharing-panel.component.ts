@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { forkJoin, of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 import { ApiError, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 
 import {
   AccessExplanation,
@@ -34,13 +35,13 @@ interface ShareRow {
   selector: 'xrm-sharing-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, LocalDatePipe, TranslatePipe],
+  imports: [FormsModule, LocalDatePipe, MessageComponent, TranslatePipe],
   styleUrl: './sharing-panel.component.css',
   template: `
     <section class="sp" aria-labelledby="sp-title">
       <h3 id="sp-title">{{ 'sharingPanel.title' | translate }}</h3>
 
-      @if (error()) { <p class="sp-error" role="alert">{{ error() }}</p> }
+      @if (error()) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ error() }}</p> }
 
       <dl class="sp-facts">
         <dt>{{ 'sharingPanel.owner' | translate }}</dt>
@@ -53,9 +54,9 @@ interface ShareRow {
       @if (forbidden()) {
         <p class="sp-hint">{{ 'sharingPanel.forbidden' | translate }}</p>
       } @else if (loading()) {
-        <p class="sp-hint">{{ 'sharingPanel.loading' | translate }}</p>
+        <base-message kind="loading" [rows]="2" />
       } @else if (shares().length === 0) {
-        <p class="sp-hint">{{ 'sharingPanel.noShares' | translate }}</p>
+        <p class="muted">{{ 'sharingPanel.noShares' | translate }}</p>
       } @else {
         <ul class="sp-list">
           @for (row of shares(); track row.share.id) {
@@ -67,7 +68,7 @@ interface ShareRow {
               <span class="sp-cap">{{ ('sharingPanel.capability.' + row.share.capability) | translate }}</span>
               <span class="sp-when">{{ row.share.granted_at | localDate }}</span>
               @if (row.share.capability !== 'deny') {
-                <button type="button" class="sp-remove" (click)="unshare(row.share)" [disabled]="busy()"
+                <button type="button" class="icon-btn" (click)="unshare(row.share)" [disabled]="busy()"
                         [attr.aria-label]="'sharingPanel.removeFor' | translate: { name: row.label }">
                   {{ 'sharingPanel.remove' | translate }}
                 </button>

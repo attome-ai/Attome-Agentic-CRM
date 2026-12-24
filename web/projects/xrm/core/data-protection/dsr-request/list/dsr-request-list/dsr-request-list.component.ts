@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { TranslatePipe, ApiError } from '@attome/base';
+import { ApiError, LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
 
 import {
   DataProtectionAdminService,
@@ -31,11 +31,11 @@ import {
   selector:   'xrm-dsr-request-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [TranslatePipe, FormsModule, DatePipe, RouterLink],
-  styleUrls:  ['../../../../../styles/admin-page.css', './dsr-request-list.component.css'],
+  imports: [FormsModule, MessageComponent, MomentPipe, PageHeaderComponent, RouterLink, StatusComponent, TranslatePipe],
   templateUrl: './dsr-request-list.component.html',
 })
 export class DsrRequestListComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(DataProtectionAdminService);
 
   readonly requests      = signal<DsrRequestItem[]>([]);
@@ -62,11 +62,11 @@ export class DsrRequestListComponent implements OnInit {
 
   setStatus(s: string): void { this.statusFilter.set(s); this.load(); }
 
-  private load(): void {
+  load(): void {
     this.loading.set(true);
     this.svc.listDsrRequests(this.statusFilter() || undefined).subscribe({
       next:  page => { this.requests.set(page.items); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 
@@ -86,7 +86,7 @@ export class DsrRequestListComponent implements OnInit {
     this.createError.set(null);
     this.svc.createDsrRequest({ subject_reference, request_type: this.newRequestType }).subscribe({
       next:  () => { this.creating.set(false); this.showCreate.set(false); this.load(); },
-      error: (e: ApiError) => { this.creating.set(false); this.createError.set(e.message); },
+      error: (e: ApiError) => { this.creating.set(false); this.createError.set(this.lang.errorText(e)); },
     });
   }
 
@@ -130,7 +130,7 @@ export class DsrRequestListComponent implements OnInit {
     this.fulfillError.set(null);
     this.svc.fulfillAccess(r.id, { scopes, admin_override: this.adminOverride }).subscribe({
       next:  res => { this.fulfilling.set(false); this.exportResult.set(res); this.load(); },
-      error: (e: ApiError) => { this.fulfilling.set(false); this.fulfillError.set(e.message); },
+      error: (e: ApiError) => { this.fulfilling.set(false); this.fulfillError.set(this.lang.errorText(e)); },
     });
   }
 
@@ -141,7 +141,7 @@ export class DsrRequestListComponent implements OnInit {
     this.fulfillError.set(null);
     this.svc.fulfillPortability(r.id, { scopes, admin_override: this.adminOverride }).subscribe({
       next:  res => { this.fulfilling.set(false); this.exportResult.set(res); this.load(); },
-      error: (e: ApiError) => { this.fulfilling.set(false); this.fulfillError.set(e.message); },
+      error: (e: ApiError) => { this.fulfilling.set(false); this.fulfillError.set(this.lang.errorText(e)); },
     });
   }
 
@@ -161,7 +161,7 @@ export class DsrRequestListComponent implements OnInit {
           this.load();
         }
       },
-      error: (e: ApiError) => { this.fulfilling.set(false); this.fulfillError.set(e.message); },
+      error: (e: ApiError) => { this.fulfilling.set(false); this.fulfillError.set(this.lang.errorText(e)); },
     });
   }
 }

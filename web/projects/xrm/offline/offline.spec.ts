@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
-import { SdkService } from '@attome/base';
+import { SdkService, newId } from '@attome/base';
 import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryBackend, OfflineStore, uuidv7 } from './offline-store';
+import { MemoryBackend, OfflineStore } from './offline-store';
 import { OFFLINE_STORE, OfflineQueueService } from './offline-queue.service';
 import { SyncService, expired, nextBackoff } from './sync.service';
 import { sdkFromApi } from '../testing/sdk-from-api';
@@ -71,7 +71,7 @@ describe('offline', () => {
 
   it('queue keeps order across reload', async () => {
     const first = setup();
-    const a = await first.queue.enqueue({ kind: 'create', entity: 'task', id: uuidv7(), changed: { subject: 'One' } });
+    const a = await first.queue.enqueue({ kind: 'create', entity: 'task', id: newId(), changed: { subject: 'One' } });
     const b = await first.queue.enqueue({ kind: 'update', entity: 'task', id: a.id, changed: { subject: 'Two' } });
     // A new app start over the same database.
     const again = setup();

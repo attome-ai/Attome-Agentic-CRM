@@ -1,0 +1,22 @@
+/* On a page that fills the window the rows scroll in here, and the headings,
+   what can be done with the ticked rows and the page buttons stay in sight. */
+:host { display: flex; flex-direction: column; gap: .75rem; min-block-size: 0; }
+:host > .card { padding: 0; }
+.table-wrap { flex: 0 1 auto; overflow: auto; min-block-size: 9rem; }
+.waiting { opacity: .6; }
+
+th { position: sticky; inset-block-start: 0; z-index: 2; background: var(--color-surface-muted); }
+td { block-size: 3rem; padding-block: .375rem; white-space: nowrap; }
+xrm-list-cell { display: block; overflow: hidden; max-inline-size: 22rem; text-overflow: ellipsis; }
+.num > xrm-list-cell { margin-inline-start: auto; }
+
+/* The name stays while the other columns scroll sideways. */
+:is(.tick, .lead) { position: sticky; inset-inline-start: 0; z-index: 1; }
+td:is(.tick, .lead) { background: var(--color-bg-alt); }
+th:is(.tick, .lead) { z-index: 3; }
+.tick { inline-size: 2.75rem; padding-inline-end: 0; }
+.tick + .lead { inset-inline-start: 2.75rem; }
+tr:hover > td:is(.tick, .lead) { background: color-mix(in srgb, var(--color-text-primary) 3%, var(--color-bg-alt)); }
+tr[aria-selected='true'] > td { background: var(--color-accent-soft); }
+
+.pager, base-pager { flex: none; }

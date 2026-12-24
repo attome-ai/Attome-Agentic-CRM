@@ -7,7 +7,8 @@ import { currentEntityCandidates, startCurrentEntityForms } from './attome-metad
 
 describe('currentEntityCandidates (AA14-T6)', () => {
   it('lists every tail of a record URL and nothing for other screens', () => {
-    expect(currentEntityCandidates('/xrm/entity/account/list')).toEqual(['entity_account', 'account']);
+    expect(currentEntityCandidates('/xrm/entity/account/list')).toEqual(['account']);
+    expect(currentEntityCandidates('/xrm/entity/account')).toEqual(['account']);
     expect(currentEntityCandidates('/xrm/bmd/work/package/form/')).toEqual(['bmd_work_package', 'work_package', 'package']);
     expect(currentEntityCandidates('/xrm/service/price-list/list')).toEqual(['service_price_list', 'price_list']);
     expect(currentEntityCandidates('/xrm/dashboard')).toEqual([]);

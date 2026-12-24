@@ -1,14 +1,14 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, signal, WritableSignal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal, WritableSignal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { catchError, map, of } from 'rxjs';
+import { catchError, forkJoin, map, of } from 'rxjs';
 
 import {
-  AdminService, APP_KEPT_SETTINGS, closeValue, openValue, shapeOf, SidebarPreferencesService, valueName, type SettingShape, type SidebarStyle,
+  AdminService, APP_KEPT_SETTINGS, SettingsService, SettingValueView, closeValue, openValue, plainDescription, settingHelp, settingMatches, settingName,
+  shapeOf, valueName, type SettingShape,
 } from '@attome/xrm/core/admin/data';
-import { SettingsService, SettingValueView } from '@attome/xrm/core/admin/data';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
-import { plainDescription, settingHelp, settingName } from '@attome/xrm/core/admin/data';
+import { type ApiComponents, ApiError, LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, ModalComponent, PageHeaderComponent } from '@attome/base/ui';
 import { SettingValueComponent, type NamedValue } from './setting-value.component';
 
 /** The control a setting is edited with. */
@@ -20,6 +20,8 @@ export type SettingControlKind =
   | 'word'
   /** A list or structure, edited as rows and fields and saved together. */
   | 'value';
+
+type SettingChange = ApiComponents['schemas']['AuditSearchRow'];
 
 interface SettingRow {
   view: SettingValueView;
@@ -72,22 +74,29 @@ function toRow(view: SettingValueView): SettingRow {
   return { view, kind, options, shape, draft: signal(toDraft(kind, view.value, shape)), dirty: signal(false), status: signal('idle'), error: signal(null) };
 }
 
+/**
+ * Every setting of this deployment by area, and above them the ones the person
+ * may set for themselves. Each is changed in its place and saved at once; a
+ * list is saved with its button. `?q=` arrives with the search filled in.
+ */
 @Component({
   selector: 'xrm-system-settings',
   standalone: true,
-  imports: [FormsModule, NgTemplateOutlet, SettingValueComponent, TranslatePipe],
+  imports: [FormsModule, MessageComponent, ModalComponent, MomentPipe, NgTemplateOutlet, PageHeaderComponent, SettingValueComponent, TranslatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./system-settings.component.css'],
   templateUrl: './system-settings.component.html',
 })
 export class SystemSettingsComponent {
-  readonly preferences = inject(SidebarPreferencesService);
   private readonly settingsApi = inject(SettingsService);
   private readonly lang = inject(LangService);
   private readonly admin = inject(AdminService);
 
-  readonly styles: readonly SidebarStyle[] = ['classic', 'rail'];
-  readonly query = signal('');
+  /** What to search for, from the address. */
+  readonly q = input<string>();
+  readonly query = linkedSignal(() => this.q() ?? '');
+  /** The one area shown; null for all. */
+  readonly area = signal<string | null>(null);
   /** Whether each setting also shows the key it has in the API. */
   readonly showKeys = signal(false);
   /** The record types a setting may name. */
@@ -98,24 +107,35 @@ export class SystemSettingsComponent {
   /** Deployment-wide defaults (`/api/v1/admin/settings`); empty for someone
    * who may not see them, where a 403 is no failure of the page. */
   readonly deploymentSettings = signal<SettingRow[]>([]);
+  readonly loading = signal(true);
+  /** The setting whose changes are shown, and those changes once they came. */
+  readonly historyOf = signal<SettingValueView | null>(null);
+  readonly history = signal<SettingChange[] | null>(null);
+  readonly historyError = signal<string | null>(null);
 
-  readonly shownMine = computed(() => this.mySettings().filter(r => this.matches(r)));
+  readonly allAreas = computed(() => [...new Set(this.deploymentSettings().map(row => row.view.area ?? 'other'))]);
+  readonly shownMine = computed(() => this.area() ? [] : this.mySettings().filter(row => settingMatches(row.view, this.query())));
   /** The matching deployment settings by area, areas in the order they arrive. */
   readonly areas = computed(() => {
     const groups = new Map<string, SettingRow[]>();
     for (const row of this.deploymentSettings()) {
-      if (!this.matches(row)) continue;
       const area = row.view.area ?? 'other';
+      if ((this.area() && this.area() !== area) || !settingMatches(row.view, this.query())) continue;
       groups.set(area, [...(groups.get(area) ?? []), row]);
     }
     return [...groups].map(([area, rows]) => ({ area, rows }));
   });
 
   constructor() {
-    this.settingsApi.listMySettings().pipe(catchError(() => of({ items: [] })))
-      .subscribe(res => this.mySettings.set(res.items.filter(v => !APP_KEPT_SETTINGS.has(v.key)).map(toRow)));
-    this.settingsApi.listAdminSettings().pipe(catchError(() => of({ items: [] })))
-      .subscribe(res => this.deploymentSettings.set(res.items.filter(v => !APP_KEPT_SETTINGS.has(v.key)).map(toRow)));
+    forkJoin({
+      mine: this.settingsApi.listMySettings().pipe(catchError(() => of({ items: [] }))),
+      all: this.settingsApi.listAdminSettings().pipe(catchError(() => of({ items: [] }))),
+    }).subscribe(({ mine, all }) => {
+      const rows = (items: SettingValueView[]): SettingRow[] => items.filter(view => !APP_KEPT_SETTINGS.has(view.key)).map(toRow);
+      this.mySettings.set(rows(mine.items));
+      this.deploymentSettings.set(rows(all.items));
+      this.loading.set(false);
+    });
     this.admin.listEntities().pipe(
       map(all => all.map(e => ({ value: e.logicalname, label: e.name || e.logicalname }))
         .sort((a, b) => a.label.localeCompare(b.label, this.lang.current()))),
@@ -141,8 +161,17 @@ export class SystemSettingsComponent {
     return text && text !== key ? text : valueName(option, this.lang.current());
   }
 
-  selectStyle(style: SidebarStyle): void {
-    this.preferences.setStyle(style);
+
+  /** Who changed a setting, in a panel beside it. */
+  showChanges(view: SettingValueView): void {
+    this.historyOf.set(view);
+    this.history.set(null);
+    this.historyError.set(null);
+    if (!view.id) { this.history.set([]); return; }
+    this.settingsApi.changes(view.id).subscribe({
+      next: page => this.history.set(page.items),
+      error: (e: ApiError) => this.historyError.set(this.lang.errorText(e)),
+    });
   }
 
   save(row: SettingRow, mine: boolean): void {
@@ -179,13 +208,5 @@ export class SystemSettingsComponent {
     row.dirty.set(false);
     row.error.set(null);
     row.status.set('idle');
-  }
-
-  private matches(row: SettingRow): boolean {
-    const q = this.query().trim().toLowerCase();
-    if (!q) return true;
-    const { view } = row;
-    return [view.key, settingName(view.key, 'en'), settingName(view.key, 'ar'), view.description, view.description_ar ?? '']
-      .some(t => t.toLowerCase().includes(q));
   }
 }

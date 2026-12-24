@@ -289,7 +289,7 @@ async fn pay_through_link(app: &TestApp, shared: &Shared, source: &FakeSource) -
         &gateway_system,
         gateway.as_ref(),
         &secret,
-        "https://crm.example/pay/return",
+        "https://crm.example/pay/token",
     )
     .await
     .unwrap();

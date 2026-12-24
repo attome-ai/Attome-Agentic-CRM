@@ -1,55 +1,89 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
-import { TranslatePipe, LangService } from '@attome/base';
-import {
-  FieldInputComponent, XrmBaseFormComponent, EngineFormBase, XrmTabDirective, recordTabDefs,
-} from '@attome/xrm/core/entity';
-import type { EntityRecordResponse, RecordTabId, XrmFormTabDef } from '@attome/xrm/core/entity';
-import type { FieldSchema } from '@attome/xrm';
-import { SlaBadgeComponent } from '../../sla/sla-badge/sla-badge.component';
-import { TicketSlaActionsComponent } from '../../sla/ticket-sla-actions/ticket-sla-actions.component';
+import { ApiError, TranslatePipe } from '@attome/base';
+import { EngineFormBase, FormSectionComponent, XrmBaseFormComponent, XrmTabDirective, recordTabDefs } from '@attome/xrm/core/entity';
+import type { EntityRecordResponse, Outcome, RecordTabId, XrmFormTabDef } from '@attome/xrm/core/entity';
+import { isEmptyFieldValue } from '@attome/xrm/core/entity/rules';
+import { Observable } from 'rxjs';
 import { ServiceHandoffCardComponent } from '../../handoff/service-handoff-card.component';
+import { PauseClockComponent } from '../../sla/pause-clock/pause-clock.component';
+import { SlaBadgeComponent } from '../../sla/sla-badge/sla-badge.component';
+import { TicketClock, isSolved } from '../../sla/sla-status';
+import { SlaPauseReason, SlaRecalculation, SlaService } from '../../sla/sla.service';
 
-/** The shared record tabs a ticket carries (U14), with U2's Activities and U3/U6's Timeline and History. */
+/** What everything about a record has that a ticket carries. */
 export const TICKET_RECORD_TABS: readonly RecordTabId[] = [
   'documents', 'communications', 'notes', 'activities', 'relationships', 'timeline', 'history',
 ];
 
+/** What only a disturbance of a service needs. */
+const INCIDENT = [
+  'severity', 'major', 'major_incident_manager', 'detected_at', 'declared_at', 'mitigated_at', 'restored_at', 'oncall_schedule_ref',
+  'status_incident_ref', 'bridge_url', 'root_cause', 'contributing_factors',
+];
+const SOLUTION = ['resolution_code', 'resolution_article_ref', 'csat_score'];
+
 /**
- * Hand-coded form for `service_ticket`, scaffolded from changesets/platform/0040-attome-service.json's
- * "synthesized (no authored layout)" layout by scripts/bundle-to-form-component.mjs. Same
- * field-rendering approach as the generic dispatcher (<attome-field-input> per
- * schema field), but its own component/template — edit freely; re-running
- * the generator only overwrites this file with --force.
+ * The form of a ticket: what is asked, who works on it, its time target, and
+ * the incident and the solution once there is something to say about them. The
+ * fields that apps add (the customer, the entitlement, the configuration item)
+ * stand where they belong and are left out where the app is not installed.
  *
- * Tab/section/field grouping below mirrors the bundle's layout at
- * generation time. The bundle JSON remains the source of truth for the
- * entity/fields themselves (schema, validation, choices) — only the form's
- * *presentation* moved to hand-written code.
- *
- * U14: besides Details it carries the shared record tabs (`recordTabDefs` +
- * `<xrm-record-tab-panels>`, the same ones the generic form renders), an SLA
- * badge in the header and the SLA actions bar. The badge reads
- * `ticketData`, the server's copy of the record, not the form's values: the
- * SLA columns are server-computed, and a badge that followed unsaved edits
- * would claim a status the ticket does not have.
+ * The time left stands beside the ticket's name, and its clock is paused and
+ * started again from "More". Both read the saved ticket: the server works the
+ * due time out.
  */
 @Component({
   selector:   'attome-service-ticket-form',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, 
-    ReactiveFormsModule, XrmBaseFormComponent, XrmTabDirective, FieldInputComponent,
-    SlaBadgeComponent, TicketSlaActionsComponent, ServiceHandoffCardComponent,
+  imports: [
+    FormSectionComponent, PauseClockComponent, ReactiveFormsModule, ServiceHandoffCardComponent, SlaBadgeComponent, TranslatePipe,
+    XrmBaseFormComponent, XrmTabDirective,
   ],
-  styleUrls:  ['../../../styles/xrm-form.css', './service-ticket-form.component.css'],
   templateUrl: './service-ticket-form.component.html',
 })
 export class ServiceTicketFormComponent extends EngineFormBase {
-  private readonly lang = inject(LangService);
+  private readonly sla = inject(SlaService);
+  private readonly destroy = inject(DestroyRef);
 
-  /** The last record the server returned — see the class comment. */
-  readonly ticketData = signal<Record<string, unknown> | null>(null);
+  protected readonly outcome = signal<Outcome | null>(null);
+  /** The ticket's clock; null when it has none or this person may not see it. */
+  protected readonly clock = signal<TicketClock | null>(null);
+  protected readonly askingReason = signal(false);
+  protected readonly busy = signal(false);
+
+  protected readonly request = computed(() => [
+    'title', ...(this.isEdit() ? ['ticket_number'] : []), 'requester_id', 'customer_ref', 'employee_ref', 'hr_offering_ref', 'category',
+    'ticket_type', 'channel', 'ci_ref', 'is_confidential', 'description', 'confidential_notes',
+  ]);
+  protected readonly work = [
+    'status', 'priority', 'urgency', 'impact', 'assignee_id', 'work_queue_ref', 'queue_id', 'entitlement_ref', 'parent_ticket_id',
+    'linked_project_id',
+  ];
+  protected readonly target = [
+    'sla_policy_id', 'resolution_due_at', 'claimed_at', 'resolved_at', 'escalation_level', 'escalated_at', 'supplier_vendor_id',
+    'supplier_target_minutes',
+  ];
+  protected readonly incident = computed(() => this.recordValue()['ticket_type'] === 'incident' || this.anyFilled(INCIDENT) ? INCIDENT : []);
+  protected readonly solution = computed(() => this.isEdit() && (isSolved(this.recordValue()) || this.anyFilled(SOLUTION)) ? SOLUTION : []);
+
+  /** What can be done with the clock now: nothing while the ticket is being changed or once it is solved. */
+  protected readonly offers = computed(() => {
+    const ticket = this.savedValues();
+    const open = this.reading() && !isSolved(ticket);
+    const running = open && !!ticket['sla_policy_id'];
+    const state = this.clock()?.state;
+    return { set: open, pause: running && state !== 'paused', resume: running && state !== 'running' };
+  });
+
+  /** Why the ticket has a target and no due time; null while nothing is wrong. */
+  protected readonly noDueTime = computed(() => {
+    const ticket = this.savedValues();
+    if (ticket['sla_calculation_status'] !== 'unresolved' || isSolved(ticket)) return null;
+    return this.whyNoDueTime(ticket['sla_unresolved_reason']);
+  });
 
   protected override defineTabs(): XrmFormTabDef[] {
     return [
@@ -58,13 +92,68 @@ export class ServiceTicketFormComponent extends EngineFormBase {
     ];
   }
 
+  /** The clock changes with the ticket's status, so it is read again with every copy of the ticket. */
   protected override onRecordLoaded(record: EntityRecordResponse): void {
-    this.ticketData.set(record.data as Record<string, unknown>);
+    this.sla.clock(record.id).pipe(takeUntilDestroyed(this.destroy)).subscribe(clock => this.clock.set(clock));
   }
 
-  /** Looks up loaded schema fields by logicalname, in this form's fixed layout order. */
-  protected fieldsIn(names: string[]): FieldSchema[] {
-    const all = this.schema()?.fields ?? [];
-    return names.map(n => all.find(f => f.name === n)).filter((f): f is FieldSchema => !!f);
+  /** A hand-off changes who the ticket is with; unsaved work on it stays. */
+  protected handedOver(): void {
+    if (!this.dirty()) this.reload();
+  }
+
+  protected setTarget(): void {
+    this.run(this.sla.applyPolicy(this.ticketId()), set =>
+      set ? { tone: 'good', text: this.lang.translate('serviceSla.notice.applied') } : { tone: 'info', text: this.lang.translate('serviceSla.notice.noPolicy') });
+  }
+
+  protected pause(reason: SlaPauseReason | null): void {
+    this.askingReason.set(false);
+    if (reason) this.run(this.sla.pauseClock(this.ticketId(), reason), () => this.done('paused'));
+  }
+
+  protected resume(): void {
+    this.run(this.sla.resumeClock(this.ticketId()), () => this.done('resumed'));
+  }
+
+  protected recalculate(): void {
+    this.run(this.sla.recalculate(this.ticketId()), (answer: SlaRecalculation) =>
+      answer.sla_calculation_status === 'unresolved'
+        ? { tone: 'danger', text: this.whyNoDueTime(answer.sla_unresolved_reason) }
+        : this.done(answer.recalculated ? 'recalculated' : 'nothingToRecalculate'));
+  }
+
+  private ticketId(): string {
+    return this.id() ?? '';
+  }
+
+  private done(what: string): Outcome {
+    return { tone: 'good', text: this.lang.translate(`serviceSla.notice.${what}`) };
+  }
+
+  private whyNoDueTime(reason: unknown): string {
+    const known = typeof reason === 'string' && reason ? reason : 'calculation_failed';
+    return this.lang.translate('serviceSla.unresolved', { reason: this.lang.translate(`serviceSla.reason.${known}`) });
+  }
+
+  private anyFilled(names: readonly string[]): boolean {
+    return this.fieldsIn(names).some(field => field.field_type !== 'bool' && !isEmptyFieldValue(this.recordValue()[field.name]));
+  }
+
+  /** Does it, says what came of it and reads the ticket again. */
+  private run<T>(call: Observable<T>, said: (answer: T) => Outcome): void {
+    if (this.busy()) return;
+    this.busy.set(true);
+    call.subscribe({
+      next: answer => {
+        this.busy.set(false);
+        this.outcome.set(said(answer));
+        this.reload();
+      },
+      error: (e: ApiError) => {
+        this.busy.set(false);
+        this.outcome.set({ tone: 'danger', text: e.kind === 'conflict' ? this.lang.translate('serviceSla.busy') : this.lang.errorText(e) });
+      },
+    });
   }
 }

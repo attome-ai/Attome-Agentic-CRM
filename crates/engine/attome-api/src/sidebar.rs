@@ -3,8 +3,7 @@ use attome_metadata::provision::{ReconcileOutcome, ReconcilePolicy};
 use attome_modules::MODULE_MAP;
 use attome_security::SecurityContextExt;
 use attome_security::context::SidebarManage;
-use attome_server::authz::{AdminArea, Authorized, Privilege, SelfService};
-use attome_server::security::SecurityContext;
+use attome_server::authz::{Authorized, Privilege, SelfService};
 use attome_types::ErrorResponse;
 use attome_types::{AppError, OnePageQuery, PageWindow, PaginatedResponse};
 use axum::{
@@ -25,18 +24,22 @@ use attome_records::query_admin::{
     ReconcileStep, customized_marker, map_unique_violation, reconcile_step,
 };
 
-/// `sidebar` row: (id, name, route, icon, color, parent_ref, display_order, module_key, is_disabled).
-type SidebarRow = (
-    Uuid,
-    String,
-    String,
-    String,
-    String,
-    Option<Uuid>,
-    i32,
-    Option<String>,
-    bool,
-);
+/// Where Administration opens. Its entry is known by this page: everything
+/// below it is the administration menu.
+pub(crate) const ADMINISTRATION_ROUTE: &str = "/xrm/admin/console";
+
+/// One live `sidebar` row, as far as the menu shows it.
+#[derive(sqlx::FromRow)]
+struct MenuRow {
+    id: Uuid,
+    name: String,
+    route: String,
+    icon: String,
+    color: String,
+    parent_ref: Option<Uuid>,
+    module_key: Option<String>,
+    is_disabled: bool,
+}
 
 /// True when `module_key` is unset, or names a currently-enabled license
 /// module. An unrecognized name (shouldn't happen — `validate_mutation`
@@ -53,115 +56,7 @@ fn module_visible(active: &attome_modules::ModuleSet, module_key: &Option<String
     }
 }
 
-/// Q10-T11: what opening a menu item's page needs, so the menu shows an item
-/// exactly when the API behind its page admits the caller.
-#[derive(Debug, PartialEq, Eq)]
-enum RouteGate {
-    /// Nothing beyond the item's own privilege links.
-    Open,
-    /// `{entity}.read`, the check the record routes make.
-    Entity(String),
-    /// The administration area the page's API requires (Q12-T2).
-    Area(AdminArea),
-    /// `system.admin`: an admin page with no area of its own.
-    Admin,
-}
-
-/// The area each `/xrm/admin/...` page's API requires, by the first path
-/// segments; the longest match wins. An admin page not listed needs
-/// `system.admin`, so a new page stays hidden from delegated administrators
-/// until it is listed.
-const ADMIN_ROUTE_GATES: &[(&str, Option<AdminArea>)] = &[
-    ("approvals", Some(AdminArea::Automation)),
-    ("audit", Some(AdminArea::Audit)),
-    ("branding", Some(AdminArea::Deployment)),
-    ("caches", Some(AdminArea::Deployment)),
-    ("calendars", Some(AdminArea::Automation)),
-    ("changes", Some(AdminArea::Integrations)),
-    ("config-starts", Some(AdminArea::Security)),
-    ("console", Some(AdminArea::Deployment)),
-    ("content", Some(AdminArea::Communication)),
-    ("data/catalog", Some(AdminArea::Compliance)),
-    ("data/quality", Some(AdminArea::DataModel)),
-    ("data-protection", Some(AdminArea::Compliance)),
-    ("dependencies", Some(AdminArea::Deployment)),
-    ("entities", Some(AdminArea::DataModel)),
-    ("jobs", Some(AdminArea::Deployment)),
-    ("knowledge", Some(AdminArea::Ai)),
-    ("license", Some(AdminArea::Deployment)),
-    ("ops", Some(AdminArea::Deployment)),
-    ("portals", Some(AdminArea::Users)),
-    ("profiler", Some(AdminArea::Deployment)),
-    ("queries", Some(AdminArea::DataModel)),
-    ("rules", Some(AdminArea::Automation)),
-    ("s2s", Some(AdminArea::Security)),
-    ("search", Some(AdminArea::DataModel)),
-    ("secrets", Some(AdminArea::Security)),
-    ("security", Some(AdminArea::Roles)),
-    ("security/impersonation", Some(AdminArea::Security)),
-    ("security/mfa", Some(AdminArea::Users)),
-    ("security/record-shares", Some(AdminArea::Security)),
-    ("security/users", Some(AdminArea::Users)),
-    // Self-service: the caller's own resolved access.
-    ("security/whoami", None),
-    ("settings", Some(AdminArea::Deployment)),
-    // Gated by its `sidebar.manage` link, like its routes.
-    ("sidebar", None),
-    ("slo", Some(AdminArea::Deployment)),
-    ("state-models", Some(AdminArea::Automation)),
-    ("timers", Some(AdminArea::Deployment)),
-    ("views", Some(AdminArea::DataModel)),
-    ("webcrawl", Some(AdminArea::Integrations)),
-    ("workflow", Some(AdminArea::Automation)),
-];
-
-fn route_gate(route: &str) -> RouteGate {
-    if let Some(rest) = route.strip_prefix("/xrm/entity/") {
-        return match rest.split('/').next() {
-            Some(entity) if !entity.is_empty() => RouteGate::Entity(entity.to_owned()),
-            _ => RouteGate::Open,
-        };
-    }
-    let Some(page) = route.strip_prefix("/xrm/admin/") else {
-        return RouteGate::Open;
-    };
-    let page = page.split(['?', '#']).next().unwrap_or_default();
-    ADMIN_ROUTE_GATES
-        .iter()
-        .filter(|(prefix, _)| {
-            page == *prefix
-                || page
-                    .strip_prefix(prefix)
-                    .is_some_and(|rest| rest.starts_with('/'))
-        })
-        .max_by_key(|(prefix, _)| prefix.len())
-        .map_or(RouteGate::Admin, |(_, area)| {
-            area.map_or(RouteGate::Open, RouteGate::Area)
-        })
-}
-
-/// Whether `ctx` may open the page at `route` (Q10-T11).
-fn route_visible(ctx: &SecurityContext, route: &str) -> bool {
-    if ctx.is_admin {
-        return true;
-    }
-    match route_gate(route) {
-        RouteGate::Open => true,
-        RouteGate::Entity(entity) => ctx.allows(&entity, "read"),
-        RouteGate::Area(area) => area.held_by(ctx),
-        RouteGate::Admin => false,
-    }
-}
-
-/// Drops groups (no route of their own) left with nothing to open.
-fn prune_empty_groups(items: &mut Vec<SidebarItem>) {
-    for item in items.iter_mut() {
-        prune_empty_groups(&mut item.child);
-    }
-    items.retain(|item| !item.route.is_empty() || !item.child.is_empty());
-}
-
-#[derive(Serialize, ToSchema)]
+#[derive(Default, Serialize, ToSchema)]
 pub struct SidebarItem {
     pub id: String,
     pub name: String,
@@ -170,11 +65,15 @@ pub struct SidebarItem {
     pub route: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub is_disabled: bool,
-    /// The nav tree is one level deep in practice but the type is recursive,
-    /// so utoipa needs `no_recursion` to stop expanding it inline — without
-    /// it, building the document recurses until the stack overflows. The
-    /// emitted schema still carries the `$ref` back to `SidebarItem`, so a
-    /// generated client keeps the recursive type.
+    /// On a record list the caller may add to: what one record is called
+    /// ("Opportunity"). The app offers these under "Create".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub creates: Option<String>,
+    /// The entries below. The type is recursive, so utoipa needs
+    /// `no_recursion` to stop expanding it inline — without it, building the
+    /// document recurses until the stack overflows. The emitted schema still
+    /// carries the `$ref` back to `SidebarItem`, so a generated client keeps
+    /// the recursive type.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[schema(no_recursion)]
     pub child: Vec<SidebarItem>,
@@ -192,8 +91,8 @@ impl std::fmt::Debug for SidebarItem {
 /// The only implementer is the fleet console's, registered by the gated boot
 /// path in `crates/server`; without it the answer is exactly the stored menu.
 pub trait SidebarContributor: Send + Sync + 'static {
-    /// Items appended after the stored menu's roots for this caller. Called
-    /// once per request; must not block.
+    /// Entries added to Administration for this caller. Called once per
+    /// request; must not block.
     fn contribute(&self, is_admin: bool) -> Vec<SidebarItem>;
 }
 
@@ -210,15 +109,80 @@ impl std::fmt::Debug for SidebarContributions {
     }
 }
 
-/// Appends every contributed item after the stored menu (D-792).
-fn append_contributions(
-    items: &mut Vec<SidebarItem>,
-    contributions: Option<&SidebarContributions>,
-    is_admin: bool,
-) {
-    if let Some(contributions) = contributions {
-        items.extend(contributions.0.contribute(is_admin));
+/// The menu below `parent`, in the order of `children`. An entry this person
+/// is not offered is left out, unless something below it is theirs: then it
+/// stays as a group that opens nothing itself. Pure.
+fn build_menu(
+    children: &HashMap<Option<Uuid>, Vec<&MenuRow>>,
+    parent: Option<Uuid>,
+    parent_path: &str,
+    in_administration: bool,
+    offered: &impl Fn(&MenuRow, bool) -> bool,
+    label: &impl Fn(&str) -> Option<String>,
+    creates: &impl Fn(&MenuRow) -> Option<String>,
+) -> Vec<SidebarItem> {
+    let mut menu = Vec::new();
+    for row in children.get(&parent).into_iter().flatten() {
+        // D-426: a label is keyed by the entry's path from the root.
+        let path = if parent_path.is_empty() {
+            row.name.clone()
+        } else {
+            format!("{parent_path}/{}", row.name)
+        };
+        let administration = row.route == ADMINISTRATION_ROUTE;
+        let child = build_menu(
+            children,
+            Some(row.id),
+            &path,
+            in_administration || administration,
+            offered,
+            label,
+            creates,
+        );
+        let opens = !row.route.is_empty()
+            && offered(row, in_administration)
+            // Administration with nothing in it is not for this person.
+            && !(administration && child.is_empty());
+        if !opens && child.is_empty() {
+            continue;
+        }
+        menu.push(SidebarItem {
+            id: row.id.to_string(),
+            name: label(&path).unwrap_or_else(|| row.name.clone()),
+            icon: row.icon.clone(),
+            color: row.color.clone(),
+            route: if opens {
+                row.route.clone()
+            } else {
+                String::new()
+            },
+            is_disabled: row.is_disabled,
+            creates: (opens && !row.is_disabled).then(|| creates(row)).flatten(),
+            child,
+        });
     }
+    menu
+}
+
+/// Puts serve-time entries into Administration: `first` before its areas,
+/// `last` after them. Without Administration (an administrator retired it)
+/// they end the menu. Pure.
+fn add_to_administration(
+    menu: &mut Vec<SidebarItem>,
+    first: Option<SidebarItem>,
+    last: Vec<SidebarItem>,
+) {
+    let place = match menu
+        .iter()
+        .position(|item| item.route == ADMINISTRATION_ROUTE)
+    {
+        Some(at) => &mut menu[at].child,
+        None => menu,
+    };
+    if let Some(item) = first {
+        place.insert(0, item);
+    }
+    place.extend(last);
 }
 
 #[derive(Serialize, sqlx::FromRow, ToSchema)]
@@ -1166,11 +1130,10 @@ pub async fn reconcile_sidebar_item(
 }
 
 /// Soft-retire (`is_active = false`) the item at `path` **and its active
-/// descendants** — the same cascade `deactivate_sidebar_item` performs, and
-/// for the same reason: `get_sidebar` promotes any node whose parent is not
-/// in the visible set to a root, so hiding only the parent would surface its
-/// children at the top level. Idempotent: `Unchanged` when the path does not
-/// resolve or the item is already inactive. Never deletes.
+/// descendants** — the same cascade `deactivate_sidebar_item` performs: an
+/// entry below a retired one could not be reached. Idempotent: `Unchanged`
+/// when the path does not resolve or the item is already inactive. Never
+/// deletes.
 pub async fn retire_sidebar_item(
     state: &EngineState,
     path: &[String],
@@ -1277,24 +1240,21 @@ async fn get_sidebar(
 ) -> Result<Json<Vec<SidebarItem>>, AppError> {
     let privilege_keys: Vec<String> = ctx.privileges.iter().cloned().collect();
     // M05 Phase 1 (D-426) — same fallback chain `schema.rs::get_schema` uses.
-    // `object_ref` for a sidebar item is its "/"-joined path from the root
-    // (0201's header), built while walking the tree below.
     let requested_locale = query.locale.as_deref();
     let dep_locale = state.deployment_locale();
     let labels = state.labels.load();
 
-    let mut rows: Vec<SidebarRow> = sqlx::query_as(
+    let mut rows: Vec<MenuRow> = sqlx::query_as(
         "SELECT id,
                     COALESCE(name, '')         AS name,
                     COALESCE(route, '')        AS route,
                     COALESCE(icon, '')         AS icon,
                     COALESCE(color, '')        AS color,
                     parent_ref,
-                    COALESCE(display_order, 0) AS display_order,
                     module_key,
                     is_disabled
              FROM sidebar
-             WHERE COALESCE(is_active, true) = true
+             WHERE is_active = true
                AND is_deleted = false
                AND (
                     $1
@@ -1311,7 +1271,8 @@ async fn get_sidebar(
                           AND p.is_active = true
                           AND p.key = ANY($2)
                     )
-               )",
+               )
+             ORDER BY display_order, name",
     )
     .bind(ctx.is_admin)
     .bind(privilege_keys)
@@ -1324,198 +1285,48 @@ async fn get_sidebar(
     // /api/v1/admin/license/modules is meant to hide that module's nav
     // everywhere until it's re-enabled, not just for non-admin users.
     let active_license = state.modules.load();
-    rows.retain(|row| module_visible(&active_license, &row.7));
-    // Q10-T11: and the page behind the item must admit the caller.
-    rows.retain(|row| route_visible(&ctx, &row.2));
+    rows.retain(|row| module_visible(&active_license, &row.module_key));
+    let mut children: HashMap<Option<Uuid>, Vec<&MenuRow>> = HashMap::new();
+    for row in &rows {
+        children.entry(row.parent_ref).or_default().push(row);
+    }
+
     // AK6-T1: a capability not set up yet shows only in "Set up".
     let pending = crate::setup::pending(&state.base.config);
-    rows.retain(|row| !crate::setup::hidden(&pending, &row.2));
-
-    struct RawNode {
-        id: String,
-        name: String,
-        route: String,
-        icon: String,
-        color: String,
-        display_order: i32,
-        parent_id: Option<String>,
-        is_disabled: bool,
-    }
-
-    let mut node_map: HashMap<String, RawNode> = HashMap::new();
-    let mut child_map: HashMap<String, Vec<String>> = HashMap::new();
-
-    for (id, name, route, icon, color, parent_ref, display_order, _module_key, is_disabled) in &rows
-    {
-        let id_str = id.to_string();
-        let parent_str = parent_ref.map(|p| p.to_string());
-
-        if let Some(ref pid) = parent_str {
-            child_map
-                .entry(pid.clone())
-                .or_default()
-                .push(id_str.clone());
-        }
-
-        node_map.insert(
-            id_str.clone(),
-            RawNode {
-                id: id_str,
-                name: name.clone(),
-                route: route.clone(),
-                icon: icon.clone(),
-                color: color.clone(),
-                display_order: *display_order,
-                parent_id: parent_str,
-                is_disabled: *is_disabled,
-            },
-        );
-    }
-
-    for kids in child_map.values_mut() {
-        kids.sort_by(|a, b| {
-            let na = &node_map[a];
-            let nb = &node_map[b];
-            na.display_order
-                .cmp(&nb.display_order)
-                .then_with(|| na.name.cmp(&nb.name))
-        });
-    }
-
-    // D-426: `object_ref` for a sidebar item is its "/"-joined path from the
-    // root (0201's header) — built by threading the accumulated parent path
-    // down through this recursion, one segment (the raw `name`, matching how
-    // `SidebarDef::path_display` and `resolve_sidebar_path` key a sidebar item
-    // elsewhere in this file) per level.
-    #[allow(clippy::too_many_arguments)]
-    fn build(
-        id: &str,
-        node_map: &HashMap<String, RawNode>,
-        child_map: &HashMap<String, Vec<String>>,
-        parent_path: &[String],
-        labels: &attome_core::LabelSnapshot,
-        requested_locale: Option<&str>,
-        dep_locale: &str,
-    ) -> SidebarItem {
-        let n = &node_map[id];
-        let mut path = parent_path.to_vec();
-        path.push(n.name.clone());
-        let object_ref = path.join("/");
-        let name = labels
-            .resolve("sidebar", &object_ref, requested_locale, dep_locale)
-            .map(|r| r.display_name.clone())
-            .unwrap_or_else(|| n.name.clone());
-        let child = child_map
-            .get(id)
-            .map(|kids| {
-                kids.iter()
-                    .map(|cid| {
-                        build(
-                            cid,
-                            node_map,
-                            child_map,
-                            &path,
-                            labels,
-                            requested_locale,
-                            dep_locale,
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        SidebarItem {
-            id: n.id.clone(),
-            name,
-            icon: n.icon.clone(),
-            color: n.color.clone(),
-            route: transform_route(&n.route),
-            is_disabled: n.is_disabled,
-            child,
-        }
-    }
-
-    // Normalizes stale raw-logicalname routes migrations 0007/0008 seeded
-    // directly into the database before either the "/xrm/entity/…" URL
-    // convention or D-222's later pure `_` -> `/` mapping existed (e.g.
-    // `/xrm/entity/s2s_client`, no action suffix). `sidebar_seed.rs`
-    // now always writes fully-formed, current-convention routes on every
-    // boot via its idempotent upserts, so this only ever fires for a row
-    // that predates the seed's fix on some older, not-yet-re-seeded
-    // deployment — kept as a defensive normalizer, not the primary source
-    // of correct routes.
-    fn transform_route(route: &str) -> String {
-        // Only rewrite the old /xrm/entity/… seed shape
-        let Some(rest) = route.strip_prefix("/xrm/entity/") else {
-            return route.to_owned();
-        };
-        if rest.is_empty() {
-            return route.to_owned();
-        }
-
-        // Split off a trailing action keyword (list | form) if present
-        let (entity_part, action) = match rest.rsplit_once('/') {
-            Some((e, a)) if a == "list" || a == "form" => (e, a),
-            _ => (rest, "list"),
-        };
-
-        // Lossless mapping, mirroring the Angular router's
-        // `logicalToUrlPath` (entity-url.utils.ts): an `xrm_{module}_{entity}`
-        // name maps `_` to `/`; any other name (`trd_*`, unprefixed vertical
-        // entities, 3-letter project prefixes such as `bmd_*`) and any
-        // `entity_*` name keeps the verbatim `xrm/entity/{logicalname}`
-        // shape. Not every logical name starts with `xrm_`.
-        let url_path = if entity_part.starts_with("xrm_") && !entity_part.starts_with("entity_") {
-            entity_part.replace('_', "/")
-        } else {
-            format!("xrm/entity/{entity_part}")
-        };
-        format!("/{url_path}/{action}")
-    }
-
-    let mut roots: Vec<&RawNode> = node_map
-        .values()
-        .filter(|n| {
-            n.parent_id
-                .as_ref()
-                .map(|pid| !node_map.contains_key(pid.as_str()))
-                .unwrap_or(true)
-        })
-        .collect();
-
-    roots.sort_by(|a, b| {
-        a.display_order
-            .cmp(&b.display_order)
-            .then_with(|| a.name.cmp(&b.name))
-    });
-
-    let mut result: Vec<SidebarItem> = roots
-        .iter()
-        .map(|n| {
-            build(
-                &n.id,
-                &node_map,
-                &child_map,
-                &[],
-                &labels,
-                requested_locale,
-                &dep_locale,
+    let registry = state.entities.load();
+    let offered = |row: &MenuRow, in_administration: bool| {
+        !crate::setup::hidden(&pending, &row.route)
+            && crate::page_access::offered(
+                &ctx,
+                |entity| registry.get(entity).is_some(),
+                &row.route,
+                in_administration,
             )
-        })
-        .collect();
-    prune_empty_groups(&mut result);
-    if ctx.is_admin
-        && let Some(item) =
-            crate::setup::setup_item(&pending, requested_locale.unwrap_or(dep_locale.as_str()))
-    {
-        result.push(item);
-    }
-    append_contributions(
-        &mut result,
-        contributions.as_ref().map(|Extension(c)| c),
-        ctx.is_admin,
-    );
+    };
+    let label = |path: &str| {
+        labels
+            .resolve("sidebar", path, requested_locale, &dep_locale)
+            .map(|found| found.display_name.clone())
+    };
+    let creates = |row: &MenuRow| {
+        let entity = crate::page_access::entity_of(&row.route)?;
+        let meta = registry.get(entity)?;
+        if meta.is_append_only || !ctx.allows(entity, "create") {
+            return None;
+        }
+        crate::record_names::type_name(&state, entity, requested_locale)
+    };
+    let mut menu = build_menu(&children, None, "", false, &offered, &label, &creates);
+    let setup = ctx
+        .is_admin
+        .then(|| crate::setup::setup_item(&pending, requested_locale.unwrap_or(&dep_locale)))
+        .flatten();
+    let contributed = contributions
+        .map(|Extension(SidebarContributions(contributor))| contributor.contribute(ctx.is_admin))
+        .unwrap_or_default();
+    add_to_administration(&mut menu, setup, contributed);
 
-    Ok(Json(result))
+    Ok(Json(menu))
 }
 
 pub fn routes() -> Router<EngineState> {
@@ -1562,108 +1373,135 @@ pub(crate) fn openapi_fragment() -> utoipa::openapi::OpenApi {
 }
 
 #[cfg(test)]
-mod contributor_tests {
-    use super::*;
-
-    struct AdminOnlyGroup;
-
-    impl SidebarContributor for AdminOnlyGroup {
-        fn contribute(&self, is_admin: bool) -> Vec<SidebarItem> {
-            if !is_admin {
-                return Vec::new();
-            }
-            vec![SidebarItem {
-                id: "fleet".into(),
-                name: "Fleet".into(),
-                icon: "la-network-wired".into(),
-                color: String::new(),
-                route: String::new(),
-                is_disabled: false,
-                child: Vec::new(),
-            }]
-        }
-    }
-
-    fn stored() -> Vec<SidebarItem> {
-        vec![SidebarItem {
-            id: "stored".into(),
-            name: "Stored".into(),
-            icon: String::new(),
-            color: String::new(),
-            route: "/xrm".into(),
-            is_disabled: false,
-            child: Vec::new(),
-        }]
-    }
-
-    #[test]
-    fn without_a_contributor_the_menu_is_exactly_the_stored_one() {
-        let mut items = stored();
-        append_contributions(&mut items, None, true);
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].id, "stored");
-    }
-
-    #[test]
-    fn a_contributor_appends_after_the_stored_menu_for_whom_it_chooses() {
-        let contributions = SidebarContributions(Arc::new(AdminOnlyGroup));
-        let mut admin = stored();
-        append_contributions(&mut admin, Some(&contributions), true);
-        assert_eq!(
-            admin.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
-            ["stored", "fleet"]
-        );
-        let mut user = stored();
-        append_contributions(&mut user, Some(&contributions), false);
-        assert_eq!(user.len(), 1);
-    }
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn route_gate_reads_the_page_behind_an_item() {
-        assert_eq!(
-            route_gate("/xrm/entity/account/list"),
-            RouteGate::Entity("account".into())
-        );
-        assert_eq!(
-            route_gate("/xrm/admin/entities"),
-            RouteGate::Area(AdminArea::DataModel)
-        );
-        assert_eq!(
-            route_gate("/xrm/admin/security/users/42"),
-            RouteGate::Area(AdminArea::Users)
-        );
-        assert_eq!(
-            route_gate("/xrm/admin/security/role-entity-access"),
-            RouteGate::Area(AdminArea::Roles)
-        );
-        assert_eq!(route_gate("/xrm/admin/security/whoami"), RouteGate::Open);
-        assert_eq!(route_gate("/xrm/admin/secrets/rotation"), RouteGate::Admin);
-        assert_eq!(route_gate("/xrm/admin/entitiesx"), RouteGate::Admin);
-        assert_eq!(route_gate("/xrm/dashboard"), RouteGate::Open);
+    fn row(id: u128, parent: Option<u128>, name: &str, route: &str) -> MenuRow {
+        MenuRow {
+            id: Uuid::from_u128(id),
+            name: name.to_owned(),
+            route: route.to_owned(),
+            icon: String::new(),
+            color: String::new(),
+            parent_ref: parent.map(Uuid::from_u128),
+            module_key: None,
+            is_disabled: false,
+        }
+    }
+
+    fn rows() -> Vec<MenuRow> {
+        vec![
+            row(1, None, "Home", "/xrm/dashboard"),
+            row(2, None, "Sales", ""),
+            row(3, Some(2), "Leads", "/xrm/entity/lead/list"),
+            row(4, Some(2), "Partners", ""),
+            row(5, None, "Administration", ADMINISTRATION_ROUTE),
+            row(6, Some(5), "Health", ""),
+            row(7, Some(6), "Caches", "/xrm/admin/caches"),
+            // Its parent is not in the menu.
+            row(8, Some(99), "Lost", "/xrm/feed"),
+        ]
+    }
+
+    fn menu(rows: &[MenuRow], offered: impl Fn(&MenuRow, bool) -> bool) -> Vec<SidebarItem> {
+        let mut children: HashMap<Option<Uuid>, Vec<&MenuRow>> = HashMap::new();
+        for row in rows {
+            children.entry(row.parent_ref).or_default().push(row);
+        }
+        let label = |path: &str| (path == "Sales/Leads").then(|| "Prospects".to_owned());
+        let creates = |row: &MenuRow| {
+            crate::page_access::entity_of(&row.route).map(|entity| format!("a {entity}"))
+        };
+        build_menu(&children, None, "", false, &offered, &label, &creates)
+    }
+
+    /// Every entry as "path → page".
+    fn lines(at: &str, items: &[SidebarItem]) -> Vec<String> {
+        items
+            .iter()
+            .flat_map(|item| {
+                let path = format!("{at}/{}", item.name);
+                let mut out = vec![format!("{path} → {}", item.route)];
+                out.extend(lines(&path, &item.child));
+                out
+            })
+            .collect()
     }
 
     #[test]
-    fn route_visible_follows_areas_and_entity_reads() {
-        let mut ctx = {
-            let mut built = SecurityContext::human(Uuid::now_v7(), Default::default());
-            built.privileges = ["admin.data_model", "account.read"]
-                .into_iter()
-                .map(str::to_owned)
-                .collect();
-            built.role_ids = None;
-            built
-        };
-        assert!(route_visible(&ctx, "/xrm/admin/views"));
-        assert!(!route_visible(&ctx, "/xrm/admin/secrets"));
-        assert!(route_visible(&ctx, "/xrm/entity/account/list"));
-        assert!(!route_visible(&ctx, "/xrm/entity/contact/list"));
-        assert!(!route_visible(&ctx, "/xrm/admin/secrets/rotation"));
-        ctx.is_admin = true;
-        assert!(route_visible(&ctx, "/xrm/admin/secrets/rotation"));
+    fn the_menu_holds_what_is_offered_and_the_way_to_it() {
+        assert_eq!(
+            lines("", &menu(&rows(), |_, _| true)),
+            [
+                "/Home → /xrm/dashboard",
+                "/Sales → ",
+                "/Sales/Prospects → /xrm/entity/lead/list",
+                "/Administration → /xrm/admin/console",
+                "/Administration/Health → ",
+                "/Administration/Health/Caches → /xrm/admin/caches",
+            ],
+            "an empty group and an entry without its parent are left out"
+        );
+    }
+
+    #[test]
+    fn a_record_list_says_what_it_adds() {
+        let full = menu(&rows(), |_, _| true);
+        assert_eq!(full[1].child[0].creates.as_deref(), Some("a lead"));
+        assert_eq!(full[0].creates, None, "Home is no record list");
+    }
+
+    #[test]
+    fn administration_shows_only_with_something_in_it() {
+        let everyday = menu(&rows(), |row, in_administration| {
+            assert_eq!(in_administration, matches!(row.name.as_str(), "Caches"));
+            !in_administration
+        });
+        assert_eq!(
+            everyday.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(),
+            ["Home", "Sales"]
+        );
+    }
+
+    #[test]
+    fn a_group_stays_without_its_own_page_when_an_entry_below_is_offered() {
+        let shown = menu(&rows(), |row, _| row.route == "/xrm/admin/caches");
+        assert_eq!(
+            lines("", &shown),
+            [
+                "/Administration → ",
+                "/Administration/Health → ",
+                "/Administration/Health/Caches → /xrm/admin/caches",
+            ]
+        );
+    }
+
+    fn entry(id: &str) -> SidebarItem {
+        SidebarItem {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            ..SidebarItem::default()
+        }
+    }
+
+    #[test]
+    fn serve_time_entries_go_into_administration() {
+        let mut full = menu(&rows(), |_, _| true);
+        add_to_administration(&mut full, Some(entry("setup")), vec![entry("fleet")]);
+        assert_eq!(
+            full[2]
+                .child
+                .iter()
+                .map(|i| i.id.as_str().to_owned())
+                .collect::<Vec<_>>(),
+            [
+                "setup".to_owned(),
+                Uuid::from_u128(6).to_string(),
+                "fleet".to_owned()
+            ]
+        );
+        let mut without = menu(&rows(), |_, in_administration| !in_administration);
+        add_to_administration(&mut without, None, vec![entry("fleet")]);
+        assert_eq!(without.last().map(|i| i.id.as_str()), Some("fleet"));
     }
 }

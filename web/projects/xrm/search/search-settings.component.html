@@ -1,8 +1,8 @@
-<section class="search-settings">
-  <h1>{{ 'searchSettings.title' | translate }}</h1>
+<section class="page-stack search-settings">
+  <base-page-header [heading]="'searchSettings.title' | translate" />
 
   @if (error()) {
-    <p class="search-settings__error" role="alert">{{ error() }}</p>
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ error() }}</p>
   }
 
   <div class="search-settings__panels">

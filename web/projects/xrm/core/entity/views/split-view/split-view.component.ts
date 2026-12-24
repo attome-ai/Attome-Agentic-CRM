@@ -1,20 +1,17 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { ApiError, TranslatePipe } from '@attome/base';
-import { QueryService } from '@attome/xrm/core/query/data';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, input, linkedSignal } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import { LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PagerComponent } from '@attome/base/ui';
+import type { EntityRecord, FieldSchema } from '@attome/xrm';
+import { EntityService, entityFormRoute } from '@attome/xrm/core/entity/data';
+import { FieldValueComponent } from '@attome/xrm/core/entity/fields';
+import {
+  CellText, EmptyStateComponent, ListCellComponent, ListColumn, ListQuery, LiveBarComponent, answerOf, cardParts,
+} from '@attome/xrm/core/entity/list';
+import { answerTo } from '@attome/xrm/core/query/data';
 
-/** Records one split view reads. */
+/** Records on one page of the split view. */
 export const SPLIT_PAGE_SIZE = 50;
-
-/** One column the split view shows on the record side. */
-interface SplitColumn { name: string; label: string; }
-
-/** A record value as text, for the record side. Pure. */
-export function displayValue(value: unknown): string {
-  if (value === null || value === undefined || value === '') return '—';
-  if (Array.isArray(value)) return value.map(displayValue).join(', ');
-  if (typeof value === 'object') return JSON.stringify(value);
-  return String(value);
-}
 
 /** The index the arrow keys move to, kept inside the list. Pure. */
 export function nextIndex(current: number, key: string, count: number): number {
@@ -26,151 +23,144 @@ export function nextIndex(current: number, key: string, count: number): number {
   return current;
 }
 
+const filled = (value: unknown): boolean => value !== null && value !== undefined && value !== '' && !(Array.isArray(value) && !value.length);
+
 /**
- * A13-T3: the split view. The list's records on one side, the selected
- * record's fields on the other; the arrow keys (and Home, End) move through
- * the records, Enter opens the selected one. The records come from the same
- * `POST /api/v1/query/execute` feed the list uses (the view's, or the
- * entity's default), so record and field security are the feed's; related
- * columns (A13-T1) show like any other.
+ * The records of a list on one side and the chosen one on the other, so that
+ * somebody can go through them without leaving the page. The arrow keys move
+ * from one to the next, and Enter opens it.
  */
 @Component({
   selector: 'xrm-split-view',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [EmptyStateComponent, FieldValueComponent, ListCellComponent, LiveBarComponent, MessageComponent, PagerComponent, RouterLink, TranslatePipe],
   template: `
-    @if (error(); as message) {
-      <p class="sv-error" role="alert">{{ message }}</p>
-    }
-    @if (loading()) {
-      <p class="sv-muted" role="status">{{ 'entityViews.split.loading' | translate }}</p>
-    } @else if (records().length === 0) {
-      <p class="sv-muted" data-testid="split-empty">{{ 'entityViews.split.empty' | translate }}</p>
+    @let rows = records();
+    @if (answer.error(); as text) {
+      <div class="card"><base-message kind="error" [text]="text" (retry)="query().again()" /></div>
+    } @else if (!rows) {
+      <div class="card"><base-message kind="loading" [rows]="8" /></div>
+    } @else if (!rows.length) {
+      <div class="card" data-testid="split-empty"><xrm-empty-state [reason]="query().narrowed() ? 'filtered' : 'none'" (clearFilters)="query().clear()" /></div>
     } @else {
-      <div class="sv">
-        <ul class="sv-list" role="listbox" tabindex="0" data-testid="split-list"
-            [attr.aria-label]="'entityViews.split.list' | translate"
-            [attr.aria-activedescendant]="selectedId() ? 'sv-' + selectedId() : null"
-            (keydown)="onKey($event)">
-          @for (r of records(); track r.id; let i = $index) {
-            <li role="option" [id]="'sv-' + r.id" class="sv-item" dir="auto" tabindex="-1"
-                (keyup.enter)="index.set(i)"
-                [class.sv-active]="i === index()" [attr.aria-selected]="i === index()"
-                (click)="index.set(i)" (dblclick)="openRecord.emit(r.id)">{{ r.title }}</li>
-          }
-        </ul>
-        <section class="sv-record" data-testid="split-record" [attr.aria-label]="'entityViews.split.record' | translate">
-          @if (selected(); as record) {
-            <header class="sv-head">
-              <h3 dir="auto">{{ record.title }}</h3>
-              <button type="button" class="btn btn-secondary" data-testid="split-open" (click)="openRecord.emit(record.id)">
-                {{ 'entityViews.split.open' | translate }}
-              </button>
-            </header>
-            <dl class="sv-fields">
-              @for (c of columns(); track c.name) {
-                <dt>{{ c.label }}</dt>
-                <dd dir="auto">{{ show(record.data[c.name]) }}</dd>
+      <div class="panes" [class.waiting]="answer.slow()">
+        <div>
+          <div class="pane-body">
+            <ul class="pick-list" data-testid="split-list" (keydown)="onKey($event)">
+              @for (record of rows; track record.id; let i = $index) {
+                <li>
+                  <button type="button" [attr.aria-current]="i === index() ? 'true' : null" [tabindex]="i === index() ? 0 : -1" [attr.data-record-id]="record.id"
+                          (click)="index.set(i)" (dblclick)="open()">
+                    <strong dir="auto">{{ title(record) }}</strong>
+                    @if (second(record); as text) { <span class="row-note" dir="auto">{{ text }}</span> }
+                  </button>
+                </li>
               }
-            </dl>
+            </ul>
+          </div>
+          @if ((query().total() ?? 0) > size) {
+            <base-pager [page]="query().asked().page" [pageSize]="size" [total]="query().total() ?? 0" [about]="query().about()" (pageChange)="query().turnTo($event)" />
           }
-        </section>
+        </div>
+        @if (selected(); as record) {
+          <section data-testid="split-record" [attr.aria-label]="title(record)">
+            <div class="pane-head">
+              <h2 dir="auto">{{ title(record) }}</h2>
+              <a class="btn" data-testid="split-open" [routerLink]="form()" [queryParams]="{ id: record.id }">{{ 'recordList.row.open' | translate }}</a>
+            </div>
+            <div class="pane-body pane-pad">
+              <dl class="facts">
+                @for (column of columns(); track column.name) {
+                  <dt dir="auto">{{ column.label }}</dt>
+                  <dd><xrm-list-cell [entity]="query().entity()" [record]="record" [column]="column" /></dd>
+                }
+                @for (field of others(); track field.name) {
+                  <dt dir="auto">{{ field.display_name }}</dt>
+                  <dd><xrm-field-value [field]="field" [value]="data()[field.name]" [row]="data()" [entityName]="query().entity()" [recordId]="record.id" /></dd>
+                }
+              </dl>
+            </div>
+          </section>
+        }
       </div>
+      <xrm-live-bar [query]="query()" [shown]="ids()" />
     }
   `,
-  styles: [`
-    :host { display: block; }
-    .sv { display: grid; grid-template-columns: minmax(12rem, 1fr) 2fr; gap: 1rem; min-block-size: 24rem; }
-    .sv-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--color-border); border-radius: 6px;
-      overflow: auto; max-block-size: 70vh; }
-    .sv-list:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-    .sv-item { padding-block: .5rem; padding-inline: .75rem; cursor: pointer; border-block-end: 1px solid var(--color-border); }
-    .sv-active { background: var(--color-bg-alt); font-weight: 600; }
-    .sv-record { border: 1px solid var(--color-border); border-radius: 6px; padding: 1rem; overflow: auto; }
-    .sv-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-block-end: .75rem; }
-    .sv-head h3 { margin: 0; font-size: 1rem; }
-    .sv-fields { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; margin: 0; }
-    .sv-fields dt { color: var(--color-text-secondary); }
-    .sv-fields dd { margin: 0; }
-    .sv-muted { color: var(--color-text-secondary); margin: 0; }
-    .sv-error { color: var(--color-danger); margin: 0; }
-    @media (max-width: 640px) { .sv { grid-template-columns: 1fr; } }
-  `],
+  styles: `
+    :host { display: flex; flex: 1; flex-direction: column; gap: .75rem; min-block-size: 0; }
+    .panes { flex: 1; min-block-size: 24rem; }
+    .pane-pad { padding: 1rem; }
+    .waiting { opacity: .6; }
+  `,
 })
 export class SplitViewComponent {
-  readonly entityName = input.required<string>();
-  /** The list view to read; the entity's default list when absent. */
-  readonly viewId = input<string | null>(null);
-  readonly openRecord = output<string>();
+  private readonly entities = inject(EntityService);
+  private readonly words = inject(CellText);
+  private readonly lang = inject(LangService);
+  private readonly router = inject(Router);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
-  private readonly querySvc = inject(QueryService);
+  readonly query = input.required<ListQuery>();
 
-  readonly loading = signal(false);
-  readonly error = signal<string | null>(null);
-  readonly records = signal<{ id: string; title: string; data: Record<string, unknown> }[]>([]);
-  readonly columns = signal<SplitColumn[]>([]);
-  readonly index = signal(0);
-  readonly selected = computed(() => this.records()[this.index()] ?? null);
-  readonly selectedId = computed(() => this.selected()?.id ?? null);
+  protected readonly size = SPLIT_PAGE_SIZE;
+  protected readonly answer = answerOf(this.query, () => SPLIT_PAGE_SIZE);
+  readonly records = this.answer.records;
+  protected readonly ids = computed(() => (this.records() ?? []).map(record => record.id));
 
-  private generation = 0;
+  /** The chosen record. It stays chosen when the list is read again and still has it. */
+  readonly index = linkedSignal<readonly EntityRecord[] | null, number>({
+    source: this.records,
+    computation: (records, before) => {
+      const id = before?.source?.[before.value]?.id;
+      return Math.max(0, records?.findIndex(record => record.id === id) ?? 0);
+    },
+  });
+  readonly selected = computed(() => this.records()?.[this.index()] ?? null);
+  protected readonly form = computed(() => entityFormRoute(this.query().entity()));
 
-  constructor() {
-    effect(() => {
-      const entity = this.entityName();
-      const view = this.viewId();
-      untracked(() => this.load(entity, view));
-    });
+  private readonly parts = computed(() => cardParts(this.query().shown(), this.query().offered(), null));
+  protected readonly columns = computed(() => this.query().shown().filter(column => column !== this.parts().title));
+
+  /** The rest of the record, which the list does not carry. Until it is there, the list's own columns show. */
+  private readonly whole = answerTo(
+    () => { const record = this.selected(); return record && { entity: this.query().entity(), id: record.id }; },
+    ({ entity, id }) => this.entities.get(entity, id),
+  );
+  protected readonly data = computed<Record<string, unknown>>(() => {
+    const whole = this.whole.value();
+    return whole && whole.id === this.selected()?.id ? whole.data as Record<string, unknown> : {};
+  });
+  protected readonly others = computed<FieldSchema[]>(() => {
+    const listed = new Set(this.query().shown().map(column => column.name));
+    const data = this.data();
+    return (this.query().schema()?.fields ?? []).filter(field => !listed.has(field.name) && field.field_type !== 'json' && filled(data[field.name]));
+  });
+
+  protected title(record: EntityRecord): string { return this.says(record, this.parts().title) || this.lang.translate('names.unnamed'); }
+
+  /** A quieter second line: whom it is for, and how much. */
+  protected second(record: EntityRecord): string {
+    const { lines, amount } = this.parts();
+    return [lines.at(0), amount].map(column => this.says(record, column)).filter(Boolean).join(' · ');
   }
 
-  show(value: unknown): string {
-    return displayValue(value);
+  protected open(): void {
+    const id = this.selected()?.id;
+    if (id) void this.router.navigate(this.form(), { queryParams: { id } });
   }
 
   onKey(event: KeyboardEvent): void {
     if (event.key === 'Enter') {
-      const id = this.selectedId();
-      if (id) this.openRecord.emit(id);
       event.preventDefault();
+      this.open();
       return;
     }
-    const next = nextIndex(this.index(), event.key, this.records().length);
-    if (next !== this.index() || ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-      event.preventDefault();
-      this.index.set(Math.max(next, 0));
-      const host = event.currentTarget as HTMLElement | null;
-      const item = host?.querySelectorAll<HTMLElement>('[role="option"]')[this.index()];
-      item?.scrollIntoView?.({ block: 'nearest' });
-    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    this.index.set(Math.max(0, nextIndex(this.index(), event.key, this.records()?.length ?? 0)));
+    this.host.nativeElement.querySelectorAll<HTMLElement>('.pick-list button')[this.index()]?.focus();
   }
 
-  private load(entity: string, view: string | null): void {
-    const generation = ++this.generation;
-    this.loading.set(true);
-    this.error.set(null);
-    this.querySvc.execute({
-      ...(view ? { view_id: view } : { entity }),
-      page: 1, page_size: SPLIT_PAGE_SIZE, include_total: false,
-    }).subscribe({
-      next: res => {
-        if (generation !== this.generation) return;
-        const visible = res.data.columns.filter(c => c.is_visible && c.name !== 'id');
-        const titleField = visible[0]?.name;
-        this.columns.set(visible.map(c => ({ name: c.name, label: c.display_name || c.name })));
-        this.records.set(res.data.records.map(r => {
-          const id = String(r['id'] ?? '');
-          const title = titleField ? r[titleField] : null;
-          return { id, title: title === null || title === undefined || title === '' ? id : String(title), data: r };
-        }));
-        this.index.set(0);
-        this.loading.set(false);
-      },
-      error: (e: ApiError) => {
-        if (generation !== this.generation) return;
-        this.loading.set(false);
-        this.error.set(e.message);
-      },
-    });
-  }
+  private says(record: EntityRecord, column: ListColumn | null | undefined): string { return column ? this.words.of(record, column) : ''; }
 }

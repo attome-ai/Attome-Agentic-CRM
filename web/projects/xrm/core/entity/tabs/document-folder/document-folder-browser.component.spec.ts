@@ -1,12 +1,12 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SdkService, LangService } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
+import { MenuService } from '@attome/xrm/core/admin/data';
 import { EntityService } from '@attome/xrm/core/entity/data';
 import { FileUploadService } from '../../shared/field/file-upload.service';
-import { DocumentFolderBrowserComponent, DOCUMENT_ROW_HEIGHT_PX } from './document-folder-browser.component';
-import { sdkFromApi } from '../../../../testing/sdk-from-api';
+import { DocumentFolderBrowserComponent, DOCUMENT_ROW_HEIGHT_PX, folderLabel } from './document-folder-browser.component';
+import { pageProviders } from '../../../../testing/page-providers';
 
 /**
  * FE-6 — the tree route has no LIMIT, so a folder with thousands of documents
@@ -39,11 +39,11 @@ describe('DocumentFolderBrowserComponent virtual scrolling (FE-6)', () => {
     await TestBed.configureTestingModule({
       imports: [DocumentFolderBrowserComponent],
       providers: [
-        { provide: SdkService, useValue: sdkFromApi(api) },
+        ...pageProviders(api),
+        { provide: MenuService, useValue: { creatable: () => [] } },
         { provide: EntityService, useValue: { get: vi.fn().mockReturnValue(of({ data: {} })), delete: vi.fn() } },
         { provide: FileUploadService, useValue: {} },
         { provide: DialogService, useValue: { confirm: vi.fn(), prompt: vi.fn(), error: vi.fn() } },
-        { provide: LangService, useValue: { translate: (key: string) => key } },
       ],
     }).compileComponents();
 
@@ -65,7 +65,7 @@ describe('DocumentFolderBrowserComponent virtual scrolling (FE-6)', () => {
   it('renders only a window of rows, not one per file', () => {
     const viewport: HTMLElement | null = fixture.nativeElement.querySelector('cdk-virtual-scroll-viewport');
     expect(viewport).not.toBeNull();
-    const rendered = fixture.nativeElement.querySelectorAll('.xdf-main li.xdf-row').length;
+    const rendered = fixture.nativeElement.querySelectorAll('li.docs-row').length;
     // jsdom reports a 0px viewport, so the strategy renders at most its
     // buffer's worth of rows — the point is that it is bounded by the
     // viewport, not by the data. A per-file render would be 5000.
@@ -74,6 +74,35 @@ describe('DocumentFolderBrowserComponent virtual scrolling (FE-6)', () => {
 
   it('pins the viewport item size to the row height the stylesheet uses', () => {
     expect(fixture.componentInstance.rowHeight).toBe(DOCUMENT_ROW_HEIGHT_PX);
-    expect(DOCUMENT_ROW_HEIGHT_PX).toBe(40);
+    expect(DOCUMENT_ROW_HEIGHT_PX).toBe(48);
+  });
+
+  it('writes the folders the product makes in words, and a person\'s own as they are', () => {
+    expect(folderLabel('uploads')).toBe('Uploads');
+    expect(folderLabel('signed_contract')).toBe('Signed contract');
+    expect(folderLabel('Offers 2027')).toBe('Offers 2027');
+  });
+
+  it('offers what can be done with the documents that are selected', () => {
+    const page = fixture.componentInstance;
+    expect(page.canChangeSelection()).toBe(false);
+    page.selectedIds.set(new Set(['doc-00001']));
+    expect(page.canRenameSelection()).toBe(true);
+    page.selectedIds.set(new Set(['doc-00001', 'doc-00002']));
+    expect(page.canRenameSelection()).toBe(false);
+    expect(page.canChangeSelection()).toBe(true);
+  });
+
+  // regression: a document taken along was looked for in the folder it was carried to, so nothing moved.
+  it('moves a document into another folder than the one it was in', () => {
+    const update = vi.fn().mockReturnValue(of({}));
+    (TestBed.inject(EntityService) as unknown as { update: unknown }).update = update;
+    const page = fixture.componentInstance;
+    page.selectedIds.set(new Set(['doc-00001']));
+    page.cutSelection();
+    api.get.mockReturnValue(of({ entities: [], records: [], folders: [], files: [] }));
+    page.goTo({ entity: 'user_account', recordId: 'user-1', recordName: 'Sara', folder: 'Archive' });
+    page.pasteIntoMenuFolder();
+    expect(update).toHaveBeenCalledWith('attome_document', 'doc-00001', { folder: 'Archive' }, 1);
   });
 });

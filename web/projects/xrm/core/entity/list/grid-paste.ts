@@ -6,14 +6,7 @@
  * not convert carries an error instead of a value, for the preview. Fill
  * continues a number or date series from two cells, or copies one.
  */
-import { CellPos, EditableType, editable, parseCell } from './editable-grid.model';
-
-/** The column facts paste and fill need. */
-export interface GridColumn {
-  name: string;
-  display_name: string;
-  type: string;
-}
+import { type CellPos, type Clock, type GridColumn, pastedValue, takesEdits } from './editable-grid.model';
 
 /** One pasted cell, placed. */
 export interface PastedCell {
@@ -71,11 +64,11 @@ export function parseTsv(text: string): string[][] {
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/[\s_]+/g, ' ');
 
-/** The column a header names, by display name or logical name; -1 when none. */
-export function headerTarget(header: string, columns: GridColumn[]): number {
+/** The column a header names, by its heading or its field's own name; -1 when none. */
+export function headerTarget(header: string, columns: readonly GridColumn[]): number {
   const h = norm(header);
   if (!h) return -1;
-  return columns.findIndex(c => norm(c.display_name) === h || norm(c.name) === h);
+  return columns.findIndex(c => norm(c.label) === h || norm(c.name) === h);
 }
 
 /**
@@ -85,7 +78,7 @@ export function headerTarget(header: string, columns: GridColumn[]): number {
  * the active row. Otherwise the block is placed from the active cell,
  * column by column; pasted columns past the last grid column are dropped.
  */
-export function planPaste(rows: string[][], columns: GridColumn[], at: CellPos, rowCount: number): PastePlan {
+export function planPaste(rows: string[][], columns: readonly GridColumn[], at: CellPos, rowCount: number, clock: Clock): PastePlan {
   const first = rows[0] ?? [];
   const named = first.filter(h => h.trim() !== '');
   const matches = named.filter(h => headerTarget(h, columns) >= 0).length;
@@ -105,11 +98,11 @@ export function planPaste(rows: string[][], columns: GridColumn[], at: CellPos, 
       const col = targets[i];
       if (col === undefined || col < 0) return;
       const column = columns[col];
-      if (!editable(column.type)) {
+      if (!takesEdits(column)) {
         cells.push({ row, col, raw, error: 'readonly' });
         return;
       }
-      const value = parseCell(column.type as EditableType, raw);
+      const value = pastedValue(column, raw, clock);
       cells.push(value === undefined ? { row, col, raw, error: 'invalid' } : { row, col, raw, value });
     });
   });

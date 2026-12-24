@@ -275,7 +275,7 @@ async fn list_limits(
 /// The limits that apply to the caller.
 ///
 /// Each rate class with the requests left in the current minute, the bulk
-/// size and the query time limits.
+/// size, the query time limits and the largest file an upload may hold.
 async fn my_limits(
     State(state): State<EngineState>,
     ctx: Authorized<SelfService>,
@@ -314,6 +314,12 @@ async fn my_limits(
             });
         }
     }
+    limits.push(MyLimit {
+        key: "storage.max_upload_size_bytes".to_owned(),
+        value: i64::try_from(state.base.config.storage.max_upload_size_bytes).unwrap_or(i64::MAX),
+        unit: "bytes".to_owned(),
+        remaining: None,
+    });
     Ok(Json(MyLimits { limits }))
 }
 

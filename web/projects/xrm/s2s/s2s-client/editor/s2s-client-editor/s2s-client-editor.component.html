@@ -1,7 +1,7 @@
 @if (loading()) {
-  <p class="state-msg">{{ 'pages.loadingClient' | translate }}</p>
+  <base-message kind="loading" />
 } @else if (error()) {
-  <p class="error-msg">{{ error() }}</p>
+  <base-message kind="error" [text]="error()" (retry)="load()" />
 } @else if (client()) {
 
   <div class="breadcrumb">
@@ -114,7 +114,7 @@
   <div class="card">
     <div class="section-header">
       <h3>{{ 's2sClients.keys' | translate }}</h3>
-      <button class="btn-ghost" (click)="rotate()" [disabled]="generating() || !freeSlot()" data-rotate>
+      <button class="btn" (click)="rotate()" [disabled]="generating() || !freeSlot()" data-rotate>
         <i class="las la-sync"></i> {{ 's2sClients.rotate' | translate }}
       </button>
     </div>
@@ -129,7 +129,7 @@
           <button class="btn-primary" (click)="copySecret()" data-copy>
             <i class="las la-copy"></i> {{ (copied() ? 's2sClients.copied' : 's2sClients.copy') | translate }}
           </button>
-          <button class="btn-ghost" (click)="dismissSecret()" data-dismiss>{{ 's2sClients.stored' | translate }}</button>
+          <button class="btn" (click)="dismissSecret()" data-dismiss>{{ 's2sClients.stored' | translate }}</button>
         </div>
       </section>
     }
@@ -145,11 +145,11 @@
               <tr>
                 <td>{{ slot }}</td>
                 <td class="cell-mono">{{ k.public_id }}</td>
-                <td><span class="badge">{{ k.status }}</span></td>
+                <td><base-status [state]="k.status" /></td>
                 <td class="cell-mono">{{ k.secret_last4 ?? '—' }}</td>
-                <td class="cell-muted">{{ k.created_at | date:'medium' }}</td>
+                <td class="cell-muted">{{ k.created_at | moment }}</td>
                 <td class="actions">
-                  <button class="btn-sm btn-sm-danger" (click)="revokeKey(slot)">
+                  <button class="btn-sm btn-danger btn-sm" (click)="revokeKey(slot)">
                     <i class="las la-ban"></i> {{ 'pages.revoke' | translate }}
                   </button>
                 </td>
@@ -160,7 +160,7 @@
                 <td colspan="3" class="cell-muted">{{ 'pages.empty' | translate }}</td>
                 <td class="cell-muted"></td>
                 <td class="actions">
-                  <button class="btn-sm btn-sm-accent" (click)="generateKey(slot)" [disabled]="generating()">
+                  <button class="btn btn-sm" (click)="generateKey(slot)" [disabled]="generating()">
                     <i class="las la-key"></i> {{ 'pages.generate' | translate }}
                   </button>
                 </td>
@@ -177,7 +177,7 @@
   <div class="card" data-trusts>
     <div class="section-header">
       <h3>{{ 's2sClients.trusts' | translate }} <span class="count">{{ trusts().length }}</span></h3>
-      <button class="btn-ghost" (click)="showTrustForm.set(!showTrustForm())">
+      <button class="btn" (click)="showTrustForm.set(!showTrustForm())">
         <i class="las la-plus"></i> {{ 's2sClients.addTrust' | translate }}
       </button>
     </div>
@@ -200,7 +200,7 @@
                 <td class="cell-mono" dir="ltr">{{ t.audience }}</td>
                 <td class="cell-mono" dir="ltr">{{ t.subject }}</td>
                 <td class="actions">
-                  <button class="btn-sm btn-sm-danger" (click)="removeTrust(t.id)" [attr.aria-label]="'s2sClients.removeTrust' | translate">
+                  <button class="btn-sm btn-danger btn-sm" (click)="removeTrust(t.id)" [attr.aria-label]="'s2sClients.removeTrust' | translate">
                     <i class="las la-trash-alt"></i>
                   </button>
                 </td>
@@ -235,7 +235,7 @@
         @if (trustError()) { <p class="error-msg" role="alert">{{ trustError() }}</p> }
         <div class="btn-row">
           <button class="btn-primary" (click)="addTrust()" [disabled]="savingTrust()">{{ 's2sClients.saveTrust' | translate }}</button>
-          <button class="btn-ghost" (click)="showTrustForm.set(false)">{{ 's2sClients.cancel' | translate }}</button>
+          <button class="btn" (click)="showTrustForm.set(false)">{{ 's2sClients.cancel' | translate }}</button>
         </div>
       </div>
     }
@@ -245,13 +245,13 @@
   <div class="card">
     <div class="section-header">
       <h3>{{ 'pages.permissions' | translate }} <span class="count">{{ client()!.permissions.length }}</span></h3>
-      <button class="btn-ghost" (click)="showPermForm.set(!showPermForm())">
+      <button class="btn" (click)="showPermForm.set(!showPermForm())">
         <i class="las la-plus"></i> {{ 'pages.addPermission' | translate }}
       </button>
     </div>
 
     @if (client()!.permissions.length === 0 && !showPermForm()) {
-      <p class="state-msg">{{ 'pages.noPerEntityPermissionsSet' | translate }}</p>
+      <base-message kind="empty" [heading]="'pages.noPerEntityPermissionsSet' | translate" />
     }
 
     @if (client()!.permissions.length > 0) {
@@ -271,7 +271,7 @@
                 <td>{{ p.can_export ? '✓' : '—' }}</td>
                 <td>{{ p.can_bulk ? '✓' : '—' }}</td>
                 <td class="actions">
-                  <button class="btn-sm btn-sm-danger" (click)="removePermission(p)">
+                  <button class="btn-sm btn-danger btn-sm" (click)="removePermission(p)">
                     <i class="las la-trash-alt"></i>
                   </button>
                 </td>
@@ -305,7 +305,7 @@
           <button class="btn-primary" (click)="savePermission()" [disabled]="savingPerm()">
             {{ savingPerm() ? ('formPages.saving' | translate) : ('pages.savePermission' | translate) }}
           </button>
-          <button class="btn-ghost" (click)="showPermForm.set(false)">{{ 'formPages.cancel' | translate }}</button>
+          <button class="btn" (click)="showPermForm.set(false)">{{ 'formPages.cancel' | translate }}</button>
         </div>
       </div>
     }
@@ -315,9 +315,9 @@
   <div class="card">
     <h3>{{ 'pages.accessLog' | translate }} <span class="count">{{ logTotal() }}</span></h3>
     @if (logsLoading()) {
-      <p class="state-msg">{{ 'pages.loadingAccessLog' | translate }}</p>
+      <base-message kind="loading" />
     } @else if (logs().length === 0) {
-      <p class="state-msg">{{ 'pages.noRequestsLoggedYet' | translate }}</p>
+      <base-message kind="empty" [heading]="'pages.noRequestsLoggedYet' | translate" />
     } @else {
       <div class="table-wrap">
         <table>
@@ -331,7 +331,7 @@
                 <td class="cell-mono">{{ l.path }}</td>
                 <td>{{ l.status_code ?? '—' }}</td>
                 <td>{{ l.response_time_ms ?? '—' }}</td>
-                <td class="cell-muted">{{ l.created_at | date:'medium' }}</td>
+                <td class="cell-muted">{{ l.created_at | moment }}</td>
               </tr>
             }
           </tbody>

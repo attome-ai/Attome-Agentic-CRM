@@ -4,7 +4,7 @@
 //! D-134 shipped every other admin mutation surface (teams, record shares,
 //! entity-default shares, user roles) but left this one membership edge
 //! reachable only via raw SQL. Organization records themselves are managed
-//! through the generic entity route instead (`/xrm/core/organization/list`,
+//! through the generic entity route instead (`/xrm/entity/organization/list`,
 //! `attome-server/src/sidebar_seed.rs`) — `organization` predates
 //! `entity_info` and was never migrated onto it, so `list_organizations`
 //! below reads it directly rather than going through `AdminService`'s

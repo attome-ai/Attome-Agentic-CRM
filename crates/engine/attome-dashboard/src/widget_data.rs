@@ -38,8 +38,8 @@ use axum::{
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use futures_util::StreamExt;
-use serde::Serialize;
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -48,7 +48,8 @@ use crate::execution::{
     AppliedFilter, DashboardDefinition, DataClass, DefinitionSource, Drillability, FilterOrigin,
     TimezoneSource, WidgetInputs, apply_presentation, classify, compile_bindings,
     declared_parameters, find_page, find_widget, fingerprint, kpi_metric_refs, listened_variables,
-    load_definition, resolve_cross_filters, resolve_parameters, resolve_timezone, widget_config,
+    load_definition, require_draft_access, resolve_cross_filters, resolve_parameters,
+    resolve_timezone, validate_widget_config, widget_config,
 };
 use crate::widget_registry::{RenderKind, registry};
 
@@ -92,6 +93,12 @@ pub struct StructuredData {
     pub truncated: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub threshold: Option<f64>,
+    /// The currency of each measure's values, in definition order; `null` for
+    /// a value that is no amount, and when the amounts are in several
+    /// currencies.
+    pub currencies: Vec<Option<String>>,
+    /// Amounts in several currencies were counted as they stand.
+    pub mixed_currencies: bool,
 }
 
 impl std::fmt::Debug for StructuredData {
@@ -577,6 +584,13 @@ pub async fn execute_widget(
                 other: aggregate.other,
                 truncated: aggregate.truncated,
                 threshold: plan.data.presentation.threshold,
+                // A share of the total is no amount any more.
+                currencies: if plan.data.presentation.percent_of_total {
+                    vec![None; plan.data.measures.len()]
+                } else {
+                    aggregate.currencies
+                },
+                mixed_currencies: aggregate.mixed_currencies,
             });
         }
         DataClass::Kpi => {
@@ -1015,6 +1029,103 @@ async fn widget_data(
     Ok(Json(response))
 }
 
+/// A dashboard filter as its designer has it, saved or not.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewFilter {
+    pub name: String,
+    pub parameter_type: String,
+    #[serde(default)]
+    pub default_value: Option<String>,
+}
+
+/// A widget as its designer has it, saved or not.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WidgetPreviewInputs {
+    pub widget_type: String,
+    /// Its settings, held to the same rules as a saved widget's.
+    #[serde(default)]
+    #[schema(value_type = Object)]
+    pub config: serde_json::Map<String, Value>,
+    #[serde(default)]
+    pub view_id: Option<Uuid>,
+    #[serde(default)]
+    pub query_id: Option<Uuid>,
+    /// The filters of its page, the ones that are not saved yet included.
+    #[serde(default)]
+    pub filters: Vec<PreviewFilter>,
+    /// Values for those filters, by name, as the data routes take them.
+    #[serde(default)]
+    pub parameters: BTreeMap<String, Value>,
+    /// The page's IANA time zone; without one the caller's own counts.
+    #[serde(default)]
+    pub timezone: Option<String>,
+}
+
+impl WidgetPreviewInputs {
+    /// The draft, page and widget these inputs stand for, as a saved
+    /// dashboard would hold them, and the values to run them with.
+    fn into_parts(self, dashboard_id: Uuid) -> (DashboardDefinition, Value, Value, WidgetInputs) {
+        let definition = DashboardDefinition {
+            dashboard_id,
+            source: DefinitionSource::Draft,
+            version_number: None,
+            snapshot: json!({ "parameters": self.filters }),
+        };
+        let page = json!({ "id": Uuid::now_v7(), "settings": { "timezone": self.timezone } });
+        let widget = json!({
+            "id": Uuid::now_v7(),
+            "widget_type": self.widget_type,
+            "config": self.config,
+            "view_id": self.view_id,
+            "query_id": self.query_id,
+        });
+        let inputs = WidgetInputs {
+            parameters: self.parameters,
+            preview: true,
+            ..WidgetInputs::default()
+        };
+        (definition, page, widget, inputs)
+    }
+}
+
+/// Preview a widget
+///
+/// Runs a widget that is not saved yet over the records the caller may see and returns its values,
+/// for whoever designs the dashboard. Writes nothing. Dashboard editors only.
+#[utoipa::path(
+    post,
+    path = "/api/v1/attome-dashboard/{id}/widgets/preview",
+    tag = "dashboard",
+    extensions(("x-audit-exempt" = json!({"reason": "read_only", "via": null, "note": "Executes the widget definition in the request over the caller's record scope and writes nothing."}))),
+    params(("id" = Uuid, Path, description = "The dashboard being designed")),
+    request_body = WidgetPreviewInputs,
+    responses(
+        (status = 200, description = "What the widget would show", body = WidgetDataResponse),
+        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
+        (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
+        (status = 404, description = "No such dashboard, or the caller may not change it", body = ErrorResponse),
+        (status = 422, description = "Settings that could not be saved either, an unknown filter or a malformed value", body = ErrorResponse),
+    ),
+    security(("session_cookie" = []), ("api_key" = [])),
+)]
+async fn preview_widget(
+    State(state): State<EngineState>,
+    ctx: Authorized<Privilege<DashboardRead>>,
+    Path(dashboard_id): Path<Uuid>,
+    Json(body): Json<WidgetPreviewInputs>,
+) -> Result<Json<WidgetDataResponse>, AppError> {
+    require_draft_access(&state, &ctx, dashboard_id).await?;
+    let errors = validate_widget_config(&body.config, &state.entities.load());
+    if !errors.is_empty() {
+        return Err(AppError::Validation(errors.join("; ")));
+    }
+    let (definition, page, widget, inputs) = body.into_parts(dashboard_id);
+    let response = execute_widget(&state, &ctx, &definition, &page, &widget, &inputs).await?;
+    Ok(Json(response))
+}
+
 /// Get a page's data
 ///
 /// Runs every widget of one page over the records the caller may see, in one call. Writes nothing.
@@ -1096,13 +1207,17 @@ pub fn routes() -> Router<EngineState> {
             post(widget_data),
         )
         .route(
+            "/api/v1/attome-dashboard/{id}/widgets/preview",
+            post(preview_widget),
+        )
+        .route(
             "/api/v1/attome-dashboard/{id}/pages/{page_id}/data",
             post(page_data),
         )
 }
 
 #[derive(utoipa::OpenApi)]
-#[openapi(paths(widget_data, page_data))]
+#[openapi(paths(widget_data, preview_widget, page_data))]
 struct ApiDocFragment;
 
 pub(crate) fn openapi_fragment() -> utoipa::openapi::OpenApi {
@@ -1112,7 +1227,39 @@ pub(crate) fn openapi_fragment() -> utoipa::openapi::OpenApi {
 #[cfg(test)]
 mod global_filters_tests {
     use super::*;
-    use serde_json::json;
+
+    #[test]
+    fn a_preview_stands_for_the_widget_page_and_filters_of_a_draft() {
+        let body: WidgetPreviewInputs = serde_json::from_value(json!({
+            "widget_type": "bar_chart",
+            "config": { "data": { "source": "deal" } },
+            "filters": [
+                { "name": "Period", "parameter_type": "date_range", "default_value": null },
+                { "name": "Stage", "parameter_type": "text", "default_value": "won" }
+            ],
+            "parameters": { "Period": { "start": "2026-01-01", "end": "2026-01-31" } },
+            "timezone": "Asia/Riyadh"
+        }))
+        .unwrap();
+        let dashboard = Uuid::now_v7();
+        let (definition, page, widget, inputs) = body.into_parts(dashboard);
+        assert_eq!(definition.dashboard_id, dashboard);
+        assert_eq!(definition.source, DefinitionSource::Draft);
+        assert_eq!(classify(&widget).0, DataClass::Structured);
+        assert_eq!(widget_config(&widget)["data"]["source"], "deal");
+        assert_eq!(page["settings"]["timezone"], "Asia/Riyadh");
+        let filters = declared_parameters(&definition.snapshot, page["id"].as_str());
+        let values = resolve_parameters(&filters, &inputs.parameters).unwrap();
+        assert_eq!(values.keys().collect::<Vec<_>>(), ["Period", "Stage"]);
+        assert!(inputs.preview);
+    }
+
+    // negative: a preview takes nothing a saved widget could not hold.
+    #[test]
+    fn a_preview_refuses_what_it_does_not_know() {
+        let unknown = json!({ "widget_type": "text", "sql": "SELECT 1" });
+        assert!(serde_json::from_value::<WidgetPreviewInputs>(unknown).is_err());
+    }
 
     #[test]
     fn global_filters_count_the_widgets_that_read_and_flag_the_budget() {

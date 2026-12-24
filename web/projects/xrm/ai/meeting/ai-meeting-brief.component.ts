@@ -26,7 +26,7 @@ export function textDir(language: string | null | undefined): 'rtl' | 'ltr' {
           {{ (busy() ? 'aiMeeting.brief.working' : 'aiMeeting.brief.regenerate') | translate }}
         </button>
       </header>
-      @if (error(); as message) { <p class="amb-error" role="alert">{{ message }}</p> }
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
       @if (pending(); as reason) { <p class="amb-muted" role="status">{{ 'aiMeeting.brief.pending.' + reason | translate }}</p> }
       @if (brief(); as b) {
         @if (b.status === 'failed') {
@@ -38,7 +38,7 @@ export function textDir(language: string | null | undefined): 'rtl' | 'ltr' {
           <small class="amb-muted">{{ 'aiMeeting.brief.generated' | translate }} {{ b.generated_at | localDate }}</small>
         }
       } @else if (!error()) {
-        <p class="amb-muted">{{ 'aiMeeting.brief.none' | translate }}</p>
+        <p class="muted">{{ 'aiMeeting.brief.none' | translate }}</p>
       }
     </section>
   `,
@@ -46,9 +46,9 @@ export function textDir(language: string | null | undefined): 'rtl' | 'ltr' {
     :host { display: block; }
     .amb { display: flex; flex-direction: column; gap: 0.5rem; }
     .amb-head { display: flex; align-items: center; gap: 0.75rem; }
-    .amb-head h3 { margin-block: 0; font-size: 1rem; flex: 1 1 auto; }
+    .amb-head h3 { margin-block: 0; font-size: var(--text-section); flex: 1 1 auto; }
     .amb-text { white-space: pre-wrap; line-height: 1.5; text-align: start; }
-    .amb-muted { color: var(--color-text-secondary); font-size: 0.8125rem; }
+    .amb-muted { color: var(--color-text-secondary); font-size: var(--text-label); }
     .amb-error { color: var(--color-danger); }
   `],
 })

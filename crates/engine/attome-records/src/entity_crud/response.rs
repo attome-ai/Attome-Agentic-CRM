@@ -307,13 +307,13 @@ impl EntityRecordResponse {
     ) -> Self {
         let snapshot = state.labels.load();
         let deployment = state.deployment_locale();
-        let label = |field: &str, value: &Value| -> Value {
+        let label = |attr: &attome_core::AttrInfo, value: &Value| -> Value {
             let Some(code) = value.as_str() else {
                 return value.clone();
             };
-            let key = format!("{entity}.{field}.{code}");
+            let key = format!("{entity}.{}.{code}", attr.logicalname);
             // The language's own row (`ar`, or a regional `ar-SA`), else the
-            // deployment's, else the stored value.
+            // deployment's, else its option set's name, else the stored value.
             let rows = snapshot.rows_for("choice_option", &key);
             rows.iter()
                 .find(|r| r.locale == locale)
@@ -322,10 +322,11 @@ impl EntityRecordResponse {
                         .find(|r| r.locale.split('-').next() == Some(locale))
                 })
                 .or_else(|| snapshot.resolve("choice_option", &key, None, &deployment))
-                .map_or_else(
-                    || Value::String(code.to_owned()),
-                    |row| Value::String(row.display_name.clone()),
-                )
+                .map(|row| row.display_name.as_str())
+                .or_else(|| {
+                    attome_core::meta_registry::choice_name(attr.options.as_ref(), code, locale)
+                })
+                .map_or_else(|| value.clone(), |name| Value::String(name.to_owned()))
         };
         let mut labels = serde_json::Map::new();
         if let Some(data) = self.data.as_object() {
@@ -338,10 +339,10 @@ impl EntityRecordResponse {
                 };
                 let shown = match value {
                     Value::Array(items) => {
-                        Value::Array(items.iter().map(|v| label(&attr.logicalname, v)).collect())
+                        Value::Array(items.iter().map(|v| label(attr, v)).collect())
                     }
                     Value::Null => continue,
-                    single => label(&attr.logicalname, single),
+                    single => label(attr, single),
                 };
                 labels.insert(attr.logicalname.clone(), shown);
             }

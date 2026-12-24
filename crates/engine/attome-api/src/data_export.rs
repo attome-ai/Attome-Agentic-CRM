@@ -39,7 +39,7 @@
 
 use attome_audit::{AuditCategory, AuditEvent, AuditOperation, AuditRequestContext, AuditSource};
 use attome_auth::SessionClaims;
-use attome_core::filter::{FieldCastError, FilterSchema, cast_for_attr, is_multi_choice_attr};
+use attome_core::filter::{DynamicValues, RecordFilters};
 use attome_core::{AttrInfo, EngineState, Filter, quote_ident};
 use attome_s2s::S2SClaims;
 use attome_security::SecurityContextExt;
@@ -296,49 +296,6 @@ struct ExportTarget<'a> {
     is_append_only: bool,
 }
 
-/// C-15 (M01 §7): this endpoint's own [`FilterSchema`] adapter over
-/// `plan_export`'s `attrs`/`allowed_fields` — the filter -> WHERE fragment
-/// itself is `attome_core::filter::compile` now, shared with
-/// `query_exec.rs`, `attome-search::aggregate`, and `legal_matter_admin.rs`. A
-/// field absent from `allowed_fields` (unknown, or known but sensitive
-/// without a read grant) reports `Unknown` either way — same masking
-/// `plan_export`'s own column-projection loop above already applies, never
-/// distinguishing "doesn't exist" from "you can't read it" to the client.
-struct DataExportFilterSchema<'a> {
-    attrs: &'a [AttrInfo],
-    allowed_fields: &'a std::collections::HashSet<&'a str>,
-}
-
-impl FilterSchema for DataExportFilterSchema<'_> {
-    fn cast(&self, field: &str) -> Result<&'static str, FieldCastError> {
-        // Dashboard 10/10 Phase 3.4: the system columns every provisioned
-        // table carries (`created_at`, `owner_ref`, ...) are filterable too, so
-        // a drill-through export can reproduce a `created_at` month bucket.
-        if !self.attrs.iter().any(|a| a.logicalname == field)
-            && let Some(field_type) = attome_core::data_definition::system_column_type(field)
-        {
-            return attome_core::parameter_cast(field_type.as_str())
-                .ok_or(FieldCastError::UnsupportedType);
-        }
-        if !self.allowed_fields.contains(field) {
-            return Err(FieldCastError::Unknown);
-        }
-        let attr = self
-            .attrs
-            .iter()
-            .find(|a| a.logicalname == field)
-            .ok_or(FieldCastError::Unknown)?;
-        cast_for_attr(attr)
-    }
-
-    fn is_multi_choice(&self, field: &str) -> bool {
-        self.attrs
-            .iter()
-            .find(|a| a.logicalname == field)
-            .is_some_and(is_multi_choice_attr)
-    }
-}
-
 /// Mirrors `query_exec::execute_stored_query`'s single-entity RLS + field
 /// security exactly (see that file's ~line 1000/~line 1292), scoped down to
 /// what export needs: no search, no custom multi-entity path (export always
@@ -432,15 +389,15 @@ async fn plan_export(
         "t.id",
     ));
 
-    let filter_schema = DataExportFilterSchema {
+    let fields = RecordFilters {
+        entity: entity_name,
+        user_id: ctx.user_id,
         attrs,
-        allowed_fields: &allowed_fields,
+        readable: &allowed_fields,
     };
-    for f in filters {
-        let (cond, binds) = attome_core::filter::compile(f, &filter_schema, params.len() + 1)?;
-        conds.push(cond);
-        params.extend(binds);
-    }
+    let (filtered, binds) = fields.compile(filters, &DynamicValues::of(ctx), params.len() + 1)?;
+    conds.extend(filtered);
+    params.extend(binds);
 
     // Q10-T13: an export reaches the records the caller's *export* level
     // reaches (Q10-T12), and none without one.

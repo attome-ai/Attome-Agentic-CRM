@@ -41,14 +41,14 @@ function sampleOf(type: string, label: string): unknown {
           [attr.title]="'templatePreview.title' | translate"
           [srcdoc]="output"></iframe>
       } @else {
-        <p>{{ 'templatePreview.empty' | translate }}</p>
+        <p class="muted">{{ 'templatePreview.empty' | translate }}</p>
       }
     </section>
   `,
   styles: [`
     .preview { display: block; margin-top: 16px; }
-    h3 { margin: 0 0 8px; font-size: 14px; }
-    iframe { width: 100%; min-height: 240px; border: 1px solid var(--color-border); /* an email renders on white in every theme */ background: var(--color-mail-canvas, #fff); }
+    h3 { margin: 0 0 8px; font-size: var(--text-body); }
+    iframe { width: 100%; min-height: 240px; border: 1px solid var(--color-border); /* an email renders on white in every theme */ background: var(--color-mail-canvas, var(--color-bg-alt)); }
     .problem { color: var(--color-danger); white-space: pre-wrap; }
   `],
 })

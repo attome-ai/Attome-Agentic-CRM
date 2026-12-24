@@ -42,7 +42,7 @@
             {
               "do": "navigate",
               "on": "select",
-              "target": "/xrm/lead/{id}"
+              "target": "/xrm/entity/lead/form?id={id}"
             }
           ],
           "id": "sql_list",

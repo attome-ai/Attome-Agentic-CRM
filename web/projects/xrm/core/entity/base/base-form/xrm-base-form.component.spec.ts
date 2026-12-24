@@ -1,24 +1,20 @@
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ReactiveFormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
-import { of, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ATTOME_CONFIG, LangService } from '@attome/base';
 import type { EntitySchema } from '@attome/xrm';
-import { EntityService } from '@attome/xrm/core/entity/data';
-import { EngineFormBase, type XrmFormTabDef } from '../xrm-form.base';
+import { Observable, throwError } from 'rxjs';
+import { describe, expect, it, vi } from 'vitest';
+import { testChoice, testField } from '../../../../testing/list';
+import { recordProviders } from '../../../../testing/record';
 import { XrmFieldVisibleDirective } from '../../business-rules/field-visible.directive';
-import { XrmTabDirective } from './xrm-tab.directive';
+import { EngineFormBase, type XrmFormTabDef } from '../xrm-form.base';
 import { XrmBaseFormComponent } from './xrm-base-form.component';
+import { XrmTabDirective } from './xrm-tab.directive';
 
-const SCHEMA = {
-  id: 'e1', name: 'Widget', logical_name: 'widget',
-  fields: [{
-    id: 'f1', entity_id: 'e1', name: 'name', display_name: 'Name',
-    field_type: 'text', options: null, sort_order: 0, is_required: false,
-  }],
-} as unknown as EntitySchema;
+const FIELDS = [
+  testField('name', 'text', { display_name: 'Name' }), testChoice('status', ['open', 'closed']),
+  testField('colour_code', 'text', { display_name: 'Colour code', is_custom: true }),
+];
 
 /** A minimal entity form on the base form: one slot of each kind. */
 @Component({
@@ -28,18 +24,18 @@ const SCHEMA = {
   imports: [ReactiveFormsModule, XrmBaseFormComponent, XrmTabDirective, XrmFieldVisibleDirective],
   template: `
     <xrm-base-form [form]="this" [formGroup]="form()" idPrefix="widget"
-                   [saveDisabled]="locked()" [saveLabel]="saveLabelKey()"
-                   [readOnly]="readOnlyMode()" [customTitle]="ownTitle()">
-      <ng-template xrmTab="details">
-        <p data-testid="details-body">details</p>
-        <input data-testid="name-input" formControlName="name" />
+                   [saveDisabled]="locked()" [saveLabel]="saveLabelKey()" [readOnly]="readOnlyMode()">
+      <ng-template xrmTab="main">
+        <p data-testid="main-body">main</p>
+        <input id="name" data-testid="name-input" formControlName="name" />
         <span *xrmFieldVisible="'name'" data-testid="name-probe">probe</span>
       </ng-template>
-      <h1 xrmHeaderTitle class="xf-title" data-testid="own-title">Own title</h1>
+      <span xrmRecordMark data-testid="mark">mark</span>
       <span xrmHeaderMeta data-testid="meta">meta</span>
       <button xrmHeaderActions type="button" data-testid="extra-action">extra</button>
+      <button xrmMoreActions type="button" role="menuitem" data-testid="more-action">more</button>
       <div xrmOperations data-testid="ops">ops</div>
-      <ng-template xrmTab="versions"><p data-testid="versions-body">versions</p></ng-template>
+      <ng-template xrmTab="versions" lazy><p data-testid="versions-body">versions</p></ng-template>
       <ng-template xrmTab="undeclared"><p data-testid="undeclared-body">never</p></ng-template>
     </xrm-base-form>
   `,
@@ -48,190 +44,244 @@ class TestWidgetFormComponent extends EngineFormBase {
   readonly locked = signal(false);
   readonly saveLabelKey = signal<string | null>(null);
   readonly readOnlyMode = signal(false);
-  readonly ownTitle = signal(false);
   protected override defineTabs(): XrmFormTabDef[] {
     return [
-      { id: 'details', label: 'Details', icon: 'las la-list-alt' },
-      { id: 'versions', label: 'Versions', icon: 'las la-code-branch' },
+      { id: 'main', label: 'Main', icon: 'las la-list-alt' },
+      { id: 'versions', label: 'Colours', icon: 'las la-code-branch' },
+      { id: 'notes', label: 'Jottings', icon: 'las la-sticky-note' },
     ];
   }
 }
 
 describe('XrmBaseFormComponent (D-773)', () => {
-  let svc: { getSchema: ReturnType<typeof vi.fn> };
+  function render(id: string | null = null, schema: Partial<EntitySchema> = {}, answers: Record<string, () => Observable<unknown>> = {}) {
+    const record = recordProviders({ entity: 'widget', name: 'Widget', fields: FIELDS, data: { name: 'Alpha', status: 'open' }, schema }, answers);
+    TestBed.configureTestingModule({ imports: [TestWidgetFormComponent], providers: record.providers });
+    const fixture = TestBed.createComponent(TestWidgetFormComponent);
+    fixture.componentRef.setInput('name', 'widget');
+    fixture.componentRef.setInput('id', id);
+    document.body.append(fixture.nativeElement as HTMLElement);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const part = <T extends HTMLElement = HTMLElement>(name: string) => el.querySelector<T>(`[data-testid="${name}"]`);
+    return {
+      fixture, host: fixture.componentInstance, el, part, asked: record.asked, patch: record.patch,
+      say: (name: string) => part(name)?.textContent?.replace(/\s+/g, ' ').trim(),
+      tabs: () => [...el.querySelectorAll('[role="tab"]')].map(tab => tab.textContent?.trim()),
+      press: (name: string) => { part(name)!.click(); fixture.detectChanges(); },
+      type: (value: string) => {
+        const input = part<HTMLInputElement>('name-input')!;
+        input.value = value;
+        input.dispatchEvent(new Event('input'));
+        fixture.detectChanges();
+      },
+    };
+  }
 
-  beforeEach(() => {
-    svc = { getSchema: vi.fn().mockReturnValue(of(SCHEMA)) };
-    TestBed.configureTestingModule({
-      imports: [TestWidgetFormComponent],
-      providers: [
-        { provide: EntityService, useValue: svc },
-        { provide: Router, useValue: { navigate: vi.fn(), parseUrl: () => ({ queryParamMap: { get: () => null } }), url: '/' } },
-        { provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } },
-        // Echoes the key, so assertions target catalog keys (FE-2).
-        { provide: LangService, useValue: { current: () => 'en', translate: (key: string) => key } },
-      ],
+  describe('a new record', () => {
+    it('shows only what is needed to fill it in', () => {
+      const { say, part, tabs } = render();
+      expect(say('record-title')).toBe('xrmForm.newOf Widget');
+      expect(say('entity-edit-cancel')).toBe('xrmForm.cancel');
+      expect(say('entity-edit-submit')).toBe('xrmForm.save');
+      expect(part('entity-edit')).toBeNull();
+      expect(part('record-state')).toBeNull();
+      // Notes and the other tabs every record has need a saved one.
+      expect(tabs()).toEqual(['Main', 'Colours']);
     });
   });
 
-  function render() {
-    const fixture = TestBed.createComponent(TestWidgetFormComponent);
-    fixture.componentRef.setInput('name', 'widget');
-    fixture.detectChanges();
-    return { fixture, host: fixture.componentInstance, el: fixture.nativeElement as HTMLElement };
-  }
+  describe('a saved record', () => {
+    it('opens to be read, with its state and one button to change it', () => {
+      const { say, part, tabs } = render('r1');
+      expect(say('record-title')).toBe('Alpha');
+      expect(say('record-state')).toBe('Open');
+      expect(say('entity-edit')).toBe('xrmForm.edit');
+      expect(part('entity-edit-submit')).toBeNull();
+      expect(tabs()).toEqual(['Main', 'Colours', 'Jottings']);
+    });
 
-  it('renders the frame around the form\'s own content, one slot of each kind', () => {
-    const { el } = render();
-    expect(el.querySelector('.xf-title')?.textContent).toContain('Widget');
-    expect(el.querySelector('[data-testid="entity-edit-submit"]')).not.toBeNull();
-    expect(el.querySelector('#widget-panel-details [data-testid="details-body"]')).not.toBeNull();
-    expect(el.querySelector('.xf-header [data-testid="meta"]')).not.toBeNull();
-    expect(el.querySelector('.xf-actions [data-testid="extra-action"]')).not.toBeNull();
-    expect(el.querySelector('.xf-body [data-testid="ops"]')).not.toBeNull();
+    it('turns to the fields with Edit, and back once the change is saved', () => {
+      const { say, part, press, type, patch } = render('r1');
+      press('entity-edit');
+      expect(part('entity-edit')).toBeNull();
+      expect(document.activeElement).toBe(part('name-input'));
+      expect(part<HTMLButtonElement>('entity-edit-submit')!.disabled).toBe(true);
+      type('Beta');
+      press('entity-edit-submit');
+      expect(patch.mock.calls.map(call => call[1])).toEqual([{ name: 'Beta' }]);
+      expect(say('record-title')).toBe('Beta');
+      expect(part('entity-edit')).not.toBeNull();
+    });
+
+    it('goes back to reading with Cancel', () => {
+      const { part, press } = render('r1');
+      press('entity-edit');
+      press('entity-edit-cancel');
+      expect(part('entity-edit')).not.toBeNull();
+    });
+
+    it('says when it is gone, may not be seen, or could not be read', () => {
+      const failing = (status: number, kind: string) => render('r1', {}, { '/api/v1/widget/r1': () => throwError(() => ({ status, kind, message: 'x' })) });
+      expect(failing(404, 'not_found').part('record-not-found')).not.toBeNull();
+      TestBed.resetTestingModule();
+      expect(failing(403, 'forbidden').part('message-denied')).not.toBeNull();
+      TestBed.resetTestingModule();
+      const { asked, part, press } = failing(500, 'internal');
+      expect(part('message-error')?.textContent).toContain('words for the error');
+      const reads = asked.length;
+      press('try-again');
+      expect(asked.length).toBeGreaterThan(reads);
+    });
   });
 
-  it('renders a custom tab panel under the prefixed ids, hidden until selected', () => {
-    const { fixture, host, el } = render();
-    const panel = el.querySelector<HTMLElement>('#widget-panel-versions');
-    expect(panel?.querySelector('[data-testid="versions-body"]')).not.toBeNull();
-    expect(panel?.hidden).toBe(true);
-    expect(el.querySelector('#widget-tab-versions')?.getAttribute('aria-controls')).toBe('widget-panel-versions');
+  it('puts the form\'s own parts where they belong', () => {
+    const { el, part } = render('r1');
+    expect(el.querySelector('.record-name [data-testid="mark"]')).not.toBeNull();
+    expect(el.querySelector('.page-header [data-testid="meta"]')).not.toBeNull();
+    expect(el.querySelector('.page-actions > [data-testid="extra-action"]')).not.toBeNull();
+    expect(el.querySelector('xrm-record-tools [role="menu"] [data-testid="more-action"]')).not.toBeNull();
+    expect(part('ops')).not.toBeNull();
+    expect(el.querySelector('#widget-panel-main [data-testid="main-body"]')).not.toBeNull();
+    expect(part('undeclared-body')).toBeNull();
+  });
 
+  it('keeps the other tabs hidden, and draws a lazy one once it is opened', () => {
+    const { fixture, host, el, part } = render();
+    const panel = el.querySelector<HTMLElement>('#widget-panel-versions')!;
+    expect(panel.hidden).toBe(true);
+    expect(part('versions-body')).toBeNull();
+    expect(el.querySelector('#widget-tab-versions')?.getAttribute('aria-controls')).toBe('widget-panel-versions');
     host.selectTab('versions');
     fixture.detectChanges();
-    expect(panel?.hidden).toBe(false);
-    expect(el.querySelector<HTMLElement>('#widget-panel-details')?.hidden).toBe(true);
+    expect(panel.hidden).toBe(false);
+    expect(part('versions-body')).not.toBeNull();
+    expect(el.querySelector<HTMLElement>('#widget-panel-main')?.hidden).toBe(true);
   });
 
-  it('ignores an xrmTab template whose id the form did not declare', () => {
-    const { el } = render();
-    expect(el.querySelector('[data-testid="undeclared-body"]')).toBeNull();
+  it('shows the fields a customer added under the first tab', () => {
+    expect(render().part('added-fields')?.querySelector('label')?.textContent).toContain('Colour code');
   });
 
-  it('shows one banner at a time: conflict, then error, then validation', () => {
-    const { fixture, host, el } = render();
+  it('shows one message at a time: conflict, then error, then validation', () => {
+    const { fixture, host, el, part } = render();
+    const shown = () => ['version-conflict-alert', 'record-error', 'entity-validation-alert'].filter(name => part(name));
     host.validationError.set(true);
     host.error.set('boom');
     host.conflict.set(true);
     fixture.detectChanges();
-    expect(el.querySelector('[data-testid="version-conflict-alert"]')).not.toBeNull();
-    expect(el.querySelectorAll('.xf-error-banner').length).toBe(1);
-
+    expect(shown()).toEqual(['version-conflict-alert']);
     host.conflict.set(false);
     fixture.detectChanges();
-    expect(el.querySelector('.xf-error-banner')?.textContent).toContain('boom');
-
+    expect(shown()).toEqual(['record-error']);
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('boom');
     host.error.set(null);
     fixture.detectChanges();
-    expect(el.querySelector('[data-testid="entity-validation-alert"]')).not.toBeNull();
+    expect(shown()).toEqual(['entity-validation-alert']);
   });
 
-  it('applies the form\'s extra save guard and custom save label', () => {
-    const { fixture, host, el } = render();
-    const submit = () => el.querySelector<HTMLButtonElement>('[data-testid="entity-edit-submit"]')!;
-    expect(submit().disabled).toBe(false);          // create mode: savable
-    expect(submit().textContent).toContain('xrmForm.create');
+  it('goes to the first field at fault, also on another tab', () => {
+    const { fixture, host, part } = render();
+    host.selectTab('versions');
+    host.form().get('name')!.setErrors({ required: true });
+    fixture.detectChanges();
+    host.validationError.set(true);
+    fixture.detectChanges();
+    fixture.detectChanges();
+    expect(host.activeTab()).toBe('main');
+    expect(document.activeElement).toBe(part('name-input'));
+  });
 
+  it('applies the form\'s extra save guard and its own words on the button', () => {
+    const { fixture, host, part, say } = render();
+    expect(part<HTMLButtonElement>('entity-edit-submit')!.disabled).toBe(false);
     host.locked.set(true);
     host.saveLabelKey.set('widgetForm.publish');
     fixture.detectChanges();
-    expect(submit().disabled).toBe(true);
-    expect(submit().textContent).toContain('widgetForm.publish');
+    expect(part<HTMLButtonElement>('entity-edit-submit')!.disabled).toBe(true);
+    expect(say('entity-edit-submit')).toBe('widgetForm.publish');
   });
 
-  it('a read-only form has no Save button', () => {
-    const { fixture, host, el } = render();
+  it('a read-only form has nothing that changes the record', () => {
+    const { fixture, host, part } = render('r1');
     host.readOnlyMode.set(true);
     fixture.detectChanges();
-    expect(el.querySelector('[data-testid="entity-edit-submit"]')).toBeNull();
-    expect(el.querySelector('.xf-actions')?.textContent).toContain('xrmForm.back');
+    expect(part('entity-edit')).toBeNull();
+    expect(part('entity-edit-submit')).toBeNull();
   });
 
-  it('replaces the default title with the form\'s own title slot', () => {
-    const { fixture, host, el } = render();
-    expect(el.querySelector('[data-testid="own-title"]')).toBeNull();
-    host.ownTitle.set(true);
-    fixture.detectChanges();
-    expect(el.querySelector('.xf-header [data-testid="own-title"]')?.textContent).toContain('Own title');
-    expect(el.querySelector('.xf-breadcrumb')).toBeNull();
-  });
-
-  it('submits through the host form\'s save()', () => {
-    const { host, el } = render();
-    const save = vi.spyOn(host, 'save').mockImplementation(() => undefined);
-    el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
-    expect(save).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not save the host record when a nested form inside it submits', () => {
+  it('saves on its own submit, not on one of a form inside it', () => {
     const { host, el } = render();
     const save = vi.spyOn(host, 'save').mockImplementation(() => undefined);
     const outer = el.querySelector('form')!;
     const inner = document.createElement('form');
-    outer.appendChild(inner);
+    outer.append(inner);
     inner.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     expect(save).not.toHaveBeenCalled();
+    outer.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(save).toHaveBeenCalledTimes(1);
   });
 
-  it('marks the first tab while the form has unsaved edits', () => {
-    const { fixture, host, el } = render();
+  it('saves with the keys', () => {
+    const { host, el } = render();
+    const save = vi.spyOn(host, 'save').mockImplementation(() => undefined);
+    const press = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true });
+    el.querySelector('form')!.dispatchEvent(press);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(press.defaultPrevented).toBe(true);
+  });
+
+  it('marks the first tab while something is not saved', () => {
+    const { el, type } = render();
     expect(el.querySelector('[data-testid="unsaved-dot"]')).toBeNull();
-    host.dirty.set(true);
-    fixture.detectChanges();
-    expect(el.querySelector('#widget-tab-details [data-testid="unsaved-dot"]')).not.toBeNull();
+    type('Beta');
+    expect(el.querySelector('#widget-tab-main [data-testid="unsaved-dot"]')).not.toBeNull();
     expect(el.querySelector('#widget-tab-versions [data-testid="unsaved-dot"]')).toBeNull();
   });
 
-  it('turns off native browser validation on its form', () => {
-    const { el } = render();
+  it('binds the form\'s own fields to its values, and leaves the checks to it', () => {
+    const { host, el, type } = render();
+    type('Beta');
+    expect(host.form().get('name')?.value).toBe('Beta');
     expect(el.querySelector('form')!.hasAttribute('novalidate')).toBe(true);
   });
 
-  it('binds projected controls to the host form group through [formGroup] on the element', () => {
-    const { fixture, host, el } = render();
-    const input = el.querySelector<HTMLInputElement>('[data-testid="name-input"]')!;
-    input.value = 'Alpha';
-    input.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-    expect(host.form().get('name')?.value).toBe('Alpha');
-  });
-
-  it('shows the translated schema-failure banner when the schema cannot load', () => {
-    svc.getSchema.mockReturnValue(throwError(() => new Error('nope')));
-    const { el } = render();
-    expect(el.querySelector('.xf-error-banner')?.textContent).toContain('xrmForm.schemaFailed');
-    expect(el.querySelector('form')).toBeNull();
-  });
-
-  // D-789 section 5 — the base form provides XRM_FIELD_POLICY to its projected content.
+  // D-789 section 5: the base form provides XRM_FIELD_POLICY to its projected content.
   it('hides a field a business rule hides, in projected content too', () => {
-    svc.getSchema.mockReturnValue(of({
-      ...SCHEMA,
-      business_rules: [{
-        name: 'always_hide', display_name: null, condition: { all: [] },
-        policies: [{ type: 'hidden', field: 'name' }],
-      }],
-    }));
-    const { fixture, host, el } = render();
+    expect(render().part('name-probe')).not.toBeNull();
+    TestBed.resetTestingModule();
+    const { fixture, host, part } = render(null, {
+      business_rules: [{ name: 'always_hide', display_name: null, condition: { all: [] }, policies: [{ type: 'hidden', field: 'name' }] }],
+    } as unknown as Partial<EntitySchema>);
     fixture.detectChanges();
-    expect(el.querySelector('[data-testid="name-probe"]')).toBeNull();
+    expect(part('name-probe')).toBeNull();
     expect(host.form().get('name')?.disabled).toBe(true);
   });
 
-  it('shows the probe when no rule hides the field', () => {
-    const { el } = render();
-    expect(el.querySelector('[data-testid="name-probe"]')).not.toBeNull();
-  });
-
-  // D-791 rule 6 — write warnings reach the form.
+  // D-791 rule 6: write warnings reach the form.
   it('shows the warnings of the last save', () => {
-    const { fixture, host, el } = render();
+    const { fixture, host, part } = render();
     host.saveWarnings.set([{ rule_id: 'r', rule_name: 'Big deals', message: 'Needs approval' }]);
     fixture.detectChanges();
-    const banner = el.querySelector('[data-testid="rule-warnings"]');
-    expect(banner?.getAttribute('role')).toBe('status');
-    expect(banner?.textContent).toContain('Needs approval');
-    expect(banner?.textContent).toContain('fieldPolicy.byRule');
+    expect(part('rule-warnings')?.getAttribute('role')).toBe('status');
+    expect(part('rule-warnings')?.textContent).toContain('Needs approval');
+    expect(part('rule-warnings')?.textContent).toContain('fieldPolicy.byRule Big deals');
+  });
+
+  it('tells what came of an action until it is closed', () => {
+    const { fixture, part, el } = render('r1');
+    const frame = fixture.debugElement.children[0].componentInstance as XrmBaseFormComponent;
+    frame.outcome.set({ tone: 'good', text: 'Copied.' });
+    fixture.detectChanges();
+    expect(part('record-outcome')?.textContent).toContain('Copied.');
+    el.querySelector<HTMLButtonElement>('[data-testid="record-outcome"] button')!.click();
+    fixture.detectChanges();
+    expect(part('record-outcome')).toBeNull();
+  });
+
+  it('has a way back to the list', () => {
+    const { el } = render('r1');
+    expect(el.querySelector('.page-crumb a')?.getAttribute('href')).toBe('/xrm/entity/widget/list');
+    expect(el.querySelector('.page-crumb a')?.textContent).toBe('Widgets');
   });
 });

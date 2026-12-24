@@ -324,6 +324,31 @@ async fn snapshot_rows_for(
     .expect("read metric_snapshot rows")
 }
 
+// regression: a value entered for any day of a month but its first made a
+// period of its own beside the month's.
+#[tokio::test]
+async fn a_value_for_any_day_of_a_period_is_that_periods() {
+    let state = skip_if_no_db!(test_state(None).await);
+    let db = state.base.db.clone();
+    seed_once(&db).await;
+
+    let metric_id = insert_manual_metric(&db, "higher_is_better").await;
+    let outcome = attome_metric::metric::compute_and_record(
+        &state,
+        metric_id,
+        NaiveDate::from_ymd_opt(2026, 3, 17),
+        Some(5.0),
+        false,
+        None,
+    )
+    .await
+    .expect("compute for a day inside the month");
+    assert_eq!(
+        Some(outcome.snapshot.period_start),
+        NaiveDate::from_ymd_opt(2026, 3, 1)
+    );
+}
+
 #[tokio::test]
 async fn running_the_snapshot_twice_for_the_same_period_produces_one_row_not_two() {
     let state = skip_if_no_db!(test_state(None).await);

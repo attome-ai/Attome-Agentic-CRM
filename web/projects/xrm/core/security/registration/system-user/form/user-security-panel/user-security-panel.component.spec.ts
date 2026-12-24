@@ -2,7 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
-import { SdkService, AuthService, LangService } from '@attome/base';
+import { SdkService, AuthService, LangService, UserPreferencesService } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 import { UserSecurityPanelComponent } from './user-security-panel.component';
 import { sdkFromApi } from '../../../../../../testing/sdk-from-api';
@@ -69,7 +69,9 @@ describe('UserSecurityPanelComponent', () => {
           translate: (key: string, p?: Record<string, unknown>) => p ? `${key} ${JSON.stringify(p)}` : key,
           errorText: (e: { message?: string }) => e.message ?? 'error',
           intlLocale: () => 'en-US',
+          current: () => 'en',
         } },
+        { provide: UserPreferencesService, useValue: { timezone: () => 'UTC', calendar: () => null, digits: () => null } },
       ],
     });
     const fixture = TestBed.createComponent(UserSecurityPanelComponent);
@@ -153,15 +155,14 @@ describe('UserSecurityPanelComponent', () => {
   it('lists direct roles and offers only roles the user does not already hold', () => {
     const f = setup();
     expect(q(f, 'role-list')!.textContent).toContain('Sales');
-    const options = Array.from(q(f, 'role-select')!.querySelectorAll('option')).map(o => o.textContent!.trim());
-    expect(options).toContain('Auditor');
-    expect(options).not.toContain('Sales');
+    expect(q(f, 'role-select')).not.toBeNull();
+    expect(f.componentInstance.roleOptions().map(role => role.label)).toEqual(['Auditor']);
   });
 
   it('assigns a role through the gated endpoint and refreshes access', () => {
     const f = setup();
     api.post.mockReturnValue(of({ id: 'ur2', user_id: USER, role_id: 'r3', role_name: 'Auditor', approval_pending: false }));
-    f.componentInstance.selectedRoleId = 'r3';
+    f.componentInstance.selectedRoleId.set('r3');
     f.componentInstance.assignRole();
     f.detectChanges();
     expect(api.post).toHaveBeenCalledWith(`${BASE}/roles`, { role_id: 'r3' });
@@ -172,7 +173,7 @@ describe('UserSecurityPanelComponent', () => {
   it('reports a four-eyes submission as pending, not as assigned', () => {
     const f = setup();
     api.post.mockReturnValue(of({ id: null, user_id: USER, role_id: 'r3', approval_pending: true, approval_request_id: 'a1' }));
-    f.componentInstance.selectedRoleId = 'r3';
+    f.componentInstance.selectedRoleId.set('r3');
     f.componentInstance.assignRole();
     f.detectChanges();
     const notice = q(f, 'security-notice')!.textContent!;

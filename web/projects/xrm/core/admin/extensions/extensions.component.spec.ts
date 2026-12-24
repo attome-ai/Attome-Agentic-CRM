@@ -1,146 +1,92 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { LangService } from '@attome/base';
 import { of } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { pageProviders } from '../../../testing/page-providers';
 import { ExtensionAdminService } from '../data/services/extension-admin.service';
 import { ExtensionsComponent } from './extensions.component';
 
-/** A live tail the test drives. */
-class FakeTail {
-  private readonly listeners = new Map<string, (e: MessageEvent<string>) => void>();
+/** A live line the test speaks on. */
+class Line {
   closed = false;
-  addEventListener(type: string, listener: (e: MessageEvent<string>) => void): void {
-    this.listeners.set(type, listener);
-  }
-  close(): void {
-    this.closed = true;
-  }
-  emit(type: string, data: unknown): void {
-    this.listeners.get(type)?.({ data: JSON.stringify(data) } as MessageEvent<string>);
-  }
+  private hear: (event: MessageEvent<string>) => void = () => undefined;
+  addEventListener(_: string, listener: (event: MessageEvent<string>) => void): void { this.hear = listener; }
+  close(): void { this.closed = true; }
+  say(data: unknown): void { this.hear({ data: typeof data === 'string' ? data : JSON.stringify(data) } as MessageEvent<string>); }
 }
+const run = (id: string, part: object = {}) => ({
+  id, version: 3, started_at: '2026-11-05T10:00:00Z', duration_ms: 5, fuel_used: 10, ok: true, is_test: false, logs: [], memory_peak_bytes: 0, error_at: null, ...part,
+});
+const version = (name: string, number: number, status: string) => ({ id: `${name}${number}`, name, version: number, status, module_sha256: 'a', manifest: {}, created_at: '2026-11-05T10:00:00Z' });
 
 describe('ExtensionsComponent (AE2-T4)', () => {
-  function setUp() {
-    const tails: FakeTail[] = [];
-    const versions = [
-      { id: 'v3', name: 'erp_sync', version: 3, status: 'published', module_sha256: 'a', manifest: {}, created_at: '2026-11-05T10:00:00Z' },
-      { id: 'v2', name: 'erp_sync', version: 2, status: 'superseded', module_sha256: 'b', manifest: {}, created_at: '2026-11-04T10:00:00Z' },
-      { id: 'w1', name: 'welcome', version: 1, status: 'draft', module_sha256: 'c', manifest: {}, created_at: '2026-11-03T10:00:00Z' },
-    ];
+  let lines: Line[];
+  let svc: Record<'versions' | 'runs' | 'tail', ReturnType<typeof vi.fn>>;
+
+  beforeEach(() => {
+    lines = [];
     const runs = [
-      {
-        id: 'r1', version: 3, started_at: '2026-11-05T10:01:00Z', duration_ms: 12, fuel_used: 1234,
-        ok: false, error: 'trap: <b>bad</b>\n  at decide (src/lib.rs:12:9)', is_test: false,
-        logs: [{ level: 'info', message: 'called ERP with key ***' }, { oops: true }],
-        memory_peak_bytes: 2 * 1024 * 1024, error_at: { file: 'src/lib.rs', line: 12, column: 9 },
-      },
-      {
-        id: 'r2', version: 3, started_at: '2026-11-05T10:00:00Z', duration_ms: 5, fuel_used: 10, ok: true,
-        is_test: true, logs: [], memory_peak_bytes: 0, error_at: null,
-      },
+      run('r1', { ok: false, duration_ms: 1234, error: 'trap: <b>bad</b>\n  at decide', logs: [{ level: 'info', message: 'called ERP with key ***' }, { oops: true }], memory_peak_bytes: 2_000_000, error_at: { file: 'src/lib.rs', line: 12, column: 9 } }),
+      run('r2', { is_test: true }),
     ];
-    const svc = {
-      versions: vi.fn(() => of({ items: versions, total: 3, page: 1, page_size: 3 })),
+    svc = {
+      versions: vi.fn(() => of({ items: [version('erp_sync', 3, 'published'), version('erp_sync', 2, 'superseded'), version('welcome', 1, 'draft')], total: 3, page: 1, page_size: 3 })),
       runs: vi.fn(() => of({ items: runs, total: 2, page: 1, page_size: 2 })),
-      tail: vi.fn(() => {
-        const tail = new FakeTail();
-        tails.push(tail);
-        return tail;
-      }),
+      tail: vi.fn(() => { const line = new Line(); lines.push(line); return line; }),
     };
-    TestBed.configureTestingModule({
-      imports: [ExtensionsComponent],
-      providers: [
-        { provide: ExtensionAdminService, useValue: svc },
-        {
-          provide: LangService,
-          useValue: {
-            translate: (k: string, p?: Record<string, unknown>) => (p ? k + ' ' + JSON.stringify(p) : k),
-            current: signal('en'), intlLocale: signal('en-US'), errorText: () => 'error',
-          },
-        },
-      ],
-    });
+    TestBed.configureTestingModule({ imports: [ExtensionsComponent], providers: [...pageProviders({}), { provide: ExtensionAdminService, useValue: svc }] });
+  });
+
+  async function render() {
     const fixture = TestBed.createComponent(ExtensionsComponent);
-    fixture.detectChanges();
-    return { fixture, root: fixture.nativeElement as HTMLElement, svc, tails };
+    const settle = async () => { fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges(); };
+    await settle();
+    const root: HTMLElement = fixture.nativeElement;
+    const press = async (selector: string) => { root.querySelector<HTMLElement>(selector)!.click(); await settle(); };
+    const ids = () => [...root.querySelectorAll('[data-run]')].map(button => button.getAttribute('data-run'));
+    return { fixture, root, press, settle, ids };
   }
 
-  it('lists each extension once, as its newest version', () => {
-    const { root } = setUp();
-    const rows = Array.from(root.querySelectorAll('[data-extension-row]'));
-    expect(rows.map(r => r.getAttribute('data-extension-row'))).toEqual(['erp_sync', 'welcome']);
-    expect(rows[0].textContent).toContain('published');
+  it('lists each extension once, as its newest version', async () => {
+    const { root } = await render();
+    expect([...root.querySelectorAll('[data-testid="extensions"] tbody tr')].map(row => [...row.querySelectorAll('td')].slice(0, 3).map(cell => cell.textContent?.trim())))
+      .toEqual([['erp_sync', '3', 'Published'], ['welcome', '1', 'Draft']]);
   });
 
-  it('shows the chosen extension runs with their result, and a run logs as text', () => {
-    const { fixture, root, svc } = setUp();
-    (root.querySelector('[data-show-runs="erp_sync"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
+  it('shows how a run ended, where it stopped, and what it wrote as text', async () => {
+    const { root, press } = await render();
+    await press('[data-runs="erp_sync"]');
     expect(svc.runs).toHaveBeenCalledWith('erp_sync');
-    expect(root.querySelector('[data-run-row="r1"] [data-result]')?.getAttribute('data-result')).toBe('failed');
-    expect(root.querySelector('[data-run-row="r2"] [data-result]')?.getAttribute('data-result')).toBe('ok');
-
-    (root.querySelector('[data-open-run="r1"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
-    const logs = root.querySelectorAll('[data-run-logs] li');
-    expect(logs.length).toBe(1);
-    expect(logs[0].textContent).toContain('called ERP with key ***');
-    const error = root.querySelector('[data-run-error]');
-    expect(error?.textContent).toContain('<b>bad</b>');
-    expect(error?.querySelector('b')).toBeNull();
+    expect([...root.querySelectorAll('[data-testid="extension-runs"] tbody tr')].map(row => [...row.querySelectorAll('td')].slice(1, 4).map(cell => cell.textContent?.trim())))
+      .toEqual([['extensionsAdmin.failed', '1.2 secs', '2 MB'], ['extensionsAdmin.okTest', '5 ms', '—']]);
+    await press('[data-run="r1"]');
+    expect(root.querySelector('[data-testid="run-stopped"]')?.textContent).toBe('extensionsAdmin.stoppedAt src/lib.rs 12 9');
+    expect(root.querySelector('[data-testid="run-error"]')?.textContent).toContain('<b>bad</b>');
+    expect(root.querySelector('[data-testid="run-error"] b')).toBeNull();
+    expect([...root.querySelectorAll('[data-testid="run-lines"] li')].map(line => line.textContent)).toEqual(['info called ERP with key ***']);
   });
 
-  it('shows each run memory and, for a failed run, where it stopped', () => {
-    const { fixture, root } = setUp();
-    (root.querySelector('[data-show-runs="erp_sync"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
-    expect(root.querySelector('[data-run-row="r1"] [data-memory]')?.textContent).toContain('2');
-    expect(root.querySelector('[data-run-row="r2"] [data-memory]')?.textContent?.trim()).toBe('–');
-
-    (root.querySelector('[data-open-run="r1"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
-    const at = root.querySelector('[data-error-at]')?.textContent ?? '';
-    expect(at).toContain('extensionsAdmin.stoppedAt');
-    expect(at).toContain('src/lib.rs');
-    expect(at).toContain('"line":"12"');
-  });
-
-  it('follows the chosen extension live, newest run first, and stops', () => {
-    const { fixture, root, svc, tails } = setUp();
-    (root.querySelector('[data-show-runs="erp_sync"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
-    (root.querySelector('[data-follow-live]') as HTMLButtonElement).click();
-    fixture.detectChanges();
+  it('follows new runs, the newest first, and stops with another choice', async () => {
+    const { root, press, settle, ids } = await render();
+    await press('[data-runs="erp_sync"]');
+    await press('[data-testid="follow"]');
     expect(svc.tail).toHaveBeenCalledWith('erp_sync');
-    expect(root.querySelector('[data-live-state]')).not.toBeNull();
-
-    tails[0].emit('run', {
-      id: 'r3', version: 3, started_at: '2026-11-05T10:02:00Z', duration_ms: 4, fuel_used: 9, ok: true,
-      is_test: false, logs: [], memory_peak_bytes: 65536, error_at: null,
-    });
-    tails[0].emit('run', 'not a run');
-    fixture.detectChanges();
-    const rows = Array.from(root.querySelectorAll('[data-run-row]')).map(r => r.getAttribute('data-run-row'));
-    expect(rows).toEqual(['r3', 'r1', 'r2']);
-
-    (root.querySelector('[data-follow-live]') as HTMLButtonElement).click();
-    fixture.detectChanges();
-    expect(tails[0].closed).toBe(true);
-    expect(root.querySelector('[data-live-state]')).toBeNull();
+    lines[0].say(run('r3'));
+    lines[0].say(run('r3', { ok: false }));
+    lines[0].say('not a run');
+    lines[0].say('null');
+    await settle();
+    expect(ids()).toEqual(['r3', 'r1', 'r2']);
+    await press('[data-runs="welcome"]');
+    expect(lines[0].closed).toBe(true);
+    expect(root.querySelector('[data-testid="follow"]')?.getAttribute('aria-pressed')).toBe('false');
   });
 
-  it('stops following when another extension is chosen', () => {
-    const { fixture, root, tails } = setUp();
-    (root.querySelector('[data-show-runs="erp_sync"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
-    (root.querySelector('[data-follow-live]') as HTMLButtonElement).click();
-    (root.querySelector('[data-show-runs="welcome"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
-    expect(tails[0].closed).toBe(true);
-    expect(root.querySelector('[data-follow-live]')?.getAttribute('aria-pressed')).toBe('false');
+  it('hangs up when the page is left', async () => {
+    const { fixture, press } = await render();
+    await press('[data-runs="erp_sync"]');
+    await press('[data-testid="follow"]');
+    fixture.destroy();
+    expect(lines[0].closed).toBe(true);
   });
 });

@@ -1,0 +1,48 @@
+/** The parts of the product that follow record changes, by their code: what each keeps up to date. */
+const READERS: Readonly<Record<string, readonly [en: string, ar: string]>> = {
+  'attome-ai/work_share': ['Agents’ share of the work', 'حصة الوكلاء من العمل'],
+  'attome-billing/churn-signal': ['Customers at risk of leaving', 'العملاء المعرّضون للمغادرة'],
+  'attome-billing/revenue': ['Revenue figures', 'أرقام الإيرادات'],
+  'attome-callintel/competitors': ['Competitors named in calls', 'المنافسون المذكورون في المكالمات'],
+  'attome-commission/credits': ['Commission credits', 'أرصدة العمولات'],
+  'attome-contract/business-links': ['Links from contracts to other records', 'روابط العقود بالسجلات الأخرى'],
+  'attome-fulfilment/billing': ['Invoices for shipped orders', 'فواتير الطلبات المشحونة'],
+  'attome-fulfilment/carrier_events': ['News from carriers', 'تحديثات شركات الشحن'],
+  'attome-fulfilment/customer_updates': ['Delivery news for customers', 'أخبار التسليم للعملاء'],
+  'attome-fulfilment/split': ['Splitting orders into shipments', 'تقسيم الطلبات إلى شحنات'],
+  'attome-ledger/revrec-contracts': ['Revenue recognition', 'الاعتراف بالإيرادات'],
+  'attome-marketing/journey_entry': ['Entry into journeys', 'دخول رحلات العملاء'],
+  'attome-marketing/nurture_tracks': ['Nurture tracks', 'مسارات رعاية العملاء'],
+  'attome-marketing/segment_live': ['Live marketing lists', 'القوائم التسويقية الحية'],
+  'attome-metadata/derived-maintain': ['Derived record types', 'أنواع السجلات المشتقة'],
+  'attome-notification/follows': ['News about followed records', 'أخبار السجلات المتابَعة'],
+  'attome-predict/definitions': ['Predictions', 'التنبؤات'],
+  'attome-records/base-index': ['Quick lookups', 'البحث السريع في السجلات'],
+  'attome-records/rollup-fast': ['Totals over related records', 'مجاميع السجلات المرتبطة'],
+  'attome-sales/deal-close': ['Won and lost deals', 'الصفقات المكسوبة والخاسرة'],
+  'attome-sales/deal_coverage': ['People met on a deal', 'من تم اللقاء بهم في الصفقة'],
+  'attome-sales/default-team': ['Default teams of new deals', 'الفرق الافتراضية للصفقات الجديدة'],
+  'attome-sales/lead-domain': ['Accounts suggested for new leads', 'الحسابات المقترحة للعملاء المحتملين'],
+  'attome-sales/mention-scan': ['Competitors mentioned in records', 'المنافسون المذكورون في السجلات'],
+  'attome-search/aggregate-cache': ['Kept dashboard figures', 'أرقام اللوحات المحفوظة'],
+  'attome-search/index-drain': ['Search index', 'فهرس البحث'],
+  'attome-search/record-chunks': ['Search by meaning', 'البحث بالمعنى'],
+  'attome-service/device-readings': ['Device readings', 'قراءات الأجهزة'],
+  'attome-service/status_notify': ['News of the status page', 'أخبار صفحة الحالة'],
+  'attome-service/survey_send': ['Surveys', 'الاستبيانات'],
+  'attome-service/ticket-auto-pause': ['Pausing ticket clocks', 'إيقاف ساعات التذاكر مؤقتًا'],
+  'attome-state/auto-transitions': ['Automatic state changes', 'تغييرات الحالة التلقائية'],
+  'attome-state/transition-actions': ['Actions on state changes', 'إجراءات تغيير الحالة'],
+  'attome-workflow/entry': ['Start of flows', 'بدء مسارات العمل'],
+  'attome-workflow/lead-assignment': ['Lead assignment', 'توزيع العملاء المحتملين'],
+  'attome-workflow/sequence-exits': ['End of sequences', 'انتهاء سلاسل المتابعة'],
+  'attome-workflow/timer-follow': ['Timers', 'المؤقتات'],
+  'catalog/dashboard-lineage': ['Lineage of dashboards', 'مسار بيانات اللوحات'],
+  'mdm/match-sweep': ['Search for duplicates', 'البحث عن السجلات المكررة'],
+  'quality/incremental': ['Data quality checks', 'فحوص جودة البيانات'],
+};
+
+/** What a reader is for; one the product does not ship keeps its own name. */
+export function readerName(code: string, lang: string): string {
+  return Object.hasOwn(READERS, code) ? READERS[code][lang === 'ar' ? 1 : 0] : code;
+}

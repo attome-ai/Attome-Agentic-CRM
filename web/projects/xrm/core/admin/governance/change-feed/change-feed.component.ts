@@ -3,7 +3,8 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { LocalDatePipe, LocalNumberPipe, TranslatePipe } from '@attome/base';
+import { LangService, LocalNumberPipe, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import {
   CHANGE_KINDS, ChangeFeedService,
@@ -42,13 +43,13 @@ export function dateInputToIso(value: string, endOfDay: boolean): string | undef
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    FormsModule, LocalDatePipe, LocalNumberPipe, TranslatePipe, GovernanceNavComponent,
-    ChangeConsumersComponent,
+    ChangeConsumersComponent, FormsModule, GovernanceNavComponent, LocalNumberPipe, MessageComponent, MomentPipe, PageHeaderComponent, TranslatePipe,
   ],
-  styleUrls: ['../../../../styles/admin-page.css', '../governance.css', './change-feed.component.css'],
+  styleUrls: ['../governance.css', './change-feed.component.css'],
   templateUrl: './change-feed.component.html',
 })
 export class ChangeFeedComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(ChangeFeedService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -110,7 +111,7 @@ export class ChangeFeedComponent implements OnInit {
     this.load();
   }
 
-  private load(): void {
+  load(): void {
     const stack = this.cursors();
     this.loading.set(true);
     this.error.set(null);
@@ -122,7 +123,7 @@ export class ChangeFeedComponent implements OnInit {
           this.nextCursor.set(res.next_cursor ?? null);
           this.loading.set(false);
         },
-        error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+        error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
       });
   }
 }

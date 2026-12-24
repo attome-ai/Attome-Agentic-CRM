@@ -383,6 +383,10 @@ pub struct SchemaField {
     pub lookup_entity_ln: Option<String>,
     pub lookup_display_field: Option<String>,
     pub options: Option<serde_json::Value>,
+    /// Added on this deployment (`owner_layer` is `project` or `customer`), so
+    /// no form that came with the product or an app has a place for it.
+    #[serde(default)]
+    pub is_custom: Option<bool>,
 }
 
 /// Wire shape of the Redis snapshot — `by_logicalname` only. `EntityMetaRegistry`
@@ -604,21 +608,45 @@ impl From<AttrRow> for AttrInfo {
 }
 
 /// A5-T1: an attribute's `options`, with a choice field that names an option
-/// set (`{"option_set": "<name>"}`) given that set's published, not retired
-/// codes as `choices`, in order, so every choice check works unchanged.
+/// set (`{"option_set": "<name>"}`) given what that set's published version
+/// says: its not retired codes as `choices`, in order, so every choice check
+/// works unchanged; its colours as `choice_styles`; and its names as
+/// `choice_names` (`{code: {en, ar}}`, read through [`choice_name`]). The last
+/// two include the retired values, which records may still hold.
 /// Public so a path that reads `attribute_info` without the registry
 /// (`attome_records`'s database resolve) sees the same choices.
 pub const OPTIONS_SQL: &str = "CASE WHEN options ? 'option_set' THEN \
-    options || jsonb_build_object('choices', COALESCE(( \
-        SELECT jsonb_agg(val->'code' ORDER BY COALESCE((val->>'order')::bigint, 9223372036854775807)) \
+    options || (SELECT jsonb_strip_nulls(jsonb_build_object( \
+            'choices', COALESCE( \
+                jsonb_agg(val->'code' ORDER BY COALESCE((val->>'order')::bigint, 9223372036854775807)) \
+                    FILTER (WHERE NOT COALESCE((val->>'retired')::boolean, false)), '[]'::jsonb), \
+            'choice_styles', jsonb_object_agg(val->>'code', jsonb_build_object('color', val->'colour')) \
+                FILTER (WHERE val ? 'colour'), \
+            'choice_names', jsonb_object_agg(val->>'code', \
+                jsonb_build_object('en', val->'label_en', 'ar', val->'label_ar')) \
+                FILTER (WHERE val ? 'code'))) \
         FROM metadata_object o \
         JOIN LATERAL (SELECT v.doc FROM metadata_object_version v \
                       WHERE v.object_id = o.id AND v.state = 'published' \
                       ORDER BY v.version_no DESC LIMIT 1) p ON true \
         CROSS JOIN LATERAL jsonb_array_elements(p.doc->'values') val \
-        WHERE o.kind = 'option_set' AND o.is_active AND o.name = options->>'option_set' \
-          AND COALESCE((val->>'retired')::boolean, false) = false), '[]'::jsonb)) \
+        WHERE o.kind = 'option_set' AND o.is_active AND o.name = options->>'option_set') \
     ELSE options END";
+
+/// What an option set calls `code` in `locale`, or in English when it has no
+/// name in that language; `None` for a field with choices of its own. Pure.
+pub fn choice_name<'a>(
+    options: Option<&'a serde_json::Value>,
+    code: &str,
+    locale: &str,
+) -> Option<&'a str> {
+    let names = options?.get("choice_names")?.get(code)?;
+    let language = crate::label_store::language_of(locale);
+    names
+        .get(language)
+        .or_else(|| names.get("en"))
+        .and_then(serde_json::Value::as_str)
+}
 
 /// Builds a full registry snapshot from Postgres: one query over
 /// `entity_info`, one grouped query over `attribute_info` — no
@@ -654,7 +682,7 @@ pub async fn build_registry(db: &DbPool) -> Result<EntityMetaRegistry, AppError>
            FROM attribute_info
            WHERE (is_active IS NULL OR is_active = true)
              AND entity_ref IS NOT NULL AND logicalname IS NOT NULL AND logicalname <> ''
-           ORDER BY entity_ref"#
+           ORDER BY entity_ref, sort_order ASC, created_at ASC NULLS LAST, logicalname"#
     ))
     .fetch_all(db)
     .await
@@ -715,7 +743,7 @@ pub async fn fetch_schema_facts(
             #[sqlx(flatten)]
             field: SchemaField,
         }
-        let rows: Vec<Row> = sqlx::query_as(
+        let rows: Vec<Row> = sqlx::query_as(&format!(
             r#"SELECT a.entity_ref,
                       a.id,
                       a.logicalname,
@@ -725,12 +753,13 @@ pub async fn fetch_schema_facts(
                       a.lookup_entity_ref,
                       lei.logicalname            AS lookup_entity_ln,
                       lei.primary_name_attribute AS lookup_display_field,
-                      a.options
+                      {OPTIONS_SQL}              AS options,
+                      a.owner_layer IN ('project', 'customer') AS is_custom
                FROM attribute_info a
                LEFT JOIN entity_info lei ON lei.id = a.lookup_entity_ref
                WHERE a.entity_ref = ANY($1) AND (a.is_active IS NULL OR a.is_active = true)
-               ORDER BY a.entity_ref, a.sort_order ASC, a.created_at ASC NULLS LAST, a.logicalname"#,
-        )
+               ORDER BY a.entity_ref, a.sort_order ASC, a.created_at ASC NULLS LAST, a.logicalname"#
+        ))
         .bind(&found)
         .fetch_all(db)
         .await
@@ -849,7 +878,8 @@ pub async fn fetch_entity_snapshots(
                   {OPTIONS_SQL} AS options
            FROM attribute_info
            WHERE (is_active IS NULL OR is_active = true)
-             AND entity_ref = ANY($1) AND logicalname IS NOT NULL AND logicalname <> ''"#
+             AND entity_ref = ANY($1) AND logicalname IS NOT NULL AND logicalname <> ''
+           ORDER BY entity_ref, sort_order ASC, created_at ASC NULLS LAST, logicalname"#
     ))
     .bind(&found_ids)
     .fetch_all(db)

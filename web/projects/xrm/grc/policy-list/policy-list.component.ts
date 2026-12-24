@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import { EntityService, entityFormRoute } from '@attome/xrm/core/entity';
 import { ChoicePillComponent } from '@attome/xrm/core/generic/components';
 import type { ChoicePillStyle } from '@attome/xrm/core/generic/components';
@@ -21,32 +22,15 @@ const STATUS_STYLE: Record<string, ChoicePillStyle> = {
   retired: { color: '#64748b' },
 };
 
-/** Days before `expiryDate` this view starts flagging a policy as "expiring
- * soon" — a bright but not yet expired policy needs an owner's attention
- * before it lapses. Phase 2 (M51) turns this into an actual reminder job;
- * this is the read-only visual signal until then. */
+/** How many days before it lapses a policy is marked. */
 const EXPIRING_SOON_DAYS = 30;
 
-/**
- * `grc_policy`'s list-page override (M20-grc.md Phase 1 checklist) — the
- * generic metadata-driven grid already renders every field this entity
- * declares, but a GRC policy register is read far more often for "what's
- * expiring / what's not yet active" than for arbitrary column filtering, so
- * this view surfaces status and days-to-expiry directly instead of leaving
- * them as two more grid columns among a dozen.
- *
- * Deliberately a thin, standalone table (not `EntityListComponent` wrapped
- * the way `ProjectListComponent` wraps the generic grid for `attome_project`):
- * that component's filter/sort/bulk-action surface is built for a
- * general-purpose entity grid, and none of it is what a policy register
- * actually wants highlighted. "New"/"Edit" still route to the generic
- * create/edit form — this view only replaces the *reading* experience.
- */
+/** The policies with their state and how long each still holds, which is what a policy register is read for. */
 @Component({
   selector: 'attome-grc-policy-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, ChoicePillComponent],
+  imports: [ChoicePillComponent, MessageComponent, TranslatePipe],
   templateUrl: './policy-list.component.html',
   styleUrl: './policy-list.component.css',
 })

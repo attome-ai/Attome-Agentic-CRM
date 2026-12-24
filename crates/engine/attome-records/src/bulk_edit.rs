@@ -13,9 +13,7 @@
 //! rather than overwriting it. Per-record results come from
 //! `GET /api/v1/{entity}/bulk/{id}`.
 
-use attome_core::filter::{
-    FieldCastError, Filter, FilterSchema, cast_for_attr, is_multi_choice_attr,
-};
+use attome_core::filter::{DynamicValues, Filter, RecordFilters, is_multi_choice_attr};
 use attome_core::{AttrInfo, EngineState, FieldType, quote_ident};
 use attome_security::record_action::Bulk;
 use attome_security::{RecordAction, SecurityContextExt};
@@ -454,32 +452,6 @@ fn patch_for(row: &Map<String, Value>, operations: &[EditOperation]) -> Map<Stri
         .collect()
 }
 
-/// The filter schema over the attributes the caller may read in bulk.
-struct EditFilterSchema<'a> {
-    attrs: &'a [AttrInfo],
-}
-
-impl FilterSchema for EditFilterSchema<'_> {
-    fn cast(&self, field: &str) -> Result<&'static str, FieldCastError> {
-        if field == "id" {
-            return Ok("uuid");
-        }
-        let attr = self
-            .attrs
-            .iter()
-            .find(|a| a.logicalname == field)
-            .ok_or(FieldCastError::Unknown)?;
-        cast_for_attr(attr)
-    }
-
-    fn is_multi_choice(&self, field: &str) -> bool {
-        self.attrs
-            .iter()
-            .find(|a| a.logicalname == field)
-            .is_some_and(is_multi_choice_attr)
-    }
-}
-
 /// Plans a bulk edit: the bulk-update items, the records matched and left
 /// unchanged, and the first records' before and after values.
 pub async fn plan_bulk_edit(
@@ -551,13 +523,15 @@ pub async fn plan_bulk_edit(
     let mut conds: Vec<String> = vec!["(is_active IS NULL OR is_active = TRUE)".to_owned()];
     let mut text_binds: Vec<String> = Vec::new();
     let ids_param = if request.ids.is_empty() {
-        let schema = EditFilterSchema { attrs: &readable };
-        for filter in &request.filters {
-            let (cond, binds) =
-                attome_core::filter::compile(filter, &schema, text_binds.len() + 1)?;
-            conds.push(cond);
-            text_binds.extend(binds);
-        }
+        let fields = RecordFilters {
+            entity: &entity_name,
+            user_id: ctx.user_id,
+            attrs: &attrs,
+            readable: &readable.iter().map(|a| a.logicalname.as_str()).collect(),
+        };
+        let (filtered, binds) = fields.compile(&request.filters, &DynamicValues::of(ctx), 1)?;
+        conds.extend(filtered);
+        text_binds = binds;
         None
     } else {
         let n = text_binds.len() + 1;

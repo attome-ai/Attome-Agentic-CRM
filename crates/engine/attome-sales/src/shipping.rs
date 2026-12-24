@@ -47,6 +47,16 @@ pub struct Rate {
     pub cod_fee: Decimal,
 }
 
+/// What an order comes to with one way to ship, before offers. Decimals in text.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub struct ShippedTotal {
+    /// The delivery itself, without VAT.
+    pub shipping: String,
+    /// The VAT on the products and the delivery.
+    pub vat: String,
+    pub total: String,
+}
+
 /// One way to ship a cart.
 #[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 pub struct ShippingOption {
@@ -57,6 +67,10 @@ pub struct ShippingOption {
     pub amount: String,
     /// What cash on delivery adds.
     pub cod_fee: String,
+    /// The order when it is paid online.
+    pub paid_online: ShippedTotal,
+    /// The order when it is paid in cash on delivery.
+    pub paid_on_delivery: ShippedTotal,
 }
 
 fn listed(list: Option<&str>, value: &str) -> bool {
@@ -98,6 +112,24 @@ pub fn rate_amount(rate: &Rate, weight: Decimal, total: Decimal, cod: bool) -> O
         _ => return None,
     };
     Some(if cod { base + rate.cod_fee } else { base })
+}
+
+/// `total` with `rate`'s delivery and the VAT on both, as checkout adds them up; `None` when the rate
+/// does not ship this cart. Pure.
+pub fn shipped_total(
+    rate: &Rate,
+    weight: Decimal,
+    total: Decimal,
+    cod: bool,
+    vat_rate: Decimal,
+) -> Option<ShippedTotal> {
+    let shipping = rate_amount(rate, weight, total, cod)?;
+    let (vat, sum) = crate::guest_checkout::totals(total, Decimal::ZERO, shipping, vat_rate);
+    Some(ShippedTotal {
+        shipping: shipping.to_string(),
+        vat: vat.to_string(),
+        total: sum.to_string(),
+    })
 }
 
 fn dec(text: Option<String>) -> Option<Decimal> {
@@ -148,13 +180,14 @@ pub async fn rates_for(state: &EngineState, to: &ShipTo) -> Result<Vec<Rate>, Ap
         .collect())
 }
 
-/// The ways to ship a cart of `weight` and `total` to `to`, cheapest first.
+/// The ways to ship a cart of `weight` and `total` (without VAT) to `to`, cheapest first.
 pub async fn quote_shipping(
     state: &EngineState,
     to: &ShipTo,
     weight: Decimal,
     total: Decimal,
 ) -> Result<Vec<ShippingOption>, AppError> {
+    let vat = crate::guest_checkout::vat_rate(state);
     let mut options: Vec<(Decimal, ShippingOption)> = rates_for(state, to)
         .await?
         .into_iter()
@@ -164,6 +197,8 @@ pub async fn quote_shipping(
                 amount,
                 ShippingOption {
                     rate_id: rate.id,
+                    paid_online: shipped_total(&rate, weight, total, false, vat)?,
+                    paid_on_delivery: shipped_total(&rate, weight, total, true, vat)?,
                     zone: rate.zone,
                     method: rate.method,
                     amount: amount.to_string(),
@@ -228,6 +263,27 @@ mod tests {
             rate_amount(&rate("carrier_live"), d("1"), d("1"), false),
             None
         );
+    }
+
+    #[test]
+    fn an_order_is_added_up_as_checkout_does() {
+        let mut r = rate("free_over");
+        r.free_over = Some(d("200"));
+        let online = shipped_total(&r, d("0"), d("100"), false, d("0.15")).unwrap();
+        assert_eq!(
+            online,
+            ShippedTotal {
+                shipping: "25".into(),
+                vat: "18.75".into(),
+                total: "143.75".into(),
+            }
+        );
+        let cash = shipped_total(&r, d("0"), d("200"), true, d("0.15")).unwrap();
+        assert_eq!(
+            (cash.shipping.as_str(), cash.total.as_str()),
+            ("10", "241.50")
+        );
+        assert!(shipped_total(&rate("carrier_live"), d("0"), d("1"), false, d("0")).is_none());
     }
 
     #[test]

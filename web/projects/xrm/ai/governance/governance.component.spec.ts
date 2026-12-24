@@ -1,8 +1,9 @@
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService } from '@attome/base';
+import { SdkService } from '@attome/base';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { pageProviders } from '../../testing/page-providers';
 import { AiGovernanceComponent, approvedShare } from './governance.component';
 import { sdkFromApi } from '../../testing/sdk-from-api';
 
@@ -31,8 +32,8 @@ describe('AiGovernanceComponent (N30-T5, T9)', () => {
     TestBed.configureTestingModule({
       imports: [AiGovernanceComponent],
       providers: [
+        ...pageProviders({}),
         { provide: SdkService, useValue: sdkFromApi(api) },
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
       ],
     });
     const fixture = TestBed.createComponent(AiGovernanceComponent);
@@ -73,8 +74,8 @@ describe('AiGovernanceComponent (N30-T5, T9)', () => {
     TestBed.configureTestingModule({
       imports: [AiGovernanceComponent],
       providers: [
+        ...pageProviders({}),
         { provide: SdkService, useValue: sdkFromApi({ get, post: vi.fn(), delete: vi.fn() }) },
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
       ],
     });
     const fixture = TestBed.createComponent(AiGovernanceComponent);

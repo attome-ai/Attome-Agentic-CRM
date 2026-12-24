@@ -1,0 +1,146 @@
+@if (missing()) {
+  <div class="page-stack">
+    <base-message kind="empty" icon="las la-chart-bar" [heading]="'dashboardDesigner.gone' | translate" [text]="'dashboardDesigner.goneText' | translate">
+      <a class="btn-primary" [routerLink]="listRoute">{{ 'dashboard.viewer.all' | translate }}</a>
+    </base-message>
+  </div>
+} @else if (store.about()?.status === 'archived') {
+  <div class="page-stack">
+    <base-message kind="empty" icon="las la-archive" [heading]="'dashboardDesigner.archived' | translate: { name: heading() }" [text]="'dashboardDesigner.archivedText' | translate">
+      <a class="btn-primary" [routerLink]="formRoute" [queryParams]="{ id: id() }">{{ 'dashboardDesigner.openForm' | translate }}</a>
+    </base-message>
+  </div>
+} @else {
+  @if (initial(); as doc) {
+    <xrm-designer wide [heading]="heading()" [lead]="'dashboardDesigner.' + (personal() ? 'personal' : 'dashboard') | translate" [back]="listRoute" [backLabel]="'dashboard.viewer.all' | translate"
+                  [canvas]="canvas()" [state]="store.about()?.status ?? null" [dirty]="dirty()" [busy]="busy()" [error]="error()" [notice]="notice()"
+                  [publishable]="personal() === true" [devices]="devices" [(device)]="device" [(language)]="language" [(preview)]="preview" (save)="save()" (publish)="publish()">
+
+      @if (personal() === false && saved()) {
+        <p designerNote class="dd-note" data-testid="board-next"><span>{{ 'dashboardDesigner.sharedSaved' | translate }}</span> <a class="btn-link" [routerLink]="formRoute" [queryParams]="{ id: id() }">{{ 'dashboardDesigner.sendForReview' | translate }}</a></p>
+      }
+
+      <div designerParts class="field-stack">
+        @for (group of palette(); track group.key) {
+          <section class="field-stack" [attr.data-palette]="group.key">
+            <h2>{{ 'dashboardDesigner.groups.' + group.key | translate }}</h2>
+            <xrm-tool-list tiles [tools]="group.tools" [canvas]="canvas()" [searchLabel]="'ui.search' | translate" [refusal]="'dashboardDesigner.needPage' | translate" />
+          </section>
+        }
+      </div>
+
+      <div class="page-stack" [attr.dir]="inWords() === 'ar' ? 'rtl' : 'ltr'" [attr.lang]="inWords()">
+        <div class="dd-pages">
+          <div role="tablist" [attr.aria-label]="'dashboard.viewer.pages' | translate">
+            @for (page of design.pages(); track page.id; let at = $index) {
+              <button type="button" role="tab" dir="auto" [attr.data-page]="at" [attr.aria-selected]="page.id === design.page()?.id" (click)="showPage(page.id)">
+                {{ called(page) }}@if (!page.props.is_visible) {<i class="las la-eye-slash" role="img" [attr.aria-label]="'dashboardForm.hidden' | translate"></i>}
+              </button>
+            }
+          </div>
+          @if (!preview()) {
+            <button type="button" class="btn-link" data-testid="board-add-page" (click)="addPage()"><i class="las la-plus" aria-hidden="true"></i>{{ 'dashboardDesigner.addPage' | translate }}</button>
+          }
+        </div>
+        @if (controls().length) {
+          <div class="filter-bar" role="group" [attr.aria-label]="'dashboard.explain.filters' | translate" data-testid="board-filters">
+            @for (one of controls(); track one.id) {
+              <xrm-dashboard-filter [attr.data-filter]="one.id" [parameter]="one.parameter" [value]="one.value" [narrows]="one.narrows" (changed)="setValue(one.id, $event)" />
+            }
+          </div>
+        }
+
+        <xrm-canvas [hidden]="preview()" [doc]="doc" [nameOf]="design.nameOf" [allows]="nowhere" [ordered]="isPage" [placeOf]="placeOf"
+                    (changed)="onChanged($event)" (selectionChange)="follow($event)" (nudged)="placing.nudge($event)" (keydown)="onKey($event)">
+          <ng-template [xrmPart]="doc.root" let-node let-part="part">
+            @switch (part.depth) {
+              @case (0) { <xrm-parts [of]="part" [at]="design.pageAt()" [empty]="'dashboardDesigner.noPages' | translate" /> }
+              @case (1) {
+                <div class="dd-grid" data-grid [attr.data-device]="device()" [style]="gridOf(pageOf(node))">
+                  <xrm-parts class="dd-cells" [of]="part" [empty]="'dashboardDesigner.emptyPage' | translate" />
+                  @if (design.dragged()) {
+                    <div class="dd-drop dd-cells" data-testid="board-drop" (dragover)="placing.over($event)" (dragleave)="placing.letGo()" (drop)="placing.drop($event)">
+                      @if (placing.ghost(); as at) { <span class="dd-ghost" [style.grid-area]="area(at)"></span> }
+                    </div>
+                  }
+                </div>
+              }
+              @default {
+                @let widget = widgetOf(node);
+                <div class="dd-widget" [attr.data-widget]="widget.id" [attr.data-held]="placing.holds(widget.id) || null" [attr.data-on]="isChosen(widget.id) || null" (pointerdown)="arranges() && placing.grab($event, widget)">
+                  @if (lacks(widget); as why) {
+                    <div class="dd-lacks"><strong dir="auto">{{ design.nameOf(node) }}</strong><span class="muted">{{ why }}</span></div>
+                  } @else {
+                    <div class="dd-view" inert><attome-dashboard-widget-view [widget]="recordOf(widget)" [result]="resultOf(widget)" /></div>
+                    @if (resultOf(widget)?.error) { <button type="button" class="btn btn-sm dd-again" (click)="askAgain(widget, $event)">{{ 'ui.tryAgain' | translate }}</button> }
+                  }
+                  @if (arranges() && design.widget()?.id === widget.id) { <span class="dd-corner" data-testid="board-size" aria-hidden="true" (pointerdown)="placing.grab($event, widget, true)"></span> }
+                </div>
+              }
+            }
+          </ng-template>
+        </xrm-canvas>
+        @if (preview()) {
+          @if (design.page(); as page) {
+            <div class="dd-grid dd-cells" data-testid="board-preview" [attr.data-device]="device()" [style]="gridOf(page)">
+              @for (widget of design.inOrder(page); track widget.id) {
+                @if (!lacks(widget)) { <div [style]="placeOf(widget)"><attome-dashboard-widget-view [widget]="recordOf(widget)" [result]="resultOf(widget)" /></div> }
+              }
+            </div>
+          }
+        } @else if (!arranges()) { <p class="hint">{{ 'dashboardDesigner.smallScreens' | translate }}</p> }
+      </div>
+
+      <div designerSettings class="field-stack">
+        @if (design.widget(); as widget) {
+          <xrm-part-settings [canvas]="canvas()" [heading]="design.nameOf(widget)" [note]="design.kindName(widget.props.kind)" [fields]="nameFields()">
+            <div partFirst class="field-stack">
+              @if (alike(); as kinds) {
+                <label class="field"><span>{{ 'dashboardDesigner.drawnAs' | translate }}</span>
+                  <select data-testid="widget-kind" (change)="drawAs($any($event.target).value)">
+                    @for (kind of kinds; track kind.type) { <option [value]="kind.type" [selected]="kind.type === design.kind()?.type">{{ design.kindName(kind.type) }}</option> }
+                  </select>
+                </label>
+              }
+              @switch (design.kind()?.shows) {
+                @case ('numbers') { <xrm-widget-numbers /> }
+                @case ('rows') { <xrm-widget-rows /> }
+                @case ('nothing') {}
+                @case (undefined) { <p class="notice" data-tone="warning">{{ 'dashboardDesigner.unknownKind' | translate: { kind: widget.props.kind } }}</p> }
+                @default { <xrm-widget-content /> }
+              }
+              @if (design.entity()) { <xrm-widget-narrowing /> }
+              @if (widget.props.config.data?.source) {
+                <xrm-widget-look />
+                <xrm-widget-click />
+              }
+            </div>
+            <xrm-widget-place />
+            <div class="dd-again-row">
+              <button type="button" class="btn-link" data-testid="widget-duplicate" (click)="design.duplicate()"><i class="las la-clone" aria-hidden="true"></i>{{ 'dashboardDesigner.duplicate' | translate }}</button>
+              <button type="button" class="btn-link" data-testid="widget-copy" (click)="design.copy()"><i class="las la-copy" aria-hidden="true"></i>{{ 'dashboardDesigner.copy' | translate }}</button>
+            </div>
+          </xrm-part-settings>
+        } @else if (design.chosenPage(); as page) {
+          <xrm-board-page [record]="store.recordOf(page.id)" />
+        } @else {
+          <section class="field-stack">
+            <h2>{{ 'dashboardDesigner.dashboard' | translate }}</h2>
+            <p class="muted" data-testid="board-seen">{{ 'dashboardDesigner.seen.' + (personal() ? 'personal' : store.about()?.live ? 'live' : 'draft') | translate }}</p>
+            <div class="dd-links">
+              <a class="btn-link" data-testid="board-form" [routerLink]="formRoute" [queryParams]="{ id: id() }">{{ 'dashboardDesigner.openForm' | translate }}</a>
+              <a class="btn-link" data-testid="board-draft" routerLink="/xrm/dashboard/view" [queryParams]="{ id: id(), draft: 1 }">{{ 'dashboard.viewer.seeDraft' | translate }}</a>
+            </div>
+          </section>
+          <xrm-board-filters [page]="design.page()" [(open)]="openFilter" />
+        }
+        @if (design.canPaste() && design.page()) {
+          <button type="button" class="btn-link" data-testid="board-paste" (click)="design.paste()"><i class="las la-paste" aria-hidden="true"></i>{{ 'dashboardDesigner.paste' | translate }}</button>
+        }
+        <xrm-design-checks data-testid="board-checks" [checks]="left()" />
+      </div>
+    </xrm-designer>
+  } @else {
+    <div class="page-stack"><base-message [kind]="error() ? 'error' : 'loading'" [text]="error()" (retry)="load(id())" /></div>
+  }
+}

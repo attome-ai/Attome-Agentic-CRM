@@ -5,22 +5,22 @@
   gap: 0.35rem;
   max-width: 100%;
   padding: 0.2rem 0.65rem;
-  border-radius: 999px;
-  border: 1px solid var(--pill-border, var(--color-border, #24324d));
+  border-radius: var(--radius-round);
+  border: 1px solid var(--pill-border, var(--color-border));
   background: var(--pill-bg, transparent);
-  color: var(--pill-fg, var(--color-text-primary, #e5eefc));
-  font-size: 0.8rem;
+  color: var(--color-text-primary);
+  font-size: var(--text-label);
   font-weight: 600;
   line-height: 1.4;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.xf-pill i { font-size: 0.9em; flex: none; }
+.xf-pill i { font-size: 0.9em; flex: none; color: var(--pill-mark, currentColor); }
 .xf-pill-dot {
   width: 0.5rem;
   height: 0.5rem;
   flex: none;
   border-radius: 50%;
-  background: var(--pill-fg, currentColor);
+  background: var(--pill-mark, currentColor);
 }

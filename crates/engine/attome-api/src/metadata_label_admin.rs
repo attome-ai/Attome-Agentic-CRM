@@ -35,6 +35,7 @@ use attome_audit::{
     AuditCategory, AuditEvent, AuditOperation, AuditRequestContext, AuditSource, audit_service,
 };
 use attome_core::changeset::{Layer, Op, RecordedOp, Recording, RecordingCtx};
+use attome_core::common_labels::{common_choice_label, common_label};
 use attome_records::query_admin::map_unique_violation;
 
 /// The enumerated columns of a [`LabelDetail`] read.
@@ -509,7 +510,8 @@ fn validate_label_fields(body: &LabelBody) -> Result<(), AppError> {
 
 /// Solution 7 Phase 1 (design §3, `set_label`'s executor) — the label write
 /// itself, in the caller's transaction: label lock, owner check against a live
-/// row for the same key, the upsert (a new row is stamped with `recording`'s
+/// row for the same key (a draft is nobody's yet: whoever reviews it takes it
+/// over), the upsert (a new row is stamped with `recording`'s
 /// layer), and the label change-log row. The caller writes its audit event,
 /// records the operation ([`record_label_op`]) and commits; the changeset
 /// applier calls this with `Recording::Applying` (stamps, records nothing).
@@ -524,8 +526,8 @@ pub async fn write_label_in_tx(
     description: Option<&str>,
 ) -> Result<Uuid, AppError> {
     acquire_label_write_lock(tx, object_kind, object_ref, locale).await?;
-    let existing: Option<String> = sqlx::query_scalar(
-        "SELECT owner_layer FROM metadata_label \
+    let existing: Option<(String, String)> = sqlx::query_as(
+        "SELECT owner_layer, status FROM metadata_label \
          WHERE object_kind = $1 AND object_ref = $2 AND locale = $3 AND is_deleted = FALSE \
          FOR UPDATE",
     )
@@ -535,7 +537,9 @@ pub async fn write_label_in_tx(
     .fetch_optional(&mut **tx)
     .await
     .map_err(AppError::internal)?;
-    if let Some(owner_layer) = existing {
+    if let Some((owner_layer, status)) = existing
+        && status != "draft"
+    {
         recording.check_owner(parse_layer(&owner_layer)?)?;
     }
     let layer = recording.stamp()?;
@@ -553,6 +557,8 @@ pub async fn write_label_in_tx(
          ON CONFLICT (object_kind, object_ref, locale) WHERE is_deleted = FALSE \
          DO UPDATE SET display_name = EXCLUDED.display_name, description = EXCLUDED.description, \
              source_hash = EXCLUDED.source_hash, status = 'reviewed', \
+             owner_layer = CASE WHEN metadata_label.status = 'draft' \
+                                THEN EXCLUDED.owner_layer ELSE metadata_label.owner_layer END, \
              updated_at = NOW(), row_version = metadata_label.row_version + 1 \
          RETURNING id",
     )
@@ -926,8 +932,12 @@ pub(crate) struct WorkbenchRow {
     pub source: String,
     pub target: Option<String>,
     /// `untranslated`, `stale` (the source changed since it was translated),
-    /// `draft` (not yet reviewed) or `reviewed`.
+    /// `draft` (not yet reviewed), `reviewed`, or `built_in`: nobody
+    /// translated it here, and readers see the platform's own word.
     pub status: &'static str,
+    /// The layer the translation belongs to; only that layer changes it.
+    /// Absent where there is none yet, only a draft, or a built-in one.
+    pub owner_layer: Option<String>,
 }
 
 /// A20-T1: a label's status from its source, translation, stored hash and
@@ -949,17 +959,18 @@ pub(crate) fn workbench_status(
 #[derive(Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
 struct WorkbenchQuery {
-    /// The language, e.g. `ar-SA`.
+    /// The language, e.g. `ar`, which answers for its regions too.
     locale: String,
-    /// `untranslated`, `stale`, `draft` or `reviewed`; all when absent.
+    /// `untranslated`, `stale`, `draft`, `reviewed` or `built_in`; all when
+    /// absent.
     status: Option<String>,
 }
 
 /// Label translation workbench
 ///
 /// A20-T3: every entity, attribute and choice label with its translation in
-/// `locale` and where it stands (untranslated, stale, draft, reviewed),
-/// optionally only one status.
+/// `locale` and where it stands (untranslated, stale, draft, reviewed, or
+/// built in), optionally only one status.
 #[utoipa::path(
     get,
     path = "/api/v1/admin/entities/labels/workbench",
@@ -988,9 +999,10 @@ async fn label_workbench(
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty());
-    if wanted.is_some_and(|s| !["untranslated", "stale", "draft", "reviewed"].contains(&s)) {
+    const STATUSES: [&str; 5] = ["untranslated", "stale", "draft", "reviewed", "built_in"];
+    if wanted.is_some_and(|s| !STATUSES.contains(&s)) {
         return Err(AppError::Validation(
-            "status is untranslated, stale, draft or reviewed".into(),
+            "status is untranslated, stale, draft, reviewed or built_in".into(),
         ));
     }
     let items: Vec<WorkbenchRow> = workbench_rows(&state, &query.locale)
@@ -1015,35 +1027,42 @@ pub(crate) async fn workbench_rows(
     locale: &str,
 ) -> Result<Vec<(WorkbenchRow, bool)>, AppError> {
     let units = label_units(state, locale).await?;
-    let stored: Vec<(String, String, Option<String>, String)> = sqlx::query_as(
-        "SELECT object_kind, object_ref, source_hash, status FROM metadata_label \
+    let stored: Vec<(String, String, Option<String>, String, String)> = sqlx::query_as(
+        "SELECT object_kind, object_ref, source_hash, status, owner_layer FROM metadata_label \
          WHERE locale = $1 AND is_deleted = false",
     )
     .bind(locale)
     .fetch_all(&state.base.db)
     .await
     .map_err(AppError::internal)?;
-    let meta: std::collections::HashMap<String, (Option<String>, bool)> = stored
+    let mut meta: std::collections::HashMap<String, (Option<String>, bool, String)> = stored
         .into_iter()
-        .map(|(kind, reference, hash, status)| {
-            (format!("{kind}:{reference}"), (hash, status == "reviewed"))
+        .map(|(kind, reference, hash, status, layer)| {
+            (
+                format!("{kind}:{reference}"),
+                (hash, status == "reviewed", layer),
+            )
         })
         .collect();
     Ok(units
         .into_iter()
-        .map(|unit| {
-            let (hash, reviewed) = meta.get(&unit.id).cloned().unwrap_or((None, true));
-            let status = workbench_status(
-                &unit.source,
-                unit.target.as_deref(),
-                hash.as_deref(),
-                reviewed,
-            );
+        .map(|LabelUnit { unit, built_in }| {
+            let (hash, reviewed, owner_layer) = match meta.remove(&unit.id) {
+                Some((hash, reviewed, layer)) => (hash, reviewed, reviewed.then_some(layer)),
+                None => (None, true, None),
+            };
+            let status = match &unit.target {
+                None if built_in.is_some() => "built_in",
+                target => {
+                    workbench_status(&unit.source, target.as_deref(), hash.as_deref(), reviewed)
+                }
+            };
             let row = WorkbenchRow {
                 key: unit.id,
                 source: unit.source,
-                target: unit.target,
+                target: unit.target.or(built_in),
                 status,
+                owner_layer,
             };
             (row, reviewed)
         })
@@ -1055,8 +1074,15 @@ pub(crate) async fn refresh_labels(state: &EngineState) {
     refresh_local_labels(state).await;
 }
 
+/// One label-able text with what a reader sees where nobody translated it.
+struct LabelUnit {
+    unit: XliffUnit,
+    /// The platform's own word (`common_labels`), as `ReaderNames` finds it.
+    built_in: Option<String>,
+}
+
 /// Every label-able text with its default and the `locale` translation.
-async fn label_units(state: &EngineState, locale: &str) -> Result<Vec<XliffUnit>, AppError> {
+async fn label_units(state: &EngineState, locale: &str) -> Result<Vec<LabelUnit>, AppError> {
     let db = &state.base.db;
     let entities: Vec<(String, Option<String>)> = sqlx::query_as(
         "SELECT logicalname::text, name::text FROM entity_info \
@@ -1086,20 +1112,27 @@ async fn label_units(state: &EngineState, locale: &str) -> Result<Vec<XliffUnit>
         .into_iter()
         .map(|(kind, reference, name)| (format!("{kind}:{reference}"), name))
         .collect();
-    let unit = |id: String, source: String| XliffUnit {
-        target: translated.get(&id).cloned(),
-        id,
-        source,
+    let unit = |id: String, source: String, built_in: Option<String>| LabelUnit {
+        unit: XliffUnit {
+            target: translated.get(&id).cloned(),
+            id,
+            source,
+        },
+        built_in,
+    };
+    let named = |id: String, source: String| {
+        let built_in = common_label(&source, Some(locale));
+        unit(id, source, built_in)
     };
     let mut units = Vec::new();
     for (entity, name) in entities {
-        units.push(unit(
+        units.push(named(
             format!("entity:{entity}"),
             name.unwrap_or_else(|| entity.clone()),
         ));
     }
     for (entity, attr, name, options) in attributes {
-        units.push(unit(
+        units.push(named(
             format!("attribute:{entity}.{attr}"),
             name.unwrap_or_else(|| attr.clone()),
         ));
@@ -1119,6 +1152,7 @@ async fn label_units(state: &EngineState, locale: &str) -> Result<Vec<XliffUnit>
             units.push(unit(
                 format!("choice_option:{entity}.{attr}.{choice}"),
                 shown.to_owned(),
+                common_choice_label(choice, Some(locale)).map(str::to_owned),
             ));
         }
     }
@@ -1138,7 +1172,8 @@ struct XliffImportResult {
     locale: String,
     /// Labels written.
     imported: usize,
-    /// Units with no translation, left alone.
+    /// Units with no translation, or with the one readers already see, left
+    /// alone.
     skipped: usize,
     /// Units refused, with why; nothing is written when any unit is refused.
     errors: Vec<String>,
@@ -1172,7 +1207,14 @@ async fn export_xliff(
             "locale must be a BCP-47 tag like ar-SA".into(),
         ));
     }
-    let units = label_units(&state, &query.locale).await?;
+    let units: Vec<XliffUnit> = label_units(&state, &query.locale)
+        .await?
+        .into_iter()
+        .map(|LabelUnit { unit, built_in }| XliffUnit {
+            target: unit.target.or(built_in),
+            ..unit
+        })
+        .collect();
     let file = format!("attachment; filename=\"labels-{}.xlf\"", query.locale);
     Ok((
         [
@@ -1218,10 +1260,11 @@ async fn import_xliff(
             "trgLang must be a BCP-47 tag like ar-SA".into(),
         ));
     }
-    let known: std::collections::HashMap<String, String> = label_units(&state, &locale)
+    recording.preflight(&state.base.db).await?;
+    let known: std::collections::HashMap<String, WorkbenchRow> = workbench_rows(&state, &locale)
         .await?
         .into_iter()
-        .map(|u| (u.id, u.source))
+        .map(|(row, _)| (row.key.clone(), row))
         .collect();
     let mut errors = Vec::new();
     let mut writes = Vec::new();
@@ -1231,11 +1274,25 @@ async fn import_xliff(
             skipped += 1;
             continue;
         };
-        let Some(source) = known.get(&unit.id) else {
+        let Some(row) = known.get(&unit.id) else {
             errors.push(format!("{}: no such label", unit.id));
             continue;
         };
-        if placeholders(source) != placeholders(target) {
+        // A file that comes back holds every label, most of them unchanged.
+        if row.target.as_deref() == Some(target) && matches!(row.status, "reviewed" | "built_in") {
+            skipped += 1;
+            continue;
+        }
+        if let Some(layer) = row.owner_layer.as_deref()
+            && recording.check_owner(parse_layer(layer)?).is_err()
+        {
+            errors.push(format!(
+                "{}: this translation belongs to the {layer} layer and is changed there",
+                unit.id
+            ));
+            continue;
+        }
+        if placeholders(&row.source) != placeholders(target) {
             errors.push(format!(
                 "{}: the translation must keep the placeholders of its source",
                 unit.id
@@ -1260,7 +1317,6 @@ async fn import_xliff(
             errors,
         }));
     }
-    recording.preflight(&state.base.db).await?;
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
     for (kind, reference, target) in &writes {
         let id =

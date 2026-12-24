@@ -4,12 +4,12 @@ import {
 import { ReactiveFormsModule, type FormGroup } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { TranslatePipe, LangService } from '@attome/base';
+import { TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import {
   FieldInputComponent, XrmBaseFormComponent, EngineFormBase, XrmTabDirective, recordTabDefs,
 } from '@attome/xrm/core/entity';
 import type { XrmFormTabDef } from '@attome/xrm/core/entity';
-import type { FieldSchema } from '@attome/xrm';
 import { CapabilityPickerComponent } from '../../components/capability-picker/capability-picker.component';
 import { AiActionsService, type ActionSummary } from '../../services/ai-actions.service';
 import { AdminAiService, parseJsonIdArray } from '../../services/admin-ai.service';
@@ -43,15 +43,13 @@ import type { CapabilityPackRow, KnowledgeSourceRow } from '../../services/admin
   selector: 'attome-ai-agent-policy-form',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, 
-    ReactiveFormsModule, RouterLink, XrmBaseFormComponent, XrmTabDirective, FieldInputComponent,
-    CapabilityPickerComponent,
+  imports: [
+    CapabilityPickerComponent, FieldInputComponent, MessageComponent, ReactiveFormsModule, RouterLink, TranslatePipe, XrmBaseFormComponent, XrmTabDirective,
   ],
-  styleUrls: ['../../../styles/xrm-form.css', './ai-agent-policy-form.component.css'],
+  styleUrl: './ai-agent-policy-form.component.css',
   templateUrl: './ai-agent-policy-form.component.html',
 })
 export class AiAgentPolicyFormComponent extends EngineFormBase {
-  private readonly lang = inject(LangService);
   private readonly actionsSvc = inject(AiActionsService);
   private readonly adminAi = inject(AdminAiService);
   private readonly viewDestroyRef = inject(DestroyRef);
@@ -132,12 +130,6 @@ export class AiAgentPolicyFormComponent extends EngineFormBase {
       // D-773: the platform record tabs, rendered by <xrm-base-form>.
       ...recordTabDefs(this.name(), key => this.lang.translate(key)),
     ];
-  }
-
-  /** Looks up loaded schema fields by logicalname, in this form's fixed layout order. */
-  protected fieldsIn(names: string[]): FieldSchema[] {
-    const all = this.schema()?.fields ?? [];
-    return names.map(n => all.find(f => f.name === n)).filter((f): f is FieldSchema => !!f);
   }
 
   // ── Capabilities ──────────────────────────────────────────────────────────

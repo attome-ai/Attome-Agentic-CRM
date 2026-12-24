@@ -276,8 +276,8 @@ async fn prompt_outcome(
             .ok()
             .flatten();
     let route = place.map_or_else(
-        || format!("/xrm/entity/activity/form?id={activity}"),
-        |(entity, record)| format!("/xrm/entity/{entity}/form?id={record}"),
+        || attome_core::links::record("activity", activity),
+        |(entity, record)| attome_core::links::record(&entity, record),
     );
     let minutes = seconds.filter(|s| *s > 0).map(|s| (s + 59) / 60);
     let body = match (to, minutes) {

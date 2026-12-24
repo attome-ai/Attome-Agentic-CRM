@@ -1,12 +1,13 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
 import { ATTOME_CONFIG, LangService } from '@attome/base';
+import { EntityService } from '@attome/xrm/core/entity/data';
 import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TrackingPageComponent, barShares, embedSnippet } from './tracking-page.component';
 import { TrackedSite, TrackingReport, TrackingService, toSite } from './tracking.service';
+import { pageProviders } from '../../testing/page-providers';
 
 const SITES: TrackedSite[] = [
   { id: 's0', name: 'Old site', site_key: 'old', domains: null, enabled: false },
@@ -40,7 +41,8 @@ describe('TrackingPageComponent (E14-T12)', () => {
     TestBed.configureTestingModule({
       imports: [TrackingPageComponent],
       providers: [
-        provideRouter([]),
+        ...pageProviders({ get: vi.fn(() => of({ items: [] })) }),
+        { provide: EntityService, useValue: { getSchema: () => of({ fields: [], allowed_actions: ['create'] }) } },
         { provide: TrackingService, useValue: tracking },
         { provide: ATTOME_CONFIG, useValue: { apiUrl: 'https://crm.acme.sa/' } },
         {
@@ -123,7 +125,7 @@ describe('TrackingPageComponent (E14-T12)', () => {
   it('says so when there is no site', () => {
     tracking.sites.mockReturnValueOnce(of([]));
     const { el } = render();
-    expect(el.querySelector('[data-testid="tp-no-sites"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="tp-no-sites"] [data-testid="tp-add-site"]')?.getAttribute('href')).toBe('/xrm/entity/marketing_tracked_site/form');
     expect(tracking.report).not.toHaveBeenCalled();
   });
 });

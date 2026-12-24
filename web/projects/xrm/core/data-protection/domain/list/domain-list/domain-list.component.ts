@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { TranslatePipe, ApiError } from '@attome/base';
+import { ApiError, LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 
 import { DataDomainItem, DataProtectionAdminService } from '../../../services/data-protection-admin.service';
 
@@ -19,11 +19,11 @@ import { DataDomainItem, DataProtectionAdminService } from '../../../services/da
   selector: 'xrm-domain-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, FormsModule, DatePipe],
-  styleUrls: ['../../../../../styles/admin-page.css', './domain-list.component.css'],
+  imports: [FormsModule, MessageComponent, MomentPipe, PageHeaderComponent, TranslatePipe],
   templateUrl: './domain-list.component.html',
 })
 export class DomainListComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(DataProtectionAdminService);
   private readonly router = inject(Router);
 
@@ -59,7 +59,7 @@ export class DomainListComponent implements OnInit {
         this.loading.set(false);
       },
       error: (e: ApiError) => {
-        this.error.set(e.message);
+        this.error.set(this.lang.errorText(e));
         this.loading.set(false);
       },
     });
@@ -97,7 +97,7 @@ export class DomainListComponent implements OnInit {
         },
         error: (e: ApiError) => {
           this.creating.set(false);
-          this.createError.set(e.message);
+          this.createError.set(this.lang.errorText(e));
         },
       });
   }
@@ -130,7 +130,7 @@ export class DomainListComponent implements OnInit {
       },
       error: (e: ApiError) => {
         this.assigning.set(false);
-        this.assignError.set(e.message);
+        this.assignError.set(this.lang.errorText(e));
       },
     });
   }

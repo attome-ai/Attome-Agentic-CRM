@@ -4,7 +4,7 @@ import {
 } from '@angular/core';
 import { EntityRouteRegistry, EntityService, RuntimeFormAnswers } from '@attome/xrm/core/entity/data';
 import { VERTICAL_ENTITY_MODULES } from './vertical-entity-modules';
-import { currentEntityCandidates } from './xrm-shell.load';
+import { currentEntityCandidates, recordPage } from './xrm-shell.load';
 
 export { currentEntityCandidates };
 
@@ -229,7 +229,7 @@ export function provideXrmEntityFormLoaders(): EnvironmentProviders {
 }
 
 /**
- * AA14-T6: on a record list or form URL, start that entity's form module now.
+ * AA14-T6: on the address of a list or a record, start that entity's form module now.
  * This initializer runs while the router matches the xrm route, about when
  * the dispatcher's own chunks start; `EntityRouterComponent` used to trigger
  * the same loader only after its chunk arrived, so the vertical (crm's 85 kB)
@@ -241,7 +241,7 @@ export function startCurrentEntityForms(
   registry: EntityRouteRegistry, path: string, runtimeForms?: Pick<RuntimeFormAnswers, 'ask'>,
   entities?: Pick<EntityService, 'getSchema'>,
 ): void {
-  const opensForm = /\/form\/?$/.test(path);
+  const opensForm = recordPage(path) === 'form';
   for (const name of currentEntityCandidates(path)) {
     if (!registry.isRegistered(name)) continue;
     registry.ensureLoaded(name);

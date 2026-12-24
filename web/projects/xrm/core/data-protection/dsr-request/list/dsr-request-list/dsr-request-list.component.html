@@ -1,18 +1,12 @@
-<div class="page-header">
-  <div>
-    <h2>{{ 'pages.dsrRequests2' | translate }}</h2>
-    <p class="subtitle">
-      {{ 'pages.dataSubjectRightsRequestsAccessErasure' | translate }}
-    </p>
-  </div>
+<base-page-header [heading]="'pages.dsrRequests2' | translate" [lead]="'pages.dataSubjectRightsRequestsAccessErasure' | translate">
   <button class="btn-primary" (click)="toggleCreate()">
     <i class="las la-plus"></i> {{ 'pages.newRequest' | translate }}
   </button>
-</div>
+</base-page-header>
 
 @if (showCreate()) {
   <div class="create-panel">
-    <h3>{{ 'pages.newDsrRequest' | translate }}</h3>
+    <h2>{{ 'pages.newDsrRequest' | translate }}</h2>
     <div class="form-row-2">
       <div class="field">
         <label for="dsr-new-subject">{{ 'pages.subjectReference' | translate }}</label>
@@ -33,7 +27,7 @@
       <button class="btn-primary" (click)="create()" [disabled]="creating()">
         {{ creating() ? ('pages.creating' | translate) : ('pages.createRequest' | translate) }}
       </button>
-      <button class="btn-ghost" (click)="toggleCreate()">{{ 'formPages.cancel' | translate }}</button>
+      <button class="btn" (click)="toggleCreate()">{{ 'formPages.cancel' | translate }}</button>
     </div>
   </div>
 }
@@ -49,11 +43,11 @@
 </div>
 
 @if (loading()) {
-  <p class="state-msg">{{ 'pages.loadingDsrRequests' | translate }}</p>
+  <base-message kind="loading" />
 } @else if (error()) {
-  <p class="error-msg">{{ error() }}</p>
+  <base-message kind="error" [text]="error()" (retry)="load()" />
 } @else if (requests().length === 0) {
-  <div class="empty-state"><p>{{ 'pages.noDsrRequestsMatch' | translate }}</p></div>
+  <base-message kind="empty" [heading]="'pages.noDsrRequestsMatch' | translate" />
 } @else {
   <div class="table-wrap">
     <table>
@@ -72,13 +66,13 @@
           <tr>
             <td class="cell-mono">{{ r.subject_reference }}</td>
             <td><span class="badge">{{ r.request_type }}</span></td>
-            <td><span class="badge">{{ r.status }}</span></td>
-            <td class="cell-muted">{{ r.requested_at | date:'medium' }}</td>
+            <td><base-status [state]="r.status" /></td>
+            <td class="cell-muted">{{ r.requested_at | moment }}</td>
             <td class="cell-muted">
               @if (r.status === 'blocked') {
                 {{ r.block_reason }}
               } @else if (r.status === 'fulfilled') {
-                {{ 'pages.fulfilled2' | translate: { fulfilled_at: (r.fulfilled_at | date:'medium') } }}
+                {{ 'pages.fulfilled2' | translate: { fulfilled_at: (r.fulfilled_at | moment) } }}
               } @else {
                 —
               }
@@ -95,7 +89,7 @@
             <tr>
               <td colspan="6">
                 <div class="detail-panel">
-                  <h4>{{ 'pages.scopesWhichEntitiesMatchedOnWhich' | translate }}</h4>
+                  <h3>{{ 'pages.scopesWhichEntitiesMatchedOnWhich' | translate }}</h3>
                   @for (scope of scopes(); track $index; let i = $index) {
                     <div class="form-row-2">
                       <div class="field">
@@ -114,7 +108,7 @@
                     </div>
                   }
                   <div class="btn-row">
-                    <button class="btn-ghost" (click)="addScope()">
+                    <button class="btn" (click)="addScope()">
                       <i class="las la-plus"></i> {{ 'pages.addScope' | translate }}
                     </button>
                   </div>
@@ -133,7 +127,7 @@
                     </p>
                   }
                   @if (exportResult()) {
-                    <h4>{{ 'pages.exportResult' | translate }}</h4>
+                    <h3>{{ 'pages.exportResult' | translate }}</h3>
                     <table class="nested-table">
                       <thead><tr><th>{{ 'formPages.entity2' | translate }}</th><th>{{ 'pages.rows' | translate }}</th><th>{{ 'pages.withheldHold' | translate }}</th><th>{{ 'pages.objectKey' | translate }}</th></tr></thead>
                       <tbody>
@@ -149,7 +143,7 @@
                     </table>
                   }
                   @if (erasureResult()) {
-                    <h4>{{ 'pages.erasureResult' | translate: { status: erasureResult()!.status } }}</h4>
+                    <h3>{{ 'pages.erasureResult' | translate: { status: erasureResult()!.status } }}</h3>
                     @if (erasureResult()!.block_reason) {
                       <p class="warn-msg">{{ erasureResult()!.block_reason }}</p>
                     }

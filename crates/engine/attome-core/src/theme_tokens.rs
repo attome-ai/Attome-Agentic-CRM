@@ -2,12 +2,12 @@
 //!
 //! A theme is a set of optional tokens, so a narrower scope (a portal, an
 //! app) overrides only what it changes ([`merge`]). [`check`] measures the
-//! pairs people read: text on its surface (4.5:1, WCAG 2.2 AA for body
-//! text), the brand colour and each status colour on the surface (3:1, for
-//! large text and UI components), and keeps the four status colours apart
-//! from each other (CIE76 ΔE of 20 or more), so success and danger never
-//! look alike. A colour the theme leaves out is measured at the product's
-//! own default. Pure: no SQL, no HTTP.
+//! pairs people read: text, links and each status colour on their surface
+//! (4.5:1, WCAG 2.2 AA for body text), the brand colour on the surface (3:1,
+//! for UI components), and keeps the four status colours apart from each
+//! other (CIE76 ΔE of 20 or more), so success and danger never look alike. A
+//! colour the theme leaves out is measured at the product's own default.
+//! Pure: no SQL, no HTTP.
 
 use std::collections::BTreeMap;
 
@@ -114,18 +114,16 @@ pub struct ContrastReport {
 }
 
 /// The product's own colours (`web/projects/base/src/lib/theme.service.ts`
-/// light and dark schemes), used for any token a theme leaves out. Warning
-/// and info have no product colour yet; these are the amber and blue the
-/// status badges use.
+/// light and dark schemes), used for any token a theme leaves out.
 const DEFAULTS: [(&str, &str); 10] = [
-    ("primary", "#374151"),
+    ("primary", "#6d28d9"),
     ("accent", "#6d28d9"),
     ("surface", "#ffffff"),
     ("surface_dark", "#141728"),
     ("text", "#0d1117"),
     ("text_dark", "#e8eaf6"),
     ("success", "#166534"),
-    ("warning", "#b45309"),
+    ("warning", "#8a3f0b"),
     ("danger", "#b91c1c"),
     ("info", "#1d4ed8"),
 ];
@@ -250,13 +248,11 @@ pub fn check(theme: &ThemeTokens) -> ContrastReport {
         &surface_dark,
         4.5,
     );
-    need(
-        "primary/surface",
-        "light",
-        &colour(&theme.primary, "primary"),
-        &surface,
-        3.0,
-    );
+    let primary = colour(&theme.primary, "primary");
+    need("primary/surface", "light", &primary, &surface, 3.0);
+    // Links and buttons: the company colour unless the theme gives them one.
+    let accent = theme.accent.clone().unwrap_or(primary);
+    need("accent/surface", "light", &accent, &surface, 4.5);
     let status = [
         ("success", colour(&theme.success, "success")),
         ("warning", colour(&theme.warning, "warning")),
@@ -264,7 +260,7 @@ pub fn check(theme: &ThemeTokens) -> ContrastReport {
         ("info", colour(&theme.info, "info")),
     ];
     for (name, c) in &status {
-        need(&format!("{name}/surface"), "light", c, &surface, 3.0);
+        need(&format!("{name}/surface"), "light", c, &surface, 4.5);
     }
     for (i, (a_name, a)) in status.iter().enumerate() {
         for (b_name, b) in status.iter().skip(i + 1) {
@@ -294,13 +290,17 @@ fn is_font_name(name: &str) -> bool {
             .all(|c| c.is_alphanumeric() || c == ' ' || c == '-')
 }
 
-/// The CSS variables a theme sets: the light-mode colours by the names the
-/// web app already uses (`--color-*` in `theme.service.ts`), and the fonts
-/// as `--brand-font-latin`, `--brand-font-arabic` (quoted family names) and
-/// `--brand-arabic-line-height` (1 to 2.5), which `web/src/styles.css`
-/// reads with the product's fonts as fallback. Tokens with no variable yet
-/// (warning, info, the dark pair, radius, density) are left out until the
-/// web app reads them.
+/// The largest corner radius a theme may ask for, in pixels.
+const MAX_RADIUS_PX: u8 = 24;
+
+/// The CSS variables a theme sets, by the names the web app uses
+/// (`theme.service.ts`): the light look's colours as `--color-*`, the dark
+/// look's as `--dark-color-*`, the corners as `--radius` and `--radius-card`,
+/// and the fonts as `--brand-font-latin`, `--brand-font-arabic` (quoted
+/// family names) and `--brand-arabic-line-height` (1 to 2.5), which
+/// `web/src/styles.css` reads with the product's fonts as fallback. Links
+/// and buttons take the company colour unless the theme names an accent.
+/// `density` has no variable yet and is left out until the web app reads it.
 pub fn to_css_variables(theme: &ThemeTokens) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     let mut put = |var: &str, value: &Option<HexColor>| {
@@ -309,11 +309,24 @@ pub fn to_css_variables(theme: &ThemeTokens) -> BTreeMap<String, String> {
         }
     };
     put("--color-primary", &theme.primary);
-    put("--color-accent", &theme.accent);
+    put(
+        "--color-accent",
+        &theme.accent.clone().or_else(|| theme.primary.clone()),
+    );
     put("--color-bg-alt", &theme.surface);
     put("--color-text-primary", &theme.text);
     put("--color-success", &theme.success);
+    put("--color-warning", &theme.warning);
     put("--color-danger", &theme.danger);
+    put("--color-info", &theme.info);
+    put("--dark-color-bg-alt", &theme.surface_dark);
+    put("--dark-color-text-primary", &theme.text_dark);
+    if let Some(radius) = theme.radius_px.map(|px| px.min(MAX_RADIUS_PX)) {
+        out.insert("--radius".to_owned(), format!("{radius}px"));
+        // A card is half as round again as the buttons and fields in it.
+        let card = (radius + radius / 2).min(MAX_RADIUS_PX);
+        out.insert("--radius-card".to_owned(), format!("{card}px"));
+    }
     let fonts = [
         ("--brand-font-latin", &theme.font_latin),
         ("--brand-font-arabic", &theme.font_arabic),
@@ -421,6 +434,52 @@ mod tests {
             Some("\"نسخ عربي\"")
         );
         assert!(!vars.contains_key("--brand-arabic-line-height"));
+    }
+
+    // regression: a theme's one company colour never reached links and
+    // buttons, and warning, info, the dark pair and the corners were offered,
+    // checked and stored without any effect.
+    #[test]
+    fn every_colour_a_theme_offers_reaches_the_page() {
+        let theme = ThemeTokens {
+            primary: Some(hex("#0b4f6c")),
+            warning: Some(hex("#8a3f0b")),
+            info: Some(hex("#1d4ed8")),
+            surface_dark: Some(hex("#101820")),
+            text_dark: Some(hex("#f0f4f8")),
+            radius_px: Some(6),
+            ..ThemeTokens::default()
+        };
+        let vars = to_css_variables(&theme);
+        let at = |name: &str| vars.get(name).map(String::as_str);
+        assert_eq!(at("--color-accent"), Some("#0b4f6c"));
+        assert_eq!(at("--color-warning"), Some("#8a3f0b"));
+        assert_eq!(at("--color-info"), Some("#1d4ed8"));
+        assert_eq!(at("--dark-color-bg-alt"), Some("#101820"));
+        assert_eq!(at("--dark-color-text-primary"), Some("#f0f4f8"));
+        assert_eq!(
+            (at("--radius"), at("--radius-card")),
+            (Some("6px"), Some("9px"))
+        );
+        let own = ThemeTokens {
+            accent: Some(hex("#6d28d9")),
+            radius_px: Some(200),
+            ..theme
+        };
+        let vars = to_css_variables(&own);
+        assert_eq!(vars["--color-accent"], "#6d28d9");
+        assert_eq!(vars["--radius-card"], "24px");
+    }
+
+    #[test]
+    fn links_need_more_contrast_than_shapes() {
+        // 3.7:1 on white: fine for a shape, too faint for the words of a link.
+        let theme = ThemeTokens {
+            primary: Some(hex("#3b82f6")),
+            ..ThemeTokens::default()
+        };
+        let pairs: Vec<String> = check(&theme).failures.into_iter().map(|f| f.pair).collect();
+        assert_eq!(pairs, ["accent/surface"]);
     }
 
     #[test]

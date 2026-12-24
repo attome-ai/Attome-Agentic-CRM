@@ -1,13 +1,11 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService } from '@attome/base';
 import { ModelService } from '@attome/xrm/model';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminService } from '../data/services/admin.service';
 import { EntitySettingsComponent, effective, labelCounts, presetValues, settingsCommands } from './entity-settings.component';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
+import { pageProviders } from '../../../testing/page-providers';
 
 const ENTITIES = [
   { id: 'e-deal', name: 'Deal', logicalname: 'deal' },
@@ -47,7 +45,7 @@ describe('entity settings helpers (A31-T5)', () => {
 });
 
 describe('EntitySettingsComponent (A31-T5)', () => {
-  function setUp(opts: { retentionForbidden?: boolean } = {}) {
+  function setUp(opts: { retentionForbidden?: boolean; entity?: string } = {}) {
     const saveDraft = vi.fn(() => of({ id: 's2', version_no: 1, content_hash: 'h2', issues: [] }));
     const publish = vi.fn(() => of({ id: 's2', version_no: 1 }));
     const getAllPages = vi.fn((url: string) => {
@@ -62,6 +60,7 @@ describe('EntitySettingsComponent (A31-T5)', () => {
     TestBed.configureTestingModule({
       imports: [EntitySettingsComponent],
       providers: [
+        ...pageProviders({ getAllPages }),
         { provide: AdminService, useValue: {
           listEntities: () => of(ENTITIES),
           getEntity: () => of({ attributes: [{ sensitivity: 'personal' }, { sensitivity: 'internal' }] }),
@@ -71,44 +70,48 @@ describe('EntitySettingsComponent (A31-T5)', () => {
           saveDraft,
           publish,
         } },
-        { provide: SdkService, useValue: sdkFromApi({ getAllPages }) },
-        { provide: LangService, useValue: { translate: (k: string) => k, current: signal('en'), intlLocale: signal('en-US'), errorText: () => 'error' } },
       ],
     });
     const fixture = TestBed.createComponent(EntitySettingsComponent);
+    fixture.componentRef.setInput('entity', opts.entity);
     fixture.detectChanges();
-    return { fixture, root: fixture.nativeElement as HTMLElement, saveDraft, publish };
+    const root = fixture.nativeElement as HTMLElement;
+    const row = (name: string) => [...root.querySelectorAll('[data-testid="entity-settings"] tbody tr')].find(tr => tr.textContent?.includes(name)) as HTMLElement;
+    const press = (el: Element | null) => { (el as HTMLElement).click(); fixture.detectChanges(); };
+    return { fixture, root, row, press, saveDraft, publish };
   }
 
-  it('compares every entity with its effective switches', () => {
-    const { root } = setUp();
-    expect(root.querySelectorAll('[data-compare-row]').length).toBe(2);
-    const deal = root.querySelector('[data-compare-row="deal"]') as HTMLElement;
+  it('compares every record type with what it really uses', () => {
+    const { row } = setUp();
     // full preset with AI turned off here
-    expect(deal.querySelectorAll('[data-on="true"]').length).toBe(7);
-    const account = root.querySelector('[data-compare-row="account"]') as HTMLElement;
-    expect(account.textContent).toContain('entitySettings.presets.standard');
+    expect(row('Deal').querySelectorAll('.la-check').length).toBe(7);
+    expect(row('Account').textContent).toContain('entitySettings.presets.standard');
   });
 
-  it('shows the protection card and saves a change as a draft, then publishes it', () => {
-    const { fixture, root, saveDraft, publish } = setUp();
-    fixture.componentInstance.select('e-deal');
-    fixture.detectChanges();
+  it('opens a record type beside the table, and saves a change as a draft, then publishes it', () => {
+    const { fixture, root, row, press, saveDraft, publish } = setUp();
+    press(row('Deal').querySelector('[data-testid="settings-change"]'));
     expect(root.querySelector('[data-label="personal"]')).not.toBeNull();
-    expect(root.querySelectorAll('[data-retention-rule]').length).toBe(1);
-    expect(root.querySelector('[data-holds]')).not.toBeNull();
-    fixture.componentInstance.setSwitch('offline', false);
-    fixture.componentInstance.save('e-deal');
+    expect(root.querySelector('[data-retention-rule]')?.textContent).toContain('entitySettings.retentionRule.purge 365');
+    expect(root.querySelector('[data-switch="ai"] [data-set-here]')).not.toBeNull();
+    const save = root.querySelector('[data-testid="settings-save"]') as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    press(root.querySelector('[data-switch="offline"] input'));
+    expect(save.disabled).toBe(false);
+    root.querySelector('#record-type-settings')!.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
     expect(saveDraft).toHaveBeenCalledWith('entity_settings', 's1', 'h1', null, [
       { op: 'set', path: '/switches', value: { ai: false, offline: false } },
     ]);
     expect(publish).toHaveBeenCalledWith('entity_settings', 's1');
+    expect(root.querySelector('[data-testid="settings-panel"][open]')).toBeNull();
+    expect(root.querySelector('[data-testid="settings-saved"]')?.textContent).toContain('Deal');
+    expect(row('Deal').querySelectorAll('.la-check').length).toBe(6);
   });
 
-  it('says so when retention rules are not visible to the caller', () => {
-    const { fixture, root } = setUp({ retentionForbidden: true });
-    fixture.componentInstance.select('e-deal');
-    fixture.detectChanges();
+  it('opens the record type its address names, and says so when retention rules may not be seen', () => {
+    const { root } = setUp({ retentionForbidden: true, entity: 'deal' });
+    expect(root.querySelector('[data-testid="settings-panel"]')).not.toBeNull();
     expect(root.querySelector('[data-retention-hidden]')).not.toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { ApiError, LocalDatePipe, SdkService, TranslatePipe } from '@attome/base';
+import { AgoPipe, ApiError, LangService, MomentPipe, SdkService, TranslatePipe } from '@attome/base';
+import { MessageComponent, StatusComponent } from '@attome/base/ui';
 import type { Observable } from 'rxjs';
 
 /** One of the caller's own sessions (`GET /api/v1/auth/sessions`, Q8-T4). */
@@ -13,6 +14,9 @@ export interface MySession {
   last_activity_at: string | null;
   is_current: boolean;
 }
+
+/** The sign-in methods with a name of their own. */
+const METHODS = new Set(['password', 'passkey', 'google']);
 
 interface SessionPage {
   items: MySession[];
@@ -30,12 +34,12 @@ interface SessionPage {
   selector: 'xrm-my-sessions',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, TranslatePipe],
-  styleUrls: ['../../../styles/admin-page.css', './my-sessions.component.css'],
+  imports: [AgoPipe, MessageComponent, MomentPipe, StatusComponent, TranslatePipe],
   templateUrl: './my-sessions.component.html',
 })
 export class MySessionsComponent implements OnInit {
   private readonly sdk = inject(SdkService);
+  private readonly lang = inject(LangService);
 
   readonly sessions = signal<MySession[]>([]);
   readonly loading = signal(true);
@@ -55,10 +59,20 @@ export class MySessionsComponent implements OnInit {
         this.loading.set(false);
       },
       error: (e: ApiError) => {
-        this.error.set(e.message);
+        this.error.set(this.lang.errorText(e));
         this.loading.set(false);
       },
     });
+  }
+
+  /** `chrome/windows` as "Chrome, Windows". */
+  deviceName(label: string): string {
+    return label.split('/').map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(', ');
+  }
+
+  /** The text of how the person signed in there. */
+  methodKey(method: string | null): string {
+    return `mySessions.method.${METHODS.has(method ?? '') ? method : 'other'}`;
   }
 
   hasOthers(): boolean {
@@ -81,7 +95,7 @@ export class MySessionsComponent implements OnInit {
         this.load();
       },
       error: (e: ApiError) => {
-        this.error.set(e.message);
+        this.error.set(this.lang.errorText(e));
         this.busy.set(false);
       },
     });

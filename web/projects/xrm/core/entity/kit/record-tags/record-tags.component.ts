@@ -1,8 +1,9 @@
-import { ChangeDetectionStrategy, Component, Injector, effect, inject, input, signal } from '@angular/core';
-import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
-import { Subject, debounceTime, distinctUntilChanged, of, switchMap } from 'rxjs';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Router } from '@angular/router';
+import { RouterLink } from '@angular/router';
+import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
+import { PopoverComponent } from '@attome/base/ui';
+import { Subject, catchError, debounceTime, of, switchMap } from 'rxjs';
 
 /** A tag on a record (`TagView`). */
 export interface RecordTag {
@@ -25,139 +26,152 @@ export interface TagSuggestionItem {
 interface Page<T> { items: T[] }
 
 /**
- * B4-T4: the tags under a record's title — chips, with an input that suggests
- * existing tags (ignoring case and Arabic diacritics) and creates a new one
- * on Enter. A personal tag (only you see it) is marked; removing a shared
+ * B4-T4: the tags under a record's name, each a link to the records that
+ * carry it, and a small box to add one: it finds the existing tags (ignoring
+ * case and Arabic diacritics) and makes a new one from what was typed. A
+ * personal tag, which only its owner sees, wears a lock. Removing a shared
  * tag needs update access to the record, which the server checks.
  */
 @Component({
   selector: 'xrm-record-tags',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
-  styleUrls: ['./record-tags.component.css'],
-  templateUrl: './record-tags.component.html',
+  imports: [PopoverComponent, RouterLink, TranslatePipe],
+  template: `
+    <ul class="chip-list" data-testid="record-tags" [attr.aria-label]="'recordTags.label' | translate">
+      @for (tag of tags(); track tag.id) {
+        <li class="chip" data-testid="record-tag" [style.--tag]="tag.colour">
+          @if (tag.personal) { <i class="las la-lock" role="img" [attr.aria-label]="'recordTags.personal' | translate" [title]="'recordTags.personal' | translate"></i> }
+          <a [routerLink]="['/xrm/tags', tag.id]">{{ tag.name }}</a>
+          <button type="button" class="chip-remove" [disabled]="busy()" [attr.aria-label]="'recordTags.remove' | translate: { tag: tag.name }" (click)="remove(tag)">
+            <i class="las la-times" aria-hidden="true"></i>
+          </button>
+        </li>
+      }
+      <li>
+        <base-popover #box icon="las la-tag" align="start" buttonClass="btn-text btn-sm" testId="record-tags-add"
+                      [iconOnly]="tags().length > 0" [label]="'recordTags.add' | translate">
+          <form class="field-stack" (submit)="$event.preventDefault(); $event.stopPropagation(); addTyped()">
+            <label class="field">
+              <span>{{ 'recordTags.find' | translate }}</span>
+              <input type="text" data-testid="record-tags-input" autocomplete="off" maxlength="80" [value]="typed()" (input)="type($any($event.target).value)" />
+            </label>
+            @if (suggestions().length) {
+              <ul class="chip-list">
+                @for (tag of suggestions(); track tag.id) {
+                  <li><button type="button" class="btn btn-sm" [disabled]="busy()" [attr.data-suggestion]="tag.id" (click)="add({ tag_id: tag.id })">
+                    @if (tag.personal) { <i class="las la-lock" aria-hidden="true"></i> }{{ tag.name }}
+                  </button></li>
+                }
+              </ul>
+            }
+            @if (typed().trim() && !known()) {
+              <label class="checkbox-row"><input type="checkbox" [checked]="personal()" (change)="personal.set($any($event.target).checked)" />{{ 'recordTags.personal' | translate }}</label>
+            }
+            <button type="submit" class="btn-primary" data-testid="record-tags-save" [disabled]="busy() || !typed().trim()">
+              {{ (known() ? 'recordTags.addNamed' : 'recordTags.create') | translate: { tag: typed().trim() } }}
+            </button>
+          </form>
+        </base-popover>
+      </li>
+    </ul>
+    @if (error(); as message) { <p class="field-error" role="alert">{{ message }}</p> }
+  `,
+  styles: `
+    ul { align-items: center; }
+    .chip[style*='--tag'] { background: color-mix(in srgb, var(--tag) 16%, var(--color-bg-alt)); color: color-mix(in srgb, var(--tag) 45%, var(--color-text-primary)); }
+    .chip > a { color: inherit; text-decoration: none; }
+    .chip > a:hover { text-decoration: underline; }
+  `,
 })
 export class RecordTagsComponent {
+  private readonly sdk = inject(SdkService);
+  private readonly lang = inject(LangService);
+
   readonly entity = input.required<string>();
   readonly recordId = input.required<string>();
 
-  private readonly injector = inject(Injector);
-  private readonly lang = inject(LangService);
-
   readonly tags = signal<RecordTag[]>([]);
-  readonly suggestions = signal<TagSuggestionItem[]>([]);
   readonly typed = signal('');
   readonly personal = signal(false);
   readonly error = signal<string | null>(null);
   readonly busy = signal(false);
 
+  private readonly found = signal<TagSuggestionItem[]>([]);
   private readonly typing = new Subject<string>();
-
-  /**
-   * The API client, resolved on first use: tags are an addition to a form,
-   * so a host without an HTTP client (a preview, a form test) renders none
-   * instead of failing the form.
-   */
-  private get sdk(): SdkService | null {
-    try {
-      return this.injector.get(SdkService);
-    } catch {
-      return null;
-    }
-  }
+  /** The tags that fit what is typed and are not on the record yet. */
+  readonly suggestions = computed(() => this.found().filter(tag => !this.tags().some(one => one.id === tag.id)));
+  /** The tag of exactly this name. */
+  readonly known = computed(() => {
+    const name = this.typed().trim().toLowerCase();
+    return this.found().find(tag => tag.name.toLowerCase() === name) ?? null;
+  });
 
   constructor() {
-    effect(() => {
-      const entity = this.entity();
-      const id = this.recordId();
-      this.sdk?.get<Page<RecordTag>>(this.path(entity, id)).subscribe({
+    effect(onCleanup => {
+      const sub = this.sdk.get<Page<RecordTag>>(this.path()).subscribe({
         next: page => this.tags.set(page.items),
         error: () => this.tags.set([]),
       });
+      onCleanup(() => sub.unsubscribe());
     });
     this.typing.pipe(
       debounceTime(200),
-      distinctUntilChanged(),
-      switchMap(q => {
-        const sdk = this.sdk;
-        return q.trim() && sdk
-          ? sdk.get<Page<TagSuggestionItem>>('/api/v1/tags/suggest', { query: { q: q.trim() } })
-          : of({ items: [] as TagSuggestionItem[] });
-      }),
+      switchMap(text => text.trim()
+        ? this.sdk.get<Page<TagSuggestionItem>>('/api/v1/tags/suggest', { query: { q: text.trim() } }).pipe(catchError(() => of({ items: [] })))
+        : of({ items: [] })),
       takeUntilDestroyed(),
-    ).subscribe({
-      next: page => this.suggestions.set(page.items.filter(s => !this.tags().some(t => t.id === s.id))),
-      error: () => this.suggestions.set([]),
-    });
+    ).subscribe(page => this.found.set(page.items));
   }
 
-  /** B4-T4: the tag page, through the router when there is one. */
-  openTag(event: Event, tag: RecordTag): void {
-    const router = this.injector.get(Router, null);
-    if (!router) return;
-    event.preventDefault();
-    void router.navigate(['/xrm/tags', tag.id]);
+  private path(): string {
+    return `/api/v1/${encodeURIComponent(this.entity())}/${encodeURIComponent(this.recordId())}/tags`;
   }
 
-  private path(entity: string, id: string): string {
-    return `/api/v1/${encodeURIComponent(entity)}/${encodeURIComponent(id)}/tags`;
+  type(text: string): void {
+    this.typed.set(text);
+    this.typing.next(text);
   }
 
-  onInput(value: string): void {
-    this.typed.set(value);
-    this.typing.next(value);
-  }
-
-  /** Adds an existing tag, or creates one from what was typed. */
-  add(suggestion?: TagSuggestionItem): void {
+  /** The tag of the name typed, a new one when there is none. */
+  addTyped(): void {
     const name = this.typed().trim();
-    if (this.busy() || (!suggestion && !name)) return;
-    const body = suggestion
-      ? { tag_id: suggestion.id }
-      : { name, personal: this.personal() };
-    const sdk = this.sdk;
-    if (!sdk) return;
-    this.busy.set(true);
-    this.error.set(null);
-    sdk.post<Page<RecordTag>>(this.path(this.entity(), this.recordId()), { body }).subscribe({
+    const known = this.known();
+    if (name) this.add(known ? { tag_id: known.id } : { name, personal: this.personal() });
+  }
+
+  add(tag: { tag_id: string } | { name: string; personal: boolean }): void {
+    if (this.busy()) return;
+    this.begin();
+    this.sdk.post<Page<RecordTag>>(this.path(), { body: tag }).subscribe({
       next: page => {
         this.tags.set(page.items);
-        this.typed.set('');
-        this.suggestions.set([]);
+        this.type('');
         this.busy.set(false);
       },
-      error: (e: ApiError) => {
-        this.error.set(this.lang.errorText(e));
-        this.busy.set(false);
-      },
+      error: (e: ApiError) => this.fail(e),
     });
   }
 
   remove(tag: RecordTag): void {
-    const sdk = this.sdk;
-    if (this.busy() || !sdk) return;
-    this.busy.set(true);
-    this.error.set(null);
-    sdk.delete(`${this.path(this.entity(), this.recordId())}/${encodeURIComponent(tag.id)}`).subscribe({
+    if (this.busy()) return;
+    this.begin();
+    this.sdk.delete(`${this.path()}/${encodeURIComponent(tag.id)}`).subscribe({
       next: () => {
-        this.tags.update(all => all.filter(t => t.id !== tag.id));
+        this.tags.update(all => all.filter(one => one.id !== tag.id));
         this.busy.set(false);
       },
-      error: (e: ApiError) => {
-        this.error.set(this.lang.errorText(e));
-        this.busy.set(false);
-      },
+      error: (e: ApiError) => this.fail(e),
     });
   }
 
-  onKeydown(event: KeyboardEvent): void {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      const exact = this.suggestions().find(s => s.name.toLowerCase() === this.typed().trim().toLowerCase());
-      this.add(exact);
-    } else if (event.key === 'Escape') {
-      this.suggestions.set([]);
-    }
+  private begin(): void {
+    this.busy.set(true);
+    this.error.set(null);
+  }
+
+  private fail(e: ApiError): void {
+    this.busy.set(false);
+    this.error.set(this.lang.errorText(e));
   }
 }

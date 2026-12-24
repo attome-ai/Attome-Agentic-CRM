@@ -65,6 +65,17 @@ pub struct MyWorkAction {
     pub route: String,
 }
 
+/// The record a [`MyWorkItem`] is about, under the name the caller may read.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct MyWorkSubject {
+    /// Its record type's logical name.
+    pub entity: String,
+    pub record_id: Uuid,
+    /// What the record is called; omitted when it has no name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
 /// One actionable work item, from whichever provider owns it.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct MyWorkItem {
@@ -78,7 +89,26 @@ pub struct MyWorkItem {
     /// the record or run its own further checks.
     pub source_entity: String,
     pub record_id: Uuid,
+    /// What the item is called, in words a person reads: never a code.
     pub title: String,
+    /// What is asked for, as a stable code a client has its own words for: an
+    /// approval's `action_type`, a project item's `timesheet` or
+    /// `change_request`, an activity's type. Omitted when `source_entity`
+    /// already says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// The item's own number, when it has one (a ticket's).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    /// The record the item is about, when that is not the item itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<MyWorkSubject>,
+    /// The name of the person who asks, for a request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_by: Option<String>,
+    /// Since when it waits, for a request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<DateTime<Utc>>,
     pub due_date: Option<DateTime<Utc>>,
     /// Free-form, provider-defined (`"high"`/`"1"`/...) — Dashboard does not
     /// interpret it beyond display.
@@ -126,6 +156,14 @@ pub trait MyWorkProvider: Send + Sync + 'static {
     /// Stable identifier, also the value [`MyWorkItem::provider`] carries.
     fn name(&self) -> &'static str;
 
+    /// The provider whose items this one shows a second time, from its own
+    /// side: a workflow waiting on an approval is the same request the
+    /// approvals provider lists. `GET /api/v1/my-work` leaves such a
+    /// provider out, so nothing stands in the list twice.
+    fn repeats(&self) -> Option<&'static str> {
+        None
+    }
+
     /// How many open items this provider has for the caller — cheap, no
     /// item bodies, for a sidebar/tile count. Must apply the same
     /// visibility rule `list` does, or the count and the list disagree.
@@ -171,7 +209,7 @@ mod tests {
     // Mirrors attome-server's `my_work` fragment, which registers `MyWorkItem`
     // because the generic envelope inlines it and the Angular client names it.
     #[derive(OpenApi)]
-    #[openapi(paths(list_my_work), components(schemas(MyWorkItem)))]
+    #[openapi(paths(list_my_work), components(schemas(MyWorkItem, MyWorkSubject)))]
     struct Doc;
 
     fn collect_refs(v: &serde_json::Value, out: &mut Vec<String>) {
@@ -198,7 +236,7 @@ mod tests {
     #[test]
     fn my_work_page_openapi_refs_all_resolve() {
         let doc = serde_json::to_value(Doc::openapi()).expect("serialize");
-        for name in ["MyWorkPage", "MyWorkItem", "MyWorkAction"] {
+        for name in ["MyWorkPage", "MyWorkItem", "MyWorkSubject", "MyWorkAction"] {
             assert!(
                 doc["components"]["schemas"].get(name).is_some(),
                 "{name} component missing: {}",

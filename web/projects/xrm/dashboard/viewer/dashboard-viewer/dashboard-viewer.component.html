@@ -1,151 +1,107 @@
-@if (loading()) {
-  <div class="xf-loading">
-    <i class="las la-circle-notch" style="animation:xf-spin .9s linear infinite"></i>
-  </div>
-} @else if (error()) {
-  <div class="xf-error-banner"><i class="las la-exclamation-circle"></i> {{ error() }}</div>
-} @else if (publishedState() === 'none') {
-  <div class="xdv-page xdv-not-published" [class.xdv-page-embedded]="embedded()">
-    <p class="xf-empty"><i class="las la-eye-slash"></i> {{ 'dashboard.viewer.notPublished' | translate }}</p>
-    @if (!embedded()) {
-      <div class="xf-actions">
-        <a class="xf-btn xf-btn-secondary xf-btn-sm" [routerLink]="editLink()" [queryParams]="{ id: id() }">
-          <i class="las la-pen"></i> {{ 'dashboard.viewer.edit' | translate }}
+<div class="page-stack">
+  @if (!embedded() && (id() || !routed)) {
+    <base-page-header [heading]="name()" [lead]="about()" [crumb]="'dashboard.viewer.all' | translate" [crumbLink]="listRoute">
+      @if (dashboard()) {
+        <button type="button" class="btn" data-testid="refresh" [disabled]="refreshing() || results() === null" (click)="refresh()">
+          <i class="las la-sync" [class.spin]="refreshing()" aria-hidden="true"></i>{{ 'dashboard.viewer.refresh' | translate }}
+        </button>
+      }
+      @if (mayEdit()) {
+        <a class="btn" data-testid="edit-dashboard" [routerLink]="formRoute" [queryParams]="{ id: id() }">
+          <i class="las la-pen" aria-hidden="true"></i>{{ 'dashboard.viewer.edit' | translate }}
         </a>
-        <button type="button" class="xf-btn xf-btn-secondary" (click)="cancel()">{{ 'dashboard.viewer.back' | translate }}</button>
-      </div>
-    }
-  </div>
-} @else if (dashboard(); as d) {
-  <div class="xdv-page" [class.xdv-page-embedded]="embedded()">
-    @if (draftPreview()) {
-      <div class="xf-error-banner xdv-draft-banner" role="status">
-        <i class="las la-pencil-ruler"></i> {{ 'dashboardForm.previewDraft' | translate }}
-      </div>
-    }
+      }
+    </base-page-header>
+  }
 
-    @if (!embedded()) {
-      <div class="xdv-header">
-        <div>
-          <h1 class="xf-title">{{ d.data['name'] }}</h1>
-          <p class="xf-subtitle">
-            {{ d.data['dashboard_type'] }} ·
-            @if (draftPreview()) {
-              {{ 'dashboard.viewer.draftStatus' | translate }}
-            } @else if (versionNumber() !== null) {
-              v{{ versionNumber() }}
-            }
-          </p>
-        </div>
-        <div class="xf-actions">
-          <a class="xf-btn xf-btn-secondary xf-btn-sm" [routerLink]="editLink()" [queryParams]="{ id: id() }">
-            <i class="las la-pen"></i> {{ 'dashboard.viewer.edit' | translate }}
-          </a>
-          <button type="button" class="xf-btn xf-btn-secondary" (click)="cancel()">{{ 'dashboard.viewer.back' | translate }}</button>
-        </div>
+  @if (loading()) {
+    <base-message kind="loading" />
+  } @else if (error(); as text) {
+    <base-message kind="error" [text]="text" (retry)="open()" />
+  } @else if (publishedState() === 'none') {
+    <base-message kind="empty" icon="las la-eye-slash" [heading]="'dashboard.viewer.notPublished' | translate" [text]="'dashboard.viewer.notPublishedText' | translate">
+      @if (mayEdit() && routed) {
+        <a class="btn-primary" [routerLink]="['/xrm/dashboard', id(), 'design']" data-empty-action="design">{{ 'dashboard.viewer.openDesigner' | translate }}</a>
+        <a class="btn" [routerLink]="[]" [queryParams]="{ draft: 1 }" queryParamsHandling="merge">{{ 'dashboard.viewer.seeDraft' | translate }}</a>
+      }
+    </base-message>
+  } @else if (dashboard()) {
+    @if (draftPreview()) {
+      <div class="notice" role="status" data-testid="draft-notice">
+        <i class="las la-pencil-ruler" aria-hidden="true"></i><p>{{ 'dashboard.viewer.draftNotice' | translate }}</p>
+        @if (routed) { <a class="btn btn-sm" [routerLink]="[]" [queryParams]="{ draft: null }" queryParamsHandling="merge">{{ 'dashboard.viewer.seePublished' | translate }}</a> }
       </div>
     }
 
     @if (pages().length > 1) {
-      <div class="xdv-page-tabs">
-        @for (p of pages(); track p.id) {
-          <button type="button" class="xdv-page-tab" [class.xdv-page-tab-active]="p.id === selectedPageId()"
-                  (click)="selectPage(p.id)">
-            {{ p.data['name'] }}
+      <div role="tablist" [attr.aria-label]="'dashboard.viewer.pages' | translate" data-testid="dashboard-pages">
+        @for (page of pages(); track page.id) {
+          <button type="button" role="tab" dir="auto" [attr.aria-selected]="page.id === selectedPageId()" (click)="selectPage(page.id)">{{ pageName(page) }}</button>
+        }
+      </div>
+    }
+
+    @if (filters().length) {
+      <div class="filter-bar" role="group" [attr.aria-label]="'dashboard.explain.filters' | translate" data-testid="dashboard-filters">
+        @for (filter of filters(); track filter.parameter.id) {
+          <xrm-dashboard-filter [attr.data-filter]="filter.parameter.name" [parameter]="filter.parameter" [value]="filter.value" [narrows]="filter.narrows"
+                                (changed)="setFilterValue(filter.parameter, $event)" />
+        }
+        @if (narrowed()) {
+          <button type="button" class="btn-link" data-testid="reset-filters" (click)="resetFilters()">{{ 'recordList.filter.clearAll' | translate }}</button>
+        }
+      </div>
+    }
+    @if (bus.choices().length) {
+      <ul class="chip-list" [attr.aria-label]="'dashboard.viewer.chosen' | translate" data-testid="dashboard-choices">
+        @for (choice of bus.choices(); track choice.variable) {
+          <li class="chip">
+            <span dir="auto">{{ choice.name }}: <strong>{{ choice.text }}</strong></span>
+            <button type="button" class="chip-remove" [attr.aria-label]="'recordList.filter.remove' | translate: { field: choice.name }" (click)="bus.clear(choice.variable)">
+              <i class="las la-times" aria-hidden="true"></i>
+            </button>
+          </li>
+        }
+      </ul>
+    }
+
+    @if (dataError(); as text) {
+      <div class="notice" data-tone="danger" role="alert">
+        <i class="las la-exclamation-circle" aria-hidden="true"></i><p>{{ text }}</p>
+        <button type="button" class="btn btn-sm" (click)="refresh()">{{ 'ui.tryAgain' | translate }}</button>
+      </div>
+    }
+    @if (mayEdit() && overQueryBudget(); as reads) {
+      <p class="notice" data-tone="warning" role="status" data-testid="dashboard-query-budget">
+        <i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'dashboard.viewer.overQueryBudget' | translate: { reads } }}
+      </p>
+    }
+    @if (loadedAt()) {
+      <p class="fresh" data-testid="freshness" [attr.data-stale]="stale() || refreshFailed() ? '' : null">
+        @if (refreshFailed() || stale()) {
+          <span role="status"><i class="las la-exclamation-triangle" aria-hidden="true"></i>
+            {{ (refreshFailed() ? 'dashboard.viewer.refreshFailed' : 'dashboard.viewer.staleSince') | translate: { time: loadedAtText() } }}</span>
+        } @else {
+          <span>{{ 'dashboard.viewer.updatedAt' | translate: { time: loadedAtText() } }}</span>
+        }
+        @if (refreshMinutes(); as minutes) { <span>{{ 'dashboard.viewer.autoRefresh' | translate: { count: minutes, n: minutes } }}</span> }
+        @if (embedded()) {
+          <button type="button" class="icon-btn icon-btn-small" data-testid="refresh" [attr.aria-label]="'dashboard.viewer.refresh' | translate" [disabled]="refreshing()" (click)="refresh()">
+            <i class="las la-sync" [class.spin]="refreshing()" aria-hidden="true"></i>
           </button>
         }
-      </div>
-    }
-
-    @if (visibleParameters().length > 0) {
-      <div class="xdv-filter-bar">
-        @for (p of visibleParameters(); track p.id) {
-          @switch (p.parameter_type) {
-            @case ('date_range') {
-              <div class="xdv-filter" role="group" [attr.aria-label]="parameterLabel(p)">
-                <div class="xf-field-caption">{{ parameterLabel(p) }}</div>
-                <div class="xdv-filter-range">
-                  <input type="date" [attr.aria-label]="parameterLabel(p) + ' from'"
-                         [value]="filterValues()[p.name + '__from'] || ''"
-                         (change)="setFilterValue(p.name + '__from', $any($event.target).value)" />
-                  <span>–</span>
-                  <input type="date" [attr.aria-label]="parameterLabel(p) + ' to'"
-                         [value]="filterValues()[p.name + '__to'] || ''"
-                         (change)="setFilterValue(p.name + '__to', $any($event.target).value)" />
-                </div>
-              </div>
-            }
-            @case ('number') {
-              <div class="xdv-filter">
-                <label [for]="'xdv-filter-' + p.id">{{ parameterLabel(p) }}</label>
-                <input type="number" class="xdv-filter-input" [id]="'xdv-filter-' + p.id"
-                       [value]="filterValues()[p.name] || ''"
-                       [placeholder]="p.default_value || ('dashboard.viewer.filterAllPlaceholder' | translate)"
-                       (change)="setFilterValue(p.name, $any($event.target).value)" />
-              </div>
-            }
-            @default {
-              <div class="xdv-filter">
-                <label [for]="'xdv-filter-' + p.id">{{ parameterLabel(p) }}</label>
-                <input type="text" class="xdv-filter-input" [id]="'xdv-filter-' + p.id"
-                       [value]="filterValues()[p.name] || ''"
-                       [placeholder]="p.default_value || ('dashboard.viewer.filterAllPlaceholder' | translate)"
-                       (change)="setFilterValue(p.name, $any($event.target).value)" />
-              </div>
-            }
-          }
-        }
-      </div>
-    }
-
-    @if (pages().length > 0) {
-      <div class="xdv-freshness" [class.xdv-freshness-stale]="stale() || refreshFailed()" role="status">
-        @if (loadedAt()) {
-          @if (refreshFailed()) {
-            <i class="las la-exclamation-triangle"></i> {{ 'dashboard.viewer.refreshFailed' | translate: { time: loadedAtText() } }}
-          } @else if (stale()) {
-            <i class="las la-exclamation-triangle"></i> {{ 'dashboard.viewer.staleSince' | translate: { time: loadedAtText() } }}
-          } @else {
-            <span>{{ 'dashboard.viewer.updatedAt' | translate: { time: loadedAtText() } }}</span>
-          }
-          @if (refreshMinutes() > 0) {
-            <span class="xdv-freshness-interval">{{ 'dashboard.viewer.autoRefresh' | translate: { minutes: refreshMinutes() } }}</span>
-          }
-        }
-        <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm" (click)="refresh()" [disabled]="refreshing() || results() === null">
-          <i class="las la-sync" [class.xdv-spin]="refreshing()"></i> {{ 'dashboard.viewer.refresh' | translate }}
-        </button>
-      </div>
-    }
-
-    @if (dataError(); as dataErr) {
-      <div class="xf-error-banner" role="alert"><i class="las la-exclamation-circle"></i> {{ dataErr }}</div>
-    }
-    @if (overQueryBudget(); as reads) {
-      <p class="xdv-budget" role="status" data-testid="dashboard-query-budget">
-        {{ 'dashboard.viewer.overQueryBudget' | translate: { reads: reads } }}
       </p>
     }
 
-    @if (pages().length === 0) {
-      <div class="xf-empty" data-testid="dashboard-empty">
-        <p>{{ 'dashboard.viewer.noPagesYet' | translate }}</p>
-        <button type="button" class="btn btn-primary" data-empty-action="design" (click)="cancel()">{{ 'dashboard.viewer.openDesigner' | translate }}</button>
-      </div>
-    } @else if (!canvasSection()) {
-      <div class="xf-empty" data-testid="dashboard-empty">
-        <p>{{ 'dashboard.viewer.noWidgetsYet' | translate }}</p>
-        <button type="button" class="btn btn-primary" data-empty-action="design" (click)="cancel()">{{ 'dashboard.viewer.openDesigner' | translate }}</button>
-      </div>
+    @if (canvasSection(); as section) {
+      <attome-dashboard-section-view [section]="section" [widgetsBySection]="widgetsBySection()" [dashboardId]="id()" [preview]="draftPreview()"
+                                     [results]="results()" [parameters]="parameterValues()" />
     } @else {
-      <attome-dashboard-section-view
-        [section]="canvasSection()!"
-        [widgetsBySection]="widgetsBySection()"
-        [dashboardId]="id()"
-        [preview]="draftPreview()"
-        [results]="results()"
-        [parameters]="parameterValues()"
-      />
+      <base-message kind="empty" icon="las la-chart-bar" data-testid="dashboard-empty" [heading]="(pages().length ? 'dashboard.viewer.noWidgetsYet' : 'dashboard.viewer.noPagesYet') | translate">
+        @if (mayEdit()) {
+          <a class="btn-primary" data-empty-action="design" [routerLink]="['/xrm/dashboard', id(), 'design']">{{ 'dashboard.viewer.openDesigner' | translate }}</a>
+        }
+      </base-message>
     }
-  </div>
-}
+  }
+</div>

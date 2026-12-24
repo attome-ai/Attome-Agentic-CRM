@@ -5,6 +5,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import type { Observable } from 'rxjs';
 import { LangService, LocalNumberPipe, SdkService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 
 /** One finding (`GET /api/v1/callintel/calls/{id}`). */
@@ -93,7 +94,7 @@ export function clock(ms: number | null | undefined): string {
   selector: 'xrm-call-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalNumberPipe, TranslatePipe],
+  imports: [LocalNumberPipe, MessageComponent, PageHeaderComponent, TranslatePipe],
   styleUrls: ['./call-page.component.css'],
   templateUrl: './call-page.component.html',
   host: { '[attr.dir]': "lang.isRtl() ? 'rtl' : 'ltr'" },

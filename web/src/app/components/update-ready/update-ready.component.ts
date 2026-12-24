@@ -20,10 +20,10 @@ import { filter } from 'rxjs';
     @if (ready()) {
       <div class="update-ready" role="status" data-update-ready>
         <span>{{ 'updateReady.text' | translate }}</span>
-        <button type="button" class="update-ready-reload" (click)="reload()">
+        <button type="button" class="btn-primary btn-sm update-ready-reload" (click)="reload()">
           {{ 'updateReady.reload' | translate }}
         </button>
-        <button type="button" class="update-ready-later" (click)="ready.set(false)">
+        <button type="button" class="btn-link update-ready-later" (click)="ready.set(false)">
           {{ 'updateReady.later' | translate }}
         </button>
       </div>
@@ -32,29 +32,18 @@ import { filter } from 'rxjs';
   styles: `
     .update-ready {
       position: fixed;
-      inset-block-end: 16px;
-      inset-inline-end: 16px;
+      inset-block-end: 1rem;
+      inset-inline-end: 1rem;
       z-index: 1000;
       display: flex;
       align-items: center;
-      gap: 8px;
-      padding-block: 10px;
-      padding-inline: 14px;
-      border-radius: 8px;
-      background: var(--color-text-primary, #111827);
-      color: #fff;
-      font-size: 13px;
-    }
-    .update-ready button {
-      border: 0;
-      border-radius: 4px;
-      padding-block: 4px;
-      padding-inline: 10px;
-      cursor: pointer;
-    }
-    .update-ready-later {
-      background: transparent;
-      color: #fff;
+      gap: .75rem;
+      max-inline-size: calc(100vw - 2rem);
+      padding: .625rem .875rem;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-card);
+      background: var(--color-bg-alt);
+      box-shadow: var(--shadow-pop);
     }
   `,
 })

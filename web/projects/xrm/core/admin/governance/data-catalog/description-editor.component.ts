@@ -33,13 +33,13 @@ import { DataCatalogService, type CatalogAssetSummary } from '@attome/xrm/core/a
                     data-testid="description-ar"></textarea>
         </label>
       </div>
-      @if (error()) { <p class="error-msg" role="alert">{{ error() }}</p> }
+      @if (error()) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ error() }}</p> }
       <div class="ca-actions">
         <button type="submit" class="btn-primary" [disabled]="busy()" data-testid="description-save">
           {{ 'governance.catalog.assets.saveDraft' | translate }}
         </button>
         @if (asset().description_status === 'draft') {
-          <button type="button" class="btn-ghost" [disabled]="busy()" (click)="approve()"
+          <button type="button" class="btn" [disabled]="busy()" (click)="approve()"
                   data-testid="description-approve">
             {{ 'governance.catalog.assets.approve' | translate }}
           </button>

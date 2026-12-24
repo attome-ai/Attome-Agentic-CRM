@@ -1,5 +1,5 @@
 import { AbstractControl, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
-
+import { asciiDigits } from '@attome/base';
 import type { FieldSchema } from '@attome/xrm';
 
 /**
@@ -24,10 +24,7 @@ const IBAN_LENGTHS: Readonly<Record<string, number>> = {
 
 /** Arabic-Indic and Eastern Arabic-Indic digits as Western ones. */
 export function westernDigits(text: string): string {
-  return text
-    .replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660))
-    .replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x06f0))
-    .replace(/٫/g, '.');
+  return asciiDigits(text).replace(/٫/g, '.');
 }
 
 /** The value as the server stores it for `format` (`formats::normalize`). */
@@ -159,6 +156,8 @@ export function checkFailure(errors: ValidationErrors | null): { key: string; pa
   if (!errors) return null;
   if (errors['format']) return { key: `xrmForm.check.format.${errors['format'].format}`, params: {} };
   if (errors['pattern']) return { key: 'xrmForm.check.pattern', params: { description: errors['pattern'].description } };
+  if (errors['email']) return { key: 'xrmForm.check.format.email', params: {} };
+  if (errors['timezone']) return { key: 'xrmForm.check.timezone', params: {} };
   if (errors['min']) return { key: 'xrmForm.check.min', params: { min: errors['min'].min } };
   if (errors['max']) return { key: 'xrmForm.check.max', params: { max: errors['max'].max } };
   return null;

@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { FormsModule } from '@angular/forms';
 import { Observable } from 'rxjs';
 import { ApiError, ApiErrorKind, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, StatusComponent } from '@attome/base/ui';
 import { DialogService } from '@attome/base/dialog';
 import { AdminService, AttributeMeta, EntityMeta } from '@attome/xrm/core/admin/data';
 
@@ -158,8 +159,8 @@ function lines(text: string): string[] {
   selector: 'attome-portal-admin',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe, LocalDatePipe],
-  styleUrls: ['../../styles/admin-page.css', './portal-admin.component.css'],
+  imports: [FormsModule, LocalDatePipe, MessageComponent, StatusComponent, TranslatePipe],
+  styleUrl: './portal-admin.component.css',
   templateUrl: './portal-admin.component.html',
 })
 export class PortalAdminComponent {

@@ -1,0 +1,356 @@
+{
+  "author": "packs",
+  "checksum": "sha256:66ad7848dc2fc20c80ca70a80665d527414a71f19f3987d44e230158d010db6b",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: problems, changes, releases and configuration items are in Service, IT service; the status page has its own group there.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-5610-7dd2-84e8-09d9ed91bde7",
+  "layer": "product",
+  "name": "itsm-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 10,
+          "entity": null,
+          "icon": "las la-search",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "service",
+          "path": [
+            "Service",
+            "IT service",
+            "Problems"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/itsm_problem/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Service/IT service/Problems"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 20,
+          "entity": null,
+          "icon": "las la-exchange-alt",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "service",
+          "path": [
+            "Service",
+            "IT service",
+            "Changes"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/change_request/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Service/IT service/Changes"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 30,
+          "entity": null,
+          "icon": "las la-arrow-up",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "service",
+          "path": [
+            "Service",
+            "IT service",
+            "Releases"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/itsm_release/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "path": "Service/IT service/Releases"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 40,
+          "entity": null,
+          "icon": "las la-server",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "service",
+          "path": [
+            "Service",
+            "IT service",
+            "Configuration items"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/configuration_item/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "path": "Service/IT service/Configuration items"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 50,
+          "entity": null,
+          "icon": "las la-exclamation-circle",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "service",
+          "path": [
+            "Service",
+            "IT service",
+            "Known errors"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/itsm_known_error/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 5,
+      "target": {
+        "path": "Service/IT service/Known errors"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 60,
+          "entity": null,
+          "icon": "las la-calendar-alt",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "service",
+          "path": [
+            "Service",
+            "IT service",
+            "On-call schedules"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/oncall_schedule/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 6,
+      "target": {
+        "path": "Service/IT service/On-call schedules"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 70,
+          "entity": null,
+          "icon": "las la-clipboard-check",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "service",
+          "path": [
+            "Service",
+            "IT service",
+            "Incident reviews"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/post_incident_review/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 7,
+      "target": {
+        "path": "Service/IT service/Incident reviews"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 10,
+          "entity": null,
+          "icon": "las la-cubes",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "service",
+          "path": [
+            "Service",
+            "Status page",
+            "Status components"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/status_component/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 8,
+      "target": {
+        "path": "Service/Status page/Status components"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 20,
+          "entity": null,
+          "icon": "las la-exclamation-triangle",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "service",
+          "path": [
+            "Service",
+            "Status page",
+            "Status incidents"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/status_incident/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 9,
+      "target": {
+        "path": "Service/Status page/Status incidents"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 30,
+          "entity": null,
+          "icon": "las la-calendar",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "service",
+          "path": [
+            "Service",
+            "Status page",
+            "Planned maintenance"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/status_maintenance/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 10,
+      "target": {
+        "path": "Service/Status page/Planned maintenance"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 40,
+          "entity": null,
+          "icon": "las la-comment-dots",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "service",
+          "path": [
+            "Service",
+            "Status page",
+            "Status updates"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/status_update/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 11,
+      "target": {
+        "path": "Service/Status page/Status updates"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 50,
+          "entity": null,
+          "icon": "las la-users",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "service",
+          "path": [
+            "Service",
+            "Status page",
+            "Status subscribers"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/status_subscriber/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 12,
+      "target": {
+        "path": "Service/Status page/Status subscribers"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 13,
+      "target": {
+        "path": "Status Page"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "itsm",
+  "seq": 4,
+  "title": "Pack: its pages in the new menu"
+}

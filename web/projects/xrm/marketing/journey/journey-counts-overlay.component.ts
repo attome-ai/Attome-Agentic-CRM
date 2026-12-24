@@ -58,14 +58,14 @@ export function countsFor(counts: JourneyCounts | null, version: string | null):
     :host { position: absolute; inset: 0; pointer-events: none; }
     .jc {
       position: absolute; display: flex; gap: 4px; padding-block: 1px; padding-inline: 6px;
-      border-radius: 10px; font-size: 11px; background: var(--color-bg-alt);
+      border-radius: var(--radius-card); font-size: var(--text-note); background: var(--color-bg-alt);
       border: 1px solid var(--color-border); color: var(--color-text-primary);
     }
     .jc-on { border-color: var(--color-accent); box-shadow: 0 0 0 2px var(--color-accent); }
     .jc-wait { color: var(--color-accent); }
     .jc-block { color: var(--color-warning); }
     .jc-left { color: var(--color-text-secondary); }
-    .jc-failed { position: absolute; inset-block-start: 4px; inset-inline-start: 4px; font-size: 11px; }
+    .jc-failed { position: absolute; inset-block-start: 4px; inset-inline-start: 4px; font-size: var(--text-note); }
   `],
 })
 export class JourneyCountsOverlayComponent {

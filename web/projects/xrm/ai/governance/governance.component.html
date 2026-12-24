@@ -1,10 +1,10 @@
-<section class="gv">
-  <h2>{{ 'aiGovernance.title' | translate }}</h2>
+<section class="page-stack gv">
+  <base-page-header [heading]="'aiGovernance.title' | translate" />
   @if (error(); as message) {
-    <p class="gv-error" role="alert">{{ message }}</p>
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
   }
 
-  <h3>{{ 'aiGovernance.policies' | translate }}</h3>
+  <h2>{{ 'aiGovernance.policies' | translate }}</h2>
   <p class="gv-muted">{{ 'aiGovernance.policiesIntro' | translate }}</p>
   <form class="gv-form" (submit)="$event.preventDefault(); addPolicy()">
     <label for="gv-action">{{ 'aiGovernance.action' | translate }}</label>
@@ -25,7 +25,7 @@
     <button type="submit" [disabled]="!newAction() || (!!newField().trim() !== (newAbove().trim() !== ''))">{{ 'aiGovernance.add' | translate }}</button>
   </form>
   @if (policies().length === 0) {
-    <p class="gv-muted">{{ 'aiGovernance.noPolicies' | translate }}</p>
+    <base-message kind="empty" [heading]="'aiGovernance.noPolicies' | translate" />
   } @else {
     <ul class="gv-list">
       @for (p of policies(); track p.id) {
@@ -42,7 +42,7 @@
     </ul>
   }
 
-  <h3>{{ 'aiGovernance.evidence' | translate }}</h3>
+  <h2>{{ 'aiGovernance.evidence' | translate }}</h2>
   <form class="gv-form" (submit)="$event.preventDefault(); exportEvidence()">
     <select #kd [attr.aria-label]="'aiGovernance.evidenceKind' | translate"
             (change)="evidenceKind.set(kd.value === 'generations' ? 'generations' : 'actions')">
@@ -60,7 +60,7 @@
   </form>
 
   @if (metrics(); as m) {
-    <h3>{{ 'aiGovernance.approvals' | translate }} ({{ m.days }} {{ 'aiGovernance.days' | translate }})</h3>
+    <h2>{{ 'aiGovernance.approvals' | translate }} ({{ m.days }} {{ 'aiGovernance.days' | translate }})</h2>
     <ul class="gv-list">
       @for (a of m.approvers; track a.approver_id) {
         <li [attr.data-approver]="a.approver_id" [class.gv-warn]="a.warning">
@@ -75,7 +75,7 @@
         </li>
       }
     </ul>
-    <h4>{{ 'aiGovernance.backlog' | translate }}</h4>
+    <h3>{{ 'aiGovernance.backlog' | translate }}</h3>
     <ul class="gv-list">
       @for (b of m.backlog; track b.action_type) {
         <li><code dir="ltr">{{ b.action_type }}</code> {{ b.pending }}</li>

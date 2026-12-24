@@ -7,11 +7,11 @@
   </div>
 
   @if (loading()) {
-    <p class="policy-list__hint">{{ 'grc.policyList.loading' | translate }}</p>
+    <base-message kind="loading" [rows]="2" />
   } @else if (error(); as errorKey) {
     <p class="policy-list__error">{{ errorKey | translate }}</p>
   } @else if (rows().length === 0) {
-    <p class="policy-list__hint">{{ 'grc.policyList.empty' | translate }}</p>
+    <p class="muted">{{ 'grc.policyList.empty' | translate }}</p>
   } @else {
     <table class="policy-list__table">
       <thead>

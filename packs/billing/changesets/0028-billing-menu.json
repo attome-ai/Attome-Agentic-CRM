@@ -1,0 +1,162 @@
+{
+  "author": "packs",
+  "checksum": "sha256:3b2b5646355d5f54eea516041b179f3e982ae0ba91d2e416ccf4e4e1f79f7861",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: billing is part of Finance: customer payments take the place of the simple payments, with ageing, subscriptions, schedules and e-invoicing beside them.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-65b0-7408-ad82-b3ebbba3e345",
+  "layer": "product",
+  "name": "billing-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 20,
+          "entity": null,
+          "icon": "las la-money-bill",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "billing",
+          "path": [
+            "Finance",
+            "Payments"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/customer_payment/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Finance/Payments"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 30,
+          "entity": null,
+          "icon": "las la-hourglass-half",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "billing",
+          "path": [
+            "Finance",
+            "Receivables ageing"
+          ],
+          "privileges": [],
+          "route": "/xrm/billing/ageing"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Finance/Receivables ageing"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 40,
+          "entity": null,
+          "icon": "las la-sync",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "billing",
+          "path": [
+            "Finance",
+            "Subscriptions"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/subscription/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "path": "Finance/Subscriptions"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 50,
+          "entity": null,
+          "icon": "las la-calendar-alt",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "billing",
+          "path": [
+            "Finance",
+            "Invoice schedules"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/invoice_schedule/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "path": "Finance/Invoice schedules"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 60,
+          "entity": null,
+          "icon": "las la-certificate",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "billing",
+          "path": [
+            "Finance",
+            "E-invoicing"
+          ],
+          "privileges": [],
+          "route": "/xrm/billing/einvoice"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 5,
+      "target": {
+        "path": "Finance/E-invoicing"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 6,
+      "target": {
+        "path": "Billing"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "billing",
+  "seq": 28,
+  "title": "Pack: its pages in the new menu"
+}

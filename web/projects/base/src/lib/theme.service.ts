@@ -6,22 +6,35 @@ import { ATTOME_CONFIG } from './config';
 export interface ColorScheme {
   bg:           string;
   bgAlt:        string;
+  /** A table's heading row, a locked field: one step off `bgAlt`. */
+  surfaceMuted: string;
   textPrimary:  string;
   textSecondary:string;
   primary:      string;
   primaryHover: string;
   border:       string;
+  /** The line between two rows of one card, lighter than `border`. */
+  line:         string;
   accent:       string;
   accentHover:  string;
   shadow:       string;
+  /** What dims the page behind a dialog. */
+  overlay:      string;
   rangeThumb:   string;
   rangeTrack:   string;
   /** Text/icon colour on an `accent` fill — white in light, near-black in dark (the dark accent is light). */
   onAccent:     string;
-  /** Errors and destructive actions; readable as text on `bg`/`bgAlt`. */
+  /** A selected row, a chosen filter. Mixed from the accent, so a brand's own accent carries over. */
+  accentSoft:   string;
+  /** The four states, each readable as text on `bg`, `bgAlt` and its own soft background. */
   danger:       string;
-  /** Confirmations (e.g. a form's "Saved" state); readable as text on `bg`/`bgAlt`. */
+  dangerSoft:   string;
   success:      string;
+  successSoft:  string;
+  warning:      string;
+  warningSoft:  string;
+  info:         string;
+  infoSoft:     string;
 }
 
 export interface ColorPalette {
@@ -45,9 +58,75 @@ export function isThemeMode(value: unknown): value is ThemeMode {
  */
 const SCHEME: ColorPalette = {
   name: 'Default Purple',
-  light: { bg:'#f5f6fb', bgAlt:'#ffffff', textPrimary:'#0d1117', textSecondary:'#5b6170', primary:'#374151', primaryHover:'#1f2937', border:'#dde1ef', accent:'#6d28d9', accentHover:'#5b21b6', shadow:'rgba(0,0,0,0.08)', rangeTrack:'#e5e7eb', rangeThumb:'#6d28d9', onAccent:'#ffffff', danger:'#b91c1c', success:'#166534' },
-  dark:  { bg:'#0d0f1e', bgAlt:'#141728', textPrimary:'#e8eaf6', textSecondary:'#8b90bf', primary:'#5a5f8a', primaryHover:'#a78bfa', border:'#2e3150', accent:'#a78bfa', accentHover:'#c4b5fd', shadow:'rgba(0,0,0,0.5)', rangeTrack:'#2e3150', rangeThumb:'#a78bfa', onAccent:'#0d0f1e', danger:'#f87171', success:'#4ade80' },
+  light: {
+    bg: '#f5f6fb', bgAlt: '#ffffff', surfaceMuted: '#f9fafd', textPrimary: '#0d1117', textSecondary: '#5b6170',
+    border: '#dde1ef', line: '#e9ecf5', shadow: 'rgba(13,17,23,0.10)', overlay: 'rgba(13,17,23,0.45)',
+    // Hover shades are mixed from the colour itself, so a brand's own colour gets a matching one.
+    primary: '#6d28d9', primaryHover: 'color-mix(in srgb, var(--color-primary) 82%, #000000)',
+    accent: '#6d28d9', accentHover: 'color-mix(in srgb, var(--color-accent) 82%, #000000)', onAccent: '#ffffff',
+    accentSoft: 'color-mix(in srgb, var(--color-accent) 10%, #ffffff)',
+    rangeTrack: '#dde1ef', rangeThumb: 'var(--color-accent)',
+    danger: '#b91c1c', dangerSoft: '#fdecec', success: '#166534', successSoft: '#e6f6ec',
+    warning: '#8a3f0b', warningSoft: '#fdf2da', info: '#1d4ed8', infoSoft: '#e8effd',
+  },
+  dark: {
+    bg: '#0d0f1e', bgAlt: '#141728', surfaceMuted: '#181c30', textPrimary: '#e8eaf6', textSecondary: '#a1a6c8',
+    border: '#2e3150', line: '#242844', shadow: 'rgba(0,0,0,0.5)', overlay: 'rgba(0,0,0,0.6)',
+    primary: '#a78bfa', primaryHover: 'color-mix(in srgb, var(--color-primary) 66%, #ffffff)',
+    accent: '#a78bfa', accentHover: 'color-mix(in srgb, var(--color-accent) 66%, #ffffff)', onAccent: '#0d0f1e',
+    accentSoft: 'color-mix(in srgb, var(--color-accent) 16%, #141728)',
+    rangeTrack: '#2e3150', rangeThumb: 'var(--color-accent)',
+    danger: '#fca5a5', dangerSoft: '#3b1a25', success: '#86efac', successSoft: '#15311f',
+    warning: '#fcd34d', warningSoft: '#38290e', info: '#a5c1ff', infoSoft: '#1c2b50',
+  },
 };
+
+/** The CSS variable each colour is published as. */
+const VARIABLES: Record<keyof ColorScheme, string> = {
+  bg: '--color-bg', bgAlt: '--color-bg-alt', surfaceMuted: '--color-surface-muted', textPrimary: '--color-text-primary', textSecondary: '--color-text-secondary',
+  primary: '--color-primary', primaryHover: '--color-primary-hover', border: '--color-border', line: '--color-line',
+  shadow: '--color-card-shadow', overlay: '--color-overlay',
+  accent: '--color-accent', accentHover: '--color-accent-hover', onAccent: '--color-on-accent', accentSoft: '--color-accent-soft',
+  rangeTrack: '--range-track-color', rangeThumb: '--range-thumb-color',
+  danger: '--color-danger', dangerSoft: '--color-danger-soft', success: '--color-success', successSoft: '--color-success-soft',
+  warning: '--color-warning', warningSoft: '--color-warning-soft', info: '--color-info', infoSoft: '--color-info-soft',
+};
+
+/** How light a colour is, 0 to 1 (WCAG's relative luminance of `#rrggbb`). */
+function luminance(colour: string): number {
+  const [red, green, blue] = [1, 3, 5].map(at => {
+    const share = parseInt(colour.slice(at, at + 2), 16) / 255;
+    return share <= 0.04045 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+/** How well two colours stand apart, 1 to 21 (WCAG 2.2); small text needs 4.5. */
+export function contrast(one: string, other: string): number {
+  const [dark, light] = [luminance(one), luminance(other)].sort((a, b) => a - b);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+/**
+ * Every variable of the light or the dark look with a brand's values laid
+ * over it (B13-T8), as `/api/v1/branding/*` sends them: `--color-*` for the
+ * light look, `--dark-color-*` for the dark one, corners and fonts for both.
+ * The dark look shows the company's own colours a shade lighter, and the
+ * words on a button are white or dark, whichever can be read.
+ */
+export function lookOf(dark: boolean, brand: Record<string, string> = {}): Record<string, string> {
+  const colours = SCHEME[dark ? 'dark' : 'light'];
+  const look = Object.fromEntries(Object.entries(VARIABLES).map(([name, variable]) => [variable, colours[name as keyof ColorScheme]]));
+  for (const [name, value] of Object.entries(brand)) {
+    if (name.startsWith('--dark-')) {
+      if (dark) look[`--${name.slice(7)}`] = value;
+    } else if (!dark || !name.startsWith('--color-')) look[name] = value;
+    else if (name === '--color-primary' || name === '--color-accent') look[name] = `color-mix(in oklab, ${value} 55%, #ffffff)`;
+  }
+  const accent = brand['--color-accent'];
+  if (accent && !dark && contrast('#ffffff', accent) < 4.5) look['--color-on-accent'] = SCHEME.light.textPrimary;
+  return look;
+}
 
 /**
  * NGB-4.1 — the theme is one reactivity model: signals for state (`mode()`,
@@ -69,8 +148,10 @@ export class ThemeService {
 
   private readonly modeSignal   = signal<ThemeMode>('auto');
   private readonly isDarkSignal = signal(false);
-  /** B13-T8: the deployment's published brand colours (light mode), by CSS variable. */
+  /** B13-T8: the deployment's published brand, by CSS variable. */
   private brand: Record<string, string> = {};
+  /** The variables on the page now. */
+  private applied: readonly string[] = [];
 
   readonly mode   = this.modeSignal.asReadonly();
   readonly isDark = this.isDarkSignal.asReadonly();
@@ -96,21 +177,12 @@ export class ThemeService {
   }
 
   /**
-   * B13-T8: the published brand (`/api/v1/branding/*`'s `variables`):
-   * `--color-*` values laid over the light scheme (the dark scheme keeps the
-   * product's own colours until a theme declares dark ones), and the
-   * `--brand-*` fonts in both schemes. A variable a newer brand no longer
-   * sets is removed.
+   * B13-T8: the published brand (`/api/v1/branding/*`'s `variables`), see
+   * `lookOf`. A variable a newer brand no longer sets is removed.
    */
   setBrand(variables: Record<string, string> | null): void {
-    const previous = Object.keys(this.brand);
     this.brand = Object.fromEntries(Object.entries(variables ?? {}).filter(([name, value]) => isBrandVariable(name, value)));
-    if (!isPlatformBrowser(this.platformId)) return;
-    const style = this.doc.documentElement.style;
-    for (const name of previous) {
-      if (name.startsWith('--brand-') && !(name in this.brand)) style.removeProperty(name);
-    }
-    this.apply();
+    if (isPlatformBrowser(this.platformId)) this.apply();
   }
 
   /** Back to the OS preference. The palette reset went with the palette API (OD-7). */
@@ -156,27 +228,14 @@ export class ThemeService {
 
     this.isDarkSignal.set(isDark);
 
-    const colors = SCHEME[isDark ? 'dark' : 'light'];
-    const root   = this.doc.documentElement;
+    const root = this.doc.documentElement;
+    const look = lookOf(isDark, this.brand);
+    for (const name of this.applied) if (!(name in look)) root.style.removeProperty(name);
+    for (const [name, value] of Object.entries(look)) root.style.setProperty(name, value);
+    this.applied = Object.keys(look);
 
-    root.style.setProperty('--color-bg',            colors.bg);
-    root.style.setProperty('--color-bg-alt',         colors.bgAlt);
-    root.style.setProperty('--color-text-primary',   colors.textPrimary);
-    root.style.setProperty('--color-text-secondary', colors.textSecondary);
-    root.style.setProperty('--color-primary',        colors.primary);
-    root.style.setProperty('--color-primary-hover',  colors.primaryHover);
-    root.style.setProperty('--color-border',         colors.border);
-    root.style.setProperty('--color-accent',         colors.accent);
-    root.style.setProperty('--color-accent-hover',   colors.accentHover);
-    root.style.setProperty('--color-card-shadow',    colors.shadow);
-    root.style.setProperty('--range-track-color',    colors.rangeTrack);
-    root.style.setProperty('--range-thumb-color',    colors.rangeThumb);
-    root.style.setProperty('--color-on-accent',      colors.onAccent);
-    root.style.setProperty('--color-danger',         colors.danger);
-    root.style.setProperty('--color-success',        colors.success);
-    for (const [name, value] of Object.entries(this.brand)) {
-      if (!isDark || name.startsWith('--brand-')) root.style.setProperty(name, value);
-    }
+    // The browser's own parts (date pickers, lists, scroll bars) follow too.
+    root.style.colorScheme = isDark ? 'dark' : 'light';
 
     if (isDark) {
       if (!root.classList.replace('light', 'dark')) root.classList.add('dark');
@@ -192,7 +251,8 @@ export class ThemeService {
 
 /** The brand variables `setBrand` accepts, each with the value shape the server sends. */
 export function isBrandVariable(name: string, value: string): boolean {
-  if (/^--color-[a-z-]+$/.test(name)) return /^#[0-9a-fA-F]{6}$/.test(value);
+  if (/^--(dark-)?color-[a-z-]+$/.test(name)) return /^#[0-9a-fA-F]{6}$/.test(value);
+  if (name === '--radius' || name === '--radius-card') return /^\d{1,2}px$/.test(value);
   if (name === '--brand-font-latin' || name === '--brand-font-arabic') return /^"[\p{L}\p{N} -]{1,64}"$/u.test(value);
   if (name === '--brand-arabic-line-height') return /^[12](\.\d+)?$/.test(value);
   return false;

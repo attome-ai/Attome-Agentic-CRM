@@ -17,9 +17,9 @@ import { SeoFinding, SeoService } from './seo.service';
   template: `
     <section class="sf">
       <h5>{{ 'e13.findings' | translate }}</h5>
-      @if (error(); as message) { <p class="sf-error" role="alert">{{ message }}</p> }
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
       @if (findings().length === 0) {
-        <p class="sf-muted">{{ 'e13.noFindings' | translate }}</p>
+        <p class="muted">{{ 'e13.noFindings' | translate }}</p>
       } @else {
         <ul class="sf-list">
           @for (f of findings(); track f.id) {
@@ -27,7 +27,7 @@ import { SeoFinding, SeoService } from './seo.service';
               <span class="sf-severity">{{ ('e13.severity.' + f.severity) | translate }}</span>
               <span>{{ message(f) }}</span>
               @if (f.block_ref; as block) {
-                <button type="button" class="btn-ghost" (click)="goToBlock.emit(block)">
+                <button type="button" class="btn" (click)="goToBlock.emit(block)">
                   {{ 'e13.goToBlock' | translate }}
                 </button>
               }
@@ -41,10 +41,10 @@ import { SeoFinding, SeoService } from './seo.service';
     .sf-list { list-style: none; padding-inline-start: 0; display: grid; gap: 0.4rem; }
     .sf-list li { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
     .sf-severity { font-weight: 600; min-inline-size: 5rem; }
-    li[data-severity='error'] .sf-severity { color: var(--danger, #b91c1c); }
-    li[data-severity='warning'] .sf-severity { color: var(--warning, #b45309); }
-    .sf-muted { color: var(--text-muted, #6b7280); }
-    .sf-error { color: var(--danger, #b91c1c); }
+    li[data-severity='error'] .sf-severity { color: var(--color-danger); }
+    li[data-severity='warning'] .sf-severity { color: var(--color-warning); }
+    .sf-muted { color: var(--color-text-secondary); }
+    .sf-error { color: var(--color-danger); }
   `],
 })
 export class SeoFindingsComponent {
@@ -70,7 +70,7 @@ export class SeoFindingsComponent {
   private load(page: string): void {
     this.seo.findings(page).subscribe({
       next: result => this.findings.set(result.items),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 

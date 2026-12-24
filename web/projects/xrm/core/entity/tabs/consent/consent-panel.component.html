@@ -1,9 +1,9 @@
 <section class="xf-section" data-testid="consent-panel">
   @if (loading()) {
-    <p class="xf-hint">{{ 'formPages.loadingConsent' | translate }}</p>
+    <base-message kind="loading" [rows]="2" />
   } @else {
     @if (errorMessage(); as msg) {
-      <p class="consent-error">{{ msg }}</p>
+      <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ msg }}</p>
     }
     <table class="consent-status-table">
       <thead>
@@ -35,7 +35,7 @@
               @if (entry.status === 'granted') {
                 <button
                   type="button"
-                  class="xf-btn xf-btn-secondary"
+                  class="btn"
                   [disabled]="withdrawing() === entry.purpose.id"
                   (click)="withdraw(entry)"
                 >{{ withdrawing() === entry.purpose.id ? ('formPages.withdrawing' | translate) : ('formPages.withdraw' | translate) }}</button>

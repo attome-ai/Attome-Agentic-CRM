@@ -1,0 +1,112 @@
+<section class="page-stack">
+  <base-page-header [heading]="'optionSets.title' | translate" [lead]="'optionSets.lead' | translate">
+    @if (all()?.length) {
+      <button type="button" class="btn" data-testid="list-add" [disabled]="isNew()" (click)="pick('new')"><i class="las la-plus" aria-hidden="true"></i>{{ 'optionSets.add' | translate }}</button>
+    }
+  </base-page-header>
+  @if (done()) { <p class="notice" data-tone="good" role="status"><i class="las la-check-circle" aria-hidden="true"></i>{{ 'optionSets.saved' | translate }}</p> }
+
+  @if (error(); as message) {
+    <base-message kind="error" [text]="message" (retry)="load()" />
+  } @else if (!all()) {
+    <base-message kind="loading" [rows]="6" />
+  } @else if (!all()!.length && !isNew()) {
+    <div class="card">
+      <base-message kind="empty" icon="las la-list" [heading]="'optionSets.none' | translate" [text]="'optionSets.noneText' | translate">
+        <button type="button" class="btn-primary" data-testid="list-add" (click)="pick('new')"><i class="las la-plus" aria-hidden="true"></i>{{ 'optionSets.add' | translate }}</button>
+      </base-message>
+    </div>
+  } @else {
+    <div [class.with-list]="all()!.length > 0">
+      @if (all()!.length) { <xrm-definition-list [items]="choices()" [chosen]="wanted()" [label]="'optionSets.title' | translate" (picked)="pick($event)" /> }
+      <div class="page-stack">
+        @if (readError(); as message) {
+          <base-message kind="error" [text]="message" (retry)="read()" />
+        } @else if (reading()) {
+          <base-message kind="loading" [rows]="6" />
+        } @else if (wanted()) {
+          <form class="card field-stack" data-testid="list-editor" (submit)="$event.preventDefault(); save()">
+            <div class="section-header">
+              <h2>{{ isNew() ? ('optionSets.newTitle' | translate) : nameOf(name()) }}</h2>
+              @if (draft()) { <base-status state="draft" [label]="'optionSets.draft' | translate" /> }
+            </div>
+            @if (problem(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
+            @if (isNew()) {
+              <label class="field"><span>{{ 'optionSets.name' | translate }}</span>
+                <input type="text" class="mono-input" dir="ltr" required maxlength="63" pattern="[a-z][a-z0-9_]*" autocomplete="off" spellcheck="false" data-testid="list-name"
+                       [value]="name()" (input)="name.set($any($event.target).value)" (change)="tidyName()" />
+                <span class="hint">{{ 'optionSets.nameHint' | translate }}</span></label>
+            }
+            <div class="table-wrap">
+              <table data-testid="list-values">
+                <thead><tr>
+                  <th scope="col"><span class="sr-only">{{ 'optionSets.order' | translate }}</span></th>
+                  <th scope="col">{{ 'optionSets.english' | translate }}</th>
+                  <th scope="col">{{ 'optionSets.arabic' | translate }}</th>
+                  <th scope="col">{{ 'optionSets.colour' | translate }}</th>
+                  <th scope="col">{{ 'optionSets.code' | translate }}</th>
+                  <th scope="col">{{ 'optionSets.offered' | translate }}</th>
+                  <th scope="col"><span class="sr-only">{{ 'ui.actions' | translate }}</span></th>
+                </tr></thead>
+                <tbody>
+                  @for (row of rows(); track row.key; let i = $index) {
+                    @let said = row.english || row.code || (i + 1).toString();
+                    <tr [attr.data-row]="i" [attr.data-over]="edge(i)" (dragover)="hover($event, i)" (drop)="$event.preventDefault(); drop(i)">
+                      <td><span class="grip" draggable="true" [title]="'optionSets.drag' | translate" (dragstart)="lift($event, i)" (dragend)="lay()"><i class="las la-grip-lines" aria-hidden="true"></i></span></td>
+                      <td><input type="text" dir="auto" required maxlength="200" autocomplete="off" data-cell="english" [attr.aria-label]="('optionSets.english' | translate) + ' ' + (i + 1)" [value]="row.english" (input)="rename(row, $any($event.target).value)" /></td>
+                      <td><input type="text" dir="rtl" lang="ar" maxlength="200" autocomplete="off" data-cell="arabic" [attr.aria-label]="('optionSets.arabic' | translate) + ' ' + (i + 1)" [value]="row.arabic" (input)="set(row, { arabic: $any($event.target).value })" /></td>
+                      <td>
+                        @if (row.colour) {
+                          <span class="with-buttons colour">
+                            <input type="color" data-cell="colour" [attr.aria-label]="('optionSets.colour' | translate) + ' ' + said" [value]="row.colour" (input)="set(row, { colour: $any($event.target).value })" />
+                            <button type="button" class="icon-btn icon-btn-small" data-no-colour [attr.aria-label]="'optionSets.noColour' | translate" (click)="set(row, { colour: '' })"><i class="las la-times" aria-hidden="true"></i></button>
+                            <xrm-choice-pill [value]="said" [style]="{ color: row.colour }" />
+                          </span>
+                        } @else { <button type="button" class="btn-text" data-add-colour (click)="paint(row)">{{ 'optionSets.addColour' | translate }}</button> }
+                      </td>
+                      <td>
+                        @if (row.kept) { <code class="cell-mono" dir="ltr">{{ row.code }}</code> } @else {
+                          <input type="text" class="mono-input" dir="ltr" required maxlength="100" autocomplete="off" spellcheck="false" data-cell="code" [attr.aria-label]="('optionSets.code' | translate) + ' ' + (i + 1)" [value]="row.code" (input)="set(row, { code: $any($event.target).value, follows: false })" />
+                        }
+                      </td>
+                      <td><input type="checkbox" role="switch" data-cell="offered" [attr.aria-label]="('optionSets.offered' | translate) + ': ' + said" [checked]="row.offered" (change)="set(row, { offered: $any($event.target).checked })" /></td>
+                      <td class="actions">
+                        <base-menu [label]="'ui.actions' | translate" icon="las la-ellipsis-h" iconOnly buttonClass="icon-btn icon-btn-small">
+                          <button type="button" role="menuitem" data-up [disabled]="i === 0" (click)="move(i, i - 1)"><i class="las la-angle-up" aria-hidden="true"></i>{{ 'optionSets.up' | translate }}</button>
+                          <button type="button" role="menuitem" data-down [disabled]="i === rows().length - 1" (click)="move(i, i + 1)"><i class="las la-angle-down" aria-hidden="true"></i>{{ 'optionSets.down' | translate }}</button>
+                          @if (!row.kept) { <button type="button" role="menuitem" class="danger" data-remove [disabled]="rows().length === 1" (click)="remove(row)"><i class="las la-trash" aria-hidden="true"></i>{{ 'optionSets.remove' | translate }}</button> }
+                        </base-menu>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <p class="hint">{{ 'optionSets.codeHint' | translate }}</p>
+            <div class="btn-row">
+              <button type="submit" class="btn-primary" data-testid="list-save" [disabled]="saving() || !(changed() || draft())">{{ 'optionSets.save' | translate }}</button>
+              <button type="button" class="btn" data-testid="value-add" (click)="add()"><i class="las la-plus" aria-hidden="true"></i>{{ 'optionSets.addValue' | translate }}</button>
+              @if (isNew() && all()!.length) { <button type="button" class="btn-text" (click)="pick(all()![0].id)">{{ 'work.keep' | translate }}</button> }
+            </div>
+          </form>
+
+          @if (!isNew()) {
+            <section class="card" data-testid="list-uses">
+              <h2>{{ 'optionSets.usedBy' | translate }}</h2>
+              @if (uses(); as fields) {
+                @if (fields.length) {
+                  <ul class="row-list">
+                    @for (use of fields; track use.entity + use.field) {
+                      <li><div class="row-text"><a class="cell-link" routerLink="/xrm/admin/data-model" [queryParams]="{ type: use.entity }">{{ use.entity | entityName }}</a><span class="row-note">{{ use.field | fieldName: use.entity }}</span></div></li>
+                    }
+                  </ul>
+                } @else { <p class="muted">{{ 'optionSets.unused' | translate }}</p> }
+              } @else { <base-message kind="loading" [rows]="2" /> }
+              <p class="hint">{{ 'optionSets.connect' | translate }} <code dir="ltr">{{ connection() }}</code></p>
+            </section>
+          }
+        }
+      </div>
+    </div>
+  }
+</section>

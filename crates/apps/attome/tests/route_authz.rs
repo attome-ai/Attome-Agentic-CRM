@@ -256,7 +256,7 @@ const CALLER_SCOPED_ROUTES: &[(&str, &str, &str)] = &[
     (
         "GET",
         "/api/v1/esign/sign/{token}",
-        "K4-T1 signer's page: the signed link (HMAC under the esign domain, 30 days, over one signer) is the credential and shows only that envelope's title, documents' names and hashes and the signer's own status; a draft or voided envelope is the same 404. Bypass-listed by an exact single-segment match.",
+        "K4-T1 signer's page: the signed link (HMAC under the esign domain, 30 days, over one signer) is the credential and shows only that envelope's title, its documents (names, hashes and a 15-minute download of each) and the signer's own status; a draft or voided envelope is the same 404. Bypass-listed by an exact single-segment match.",
     ),
     (
         "POST",
@@ -402,6 +402,11 @@ const CALLER_SCOPED_ROUTES: &[(&str, &str, &str)] = &[
         "POST",
         "/api/v1/auth/verify-email/confirm",
         "The emailed single-use token IS the authentication, same shape as reset-confirm. Bypass-listed.",
+    ),
+    (
+        "POST",
+        "/api/v1/auth/verify-email/request",
+        "Asked before the first sign-in; the answer is the same for every address, same shape as reset-request. Bypass-listed.",
     ),
     (
         "POST",

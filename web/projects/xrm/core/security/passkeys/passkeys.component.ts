@@ -1,9 +1,10 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import {
-  ApiError, SdkService, LangService, LocalDatePipe, PASSKEY_BROWSER, TranslatePipe, isPasskeyCancelled,
+  AgoPipe, ApiError, DayPipe, LangService, PASSKEY_BROWSER, SdkService, TranslatePipe, isPasskeyCancelled,
 } from '@attome/base';
 import { ConfirmService } from '@attome/base/dialog';
 import { StepUpService } from '@attome/base/step-up';
+import { MessageComponent } from '@attome/base/ui';
 import { firstValueFrom } from 'rxjs';
 
 /** One of the caller's passkeys (`GET /api/v1/auth/passkeys`, Q6-T1). */
@@ -34,61 +35,61 @@ export const PASSKEY_MANAGE = 'passkey_manage';
   selector: 'xrm-passkeys',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, TranslatePipe],
-  styleUrls: ['../../../styles/admin-page.css'],
+  imports: [AgoPipe, DayPipe, MessageComponent, TranslatePipe],
   template: `
     <section class="card" aria-labelledby="passkeys-title">
       <h2 id="passkeys-title">{{ 'passkeys.title' | translate }}</h2>
-      <p class="subtitle">{{ 'passkeys.subtitle' | translate }}</p>
-      @if (error(); as message) { <p class="error-msg" role="alert">{{ message }}</p> }
-      @if (notice(); as message) { <p class="state-msg" role="status">{{ message }}</p> }
+      <p class="page-lead">{{ 'passkeys.subtitle' | translate }}</p>
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
+      @if (notice(); as message) { <p class="success-msg" role="status">{{ message }}</p> }
 
       @if (loading()) {
-        <p class="state-msg">{{ 'passkeys.loading' | translate }}</p>
+        <base-message kind="loading" [rows]="2" />
       } @else if (passkeys().length === 0) {
-        <p class="state-msg" data-testid="passkeys-empty">{{ 'passkeys.empty' | translate }}</p>
+        <p class="muted" data-testid="passkeys-empty">{{ 'passkeys.empty' | translate }}</p>
       } @else {
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th scope="col">{{ 'passkeys.colName' | translate }}</th>
-              <th scope="col">{{ 'passkeys.colAdded' | translate }}</th>
-              <th scope="col">{{ 'passkeys.colLastUsed' | translate }}</th>
-              <th scope="col"><span class="sr-only">{{ 'passkeys.colActions' | translate }}</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (p of passkeys(); track p.id) {
-              <tr data-testid="passkey-row">
-                <td>{{ p.label || ('passkeys.unnamed' | translate) }}</td>
-                <td>{{ p.created_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}</td>
-                <td>{{ p.last_used_at ? (p.last_used_at | localDate: { dateStyle: 'medium', timeStyle: 'short' }) : ('passkeys.never' | translate) }}</td>
-                <td>
-                  <button type="button" class="btn-ghost" [disabled]="busy()" (click)="remove(p)"
-                          [attr.aria-label]="('passkeys.remove' | translate) + ' ' + (p.label || '')">
-                    <i class="las la-trash" aria-hidden="true"></i> {{ 'passkeys.remove' | translate }}
-                  </button>
-                </td>
-              </tr>
-            }
-          </tbody>
-        </table>
+        <ul class="keys">
+          @for (p of passkeys(); track p.id) {
+            <li data-testid="passkey-row">
+              <i class="las la-key" aria-hidden="true"></i>
+              <span class="grow">
+                <strong dir="auto">{{ p.label || ('passkeys.unnamed' | translate) }}</strong>
+                <span class="cell-muted">
+                  {{ 'passkeys.colAdded' | translate }} {{ p.created_at | day }} ·
+                  {{ 'passkeys.colLastUsed' | translate }} {{ p.last_used_at ? (p.last_used_at | ago) : ('passkeys.never' | translate) }}
+                </span>
+              </span>
+              <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="remove(p)"
+                      [attr.aria-label]="('passkeys.remove' | translate) + ' ' + (p.label || '')">{{ 'passkeys.remove' | translate }}</button>
+            </li>
+          }
+        </ul>
       }
 
       @if (supported) {
-        <div class="field">
-          <label for="passkey-label">{{ 'passkeys.label' | translate }}</label>
-          <input id="passkey-label" type="text" maxlength="100" [value]="label()"
-                 [placeholder]="'passkeys.labelPlaceholder' | translate"
-                 (input)="label.set($any($event.target).value)" />
+        <div class="new-key">
+          <div class="field">
+            <label for="passkey-label">{{ 'passkeys.label' | translate }}</label>
+            <input id="passkey-label" type="text" maxlength="100" [value]="label()"
+                   [placeholder]="'passkeys.labelPlaceholder' | translate"
+                   (input)="label.set($any($event.target).value)" />
+          </div>
+          <button type="button" class="btn" [disabled]="busy()" (click)="add()" data-testid="passkey-add">
+            <i class="las la-plus" aria-hidden="true"></i>{{ 'passkeys.add' | translate }}
+          </button>
         </div>
-        <button type="button" class="btn-primary" [disabled]="busy()" (click)="add()" data-testid="passkey-add">
-          <i class="las la-key" aria-hidden="true"></i> {{ 'passkeys.add' | translate }}
-        </button>
       } @else {
         <p class="state-msg" data-testid="passkeys-unsupported">{{ 'passkeys.unsupported' | translate }}</p>
       }
     </section>
+  `,
+  styles: `
+    .keys { margin-block: .75rem; padding: 0; list-style: none; border: 1px solid var(--color-line); border-radius: var(--radius); }
+    .keys li { display: flex; align-items: center; gap: .75rem; padding: .625rem .875rem; }
+    .keys li + li { border-block-start: 1px solid var(--color-line); }
+    .grow { display: grid; flex: 1; min-inline-size: 0; }
+    .new-key { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; margin-block-start: .75rem; }
+    .new-key .field { flex: 0 1 20rem; }
   `,
 })
 export class PasskeysComponent implements OnInit {

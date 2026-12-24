@@ -1,13 +1,14 @@
+import { mentionParts, mentionToken, type Mentioned } from '@attome/base/ui';
+
 /**
- * B3-T2 — rich notes. A note stays plain text with light marks, so search,
- * the timeline, AI and exports read it as written; the panel shows the marks
- * formatted:
+ * A note is plain text with light marks, so search, the timeline and exports
+ * read it as written; the page shows the marks formatted:
  *
  * - `**bold**`, `_italic_`, `` `code` ``;
  * - a line starting `- ` is a list item, `> ` a quote;
  * - an `http(s)://` address is a link (new tab, no referrer);
- * - a mention token (`@[user:id]`, `@[team:id]`, `@[record:entity/id]`) is a
- *   chip.
+ * - a mention (`@[user:id]`, `@[team:id]`, `@[record:entity/id]`) is the
+ *   name of whom it means, a record's name a link to it.
  *
  * Everything is escaped first, so the only markup in the result is what this
  * file writes; Angular's sanitiser checks `[innerHTML]` again.
@@ -20,20 +21,31 @@ export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, c => ESCAPES[c]);
 }
 
+/** What somebody or something named in a text is called. */
+export type NameOf = (m: Mentioned) => string;
+
+function mention(token: string, nameOf: NameOf): string {
+  const [named] = mentionParts(token);
+  if (typeof named === 'string') return token;
+  const name = `@${escapeHtml(nameOf(named))}`;
+  return named.kind === 'record'
+    ? `<a href="/xrm/entity/${encodeURIComponent(named.entity ?? '')}/form?id=${encodeURIComponent(named.id)}">${name}</a>`
+    : `<strong>${name}</strong>`;
+}
+
 /** The inline marks of one escaped line. Pure. */
-function inline(line: string): string {
+function inline(line: string, nameOf: NameOf): string {
   return line
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[\s(])_([^_]+)_(?=$|[\s).,!?:;])/g, '$1<em>$2</em>')
-    .replace(/@\[(user|team|record):([^\]\s]+)\]/g, (_m, kind: string, ref: string) =>
-      `<span class="xnp-mention xnp-mention-${kind}" title="${ref}">@${kind === 'record' ? ref.split('/')[0] : kind}</span>`)
     .replace(/\bhttps?:\/\/[^\s<]+[^\s<.,;:!?)]/g, url =>
-      `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`);
+      `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`)
+    .replace(/@\[[^\]\s]+\]/g, token => mention(token, nameOf));
 }
 
 /** A note's text as safe HTML with its marks formatted. Pure. */
-export function renderNoteText(text: string | null | undefined): string {
+export function renderNoteText(text: string | null | undefined, nameOf: NameOf): string {
   if (!text) return '';
   const out: string[] = [];
   let list = false;
@@ -42,16 +54,51 @@ export function renderNoteText(text: string | null | undefined): string {
     if (item) {
       if (!list) out.push('<ul>');
       list = true;
-      out.push(`<li>${inline(item[1])}</li>`);
+      out.push(`<li>${inline(item[1], nameOf)}</li>`);
       continue;
     }
     if (list) out.push('</ul>');
     list = false;
     const quote = /^&gt;\s?(.*)$/.exec(raw);
-    out.push(quote ? `<blockquote>${inline(quote[1])}</blockquote>` : `${inline(raw)}<br>`);
+    out.push(quote ? `<blockquote>${inline(quote[1], nameOf)}</blockquote>` : `${inline(raw, nameOf)}<br>`);
   }
   if (list) out.push('</ul>');
   return out.join('').replace(/(<br>)+$/, '');
+}
+
+/** The text without its codes, as it is copied elsewhere. Pure. */
+export function readNoteText(text: string, nameOf: NameOf): string {
+  return mentionParts(text).map(part => (typeof part === 'string' ? part : `@${nameOf(part)}`)).join('');
+}
+
+/**
+ * What to tell people after a text was changed: the new text with only those
+ * it names now and did not before; empty when there are none. Pure.
+ */
+export function newMentions(before: string, after: string, nameOf: NameOf): string {
+  const known = new Set(mentionParts(before).filter(part => typeof part !== 'string').map(mentionToken));
+  const parts = mentionParts(after);
+  if (!parts.some(part => typeof part !== 'string' && !known.has(mentionToken(part)))) return '';
+  return parts.map(part => {
+    if (typeof part === 'string') return part;
+    const token = mentionToken(part);
+    return known.has(token) ? `@${nameOf(part)}` : token;
+  }).join('');
+}
+
+/** Longest title made from a text. */
+const TITLE = 120;
+
+/** The title a text gives itself: its first words, without marks and names. Pure. */
+export function titleOf(text: string): string {
+  const plain = mentionParts(text).filter(part => typeof part === 'string').join('');
+  const line = plain.split(/\r?\n/).map(one => one
+    .replace(/^\s*(?:-|>)\s+/, '')
+    .replace(/\*\*|`/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/\s([,.;:!?])/g, '$1')
+    .trim()).find(one => /[\p{L}\p{N}]/u.test(one)) ?? '';
+  return line.length > TITLE ? `${line.slice(0, TITLE - 1).trimEnd()}…` : line;
 }
 
 /** A formatting mark the toolbar adds. */
@@ -86,9 +133,4 @@ export function applyMark(text: string, start: number, end: number, mark: NoteMa
 /** The files a drop or paste carries. Pure over the transfer. */
 export function filesOf(transfer: DataTransfer | null | undefined): File[] {
   return transfer?.files?.length ? Array.from(transfer.files) : [];
-}
-
-/** Whether a file is shown as a thumbnail. Pure. */
-export function isPreviewable(file: { type?: string; name: string }): boolean {
-  return file.type ? file.type.startsWith('image/') : /\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name);
 }

@@ -2,7 +2,7 @@
 
 .sg-wrap { display: flex; flex-direction: column; gap: 10px; }
 .sg-note { margin: 0; color: var(--color-text-secondary); }
-.sg-title { margin: 0; font-size: 0.95rem; }
+.sg-title { margin: 0; font-size: var(--text-section); }
 
 .sg-scroll { overflow-x: auto; }
 .sg-table { border-collapse: collapse; min-inline-size: 100%; }
@@ -35,6 +35,6 @@
 .sg-track .sg-scheduled { position: absolute; inset-block: 20%; inset-inline-start: 0; border-radius: 4px; }
 .sg-required { background: var(--color-border); }
 .sg-scheduled { background: var(--color-primary); opacity: 0.8; }
-.sg-short .sg-numbers { color: var(--color-danger, #b91c1c); }
-.sg-legend { margin: 0; color: var(--color-text-secondary); font-size: 0.85rem; }
+.sg-short .sg-numbers { color: var(--color-danger); }
+.sg-legend { margin: 0; color: var(--color-text-secondary); font-size: var(--text-body); }
 .sg-key { display: inline-block; inline-size: 10px; block-size: 10px; border-radius: 2px; }

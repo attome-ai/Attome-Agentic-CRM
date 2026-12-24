@@ -1,120 +1,69 @@
-import {
-  ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal,
-} from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
-import { LangService, LocalDatePipe, LocalNumberPipe, TranslatePipe } from '@attome/base';
-import type { ApiError } from '@attome/base';
-import {
-  RELEASE_REPORT_SOURCES, RELEASE_REPORT_STATUSES, ReleaseReportService, structureErrorText,
-  type ReleaseReport, type ReleaseReportSource, type ReleaseReportStatus, type ReleaseReportSummary,
-} from '@attome/xrm/core/admin/data';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { type DataColumn, DataTableComponent, PageHeaderComponent } from '@attome/base/ui';
+import { type ReleaseReport, ReleaseReportService, appName } from '@attome/xrm/core/admin/data';
+import { answerTo } from '@attome/xrm/core/query/data';
+
+import { ReportWords, changesOf } from '../report-text';
+
+const PAGE_SIZE = 25;
 
 /**
- * Solution 7 Phase 2 (design §10) — `/xrm/admin/release-reports`: every
- * release report, newest first, with the summary of open items. One-based
- * paging (D-731). Opening a report goes to `/xrm/admin/release-reports/{id}`
- * (the link the post-apply notification carries).
+ * Every release that did something somebody should know about, the newest
+ * first, and how much still waits for a decision (design §10). A release that
+ * changed nothing of that kind is left out until it is asked for.
  */
 @Component({
   selector: 'xrm-release-report-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, RouterLink, LocalDatePipe, LocalNumberPipe, TranslatePipe],
-  styleUrls: ['../../../../styles/admin-page.css', '../release-reports.css', './release-report-list.component.css'],
-  templateUrl: './release-report-list.component.html',
+  imports: [DataTableComponent, PageHeaderComponent, TranslatePipe],
+  template: `
+    <section class="page-stack">
+      <base-page-header [heading]="'releaseReport.title' | translate" [lead]="'releaseReport.lead' | translate" />
+      @if (summary.value(); as sum) {
+        <p class="notice" role="status" data-testid="summary" [attr.data-tone]="sum.open_items ? 'warning' : 'good'"><i [class]="'las ' + (sum.open_items ? 'la-exclamation-triangle' : 'la-check-circle')" aria-hidden="true"></i><span>{{ 'releaseReport.openItems' | translate: { count: sum.open_items, n: format.number(sum.open_items) } }}@if (byKind(); as kinds) { {{ kinds }}}</span></p>
+      }
+      <base-data-table testId="reports" [columns]="columns()" [rows]="reports.value()?.items" [error]="reports.error()" [total]="reports.value()?.total ?? 0" [at]="page()" [pageSize]="pageSize" (turned)="page.set($event)"
+                       [label]="'releaseReport.title' | translate" [emptyHeading]="'releaseReport.none' | translate" [emptyText]="(all() ? '' : 'releaseReport.noneText') | translate" (retry)="turn.set(turn() + 1)">
+        <label tableFilter class="checkbox-row"><input type="checkbox" role="switch" data-testid="all" [checked]="all()" (change)="all.set($any($event.target).checked); page.set(1)" />{{ 'releaseReport.showAll' | translate }}</label>
+      </base-data-table>
+    </section>
+  `,
 })
-export class ReleaseReportListComponent implements OnInit {
-  private readonly svc = inject(ReleaseReportService);
+export class ReleaseReportListComponent {
+  private readonly service = inject(ReleaseReportService);
   private readonly lang = inject(LangService);
-  private readonly destroyRef = inject(DestroyRef);
+  private readonly words = inject(ReportWords);
+  protected readonly format = inject(LocalFormat);
 
-  readonly statuses = RELEASE_REPORT_STATUSES;
-  readonly sources = RELEASE_REPORT_SOURCES;
-  readonly dateFmt: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' };
-  readonly pageSize = 20;
+  protected readonly pageSize = PAGE_SIZE;
+  protected readonly turn = signal(0);
+  protected readonly page = signal(1);
+  protected readonly all = signal(false);
+  protected readonly reports = answerTo(() => ({ page: this.page(), withItems: !this.all(), turn: this.turn() }), ({ page, withItems }) => this.service.listReports({ withItems }, page, PAGE_SIZE));
+  protected readonly summary = answerTo(() => this.turn() + 1, () => this.service.summary());
+  /** `Conflict 2, Field deleted 1`: what waits, by kind. */
+  protected readonly byKind = computed(() => {
+    const kinds = Object.entries(this.summary.value()?.by_kind ?? {}).filter(([, count]) => count > 0);
+    return kinds.map(([kind, count]) => `${this.lang.translate(`releaseReport.kinds.${kind}`)}: ${this.format.number(count)}`).join(' · ');
+  });
 
-  readonly status = signal<ReleaseReportStatus | ''>('');
-  readonly source = signal<ReleaseReportSource | ''>('');
+  protected readonly columns = computed<DataColumn<ReleaseReport>[]>(() => {
+    const say = (key: string) => this.lang.translate(`releaseReport.${key}`);
+    return [
+      { key: 'release', label: say('release'), value: one => this.words.release(one.release), note: one => this.from(one.release), link: one => ['/xrm/admin/release-reports', one.id], sortable: false },
+      { key: 'items_open', label: say('waiting'), kind: 'status', value: one => one.status === 'building' ? say('building') : one.items_open ? this.format.number(one.items_open) : one.items_total ? say('decidedAll') : say('nothing'),
+        tone: one => one.status === 'building' ? 'info' : one.items_open ? 'warning' : one.items_total ? 'good' : 'neutral', sortable: false },
+      { key: 'source', label: say('by'), value: one => say(`source.${one.source}`), sortable: false, wideOnly: true },
+      { key: 'created_at', label: say('applied'), kind: 'moment', sortable: false },
+    ];
+  });
 
-  readonly summary = signal<ReleaseReportSummary | null>(null);
-  readonly reports = signal<ReleaseReport[]>([]);
-  readonly total = signal(0);
-  readonly page = signal(1);
-  readonly loading = signal(true);
-  readonly error = signal<string | null>(null);
-
-  readonly pages = computed(() => Math.max(1, Math.ceil(this.total() / this.pageSize)));
-  readonly hasPrevious = computed(() => this.page() > 1);
-  readonly hasNext = computed(() => this.page() < this.pages());
-
-  ngOnInit(): void {
-    this.loadSummary();
-    this.load();
-  }
-
-  apply(): void {
-    this.page.set(1);
-    this.load();
-  }
-
-  reset(): void {
-    this.status.set('');
-    this.source.set('');
-    this.apply();
-  }
-
-  refresh(): void {
-    this.loadSummary();
-    this.load();
-  }
-
-  previous(): void {
-    if (!this.hasPrevious() || this.loading()) return;
-    this.page.update(p => p - 1);
-    this.load();
-  }
-
-  next(): void {
-    if (!this.hasNext() || this.loading()) return;
-    this.page.update(p => p + 1);
-    this.load();
-  }
-
-  statusKey(status: string): string { return `releaseReport.status.${status}`; }
-  sourceKey(source: string): string { return `releaseReport.source.${source}`; }
-
-  /** Open items by kind, for the summary line (kinds with none are left out). */
-  readonly byKind = computed(() =>
-    Object.entries(this.summary()?.by_kind ?? {})
-      .filter(([, n]) => n > 0)
-      .map(([kind, count]) => ({ kind, count })));
-
-  private loadSummary(): void {
-    this.svc.summary().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: s => this.summary.set(s),
-      // The summary is a convenience: the list below still loads and says
-      // what went wrong if the server is unreachable.
-      error: () => this.summary.set(null),
-    });
-  }
-
-  private load(): void {
-    this.loading.set(true);
-    this.error.set(null);
-    const filter = { status: this.status() || undefined, source: this.source() || undefined };
-    this.svc.listReports(filter, this.page(), this.pageSize)
-      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-        next: res => {
-          this.reports.set(res.items);
-          this.total.set(res.total);
-          this.loading.set(false);
-        },
-        error: (err: ApiError) => {
-          this.error.set(structureErrorText(this.lang, err));
-          this.loading.set(false);
-        },
-      });
+  /** `Fulfilment · 0.1.2`: the app a release came from and the version of Attome. */
+  private from(release: string): string {
+    const { version, changes } = changesOf(release);
+    const scopes = [...new Set(changes.map(change => change.scope).filter(Boolean))].map(scope => appName(scope, this.lang));
+    return [scopes.length ? this.format.list(scopes) : '', version].filter(Boolean).join(' · ');
   }
 }

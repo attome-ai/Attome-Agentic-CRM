@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { AuthService, LangService, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ApiError, AuthService, LangService, TranslatePipe } from '@attome/base';
+import { CellDirective, DataColumn, DataTableComponent, PageHeaderComponent, RowActionsDirective } from '@attome/base/ui';
 import { EntityService } from '@attome/xrm/core/entity/data';
+import { RecordNameComponent, RecordNames } from '@attome/xrm/core/shipped-names';
 import { FOLLOW_ENTITY } from './follow-button.component';
 
 /** One record the person follows. */
@@ -23,55 +24,49 @@ const MAX_FOLLOWS = 200;
   selector: 'xrm-following-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, RouterLink],
-  styleUrls: ['./follow-button.component.css'],
+  imports: [CellDirective, DataTableComponent, PageHeaderComponent, RecordNameComponent, RowActionsDirective, TranslatePipe],
   template: `
-    <section class="fl-page" [attr.aria-label]="'follow.listTitle' | translate">
-      <h1 class="fl-title">{{ 'follow.listTitle' | translate }}</h1>
-      @if (error(); as message) {
-        <p class="fb-error" role="alert">{{ message }}</p>
-      } @else if (!loaded()) {
-        <p role="status">{{ 'follow.loading' | translate }}</p>
-      } @else if (rows().length === 0) {
-        <p data-testid="following-empty">{{ 'follow.empty' | translate }}</p>
-      } @else {
-        <ul class="fl-list">
-          @for (row of rows(); track row.followId) {
-            <li class="fl-row" data-testid="following-row">
-              <a [routerLink]="['/xrm/entity', row.entity, 'form']" [queryParams]="{ id: row.recordId }">{{ row.entity }} · {{ row.recordId }}</a>
-              <button type="button" class="fb-btn" (click)="unfollow(row)"
-                      [attr.aria-label]="'follow.unfollowHint' | translate">
-                <i class="las la-bell-slash" aria-hidden="true"></i>
-                {{ 'follow.unfollow' | translate }}
-              </button>
-            </li>
-          }
-        </ul>
+    <div class="page-stack">
+      <base-page-header [heading]="'follow.listTitle' | translate" [lead]="'follow.listLead' | translate" />
+      @if (failed(); as message) {
+        <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
       }
-    </section>
+      <base-data-table [columns]="columns()" [rows]="rows()" [loading]="!loaded()" [error]="error()" [label]="'follow.listTitle' | translate" rowKey="followId"
+                       [emptyHeading]="'follow.empty' | translate" [emptyText]="'follow.emptyText' | translate" testId="following" (retry)="load()">
+        <ng-template [baseCell]="rows()" column="name" let-row><xrm-record-name [entity]="row.entity" [id]="row.recordId" link /></ng-template>
+        <ng-template [baseRowActions]="rows()" let-row>
+          <button type="button" class="btn btn-sm" [attr.title]="'follow.unfollowHint' | translate" (click)="unfollow(row)">{{ 'follow.unfollow' | translate }}</button>
+        </ng-template>
+      </base-data-table>
+    </div>
   `,
-  styles: [`
-    .fl-page { padding-block: 24px; padding-inline: 24px; display: grid; gap: 16px; }
-    .fl-title { margin: 0; font-size: 20px; }
-    .fl-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-    .fl-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  `],
 })
 export class FollowingListComponent implements OnInit {
   private readonly entities = inject(EntityService);
-  private readonly auth     = inject(AuthService);
-  private readonly lang     = inject(LangService);
+  private readonly auth = inject(AuthService);
+  private readonly lang = inject(LangService);
+  private readonly names = inject(RecordNames);
 
-  readonly rows   = signal<FollowedRecord[]>([]);
+  readonly rows = signal<FollowedRecord[]>([]);
   readonly loaded = signal(false);
-  readonly error  = signal<string | null>(null);
+  /** Why the list could not be loaded. */
+  readonly error = signal<string | null>(null);
+  /** Why a record is still followed. */
+  readonly failed = signal('');
 
-  ngOnInit(): void {
+  readonly columns = computed<DataColumn<FollowedRecord>[]>(() => [
+    { key: 'name', label: this.lang.translate('follow.record'), value: row => this.names.record(row.entity, row.recordId) ?? '' },
+    { key: 'entity', label: this.lang.translate('follow.type'), value: row => this.names.type(row.entity)?.name ?? '' },
+    { key: 'since', label: this.lang.translate('follow.since'), kind: 'day', wideOnly: true },
+  ]);
+
+  ngOnInit(): void { this.load(); }
+
+  load(): void {
     const user = this.auth.userId();
-    if (!user) {
-      this.loaded.set(true);
-      return;
-    }
+    this.error.set(null);
+    this.loaded.set(!user);
+    if (!user) return;
     this.entities.list(FOLLOW_ENTITY, {
       filters: [{ field: 'user_id', op: 'eq', value: user }],
       sorts: [{ field: 'created_at', dir: 'desc' }],
@@ -86,14 +81,15 @@ export class FollowingListComponent implements OnInit {
         })));
         this.loaded.set(true);
       },
-      error: () => this.error.set(this.lang.translate('follow.error.failed')),
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loaded.set(true); },
     });
   }
 
   unfollow(row: FollowedRecord): void {
+    this.failed.set('');
     this.entities.delete(FOLLOW_ENTITY, row.followId).subscribe({
       next: () => this.rows.update(rows => rows.filter(r => r.followId !== row.followId)),
-      error: () => this.error.set(this.lang.translate('follow.error.failed')),
+      error: (e: ApiError) => this.failed.set(this.lang.errorText(e)),
     });
   }
 }

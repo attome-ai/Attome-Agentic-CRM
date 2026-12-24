@@ -42,7 +42,7 @@ export function valueText(value: unknown): string {
         <button type="submit" [disabled]="busy() || !transcriptRef.trim()">{{ 'aiMeeting.notes.make' | translate }}</button>
       </form>
       @if (queued()) { <p class="amn-muted" role="status" data-notes-queued>{{ 'aiMeeting.notes.queued' | translate }}</p> }
-      @if (error(); as message) { <p class="amn-error" role="alert">{{ message }}</p> }
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
 
       @if (notes(); as n) {
         <div class="amn-body" [attr.dir]="dir(n.language)" [attr.lang]="n.language">
@@ -89,7 +89,7 @@ export function valueText(value: unknown): string {
         @if (confirmed(n)) {
           <p class="amn-muted" data-notes-confirmed>{{ 'aiMeeting.notes.confirmed' | translate }}</p>
         } @else {
-          <button type="button" class="amn-confirm" (click)="confirm()" [disabled]="busy()">
+          <button type="button" class="btn-primary btn-sm" (click)="confirm()" [disabled]="busy()">
             {{ 'aiMeeting.notes.confirm' | translate }}
           </button>
         }
@@ -100,8 +100,8 @@ export function valueText(value: unknown): string {
   styles: [`
     :host { display: block; }
     .amn { display: flex; flex-direction: column; gap: 0.5rem; }
-    .amn h3 { margin-block: 0; font-size: 1rem; }
-    .amn h4 { margin-block: 0.5rem 0.25rem; font-size: 0.875rem; }
+    .amn h3 { margin-block: 0; font-size: var(--text-section); }
+    .amn h4 { margin-block: 0.5rem 0.25rem; font-size: var(--text-body); }
     .amn-ask { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; }
     .amn-ask label { display: flex; flex-direction: column; gap: 0.25rem; flex: 1 1 16rem; }
     .amn-body { text-align: start; }
@@ -110,8 +110,7 @@ export function valueText(value: unknown): string {
     .amn-checks label { display: flex; flex-wrap: wrap; gap: 0.375rem; align-items: baseline; }
     .amn-quote { margin-block: 0.25rem 0; margin-inline: 1.5rem 0; padding-inline-start: 0.5rem;
       border-inline-start: 2px solid var(--color-border); color: var(--color-text-secondary); }
-    .amn-confirm { align-self: flex-start; }
-    .amn-muted { color: var(--color-text-secondary); font-size: 0.8125rem; }
+    .amn-muted { color: var(--color-text-secondary); font-size: var(--text-label); }
     .amn-error { color: var(--color-danger); }
   `],
 })

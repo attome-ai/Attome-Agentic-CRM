@@ -1,198 +1,199 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { ApiError, SdkService, TranslatePipe } from '@attome/base';
-import { forkJoin } from 'rxjs';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { type ApiError, LangService, SdkService, TranslatePipe, UnsavedWork, newId } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
+import { CellDirective, type DataColumn, DataTableComponent, ModalComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
+import { designError } from '@attome/xrm/canvas';
+import { humanise } from '@attome/xrm/core/admin/data';
+import { AnyRecordPickerComponent, type RecordRef } from '@attome/xrm/core/entity/pickers';
+import { forkJoin, map, of, switchMap, tap } from 'rxjs';
 
-import { newId } from '../agent-designer/agent-designer.component';
-import { ModelCommand, ModelService } from '../model.service';
+import { ModelService } from '../model.service';
+import { type OverrideDraft, emptyOverride, overrideCommands, overrideFromDoc } from './override';
 
-/** One shipped prompt (`GET /api/v1/admin/ai/prompts`). */
+/** One prompt the product comes with (`GET /api/v1/admin/ai/prompts`). */
 export interface ShippedPrompt {
   action_id: string;
-  version:   string;
-  text:      string;
-}
-
-/** One editable section of an override. */
-export interface OverrideSection {
-  name: string;
+  version: string;
   text: string;
 }
 
-/** An override as the editor holds it. */
-export interface OverrideDraft {
-  /** The override object, once it exists. */
-  id:       string | null;
-  baseHash: string;
-  sections: OverrideSection[];
-  /** 1 to 100; 100 means everyone (no rollout written). */
-  share:    number;
-}
+/** A prompt's own texts, and whether they are in use. */
+interface Own extends OverrideDraft { used: boolean }
 
-export function emptyOverride(): OverrideDraft {
-  return { id: null, baseHash: '', sections: [{ name: 'custom', text: '' }], share: 100 };
-}
+interface PromptRow { id: string; name: string; version: string; state: 'own' | 'waiting' | 'shipped'; share: number }
 
-/** Reads an override document into the editor. */
-export function overrideFromDoc(id: string, hash: string, doc: unknown): OverrideDraft {
-  const d = (doc ?? {}) as Record<string, unknown>;
-  const sections = Array.isArray(d['sections'])
-    ? (d['sections'] as Record<string, unknown>[]).map(s => ({
-        name: typeof s['name'] === 'string' ? s['name'] : '',
-        text: typeof s['text'] === 'string' ? s['text'] : '',
-      }))
-    : [];
-  const rollout = (d['rollout'] ?? {}) as Record<string, unknown>;
-  return {
-    id, baseHash: hash,
-    sections: sections.length > 0 ? sections : emptyOverride().sections,
-    share: typeof rollout['share'] === 'number' ? rollout['share'] : 100,
-  };
-}
-
-/** The commands that make an override's document match the editor. */
-export function overrideCommands(prompt: string, draft: OverrideDraft): ModelCommand[] {
-  const sections = draft.sections
-    .map(s => ({ name: s.name.trim(), text: s.text }))
-    .filter(s => s.name !== '' && s.text.trim() !== '');
-  const commands: ModelCommand[] = [
-    { op: 'set', path: '/prompt', value: prompt },
-    { op: 'set', path: '/sections', value: sections },
-  ];
-  const share = Math.max(1, Math.min(100, Math.round(draft.share)));
-  if (share < 100) commands.push({ op: 'set', path: '/rollout', value: { share } });
-  else if (draft.id) commands.push({ op: 'set', path: '/rollout', value: { share: 100 } });
-  return commands;
-}
+/** The one prompt the server can show as the model gets it, without asking the model. */
+const TRIED = 'record.summarize';
 
 /**
- * The prompt editor (roadmap N10-T4): every prompt the platform ships, the
- * administrator's override layered after its locked text (N10-T1) with a
- * staged rollout share (N10-T3), and, for the record summary, a try-on that
- * shows exactly what the model would receive (N28-T3). Saving writes a
- * `prompt_override` draft; publishing makes it live. Logical CSS only.
+ * N10-T4: the instructions the product gives the AI model for each job, and
+ * the deployment's own texts that follow them. Saving puts the texts in use,
+ * for everybody or for a share of the people first.
  */
 @Component({
-  selector:        'xrm-prompt-editor',
-  standalone:      true,
+  selector: 'xrm-prompt-editor',
+  standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:         [TranslatePipe],
-  templateUrl:     './prompt-editor.component.html',
-  styleUrls:       ['./prompt-editor.component.css'],
+  imports: [AnyRecordPickerComponent, CellDirective, DataTableComponent, ModalComponent, PageHeaderComponent, StatusComponent, TranslatePipe],
+  templateUrl: './prompt-editor.component.html',
+  styles: `
+    pre { max-block-size: 20rem; margin: .5rem 0 0; padding: .75rem; overflow: auto; border-radius: var(--radius); background: var(--color-surface-muted); font: inherit; font-size: var(--text-label); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .share { max-inline-size: 7rem; }
+    .section-header { margin: 0; }
+  `,
 })
-export class PromptEditorComponent implements OnInit {
+export class PromptEditorComponent {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
   private readonly model = inject(ModelService);
+  private readonly dialog = inject(DialogService);
 
-  readonly prompts  = signal<ShippedPrompt[]>([]);
-  /** Existing overrides by the prompt (action id) they change. */
-  readonly overrides = signal<Record<string, { id: string; hash: string; doc: unknown }>>({});
-  readonly selected = signal<ShippedPrompt | null>(null);
-  readonly draft    = signal<OverrideDraft>(emptyOverride());
-  readonly status   = signal<'saved' | 'published' | null>(null);
-  readonly error    = signal<string | null>(null);
-  readonly busy     = signal(false);
-  readonly previewEntity = signal('');
-  readonly previewRecord = signal('');
-  readonly preview  = signal<{ role: string; content: string }[]>([]);
+  readonly prompts = signal<readonly ShippedPrompt[] | null>(null);
+  readonly error = signal<string | null>(null);
+  /** The deployment's own texts, by the prompt they follow. */
+  readonly own = signal<Readonly<Record<string, Own>>>({});
+  readonly rows = computed<PromptRow[] | null>(() => this.prompts()?.map(prompt => {
+    const own = this.own()[prompt.action_id];
+    return {
+      id: prompt.action_id, name: this.nameOf(prompt.action_id), version: prompt.version, share: own?.share ?? 100,
+      state: !own ? 'shipped' : !own.used ? 'waiting' : own.sections.length ? 'own' : 'shipped',
+    };
+  }) ?? null);
+  readonly columns = computed<DataColumn<PromptRow>[]>(() => [
+    { key: 'name', label: this.lang.translate('promptEditor.job') },
+    { key: 'state', label: this.lang.translate('promptEditor.texts'), sortable: false },
+    { key: 'version', label: this.lang.translate('promptEditor.version'), kind: 'code', wideOnly: true },
+  ]);
 
-  readonly canPreview = computed(() => this.selected()?.action_id === 'record.summarize');
+  readonly open = signal<ShippedPrompt | null>(null);
+  readonly draft = signal<OverrideDraft>(emptyOverride());
+  private readonly before = signal('');
+  readonly changed = computed(() => this.open() !== null && JSON.stringify(this.draft()) !== this.before());
+  /** Its texts are kept, but not in use. */
+  readonly waiting = computed(() => this.own()[this.open()?.action_id ?? '']?.used === false);
+  readonly saving = signal(false);
+  readonly problem = signal<string | null>(null);
+  readonly done = signal<string | null>(null);
 
-  ngOnInit(): void {
-    this.sdk.get<{ items: ShippedPrompt[] }>('/api/v1/admin/ai/prompts').subscribe({
-      next: r => this.prompts.set(r.items ?? []),
-      error: (e: ApiError) => this.error.set(e.message),
-    });
-    this.loadOverrides();
+  readonly canTry = computed(() => this.open()?.action_id === TRIED);
+  readonly record = signal<RecordRef | null>(null);
+  readonly trying = signal(false);
+  readonly preview = signal<readonly { role: string; content: string }[]>([]);
+
+  constructor() {
+    inject(UnsavedWork).watch(() => this.changed());
+    this.load();
   }
 
-  loadOverrides(): void {
-    this.model.objects('prompt_override', 1).subscribe({
-      next: page => {
-        const items = page.items ?? [];
-        if (items.length === 0) { this.overrides.set({}); return; }
-        forkJoin(items.map(o => this.model.object('prompt_override', o.id))).subscribe({
-          next: versions => {
-            const map: Record<string, { id: string; hash: string; doc: unknown }> = {};
-            for (const v of versions) {
-              const prompt = (v.doc as Record<string, unknown> | null)?.['prompt'];
-              if (typeof prompt === 'string') map[prompt] = { id: v.id, hash: v.content_hash, doc: v.doc };
-            }
-            this.overrides.set(map);
-          },
-          error: (e: ApiError) => this.error.set(e.message),
-        });
+  load(): void {
+    this.error.set(null);
+    forkJoin({
+      prompts: this.sdk.get<{ items: ShippedPrompt[] }>('/api/v1/admin/ai/prompts').pipe(map(page => page.items)),
+      own: this.model.all('prompt_override').pipe(switchMap(all => all.length
+        ? forkJoin(all.map(one => this.model.object('prompt_override', one.id).pipe(map(object => ({ object, used: object.state === 'published' })))))
+        : of([]))),
+    }).subscribe({
+      next: ({ prompts, own }) => {
+        this.own.set(Object.fromEntries(own.flatMap(({ object, used }) => {
+          const prompt = (object.doc as { prompt?: unknown } | null)?.prompt;
+          return typeof prompt === 'string' ? [[prompt, { ...overrideFromDoc(object.id, object.content_hash, object.doc), used }] as const] : [];
+        })));
+        this.prompts.set(prompts);
       },
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
-  select(prompt: ShippedPrompt): void {
-    this.selected.set(prompt);
-    this.status.set(null);
+  /** What a prompt is for, in words. */
+  protected nameOf(prompt: string): string {
+    if (!prompt) return '';
+    const key = `promptEditor.names.${prompt}`;
+    const name = this.lang.translate(key);
+    return name === key ? humanise(prompt) : name;
+  }
+
+  show(id: string): void {
+    const own = this.own()[id];
+    this.open.set(this.prompts()?.find(prompt => prompt.action_id === id) ?? null);
+    this.take(own ? { id: own.id, baseHash: own.baseHash, sections: own.sections, share: own.share } : emptyOverride());
+    this.problem.set(null);
+    this.done.set(null);
+    this.record.set(null);
     this.preview.set([]);
-    const existing = this.overrides()[prompt.action_id];
-    this.draft.set(existing ? overrideFromDoc(existing.id, existing.hash, existing.doc) : emptyOverride());
   }
 
-  setSection(index: number, patch: Partial<OverrideSection>): void {
-    this.draft.update(d => ({
-      ...d,
-      sections: d.sections.map((s, i) => (i === index ? { ...s, ...patch } : s)),
-    }));
+  private take(draft: OverrideDraft): void {
+    this.draft.set(draft);
+    this.before.set(JSON.stringify(draft));
   }
 
-  addSection(): void {
-    this.draft.update(d => ({ ...d, sections: [...d.sections, { name: '', text: '' }] }));
+  async close(): Promise<void> {
+    const leave = !this.changed() || await this.dialog.confirm({
+      title: this.lang.translate('xrmForm.unsaved'), message: this.lang.translate('xrmForm.unsavedText'),
+      confirmText: this.lang.translate('xrmForm.leave'), cancelText: this.lang.translate('xrmForm.stay'), variant: 'warning',
+    });
+    if (leave) this.open.set(null);
   }
 
-  setShare(value: string): void {
-    const n = Number.parseInt(value, 10);
-    this.draft.update(d => ({ ...d, share: Number.isFinite(n) ? n : 100 }));
+  add(): void {
+    const taken = new Set(this.draft().sections.map(one => one.name));
+    let n = taken.size + 1;
+    const name = (): string => this.lang.translate('promptEditor.text', { n });
+    while (taken.has(name())) n++;
+    this.draft.update(draft => ({ ...draft, sections: [...draft.sections, { name: name(), text: '' }] }));
+  }
+
+  write(index: number, text: string): void {
+    this.draft.update(draft => ({ ...draft, sections: draft.sections.map((one, at) => (at === index ? { ...one, text } : one)) }));
+  }
+
+  remove(index: number): void {
+    this.draft.update(draft => ({ ...draft, sections: draft.sections.filter((_, at) => at !== index) }));
+  }
+
+  setShare(share: number): void {
+    if (Number.isFinite(share)) this.draft.update(draft => ({ ...draft, share }));
   }
 
   save(): void {
-    const prompt = this.selected();
-    if (!prompt) return;
-    const draft = this.draft();
-    const id = draft.id ?? newId();
-    this.busy.set(true);
-    this.error.set(null);
-    this.model.saveDraft(
-      'prompt_override', id, draft.baseHash,
-      draft.id ? null : `override ${prompt.action_id}`,
-      overrideCommands(prompt.action_id, draft),
+    const prompt = this.open();
+    if (!prompt || this.saving()) return;
+    const id = this.draft().id ?? newId();
+    const sent = this.draft();
+    this.saving.set(true);
+    this.problem.set(null);
+    this.model.saveDraft('prompt_override', id, sent.baseHash, sent.id ? null : `override ${prompt.action_id}`, overrideCommands(prompt.action_id, sent)).pipe(
+      tap(saved => this.keep(prompt.action_id, { ...sent, id, baseHash: saved.content_hash, used: false })),
+      switchMap(() => this.model.publish('prompt_override', id)),
     ).subscribe({
-      next: saved => {
-        this.busy.set(false);
-        this.draft.set({ ...draft, id, baseHash: saved.content_hash });
-        this.status.set('saved');
+      next: () => {
+        this.saving.set(false);
+        this.own.update(own => ({ ...own, [prompt.action_id]: { ...own[prompt.action_id], used: true } }));
+        this.done.set(this.nameOf(prompt.action_id));
+        this.open.set(null);
       },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => {
+        this.saving.set(false);
+        this.problem.set(designError(this.lang, e));
+      },
     });
   }
 
-  publish(): void {
-    const id = this.draft().id;
-    if (!id) return;
-    this.busy.set(true);
-    this.model.publish('prompt_override', id).subscribe({
-      next: () => { this.busy.set(false); this.status.set('published'); this.loadOverrides(); },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
-    });
+  /** The texts are kept: a publish that fails after this leaves them, and the next save starts from them. */
+  private keep(prompt: string, own: Own): void {
+    this.own.update(all => ({ ...all, [prompt]: own }));
+    this.take({ id: own.id, baseHash: own.baseHash, sections: own.sections, share: own.share });
   }
 
-  /** Shows what the model would receive for one record (published override included). */
   tryOn(): void {
-    const entity = this.previewEntity().trim();
-    const record = this.previewRecord().trim();
-    if (!entity || !record) return;
+    const record = this.record();
+    if (!record) return;
+    this.trying.set(true);
+    this.problem.set(null);
     this.preview.set([]);
-    this.sdk.post<{ messages: { role: string; content: string }[] }>(
-      '/api/v1/admin/ai/preview/summary',
-      { body: { entity, record_id: record } },
-    ).subscribe({
-      next: r => this.preview.set(r.messages ?? []),
-      error: (e: ApiError) => this.error.set(e.message),
+    this.sdk.post<{ messages: { role: string; content: string }[] }>('/api/v1/admin/ai/preview/summary', { body: { entity: record.entity, record_id: record.id } }).subscribe({
+      next: answer => { this.trying.set(false); this.preview.set(answer.messages); },
+      error: (e: ApiError) => { this.trying.set(false); this.problem.set(this.lang.errorText(e)); },
     });
   }
 }

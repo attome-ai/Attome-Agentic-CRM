@@ -3189,7 +3189,8 @@ async fn emailed_token(fx: &Fx, email: &str, page: &str) -> Option<String> {
          ORDER BY run_at DESC",
     )
     .bind(format!("%{email}%"))
-    .bind(format!("%/{page}?token=%"))
+    // regression: the links named `/{keyword}/…`, an address no page answers.
+    .bind(format!("%/p/%/{page}?token=%"))
     .fetch_all(&fx.base.db)
     .await
     .unwrap();
@@ -3792,6 +3793,19 @@ async fn p5_metadata_is_built_from_the_callers_plan() {
     assert_eq!(stamp["writable"], false, "the engine stamps it");
     assert!(stamp["lookup_entity"].is_null(), "{stamp}");
 
+    // regression: a portal named its fields in English to an Arabic reader.
+    let (status, arabic) = as_user(
+        &w,
+        &w.a1,
+        "GET",
+        &format!("{base}/{}?locale=ar-SA", w.case),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{arabic}");
+    assert_eq!(field(&arabic, "title")["label"], "العنوان");
+
     // Unreachable and missing look the same (C4).
     let (s1, staff) = as_user(
         &w,
@@ -3831,6 +3845,149 @@ async fn p5_metadata_is_built_from_the_callers_plan() {
     assert_eq!(
         as_user(&w, &w.b1, "GET", &base, None, None).await.0,
         StatusCode::UNAUTHORIZED
+    );
+}
+
+/// regression: a portal read an amount but not the currency it is in, so its
+/// pages could only guess one.
+#[tokio::test]
+async fn p5_an_amount_is_read_with_its_currency() {
+    let w = skip_if_no_db!(world().await);
+    let case_id = entity_id(&w.fx, &w.case).await;
+    for body in [
+        json!({"logicalname": "fee", "name": "Fee", "field_type": "currency"}),
+        json!({"logicalname": "cost", "name": "Cost", "field_type": "currency"}),
+    ] {
+        add_field(&w.fx, case_id, body).await;
+    }
+    let registry = attome_core::build_registry(&w.fx.base.db).await.unwrap();
+    w.fx.xrm.entities.swap(registry);
+    admin(
+        &w.fx,
+        "PUT",
+        &format!(
+            "/api/v1/admin/webportals/{}/roles/{}/grants/{}",
+            w.a.id, w.role_mine_a, w.case
+        ),
+        Some(json!({
+            "can_read": true,
+            "conditions": [{"field": "portal_user_ref", "operator": "eq", "value_ref": "@portal_user.id"}],
+            "fields": [{"field": "title", "can_read": true}, {"field": "fee", "can_read": true}],
+        })),
+    )
+    .await;
+    let case = admin(
+        &w.fx,
+        "POST",
+        &format!("/api/v1/{}", w.case),
+        Some(json!({
+            "title": "Repair",
+            "portal_user_ref": w.a1.user,
+            "fee": 120.5,
+            "fee_currency": "KWD",
+            "cost": 80,
+            "cost_currency": "KWD",
+        })),
+    )
+    .await;
+
+    let uri = format!("{}/{}", records(&w.a, &w.case), id_of(&case));
+    let (status, record) = as_user(&w, &w.a1, "GET", &uri, None, None).await;
+    assert_eq!(status, StatusCode::OK, "{record}");
+    assert_eq!(record["data"]["fee"], 120.5, "{record}");
+    assert_eq!(record["data"]["fee_currency"], "KWD", "{record}");
+    // negative: an amount outside the grant shows neither itself nor its currency.
+    assert!(record["data"].get("cost").is_none(), "{record}");
+    assert!(record["data"].get("cost_currency").is_none(), "{record}");
+}
+
+/// Publishes a page for `audience` whose list shows the records of `entity`.
+async fn publish_page(w: &World, audience: &str, entity: Option<&str>) -> String {
+    let id = Uuid::now_v7();
+    let name = format!("{audience}-{}", short());
+    let list =
+        entity.map(|entity| json!({"id": "l", "type": "list", "binding": {"entity": entity}}));
+    let doc = json!({
+        "page_type": "portal",
+        "audience": audience,
+        "title_en": name,
+        "root": {"id": "main", "type": "container", "children": list.into_iter().collect::<Vec<_>>()},
+    });
+    sqlx::query(
+        "INSERT INTO metadata_object (id, kind, name, owner_layer) VALUES ($1, 'page', $2, 'customer')",
+    )
+    .bind(id)
+    .bind(&name)
+    .execute(&w.fx.base.db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO metadata_object_version \
+             (object_id, version_no, kind_schema_version, doc, content_hash, state) \
+         VALUES ($1, 1, 1, $2, $3, 'published')",
+    )
+    .bind(id)
+    .bind(doc)
+    .bind(id.to_string())
+    .execute(&w.fx.base.db)
+    .await
+    .unwrap();
+    name
+}
+
+/// regression: nobody could open a page published for everybody without an
+/// account, and a portal listed pages whose records its reader may not see.
+#[tokio::test]
+async fn p5_pages_open_for_whom_they_are() {
+    let w = skip_if_no_db!(world().await);
+    let everybody = publish_page(&w, "public", None).await;
+    let theirs = publish_page(&w, "portal", Some(&w.case)).await;
+    let hidden = publish_page(&w, "portal", Some(&w.company)).await;
+    let staff = publish_page(&w, "internal", None).await;
+    let pages = format!("/{}/api/v1/pages", w.a.keyword);
+    let names = |list: &Value| -> Vec<String> {
+        list["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|page| page["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    // A guest sees and opens the page for everybody.
+    let (status, _, text) = send(&w.fx, portal_req("GET", &pages, &[], None)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let listed = names(&serde_json::from_str(&text).unwrap());
+    assert!(listed.contains(&everybody), "{listed:?}");
+    assert!(!listed.contains(&theirs), "{listed:?}");
+    let as_guest = |name: &str| portal_req("GET", &format!("{pages}/{name}"), &[], None);
+    assert_eq!(send(&w.fx, as_guest(&everybody)).await.0, StatusCode::OK);
+    // negative: any other name is the same answer, so none is given away.
+    for name in [theirs.as_str(), staff.as_str(), "no-such-page"] {
+        assert_eq!(
+            send(&w.fx, as_guest(name)).await.0,
+            StatusCode::UNAUTHORIZED,
+            "{name}"
+        );
+    }
+
+    // The role of `a3` reads cases and no companies.
+    let (status, list) = as_user(&w, &w.a3, "GET", &pages, None, None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let listed = names(&list);
+    assert!(
+        listed.contains(&everybody) && listed.contains(&theirs),
+        "{listed:?}"
+    );
+    assert!(
+        !listed.contains(&hidden) && !listed.contains(&staff),
+        "{listed:?}"
+    );
+    assert_eq!(
+        as_user(&w, &w.a3, "GET", &format!("{pages}/{staff}"), None, None)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
     );
 }
 
@@ -3900,6 +4057,9 @@ async fn p11_patch_me_edits_only_the_policy_fields() {
     let (_, before) = as_user(&w, &w.a1, "GET", &me, None, None).await;
     let rv = before["row_version"].as_i64().unwrap();
     assert_eq!(before["profile"], json!({"phone": null}), "{before}");
+    // regression: a person's own profile named its fields by their code.
+    assert_eq!(field(&before, "phone")["label"], "Phone", "{before}");
+    assert_eq!(field(&before, "phone")["writable"], true, "{before}");
     assert_eq!(
         as_user(&w, &w.a1, "PATCH", &me, Some(json!({"phone": "1"})), None)
             .await

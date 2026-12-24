@@ -10,7 +10,7 @@
       <input type="text" data-entity [value]="entityInput()" (input)="entityInput.set(valueOf($event))"
              (keydown.enter)="loadEntity()" />
     </label>
-    <button type="button" class="btn btn-secondary" data-load (click)="loadEntity()">{{ 'reportBuilder.load' | translate }}</button>
+    <button type="button" class="btn" data-load (click)="loadEntity()">{{ 'reportBuilder.load' | translate }}</button>
   </div>
   @if (schemaError()) {
     <p class="rb-error" role="alert">{{ schemaError() }}</p>
@@ -280,7 +280,7 @@
           <span>{{ 'reportBuilder.reportName' | translate }}</span>
           <input type="text" maxlength="200" data-report-name [value]="reportName()" (input)="reportName.set(valueOf($event))" />
         </label>
-        <button type="button" class="btn btn-secondary" data-save-report [disabled]="!canRun() || !reportName().trim() || running()"
+        <button type="button" class="btn" data-save-report [disabled]="!canRun() || !reportName().trim() || running()"
                 (click)="saveReport()">{{ 'reportBuilder.saveReport' | translate }}</button>
         @if (savedId()) { <span class="rb-note" role="status" data-saved-report>{{ 'reportBuilder.savedReport' | translate }}</span> }
       </div>
@@ -300,7 +300,7 @@
             <li class="rb-note">{{ 'reportBuilder.noPrincipals' | translate }}</li>
           }
         </ul>
-        <button type="button" class="btn btn-secondary" data-apply-shares (click)="applyShares()">{{ 'reportBuilder.applyShares' | translate }}</button>
+        <button type="button" class="btn" data-apply-shares (click)="applyShares()">{{ 'reportBuilder.applyShares' | translate }}</button>
         @if (shareNotice()) { <p class="rb-note" role="status">{{ shareNotice() }}</p> }
       }
     </section>

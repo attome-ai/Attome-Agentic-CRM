@@ -32,7 +32,7 @@ export const VERTICAL_ENTITY_MODULES: readonly VerticalEntityModule[] = [
       'counterparty_match_proposal',
     ],
   },
-  { load: () => import('@attome/xrm/verticals/crm'), register: 'registerCrmEntityForms', entities: ['account', 'contact', 'opportunity'] },
+  { load: () => import('@attome/xrm/verticals/crm'), register: 'registerCrmEntityForms', entities: ['account', 'contact', 'opportunity', 'lead'] },
   { load: () => import('@attome/xrm/verticals/finance'), register: 'registerFinanceEntityForms', entities: ['invoice'] },
   { load: () => import('@attome/xrm/verticals/billing'), register: 'registerBillingEntityForms', entities: ['region_tax_rate'] },
   {

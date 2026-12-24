@@ -1,4 +1,5 @@
-import { ChartBucket, ChartCategory, ChartSeries, SLICE_COLORS } from '../dashboard-chart/dashboard-chart.component';
+import { REST_COLOR, chartColor, inkOn } from '../dashboard-chart/chart-colors';
+import type { ChartBucket, ChartCategory, ChartSeries } from '../dashboard-chart/dashboard-chart.component';
 
 /**
  * One adapter per chart type drawn by ECharts (P6). An adapter turns the
@@ -13,6 +14,9 @@ import { ChartBucket, ChartCategory, ChartSeries, SLICE_COLORS } from '../dashbo
  *
  * Tooltips are HTML: anything an adapter shows goes through `tip`, which
  * escapes it. Record names reach these charts as labels.
+ *
+ * Colours are written as `var(--x)`; `withColors` puts in what they stand for
+ * when the chart is drawn, so it follows the light and the dark look.
  */
 export type EChartKind =
   | 'stacked_bar' | 'combo' | 'waterfall' | 'treemap' | 'sunburst' | 'sankey' | 'radar' | 'polar'
@@ -26,6 +30,8 @@ export interface ChartLabels {
   mean: string;
   upperLimit: string;
   lowerLimit: string;
+  /** The threshold's name and number. */
+  limit: string;
 }
 
 export interface ChartInput {
@@ -37,7 +43,7 @@ export interface ChartInput {
   textColor: string;
   locale: string;
   labels: ChartLabels;
-  format: (value: number) => string;
+  format: (value: number, currency?: string | null) => string;
   compact: (value: number) => string;
 }
 
@@ -56,13 +62,18 @@ interface RenderApi {
   visual: (name: 'color') => string;
 }
 
-const GRID_LINE = 'rgba(128, 128, 128, 0.25)';
-const HEAT_LOW = 'rgba(139, 92, 246, 0.12)';
-const HEAT_HIGH = '#8b5cf6';
-const POSITIVE = '#34d399';
-const NEGATIVE = '#f87171';
-/** No correlation: the diverging scale's neutral middle. */
-const NEUTRAL = 'rgba(128, 128, 128, 0.15)';
+const CARD = 'var(--color-bg-alt)';
+const TEXT = 'var(--color-text-primary)';
+const QUIET = 'var(--color-text-secondary)';
+const GRID_LINE = 'var(--color-line)';
+const UP = 'var(--chart-up)';
+const DOWN = 'var(--chart-down)';
+/** Neither more nor less: the middle of a two-sided scale. */
+const NEUTRAL = 'var(--chart-mid)';
+/** Marks that touch are kept apart by a line in the card's colour. */
+const GAP = { borderColor: CARD, borderWidth: 1 };
+const BAR_WIDTH = 24;
+const DOT = 8;
 const BUBBLE_MIN = 6;
 const BUBBLE_MAX = 40;
 
@@ -75,17 +86,25 @@ export function tip(...lines: string[]): string {
   return lines.filter(Boolean).map(escapeHtml).join('<br/>');
 }
 
+function valueOf(input: ChartInput, bucket: ChartBucket): string {
+  return input.format(bucket.value, bucket.currency);
+}
+
 function pointTip(input: ChartInput, bucket: ChartBucket, seriesName: string): string {
-  return tip([bucket.label, seriesName].filter(Boolean).join(' · '), input.format(bucket.value));
+  return tip([bucket.label, seriesName].filter(Boolean).join(' · '), valueOf(input, bucket));
 }
 
 /** Tooltips read each item's own `tip`. */
 function base(input: ChartInput, rest: ChartOption): ChartOption {
   return {
+    color: Array.from({ length: 9 }, (_, i) => chartColor(i)),
     textStyle: { color: input.textColor, fontFamily: 'inherit' },
     tooltip: {
       trigger: 'item',
       confine: true,
+      backgroundColor: CARD,
+      borderColor: 'var(--color-border)',
+      textStyle: { color: TEXT, fontSize: 12 },
       extraCssText: input.rtl ? 'direction: rtl;' : '',
       formatter: (item: { data?: { tip?: string } }) => item.data?.tip ?? '',
     },
@@ -100,9 +119,11 @@ function point(input: ChartInput, bucket: ChartBucket | null, seriesName: string
 function categoryAxis(input: ChartInput): ChartOption {
   return {
     type: 'category',
-    data: input.categories.map(c => c.label),
+    data: input.categories.map(c => c.short ?? c.label),
     inverse: input.rtl,
     axisLabel: { hideOverlap: true, color: input.textColor },
+    axisLine: { lineStyle: { color: 'var(--color-border)' } },
+    axisTick: { show: false },
   };
 }
 
@@ -122,9 +143,25 @@ function plot(): ChartOption {
 function thresholdLine(input: ChartInput): ChartOption {
   return input.threshold === null ? {} : {
     markLine: {
-      silent: true, symbol: 'none', label: { show: false }, lineStyle: { color: NEGATIVE, type: 'dashed' },
+      silent: true,
+      symbol: 'none',
+      label: { color: input.textColor, position: 'insideEndTop', formatter: () => input.labels.limit },
+      lineStyle: { color: QUIET, type: [6, 4], width: 1.5 },
       data: [{ yAxis: input.threshold }],
     },
+  };
+}
+
+/** A bar with a round end; one that also hangs below zero stays square at both. */
+function barLook(s: ChartSeries): ChartOption {
+  const hangs = s.points.some(p => p !== null && p.value < 0);
+  return { barMaxWidth: BAR_WIDTH, itemStyle: { color: s.color, borderRadius: hangs ? 0 : [4, 4, 0, 0] } };
+}
+
+/** A line with a dot on each value, ringed in the card's colour. */
+function lineLook(color: string): ChartOption {
+  return {
+    symbol: 'circle', symbolSize: DOT, lineStyle: { color, width: 2 }, itemStyle: { color, borderColor: CARD, borderWidth: 2 },
   };
 }
 
@@ -137,7 +174,8 @@ function stackedBar(input: ChartInput): ChartOption {
     type: 'bar',
     name: s.name,
     stack: 'total',
-    itemStyle: { color: s.color },
+    barMaxWidth: BAR_WIDTH,
+    itemStyle: { color: s.color, ...GAP },
     data: s.points.map(p => point(input, p, s.name)),
     ...(i === 0 ? thresholdLine(input) : {}),
   })));
@@ -148,8 +186,7 @@ function combo(input: ChartInput): ChartOption {
   return cartesian(input, input.series.map((s, i) => ({
     type: i === 0 ? 'bar' : 'line',
     name: s.name,
-    itemStyle: { color: s.color },
-    lineStyle: { color: s.color },
+    ...(i === 0 ? barLook(s) : lineLook(s.color)),
     data: s.points.map(p => point(input, p, s.name)),
     ...(i === 0 ? thresholdLine(input) : {}),
   })));
@@ -171,7 +208,7 @@ export function waterfallSteps(series: ChartSeries): WaterfallStep[] {
 function waterfallRect(_: unknown, api: RenderApi): ChartOption {
   const [x, top] = api.coord([api.value(0), api.value(2)]);
   const [, bottom] = api.coord([api.value(0), api.value(1)]);
-  const width = api.size([1, 0])[0] * 0.6;
+  const width = Math.min(BAR_WIDTH, api.size([1, 0])[0] * 0.6);
   return {
     type: 'rect',
     shape: { x: x - width / 2, y: Math.min(top, bottom), width, height: Math.abs(bottom - top) },
@@ -189,7 +226,7 @@ function waterfall(input: ChartInput): ChartOption {
       value: [step.index, step.from, step.to],
       bucket: step.bucket,
       tip: step.bucket ? pointTip(input, step.bucket, first.name) : '',
-      itemStyle: { color: step.to < step.from ? NEGATIVE : POSITIVE },
+      itemStyle: { color: step.to < step.from ? DOWN : UP },
     })),
   }]);
 }
@@ -200,15 +237,19 @@ function tree(input: ChartInput): ChartOption[] {
   const leaf = (s: ChartSeries, i: number, name: string, color: string): ChartOption[] => {
     const bucket = s.points[i];
     if (!bucket || bucket.value <= 0) return [];
-    return [{ name, value: bucket.value, bucket, tip: pointTip(input, bucket, s.name), itemStyle: { color } }];
+    return [{
+      name, value: bucket.value, bucket, tip: pointTip(input, bucket, s.name),
+      itemStyle: { color, ...GAP }, label: { color: inkOn(color) },
+    }];
   };
   if (input.series.length === 1) {
     // One series has one colour, which would make every part look alike.
-    return input.categories.flatMap((c, i) => leaf(input.series[0], i, c.label, SLICE_COLORS[i % SLICE_COLORS.length]));
+    return input.categories.flatMap((c, i) => leaf(input.series[0], i, c.label, c.rest ? REST_COLOR : chartColor(i)));
   }
   return input.categories.flatMap((c, i) => {
     const children = input.series.flatMap(s => leaf(s, i, s.name, s.color));
-    return children.length ? [{ name: c.label, tip: tip(c.label), children }] : [];
+    // The inner ring only names the categories: grey, so that a colour means a series.
+    return children.length ? [{ name: c.label, tip: tip(c.label), itemStyle: { color: NEUTRAL, ...GAP }, label: { color: TEXT }, children }] : [];
   });
 }
 
@@ -225,7 +266,7 @@ function sunburst(input: ChartInput): ChartOption {
   return base(input, {
     series: [{
       type: 'sunburst', nodeClick: false, radius: ['12%', '92%'],
-      label: { color: input.textColor, minAngle: 12 }, data: tree(input),
+      label: { minAngle: 12 }, data: tree(input),
     }],
   });
 }
@@ -250,14 +291,17 @@ function sankey(input: ChartInput): ChartOption {
     }];
   }));
   const used = new Set(links.flatMap(l => [l.source, l.target]));
-  const node = (name: string, label: string) => ({ name, label: { formatter: () => label }, tip: tip(label) });
+  const node = (name: string, label: string, color: string) =>
+    ({ name, label: { formatter: () => label }, itemStyle: { color }, tip: tip(label) });
+  // A flow has the colour of what it comes from; where it ends is grey.
   const nodes = [
-    ...input.categories.map(c => node(from(c), c.label)),
-    ...input.series.map(s => node(to(s), s.name)),
+    ...input.categories.map((c, i) => node(from(c), c.label, c.rest ? REST_COLOR : chartColor(i))),
+    ...input.series.map(s => node(to(s), s.name, REST_COLOR)),
   ].filter(n => used.has(n.name));
   return base(input, {
     series: [{
       type: 'sankey', top: 8, bottom: 8, left: 8, right: 8, data: nodes, links,
+      lineStyle: { color: input.rtl ? 'target' : 'source', opacity: 0.35 },
       label: { color: input.textColor, position: input.rtl ? 'left' : 'right' },
     }],
   });
@@ -280,9 +324,9 @@ function radar(input: ChartInput): ChartOption {
         name: s.name,
         value: s.points.map(p => p?.value ?? 0),
         itemStyle: { color: s.color },
-        lineStyle: { color: s.color },
-        areaStyle: { color: s.color, opacity: 0.15 },
-        tip: tip(s.name, ...s.points.flatMap(p => p ? [`${p.label}: ${input.format(p.value)}`] : [])),
+        lineStyle: { color: s.color, width: 2 },
+        areaStyle: { color: s.color, opacity: 0.1 },
+        tip: tip(s.name, ...s.points.flatMap(p => p ? [`${p.label}: ${valueOf(input, p)}`] : [])),
       })),
     }],
   });
@@ -292,20 +336,20 @@ function polar(input: ChartInput): ChartOption {
   return base(input, {
     polar: { radius: ['8%', '85%'] },
     angleAxis: {
-      type: 'category', clockwise: !input.rtl, data: input.categories.map(c => c.label),
+      type: 'category', clockwise: !input.rtl, data: input.categories.map(c => c.short ?? c.label),
       axisLabel: { hideOverlap: true, color: input.textColor },
     },
     radiusAxis: { type: 'value', axisLabel: { show: false }, splitLine: { lineStyle: { color: GRID_LINE } } },
     series: input.series.map(s => ({
       type: 'bar', name: s.name, coordinateSystem: 'polar', stack: 'total',
-      itemStyle: { color: s.color }, data: s.points.map(p => point(input, p, s.name)),
+      itemStyle: { color: s.color, ...GAP }, data: s.points.map(p => point(input, p, s.name)),
     })),
   });
 }
 
 function heatScale(input: ChartInput): ChartOption {
   const all = input.series.flatMap(s => s.points.flatMap(p => p ? [p.value] : []));
-  return { show: false, min: Math.min(0, ...all), max: Math.max(1, ...all), inRange: { color: [HEAT_LOW, HEAT_HIGH] } };
+  return { show: false, min: Math.min(0, ...all), max: Math.max(1, ...all), inRange: { color: ['var(--chart-low)', 'var(--chart-high)'] } };
 }
 
 /** One row per series, one column per category. */
@@ -320,6 +364,7 @@ function heatmap(input: ChartInput): ChartOption {
     visualMap: heatScale(input),
     series: [{
       type: 'heatmap',
+      itemStyle: GAP,
       data: input.series.flatMap((s, y) => s.points.flatMap((bucket, x) => bucket
         ? [{ value: [x, y, bucket.value], bucket, tip: pointTip(input, bucket, s.name) }] : [])),
     }],
@@ -360,7 +405,7 @@ function calendarHeatmap(input: ChartInput): ChartOption {
       top: 24, bottom: 8, left: 32, right: 8,
       range: days.length ? [days[0].day, days[days.length - 1].day] : undefined,
       cellSize: ['auto', 'auto'],
-      itemStyle: { color: 'transparent', borderColor: GRID_LINE },
+      itemStyle: { color: 'transparent', borderColor: CARD },
       splitLine: { show: false },
       yearLabel: { show: false },
       monthLabel: { color: input.textColor, nameMap: monthNames(input.locale) },
@@ -390,15 +435,20 @@ export function paretoRows(series: ChartSeries): { bucket: ChartBucket; share: n
   });
 }
 
+/**
+ * Bars and running share stand on one scale: the left axis ends at the total,
+ * which is the 100% of the right one, so a height reads the same on both.
+ */
 function pareto(input: ChartInput): ChartOption {
   const first = input.series[0];
   const rows = paretoRows(first);
+  const total = rows.reduce((sum, r) => sum + r.bucket.value, 0);
   const name = input.labels.cumulativeShare;
   return base(input, {
     grid: plot(),
     xAxis: { ...categoryAxis(input), data: rows.map(r => r.bucket.label) },
     yAxis: [
-      valueAxis(input),
+      { ...valueAxis(input), min: 0, max: total || 1 },
       {
         ...valueAxis(input, 'end'), min: 0, max: 100, splitLine: { show: false },
         axisLabel: { color: input.textColor, formatter: '{value}%' },
@@ -406,12 +456,12 @@ function pareto(input: ChartInput): ChartOption {
     ],
     series: [
       {
-        type: 'bar', name: first.name, itemStyle: { color: first.color },
+        type: 'bar', name: first.name, ...barLook(first),
         data: rows.map(r => point(input, r.bucket, first.name)),
         ...thresholdLine(input),
       },
       {
-        type: 'line', name, yAxisIndex: 1, itemStyle: { color: POSITIVE }, lineStyle: { color: POSITIVE },
+        type: 'line', name, yAxisIndex: 1, ...lineLook(chartColor(1)),
         data: rows.map(r => ({ value: r.share, tip: tip(name, `${input.format(r.share)}%`) })),
       },
     ],
@@ -434,11 +484,11 @@ function control(input: ChartInput): ChartOption {
   const line = (name: string, yAxis: number, type: string) => ({
     name,
     yAxis,
-    lineStyle: { type, color: type === 'solid' ? input.textColor : NEGATIVE },
+    lineStyle: { type: type === 'solid' ? type : [6, 4], color: QUIET, width: type === 'solid' ? 1 : 1.5 },
     label: { formatter: () => `${name} ${input.compact(yAxis)}` },
   });
   const chart = cartesian(input, [{
-    type: 'line', name: first.name, itemStyle: { color: first.color }, lineStyle: { color: first.color },
+    type: 'line', name: first.name, ...lineLook(first.color),
     data: first.points.map(p => point(input, p, first.name)),
     markLine: {
       silent: true,
@@ -487,12 +537,12 @@ function scatterOption(input: ChartInput, count: number, size?: (buckets: ChartB
     series: [{
       type: 'scatter',
       clip: false,
-      itemStyle: { color: input.series[0].color },
+      itemStyle: { color: input.series[0].color, opacity: 0.85, borderColor: CARD, borderWidth: 1 },
       data: aligned(input, count).map(({ category, buckets }) => ({
         value: [buckets[0].value, buckets[1].value],
         bucket: buckets[0],
         symbolSize: size?.(buckets),
-        tip: tip(category.label, ...buckets.map((b, i) => `${names[i]}: ${input.format(b.value)}`)),
+        tip: tip(category.label, ...buckets.map((b, i) => `${names[i]}: ${valueOf(input, b)}`)),
       })),
     }],
   });
@@ -538,15 +588,15 @@ function rangeArea(input: ChartInput): ChartOption {
           api.coord([next.index, next.high]), api.coord([next.index, next.low]),
         ],
       },
-      style: { fill: high.color, opacity: 0.18 },
+      style: { fill: api.visual('color'), opacity: 0.12 },
     };
   };
   const edge = (s: ChartSeries): ChartOption => ({
-    type: 'line', name: s.name, itemStyle: { color: s.color }, lineStyle: { color: s.color },
+    type: 'line', name: s.name, ...lineLook(s.color),
     data: s.points.map(p => point(input, p, s.name)),
   });
   return cartesian(input, [
-    { type: 'custom', silent: true, renderItem: slice, data: band.map(b => [b.index, b.low, b.high]) },
+    { type: 'custom', silent: true, renderItem: slice, itemStyle: { color: high.color }, data: band.map(b => [b.index, b.low, b.high]) },
     edge(low),
     edge(high),
   ]);
@@ -580,7 +630,8 @@ function boxPlot(input: ChartInput): ChartOption {
   const color = input.series[2]?.color ?? input.series[0]?.color;
   return cartesian(input, [{
     type: 'boxplot',
-    itemStyle: { color: 'transparent', borderColor: color },
+    boxWidth: [7, BAR_WIDTH],
+    itemStyle: { color: 'transparent', borderColor: color, borderWidth: 2 },
     // A category with no box gets ECharts' empty values, fresh each time (ECharts
     // adds the category index to each array; a null item breaks the boxplot).
     data: input.categories.map((category, index) => {
@@ -589,7 +640,7 @@ function boxPlot(input: ChartInput): ChartOption {
       return {
         value: row.entries.map(e => e.bucket.value),
         bucket: row.entries[2].bucket,
-        tip: tip(category.label, ...row.entries.map(e => `${e.name}: ${input.format(e.bucket.value)}`)),
+        tip: tip(category.label, ...row.entries.map(e => `${e.name}: ${valueOf(input, e.bucket)}`)),
       };
     }),
   }]);
@@ -597,15 +648,15 @@ function boxPlot(input: ChartInput): ChartOption {
 
 /**
  * P6-T1: a candle per category from the first four series in order: open
- * (the `first` measure), close (`last`), low (`min`) and high (`max`). Up
- * candles take the positive colour, down ones the negative. A category
- * missing any of the four has no candle.
+ * (the `first` measure), close (`last`), low (`min`) and high (`max`). A
+ * category missing any of the four has no candle.
  */
 function candlestick(input: ChartInput): ChartOption {
   const four = input.series.slice(0, 4);
   return cartesian(input, [{
     type: 'candlestick',
-    itemStyle: { color: POSITIVE, color0: NEGATIVE, borderColor: POSITIVE, borderColor0: NEGATIVE },
+    barMaxWidth: BAR_WIDTH,
+    itemStyle: { color: UP, color0: DOWN, borderColor: UP, borderColor0: DOWN },
     data: input.categories.map((category, index) => {
       const points = four.map(s => s.points[index]);
       if (four.length < 4 || points.some(p => !p)) return ['-', '-', '-', '-'];
@@ -613,7 +664,7 @@ function candlestick(input: ChartInput): ChartOption {
       return {
         value: [open.value, close.value, low.value, high.value],
         bucket: close,
-        tip: tip(category.label, ...four.map((s, k) => `${s.name}: ${input.format(points[k]!.value)}`)),
+        tip: tip(category.label, ...four.map((s, k) => `${s.name}: ${valueOf(input, points[k]!)}`)),
       };
     }),
   }]);
@@ -660,6 +711,8 @@ export function correlationCells(series: ChartSeries[]): { fields: string[]; cel
 
 /** The most fields whose cells show their numbers; past it only the colour. */
 const CORRELATION_LABELS_UP_TO = 8;
+/** From here on a cell is coloured so strongly that its number needs the dark text in both looks. */
+const STRONG = 0.75;
 
 /**
  * P6-T1: the correlation matrix on a diverging scale from -1 (negative) through
@@ -675,17 +728,19 @@ function correlation(input: ChartInput): ChartOption {
     grid: plot(),
     xAxis: { type: 'category', data: fields, inverse: input.rtl, axisLabel: labels },
     yAxis: { type: 'category', data: fields, inverse: true, position: input.rtl ? 'right' : 'left', axisLabel: labels },
-    visualMap: { show: false, min: -1, max: 1, inRange: { color: [NEGATIVE, NEUTRAL, POSITIVE] } },
+    visualMap: { show: false, min: -1, max: 1, inRange: { color: [DOWN, NEUTRAL, UP] } },
     series: [{
       type: 'heatmap',
+      itemStyle: GAP,
       label: {
         show: fields.length <= CORRELATION_LABELS_UP_TO,
-        color: input.textColor,
+        color: TEXT,
         formatter: (item: { value?: number[] }) => number(item.value?.[2] ?? 0),
       },
       data: cells.map(c => ({
         value: [c.x, c.y, c.value],
         ...(c.bucket ? { bucket: c.bucket } : {}),
+        ...(Math.abs(c.value) > STRONG ? { label: { color: 'var(--chart-ink)' } } : {}),
         tip: tip(`${fields[c.y]} · ${fields[c.x]}`, number(c.value)),
       })),
     }],

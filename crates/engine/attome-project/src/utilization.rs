@@ -232,7 +232,7 @@ async fn already_alerted_recently(
 }
 
 fn utilization_route(team_id: Uuid) -> String {
-    format!("resource/utilization-alert/{team_id}")
+    format!("/xrm/resources/capacity?team={team_id}")
 }
 
 /// Computes trailing `lookback_days`-window utilization for every active

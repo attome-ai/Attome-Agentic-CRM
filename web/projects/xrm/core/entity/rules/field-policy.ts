@@ -20,8 +20,10 @@ export type FieldLockEffect = 'hidden' | 'disabled';
 
 export interface FieldLockState {
   effect: FieldLockEffect;
-  /** The rule's display name, else its name — what the lock icon names. */
-  ruleName: string;
+  /** The rule's name as people read it; null when no rule locks the field but the person's own rights, or the system fills it. */
+  ruleName: string | null;
+  /** The whole record is only viewed, or read before it is edited: the form says so once, so its fields need not. */
+  whole?: boolean;
 }
 
 /** A field-attached `error` policy that fires live (shown, never blocking). */
@@ -143,12 +145,18 @@ export interface XrmFieldPolicy {
   requiredLocked(field: string): boolean;
   /** The field's current value (stored overlaid with the form's), for a read-only display. */
   value(field: string): unknown;
+  /** All of the record's current values: an amount to read needs its currency, an id its record type. */
+  record?(): Readonly<Record<string, unknown>>;
   /** A6-T2: the values the rules allow for `field` now, or `null` when they do not limit it. */
   allowedValues?(field: string): readonly string[] | null;
   /** A6-T2: the value the rules just cleared from `field`, while it can be undone. */
   clearedValue?(field: string): { previous: string } | null;
   /** A6-T2: puts the cleared value back. */
   undoClear?(field: string): void;
+  /** The record is being read and may be edited: a field offers to start with itself. */
+  reading?(): boolean;
+  /** Turns the record's values into fields and goes to this one. */
+  edit?(field: string): void;
 }
 
 export const XRM_FIELD_POLICY = new InjectionToken<XrmFieldPolicy>('XRM_FIELD_POLICY');

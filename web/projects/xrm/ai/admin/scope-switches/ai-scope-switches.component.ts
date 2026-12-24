@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { ApiError, SdkService, LocalDatePipe, TranslatePipe, type Page } from '@attome/base';
+import { ApiError, LangService, LocalDatePipe, type Page, SdkService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 
 /** One switched scope (`scope_switch::ScopeSwitchView`). */
 export interface ScopeSwitch {
@@ -23,11 +24,12 @@ export const SCOPE_KINDS = ['agent', 'model', 'provider', 'tool', 'channel'] as 
   selector:        'xrm-ai-scope-switches',
   standalone:      true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:         [LocalDatePipe, TranslatePipe],
+  imports: [LocalDatePipe, MessageComponent, PageHeaderComponent, TranslatePipe],
   templateUrl:     './ai-scope-switches.component.html',
   styleUrls:       ['./ai-scope-switches.component.css'],
 })
 export class AiScopeSwitchesComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
 
   readonly kinds    = SCOPE_KINDS;
@@ -45,7 +47,7 @@ export class AiScopeSwitchesComponent implements OnInit {
   load(): void {
     this.sdk.get<Page<ScopeSwitch>>('/api/v1/admin/ai/switches').subscribe({
       next: page => this.switches.set(page.items ?? []),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -58,7 +60,7 @@ export class AiScopeSwitchesComponent implements OnInit {
       { body: { enabled, reason } },
     ).subscribe({
       next: () => { this.busy.set(false); this.newKey.set(''); this.newReason.set(''); this.load(); },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 

@@ -93,6 +93,8 @@ pub struct PackSummary {
     pub tz: String,
     /// The holidays, by name.
     pub holidays: Vec<String>,
+    /// The same holidays in Arabic, in the same order.
+    pub holidays_ar: Vec<String>,
     pub source_url: String,
     /// The year the dates and spans were last checked against the source.
     pub reviewed_for_year: i32,
@@ -115,6 +117,7 @@ pub fn list() -> Vec<PackSummary> {
         .map(|(code, p)| PackSummary {
             code: (*code).to_owned(),
             holidays: p.holiday_rules.iter().map(|r| r.name.clone()).collect(),
+            holidays_ar: p.holiday_rules.iter().map(|r| r.name_ar.clone()).collect(),
             country_code: p.country_code,
             name: p.name,
             name_ar: p.name_ar,

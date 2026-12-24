@@ -1,70 +1,54 @@
-import {
-  ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, signal, viewChild,
-} from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
-import {
-  AuthService, Lang, LangService, ThemeMode, ThemeService, TourService, TranslatePipe,
-  UserPreferencesService,
-} from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, effect, inject } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { AuthService, Lang, LangService, ThemeMode, ThemeService, TranslatePipe, UserPreferencesService } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
+import { PopoverComponent } from '@attome/base/ui';
 import { PersonalSettingsService } from '../settings/personal-settings.service';
 
 /**
- * The header's avatar button and its profile dropdown — theme, language and
- * sign-out (D-315).
+ * The signed-in person's own menu: who they are, their settings, the theme
+ * and the language, and signing out.
  *
- * Extracted whole from `ShellComponent`. The panel is `position: fixed` and
- * measured against its anchor, which is why `positionProfilePanel()` and the
- * resize handler come with it; the anchor is now this component's host element
- * rather than the `.hdr-wrap` div it replaces. Those are the same rectangle —
- * the panel is out of flow, so it never contributed to the wrapper's box.
- *
- * D-404 / M83 Phase 1: also the one place that resolves the signed-in user's
- * own `user_account.timezone` into `UserPreferencesService` — this
- * component is mounted for every authenticated page, so it is a natural,
- * already-live hook rather than a new app-wide bootstrap mechanism. `@attome
- * /base`'s `LocalDatePipe` reads that signal; nothing here renders a date
- * itself.
+ * It is on every signed-in page, so it is also what hands the person's time
+ * zone to `UserPreferencesService`, which every date is written with.
  */
 @Component({
   selector:   'xrm-profile-menu',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, RouterLink],
-  host: {
-    '(document:click)': 'onDocumentClick($event)',
-    '(window:resize)':  'onWindowResize()',
-  },
-  styleUrls: ['../header-dropdown.css', './profile-menu.component.css'],
+  imports: [PopoverComponent, RouterLink, TranslatePipe],
+  styleUrls: ['./profile-menu.component.css'],
   templateUrl: './profile-menu.component.html',
 })
 export class ProfileMenuComponent {
   private readonly auth          = inject(AuthService);
   private readonly themeService  = inject(ThemeService);
   private readonly langService   = inject(LangService);
-  private readonly host          = inject(ElementRef<HTMLElement>);
   private readonly userPrefs     = inject(UserPreferencesService);
   private readonly dialog        = inject(DialogService);
   private readonly personal      = inject(PersonalSettingsService);
-  private readonly tours         = inject(TourService);
-  private readonly router        = inject(Router);
 
-  readonly isOpen = signal(false);
-  readonly profilePanelRef = viewChild<ElementRef<HTMLElement>>('profilePanel');
+  readonly themes: readonly { mode: ThemeMode; icon: string; nameKey: string }[] = [
+    { mode: 'light', icon: 'las la-sun', nameKey: 'shell.themeLight' },
+    { mode: 'dark', icon: 'las la-moon', nameKey: 'shell.themeDark' },
+    { mode: 'auto', icon: 'las la-desktop', nameKey: 'shell.themeSystem' },
+  ];
+  /** The person's own pages. */
+  readonly pages: readonly { route: string; icon: string; nameKey: string; testId: string }[] = [
+    { route: '/xrm/me/settings', icon: 'las la-cog', nameKey: 'shell.mySettings', testId: 'profile-settings' },
+    { route: '/xrm/me/notifications', icon: 'las la-bell', nameKey: 'shell.notificationSettings', testId: 'profile-notification-settings' },
+    { route: '/xrm/me/security', icon: 'las la-lock', nameKey: 'shell.mySecurity', testId: 'profile-security' },
+    { route: '/xrm/me/access', icon: 'las la-key', nameKey: 'shell.myAccess', testId: 'profile-access' },
+    { route: '/xrm/me/impersonation', icon: 'las la-user-secret', nameKey: 'impersonationAccess.title', testId: 'profile-impersonation' },
+    { route: '/xrm/me/background-work', icon: 'las la-tasks', nameKey: 'shell.myBackgroundWork', testId: 'profile-background-work' },
+    { route: '/xrm/me/favourites', icon: 'las la-star', nameKey: 'shell.favourites', testId: 'profile-favourites' },
+  ];
 
-  // NGB-4.1: the service exposes the signal directly, so the template reads the
-  // same value without an observable bridge.
   readonly themeMode   = this.themeService.mode;
   readonly currentLang = this.langService.current;
   readonly languages = this.langService.languages;
 
   private profileFetchedFor: string | null = null;
-
-  /** B14-T1: shows this page's guided tour again. */
-  replayTour(): void {
-    this.isOpen.set(false);
-    void this.tours.replayFor(this.router.url).catch(() => undefined);
-  }
 
   constructor() {
     // The session endpoint carries the person's name and time zone, so this
@@ -112,48 +96,7 @@ export class ProfileMenuComponent {
     });
   }
 
-  toggle(): void {
-    const opening = !this.isOpen();
-    this.isOpen.set(opening);
-    if (opening) requestAnimationFrame(() => this.positionPanel());
-  }
-
-  onDocumentClick(e: MouseEvent): void {
-    if (this.isOpen() && !this.host.nativeElement.contains(e.target)) {
-      this.isOpen.set(false);
-    }
-  }
-
-  onWindowResize(): void {
-    if (this.isOpen()) this.positionPanel();
-  }
-
   setThemeMode(mode: ThemeMode): void { this.personal.chooseTheme(mode); }
 
-  setLang(lang: Lang): void {
-    this.personal.chooseLanguage(lang);
-    requestAnimationFrame(() => this.positionPanel());
-  }
-
-  private positionPanel(): void {
-    const anchor = this.host.nativeElement as HTMLElement | undefined;
-    const panel = this.profilePanelRef()?.nativeElement;
-    if (!anchor || !panel) return;
-
-    const margin = 12;
-    const anchorRect = anchor.getBoundingClientRect();
-    const panelWidth = Math.min(260, window.innerWidth - margin * 2);
-    const left = Math.min(
-      Math.max(anchorRect.right - panelWidth, margin),
-      window.innerWidth - panelWidth - margin,
-    );
-    const top = Math.min(anchorRect.bottom + 10, window.innerHeight - margin);
-
-    panel.style.width = `${panelWidth}px`;
-    panel.style.left = `${left}px`;
-    panel.style.right = 'auto';
-    panel.style.top = `${top}px`;
-    panel.style.maxHeight = `${Math.max(0, window.innerHeight - top - margin)}px`;
-    panel.style.overflowY = 'auto';
-  }
+  setLang(lang: Lang): void { this.personal.chooseLanguage(lang); }
 }

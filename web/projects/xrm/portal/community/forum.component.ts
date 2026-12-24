@@ -1,391 +1,375 @@
-import {
-  ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked,
-} from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
-import { Observable, catchError, of } from 'rxjs';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
+import { type ApiError, LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { MessageComponent, ModalComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { type Observable, map, of, switchMap, tap } from 'rxjs';
 
-import {
-  ForumCategory, ForumIdea, ForumPost, ForumService, ForumThread, ModerationStatus, PortalRecord,
-} from './forum.service';
+import { type ForumCategory, ForumService, type ModerationStatus, type PortalRecord } from './forum.service';
+
+/** What a moderator looks at, or refused. */
+interface Moderated {
+  moderation_status?: ModerationStatus | null;
+}
 
 /** Rejected items are never shown; the rest in a stable order. Pure. */
-export function visibleItems<T extends { moderation_status?: ModerationStatus | null }>(
-  items: readonly PortalRecord<T>[],
-): PortalRecord<T>[] {
+export function visibleItems<T extends Moderated>(items: readonly PortalRecord<T>[]): PortalRecord<T>[] {
   return items.filter(i => i.data.moderation_status !== 'rejected');
 }
 
-type Tab = 'threads' | 'ideas';
-
 /**
- * G13-T2 — `/community/:keyword`: one portal's forum for its signed-in
- * users. Categories (in their order, Arabic names in Arabic), then a
- * category's threads (pinned first) or ideas (most voted first); a thread
- * opens with its posts, the accepted answer first and marked; a user can
- * start a thread, reply, propose an idea and vote. Everything goes through
- * the portal's record API under the user's portal role; what waits for a
- * moderator (a link or a blocked term, the pack's rules) is shown to its
- * author as pending, and rejected items are left out.
+ * G13-T2 — a portal's community (`/p/:keyword/community`): its categories in
+ * their order, a category's discussions (pinned first) or ideas (most voted
+ * first), and one discussion with its replies, the accepted answer first and
+ * marked. A person can start a discussion, reply, propose an idea and vote.
+ * Everything goes through the portal's record API under the user's portal
+ * role; what waits for a moderator (a link or a blocked term, the pack's
+ * rules) is shown to its author as waiting, and rejected items are left out.
+ * What is open stands in the address, so it can be shared and gone back from.
  */
 @Component({
   selector: 'xrm-portal-forum',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe],
+  imports: [MessageComponent, ModalComponent, PageHeaderComponent, StatusComponent, TranslatePipe],
+  host: { class: 'page-stack', 'data-testid': 'forum' },
   template: `
-    <main class="cf" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" data-testid="forum">
-      <h1>{{ 'portalCommunity.title' | translate }}</h1>
-      @if (error(); as e) { <p class="cf-error" role="alert" data-testid="forum-error">{{ e }}</p> }
-      @if (notice(); as n) { <p class="cf-notice" role="status">{{ n | translate }}</p> }
+    <base-page-header [heading]="'portalCommunity.title' | translate" [lead]="'portalCommunity.lead' | translate">
+      @if (category() && !threadId()) {
+        <button type="button" class="btn-primary" data-testid="forum-write" (click)="begin()">
+          <i class="las la-plus" aria-hidden="true"></i>{{ (onIdeas() ? 'portalCommunity.newIdea' : 'portalCommunity.newThread') | translate }}
+        </button>
+      }
+    </base-page-header>
+    @if (notice(); as said) { <p class="notice" data-tone="good" role="status" data-testid="forum-notice"><i class="las la-check-circle" aria-hidden="true"></i>{{ said | translate }}</p> }
+    @if (error(); as text) { <p class="notice" data-tone="danger" role="alert" data-testid="forum-error"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
 
-      @if (signedOut()) {
-        <p data-testid="forum-signed-out">{{ 'portalCommunity.signIn' | translate }}</p>
-      } @else {
-        <div class="cf-layout">
-          <nav class="cf-categories" [attr.aria-label]="'portalCommunity.categories' | translate">
-            <ul>
-              @for (c of categories(); track c.id) {
-                <li>
-                  <button type="button" class="cf-category" data-testid="forum-category" [attr.data-id]="c.id"
-                          [class.cf-category--active]="category() === c.id" [attr.aria-current]="category() === c.id ? 'true' : null"
-                          (click)="openCategory(c.id)">
-                    {{ categoryName(c) }}
-                  </button>
-                  @if (c.data.description) { <p class="cf-hint">{{ c.data.description }}</p> }
-                </li>
-              } @empty {
-                <li class="cf-hint">{{ 'portalCommunity.noCategories' | translate }}</li>
+    @if (allCategories.error(); as text) {
+      <div class="card"><base-message kind="error" [text]="text" (retry)="again()" /></div>
+    } @else if (!allCategories.value()) {
+      <div class="card"><base-message kind="loading" [rows]="5" /></div>
+    } @else if (!categories().length) {
+      <div class="card"><base-message kind="empty" icon="las la-comments" [heading]="'portalCommunity.noCategories' | translate" [text]="'portalCommunity.noCategoriesText' | translate" /></div>
+    } @else {
+      <div [class.with-list]="categories().length > 1">
+        @if (categories().length > 1) {
+          <nav class="card" [attr.aria-label]="'portalCommunity.categories' | translate">
+            <ul class="pick-list">
+              @for (one of categories(); track one.id) {
+                <li><button type="button" data-testid="forum-category" [attr.data-id]="one.id" [attr.aria-current]="one.id === category()?.id" (click)="go({ category: one.id, thread: null })">
+                  <span dir="auto">{{ nameOf(one) }}</span>
+                  @if (one.data.description; as about) { <span class="row-note" dir="auto">{{ about }}</span> }
+                </button></li>
               }
             </ul>
           </nav>
-
-          <section class="cf-main" aria-live="polite">
-            @if (category()) {
-              <div class="cf-tabs" role="tablist">
-                <button type="button" role="tab" [attr.aria-selected]="tab() === 'threads'" data-testid="forum-tab-threads"
-                        (click)="setTab('threads')">{{ 'portalCommunity.threads' | translate }}</button>
-                <button type="button" role="tab" [attr.aria-selected]="tab() === 'ideas'" data-testid="forum-tab-ideas"
-                        (click)="setTab('ideas')">{{ 'portalCommunity.ideas' | translate }}</button>
-              </div>
-
-              @if (openThread(); as t) {
-                <article class="cf-thread" data-testid="forum-thread">
-                  <button type="button" class="cf-back" (click)="closeThread()">{{ 'portalCommunity.back' | translate }}</button>
-                  <h2>{{ t.data.title }}</h2>
-                  <p class="cf-meta">{{ t.data.author_name }} · {{ 'portalCommunity.status.' + (t.data.status || 'open') | translate }}</p>
-                  @if (t.data.moderation_status === 'pending') { <p class="cf-pending">{{ 'portalCommunity.pending' | translate }}</p> }
-                  <p class="cf-body">{{ t.data.body }}</p>
-                  <h3>{{ 'portalCommunity.replies' | translate: { count: posts().length } }}</h3>
-                  <ol class="cf-posts">
-                    @for (p of posts(); track p.id) {
-                      <li class="cf-post" data-testid="forum-post" [attr.data-id]="p.id"
-                          [class.cf-post--accepted]="p.id === t.data.accepted_post_ref">
-                        @if (p.id === t.data.accepted_post_ref) {
-                          <span class="cf-badge" data-testid="forum-accepted">{{ 'portalCommunity.accepted' | translate }}</span>
-                        }
-                        @if (p.data.is_staff) { <span class="cf-badge">{{ 'portalCommunity.staff' | translate }}</span> }
-                        <p class="cf-meta">{{ p.data.author_name }}</p>
-                        @if (p.data.moderation_status === 'pending') { <p class="cf-pending">{{ 'portalCommunity.pending' | translate }}</p> }
-                        <p class="cf-body">{{ p.data.body }}</p>
-                        <div class="cf-votes">
-                          <button type="button" [attr.aria-label]="'portalCommunity.voteUp' | translate" (click)="votePost(p, 1)">▲</button>
-                          <span dir="ltr">{{ p.data.vote_score ?? 0 }}</span>
-                          <button type="button" [attr.aria-label]="'portalCommunity.voteDown' | translate" (click)="votePost(p, -1)">▼</button>
-                        </div>
-                      </li>
-                    }
-                  </ol>
-                  @if (t.data.status !== 'closed') {
-                    <form class="cf-form" (ngSubmit)="reply()">
-                      <label for="cf-reply">{{ 'portalCommunity.reply' | translate }}</label>
-                      <textarea id="cf-reply" name="reply" rows="4" maxlength="10000" data-testid="forum-reply-body"
-                                [ngModel]="replyBody()" (ngModelChange)="replyBody.set($event)"></textarea>
-                      <button type="submit" data-testid="forum-reply" [disabled]="busy() || !replyBody().trim()">
-                        {{ 'portalCommunity.send' | translate }}
-                      </button>
-                    </form>
-                  } @else {
-                    <p class="cf-hint">{{ 'portalCommunity.closed' | translate }}</p>
-                  }
-                </article>
-              } @else if (tab() === 'threads') {
-                <ul class="cf-list">
-                  @for (t of threads(); track t.id) {
-                    <li data-testid="forum-thread-row" [attr.data-id]="t.id">
-                      <button type="button" class="cf-link" (click)="openThreadById(t.id)">
-                        @if (t.data.is_pinned) { <span class="cf-badge">{{ 'portalCommunity.pinned' | translate }}</span> }
-                        {{ t.data.title }}
-                      </button>
-                      <span class="cf-meta">{{ 'portalCommunity.status.' + (t.data.status || 'open') | translate }}</span>
-                      @if (t.data.moderation_status === 'pending') { <span class="cf-pending">{{ 'portalCommunity.pending' | translate }}</span> }
-                    </li>
-                  } @empty {
-                    <li class="cf-hint">{{ 'portalCommunity.noThreads' | translate }}</li>
-                  }
-                </ul>
-                <form class="cf-form" (ngSubmit)="startThread()">
-                  <h3>{{ 'portalCommunity.newThread' | translate }}</h3>
-                  <label for="cf-title">{{ 'portalCommunity.threadTitle' | translate }}</label>
-                  <input id="cf-title" name="title" maxlength="200" data-testid="forum-new-title"
-                         [ngModel]="newTitle()" (ngModelChange)="newTitle.set($event)" />
-                  <label for="cf-body">{{ 'portalCommunity.threadBody' | translate }}</label>
-                  <textarea id="cf-body" name="body" rows="5" maxlength="10000" data-testid="forum-new-body"
-                            [ngModel]="newBody()" (ngModelChange)="newBody.set($event)"></textarea>
-                  <button type="submit" data-testid="forum-new-thread" [disabled]="busy() || !newTitle().trim() || !newBody().trim()">
-                    {{ 'portalCommunity.post' | translate }}
-                  </button>
-                </form>
+        }
+        <div class="page-stack">
+          @if (threadId()) {
+            <div><button type="button" class="btn-text" data-testid="forum-back" (click)="go({ thread: null })"><i class="las la-arrow-left flip-rtl" aria-hidden="true"></i>{{ 'portalCommunity.back' | translate }}</button></div>
+            @if (thread.problem()?.status === 404) {
+              <div class="card"><base-message kind="empty" icon="las la-comments" [heading]="'portalCommunity.noThread' | translate" [text]="'portalCommunity.noThreadText' | translate" /></div>
+            } @else if (thread.error(); as text) {
+              <div class="card"><base-message kind="error" [text]="text" (retry)="again()" /></div>
+            } @else if (!thread.value()) {
+              <div class="card"><base-message kind="loading" [rows]="4" /></div>
+            } @else {
+              @let opened = thread.value()!;
+              <article class="card" data-testid="forum-thread">
+                <div class="section-header"><h2 dir="auto">{{ opened.data.title }}</h2><base-status [state]="opened.data.status ?? 'open'" /></div>
+                <p class="row-note">{{ byline(opened) }}</p>
+                @if (opened.data.moderation_status === 'pending') { <span class="badge" data-tone="warning">{{ 'portalCommunity.pending' | translate }}</span> }
+                <p class="said" dir="auto">{{ opened.data.body }}</p>
+              </article>
+              <h2>{{ 'portalCommunity.replies' | translate: { count: posts().length, n: format.number(posts().length) } }}</h2>
+              @if (allPosts.error(); as text) {
+                <div class="card"><base-message kind="error" [text]="text" (retry)="again()" /></div>
               } @else {
-                <ul class="cf-list">
-                  @for (i of ideas(); track i.id) {
-                    <li data-testid="forum-idea" [attr.data-id]="i.id">
-                      <div class="cf-votes">
-                        <button type="button" data-testid="forum-vote-idea" [attr.aria-label]="'portalCommunity.voteIdea' | translate"
-                                [disabled]="voted().has(i.id)" (click)="voteIdea(i)">▲</button>
-                        <span dir="ltr">{{ i.data.vote_count ?? 0 }}</span>
+                @if (allPosts.value()?.more) { <div><button type="button" class="btn btn-sm" (click)="more()">{{ 'portalCommunity.earlier' | translate }}</button></div> }
+                <ol class="answers">
+                  @for (post of posts(); track post.id) {
+                    <li class="card" data-testid="forum-post" [attr.data-id]="post.id" [attr.data-accepted]="post.id === opened.data.accepted_post_ref || null">
+                      <div class="section-header">
+                        <span class="row-note">{{ byline(post) }}</span>
+                        <span class="actions">
+                          @if (post.id === opened.data.accepted_post_ref) { <span class="badge" data-tone="good" data-testid="forum-accepted"><i class="las la-check" aria-hidden="true"></i>{{ 'portalCommunity.accepted' | translate }}</span> }
+                          @if (post.data.is_staff) { <span class="badge" data-tone="accent">{{ 'portalCommunity.staff' | translate }}</span> }
+                          @if (post.data.moderation_status === 'pending') { <span class="badge" data-tone="warning">{{ 'portalCommunity.pending' | translate }}</span> }
+                        </span>
                       </div>
-                      <div>
-                        <strong>{{ i.data.title }}</strong>
-                        <span class="cf-badge">{{ 'portalCommunity.ideaStatus.' + (i.data.status || 'new') | translate }}</span>
-                        @if (i.data.moderation_status === 'pending') { <span class="cf-pending">{{ 'portalCommunity.pending' | translate }}</span> }
-                        @if (i.data.description) { <p class="cf-body">{{ i.data.description }}</p> }
-                        @if (i.data.staff_response) {
-                          <p class="cf-response"><span class="cf-badge">{{ 'portalCommunity.staff' | translate }}</span> {{ i.data.staff_response }}</p>
-                        }
+                      <p class="said" dir="auto">{{ post.data.body }}</p>
+                      <div class="actions">
+                        <button type="button" class="icon-btn" data-testid="forum-vote-up" [attr.aria-label]="'portalCommunity.voteUp' | translate" [disabled]="voted().has(post.id)" (click)="vote({ post: post.id }, 1)"><i class="las la-thumbs-up" aria-hidden="true"></i></button>
+                        <span [attr.aria-label]="'portalCommunity.votes' | translate: { n: format.number(post.data.votes ?? 0) }">{{ format.number(post.data.votes ?? 0) }}</span>
+                        <button type="button" class="icon-btn" data-testid="forum-vote-down" [attr.aria-label]="'portalCommunity.voteDown' | translate" [disabled]="voted().has(post.id)" (click)="vote({ post: post.id }, -1)"><i class="las la-thumbs-down" aria-hidden="true"></i></button>
                       </div>
                     </li>
-                  } @empty {
-                    <li class="cf-hint">{{ 'portalCommunity.noIdeas' | translate }}</li>
                   }
-                </ul>
-                <form class="cf-form" (ngSubmit)="proposeIdea()">
-                  <h3>{{ 'portalCommunity.newIdea' | translate }}</h3>
-                  <label for="cf-idea-title">{{ 'portalCommunity.ideaTitle' | translate }}</label>
-                  <input id="cf-idea-title" name="ideaTitle" maxlength="200" data-testid="forum-idea-title"
-                         [ngModel]="newTitle()" (ngModelChange)="newTitle.set($event)" />
-                  <label for="cf-idea-body">{{ 'portalCommunity.ideaBody' | translate }}</label>
-                  <textarea id="cf-idea-body" name="ideaBody" rows="4" maxlength="10000"
-                            [ngModel]="newBody()" (ngModelChange)="newBody.set($event)"></textarea>
-                  <button type="submit" data-testid="forum-new-idea" [disabled]="busy() || !newTitle().trim()">
-                    {{ 'portalCommunity.propose' | translate }}
-                  </button>
+                </ol>
+              }
+              @if (opened.data.status === 'closed') {
+                <p class="notice"><i class="las la-lock" aria-hidden="true"></i>{{ 'portalCommunity.closed' | translate }}</p>
+              } @else {
+                <form class="card field-stack" (submit)="$event.preventDefault(); reply()">
+                  <label class="field"><span>{{ 'portalCommunity.reply' | translate }}</span>
+                    <textarea rows="4" maxlength="10000" dir="auto" data-testid="forum-reply-body" [value]="answer()" (input)="answer.set($any($event.target).value)"></textarea>
+                  </label>
+                  <div><button type="submit" class="btn-primary" data-testid="forum-reply" [disabled]="busy() || !answer().trim()">{{ 'portalCommunity.send' | translate }}</button></div>
                 </form>
               }
-            } @else {
-              <p class="cf-hint">{{ 'portalCommunity.pickCategory' | translate }}</p>
             }
-          </section>
+          } @else {
+            <div role="tablist" [attr.aria-label]="nameOf(category()!)">
+              <button type="button" role="tab" data-testid="forum-tab-threads" [attr.aria-selected]="!onIdeas()" (click)="go({ show: null })">{{ 'portalCommunity.threads' | translate }}</button>
+              <button type="button" role="tab" data-testid="forum-tab-ideas" [attr.aria-selected]="onIdeas()" (click)="go({ show: 'ideas' })">{{ 'portalCommunity.ideas' | translate }}</button>
+            </div>
+            <section class="card">
+              @if (list().error(); as text) {
+                <base-message kind="error" [text]="text" (retry)="again()" />
+              } @else if (!list().value()) {
+                <base-message kind="loading" [rows]="5" />
+              } @else if (onIdeas() && ideas().length) {
+                <ul class="row-list">
+                  @for (idea of ideas(); track idea.id) {
+                    <li data-testid="forum-idea" [attr.data-id]="idea.id">
+                      <button type="button" class="btn" data-testid="forum-vote-idea" [attr.aria-label]="'portalCommunity.voteIdea' | translate: { n: format.number(idea.data.votes ?? 0) }"
+                              [disabled]="voted().has(idea.id)" (click)="vote({ idea: idea.id }, 1)"><i class="las la-arrow-up" aria-hidden="true"></i>{{ format.number(idea.data.votes ?? 0) }}</button>
+                      <div class="row-text">
+                        <span dir="auto">{{ idea.data.title }}</span>
+                        <span class="row-note">{{ byline(idea) }}</span>
+                        @if (idea.data.description) { <p class="said" dir="auto">{{ idea.data.description }}</p> }
+                        @if (idea.data.staff_response) { <p class="said ours" dir="auto"><strong>{{ 'portalCommunity.ours' | translate }}</strong> {{ idea.data.staff_response }}</p> }
+                      </div>
+                      @if (idea.data.moderation_status === 'pending') { <span class="badge" data-tone="warning">{{ 'portalCommunity.pending' | translate }}</span> }
+                      <base-status [state]="idea.data.status ?? 'new'" />
+                    </li>
+                  }
+                </ul>
+              } @else if (!onIdeas() && threads().length) {
+                <ul class="row-list">
+                  @for (one of threads(); track one.id) {
+                    <li data-testid="forum-thread-row" [attr.data-id]="one.id">
+                      <div class="row-text">
+                        <button type="button" class="btn-link" dir="auto" (click)="go({ thread: one.id })">{{ one.data.title }}</button>
+                        <span class="row-note">{{ byline(one, one.data.replies) }}</span>
+                      </div>
+                      @if (one.data.is_pinned) { <span class="badge" data-tone="accent"><i class="las la-thumbtack" aria-hidden="true"></i>{{ 'portalCommunity.pinned' | translate }}</span> }
+                      @if (one.data.moderation_status === 'pending') { <span class="badge" data-tone="warning">{{ 'portalCommunity.pending' | translate }}</span> }
+                      <base-status [state]="one.data.status ?? 'open'" />
+                    </li>
+                  }
+                </ul>
+              } @else if (onIdeas()) {
+                <base-message kind="empty" icon="las la-lightbulb" [heading]="'portalCommunity.noIdeas' | translate" [text]="'portalCommunity.noIdeasText' | translate" />
+              } @else {
+                <base-message kind="empty" icon="las la-comments" [heading]="'portalCommunity.noThreads' | translate" [text]="'portalCommunity.noThreadsText' | translate" />
+              }
+            </section>
+            @if (list().value()?.more) { <div><button type="button" class="btn" data-testid="forum-more" (click)="more()">{{ 'portalCommunity.more' | translate }}</button></div> }
+          }
         </div>
-      }
-    </main>
+      </div>
+    }
+
+    <base-modal testId="forum-new" [open]="writing()" [heading]="(onIdeas() ? 'portalCommunity.newIdea' : 'portalCommunity.newThread') | translate" (closed)="writing.set(false)">
+      <form id="forum-form" class="field-stack" (submit)="$event.preventDefault(); post()">
+        <label class="field"><span>{{ (onIdeas() ? 'portalCommunity.ideaTitle' : 'portalCommunity.threadTitle') | translate }}</span>
+          <input required maxlength="200" dir="auto" data-testid="forum-new-title" [value]="title()" (input)="title.set($any($event.target).value)" />
+        </label>
+        <label class="field"><span>{{ (onIdeas() ? 'portalCommunity.ideaBody' : 'portalCommunity.threadBody') | translate }}</span>
+          <textarea rows="6" maxlength="10000" dir="auto" data-testid="forum-new-body" [required]="!onIdeas()" [value]="body()" (input)="body.set($any($event.target).value)"></textarea>
+        </label>
+        @if (refused(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
+      </form>
+      <button modalActions type="button" class="btn" (click)="writing.set(false)">{{ 'work.keep' | translate }}</button>
+      <button modalActions type="submit" form="forum-form" class="btn-primary" data-testid="forum-new-send" [disabled]="busy()">{{ 'portalCommunity.post' | translate }}</button>
+    </base-modal>
   `,
-  styles: [`
-    .cf { max-inline-size: 72rem; margin-inline: auto; padding: var(--space-4, 1rem); display: grid; gap: var(--space-3, .75rem); }
-    .cf-layout { display: grid; grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr); gap: var(--space-4, 1rem); }
-    @media (max-width: 48rem) { .cf-layout { grid-template-columns: minmax(0, 1fr); } }
-    .cf-categories ul, .cf-list, .cf-posts { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
-    .cf-category, .cf-link { background: none; border: none; padding: 0; color: var(--color-primary, #2b6cb0); cursor: pointer; text-align: start; font: inherit; }
-    .cf-category--active { font-weight: 700; }
-    .cf-tabs { display: flex; gap: .5rem; border-block-end: 1px solid var(--color-border, #ddd); padding-block-end: .5rem; }
-    .cf-tabs [aria-selected='true'] { font-weight: 700; }
-    .cf-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; padding-block: .5rem; border-block-end: 1px solid var(--color-border, #eee); }
-    .cf-post { padding: .75rem; border: 1px solid var(--color-border, #ddd); border-radius: 6px; }
-    .cf-post--accepted { border-color: var(--color-success, #2f855a); border-inline-start-width: 4px; }
-    .cf-badge { display: inline-block; font-size: .75rem; padding-inline: .375rem; border-radius: 999px; background: var(--color-bg-alt, #f0f0f0); margin-inline-end: .25rem; }
-    .cf-meta, .cf-hint { color: var(--color-text-secondary, #666); font-size: .875rem; margin: 0; }
-    .cf-pending { color: var(--color-warning, #8a5a00); font-size: .875rem; margin: 0; }
-    .cf-body { white-space: pre-line; margin: .25rem 0; }
-    .cf-votes { display: inline-flex; align-items: center; gap: .25rem; }
-    .cf-form { display: grid; gap: .375rem; max-inline-size: 40rem; margin-block-start: var(--space-3, .75rem); }
-    .cf-error { color: var(--color-danger, #c53030); }
-    .cf-back { justify-self: start; }
-  `],
+  styles: `
+    h2 { margin: 0; }
+    .page-stack > h2 { font-size: var(--text-section); }
+    .answers { display: grid; gap: .75rem; margin: 0; padding: 0; list-style: none; }
+    .answers > [data-accepted] { border-color: var(--color-success); }
+    .said { max-inline-size: 72ch; margin: .5rem 0; font-weight: 400; white-space: pre-line; }
+    .ours { padding-inline-start: .75rem; border-inline-start: 2px solid var(--color-accent); }
+    li > .btn { flex: none; align-self: flex-start; }
+  `,
 })
 export class ForumComponent {
-  private readonly svc = inject(ForumService);
-  protected readonly lang = inject(LangService);
+  private readonly forum = inject(ForumService);
+  private readonly lang = inject(LangService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  protected readonly format = inject(LocalFormat);
 
-  /** The portal's keyword (route parameter). */
+  /** The portal's keyword. */
   readonly keyword = input.required<string>();
+  /** The person's session has ended. */
+  readonly signedOut = output<void>();
 
-  protected readonly categoryRows = signal<PortalRecord<ForumCategory>[]>([]);
-  protected readonly category = signal<string | null>(null);
-  protected readonly tab = signal<Tab>('threads');
-  private readonly threadRows = signal<PortalRecord<ForumThread>[]>([]);
-  private readonly ideaRows = signal<PortalRecord<ForumIdea>[]>([]);
-  private readonly postRows = signal<PortalRecord<ForumPost>[]>([]);
-  protected readonly openThread = signal<PortalRecord<ForumThread> | null>(null);
-  protected readonly error = signal<string | null>(null);
-  protected readonly notice = signal<string | null>(null);
-  protected readonly signedOut = signal(false);
-  protected readonly busy = signal(false);
-  protected readonly voted = signal<Set<string>>(new Set());
-  protected readonly newTitle = signal('');
-  protected readonly newBody = signal('');
-  protected readonly replyBody = signal('');
-  private me: string | null = null;
+  private readonly address = toSignal(this.route.queryParamMap);
+  protected readonly threadId = computed(() => this.address()?.get('thread') || null);
+  protected readonly onIdeas = computed(() => this.address()?.get('show') === 'ideas');
 
-  /** Visible categories in their order. */
-  protected readonly categories = computed(() =>
-    this.categoryRows()
-      .filter(c => c.data.is_portal_visible !== false)
-      .sort((a, b) => (a.data.sort_order ?? 0) - (b.data.sort_order ?? 0)),
-  );
-  /** Pinned first, then newest. */
-  protected readonly threads = computed(() =>
-    visibleItems(this.threadRows()).sort((a, b) =>
-      Number(!!b.data.is_pinned) - Number(!!a.data.is_pinned) || (b.created_at ?? '').localeCompare(a.created_at ?? '')),
-  );
+  private readonly turn = signal(0);
+  protected readonly allCategories = answerTo(() => (this.turn(), this.keyword()), keyword => this.asMember(this.forum.categories(keyword)));
+  /** The categories shown in the portal, in their order. */
+  protected readonly categories = computed(() => (this.allCategories.value() ?? [])
+    .filter(one => one.data.is_portal_visible !== false)
+    .sort((a, b) => (a.data.sort_order ?? 0) - (b.data.sort_order ?? 0)));
+  protected readonly category = computed(() => {
+    const wanted = this.address()?.get('category');
+    return this.categories().find(one => one.id === wanted) ?? this.categories().at(0) ?? null;
+  });
+
+  /** How far the open list was read. */
+  private readonly pages = linkedSignal({ source: () => `${this.category()?.id} ${this.onIdeas()} ${this.threadId()}`, computation: () => 1 });
+  /** The list of the category somebody looks at, as a question. */
+  private readonly wanted = computed(() => {
+    this.turn();
+    const category = this.category();
+    return category && !this.threadId() ? { keyword: this.keyword(), category: category.id, pages: this.pages() } : null;
+  });
+  private readonly allThreads = answerTo(() => this.onIdeas() ? null : this.wanted(),
+    ({ keyword, category, pages }) => this.asMember(this.forum.threads(keyword, category, pages)));
+  private readonly allIdeas = answerTo(() => this.onIdeas() ? this.wanted() : null,
+    ({ keyword, category, pages }) => this.asMember(this.forum.ideas(keyword, category, pages)));
+  protected readonly list = computed(() => this.onIdeas() ? this.allIdeas : this.allThreads);
+
+  /** Pinned first, then the newest. */
+  protected readonly threads = computed(() => visibleItems(this.allThreads.value()?.items ?? []).sort((a, b) =>
+    Number(!!b.data.is_pinned) - Number(!!a.data.is_pinned) || (b.created_at ?? '').localeCompare(a.created_at ?? '')));
   /** Most voted first. */
-  protected readonly ideas = computed(() =>
-    visibleItems(this.ideaRows()).sort((a, b) => (b.data.vote_count ?? 0) - (a.data.vote_count ?? 0)),
-  );
+  protected readonly ideas = computed(() => visibleItems(this.allIdeas.value()?.items ?? []).sort((a, b) => (b.data.votes ?? 0) - (a.data.votes ?? 0)));
+
+  private readonly opened = computed(() => {
+    this.turn();
+    const thread = this.threadId();
+    return thread ? { keyword: this.keyword(), thread, pages: this.pages() } : null;
+  });
+  protected readonly thread = answerTo(this.opened, ({ keyword, thread }) => this.asMember(this.forum.thread(keyword, thread)));
+  protected readonly allPosts = answerTo(this.opened, ({ keyword, thread, pages }) => this.asMember(this.forum.posts(keyword, thread, pages)));
   /** The accepted answer first, then in the order they were written. */
   protected readonly posts = computed(() => {
-    const accepted = this.openThread()?.data.accepted_post_ref;
-    return visibleItems(this.postRows()).sort((a, b) =>
+    const accepted = this.thread.value()?.data.accepted_post_ref;
+    return visibleItems(this.allPosts.value()?.items ?? []).sort((a, b) =>
       Number(b.id === accepted) - Number(a.id === accepted) || (a.created_at ?? '').localeCompare(b.created_at ?? ''));
   });
 
-  constructor() {
-    effect(() => {
-      const keyword = this.keyword();
-      untracked(() => this.loadCategories(keyword));
-    });
+  protected readonly writing = signal(false);
+  protected readonly title = signal('');
+  protected readonly body = signal('');
+  protected readonly answer = signal('');
+  protected readonly busy = signal(false);
+  protected readonly notice = signal<string | null>(null);
+  protected readonly error = signal<string | null>(null);
+  /** Why what somebody wrote was not taken. */
+  protected readonly refused = signal<string | null>(null);
+  /** What this person voted on since the page was opened. */
+  protected readonly voted = signal<ReadonlySet<string>>(new Set());
+  private me: string | null = null;
+
+  protected nameOf({ data }: PortalRecord<ForumCategory>): string {
+    return (this.lang.isRtl() && data.name_ar) || data.name || '';
   }
 
-  protected categoryName(c: PortalRecord<ForumCategory>): string {
-    return (this.lang.isRtl() && c.data.name_ar) || c.data.name || '';
+  /** Who wrote it and when, as far as it is known, and how many replied. */
+  protected byline({ data, created_at }: PortalRecord<{ author_name?: string | null }>, replies?: number | null): string {
+    return [
+      data.author_name,
+      created_at && this.format.ago(created_at),
+      replies ? this.lang.translate('portalCommunity.replies', { count: replies, n: this.format.number(replies) }) : null,
+    ].filter(Boolean).join(' · ');
   }
 
-  protected openCategory(id: string): void {
-    this.category.set(id);
-    this.openThread.set(null);
-    this.load();
+  protected go(queryParams: Record<string, string | null>): void {
+    this.notice.set(null);
+    this.error.set(null);
+    void this.router.navigate([], { relativeTo: this.route, queryParams, queryParamsHandling: 'merge' });
   }
 
-  protected setTab(tab: Tab): void {
-    this.tab.set(tab);
-    this.openThread.set(null);
-    this.newTitle.set('');
-    this.newBody.set('');
-    this.load();
+  protected again(): void {
+    this.turn.update(turn => turn + 1);
   }
 
-  protected openThreadById(id: string): void {
-    this.guard(this.svc.thread(this.keyword(), id)).subscribe(t => {
-      if (!t) return;
-      this.openThread.set(t);
-      this.replyBody.set('');
-      this.loadPosts(t.id);
-    });
+  protected more(): void {
+    this.pages.update(pages => pages + 1);
   }
 
-  protected closeThread(): void {
-    this.openThread.set(null);
-    this.load();
+  protected begin(): void {
+    this.title.set('');
+    this.body.set('');
+    this.refused.set(null);
+    this.writing.set(true);
   }
 
-  protected startThread(): void {
+  /** Posts the new discussion, or the idea. */
+  protected post(): void {
     const category = this.category();
-    if (!category) return;
-    this.write(this.svc.createThread(this.keyword(), category, this.newTitle().trim(), this.newBody().trim()), () => {
-      this.newTitle.set('');
-      this.newBody.set('');
-      this.load();
+    const [title, body, idea] = [this.title().trim(), this.body().trim(), this.onIdeas()];
+    if (!category || !title || (!body && !idea)) return;
+    const made: Observable<PortalRecord<Moderated>> = idea
+      ? this.forum.createIdea(this.keyword(), category.id, title, body)
+      : this.forum.createThread(this.keyword(), category.id, title, body);
+    this.send(made, this.refused, ({ id }) => {
+      this.writing.set(false);
+      if (idea) this.again();
+      else this.go({ thread: id });
     });
   }
 
   protected reply(): void {
-    const thread = this.openThread();
-    if (!thread) return;
-    this.write(this.svc.reply(this.keyword(), thread.id, this.replyBody().trim()), () => {
-      this.replyBody.set('');
-      this.loadPosts(thread.id);
+    const thread = this.threadId();
+    const answer = this.answer().trim();
+    if (!thread || !answer) return;
+    this.send(this.forum.reply(this.keyword(), thread, answer), this.error, () => {
+      this.answer.set('');
+      this.again();
     });
   }
 
-  protected proposeIdea(): void {
-    const category = this.category();
-    if (!category) return;
-    this.write(this.svc.createIdea(this.keyword(), category, this.newTitle().trim(), this.newBody().trim()), () => {
-      this.newTitle.set('');
-      this.newBody.set('');
-      this.load();
+  protected vote(target: { idea?: string; post?: string }, value: 1 | -1): void {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.error.set(null);
+    this.whoAmI().pipe(switchMap(me => this.forum.vote(this.keyword(), target, me, value))).subscribe({
+      next: () => {
+        this.busy.set(false);
+        this.voted.update(voted => new Set(voted).add((target.idea ?? target.post)!));
+        this.again();
+      },
+      error: (e: ApiError) => this.failed(e, this.error),
     });
-  }
-
-  protected voteIdea(idea: PortalRecord<ForumIdea>): void {
-    this.withMe(me => this.write(this.svc.vote(this.keyword(), { idea: idea.id }, me, 1), () => {
-      this.voted.update(s => new Set(s).add(idea.id));
-      this.load();
-    }, false));
-  }
-
-  protected votePost(post: PortalRecord<ForumPost>, value: 1 | -1): void {
-    const thread = this.openThread();
-    this.withMe(me => this.write(this.svc.vote(this.keyword(), { post: post.id }, me, value), () => {
-      if (thread) this.loadPosts(thread.id);
-    }, false));
   }
 
   /** The portal user's id, read once, as the vote's voter. */
-  private withMe(then: (me: string) => void): void {
-    if (this.me) {
-      then(this.me);
-      return;
-    }
-    this.guard(this.svc.me(this.keyword())).subscribe(me => {
-      if (!me) return;
-      this.me = me.id;
-      then(me.id);
-    });
+  private whoAmI(): Observable<string> {
+    return this.me ? of(this.me) : this.forum.me(this.keyword()).pipe(map(({ id }) => id), tap(id => (this.me = id)));
   }
 
-  private write<T>(call: Observable<T>, then: () => void, announce = true): void {
+  private send(call: Observable<PortalRecord<Moderated>>, where: typeof this.error, then: (made: PortalRecord<Moderated>) => void): void {
+    if (this.busy()) return;
     this.busy.set(true);
-    this.notice.set(null);
-    this.guard(call).subscribe(result => {
-      this.busy.set(false);
-      if (result === null) return;
-      if (announce) this.notice.set('portalCommunity.posted');
-      then();
-    });
-  }
-
-  private load(): void {
-    const category = this.category();
-    if (!category) return;
-    if (this.tab() === 'threads') {
-      this.guard(this.svc.threads(this.keyword(), category)).subscribe(rows => { if (rows) this.threadRows.set(rows); });
-    } else {
-      this.guard(this.svc.ideas(this.keyword(), category)).subscribe(rows => { if (rows) this.ideaRows.set(rows); });
-    }
-  }
-
-  private loadPosts(thread: string): void {
-    this.guard(this.svc.posts(this.keyword(), thread)).subscribe(rows => { if (rows) this.postRows.set(rows); });
-  }
-
-  private loadCategories(keyword: string): void {
-    this.guard(this.svc.categories(keyword)).subscribe(rows => {
-      if (!rows) return;
-      this.categoryRows.set(rows);
-      const first = this.categories()[0];
-      if (first && !this.category()) this.openCategory(first.id);
-    });
-  }
-
-  /** Errors become a message; a missing portal session asks the user to sign in. */
-  private guard<T>(call: Observable<T>): Observable<T | null> {
-    return call.pipe(
-      catchError((e: unknown) => {
+    where.set(null);
+    call.subscribe({
+      next: made => {
         this.busy.set(false);
-        if ((e as ApiError).status === 401) this.signedOut.set(true);
-        else this.error.set(this.lang.errorText(e as ApiError));
-        return of(null);
-      }),
-    );
+        then(made);
+        this.notice.set(made.data.moderation_status === 'pending' ? 'portalCommunity.waits' : 'portalCommunity.posted');
+      },
+      error: (e: ApiError) => this.failed(e, where),
+    });
+  }
+
+  private failed(e: ApiError, where: typeof this.error): void {
+    this.busy.set(false);
+    if (e.status === 401) this.signedOut.emit();
+    else where.set(this.lang.errorText(e));
+  }
+
+  /** A read that says so when the session has ended. */
+  private asMember<T>(read: Observable<T>): Observable<T> {
+    return read.pipe(tap({ error: (e: ApiError) => { if (e.status === 401) this.signedOut.emit(); } }));
   }
 }

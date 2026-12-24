@@ -33,11 +33,11 @@
       </div>
     </div>
     @if (changesetsLoading()) {
-      <p class="state-msg" role="status">{{ 'fleet.common.loading' | translate }}</p>
+      <base-message kind="loading" [rows]="2" />
     } @else if (changesetsError()) {
       <p class="error-msg" role="alert">{{ changesetsError() }}</p>
     } @else if (changesets().length === 0) {
-      <div class="empty-state"><p>{{ 'fleet.publish.noChangesets' | translate }}</p></div>
+      <base-message kind="empty" [heading]="'fleet.publish.noChangesets' | translate" />
     } @else {
       <div class="table-wrap">
         <table>
@@ -86,11 +86,11 @@
       <span class="count">{{ selectedDeployments().length }}</span>
     </h3>
     @if (deploymentsLoading()) {
-      <p class="state-msg" role="status">{{ 'fleet.common.loading' | translate }}</p>
+      <base-message kind="loading" [rows]="2" />
     } @else if (deploymentsError()) {
       <p class="error-msg" role="alert">{{ deploymentsError() }}</p>
     } @else if (deployments().length === 0) {
-      <div class="empty-state"><p>{{ 'fleet.deployments.empty' | translate }}</p></div>
+      <base-message kind="empty" [heading]="'fleet.deployments.empty' | translate" />
     } @else {
       <div class="table-wrap">
         <table>
@@ -184,7 +184,7 @@
         <i class="las la-check" aria-hidden="true"></i>
         {{ (starting() ? 'fleet.publish.starting' : 'fleet.publish.start') | translate }}
       </button>
-      <button type="button" class="btn-ghost" (click)="back()" [disabled]="starting()">
+      <button type="button" class="btn" (click)="back()" [disabled]="starting()">
         <i class="las la-arrow-left fleet-flip" aria-hidden="true"></i> {{ 'fleet.publish.back' | translate }}
       </button>
     </div>

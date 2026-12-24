@@ -136,7 +136,8 @@ blueprint apply run the blocking tests first; a failure refuses the publish with
 A model publish runs only the blocking tests it can affect: the entities the object references (and
 the entity or workflow itself) against the entities and flows each test touches. The preview,
 `POST /api/v1/admin/model/{kind}/{id}/validate` with `run_tests: true`, runs every affected test and
-returns the results; the page designer shows them beside Publish.
+returns the results; the page of the definition (**Administration > All definitions**) runs them from
+its **Before you publish** card.
 The same preview is the publish's quality report: beside the tests it lists a form's or page's
 accessibility findings (`warnings`: labels, reading order, contrast) and performance findings
 (`performance`: more than 120 fields or 8 related lists on a form, more than 12 data-loading

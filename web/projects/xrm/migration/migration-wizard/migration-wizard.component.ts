@@ -2,6 +2,7 @@ import { JsonPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ATTOME_CONFIG, SdkService, TranslatePipe } from '@attome/base';
+import { StatusComponent } from '@attome/base/ui';
 import { CsvImportComponent } from '../csv-import/csv-import.component';
 
 interface MigrationProject {
@@ -74,7 +75,7 @@ interface MigrationRunDetail {
 @Component({
   selector: 'xrm-migration-wizard',
   standalone: true,
-  imports: [FormsModule, JsonPipe, TranslatePipe, CsvImportComponent],
+  imports: [CsvImportComponent, FormsModule, JsonPipe, StatusComponent, TranslatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="migration-wizard">
@@ -232,9 +233,9 @@ interface MigrationRunDetail {
         <section class="card p-3 mb-3">
           <h3 class="h5">{{ 'pages.n5Run' | translate }}</h3>
           <p>
-            {{ 'pages.importStatus' | translate }} <strong>{{ r.import_status }}</strong> {{ 'pages.totalRejected' | translate: { total: r.total, rejected: r.rejected } }}
+            {{ 'pages.importStatus' | translate }} <base-status [state]="r.import_status" /> {{ 'pages.totalRejected' | translate: { total: r.total, rejected: r.rejected } }}
           </p>
-          <p>{{ 'pages.rollbackStatus' | translate }} <strong>{{ r.rollback_status }}</strong></p>
+          <p>{{ 'pages.rollbackStatus' | translate }} <base-status [state]="r.rollback_status" /></p>
           @if (r.rollback_items.length) {
             <table class="table table-sm">
               <thead>
@@ -252,7 +253,7 @@ interface MigrationRunDetail {
                     <td>{{ item.item_index }}</td>
                     <td><code>{{ item.record_id }}</code></td>
                     <td>{{ item.operation }}</td>
-                    <td>{{ item.rollback_status }}</td>
+                    <td><base-status [state]="item.rollback_status" /></td>
                     <td>{{ item.rollback_error }}</td>
                   </tr>
                 }

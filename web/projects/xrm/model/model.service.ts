@@ -105,6 +105,8 @@ export interface KindView {
   name:           string;
   schema_version: number;
   description:    string;
+  /** How many objects of the kind there are. */
+  object_count?:  number;
 }
 
 export interface ObjectSummary {
@@ -115,6 +117,26 @@ export interface ObjectSummary {
   version_no:    number;
   state:         string;
   content_hash:  string;
+  /** The record type it is about, by API name. */
+  entity?:       string | null;
+  /** What people read as its name, where that is not `name`: a page's title, an app's name (`titleOf`). */
+  title?:        string | null;
+  title_ar?:     string | null;
+  /** An app's icon. */
+  icon?:         string | null;
+  /** Where a page is used: `app_home`, `workspace`, `custom`, `record` or `portal`. */
+  page_type?:    string | null;
+  /** Who a page is for, where it says so: `public`, `portal` or `internal`. */
+  audience?:     string | null;
+  /** When its newest version was last saved. */
+  changed_at?:   string;
+  /** Whether a version of it is in use; the newest may be a draft over it. */
+  published?:    boolean;
+}
+
+/** What people read as a definition's name: its title in their language, else its own name. */
+export function titleOf(one: Pick<ObjectSummary, 'name' | 'title' | 'title_ar'>, lang: string): string {
+  return (lang === 'ar' && one.title_ar) || one.title || one.name;
 }
 
 export interface VersionSummary {
@@ -129,6 +151,9 @@ export interface ObjectVersion {
   id:                  string;
   kind:                string;
   name:                string;
+  /** The app it came with; `customer` for the deployment's own. */
+  app?:                string;
+  owner_layer?:        string;
   version_no:          number;
   kind_schema_version: number;
   state:               string;
@@ -182,16 +207,6 @@ export interface AgentUsage {
   limit: number | null;
 }
 
-/** One menu item as the server sends it (A21-T2). */
-export interface MenuItem {
-  label:   string;
-  /** `view` | `form` | `dashboard` | `page` | `report` | `flow` | `url`. */
-  kind:    string;
-  target?: string;
-  url?:    string;
-  badge?:  string;
-}
-
 /** One menu item's use (`GET /api/v1/admin/model/navigation/{id}/usage`). */
 export interface MenuItemUsage {
   /** `<group label>/<item label>`. */
@@ -200,15 +215,6 @@ export interface MenuItemUsage {
   last_opened: string | null;
   /** Not opened in the period: a candidate to hide. */
   unused: boolean;
-}
-
-/** A published menu filtered for the caller (`GET /api/v1/model/navigation/{id}`). */
-export interface MenuView {
-  id:      string;
-  name:    string;
-  groups:  { label: string; items: MenuItem[] }[];
-  /** `<group>/<item>` of the caller's landing page. */
-  landing: string | null;
 }
 
 /** An action an agent may be given (`GET /api/v1/actions`). */
@@ -260,8 +266,11 @@ export interface ImpactReport {
   /** RFC 6902 operations from the published document to the draft's. */
   changes: unknown[];
   issues: ImpactIssue[];
-  dependents: unknown[];
+  /** The definitions that use it, at most 200 of them. */
+  dependents: { from_kind: string; from_ref: string }[];
   dependents_total: number;
+  /** The choice fields that take their values from it, for an option list. */
+  fields?: { entity: string; field: string }[];
   affected_entities: string[];
   affected_flows: string[];
   blocked: string[];
@@ -347,6 +356,11 @@ export class ModelService {
     );
   }
 
+  /** Every object of a kind, by name. */
+  all(kind: string): Observable<ObjectSummary[]> {
+    return this.sdk.getAllPages<ObjectSummary>(`/api/v1/admin/model/${encodeURIComponent(kind)}`);
+  }
+
   history(kind: string, id: string): Observable<Page<VersionSummary>> {
     return this.sdk.get<Page<VersionSummary>>(
       `/api/v1/admin/model/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/history`,
@@ -430,21 +444,11 @@ export class ModelService {
     );
   }
 
-  /** A published menu as this user sees it (A21-T2). */
-  /** A21-T5: counts one open of a menu item (`<group>/<item>`). */
-  menuItemOpened(id: string, item: string): Observable<void> {
-    return this.sdk.post<void>(`/api/v1/model/navigation/${encodeURIComponent(id)}/opened`, { body: { item } });
-  }
-
   /** AK6-T2 / A21-T5: how often each item of a menu was opened in the last `days`. */
   menuUsage(id: string, days = 60): Observable<Page<MenuItemUsage>> {
     return this.sdk.get<Page<MenuItemUsage>>(
       `/api/v1/admin/model/navigation/${encodeURIComponent(id)}/usage`, { query: { days: String(days) } },
     );
-  }
-
-  menu(id: string): Observable<MenuView> {
-    return this.sdk.get<MenuView>(`/api/v1/model/navigation/${encodeURIComponent(id)}`);
   }
 
   /** The actions the caller may invoke, which an agent may be given as tools. */

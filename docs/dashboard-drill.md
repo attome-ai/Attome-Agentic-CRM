@@ -64,10 +64,16 @@ A widget's `drill_through` sends a click elsewhere:
 
 `target_kind` is `dashboard` (with `target_dashboard_id` and optionally `target_page_id`) or `route`
 (with `route`, an application path such as `/xrm/entity/account/list`). `param_map` maps each target
-parameter to the clicked attribute whose value it takes. The records answer carries the resolved
-target and values; the target applies its own access checks when it opens. Publishing blocks a
-missing target dashboard or a route that does not start with `/`, and warns about a parameter the
-target page does not declare.
+parameter to the clicked attribute whose value it takes. A clicked stretch of time is handed over as
+its first and last day (`{"start": "2026-09-01", "end": "2026-09-30"}`), the form a `date_range`
+parameter takes. The records answer carries the resolved target and values; the target applies its
+own access checks when it opens. Publishing blocks a missing target dashboard or a route that does
+not start with `/`, and warns about a parameter the target page does not declare.
+
+The address of an opened dashboard holds its page (`page`) and each filter that was changed, by its
+parameter's name; a stretch of days is written `2026-09-01..2026-09-30`. Such an address can be
+bookmarked and shared, and `/xrm/dashboard/view?id=…&region=GCC` opens a dashboard with that filter
+set.
 
 ## Comparing two periods
 
@@ -85,16 +91,23 @@ governed metric, the metric, its target and its lineage. It also gives the numbe
 `definition_en` and `definition_ar` ("Total Amount of Deals where Status is won, by Owner"), the
 `measure_basis` (the date field and grain), and for a metric `computed_at` and `lineage_url`
 (`/api/v1/metrics/{id}/lineage`). `glossary_term_id` and `currency` are part of the answer but stay
-empty for now: glossary terms link to entities, not measures, and amounts carry no currency code yet.
+empty for now: glossary terms link to entities, not measures. The data route names a money
+measure's currency per measure (`currencies`) when every amount counted shares it, and says
+`mixed_currencies` when they do not.
 
 The agent action `dashboard.explain_number` restates the explanation in plain words in the
 person's language, citing each filter, and changes nothing.
 
 ## On screen
 
-Clicking a value opens the records drawer: the filters as chips, a parity banner when the totals
-differ, the hidden-records note, the records with load more and export, a "changed by an agent"
-mark, **Drill down** when the widget has drill levels (with a breadcrumb), **Open details** when it
-has a drill-through, and a **Compare periods** tab for a chart grouped by a date. **How was this
-calculated?** opens the explanation, starting with the number in words. Both are in English and
-Arabic, right to left in Arabic, and take the full width on a phone.
+Clicking a value opens the records beside the dashboard: the filters as chips, a note when the
+totals differ or when records are hidden, the records with **Show more** and **Save as a file**, a
+"Changed by an agent" mark, a **Break down** tab when the widget has drill levels (with the way
+back), **Open the details** when it has a drill-through, **Filter the dashboard by this** when other
+widgets follow this one, and a **Compare periods** tab for a chart grouped by a date. The calculator
+button of a widget opens **How this was calculated**: what is counted, the filters, the grouping and
+whose records count, with the technical details folded away. Both are in English and Arabic, right
+to left in Arabic, and take the full width on a phone.
+
+What was chosen in a widget stands above the dashboard's widgets until it is taken back, there or by
+clicking the same value again.

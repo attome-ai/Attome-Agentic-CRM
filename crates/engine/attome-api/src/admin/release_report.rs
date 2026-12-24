@@ -104,6 +104,8 @@ pub(super) struct ReportFilter {
     status: Option<String>,
     /// `boot | admin | replay | change`.
     source: Option<String>,
+    /// `true` leaves out the releases that changed nothing worth a look.
+    with_items: Option<bool>,
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -302,13 +304,15 @@ pub(super) async fn list_reports(
         page_size,
         offset,
     } = paging.window();
-    let predicate = "($1::text IS NULL OR status = $1) AND ($2::text IS NULL OR source = $2)";
+    let predicate = "($1::text IS NULL OR status = $1) AND ($2::text IS NULL OR source = $2) \
+         AND ($3::bool IS NOT TRUE OR items_total > 0)";
     let rows: Vec<ReleaseReport> = sqlx::query_as(&format!(
         "SELECT {REPORT_COLUMNS} FROM release_report WHERE {predicate} \
-         ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4"
+         ORDER BY created_at DESC, id DESC LIMIT $4 OFFSET $5"
     ))
     .bind(&filter.status)
     .bind(&filter.source)
+    .bind(filter.with_items)
     .bind(page_size)
     .bind(offset)
     .fetch_all(&state.base.db)
@@ -319,6 +323,7 @@ pub(super) async fn list_reports(
     ))
     .bind(&filter.status)
     .bind(&filter.source)
+    .bind(filter.with_items)
     .fetch_one(&state.base.db)
     .await
     .map_err(AppError::internal)?;

@@ -70,7 +70,7 @@
     }
 
     @if (error(); as message) {
-      <p class="ba__error" role="alert">{{ message }}</p>
+      <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
     }
   </section>
 }

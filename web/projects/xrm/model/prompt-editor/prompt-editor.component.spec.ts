@@ -1,64 +1,110 @@
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService } from '@attome/base';
-import { of } from 'rxjs';
+import { DialogService } from '@attome/base/dialog';
+import { Observable, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
+import { pageProviders } from '../../testing/page-providers';
+import { PromptEditorComponent } from './prompt-editor.component';
 
-import { ModelService } from '../model.service';
-import { PromptEditorComponent, emptyOverride, overrideCommands, overrideFromDoc } from './prompt-editor.component';
-import { sdkFromApi } from '../../testing/sdk-from-api';
+const KIND = '/api/v1/admin/model/prompt_override';
+const own = { id: 'o1', kind: 'prompt_override', name: 'own', version_no: 1, kind_schema_version: 1, state: 'published', content_hash: 'h1', created_at: '',
+  doc: { prompt: 'record.summarize', sections: [{ name: 'Text 1', text: 'Be brief.' }], rollout: { share: 20 } } };
 
-describe('prompt overrides (N10-T4)', () => {
-  it('reads an override and writes it back with its rollout', () => {
-    const draft = overrideFromDoc('o1', 'h1', {
-      prompt: 'record.summarize',
-      sections: [{ name: 'tone', text: 'Be brief.' }],
-      rollout: { share: 20 },
-    });
-    expect(draft).toEqual({ id: 'o1', baseHash: 'h1', sections: [{ name: 'tone', text: 'Be brief.' }], share: 20 });
-    expect(overrideCommands('record.summarize', draft)).toEqual([
-      { op: 'set', path: '/prompt', value: 'record.summarize' },
-      { op: 'set', path: '/sections', value: [{ name: 'tone', text: 'Be brief.' }] },
-      { op: 'set', path: '/rollout', value: { share: 20 } },
-    ]);
+function open(over: Record<string, () => Observable<unknown>> = {}, leave = true) {
+  const get = vi.fn((path: string): Observable<unknown> => path === `${KIND}/o1` ? of(own) : of({ items: [
+    { action_id: 'text.translate', version: 'text.translate/v1', text: 'Translate it.' },
+    { action_id: 'record.summarize', version: 'record.summarize/v2', text: 'Summarise it.' },
+  ] }));
+  const post = vi.fn((path: string, _body: unknown): Observable<unknown> => over[path.split('/').at(-1)!]?.() ?? of(path.endsWith('/preview/summary')
+    ? { messages: [{ role: 'system', content: 'Summarise it.\nBe brief.' }] } : { id: 'o1', version_no: 2, content_hash: 'h2', issues: [] }));
+  const confirm = vi.fn(async () => leave);
+  TestBed.configureTestingModule({
+    imports: [PromptEditorComponent],
+    providers: [...pageProviders({ get, post, getAllPages: (path: string) => of(path === KIND ? [{ id: 'o1' }] : []) }), { provide: DialogService, useValue: { confirm } }],
+  });
+  const fixture = TestBed.createComponent(PromptEditorComponent);
+  fixture.detectChanges();
+  const host = fixture.nativeElement as HTMLElement;
+  const mark = (name: string) => host.querySelector<HTMLElement>(`[data-testid="${name}"]`);
+  return {
+    fixture, host, page: fixture.componentInstance, post, confirm, mark,
+    show: (prompt: string) => { host.querySelector<HTMLElement>(`[data-prompt="${prompt}"]`)!.click(); fixture.detectChanges(); },
+    write: (at: number, text: string) => {
+      const field = host.querySelector<HTMLTextAreaElement>(`[data-section="${at}"]`)!;
+      field.value = text;
+      field.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    },
+    save: () => { host.querySelector('#prompt-form')!.dispatchEvent(new Event('submit', { cancelable: true })); fixture.detectChanges(); },
+  };
+}
+
+describe('PromptEditorComponent', () => {
+  it('names the jobs in words, and says which have texts of their own', () => {
+    const { mark } = open();
+
+    const rows = [...mark('prompts')!.querySelectorAll('tbody tr')].map(row => row.textContent?.replace(/\s+/g, ' ').trim());
+    expect(rows[0]).toContain('Record summarize');
+    expect(rows[0]).toContain('promptEditor.own promptEditor.forSome 20');
+    expect(rows[1]).toContain('promptEditor.shipped');
   });
 
-  it('drops empty sections and writes no rollout for a new override at 100%', () => {
-    const draft = { ...emptyOverride(), sections: [{ name: 'tone', text: 'Warm.' }, { name: '', text: '' }] };
-    expect(overrideCommands('text.translate', draft)).toEqual([
-      { op: 'set', path: '/prompt', value: 'text.translate' },
-      { op: 'set', path: '/sections', value: [{ name: 'tone', text: 'Warm.' }] },
-    ]);
+  it('puts a new text in use when it is saved', () => {
+    const { host, page, post, show, write, save, mark } = open();
+    show('text.translate');
+    expect(host.querySelector('details pre')?.textContent).toBe('Translate it.');
+    expect((mark('prompt-save') as HTMLButtonElement).disabled).toBe(true);
+    mark('prompt-add')!.click();
+    TestBed.tick();
+    write(0, 'Use formal words.');
+    save();
+
+    const [kept, used] = post.mock.calls;
+    expect(kept[1]).toEqual({ base_hash: '', name: 'override text.translate', commands: [
+      { op: 'set', path: '/prompt', value: 'text.translate' }, { op: 'set', path: '/sections', value: [{ name: 'promptEditor.text 1', text: 'Use formal words.' }] },
+    ] });
+    expect(used[0]).toBe(kept[0].replace('/commands', '/publish'));
+    expect(page.open()).toBeNull();
+    expect(host.querySelector('[role="status"]')?.textContent).toContain('promptEditor.saved');
   });
 
-  it('lists the shipped prompts and marks the customised ones', () => {
-    const api = {
-      get: vi.fn().mockReturnValue(of({ items: [
-        { action_id: 'record.summarize', version: 'record.summarize/v2', text: 'LOCKED' },
-        { action_id: 'text.translate', version: 'text.translate/v1', text: 'LOCKED 2' },
-      ] })),
-      post: vi.fn(),
-    };
-    const model = {
-      objects: vi.fn().mockReturnValue(of({ items: [{ id: 'o1' }], total: 1, page: 1, page_size: 50 })),
-      object: vi.fn().mockReturnValue(of({ id: 'o1', content_hash: 'h1', doc: { prompt: 'record.summarize', sections: [] } })),
-      saveDraft: vi.fn(), publish: vi.fn(),
-    };
-    TestBed.configureTestingModule({
-      imports: [PromptEditorComponent],
-      providers: [
-        { provide: SdkService, useValue: sdkFromApi(api) },
-        { provide: ModelService, useValue: model },
-        { provide: LangService, useValue: { translate: (key: string) => key } },
-      ],
-    });
-    const fixture = TestBed.createComponent(PromptEditorComponent);
+  it('keeps texts that could not be used yet, and starts from them again', () => {
+    const { page, post, show, write, save } = open({ publish: () => throwError(() => ({ status: 503 })) });
+    show('record.summarize');
+    write(0, 'Be very brief.');
+    save();
+    expect(page.problem()).toBe('words for the error');
+    expect(page.waiting()).toBe(true);
+    expect(page.changed()).toBe(false);
+
+    save();
+    expect(post.mock.calls.at(-2)![1]).toEqual(expect.objectContaining({ base_hash: 'h2', name: null }));
+  });
+
+  it('asks before it drops what nobody saved', async () => {
+    const { page, show, write, confirm } = open({}, false);
+    show('record.summarize');
+    await page.close();
+    expect(page.open()).toBeNull();
+    expect(confirm).not.toHaveBeenCalled();
+
+    show('record.summarize');
+    write(0, 'Something else');
+    await page.close();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(page.open()).not.toBeNull();
+  });
+
+  it('shows what the model gets for a record, where the server can', () => {
+    const { fixture, host, page, post, show, mark } = open();
+    show('text.translate');
+    expect(mark('prompt-try')).toBeNull();
+
+    show('record.summarize');
+    page.record.set({ entity: 'deal', id: 'd1', name: 'Pump' } as never);
     fixture.detectChanges();
-    const el: HTMLElement = fixture.nativeElement;
-    expect(el.querySelector('[data-prompt="record.summarize"]')?.textContent).toContain('promptEditor.customised');
-    expect(el.querySelector('[data-prompt="text.translate"]')?.textContent).not.toContain('promptEditor.customised');
-    fixture.componentInstance.select(fixture.componentInstance.prompts()[0]);
+    mark('prompt-try')!.click();
     fixture.detectChanges();
-    expect(fixture.componentInstance.canPreview()).toBe(true);
-    expect(el.textContent).toContain('LOCKED');
+    expect(post).toHaveBeenLastCalledWith('/api/v1/admin/ai/preview/summary', { entity: 'deal', record_id: 'd1' });
+    expect(host.querySelector('[data-role="system"] pre')?.textContent).toContain('Be brief.');
   });
 });

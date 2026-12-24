@@ -1,6 +1,7 @@
 import { inject, Injectable } from '@angular/core';
 import { map, Observable, tap } from 'rxjs';
 import { ApiComponents, SdkService, LangService } from '@attome/base';
+import type { AppMenu } from '../menu';
 import { EntityMetadataChangeService } from './entity-metadata-change.service';
 
 export const XRM_FIELD_TYPES = [
@@ -61,18 +62,11 @@ export interface UpdateAttributeBody {
   options?:     Record<string, unknown>;
 }
 
-// `child` is re-narrowed to non-optional: the wire type is genuinely optional
-// (`sidebar.rs` sets `#[serde(skip_serializing_if = "Vec::is_empty")]`, so a
-// leaf item's JSON omits the key entirely), but `shell.component.ts`'s
-// `getSidebar()` call is the one ingestion point for this type and already
-// guards it (`normalizeSidebar`'s `i.child ?? []`) before any other consumer
-// ever sees a `SidebarItem` — every downstream read
-// (`shell.component.ts`/`shell-sidebar.component.ts`) already assumes
-// `child` is always a (possibly empty) array. Re-widening it back to
-// optional here would just push that same `?? []` onto every one of those
-// reads instead of the single place that already does it.
+// `child` is always a list here: the server leaves it out of an entry with
+// nothing below it, and `prepareMenu` (`menu.ts`), the one place that reads
+// the answer, fills it in.
 export type SidebarItem =
-  Omit<ApiComponents['schemas']['SidebarItem'], 'child'> & { child: SidebarItem[] };
+  Omit<ApiComponents['schemas']['SidebarItem'], 'child'> & { child: SidebarItem[]; creates?: string | null };
 
 export type SidebarAdminItem = ApiComponents['schemas']['SidebarAdminItem'];
 
@@ -120,6 +114,8 @@ export interface CalendarMutation {
   name:          string;
   name_ar?:      string | null;
   parent_calendar_id?: string | null;
+  /** A save replaces the whole calendar, so its country goes along. */
+  country_code?: string | null;
   description?:  string | null;
   tz:            string;
   working_days:  string[];
@@ -136,7 +132,8 @@ export type CalendarSeason = ApiComponents['schemas']['SeasonDetail'];
 export type CalendarSeasonBody = ApiComponents['schemas']['SeasonDef'];
 export type CalendarSighting = ApiComponents['schemas']['SightingRow'];
 export type CalendarSightingBody = ApiComponents['schemas']['SightingBody'];
-export type CalendarPack = ApiComponents['schemas']['PackSummary'];
+/** `holidays_ar` names the same holidays in Arabic. */
+export type CalendarPack = ApiComponents['schemas']['PackSummary'] & { holidays_ar?: string[] };
 export type CalendarPackApplied = ApiComponents['schemas']['AppliedPack'];
 export type CalendarFeed = ApiComponents['schemas']['CalendarFeed'];
 export type CalendarFeedBody = ApiComponents['schemas']['CalendarFeedBody'];
@@ -149,11 +146,8 @@ export interface CalendarHoliday {
   name:          string;
   /** `YYYY-MM-DD`. */
   holiday_date:  string;
-}
-
-export interface CalendarHolidayMutation {
-  name:          string;
-  holiday_date:  string;
+  /** The layer that may take it off again. */
+  owner_layer?:  string;
 }
 
 /** D-592 — one date whose hours differ from the weekday's. */
@@ -165,6 +159,7 @@ export interface CalendarException {
   exception_date:  string;
   /** Empty: closed that date. Otherwise these replace the weekday's hours. */
   ranges:          CalendarTimeRange[];
+  owner_layer?:    string;
 }
 
 export interface CalendarExceptionMutation {
@@ -246,6 +241,12 @@ export class AdminService {
     return this.sdk.get<SidebarItem[]>('/api/v1/sidebar/get', { query: { locale: this.lang.intlLocale() } });
   }
 
+  /** The menu of an app made in the app designer. */
+  getAppMenu(id: string): Observable<AppMenu> { return this.sdk.get<AppMenu>(`/api/v1/model/navigation/${encodeURIComponent(id)}`); }
+
+  /** Counts one use of an entry (`<group>/<item>`) of an app's menu. */
+  countAppOpen(id: string, item: string): Observable<void> { return this.sdk.post<void>(`/api/v1/model/navigation/${encodeURIComponent(id)}/opened`, { body: { item } }); }
+
   listSidebarAdmin(): Observable<SidebarAdminItem[]> {
     return this.sdk.getAllPages<SidebarAdminItem>('/api/v1/sidebar/admin');
   }
@@ -282,10 +283,6 @@ export class AdminService {
 
   listHolidays(calendarId: string): Observable<CalendarHoliday[]> {
     return this.sdk.get<CalendarHoliday[]>(`/api/v1/admin/calendars/${calendarId}/holidays`);
-  }
-
-  createHoliday(calendarId: string, body: CalendarHolidayMutation): Observable<CalendarHoliday> {
-    return this.sdk.post<CalendarHoliday>(`/api/v1/admin/calendars/${calendarId}/holidays`, { body: body });
   }
 
   deleteHoliday(calendarId: string, holidayId: string): Observable<void> {
@@ -366,6 +363,11 @@ export class AdminService {
 
   deleteFeed(id: string): Observable<void> {
     return this.sdk.delete(`/api/v1/calendar-feeds/${id}`);
+  }
+
+  /** The people and teams who work to a calendar. */
+  listAssignments(calendarId: string): Observable<CalendarAssignment[]> {
+    return this.sdk.getAllPages<CalendarAssignment>('/api/v1/calendar-assignments', { calendar_id: calendarId });
   }
 
   getAssignment(subjectType: 'user' | 'team', subjectId: string): Observable<CalendarAssignment> {

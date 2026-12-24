@@ -1,106 +1,72 @@
-import {
-  ChangeDetectionStrategy, Component, DestroyRef, OnChanges, OnDestroy, OnInit, computed, inject, input, signal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnChanges, OnDestroy, OnInit, computed, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Router, RouterLink, UrlTree } from '@angular/router';
 import { Subject, Subscription, catchError, map, of, switchMap } from 'rxjs';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
-import { EntityRecord } from '@attome/xrm';
-import { logicalToUrlPath } from '@attome/xrm/core/entity';
-import { resolveRouteTemplate } from '@attome/xrm/core/entity/list';
-import { QueryColumnDef, QueryExecResponse } from '@attome/xrm/core/query/data';
+import { ApiError, LangService, LocalFormat, TranslatePipe, apiErrorOf } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
+import type { EntityRecord } from '@attome/xrm';
+import { CellText, ListCellComponent, isTechnical, listColumns, listRecord } from '@attome/xrm/core/entity/list';
+import type { QueryExecResponse } from '@attome/xrm/core/query/data';
+import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
+import { ChartBucket, ChartCategory, ChartSeries, DashboardChartComponent, chartColor } from '@attome/xrm/dashboard/chart';
 import {
-  BucketKey, DashboardService, DashboardVariableBusService, KpiMetric, PageWidgetResult, RenderKind,
-  StructuredBucket, StructuredData, WidgetDataResponse, WidgetInputs,
+  BucketKey, DashboardService, DashboardVariableBusService, KpiMetric, PageWidgetResult, RenderKind, StructuredBucket, WidgetDataResponse, WidgetInputs,
 } from '@attome/xrm/dashboard/data';
-import {
-  ChartBucket, ChartCategory, ChartKind, ChartSeries, DashboardChartComponent, MEASURE_KINDS, SLICE_COLORS,
-} from '@attome/xrm/dashboard/chart';
 import { DeclarativeWidgetRendererComponent } from '../../widget/declarative-widget-renderer/declarative-widget-renderer.component';
+import type { DeclarativeWidgetConfig } from '../../widget/declarative-widget-renderer/declarative-widget.types';
 import { WidgetExplainPanelComponent } from '../widget-explain-panel/widget-explain-panel.component';
 import { WidgetRecordsDrawerComponent } from '../widget-records-drawer/widget-records-drawer.component';
-import { DeclarativeWidgetConfig } from '../../widget/declarative-widget-renderer/declarative-widget.types';
-import { type CohortGrid, cohortGrid } from './cohort-grid';
-import { type Timeline, timelineBars } from './timeline-bars';
-
-/** A column plus its resolved click-to-navigate route template — same
- * precedence `EntityListComponent` computes from the identical wire shape
- * (`QueryColumnDef`): an explicit `route_template` wins, then a lookup
- * column defaults to its own target record, then (if the query is
- * single-entity) the first column defaults to the row's own record. */
-interface ClickableColumn extends QueryColumnDef {
-  resolvedRouteTemplate: string;
-}
+import { DashboardWords, metricTone, nameIn } from '../words/dashboard-words';
+import { TypeWords } from '../words/type-words';
+import { cohortGrid } from './cohort-grid';
+import { ChartWords, Measure, bucketsOf, categoriesOf, seriesOf } from './structured-chart';
+import { TimelineBar, timelineBars } from './timeline-bars';
+import { chartKindOf, drillLevels, variableNames, widgetConfig } from './widget-config';
 
 export type { ChartBucket } from '@attome/xrm/dashboard/chart';
 
-const COLORS = SLICE_COLORS;
-
-/** Parses an `emits`/`listens` column (a JSON array of variable names).
- * Absent or malformed degrades to `[]`. */
-function parseVariableList(raw: unknown): string[] {
-  if (typeof raw !== 'string' || !raw.trim()) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string' && v.length > 0) : [];
-  } catch {
-    return [];
-  }
-}
-
-function parseConfig(raw: unknown): Record<string, unknown> | null {
-  if (typeof raw !== 'string' || !raw.trim()) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
-  } catch {
-    return null;
-  }
-}
-
-const keyIdentity = (key: BucketKey | null | undefined): string => key ? JSON.stringify(key) : '';
+/** An answer this much older than the moment it arrived says when it is from. */
+const OLD_MS = 5 * 60_000;
 
 /**
- * Renders one dashboard widget from data the **server** computed (Dashboard
- * 10/10 Phase 2.4, D-522). This component never aggregates, buckets, sorts or
- * sums: a chart's buckets, a KPI's values and a table's rows all arrive
- * finished from `POST .../widgets/{id}/data` (or the viewer's page batch), and
- * rendering dispatches on the server's `render_kind`, never on a client-side
- * table of widget types.
+ * One widget of a dashboard, drawn from numbers the server computed (D-522).
+ * It never adds, groups or sorts: a chart's groups, a metric's value and a
+ * table's rows arrive finished, and what is drawn follows the server's
+ * `render_kind`. What it does add are the words: the names of choices, months
+ * and records, and the currency of an amount.
  *
- * Two ways to get data:
- * - **Page batch** — the viewer passes `result` (one request per page load).
- * - **Self-fetch** — `result` left `undefined` (the editor canvas): the widget
- *   asks for its own data, with `preview` for the draft.
- *
- * Every request goes through one `switchMap`, so a newer request (a changed
- * parameter, a sibling's cross-filter) cancels an older one and a slow stale
- * response can never overwrite a newer number.
+ * The viewer passes `result`, one answer of its request for the whole page.
+ * Without it (the designer) the widget asks for its own data, with `preview`
+ * for the draft. Every request goes through one `switchMap`, so a newer one
+ * cancels an older one and a slow answer never replaces a newer number.
  */
 @Component({
   selector:   'attome-dashboard-widget-view',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [DashboardChartComponent, DeclarativeWidgetRendererComponent, RouterLink, TranslatePipe, WidgetRecordsDrawerComponent, WidgetExplainPanelComponent],
-  styleUrls:  ['../../../styles/xrm-form.css', './dashboard-widget-view.component.css'],
+  imports: [
+    DashboardChartComponent, DeclarativeWidgetRendererComponent, ListCellComponent, MessageComponent, ShippedNamePipe, TranslatePipe,
+    WidgetExplainPanelComponent, WidgetRecordsDrawerComponent,
+  ],
+  styleUrl: './dashboard-widget-view.component.css',
   templateUrl: './dashboard-widget-view.component.html',
 })
 export class DashboardWidgetViewComponent implements OnChanges, OnInit, OnDestroy {
   private readonly dashboardApi = inject(DashboardService);
-  private readonly router       = inject(Router);
   private readonly lang         = inject(LangService);
-  private readonly destroyRef   = inject(DestroyRef);
-  /** Provided by the dashboard viewer / page editor; absent elsewhere. */
+  private readonly cells        = inject(CellText);
+  protected readonly format     = inject(LocalFormat);
+  protected readonly words      = inject(DashboardWords);
+  /** Provided by the dashboard viewer and the page editor; absent elsewhere. */
   private readonly bus          = inject(DashboardVariableBusService, { optional: true });
 
   readonly widget      = input.required<EntityRecord>();
   readonly dashboardId = input<string | null>(null);
-  /** Execute the editor's draft (needs record Update on the dashboard). */
+  /** Show the draft (the viewer must be allowed to change the dashboard). */
   readonly preview     = input(false);
-  /** Page-batch result from the viewer. `undefined` = fetch it myself;
-   * `null` = the page request is still in flight. */
+  /** This widget's part of the page's answer. `undefined`: it asks for its own;
+   * `null`: the page's request is still on its way. */
   readonly result      = input<PageWidgetResult | null | undefined>(undefined);
-  /** Parameter values for a self-fetch (the viewer sends them in the batch). */
+  /** The filters' values, for a request of its own. */
   readonly parameters  = input<Record<string, unknown>>({});
 
   readonly loading = signal(false);
@@ -113,256 +79,131 @@ export class DashboardWidgetViewComponent implements OnChanges, OnInit, OnDestro
   private lastKey: string | null = null;
 
   readonly renderKind = computed<RenderKind | null>(() => this.data()?.render_kind ?? null);
-  readonly config = computed(() => parseConfig(this.widget().data['config']));
-  readonly emittedVariables  = computed(() => parseVariableList(this.widget().data['emits']));
-  readonly listenedVariables = computed(() => parseVariableList(this.widget().data['listens']));
+  readonly chartKind  = computed(() => chartKindOf(this.renderKind()));
+  readonly config     = computed(() => widgetConfig(this.widget().data['config']));
+  readonly widgetName = computed(() => nameIn(this.widget().data, this.lang.current()));
+  readonly emittedVariables  = computed(() => variableNames(this.widget().data['emits']));
+  readonly listenedVariables = computed(() => variableNames(this.widget().data['listens']));
   readonly canCrossFilter    = computed(() => this.emittedVariables().length > 0);
-  /** Phase 3.1: a structured widget's values open their records; P7-T3: never
-   * an `aggregate_only` widget's (the server refuses them too). */
+
+  /** A value opens its records, unless the widget shows totals only (the server refuses those too). */
   readonly canDrill = computed(() =>
-    this.data()?.drillability === 'exact' && !!this.dashboardId() && this.config()?.['aggregate_only'] !== true);
-  /** P7-T11: the widget's buckets drill down a level (`drill_levels`). */
-  readonly canDrillDown = computed(() => {
-    const levels = this.config()?.['drill_levels'];
-    return Array.isArray(levels) && levels.length > 0;
-  });
-  /** P7-T11: a chart grouped by a date compares two periods. */
-  readonly canCompare = computed(() => {
-    const data = this.config()?.['data'] as { group?: { bucket?: string | null } } | undefined;
-    return !!data?.group?.bucket;
-  });
-  /** Whether a value or bucket responds to click and keyboard at all. */
+    this.data()?.drillability === 'exact' && !!this.dashboardId() && this.config()?.aggregate_only !== true);
+  /** The fields its groups can be taken apart by. */
+  readonly levels = computed(() => drillLevels(this.config(), this.structured()?.group));
+  /** A chart over time compares two periods. */
+  readonly canCompare = computed(() => !!this.config()?.data?.group?.bucket);
+  /** Whether a value answers a click and the keyboard at all. */
   readonly interactive = computed(() => this.canDrill() || this.canCrossFilter());
-  /** Phase 3.2: every data widget can explain itself. */
-  readonly canExplain = computed(() => !!this.dashboardId() && !!this.data() && this.data()!.data_class !== 'none');
+  /** Every widget with data can say how it was calculated. */
+  readonly canExplain = computed(() => !!this.dashboardId() && !!this.data() && this.data()?.data_class !== 'none');
 
-  /** The bucket whose records drawer is open, if any. */
-  readonly drill = signal<{ bucket: BucketKey | null; series: BucketKey | null; label: string } | null>(null);
-  readonly explainOpen = signal(false);
-  readonly widgetName = computed(() => String(this.widget().data['name'] || this.widget().data['widget_type'] || ''));
-
-  readonly declarativeConfig = computed<DeclarativeWidgetConfig | null>(() =>
-    this.widget().data['widget_type'] === 'declarative_widget'
-      ? this.config() as unknown as DeclarativeWidgetConfig | null
-      : null);
-
-  readonly textContent = computed(() => {
-    const content = this.config()?.['content'];
-    return typeof content === 'string' ? content : '';
-  });
+  /** The value whose records are open, with the filters and choices it was counted with. */
+  readonly drill = signal<{ bucket: BucketKey | null; series: BucketKey | null; label: string; inputs: WidgetInputs } | null>(null);
+  /** The filters and choices of the number being explained. */
+  readonly explained = signal<WidgetInputs | null>(null);
 
   private readonly structured = computed(() => this.data()?.structured ?? null);
   private readonly query = computed(() => (this.data()?.query ?? null) as QueryExecResponse | null);
 
-  readonly truncated = computed(() => {
-    const s = this.structured();
-    return !!s && s.truncated && !s.other;
+  /** The record type the numbers come from. */
+  protected readonly entity = computed(() =>
+    this.query()?.metadata.entity_logical_name ?? (this.structured() ? this.config()?.data?.source ?? null : null));
+  private readonly type = new TypeWords(() => this.entity());
+  /** There is nothing to show yet, or no words for it. */
+  protected readonly waiting = computed(() => this.data() ? this.type.schema() === undefined : this.loading());
+
+  readonly declarativeConfig = computed(() =>
+    this.widget().data['widget_type'] === 'declarative_widget' ? this.config() as unknown as DeclarativeWidgetConfig | null : null);
+  /** The text in the reader's language; what is written in one language only is shown to everybody. */
+  readonly textContent = computed(() => nameIn({ name: this.config()?.content, name_ar: this.config()?.content_ar }, this.lang.current()));
+
+  /** More groups exist than are drawn, and nothing stands for the others. */
+  readonly truncated = computed(() => !!this.structured()?.truncated && !this.structured()?.other);
+  /** Amounts of several currencies were added up as they stand. */
+  readonly mixed = computed(() => !!this.structured()?.mixed_currencies);
+  /** Its values are shares of the whole, in per cent. */
+  readonly percent = computed(() => this.config()?.data?.presentation?.percent_of_total === true);
+  /** When a kept answer is from; the page says when a fresh one was loaded. */
+  readonly asOf = signal('');
+
+  private readonly chartWords = computed<ChartWords>(() => {
+    const answer = this.structured();
+    const zone = this.data()?.timezone;
+    const group = answer?.group;
+    const type = this.type;
+    return {
+      group: (bucket: StructuredBucket) => this.words.group(bucket.key, bucket.label, { field: type.shape(group?.field), stretch: group?.bucket, timeZone: zone }),
+      series: (bucket: StructuredBucket) =>
+        bucket.series_key ? this.words.group(bucket.series_key, bucket.series_label, { field: type.shape(answer?.series), timeZone: zone }).label : '',
+      measure: (measure: Measure) => measure.label || this.words.measure(measure.aggregation, type.label(measure.field), type.label(measure.paired_field)),
+    };
   });
 
-  readonly asOf = computed(() => {
-    const value = this.data()?.as_of;
-    if (!value) return '';
-    return new Date(value).toLocaleString(this.lang.intlLocale(), { dateStyle: 'short', timeStyle: 'short' });
-  });
-
-  /** The first measure of every structured bucket (plus Other), in the
-   * server's order. A series is shown in the label for single-series marks. */
   readonly buckets = computed<ChartBucket[]>(() => {
-    const s = this.structured();
-    if (s) {
-      const all = s.other ? [...s.buckets, s.other] : s.buckets;
-      return all.map(b => ({
-        trackKey: keyIdentity(b.key) + '|' + keyIdentity(b.series_key),
-        label: b.series_key ? `${this.keyLabel(b)} · ${this.seriesLabel(b)}` : this.keyLabel(b),
-        value: b.values[0] ?? 0,
-        key: b.key,
-        seriesKey: b.series_key ?? null,
-      }));
-    }
-    return this.rowBuckets();
+    const answer = this.structured();
+    return answer ? bucketsOf(answer, this.chartWords()) : this.rowBuckets();
   });
-
-  /** A legacy chart bound to a stored query: the query's own rows, already
-   * aggregated by its SQL, mapped label -> value with no arithmetic. */
-  private readonly rowBuckets = computed<ChartBucket[]>(() => {
-    const q = this.query();
-    if (!q) return [];
-    const numeric = q.data.columns.find(c => c.name !== 'id' && c.data_type === 'number');
-    const label = q.data.columns.find(c => c.name !== 'id' && c.name !== numeric?.name);
-    if (!numeric || !label) return [];
-    return q.data.records.map((r, i) => ({
-      trackKey: `row-${i}`,
-      label: String(r[label.name] ?? ''),
-      value: Number(r[numeric.name]) || 0,
-      key: null,
-    }));
-  });
-
-  /** Chart categories: the distinct group keys in the server's order, Other last. */
   readonly chartCategories = computed<ChartCategory[]>(() => {
-    const s = this.structured();
-    if (!s) return this.rowBuckets().map(b => ({ trackKey: b.trackKey, label: b.label }));
-    const seen = new Map<string, ChartCategory>();
-    for (const b of s.other ? [...s.buckets, s.other] : s.buckets) {
-      const id = keyIdentity(b.key);
-      if (!seen.has(id)) {
-        seen.set(id, { trackKey: id, label: this.keyLabel(b), date: b.key.kind === 'range' ? b.label?.slice(0, 10) : undefined });
-      }
-    }
-    return [...seen.values()];
+    const answer = this.structured();
+    return answer ? categoriesOf(answer, this.chartWords()) : this.rowBuckets().map(({ trackKey, label }) => ({ trackKey, label }));
   });
-
-  /** Chart series: buckets grouped by series key, aligned to the categories
-   * (`null` where a series has no bucket). No series key = one series named
-   * after the measure. */
   readonly chartSeries = computed<ChartSeries[]>(() => {
-    const s = this.structured();
-    if (!s) {
-      const points = this.rowBuckets();
-      return points.length ? [{ trackKey: 'rows', name: '', color: COLORS[0], points }] : [];
-    }
-    const categories = this.chartCategories();
-    const measures = this.measureSeries(s);
-    if (measures) return measures;
-    const index = new Map(categories.map((c, i) => [c.trackKey, i]));
-    const bySeries = new Map<string, ChartSeries>();
-    for (const b of s.other ? [...s.buckets, s.other] : s.buckets) {
-      const id = keyIdentity(b.series_key);
-      let entry = bySeries.get(id);
-      if (!entry) {
-        const name = b.series_key ? this.seriesLabel(b) : '';
-        entry = { trackKey: id || 'total', name, color: COLORS[bySeries.size % COLORS.length], points: categories.map(() => null) };
-        bySeries.set(id, entry);
-      }
-      const position = index.get(keyIdentity(b.key));
-      if (position === undefined) continue;
-      entry.points[position] = {
-        trackKey: keyIdentity(b.key) + '|' + id,
-        label: this.keyLabel(b),
-        value: b.values[0] ?? 0,
-        key: b.key,
-        seriesKey: b.series_key ?? null,
-        seriesLabel: entry.name,
-      };
-    }
-    return [...bySeries.values()];
+    const answer = this.structured();
+    if (answer) return seriesOf(answer, this.chartKind(), this.chartWords());
+    const points = this.rowBuckets();
+    return points.length ? [{ trackKey: 'rows', name: '', color: chartColor(0), points }] : [];
   });
-
-  /** A chart of measures side by side has one series per measure, when the
-   * definition does not split them by a field. */
-  private measureSeries(s: StructuredData): ChartSeries[] | null {
-    const kind = this.chartKind();
-    // A correlation matrix of two fields is one measure.
-    const fewest = kind === 'correlation' ? 1 : 2;
-    if (!kind || !MEASURE_KINDS.has(kind) || s.series || s.measures.length < fewest) return null;
-    const buckets = s.other ? [...s.buckets, s.other] : s.buckets;
-    return s.measures.map((measure, m) => ({
-      trackKey: `measure-${m}`,
-      name: measure.label || measure.field || measure.aggregation,
-      color: COLORS[m % COLORS.length],
-      ...(measure.aggregation === 'corr' && measure.field && measure.paired_field
-        ? { pair: [measure.field, measure.paired_field] as [string, string] }
-        : {}),
-      points: buckets.map(b => ({
-        trackKey: `${keyIdentity(b.key)}|measure-${m}`,
-        label: this.keyLabel(b),
-        value: b.values[m] ?? 0,
-        key: b.key,
-        seriesKey: null,
-      })),
-    }));
-  }
-
-  readonly chartKind = computed<ChartKind | null>(() => {
-    const kind = this.renderKind();
-    switch (kind) {
-      case 'chart_bar':            return 'bar';
-      case 'chart_line':           return 'line';
-      case 'chart_area':           return 'area';
-      case 'chart_donut':          return 'donut';
-      case 'chart_funnel':         return 'funnel';
-      case 'chart_stacked_bar':
-      case 'chart_combo':
-      case 'chart_waterfall':
-      case 'chart_treemap':
-      case 'chart_sunburst':
-      case 'chart_sankey':
-      case 'chart_radar':
-      case 'chart_polar':
-      case 'chart_heatmap':
-      case 'chart_calendar_heatmap':
-      case 'chart_pareto':
-      case 'chart_control':
-      case 'chart_scatter':
-      case 'chart_bubble':
-      case 'chart_range_area':
-      case 'chart_box_plot':
-      case 'chart_candlestick':
-      case 'chart_correlation':    return kind.slice('chart_'.length) as ChartKind;
-      default:                     return null;
-    }
-  });
-
   readonly threshold = computed(() => this.structured()?.threshold ?? null);
 
-  /** One number: the first measure of an ungrouped definition, or a one-row,
-   * one-column query result. */
-  readonly scalar = computed<number | string | null>(() => {
-    const s = this.structured();
-    if (s) return s.buckets[0]?.values[0] ?? null;
-    const q = this.query();
-    const cols = q?.data.columns.filter(c => c.name !== 'id') ?? [];
-    if (q && q.data.records.length === 1 && cols.length === 1) {
-      const value = q.data.records[0][cols[0].name];
-      return typeof value === 'number' || typeof value === 'string' ? value : null;
-    }
-    return null;
-  });
-
-  readonly columns = computed<ClickableColumn[]>(() => {
-    const q = this.query();
-    if (!q) return [];
-    const linkedEntityPath = q.metadata.entity_logical_name ? logicalToUrlPath(q.metadata.entity_logical_name) : null;
-    return q.data.columns.map((c, index) => {
-      const lookupPath = c.lookup_target_entity ? logicalToUrlPath(c.lookup_target_entity) : null;
-      const template = c.route_template
-        || (lookupPath ? `/${lookupPath}/form?id={{${c.name}}}` : '')
-        || (index === 0 && linkedEntityPath ? `/${linkedEntityPath}/form?id={{id}}` : '');
-      return { ...c, resolvedRouteTemplate: template };
-    });
-  });
   readonly rows = computed<Record<string, unknown>[]>(() => this.query()?.data.records ?? []);
+  readonly records = computed(() => this.rows().map(listRecord));
+  private readonly allColumns = computed(() => listColumns(this.query()?.data.columns ?? [], this.type.schema() ?? null, this.lang));
+  /** The columns a person reads: no ids, and none the query hides. */
+  readonly columns = computed(() => this.allColumns().filter(column => column.shown && !isTechnical(column.name)));
 
-  /** P6-T1: a Gantt or timeline widget's bars, from the query rows and the
-   * widget's `label_field`, `start_field` and `end_field`. */
-  readonly timeline = computed<Timeline | null>(() => timelineBars(this.rows(), this.config()));
+  /** A chart over a stored query: each row is a group already, its first number the value. */
+  private readonly rowBuckets = computed<ChartBucket[]>(() => {
+    const amount = this.allColumns().find(column => column.name !== 'id' && column.figure);
+    const name = this.allColumns().find(column => column.name !== 'id' && column !== amount);
+    if (!amount || !name) return [];
+    return this.records().map((record, at) => ({
+      trackKey: `row-${at}`, label: this.cells.of(record, name), value: Number(record.data[amount.name]) || 0, key: null,
+    }));
+  });
+
+  /** One number: the only value of a sum over everything, or of a query with one row and one column. */
+  readonly scalar = computed(() => {
+    const answer = this.structured();
+    if (answer) {
+      const value = answer.buckets.at(0)?.values.at(0);
+      return this.percent() ? this.format.percent((value ?? 0) / 100, 1) : this.words.amount(value, answer.currencies.at(0));
+    }
+    const columns = this.allColumns().filter(column => column.name !== 'id');
+    const records = this.records();
+    return records.length === 1 && columns.length === 1 ? this.cells.of(records[0], columns[0]) || '\u2014' : '\u2014';
+  });
+
+  readonly timeline = computed(() => timelineBars(this.rows(), this.config()));
+  readonly cohort = computed(() => cohortGrid(this.rows(), this.config()));
 
   readonly kpiMetrics = computed<KpiMetric[]>(() => this.data()?.kpi?.metrics ?? []);
+  /** Each metric's past values as a line, oldest first. */
+  readonly kpiTrends = computed(() => new Map(this.kpiMetrics().map(metric => [metric.metric_id, this.kpiTrend(metric)])));
+  protected readonly tone = metricTone;
 
   constructor() {
     this.requests.pipe(
       switchMap(inputs => {
         const dashboardId = this.dashboardId();
-        if (!dashboardId) return of({ ok: false as const, message: this.lang.translate('dashboard.viewer.noDataSource') });
+        if (!dashboardId) return of({ data: null, error: this.lang.translate('dashboard.viewer.noDataSource') });
         return this.dashboardApi.widgetData(dashboardId, this.widget().id, inputs).pipe(
-          map(data => ({ ok: true as const, data })),
-          catchError((e: ApiError) => of({
-            ok: false as const,
-            message: e.message || this.lang.translate('dashboard.viewer.widgetQueryFailed'),
-          })),
+          map(data => ({ data, error: null })),
+          catchError((e: ApiError) => of({ data: null, error: this.lang.errorText(e) })),
         );
       }),
-      takeUntilDestroyed(this.destroyRef),
-    ).subscribe(outcome => {
-      this.loading.set(false);
-      if (outcome.ok) {
-        this.error.set(null);
-        this.data.set(outcome.data);
-      } else {
-        this.error.set(outcome.message);
-        this.data.set(null);
-      }
-    });
+      takeUntilDestroyed(inject(DestroyRef)),
+    ).subscribe(answer => this.show(answer.data, answer.error));
   }
 
   ngOnInit(): void {
@@ -386,7 +227,8 @@ export class DashboardWidgetViewComponent implements OnChanges, OnInit, OnDestro
     const result = this.result();
     if (result !== undefined) {
       this.lastKey = null;
-      this.applyResult(result);
+      if (result === null) this.loading.set(true);
+      else this.show(result.data ?? null, result.error ? this.fault(result.error) : null);
       return;
     }
     const w = this.widget();
@@ -396,28 +238,31 @@ export class DashboardWidgetViewComponent implements OnChanges, OnInit, OnDestro
     this.fetch();
   }
 
-  private applyResult(result: PageWidgetResult | null): void {
-    if (result === null) {
-      this.loading.set(true);
-      return;
-    }
+  private show(data: WidgetDataResponse | null, error: string | null): void {
     this.loading.set(false);
-    this.data.set(result.data ?? null);
-    this.error.set(result.error ? result.error.message : null);
+    this.error.set(error);
+    this.data.set(data);
+    const at = data?.data_class === 'none' ? null : data?.as_of;
+    this.asOf.set(at && Date.now() - Date.parse(at) > OLD_MS ? this.format.moment(at) : '');
   }
 
-  /** Asks the server again with this widget's current inputs — the self-fetch
-   * path, and a cross-filter re-query in either mode. */
-  private fetch(): void {
+  /** What went wrong with this one widget, in the words any failed request gets. */
+  private fault({ status, code, message }: NonNullable<PageWidgetResult['error']>): string {
+    return this.lang.errorText(apiErrorOf(status, { error: code, message }, null));
+  }
+
+  /** Asks for this widget's data with the filters and choices as they are now. */
+  protected fetch(): void {
     this.loading.set(true);
-    this.requests.next({
-      parameters: this.parameters(),
-      cross_filters: this.crossFilters(),
-      preview: this.preview(),
-    });
+    this.requests.next(this.inputs());
   }
 
-  /** The bus values of the variables this widget listens to, as strings. */
+  /** The filters and choices as they are now. */
+  private inputs(): WidgetInputs {
+    return { parameters: this.parameters(), cross_filters: this.crossFilters(), preview: this.preview() };
+  }
+
+  /** What other widgets chose, for the variables this one listens to. */
   crossFilters(): Record<string, unknown> {
     const values = this.bus?.values();
     const out: Record<string, unknown> = {};
@@ -429,107 +274,83 @@ export class DashboardWidgetViewComponent implements OnChanges, OnInit, OnDestro
     return out;
   }
 
-  /** A click on a value: on an exactly drillable widget it opens the records
-   * behind that value (the drawer offers "filter the dashboard by this" when
-   * the widget emits a variable); otherwise it sets the widget's first emitted
-   * variable to the bucket's stored value (never its display label). */
+  /**
+   * A click on a value opens the records behind it (which offer to filter the
+   * dashboard by it); where there are none to open it filters right away, by
+   * the stored value and never by its label. A second click takes that back.
+   */
   onBucketClick(bucket: ChartBucket): void {
     if (this.canDrill() && bucket.key) {
       const label = [bucket.label, bucket.seriesLabel].filter(Boolean).join(' · ');
-      this.drill.set({ bucket: bucket.key.kind === 'total' ? null : bucket.key, series: bucket.seriesKey ?? null, label });
+      this.drill.set({ bucket: bucket.key.kind === 'total' ? null : bucket.key, series: bucket.seriesKey ?? null, label, inputs: this.inputs() });
       return;
     }
-    this.emitBucket(bucket.key);
+    const variable = this.emittedVariables().at(0);
+    if (variable && bucket.key?.kind === 'value' && this.bus?.values().get(variable) === bucket.key.value) this.bus.clear(variable);
+    else this.narrow(bucket.key, bucket.label);
   }
 
-  /** The scalar value's records (an ungrouped definition). */
   onScalarClick(): void {
-    if (this.canDrill()) this.drill.set({ bucket: null, series: null, label: '' });
+    if (this.canDrill()) this.drill.set({ bucket: null, series: null, label: '', inputs: this.inputs() });
   }
 
-  /** "Filter the dashboard by this" from the records drawer. */
+  /** "Filter the dashboard by this" from the list of records. */
   crossFilterFromDrill(): void {
-    this.emitBucket(this.drill()?.bucket ?? null);
+    const open = this.drill();
+    if (open) this.narrow(open.bucket, open.label);
     this.drill.set(null);
   }
 
-  private emitBucket(key: BucketKey | null): void {
-    const variable = this.emittedVariables()[0];
+  /** The widgets that follow this one show only this group from now on. */
+  private narrow(key: BucketKey | null, text: string): void {
+    const variable = this.emittedVariables().at(0);
     if (!variable || !this.bus || key?.kind !== 'value') return;
-    this.bus.emit(variable, key.value, this.widget().id);
+    this.bus.emit(variable, key.value, this.widget().id, { name: this.type.label(this.structured()?.group?.field) || this.widgetName(), text });
   }
 
-  keyLabel(bucket: StructuredBucket): string {
-    switch (bucket.key.kind) {
-      case 'null':  return this.lang.translate('dashboard.viewer.emptyBucket');
-      case 'other': return this.lang.translate('dashboard.viewer.chartOtherBucket');
-      case 'total': return '';
-      default:      return bucket.label ?? '';
+  protected explain(): void { this.explained.set(this.inputs()); }
+
+  /** What the values tell, and the currency they are in when it is one. */
+  protected readonly measure = computed(() => {
+    const first = this.structured()?.measures.at(0);
+    return first ? this.chartWords().measure(first) : '';
+  });
+  protected readonly currency = computed(() => this.structured()?.currencies?.at(0) ?? null);
+
+  protected barName({ row }: TimelineBar): string {
+    const column = this.allColumns().find(one => one.name === this.config()?.['label_field']);
+    return column ? this.cells.of(listRecord(row), column) : String(row[String(this.config()?.['label_field'])] ?? '');
+  }
+
+  protected barDays({ start, end }: Pick<TimelineBar, 'start' | 'end'>): string {
+    return this.format.days(this.format.dayOf(start), this.format.dayOf(end));
+  }
+
+  /** A cohort or the time since it began: a day as a day, anything else as it is. */
+  protected cohortKey(key: string): string {
+    return /^\d{4}-\d{2}-\d{2}/.test(key) ? this.format.day(key.slice(0, 10)) : key;
+  }
+
+  /** A light wash, so the number on it stays readable in both looks. */
+  protected cohortShade(share: number): string {
+    return `color-mix(in srgb, var(--chart-high) ${Math.round(share * 0.45)}%, transparent)`;
+  }
+
+  /** Why a metric shows no value. */
+  protected kpiMissing({ status }: KpiMetric): string {
+    switch (status) {
+      case 'no_snapshot':        return this.lang.translate('dashboard.viewer.kpiNoSnapshot');
+      case 'definition_changed': return this.lang.translate('dashboard.viewer.kpiDefinitionChanged');
+      case 'missing':            return this.lang.translate('dashboard.viewer.kpiMissing');
+      default:                   return '';
     }
   }
 
-  private seriesLabel(bucket: StructuredBucket): string {
-    const key = bucket.series_key;
-    if (!key) return '';
-    return key.kind === 'value' ? (bucket.series_label ?? key.value) : this.lang.translate('dashboard.viewer.emptyBucket');
-  }
-
-  formatValue(value: number | string | null | undefined): string {
-    if (value === null || value === undefined) return '—';
-    if (typeof value === 'string') return value;
-    return value.toLocaleString(this.lang.intlLocale(), { maximumFractionDigits: 2 });
-  }
-
-  /** P6-T1: a cohort widget's grid, from the query rows and the widget's
-   * `cohort_key_field`, `period_field` and `value_field`. */
-  readonly cohort = computed<CohortGrid | null>(() => cohortGrid(this.rows(), this.config()));
-
-  /** A cohort or period key: a date in the viewer's locale, anything else as it is. */
-  cohortKey(key: string): string {
-    return /^\d{4}-\d{2}-\d{2}/.test(key) ? this.formatDate(new Date(key)) : key;
-  }
-
-  /** A cohort cell's value, in the viewer's locale. */
-  cohortValue(value: number): string {
-    return value.toLocaleString(this.lang.intlLocale(), { maximumFractionDigits: 2 });
-  }
-
-  /** A timeline date, in the viewer's locale. */
-  formatDate(value: Date): string {
-    return value.toLocaleDateString(this.lang.intlLocale(), { dateStyle: 'medium' });
-  }
-
-  kpiStatusKey(metric: KpiMetric): string | null {
-    switch (metric.status) {
-      case 'no_snapshot':        return 'dashboard.viewer.kpiNoSnapshot';
-      case 'definition_changed': return 'dashboard.viewer.kpiDefinitionChanged';
-      case 'missing':            return 'dashboard.viewer.kpiMissing';
-      default:                   return null;
-    }
-  }
-
-  /** Each trendline's chart input, computed once per response. */
-  readonly kpiTrends = computed(() => new Map(this.kpiMetrics().map(m => [m.metric_id, this.kpiTrend(m)])));
-
-  /** A trendline's history as chart input, oldest first. */
-  private kpiTrend(metric: KpiMetric): { categories: ChartCategory[]; series: ChartSeries[] } {
+  private kpiTrend(metric: KpiMetric): { categories: ChartCategory[]; series: ChartSeries[]; percent: boolean } {
     const history = [...metric.history].reverse();
-    const categories = history.map(p => ({ trackKey: p.snapshot_id, label: this.periodLabel(p.period_start) }));
-    const points = history.map((p, i) => ({ trackKey: p.snapshot_id, label: categories[i].label, value: p.actual ?? 0, key: null }));
-    return { categories, series: [{ trackKey: metric.metric_id, name: metric.name || metric.key || '', color: COLORS[0], points }] };
-  }
-
-  private periodLabel(date: string): string {
-    const parsed = new Date(`${date}T00:00:00Z`);
-    return Number.isNaN(parsed.getTime())
-      ? date
-      : parsed.toLocaleDateString(this.lang.intlLocale(), { dateStyle: 'medium', timeZone: 'UTC' });
-  }
-
-  /** A cell's record link as a real anchor target (Phase 4: no `role="link"` spans). */
-  cellLink(col: ClickableColumn, row: Record<string, unknown>): UrlTree | null {
-    if (!col.resolvedRouteTemplate) return null;
-    const path = resolveRouteTemplate(col.resolvedRouteTemplate, row);
-    return path ? this.router.parseUrl(path) : null;
+    const categories = history.map(point => ({ trackKey: point.snapshot_id, scale: true, label: this.words.period({ ...metric, period_start: point.period_start }) }));
+    const currency = /^[A-Z]{3}$/.test(metric.unit ?? '') ? metric.unit : null;
+    const points = history.map((point, at) => ({ trackKey: point.snapshot_id, label: categories[at].label, value: point.actual ?? 0, key: null, currency }));
+    return { categories, series: [{ trackKey: metric.metric_id, name: '', color: chartColor(0), points }], percent: metric.unit === '%' };
   }
 }

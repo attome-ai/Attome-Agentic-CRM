@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { ApiError, SdkService, LocalNumberPipe, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, LocalNumberPipe, SdkService, TranslatePipe } from '@attome/base';
+import { PageHeaderComponent } from '@attome/base/ui';
 import { GovernanceNavComponent } from '../nav/governance-nav.component';
 
 interface DomainRef { id: string; name: string }
@@ -36,29 +37,24 @@ export interface Scorecard {
   selector: 'xrm-governance-coverage',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalNumberPipe, TranslatePipe, GovernanceNavComponent],
-  styleUrls: ['../../../../styles/admin-page.css', '../governance.css'],
+  imports: [GovernanceNavComponent, LocalNumberPipe, PageHeaderComponent, TranslatePipe],
+  styleUrl: '../governance.css',
   styles: [`
     .gc-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
-    .gc-card { padding: 0.75rem; border: 1px solid var(--color-border); border-radius: 0.5rem; }
+    .gc-card { padding: 0.75rem; border: 1px solid var(--color-border); border-radius: var(--radius); }
     .gc-card ul { margin: 0; padding-inline-start: 1rem; }
-    .gc-muted { color: var(--color-text-secondary); font-size: 0.8125rem; }
+    .gc-muted { color: var(--color-text-secondary); font-size: var(--text-label); }
   `],
   template: `
     <xrm-governance-nav />
-    <div class="page-header">
-      <div>
-        <h2>{{ 'governance.coverage.title' | translate }}</h2>
-        <p class="subtitle">{{ 'governance.coverage.subtitle' | translate }}</p>
-      </div>
-    </div>
-    @if (error(); as message) { <p class="error-msg" role="alert">{{ message }}</p> }
+    <base-page-header [heading]="'governance.coverage.title' | translate" [lead]="'governance.coverage.subtitle' | translate" />
+    @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
     @if (coverage(); as c) {
       @if (c.truncated) { <p class="gc-muted" role="status">{{ 'governance.coverage.truncated' | translate }}</p> }
       <div class="gc-grid">
         <section class="gc-card" data-testid="gc-unowned">
-          <h3>{{ 'governance.coverage.unowned' | translate }}</h3>
-          @if (c.domains_without_owner.length === 0) { <p class="gc-muted">{{ 'governance.coverage.none' | translate }}</p> }
+          <h2>{{ 'governance.coverage.unowned' | translate }}</h2>
+          @if (c.domains_without_owner.length === 0) { <p class="muted">{{ 'governance.coverage.none' | translate }}</p> }
           <ul>
             @for (d of c.domains_without_owner; track d.id) {
               <li dir="auto">{{ d.name }}
@@ -68,23 +64,23 @@ export interface Scorecard {
           </ul>
         </section>
         <section class="gc-card">
-          <h3>{{ 'governance.coverage.noDomain' | translate }}</h3>
-          @if (c.entities_without_domain.length === 0) { <p class="gc-muted">{{ 'governance.coverage.none' | translate }}</p> }
+          <h2>{{ 'governance.coverage.noDomain' | translate }}</h2>
+          @if (c.entities_without_domain.length === 0) { <p class="muted">{{ 'governance.coverage.none' | translate }}</p> }
           <ul>@for (e of c.entities_without_domain; track e) { <li dir="ltr">{{ e }}</li> }</ul>
         </section>
         <section class="gc-card">
-          <h3>{{ 'governance.coverage.personal' | translate }}</h3>
-          @if (c.personal_attributes_without_policy.length === 0) { <p class="gc-muted">{{ 'governance.coverage.none' | translate }}</p> }
+          <h2>{{ 'governance.coverage.personal' | translate }}</h2>
+          @if (c.personal_attributes_without_policy.length === 0) { <p class="muted">{{ 'governance.coverage.none' | translate }}</p> }
           <ul>@for (a of c.personal_attributes_without_policy; track a.entity + a.attribute) { <li dir="ltr">{{ a.entity }}.{{ a.attribute }}</li> }</ul>
         </section>
         <section class="gc-card">
-          <h3>{{ 'governance.coverage.unenforced' | translate }}</h3>
-          @if (c.policies_without_enforcement.length === 0) { <p class="gc-muted">{{ 'governance.coverage.none' | translate }}</p> }
+          <h2>{{ 'governance.coverage.unenforced' | translate }}</h2>
+          @if (c.policies_without_enforcement.length === 0) { <p class="muted">{{ 'governance.coverage.none' | translate }}</p> }
           <ul>@for (p of c.policies_without_enforcement; track p.id) { <li dir="auto">{{ p.name }}</li> }</ul>
         </section>
         <section class="gc-card">
-          <h3>{{ 'governance.coverage.overdue' | translate }}</h3>
-          @if (c.stewards_with_overdue_items.length === 0) { <p class="gc-muted">{{ 'governance.coverage.none' | translate }}</p> }
+          <h2>{{ 'governance.coverage.overdue' | translate }}</h2>
+          @if (c.stewards_with_overdue_items.length === 0) { <p class="muted">{{ 'governance.coverage.none' | translate }}</p> }
           <ul>
             @for (s of c.stewards_with_overdue_items; track s.user_id) {
               <li><span dir="ltr">{{ s.user_id }}</span> — {{ s.overdue_items | localNumber }}</li>
@@ -95,7 +91,7 @@ export interface Scorecard {
     }
     @if (scorecard(); as s) {
       <section class="gc-card" data-testid="gc-scorecard" [attr.aria-label]="'governance.coverage.scorecard' | translate">
-        <h3 dir="auto">{{ s.domain.name }}</h3>
+        <h2 dir="auto">{{ s.domain.name }}</h2>
         <p>{{ 'governance.coverage.quality' | translate }}:
           @if (s.quality_average !== null && s.quality_average !== undefined) {
             {{ s.quality_average | localNumber }}
@@ -112,6 +108,7 @@ export interface Scorecard {
   `,
 })
 export class GovernanceCoverageComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
 
   readonly coverage = signal<Coverage | null>(null);
@@ -121,14 +118,14 @@ export class GovernanceCoverageComponent implements OnInit {
   ngOnInit(): void {
     this.sdk.get<Coverage>('/api/v1/admin/governance/coverage').subscribe({
       next: c => this.coverage.set(c),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
   openScorecard(domainId: string): void {
     this.sdk.get<Scorecard>(`/api/v1/admin/governance/domains/${encodeURIComponent(domainId)}/scorecard`).subscribe({
       next: s => this.scorecard.set(s),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 }

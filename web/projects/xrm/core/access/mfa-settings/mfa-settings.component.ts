@@ -1,20 +1,23 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { Observable } from 'rxjs';
 import { QrImageComponent, RecoveryCodesComponent } from '@attome/base/scan';
-import { TranslatePipe, Ack, ApiError, AuthService, MfaRecoveryCodes } from '@attome/base';
+import { Ack, ApiError, AuthService, LangService, MfaRecoveryCodes, TranslatePipe } from '@attome/base';
+import { MessageComponent, ModalComponent, StatusComponent } from '@attome/base/ui';
 
 type PendingAction = 'disable' | 'regenerate' | null;
 
+/** Two-step sign-in, as a card of the person's own security page. */
 @Component({
   selector:   'xrm-mfa-settings',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, QrImageComponent, RecoveryCodesComponent],
-  styleUrls:  ['../../../styles/admin-page.css', './mfa-settings.component.css'],
+  imports: [MessageComponent, ModalComponent, QrImageComponent, RecoveryCodesComponent, StatusComponent, TranslatePipe],
+  styleUrl: './mfa-settings.component.css',
   templateUrl: './mfa-settings.component.html',
 })
 export class MfaSettingsComponent implements OnInit {
   private readonly auth = inject(AuthService);
+  private readonly lang = inject(LangService);
 
   readonly loading    = signal(true);
   readonly submitting = signal(false);
@@ -30,11 +33,12 @@ export class MfaSettingsComponent implements OnInit {
     this.refreshStatus();
   }
 
-  private refreshStatus(): void {
+  refreshStatus(): void {
     this.loading.set(true);
+    this.error.set(null);
     this.auth.getMfaStatus().subscribe({
       next:  s => { this.status.set(s); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 
@@ -42,7 +46,7 @@ export class MfaSettingsComponent implements OnInit {
     this.error.set(null);
     this.auth.enrollMfa().subscribe({
       next:  info => this.enrolling.set(info),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -65,7 +69,7 @@ export class MfaSettingsComponent implements OnInit {
       },
       error: (e: ApiError) => {
         this.submitting.set(false);
-        this.error.set(e.status === 401 ? 'Invalid code. Please try again.' : e.message);
+        this.error.set(e.status === 401 ? this.lang.translate('twoStep.wrongCode') : this.lang.errorText(e));
       },
     });
   }
@@ -110,7 +114,7 @@ export class MfaSettingsComponent implements OnInit {
       },
       error: (e: ApiError) => {
         this.submitting.set(false);
-        this.error.set(e.status === 401 ? 'Invalid code. Please try again.' : e.message);
+        this.error.set(e.status === 401 ? this.lang.translate('twoStep.wrongCode') : this.lang.errorText(e));
       },
     });
   }

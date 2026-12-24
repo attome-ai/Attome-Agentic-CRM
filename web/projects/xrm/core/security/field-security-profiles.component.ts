@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ApiError, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import { DialogService } from '@attome/base/dialog';
 
 import {
@@ -26,25 +27,18 @@ import { OwnerLayerBadgeComponent } from '@attome/xrm/core/generic/components';
   selector:   'attome-field-security-profiles',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [OwnerLayerBadgeComponent, FormsModule, TranslatePipe],
-  styleUrls:  ['../../styles/admin-page.css'],
+  imports: [FormsModule, MessageComponent, OwnerLayerBadgeComponent, PageHeaderComponent, TranslatePipe],
   template: `
 
-    <div class="page-header">
-      <div>
-        <h2>{{ 'fieldSecurityProfiles.title' | translate }}</h2>
-        <p class="subtitle">
-          {{ 'fieldSecurityProfiles.subtitle' | translate }}
-        </p>
-      </div>
+    <base-page-header [heading]="'fieldSecurityProfiles.title' | translate" [lead]="'fieldSecurityProfiles.subtitle' | translate">
       <button class="btn-primary" (click)="toggleCreate()">
         <i class="las la-plus"></i> {{ 'pages.newProfile' | translate }}
       </button>
-    </div>
+    </base-page-header>
 
     @if (showCreate()) {
       <div class="create-panel">
-        <h3>{{ 'pages.newProfile' | translate }}</h3>
+        <h2>{{ 'pages.newProfile' | translate }}</h2>
         <div class="form-row-2">
           <div class="field">
             <label for="fsp-new-name">{{ 'formPages.name' | translate }}</label>
@@ -60,19 +54,17 @@ import { OwnerLayerBadgeComponent } from '@attome/xrm/core/generic/components';
           <button class="btn-primary" (click)="create()" [disabled]="creating()">
             {{ creating() ? ('pages.creating' | translate) : ('pages.create' | translate) }}
           </button>
-          <button class="btn-ghost" (click)="toggleCreate()">{{ 'formPages.cancel' | translate }}</button>
+          <button class="btn" (click)="toggleCreate()">{{ 'formPages.cancel' | translate }}</button>
         </div>
       </div>
     }
 
     @if (loading()) {
-      <p class="state-msg">{{ 'pages.loadingProfiles' | translate }}</p>
+      <base-message kind="loading" />
     } @else if (error()) {
-      <p class="error-msg">{{ error() }}</p>
+      <base-message kind="error" [text]="error()" (retry)="load()" />
     } @else if (profiles().length === 0) {
-      <div class="empty-state">
-        <p>{{ 'pages.noFieldSecurityProfilesYet' | translate }}</p>
-      </div>
+      <base-message kind="empty" [heading]="'pages.noFieldSecurityProfilesYet' | translate" />
     } @else {
       <div class="table-wrap">
         <table>
@@ -99,7 +91,7 @@ import { OwnerLayerBadgeComponent } from '@attome/xrm/core/generic/components';
                   <td colspan="3">
                     <div class="detail-panel">
 
-                      <h4>{{ 'pages.fields' | translate }}</h4>
+                      <h3>{{ 'pages.fields' | translate }}</h3>
                       <div class="form-row-2">
                         <div class="field">
                           <label for="fsp-new-field-entity">{{ 'pages.entityLogicalname' | translate }}</label>
@@ -144,7 +136,7 @@ import { OwnerLayerBadgeComponent } from '@attome/xrm/core/generic/components';
                                 <td>{{ f.can_read ? ('pages.yes' | translate) : 'No' }}</td>
                                 <td>{{ f.can_update ? ('pages.yes' | translate) : 'No' }}</td>
                                 <td class="actions">
-                                  <button class="btn-sm btn-sm-danger" (click)="revokeField(p, f)">
+                                  <button class="btn-sm btn-danger btn-sm" (click)="revokeField(p, f)">
                                     {{ 'fieldSecurityProfiles.revokeAll' | translate }}
                                   </button>
                                 </td>
@@ -154,7 +146,7 @@ import { OwnerLayerBadgeComponent } from '@attome/xrm/core/generic/components';
                         </table>
                       }
 
-                      <h4>{{ 'pages.assignToRole' | translate }}</h4>
+                      <h3>{{ 'pages.assignToRole' | translate }}</h3>
                       <div class="form-row-2">
                         <div class="field">
                           <label for="fsp-assign-role">{{ 'pages.role' | translate }}</label>
@@ -185,6 +177,7 @@ import { OwnerLayerBadgeComponent } from '@attome/xrm/core/generic/components';
   `,
 })
 export class FieldSecurityProfilesComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(SecurityAdminService);
   private readonly dialogSvc = inject(DialogService);
 
@@ -216,11 +209,11 @@ export class FieldSecurityProfilesComponent implements OnInit {
     this.svc.listRoles().subscribe({ next: rs => this.roles.set(rs) });
   }
 
-  private load(): void {
+  load(): void {
     this.loading.set(true);
     this.svc.listFieldProfiles().subscribe({
       next:  ps => { this.profiles.set(ps); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 
@@ -244,7 +237,7 @@ export class FieldSecurityProfilesComponent implements OnInit {
     this.createError.set(null);
     this.svc.createFieldProfile(body).subscribe({
       next:  p => { this.profiles.update(list => [p, ...list]); this.creating.set(false); this.showCreate.set(false); },
-      error: (e: ApiError) => { this.creating.set(false); this.createError.set(e.message); },
+      error: (e: ApiError) => { this.creating.set(false); this.createError.set(this.lang.errorText(e)); },
     });
   }
 
@@ -290,7 +283,7 @@ export class FieldSecurityProfilesComponent implements OnInit {
         this.newFieldEntity = ''; this.newFieldName = '';
         this.newFieldCanRead = true; this.newFieldCanUpdate = false;
       },
-      error: (e: ApiError) => { this.savingField.set(false); this.fieldError.set(e.message); },
+      error: (e: ApiError) => { this.savingField.set(false); this.fieldError.set(this.lang.errorText(e)); },
     });
   }
 
@@ -305,7 +298,7 @@ export class FieldSecurityProfilesComponent implements OnInit {
       can_update: false,
     }).subscribe({
       next: updated => this.profileFields.update(list => list.map(x => x.id === updated.id ? updated : x)),
-      error: (e: ApiError) => { void this.dialogSvc.error(e.message); },
+      error: (e: ApiError) => { void this.dialogSvc.error(this.lang.errorText(e)); },
     });
   }
 
@@ -318,7 +311,7 @@ export class FieldSecurityProfilesComponent implements OnInit {
     this.assignError.set(null);
     this.svc.assignFieldProfile(p.id, this.assignRoleId).subscribe({
       next:  () => { this.assigning.set(false); this.assignRoleId = ''; },
-      error: (e: ApiError) => { this.assigning.set(false); this.assignError.set(e.message); },
+      error: (e: ApiError) => { this.assigning.set(false); this.assignError.set(this.lang.errorText(e)); },
     });
   }
 }

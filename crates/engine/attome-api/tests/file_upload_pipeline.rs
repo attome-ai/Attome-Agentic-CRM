@@ -800,10 +800,7 @@ async fn scan_job_rejects_a_checksum_mismatch_without_promoting() {
             .await
             .expect("query session after scan");
     assert_eq!(final_status, "rejected");
-    assert_eq!(
-        reject_reason.as_deref(),
-        Some("declared checksum does not match uploaded bytes")
-    );
+    assert_eq!(reject_reason.as_deref(), Some("incomplete"));
 
     // The scan result must have its own audit trail (AuditOperation::FileScanned = 25),
     // distinct from the ordinary entity-column-changed event.
@@ -1078,7 +1075,7 @@ async fn scan_job_rejects_the_eicar_test_string_as_malware_after_a_real_clamd_sc
         final_status, "rejected",
         "EICAR must be detected and rejected, never promoted"
     );
-    assert_eq!(reject_reason.as_deref(), Some("rejected"));
+    assert_eq!(reject_reason.as_deref(), Some("blocked"));
 
     let audit_count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM audit_header WHERE record_id = $1 AND operation = 25",
@@ -1252,10 +1249,7 @@ async fn a_re_put_after_finalize_is_never_promoted() {
         final_status, "rejected",
         "bytes that changed after the scan pass must never be promoted"
     );
-    assert_eq!(
-        reject_reason.as_deref(),
-        Some("uploaded object changed before it could be promoted")
-    );
+    assert_eq!(reject_reason.as_deref(), Some("incomplete"));
 
     // No promoted object at all, and the changed bytes are still in
     // quarantine (unknown content — kept as evidence, same posture as a
@@ -1463,10 +1457,7 @@ async fn html_masquerading_as_plain_text_is_rejected_before_the_scanner() {
         status, "rejected",
         "HTML declared as text/plain must never be promoted"
     );
-    assert_eq!(
-        reject_reason.as_deref(),
-        Some("uploaded object is not an allowed file type")
-    );
+    assert_eq!(reject_reason.as_deref(), Some("type_not_allowed"));
 }
 
 /// UP-0a/UP-1.1: an `uploaded` session waiting for its scan must survive the
@@ -1597,7 +1588,7 @@ async fn a_scan_that_never_completes_is_rejected_after_the_deadline() {
             .await
             .expect("query the session after the sweep");
     assert_eq!(status, "rejected");
-    assert_eq!(reject_reason.as_deref(), Some("scan did not complete"));
+    assert_eq!(reject_reason.as_deref(), Some("incomplete"));
 
     let audit_count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM audit_header WHERE record_id = $1 AND operation = 25",

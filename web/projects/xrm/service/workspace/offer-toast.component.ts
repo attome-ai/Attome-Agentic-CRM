@@ -52,37 +52,27 @@ export function currentOffer(offers: readonly WorkOffer[], nowMs: number): WorkO
   imports: [TranslatePipe],
   template: `
     @if (offer(); as o) {
-      <div class="offer" role="alertdialog" aria-live="assertive" [attr.aria-label]="'serviceOffer.title' | translate"
-           [attr.data-offer]="o.id">
-        <i [class]="icon(o.channel)" aria-hidden="true"></i>
-        <div class="offer-text">
-          <strong>{{ 'serviceOffer.title' | translate }}</strong>
-          <span>{{ ('serviceOffer.channel.' + o.channel) | translate }}</span>
-          <span class="offer-left" data-testid="offer-left">{{ 'serviceOffer.left' | translate: { seconds: left() } }}</span>
+      <section class="card offer" role="alertdialog" aria-live="assertive" aria-labelledby="offer-title" aria-describedby="offer-left" [attr.data-offer]="o.id">
+        <i class="offer-icon" [class]="icon(o.channel)" aria-hidden="true"></i>
+        <div class="row-text">
+          <strong id="offer-title">{{ 'serviceOffer.title' | translate }}: {{ 'serviceOffer.channel.' + o.channel | translate }}</strong>
+          <span class="row-note" id="offer-left" data-testid="offer-left">{{ 'serviceOffer.left' | translate: { seconds: left() } }}</span>
         </div>
-        <button type="button" class="btn-primary" (click)="accept(o)" [disabled]="busy()" data-testid="offer-accept">
-          {{ 'serviceOffer.accept' | translate }}
-        </button>
-        <button type="button" class="btn-secondary" (click)="decline(o)" [disabled]="busy()" data-testid="offer-decline">
-          {{ 'serviceOffer.decline' | translate }}
-        </button>
-      </div>
+        <div class="btn-row">
+          <button type="button" class="btn-primary" data-testid="offer-accept" [disabled]="busy()" (click)="accept(o)">{{ 'serviceOffer.accept' | translate }}</button>
+          <button type="button" class="btn" data-testid="offer-decline" [disabled]="busy()" (click)="decline(o)">{{ 'serviceOffer.decline' | translate }}</button>
+        </div>
+      </section>
     }
-    @if (error(); as message) { <p class="offer-error" role="alert">{{ message }}</p> }
+    @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
   `,
-  styles: [`
-    :host { display: block; }
-    .offer {
-      display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; align-items: center;
-      padding-block: 0.6rem; padding-inline: 0.85rem;
-      border: 1px solid var(--color-border); border-inline-start: 4px solid var(--color-primary);
-      border-radius: 6px; background: var(--color-bg);
-    }
-    .offer i { font-size: 1.4rem; }
-    .offer-text { display: flex; flex-direction: column; flex: 1 1 12rem; }
-    .offer-left { color: var(--color-text-secondary); font-size: 0.8125rem; }
-    .offer-error { color: var(--color-danger); margin: 0; }
-  `],
+  styles: `
+    :host { display: contents; }
+    /* It waits a few seconds only, so it stands above the page wherever a person has scrolled to. */
+    .offer { position: fixed; inset-block-end: 1.5rem; inset-inline-end: 1.5rem; z-index: 40; display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; max-inline-size: calc(100vw - 2rem); border-color: var(--color-accent); box-shadow: var(--shadow-pop); }
+    .offer-icon { color: var(--color-accent); font-size: 1.5rem; }
+    @media (max-width: 720px) { .offer { inset-block-end: 5rem; inset-inline: 1rem; } }
+  `,
 })
 export class OfferToastComponent {
   private readonly sdk = inject(SdkService);

@@ -76,6 +76,7 @@ pub fn openapi_document() -> utoipa::openapi::OpenApi {
         (crate::catalog_admin::openapi_fragment(), "core"),
         (crate::sidebar::openapi_fragment(), "core"),
         (crate::my_work::openapi_fragment(), "core"),
+        (crate::record_names::openapi_fragment(), "core"),
         (attome_records::entity_crud::openapi(), "core"),
         (attome_records::bulk::openapi_fragment(), "core"),
         (attome_records::bulk_edit::openapi_fragment(), "core"),

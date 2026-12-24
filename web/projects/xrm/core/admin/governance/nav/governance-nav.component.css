@@ -11,8 +11,8 @@
   gap: 6px;
   padding: 6px 12px;
   border: 1px solid var(--color-border);
-  border-radius: 999px;
-  font-size: 13px;
+  border-radius: var(--radius-round);
+  font-size: var(--text-label);
   color: var(--color-text-secondary);
   text-decoration: none;
 }

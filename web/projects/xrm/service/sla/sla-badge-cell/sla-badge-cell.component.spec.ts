@@ -1,60 +1,32 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { LangService, UserPreferencesService } from '@attome/base';
 import { EntityRouteRegistry } from '@attome/xrm/core/entity';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { pageProviders } from '../../../testing/page-providers';
 import { registerServiceEntityForms } from '../../provide-service-entity-forms';
 import { SlaBadgeCellComponent } from './sla-badge-cell.component';
 
 describe('SlaBadgeCellComponent', () => {
-  const NOW = Date.parse('2026-09-23T12:00:00Z');
-
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(NOW);
-    TestBed.configureTestingModule({
-      imports: [SlaBadgeCellComponent],
-      providers: [
-        {
-          provide: LangService,
-          useValue: {
-            intlLocale: () => 'en-US',
-            translate: (key: string) => key,
-          },
-        },
-        { provide: UserPreferencesService, useValue: { timezone: signal<string | null>('UTC'), calendar: () => null, digits: () => null } },
-      ],
-    });
-  });
-
-  afterEach(() => vi.useRealTimers());
-
   function render(row: Record<string, unknown> | null) {
+    TestBed.configureTestingModule({ imports: [SlaBadgeCellComponent], providers: pageProviders({}) });
     const fixture = TestBed.createComponent(SlaBadgeCellComponent);
     fixture.componentRef.setInput('row', row);
     fixture.detectChanges();
-    return fixture.nativeElement as HTMLElement;
+    return (fixture.nativeElement as HTMLElement).querySelector('[data-testid="sla-badge"]');
   }
 
-  it('renders the badge from the list row', () => {
-    const el = render({
-      sla_policy_id: 'p1', resolution_due_at: '2026-09-23T15:00:00Z', status: 'open',
-      sla_breached: false, sla_warned: false,
-    });
-
-    expect(el.querySelector('[data-testid="sla-badge"]')?.getAttribute('data-kind')).toBe('due');
+  it('reads the mark from the row', () => {
+    const later = new Date(Date.now() + 3 * 3_600_000).toISOString();
+    expect(render({ sla_policy_id: 'p1', resolution_due_at: later, status: 'open', sla_breached: false, sla_warned: false })
+      ?.getAttribute('data-kind')).toBe('due');
   });
 
-  it('renders nothing for a ticket with no SLA', () => {
-    const el = render({ status: 'open' });
-
-    expect(el.querySelector('[data-testid="sla-badge"]')).toBeNull();
+  it('shows nothing for a ticket without a time target', () => {
+    expect(render({ status: 'open' })).toBeNull();
   });
 
-  it('is registered as the ticket list\'s resolution_due_at cell', () => {
+  it('is the ticket list\'s cell of the due time', () => {
     const registry = new EntityRouteRegistry();
     registerServiceEntityForms(registry);
-
     expect(registry.get('service_ticket')?.cellRenderers?.['resolution_due_at']).toBe(SlaBadgeCellComponent);
   });
 });

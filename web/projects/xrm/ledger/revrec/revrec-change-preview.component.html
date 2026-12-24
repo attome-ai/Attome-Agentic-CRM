@@ -1,15 +1,15 @@
-<section class="rcp">
-  <h2>{{ 'revrecChange.title' | translate }}</h2>
+<section class="page-stack rcp">
+  <base-page-header [heading]="'revrecChange.title' | translate" />
 
   @if (error(); as message) {
-    <p class="error-msg" role="alert">{{ message }}</p>
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
   }
   @if (done(); as outcome) {
     <p class="rcp-notice" role="status" data-testid="done">{{ ('revrecChange.' + outcome) | translate }}</p>
   }
 
   @if (loading()) {
-    <p class="rcp-muted">{{ 'revrecChange.loading' | translate }}</p>
+    <base-message kind="loading" />
   } @else if (preview(); as p) {
     <p class="rcp-muted" data-testid="treatment">
       {{ 'revrecChange.treatment' | translate: { treatment: p.treatment } }}
@@ -55,6 +55,6 @@
       </div>
     }
   } @else {
-    <p class="rcp-muted">{{ 'revrecChange.none' | translate }}</p>
+    <base-message kind="empty" [heading]="'revrecChange.none' | translate" />
   }
 </section>

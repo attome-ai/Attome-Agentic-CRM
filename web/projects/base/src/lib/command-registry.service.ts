@@ -14,14 +14,27 @@ export interface PaletteCommand {
 }
 
 /**
- * B10-T1: the commands the palette offers right now. A page registers its
- * own while it is open and removes them on leaving, so the palette lists the
- * open record's actions first.
+ * B10-T1: the app's one search (Ctrl+K), as any page can reach it: the
+ * commands it offers right now, and whether it is open. A page registers its
+ * own commands while it is open and removes them on leaving, so the open
+ * record's actions come first.
  */
 @Injectable({ providedIn: 'root' })
 export class CommandRegistry {
   private readonly list = signal<readonly PaletteCommand[]>([]);
   readonly commands = this.list.asReadonly();
+
+  private readonly asked = signal<string | null>(null);
+  /** The text the search opened with; null while it is closed. */
+  readonly palette = this.asked.asReadonly();
+
+  openPalette(text = ''): void {
+    this.asked.set(text);
+  }
+
+  closePalette(): void {
+    this.asked.set(null);
+  }
 
   /** Adds commands; returns the function that removes them again. */
   register(...commands: PaletteCommand[]): () => void {

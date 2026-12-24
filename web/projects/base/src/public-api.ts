@@ -47,32 +47,42 @@ export {
 export { authInterceptor }                 from './lib/auth.interceptor';
 export { authGuard }                       from './lib/auth.guard';
 export { provideAttomeBase, provideAttomeI18n } from './lib/provide';
-export { ThemeService }                    from './lib/theme.service';
+export { ThemeService, contrast, lookOf }  from './lib/theme.service';
+export { ProductName }                     from './lib/product-name';
 export { ShortcutRegistry, isTypingTarget } from './lib/shortcut-registry.service';
 export { CommandRegistry }                  from './lib/command-registry.service';
+export { ScreenService }                    from './lib/screen.service';
+export { UnsavedWork }                      from './lib/unsaved-work';
 export { LiveChannel }                      from './lib/live-channel.service';
 export { UiTextOverrides }                  from './lib/ui-text-overrides.service';
 export { MetadataVersion, METADATA_VERSION_HEADER, metadataVersionInterceptor } from './lib/metadata-version';
 export type { LiveRecordChange, LiveRecords } from './lib/live-channel.service';
 export type { PaletteCommand }             from './lib/command-registry.service';
 export type { Shortcut }                   from './lib/shortcut-registry.service';
-export { BrandService }                    from './lib/brand.service';
+export { BrandService, initialsOf }        from './lib/brand.service';
 export type { Branding }                   from './lib/brand.service';
 export { CurrencyService }                 from './lib/currency.service';
 export { amountStep, formatAmount }        from './lib/currency.service';
 export type { CurrencyInfo }               from './lib/currency.service';
+export { newId }                           from './lib/new-id';
+export { saveFile }                        from './lib/save-file';
+export { asciiDigits, plainCode }          from './lib/digits';
+export { countryChoices, countryCodes }    from './lib/countries';
 export { LangService }                     from './lib/lang.service';
 export { compareText, textCollator, textDirection } from './lib/text-direction';
 // AA12-T1: the next screens' code loads while the browser is idle.
 export { prefetchWhenIdle, IDLE_PRELOAD_TIMEOUT_MS, preloadAllowed } from './lib/idle-preloading';
 // B16-T2: GS1 element strings and GTIN check digits, for scanning.
 export { FNC1, isValidGtinCheckDigit, parseGs1 } from './lib/scan/gs1';
-// C4-T2: mention people, teams and records while typing.
-export { MentionPickerComponent, activeMention, mentionToken } from './lib/mention-picker/mention-picker.component';
-export type { ActiveMention, MentionCandidate, MentionSearch } from './lib/mention-picker/mention-picker.component';
 export type { Gs1Fields } from './lib/scan/gs1';
 export { TranslatePipe }                   from './lib/translate.pipe';
-export { LocalDatePipe, localeTag, localDay } from './lib/local-date.pipe';
+export { LocalDatePipe, dateText, localeTag, localDay } from './lib/local-date.pipe';
+export type { DateReader }                 from './lib/local-date.pipe';
+// Calendar days as plain text, and the instant a clock shows on one.
+export { addDays, atMinute, daysBetween, weekStart } from './lib/days';
+// One way to write each kind of value: dates, money, sizes.
+export { AgoPipe, BytesPipe, DayPipe, LocalFormat, MomentPipe, MoneyPipe } from './lib/local-format.service';
+export type { DateValue }                  from './lib/local-format.service';
 export {
   HIJRI_FIRST_YEAR, HIJRI_LAST_YEAR, HIJRI_MONTHS_AR, HIJRI_MONTHS_EN,
   formatHijri, fromHijri, hijriMonthName, toHijri,
@@ -90,7 +100,7 @@ export {
   provideLayerCatalog, provideDeferredLayerCatalog, layerCatalogsReady, allLayerCatalogsReady,
 } from './lib/i18n/layer-catalog';
 export type { LayerCatalog }                       from './lib/i18n/layer-catalog';
-export { ATTOME_LANGUAGES, DEFAULT_LANGUAGES, fallbackChain } from './lib/i18n/languages';
+export { BASE_LANGUAGE, ATTOME_LANGUAGES, DEFAULT_LANGUAGES, fallbackChain } from './lib/i18n/languages';
 export type { LanguageDef }                        from './lib/i18n/languages';
 
 // Used by `@attome/base/dialog` and `@attome/base/step-up` (NGB-5.1b/c, D-760):

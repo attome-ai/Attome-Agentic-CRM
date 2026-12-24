@@ -4,7 +4,7 @@
     <p class="subtitle">{{ 'fleet.reports.subtitle' | translate }}</p>
   </div>
   <div class="fleet-header-actions">
-    <button type="button" class="btn-ghost" (click)="loadOpen()" [disabled]="openLoading()">
+    <button type="button" class="btn" (click)="loadOpen()" [disabled]="openLoading()">
       <i class="las la-sync" aria-hidden="true"></i> {{ 'fleet.common.refresh' | translate }}
     </button>
   </div>
@@ -20,7 +20,7 @@
 <ng-template #itemCell let-item>
   <div>
     <strong>{{ text('itemKind', item.kind) }}</strong>
-    <span class="fleet-pill">{{ text('itemStatus', item.status) }}</span>
+    <base-status [state]="item.status" [label]="text('itemStatus', item.status)" />
   </div>
   <div class="fleet-code">{{ itemPath(item) }}</div>
   @if (item.record_id) {
@@ -58,7 +58,7 @@
       </button>
     }
     @if (canUseMine(item)) {
-      <button type="button" class="btn-sm btn-sm-accent" (click)="decide(dep, item, 'use-mine')"
+      <button type="button" class="btn btn-sm" (click)="decide(dep, item, 'use-mine')"
               [disabled]="busyItem() !== null || !useMineReady(item)">
         <i class="las la-redo" aria-hidden="true"></i> {{ 'fleet.reports.useMine' | translate }}
       </button>
@@ -70,7 +70,7 @@
     }
   </div>
   @if (itemError(item.id); as e) {
-    <p class="error-msg" role="alert">{{ e }}</p>
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ e }}</p>
   }
 </ng-template>
 
@@ -81,7 +81,7 @@
   </h3>
   <p class="fleet-muted">{{ 'fleet.reports.openHint' | translate }}</p>
   @if (openLoading()) {
-    <p class="state-msg" role="status">{{ 'fleet.common.loading' | translate }}</p>
+    <base-message kind="loading" [rows]="2" />
   } @else if (openError()) {
     <p class="error-msg" role="alert">{{ openError() }}</p>
   } @else if (openItems().length === 0) {
@@ -112,9 +112,9 @@
     </div>
     @if (openPages() > 1) {
       <nav class="fleet-pager" [attr.aria-label]="'fleet.pager.label' | translate">
-        <button type="button" class="btn-ghost" (click)="openPrevious()" [disabled]="openPage() <= 1">{{ 'fleet.pager.previous' | translate }}</button>
+        <button type="button" class="btn" (click)="openPrevious()" [disabled]="openPage() <= 1">{{ 'fleet.pager.previous' | translate }}</button>
         <span>{{ 'fleet.pager.pageOf' | translate: { page: openPage(), pages: openPages() } }}</span>
-        <button type="button" class="btn-ghost" (click)="openNext()" [disabled]="openPage() >= openPages()">{{ 'fleet.pager.next' | translate }}</button>
+        <button type="button" class="btn" (click)="openNext()" [disabled]="openPage() >= openPages()">{{ 'fleet.pager.next' | translate }}</button>
       </nav>
     }
   }
@@ -144,18 +144,18 @@
         }
       </select>
     </div>
-    <button type="submit" class="btn-ghost" [disabled]="!selectedDeployment() || reportsLoading()">
+    <button type="submit" class="btn" [disabled]="!selectedDeployment() || reportsLoading()">
       <i class="las la-filter" aria-hidden="true"></i> {{ 'fleet.common.apply' | translate }}
     </button>
   </form>
 
   @if (selectedDeployment()) {
     @if (reportsLoading()) {
-      <p class="state-msg" role="status">{{ 'fleet.common.loading' | translate }}</p>
+      <base-message kind="loading" [rows]="2" />
     } @else if (reportsError()) {
       <p class="error-msg" role="alert">{{ reportsError() }}</p>
     } @else if (reports().length === 0) {
-      <div class="empty-state"><p>{{ 'fleet.reports.noReports' | translate }}</p></div>
+      <base-message kind="empty" [heading]="'fleet.reports.noReports' | translate" />
     } @else {
       <div class="table-wrap">
         <table>
@@ -174,7 +174,7 @@
               <tr [class.fleet-selected]="selectedReport()?.id === r.id">
                 <td class="cell-muted">{{ r.created_at | localDate: dateFmt }}</td>
                 <td class="fleet-code">{{ r.release }}</td>
-                <td>{{ text('reportStatus', r.status) }}</td>
+                <td><base-status [state]="r.status" [label]="text('reportStatus', r.status)" /></td>
                 <td>{{ 'fleet.reports.itemsCount' | translate: { open: r.items_open, total: r.items_total } }}</td>
                 <td class="actions">
                   <button type="button" class="btn-sm" (click)="openReport(r)"
@@ -189,9 +189,9 @@
       </div>
       @if (reportsPages() > 1) {
         <nav class="fleet-pager" [attr.aria-label]="'fleet.pager.label' | translate">
-          <button type="button" class="btn-ghost" (click)="reportsPrevious()" [disabled]="reportsPage() <= 1">{{ 'fleet.pager.previous' | translate }}</button>
+          <button type="button" class="btn" (click)="reportsPrevious()" [disabled]="reportsPage() <= 1">{{ 'fleet.pager.previous' | translate }}</button>
           <span>{{ 'fleet.pager.pageOf' | translate: { page: reportsPage(), pages: reportsPages() } }}</span>
-          <button type="button" class="btn-ghost" (click)="reportsNext()" [disabled]="reportsPage() >= reportsPages()">{{ 'fleet.pager.next' | translate }}</button>
+          <button type="button" class="btn" (click)="reportsNext()" [disabled]="reportsPage() >= reportsPages()">{{ 'fleet.pager.next' | translate }}</button>
         </nav>
       }
     }
@@ -229,16 +229,16 @@
           }
         </select>
       </div>
-      <button type="submit" class="btn-ghost" [disabled]="itemsLoading()">
+      <button type="submit" class="btn" [disabled]="itemsLoading()">
         <i class="las la-filter" aria-hidden="true"></i> {{ 'fleet.common.apply' | translate }}
       </button>
     </form>
     @if (itemsLoading()) {
-      <p class="state-msg" role="status">{{ 'fleet.common.loading' | translate }}</p>
+      <base-message kind="loading" [rows]="2" />
     } @else if (itemsError()) {
       <p class="error-msg" role="alert">{{ itemsError() }}</p>
     } @else if (items().length === 0) {
-      <div class="empty-state"><p>{{ 'fleet.reports.noItems' | translate }}</p></div>
+      <base-message kind="empty" [heading]="'fleet.reports.noItems' | translate" />
     } @else {
       <div class="table-wrap">
         <table>
@@ -260,9 +260,9 @@
       </div>
       @if (itemsPages() > 1) {
         <nav class="fleet-pager" [attr.aria-label]="'fleet.pager.label' | translate">
-          <button type="button" class="btn-ghost" (click)="itemsPrevious()" [disabled]="itemsPage() <= 1">{{ 'fleet.pager.previous' | translate }}</button>
+          <button type="button" class="btn" (click)="itemsPrevious()" [disabled]="itemsPage() <= 1">{{ 'fleet.pager.previous' | translate }}</button>
           <span>{{ 'fleet.pager.pageOf' | translate: { page: itemsPage(), pages: itemsPages() } }}</span>
-          <button type="button" class="btn-ghost" (click)="itemsNext()" [disabled]="itemsPage() >= itemsPages()">{{ 'fleet.pager.next' | translate }}</button>
+          <button type="button" class="btn" (click)="itemsNext()" [disabled]="itemsPage() >= itemsPages()">{{ 'fleet.pager.next' | translate }}</button>
         </nav>
       }
     }

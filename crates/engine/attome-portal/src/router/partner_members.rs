@@ -257,12 +257,7 @@ async fn invite_member(
         crate::auth::issue_invitation(&mut tx, &state.base.pepper_ring(), portal.id, user.id)
             .await?
             .ok_or(AppError::NotFound)?;
-    let link = format!(
-        "{}/{}/accept-invitation?token={}",
-        crate::router::portal_base_url(&state),
-        portal.keyword,
-        token.bearer
-    );
+    let link = super::link(&state, &portal.keyword, "accept-invitation", &token.bearer);
     let (subject, text_body, html_body) = crate::email::invitation(&portal.name, &link);
     attome_jobs::enqueue_in_tx(
         tx.tx(),

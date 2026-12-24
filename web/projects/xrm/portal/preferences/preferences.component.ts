@@ -1,6 +1,6 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
-import { SdkService, LangService, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, signal } from '@angular/core';
+import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PublicPageComponent, stateText } from '@attome/base/ui';
 
 /** One channel's state: `true` granted, `false` withdrawn, `null` never asked. */
 export interface ChannelState {
@@ -26,31 +26,20 @@ export interface PreferenceChange {
   grant: boolean;
 }
 
-/** Channels with their own label; any other shows its code. */
+/** Channels with their own label; any other shows its code as words. */
 const KNOWN_CHANNELS = new Set(['any', 'email', 'sms', 'whatsapp', 'phone', 'ads']);
 
-type Stage = 'loading' | 'ready' | 'saving' | 'saved' | 'invalid' | 'failed';
+const PATH = '/api/v1/consents/preferences';
 
 /**
  * The changes between what the server holds and what the page shows: every
  * box whose state differs, a never-asked box counting as off. Pure.
  */
-export function toggledPreferences(
-  stored: Preferences,
-  shown: Record<string, boolean>,
-): PreferenceChange[] {
-  const out: PreferenceChange[] = [];
-  for (const purpose of stored.purposes) {
-    for (const c of purpose.channels) {
-      const key = `${purpose.key}|${c.channel}`;
-      if (!(key in shown)) continue;
-      const before = c.granted === true;
-      if (shown[key] !== before) {
-        out.push({ purpose_key: purpose.key, channel: c.channel, grant: shown[key] });
-      }
-    }
-  }
-  return out;
+export function toggledPreferences(stored: Preferences, shown: Record<string, boolean>): PreferenceChange[] {
+  return stored.purposes.flatMap(purpose => purpose.channels.flatMap(({ channel, granted }) => {
+    const grant = shown[`${purpose.key}|${channel}`];
+    return grant === undefined || grant === (granted === true) ? [] : [{ purpose_key: purpose.key, channel, grant }];
+  }));
 }
 
 /**
@@ -58,106 +47,91 @@ export function toggledPreferences(
  * in an email (`/preferences?token=…`, E26-T1). It lists what they may be
  * contacted about and on which channels, and saves only what they changed.
  * No session: the token is the authority, and an expired or altered one
- * shows a message rather than anyone's data. Both languages, with a toggle,
- * and logical CSS only.
+ * shows a message rather than anyone's data.
  */
 @Component({
   selector: 'xrm-portal-preferences',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [MessageComponent, PublicPageComponent, TranslatePipe],
   template: `
-    <main class="pp" [attr.dir]="dir()" [attr.lang]="lang.current()">
-      <header class="pp-head">
-        <h1>{{ 'consentPreferences.title' | translate }}</h1>
-        <button type="button" class="pp-lang" (click)="toggleLanguage()" data-testid="pref-lang">
-          {{ 'consentPreferences.otherLanguage' | translate }}
-        </button>
-      </header>
-      @switch (stage()) {
-        @case ('loading') {
-          <p role="status">{{ 'consentPreferences.loading' | translate }}</p>
-        }
-        @case ('invalid') {
-          <p role="alert" data-testid="pref-invalid">{{ 'consentPreferences.invalidLink' | translate }}</p>
-        }
-        @case ('failed') {
-          <p role="alert" data-testid="pref-failed">{{ 'consentPreferences.failed' | translate }}</p>
-        }
-        @default {
-          <p class="pp-intro">{{ 'consentPreferences.intro' | translate }}</p>
-          @if (purposes().length === 0) {
-            <p data-testid="pref-empty">{{ 'consentPreferences.empty' | translate }}</p>
-          }
-          @for (p of purposes(); track p.key) {
-            <fieldset class="pp-purpose" data-testid="pref-purpose">
-              <legend>{{ p.description || p.key }}</legend>
-              @for (c of p.channels; track c.channel) {
-                <label class="pp-channel">
-                  <input type="checkbox" [checked]="isOn(p.key, c.channel)"
-                         (change)="set(p.key, c.channel, $any($event.target).checked)"
-                         [attr.data-testid]="'pref-' + p.key + '-' + c.channel" />
-                  {{ channelLabel(c.channel) }}
-                </label>
-              }
-            </fieldset>
-          }
-          <div class="pp-actions">
-            <button type="button" class="pp-save" [disabled]="stage() === 'saving' || changes().length === 0"
-                    (click)="save()" data-testid="pref-save">
-              {{ (stage() === 'saving' ? 'consentPreferences.saving' : 'consentPreferences.save') | translate }}
-            </button>
-            @if (stage() === 'saved') {
-              <span role="status" data-testid="pref-saved">{{ 'consentPreferences.saved' | translate }}</span>
+    <base-public-page>
+      @if (over()) {
+        <base-message kind="empty" icon="las la-unlink" [heading]="'consentPreferences.over' | translate" [text]="'consentPreferences.overText' | translate" data-testid="pref-invalid" />
+      } @else if (stored(); as held) {
+        <h1 class="page-title">{{ 'consentPreferences.title' | translate }}</h1>
+        <p class="page-lead">{{ 'consentPreferences.intro' | translate }}</p>
+        @if (held.purposes.length) {
+          <form class="public-form" (submit)="$event.preventDefault(); save()">
+            @for (purpose of held.purposes; track purpose.key) {
+              <fieldset data-testid="pref-purpose">
+                <legend dir="auto">{{ purpose.description || words(purpose.key) }}</legend>
+                @for (each of purpose.channels; track each.channel) {
+                  <label class="checkbox-row">
+                    <input type="checkbox" [checked]="isOn(purpose.key, each.channel)" [attr.data-testid]="'pref-' + purpose.key + '-' + each.channel"
+                           (change)="set(purpose.key, each.channel, $any($event.target).checked)" />
+                    {{ channelLabel(each.channel) }}
+                  </label>
+                }
+              </fieldset>
             }
-          </div>
+            @if (failed()) {
+              <p class="notice" data-tone="danger" role="alert" data-testid="pref-failed"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ 'consentPreferences.failed' | translate }}</p>
+            } @else if (saved()) {
+              <p class="notice" data-tone="good" role="status" data-testid="pref-saved"><i class="las la-check-circle" aria-hidden="true"></i>{{ 'consentPreferences.saved' | translate }}</p>
+            }
+            <button type="submit" class="btn-primary" data-testid="pref-save" [disabled]="saving() || !changes().length">
+              {{ (saving() ? 'consentPreferences.saving' : 'consentPreferences.save') | translate }}
+            </button>
+            @if (anyOn()) {
+              <button type="button" class="btn" data-testid="pref-none" [disabled]="saving()" (click)="none()">{{ 'consentPreferences.none' | translate }}</button>
+            }
+          </form>
+        } @else {
+          <base-message kind="empty" [heading]="'consentPreferences.empty' | translate" [text]="'consentPreferences.emptyText' | translate" data-testid="pref-empty" />
         }
+      } @else if (failed()) {
+        <base-message kind="error" (retry)="load()" />
+      } @else {
+        <base-message kind="loading" />
       }
-    </main>
+    </base-public-page>
   `,
-  styles: [`
-    :host { display: block; min-block-size: 100vh; background: var(--color-bg); }
-    .pp { max-inline-size: 640px; margin-inline: auto; padding-block: 32px; padding-inline: 16px;
-          display: grid; gap: 16px; color: var(--color-text-primary); }
-    .pp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-    .pp-head h1 { margin: 0; font-size: 22px; }
-    .pp-lang { background: none; border: none; color: var(--color-accent); cursor: pointer; }
-    .pp-intro { margin: 0; color: var(--color-text-secondary); }
-    .pp-purpose { border: 1px solid var(--color-border); border-radius: 8px;
-                  padding-block: 12px; padding-inline: 16px; display: grid; gap: 8px; }
-    .pp-purpose legend { font-weight: 600; padding-inline: 4px; }
-    .pp-channel { display: flex; align-items: center; gap: 8px; }
-    .pp-actions { display: flex; align-items: center; gap: 12px; }
-    .pp-save { padding-block: 10px; padding-inline: 20px; border: none; border-radius: 8px;
-               background: var(--color-accent); color: var(--color-bg); font-weight: 700; cursor: pointer; }
-    .pp-save:disabled { opacity: .5; cursor: not-allowed; }
-  `],
 })
 export class PreferencesComponent implements OnInit {
   private readonly sdk = inject(SdkService);
-  private readonly route = inject(ActivatedRoute);
-  protected readonly lang = inject(LangService);
+  private readonly lang = inject(LangService);
 
-  readonly stage = signal<Stage>('loading');
-  private readonly stored = signal<Preferences>({ purposes: [] });
+  /** The link's signed token, from the address. */
+  readonly token = input<string>();
+
+  /** What the server holds. */
+  readonly stored = signal<Preferences | null>(null);
   /** What each box shows, by `purpose|channel`. */
   private readonly shown = signal<Record<string, boolean>>({});
-  private token = '';
+  /** The link is no longer good, or never was. */
+  readonly over = signal(false);
+  readonly saving = signal(false);
+  readonly saved = signal(false);
+  readonly failed = signal(false);
 
-  readonly purposes = computed(() => this.stored().purposes);
-  readonly changes = computed(() => toggledPreferences(this.stored(), this.shown()));
-  readonly dir = computed(() => (this.lang.isRtl() ? 'rtl' : 'ltr'));
+  readonly changes = computed(() => toggledPreferences(this.stored() ?? { purposes: [] }, this.shown()));
+  protected readonly anyOn = computed(() => Object.values(this.shown()).some(on => on));
 
   ngOnInit(): void {
-    this.token = this.route.snapshot.queryParamMap.get('token') ?? '';
-    if (!this.token) {
-      this.stage.set('invalid');
+    this.load();
+  }
+
+  load(): void {
+    const token = this.token();
+    if (!token) {
+      this.over.set(true);
       return;
     }
-    this.sdk.get<Preferences>('/api/v1/consents/preferences', { query: { token: this.token } }).subscribe({
-      next: prefs => this.load(prefs),
-      error: (e: { kind?: string }) =>
-        this.stage.set(e?.kind === 'not_found' || e?.kind === 'validation_error' ? 'invalid' : 'failed'),
+    this.failed.set(false);
+    this.sdk.get<Preferences>(PATH, { query: { token } }).subscribe({
+      next: held => this.hold(held),
+      error: (e: ApiError) => this.refused(e),
     });
   }
 
@@ -166,41 +140,50 @@ export class PreferencesComponent implements OnInit {
   }
 
   set(purpose: string, channel: string, on: boolean): void {
-    this.shown.update(s => ({ ...s, [`${purpose}|${channel}`]: on }));
-    if (this.stage() === 'saved') this.stage.set('ready');
+    this.shown.update(shown => ({ ...shown, [`${purpose}|${channel}`]: on }));
+    this.saved.set(false);
   }
 
-  channelLabel(channel: string): string {
-    return KNOWN_CHANNELS.has(channel)
-      ? this.lang.translate(`consentPreferences.channel.${channel}`)
-      : channel;
+  /** Everything off, saved at once: what somebody who wants no more of it came for. */
+  none(): void {
+    this.shown.update(shown => Object.fromEntries(Object.keys(shown).map(key => [key, false])));
+    this.save();
+  }
+
+  protected channelLabel(channel: string): string {
+    return KNOWN_CHANNELS.has(channel) ? this.lang.translate(`consentPreferences.channel.${channel}`) : this.words(channel);
+  }
+
+  protected words(code: string): string {
+    return stateText(this.lang, code);
   }
 
   save(): void {
     const changes = this.changes();
-    if (changes.length === 0) return;
-    this.stage.set('saving');
-    this.sdk.post<Preferences>('/api/v1/consents/preferences', { body: { token: this.token, changes } }).subscribe({
-      next: prefs => {
-        this.load(prefs);
-        this.stage.set('saved');
+    if (!changes.length || this.saving()) return;
+    this.saving.set(true);
+    this.failed.set(false);
+    this.sdk.post<Preferences>(PATH, { body: { token: this.token(), changes } }).subscribe({
+      next: held => {
+        this.saving.set(false);
+        this.hold(held);
+        this.saved.set(true);
       },
-      error: (e: { kind?: string }) =>
-        this.stage.set(e?.kind === 'not_found' || e?.kind === 'validation_error' ? 'invalid' : 'failed'),
+      error: (e: ApiError) => {
+        this.saving.set(false);
+        this.refused(e);
+      },
     });
   }
 
-  toggleLanguage(): void {
-    void this.lang.toggle();
+  private hold(held: Preferences): void {
+    this.shown.set(Object.fromEntries(held.purposes.flatMap(purpose =>
+      purpose.channels.map(({ channel, granted }) => [`${purpose.key}|${channel}`, granted === true]))));
+    this.stored.set(held);
   }
 
-  private load(prefs: Preferences): void {
-    const shown: Record<string, boolean> = {};
-    for (const p of prefs.purposes) {
-      for (const c of p.channels) shown[`${p.key}|${c.channel}`] = c.granted === true;
-    }
-    this.stored.set(prefs);
-    this.shown.set(shown);
-    this.stage.set('ready');
+  private refused(e: ApiError): void {
+    if (e.status === 404 || e.status === 422) this.over.set(true);
+    else this.failed.set(true);
   }
 }

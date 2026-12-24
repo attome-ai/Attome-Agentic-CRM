@@ -42,9 +42,9 @@ export function errorLink(problem: SyncProblem): ErrorLink {
             <li class="se-item" data-testid="offline-sync-error">
               <span class="se-entity">{{ p.op.entity }}</span>
               <span class="se-message">{{ p.result.message || p.result.code }}</span>
-              <a class="se-link" [routerLink]="link(p).path" [queryParams]="link(p).query"
+              <a class="btn-link" [routerLink]="link(p).path" [queryParams]="link(p).query"
                  data-testid="offline-sync-error-link">{{ 'offline.errors.open' | translate }}</a>
-              <button type="button" class="se-dismiss" (click)="dismissed.emit(p)">
+              <button type="button" class="btn-link" (click)="dismissed.emit(p)">
                 {{ 'offline.errors.dismiss' | translate }}
               </button>
             </li>
@@ -55,15 +55,12 @@ export function errorLink(problem: SyncProblem): ErrorLink {
   `,
   styles: [`
     .se-panel { display: flex; flex-direction: column; gap: 0.5rem; padding-block: 0.75rem; padding-inline: 1rem;
-      border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); }
-    .se-title { margin: 0; font-size: 1rem; }
+      border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-bg-alt); }
+    .se-title { margin: 0; font-size: var(--text-section); }
     .se-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.375rem; }
     .se-item { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; }
     .se-entity { font-weight: 600; }
     .se-message { flex: 1 1 12rem; color: var(--color-danger); overflow-wrap: anywhere; }
-    .se-link { color: var(--color-accent); }
-    .se-dismiss { border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface);
-      color: inherit; padding-block: 0.125rem; padding-inline: 0.5rem; cursor: pointer; }
   `],
 })
 export class SyncErrorsPanelComponent {

@@ -1,10 +1,10 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
+import { Router } from '@angular/router';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LangService } from '@attome/base';
 import { DataCatalogService, DataProfileService } from '@attome/xrm/core/admin/data';
 import type { CatalogEntityDetail } from '@attome/xrm/core/admin/data';
+import { pageProviders } from '../../../../testing/page-providers';
 import { DataCatalogComponent } from './data-catalog.component';
 
 describe('DataCatalogComponent', () => {
@@ -30,10 +30,9 @@ describe('DataCatalogComponent', () => {
     await TestBed.configureTestingModule({
       imports: [DataCatalogComponent],
       providers: [
-        provideRouter([]),
+        ...pageProviders({}),
         { provide: DataCatalogService, useValue: svc },
         { provide: DataProfileService, useValue: { latest: () => of(null) } },
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(DataCatalogComponent);

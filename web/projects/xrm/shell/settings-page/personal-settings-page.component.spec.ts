@@ -5,6 +5,7 @@ import { Observable, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { PersonalSettingsPageComponent, labelKey, optionKey } from './personal-settings-page.component';
 import { PersonalSettingsService, REDUCED_MOTION_CLASS, SIMPLE_MODE_CLASS, TEXT_LARGE_CLASS } from '@attome/xrm/shell';
+import { menuProviders } from '../../testing/menu';
 import { sdkFromApi } from '../../testing/sdk-from-api';
 
 const ITEMS = [
@@ -38,6 +39,8 @@ function setup() {
   TestBed.configureTestingModule({
     imports: [PersonalSettingsPageComponent],
     providers: [
+      ...menuProviders(),
+      UserPreferencesService,
       { provide: SdkService, useValue: sdkFromApi(api) },
       { provide: LangService, useValue: lang },
       { provide: ThemeService, useValue: theme },

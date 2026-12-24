@@ -1,10 +1,5 @@
-// `@attome/xrm/dashboard/modeling-forms` — the hand-coded forms for the
-// decision/scenario-modeling entities and the `xrm_dashboard_metric_*`
-// entities (authored in changesets/platform/0043-attome-metric.json), scaffolded by
-// scripts/bundle-to-form-component.mjs. Split out of
-// `@attome/xrm/dashboard/registration` for the same reason as
-// `@attome/xrm/dashboard/layout-forms` (the 360 kB lazy-chunk cap); loaded
-// lazily by `src/app/xrm-entity-form-loaders.ts`.
+// `@attome/xrm/dashboard/modeling-forms`: the forms of decisions, scenarios and dashboard metrics. An entry of its
+// own for the same reason as `@attome/xrm/dashboard/layout-forms`; loaded when one of these records is first opened.
 export { DashboardDecisionFormComponent } from './dashboard-decision-form/dashboard-decision-form.component';
 export { DashboardDecisionOptionFormComponent } from './dashboard-decision-option-form/dashboard-decision-option-form.component';
 export { DashboardDecisionDependencyFormComponent } from './dashboard-decision-dependency-form/dashboard-decision-dependency-form.component';

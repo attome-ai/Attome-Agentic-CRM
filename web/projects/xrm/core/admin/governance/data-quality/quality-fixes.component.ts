@@ -24,7 +24,7 @@ const ISSUE_PAGE = 200;
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, TranslatePipe],
-  styleUrls: ['../../../../styles/admin-page.css', '../governance.css', './data-quality.component.css'],
+  styleUrls: ['../governance.css', './data-quality.component.css'],
   template: `
     <section class="card" aria-labelledby="dq-fixes-title">
       <h3 id="dq-fixes-title">{{ 'governance.quality.fixes.title' | translate }}</h3>
@@ -100,7 +100,7 @@ const ISSUE_PAGE = 200;
           }
         </p>
         @if (a.undo.length > 0 && !undone()) {
-          <button type="button" class="btn-ghost" data-fix-undo (click)="undo()" [disabled]="busy()">
+          <button type="button" class="btn" data-fix-undo (click)="undo()" [disabled]="busy()">
             <i class="las la-undo" aria-hidden="true"></i> {{ 'governance.quality.fixes.undo' | translate }}
           </button>
         }
@@ -180,10 +180,10 @@ export class QualityFixesComponent implements OnInit {
           }
           this.svc.previewFix(this.body()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
             next: p => { this.previewed.set(p); this.busy.set(false); },
-            error: (e: ApiError) => { this.error.set(e.message); this.busy.set(false); },
+            error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.busy.set(false); },
           });
         },
-        error: (e: ApiError) => { this.error.set(e.message); this.busy.set(false); },
+        error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.busy.set(false); },
       });
   }
 
@@ -192,7 +192,7 @@ export class QualityFixesComponent implements OnInit {
     this.error.set(null);
     this.svc.applyFix(this.body()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: submitted => { this.applied.set(submitted); this.previewed.set(null); this.busy.set(false); },
-      error: (e: ApiError) => { this.error.set(e.message); this.busy.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.busy.set(false); },
     });
   }
 
@@ -202,7 +202,7 @@ export class QualityFixesComponent implements OnInit {
     this.busy.set(true);
     this.svc.undoFix(this.entityName().trim(), submitted.undo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => { this.undone.set(true); this.busy.set(false); },
-      error: (e: ApiError) => { this.error.set(e.message); this.busy.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.busy.set(false); },
     });
   }
 }

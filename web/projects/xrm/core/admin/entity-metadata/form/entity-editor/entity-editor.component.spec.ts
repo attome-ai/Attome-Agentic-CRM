@@ -1,116 +1,115 @@
 import { TestBed } from '@angular/core/testing';
-import { EMPTY, of } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LangService } from '@attome/base';
-import { AdminService, DataProfileService, type AttributeMeta } from '@attome/xrm/core/admin/data';
-import { EntityEditorComponent, renderFormat } from './entity-editor.component';
+import { DialogService } from '@attome/base/dialog';
+import { of, throwError } from 'rxjs';
+import { describe, expect, it, vi } from 'vitest';
+import { pageProviders } from '../../../../../testing/page-providers';
+import { EntityEditorComponent } from './entity-editor.component';
 
-describe('EntityEditorComponent route input', () => {
-  const getEntity = vi.fn(() => EMPTY);
-
-  beforeEach(() => {
-    getEntity.mockClear();
-    TestBed.configureTestingModule({
-      imports: [EntityEditorComponent],
-      providers: [
-        { provide: AdminService, useValue: { getEntity } },
-        { provide: DataProfileService, useValue: { latest: () => of(null) } },
-        // C-29 (M01 §7) — `typeLabel()` now injects the real `LangService`
-        // (i18n-driven field-type labels instead of a hardcoded English
-        // map); the stub echoes the key, same pattern every other spec that
-        // injects LangService uses (FE-2).
-        { provide: LangService, useValue: { translate: (key: string) => key } },
-      ],
-    });
-    TestBed.overrideComponent(EntityEditorComponent, { set: { template: '' } });
-  });
-
-  // The route moved from /xrm/admin/entities/:id to /xrm/admin/entity?id=…;
-  // withComponentInputBinding() feeds both shapes into the same input, so this
-  // assertion holds across the rename and is what makes it a safe one.
-  it('loads the entity identified by the route-bound id input', () => {
-    const fixture = TestBed.createComponent(EntityEditorComponent);
-    fixture.componentRef.setInput('id', 'entity-1');
-
-    fixture.detectChanges();
-
-    expect(getEntity).toHaveBeenCalledWith('entity-1');
-  });
+const field = (id: string, field_type: string, more: Record<string, unknown> = {}) => ({
+  id, logicalname: id, name: `${id[0].toUpperCase()}${id.slice(1)}`, field_type, is_required: false, is_active: true, owner_layer: 'product', options: null, ...more,
 });
+const CONTACT = {
+  id: 'e1', logicalname: 'contact', name: 'Contact', owner_layer: 'product', is_active: true,
+  attributes: [
+    field('title', 'text', { is_required: true, max_length: 200 }),
+    field('account', 'lookup', { lookup_entity_name: 'account' }),
+    field('rating', 'choice', { options: { choices: ['hot', 'cold'] } }),
+    field('score', 'formula', { options: { expression: 'visits * 2' } }),
+  ],
+};
+const LINK = { id: 'r1', name: 'contact_event', entity_a: 'contact', entity_b: 'event', role_a: 'Guests', role_b: 'Events', cascade: 'orphan', owner_layer: 'project' };
+const LABEL = { id: 'l1', object_kind: 'attribute', object_ref: 'contact.title', locale: 'ar', display_name: 'العنوان', description: null, row_version: 1 };
 
-// Solution 7 Phase 2 (D-788) — the field structure-change dialog is opened
-// from a field card and reloads the entity only when a change was applied.
-describe('EntityEditorComponent field changes', () => {
-  const getEntity = vi.fn();
+function setUp(over: Record<string, unknown> = {}, inputs: Record<string, unknown> = {}) {
+  const answers: Record<string, unknown> = {
+    '/api/v1/admin/entities/e1': CONTACT,
+    '/api/v1/admin/relationships': [LINK],
+    '/api/v1/admin/entities/e1/labels': [LABEL],
+    ...over,
+  };
+  const api = {
+    get: vi.fn((path: string) => {
+      const answer = answers[path];
+      if (answer instanceof Error) return throwError(() => answer);
+      return of(answer ?? { items: [], total: 0, page: 1, page_size: 25 });
+    }),
+    post: vi.fn((_path: string, body: object) => of({ id: 'new', owner_layer: 'project', ...body })),
+    delete: vi.fn(() => of(undefined)),
+    getAllPages: vi.fn(() => of([])),
+  };
+  const confirm = vi.fn(async () => true);
+  TestBed.configureTestingModule({
+    imports: [EntityEditorComponent],
+    providers: [...pageProviders(api), { provide: DialogService, useValue: { confirm } }],
+  });
+  const fixture = TestBed.createComponent(EntityEditorComponent);
+  fixture.componentRef.setInput('id', 'e1');
+  for (const [name, value] of Object.entries(inputs)) fixture.componentRef.setInput(name, value);
+  fixture.detectChanges();
+  const root = fixture.nativeElement as HTMLElement;
+  const row = (table: string, n: number) => root.querySelectorAll(`[data-testid="${table}"] tbody tr`)[n]?.textContent?.replace(/\s+/g, ' ') ?? '';
+  const press = (selector: string) => { (root.querySelector(selector) as HTMLElement).click(); fixture.detectChanges(); };
+  return { fixture, root, api, confirm, row, press };
+}
 
-  beforeEach(() => {
-    getEntity.mockReset();
-    getEntity.mockReturnValue(of({ id: 'entity-1', logicalname: 'contact', name: 'Contact', attributes: [] }));
-    TestBed.resetTestingModule();
-    TestBed.configureTestingModule({
-      imports: [EntityEditorComponent],
-      providers: [
-        { provide: AdminService, useValue: { getEntity } },
-        { provide: DataProfileService, useValue: { latest: () => of(null) } },
-        { provide: LangService, useValue: { translate: (key: string) => key } },
-      ],
-    });
-    TestBed.overrideComponent(EntityEditorComponent, { set: { template: '' } });
+describe('EntityEditorComponent', () => {
+  it('lists the fields with what each one holds', () => {
+    const { root, row } = setUp();
+    expect(root.querySelector('h1')?.textContent).toContain('contact');
+    expect(row('fields', 0)).toContain('recordType.fields.upTo 200');
+    expect(row('fields', 1)).toContain('fieldTypes.lookup account');
+    expect(row('fields', 2)).toContain('recordType.fields.choiceCount');
+    expect(root.querySelector('[data-testid="formula-expression"]')?.textContent).toBe('visits * 2');
   });
 
-  it('opens the dialog for a field and reloads after an applied change', () => {
-    const fixture = TestBed.createComponent(EntityEditorComponent);
-    fixture.componentRef.setInput('id', 'entity-1');
+  it('opens the dialog of a change for one field, and reads the fields again only after a change', () => {
+    const { fixture, root, api, press } = setUp();
+    const reads = () => api.get.mock.calls.filter(([path]) => path === '/api/v1/admin/entities/e1').length;
+    expect(root.querySelectorAll('[data-testid="field-choices"]').length).toBe(1);
+    press('[data-testid="field-rename"]');
+    expect(fixture.componentInstance.change()).toMatchObject({ field: { id: 'title' }, mode: 'rename' });
+    fixture.componentInstance.closed(false);
+    expect(fixture.componentInstance.change()).toBeNull();
+    expect(reads()).toBe(1);
+    fixture.componentInstance.closed(true);
+    expect(reads()).toBe(2);
+  });
+
+  it('adds and deletes a link to another record type', async () => {
+    const { fixture, root, api, confirm, row, press } = setUp({}, { tab: 'links' });
+    expect(row('links', 0)).toContain('Events');
+    expect(row('links', 0)).toContain('recordType.links.rules.orphan');
+    press('[data-testid="link-add"]');
+    const panel = fixture.debugElement.query(node => node.name === 'xrm-links-panel').componentInstance;
+    panel.other.set('campaign');
+    panel.headingHere.set('Campaigns');
+    panel.headingThere.set('Members');
     fixture.detectChanges();
-    const cmp = fixture.componentInstance;
-    const field = { id: 'f1', logicalname: 'rating', name: 'Rating', field_type: 'text' } as AttributeMeta;
-
-    cmp.openFieldChange(field, 'delete');
-    expect(cmp.dialogField()).toBe(field);
-    expect(cmp.dialogMode()).toBe('delete');
-
-    cmp.onFieldChangeClosed(false);
-    expect(cmp.dialogField()).toBeNull();
-    expect(getEntity).toHaveBeenCalledTimes(1);
-
-    cmp.openFieldChange(field, 'rename');
-    cmp.onFieldChangeClosed(true);
-    expect(getEntity).toHaveBeenCalledTimes(2);
-  });
-});
-
-// Cross-language contract: these are the same cases attome-metadata's autovalue.rs
-// asserts for `render_format`. The preview is presentation-only, but an admin
-// who sees AVG-0001-26-08-07 here and gets something else on the record has
-// been actively misled — so the two implementations are pinned to each other.
-describe('renderFormat (mirror of autovalue.rs render_format)', () => {
-  // 2026-08-07T13:04:05Z — the same instant the Rust tests use.
-  const at = new Date(Date.UTC(2026, 7, 7, 13, 4, 5));
-
-  it('renders the motivating example', () => {
-    expect(renderFormat('AVG-{DDDD}-{YY-MM-DD}', 1, at)).toBe('AVG-0001-26-08-07');
+    root.querySelector('#link-form')!.dispatchEvent(new Event('submit'));
+    expect(api.post).toHaveBeenCalledWith('/api/v1/admin/relationships', {
+      name: 'contact_campaign', entity_a: 'contact', entity_b: 'campaign', role_a: 'Members', role_b: 'Campaigns', cascade: 'orphan',
+    });
+    await panel.remove(LINK);
+    expect(confirm).toHaveBeenCalled();
+    expect(api.delete).toHaveBeenCalledWith('/api/v1/admin/relationships/r1');
   });
 
-  it('pads the sequence to the token width and overflows rather than truncating', () => {
-    expect(renderFormat('{DD}', 7, at)).toBe('07');
-    expect(renderFormat('{####}', 42, at)).toBe('0042');
-    expect(renderFormat('{SEQ:6}', 42, at)).toBe('000042');
-    expect(renderFormat('{SEQ}', 42, at)).toBe('42');
-    expect(renderFormat('{DDD}', 123456, at)).toBe('123456');
+  it('shows and adds names in other languages', () => {
+    const { fixture, root, api, row, press } = setUp({}, { tab: 'names' });
+    expect(row('names', 0)).toContain('Title');
+    expect(row('names', 0)).toContain('Arabic');
+    press('[data-testid="name-add"]');
+    const panel = fixture.debugElement.query(node => node.name === 'xrm-names-panel').componentInstance;
+    panel.shown.set('جهة اتصال');
+    fixture.detectChanges();
+    root.querySelector('#name-form')!.dispatchEvent(new Event('submit'));
+    expect(api.post).toHaveBeenCalledWith('/api/v1/admin/entities/e1/labels', {
+      object_kind: 'entity', locale: 'ar', display_name: 'جهة اتصال', description: null,
+    });
   });
 
-  it('renders date pattern units and passes literals through', () => {
-    expect(renderFormat('{YYYY}', 1, at)).toBe('2026');
-    expect(renderFormat('{YYYY/MM/DD}', 1, at)).toBe('2026/08/07');
-    // MM is month, mm is minute.
-    expect(renderFormat('{HH:mm:ss}', 1, at)).toBe('13:04:05');
-    expect(renderFormat('{MM}-{mm}', 1, at)).toBe('08-04');
-  });
-
-  it('keeps literal text, escaped braces, and an unterminated brace', () => {
-    expect(renderFormat('INV', 1, at)).toBe('INV');
-    expect(renderFormat('{{x}}', 1, at)).toBe('{x}');
-    // A typo must not swallow the rest of the format.
-    expect(renderFormat('A-{DDD', 1, at)).toBe('A-{DDD');
+  it('says so when the record type cannot be read', () => {
+    const { root } = setUp({ '/api/v1/admin/entities/e1': new Error('no') });
+    expect(root.querySelector('[data-testid="message-error"]')?.textContent).toContain('words for the error');
   });
 });

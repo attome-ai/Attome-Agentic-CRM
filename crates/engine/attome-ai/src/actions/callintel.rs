@@ -119,8 +119,8 @@ pub fn moment(activity_id: &str, start_ms: Option<f64>) -> Value {
         "activity_id": activity_id,
         "start_ms": start_ms,
         "link": match second {
-            Some(s) => format!("/xrm/entity/activity/{activity_id}?t={s}"),
-            None => format!("/xrm/entity/activity/{activity_id}"),
+            Some(s) => format!("{}&t={s}", attome_core::links::record("activity", activity_id)),
+            None => attome_core::links::record("activity", activity_id),
         },
     })
 }
@@ -367,7 +367,7 @@ mod tests {
         assert_eq!(m["start_ms"], 65_400.0);
         assert_eq!(
             m["link"],
-            "/xrm/entity/activity/0198a0a0-0000-7000-8000-000000000001?t=65"
+            "/xrm/entity/activity/form?id=0198a0a0-0000-7000-8000-000000000001&t=65"
         );
         let all = descriptors();
         assert!(

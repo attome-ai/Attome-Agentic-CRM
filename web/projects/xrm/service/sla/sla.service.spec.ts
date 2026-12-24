@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ATTOME_CONFIG } from '@attome/base';
+import { EntityService } from '@attome/xrm/core/entity/data';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SlaService } from './sla.service';
 
@@ -13,7 +14,7 @@ describe('SlaService', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting(), { provide: ATTOME_CONFIG, useValue: { apiUrl: API } }],
+      providers: [provideHttpClient(), provideHttpClientTesting(), { provide: ATTOME_CONFIG, useValue: { apiUrl: API } }, { provide: EntityService, useValue: {} }],
     });
     service = TestBed.inject(SlaService);
     http = TestBed.inject(HttpTestingController);

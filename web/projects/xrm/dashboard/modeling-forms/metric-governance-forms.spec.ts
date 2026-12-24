@@ -1,14 +1,14 @@
 import { TestBed } from '@angular/core/testing';
-import { Component, Type, input, signal } from '@angular/core';
-import { Router } from '@angular/router';
+import { Component, Type, input } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { of } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
-import { ATTOME_CONFIG, LangService } from '@attome/base';
+import { describe, expect, it } from 'vitest';
+import { ATTOME_CONFIG } from '@attome/base';
 import { EntityService, XrmBaseFormComponent, RecordTabPanelsComponent } from '@attome/xrm/core/entity';
 import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import type { EntitySchema } from '@attome/xrm';
+import { pageProviders } from '../../testing/page-providers';
 import { MetricCommentFormComponent } from './metric-comment-form/metric-comment-form.component';
 import { MetricScorecardFormComponent } from './metric-scorecard-form/metric-scorecard-form.component';
 import { MetricScorecardItemFormComponent } from './metric-scorecard-item-form/metric-scorecard-item-form.component';
@@ -37,13 +37,14 @@ const CASES: [string, Type<unknown>, string, string][] = [
   ['metric_comment', MetricCommentFormComponent, 'body', 'Ahead of plan.'],
 ];
 
-/** P9-T14: the metric governance forms (P9-T1) on the shared base form, in Arabic. */
+/** P9-T14: the metric governance forms (P9-T1) on the shared base form. */
 describe('metric governance forms (P9-T14)', () => {
   for (const [entity, form, field, value] of CASES) {
-    it(`${entity}: shows its details section with the Arabic title`, () => {
+    it(`${entity}: shows its details`, () => {
       TestBed.configureTestingModule({
         imports: [form],
         providers: [
+          ...pageProviders({}),
           provideHttpClient(),
           provideHttpClientTesting(),
           { provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } },
@@ -52,18 +53,6 @@ describe('metric governance forms (P9-T14)', () => {
             useValue: {
               getSchema: () => of(schema(entity, field)),
               get: () => of({ id: 'r1', row_version: 1, data: { [field]: value } }),
-            },
-          },
-          {
-            provide: Router,
-            useValue: { navigate: vi.fn(), url: '/', parseUrl: () => ({ queryParamMap: { get: () => null } }) },
-          },
-          {
-            provide: LangService,
-            useValue: {
-              translate: (key: string) => (key === 'xrmForm.tabs.details' ? 'التفاصيل' : key),
-              current: signal('ar'),
-              isRtl: () => true,
             },
           },
         ],
@@ -77,7 +66,7 @@ describe('metric governance forms (P9-T14)', () => {
       fixture.componentRef.setInput('id', 'r1');
       fixture.detectChanges();
       const el = fixture.nativeElement as HTMLElement;
-      expect(el.querySelector('.xf-section-title')?.textContent?.trim()).toBe('التفاصيل');
+      expect(el.querySelector('.xf-section-title')?.textContent?.trim()).toBe('xrmForm.tabs.details');
     });
   }
 });

@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } 
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import { DialogService } from '@attome/base/dialog';
 
 import { AdminService, EntityMeta, FeatureFlagsService } from '@attome/xrm/core/admin/data';
@@ -32,30 +33,21 @@ import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
   selector:   'xrm-role-entity-access',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ShippedNamePipe, FormsModule, RouterLink, TranslatePipe],
-  styleUrls:  ['../../styles/admin-page.css'],
+  imports: [FormsModule, MessageComponent, PageHeaderComponent, RouterLink, ShippedNamePipe, TranslatePipe],
   template: `
 
-    <div class="page-header">
-      <div>
-        <h2>{{ 'roleEntityAccess.title' | translate }}</h2>
-        <p class="subtitle">
-          {{ 'roleEntityAccess.subtitle' | translate }}
-        </p>
-      </div>
-      <div class="btn-row">
-        <a class="btn-ghost" [routerLink]="['/xrm/admin/security/role-templates']">
+    <base-page-header [heading]="'roleEntityAccess.title' | translate" [lead]="'roleEntityAccess.subtitle' | translate">
+      <a class="btn" [routerLink]="['/xrm/admin/security/role-templates']">
           <i class="las la-clone"></i> {{ 'roleEntityAccess.templates' | translate }}
         </a>
         <button class="btn-primary" (click)="toggleCreate()">
           <i class="las la-plus"></i> {{ 'formPages.setAccessLevel' | translate }}
         </button>
-      </div>
-    </div>
+    </base-page-header>
 
     @if (showCreate()) {
       <div class="create-panel">
-        <h3>{{ 'formPages.setAccessLevel' | translate }}</h3>
+        <h2>{{ 'formPages.setAccessLevel' | translate }}</h2>
         <div class="form-row-2">
           <div class="field">
             <label for="rea-role">{{ 'pages.role' | translate }}</label>
@@ -164,15 +156,15 @@ import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
           <button class="btn-primary" (click)="create()" [disabled]="creating()">
             {{ creating() ? ('formPages.saving' | translate) : ('formPages.save' | translate) }}
           </button>
-          <button class="btn-ghost" (click)="toggleCreate()">{{ 'formPages.cancel' | translate }}</button>
+          <button class="btn" (click)="toggleCreate()">{{ 'formPages.cancel' | translate }}</button>
         </div>
       </div>
     }
 
     @if (loading()) {
-      <p class="state-msg">{{ 'pages.loadingAccessLevels' | translate }}</p>
+      <base-message kind="loading" />
     } @else if (error()) {
-      <p class="error-msg">{{ error() }}</p>
+      <base-message kind="error" [text]="error()" (retry)="load()" />
     } @else if (grants().length === 0) {
       <div class="empty-state">
         <p>{{ 'pages.everyRoleIsGlobalOnEvery' | translate }}</p>
@@ -208,8 +200,8 @@ import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
                 <td>{{ optionalLevelLabel(g.create_access_level) }}</td>
                 <td>{{ optionalLevelLabel(g.assign_access_level) }}</td>
                 <td>{{ optionalLevelLabel(g.share_access_level) }}</td>
-                <td>{{ levelLabel(g.export_access_level ?? 0) }}</td>
-                <td>{{ levelLabel(g.bulk_access_level ?? 0) }}</td>
+                <td>{{ levelLabel(g.export_access_level) }}</td>
+                <td>{{ levelLabel(g.bulk_access_level) }}</td>
                 @if (showChildUnits()) { <td class="cell-mono">{{ childUnitsSummary(g) }}</td> }
                 <td class="cell-mono">
                   {{ g.read_owner_visible ? 'R' : '' }}{{ g.write_owner_visible ? 'W' : '' }}{{ g.delete_owner_visible ? 'D' : '' }}
@@ -218,7 +210,7 @@ import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
                   }
                 </td>
                 <td class="actions">
-                  <button class="btn-sm btn-sm-danger" (click)="remove(g)">
+                  <button class="btn-sm btn-danger btn-sm" (click)="remove(g)">
                     <i class="las la-times"></i> {{ 'formPages.resetToGlobal' | translate }}
                   </button>
                 </td>
@@ -279,11 +271,11 @@ export class RoleEntityAccessComponent implements OnInit {
     this.adminSvc.listEntities().subscribe({ next: es => this.entities.set(es) });
   }
 
-  private load(): void {
+  load(): void {
     this.loading.set(true);
     this.svc.listEntityAccessGrants().subscribe({
       next:  gs => { this.grants.set(gs); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 
@@ -354,7 +346,7 @@ export class RoleEntityAccessComponent implements OnInit {
         this.creating.set(false);
         this.showCreate.set(false);
       },
-      error: (e: ApiError) => { this.creating.set(false); this.createError.set(e.message); },
+      error: (e: ApiError) => { this.creating.set(false); this.createError.set(this.lang.errorText(e)); },
     });
   }
 
@@ -367,7 +359,7 @@ export class RoleEntityAccessComponent implements OnInit {
     if (!confirmed) return;
     this.svc.deleteEntityAccessGrant(g.id).subscribe({
       next:  () => this.grants.update(list => list.filter(x => x.id !== g.id)),
-      error: (e: ApiError) => { void this.dialogSvc.error(e.message); },
+      error: (e: ApiError) => { void this.dialogSvc.error(this.lang.errorText(e)); },
     });
   }
 }

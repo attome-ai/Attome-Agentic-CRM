@@ -98,85 +98,12 @@ struct ModuleConfigurationResponse {
     enabled: bool,
     /// The base platform modules (`attome_modules::MODULE_MAP`).
     modules: Vec<ModuleItem>,
-    /// D-778: one section per installed vertical (project), with its areas.
-    projects: Vec<ProjectSection>,
-}
-
-/// An installed vertical: a top-level sidebar group that a vertical bundle
-/// created. Bundles write their sidebar roots with `is_customized = true` and
-/// no `module_key` (every `verticals/*/bundle.json` does), which separates
-/// them from the platform's own seeded groups. Switching a project or an area
-/// off only hides it (`sidebar.is_active = false`, through
-/// `PATCH /api/v1/sidebar/admin/{id}`); its data and API stay reachable.
-#[derive(Serialize, ToSchema)]
-struct ProjectSection {
-    id: Uuid,
-    name: String,
-    is_active: bool,
-    row_version: i64,
-    areas: Vec<ProjectArea>,
-}
-
-/// One sidebar area of a project, e.g. Game Ops → Bans.
-#[derive(Serialize, ToSchema)]
-struct ProjectArea {
-    id: Uuid,
-    name: String,
-    is_active: bool,
-    row_version: i64,
-}
-
-/// The installed projects and their areas, inactive ones included so they
-/// can be switched back on.
-async fn project_sections(db: &attome_db::DbPool) -> Result<Vec<ProjectSection>, AppError> {
-    let rows: Vec<(Uuid, Option<Uuid>, String, bool, i64)> = sqlx::query_as(
-        "WITH roots AS (
-             SELECT id FROM sidebar
-              WHERE parent_ref IS NULL AND module_key IS NULL
-                AND is_customized = true AND is_deleted = false
-         )
-         SELECT s.id, s.parent_ref, COALESCE(s.name, ''), COALESCE(s.is_active, true), s.row_version
-           FROM sidebar s
-          WHERE s.is_deleted = false
-            AND (s.id IN (SELECT id FROM roots) OR s.parent_ref IN (SELECT id FROM roots))
-          ORDER BY s.display_order, s.name",
-    )
-    .fetch_all(db)
-    .await
-    .map_err(AppError::internal)?;
-
-    let mut sections: Vec<ProjectSection> = rows
-        .iter()
-        .filter(|(_, parent, ..)| parent.is_none())
-        .map(|(id, _, name, is_active, row_version)| ProjectSection {
-            id: *id,
-            name: name.clone(),
-            is_active: *is_active,
-            row_version: *row_version,
-            areas: Vec::new(),
-        })
-        .collect();
-    for (id, parent, name, is_active, row_version) in rows {
-        let Some(parent) = parent else { continue };
-        if let Some(section) = sections.iter_mut().find(|s| s.id == parent) {
-            section.areas.push(ProjectArea {
-                id,
-                name,
-                is_active,
-                row_version,
-            });
-        }
-    }
-    Ok(sections)
 }
 
 #[derive(Serialize, ToSchema)]
 struct ModuleItem {
     name: &'static str,
     enabled: bool,
-    /// Always true since D-778 (no licence is checked); kept so the wire
-    /// shape stays additive (D-678).
-    licensed: bool,
     /// Y4-T5: the version its engine ships at (Y4-T1 manifest); `None` for a
     /// module no registered engine owns.
     version: Option<&'static str>,
@@ -188,17 +115,16 @@ struct ModuleItem {
     active_users_30d: Option<i64>,
 }
 
-/// One row per known module: selected in the configuration, granted by
-/// the signed licence, and what its engines' manifests declare.
+/// One row per known module: whether the configuration has it on, and what
+/// its engines' manifests declare.
 fn module_items(
     selected: &[String],
-    signed: &ModuleSet,
     manifests: &[attome_core::module_manifest::EngineManifest],
     usage: Option<&std::collections::HashMap<&'static str, i64>>,
 ) -> Vec<ModuleItem> {
     MODULE_MAP
         .iter()
-        .map(|(name, id)| {
+        .map(|(name, _)| {
             let own: Vec<_> = manifests.iter().filter(|m| m.module == *name).collect();
             let mut depends_on: Vec<&'static str> = own
                 .iter()
@@ -209,7 +135,6 @@ fn module_items(
             ModuleItem {
                 name,
                 enabled: selected.iter().any(|selected| selected == name),
-                licensed: signed.has(*id),
                 version: own.first().map(|m| m.version),
                 depends_on,
                 active_users_30d: usage.map(|u| u.get(name).copied().unwrap_or(0)),
@@ -330,18 +255,14 @@ async fn get_module_configuration(
     .fetch_one(&state.base.db)
     .await
     .map_err(AppError::internal)?;
-    // D-778: no signed licence; every module is available to switch on.
-    let signed = ModuleSet::all();
 
     Ok(Json(ModuleConfigurationResponse {
         enabled,
         modules: module_items(
             &selected,
-            &signed,
             &state.engine_manifests,
             module_usage(&state).await.as_ref(),
         ),
-        projects: project_sections(&state.base.db).await?,
     }))
 }
 
@@ -428,11 +349,9 @@ async fn update_module_configuration(
         enabled: request.enabled,
         modules: module_items(
             &modules,
-            &signed,
             &state.engine_manifests,
             module_usage(&state).await.as_ref(),
         ),
-        projects: project_sections(&state.base.db).await?,
     }))
 }
 

@@ -1,199 +1,139 @@
-<div class="page-header">
-  <div>
-    <h2>{{ 'queryBuilder.title' | translate }}</h2>
-    <p class="subtitle">{{ 'queryBuilder.subtitle' | translate }}</p>
-  </div>
-</div>
-
-<section class="card qb-section" data-testid="qb-sentence">
-  <label for="qb-sentence">{{ 'queryBuilder.sentenceLabel' | translate }}</label>
-  <div class="qb-row">
-    <textarea id="qb-sentence" class="qb-grow" [placeholder]="'queryBuilder.sentencePlaceholder' | translate"
-              [ngModel]="sentence()" (ngModelChange)="sentence.set($event)" data-testid="qb-sentence-text"></textarea>
-    <button type="button" class="btn-primary" (click)="ask()" [disabled]="asking() || !sentence().trim()"
-            data-testid="qb-ask">
-      {{ (asking() ? 'queryBuilder.asking' : 'queryBuilder.ask') | translate }}
-    </button>
-  </div>
-  @if (declined()) {
-    <p class="hint" role="status" data-testid="qb-declined">{{ 'queryBuilder.declined' | translate }}</p>
-  }
-  @if (proposal(); as p) {
-    <div class="qb-proposal" role="note" data-testid="qb-proposal">
-      <p>{{ 'queryBuilder.proposal' | translate: { entity: p.entity, count: p.conditions.length } }}</p>
-      <ul>
-        @for (c of p.conditions; track $index) {
-          <li><span class="cell-mono">{{ c.field }}</span> {{ 'queryBuilder.ops.' + c.op | translate }} {{ c.value }}</li>
-        }
-        @if (p.extraWhere) {
-          <li>{{ 'queryBuilder.extraWhere' | translate }}</li>
-        }
-      </ul>
-      <div class="qb-row">
-        <button type="button" class="btn-primary" (click)="applyProposal()" data-testid="qb-apply">
-          {{ 'queryBuilder.apply' | translate }}
-        </button>
-        <button type="button" class="btn-ghost" (click)="dismissProposal()">{{ 'queryBuilder.dismiss' | translate }}</button>
-      </div>
-    </div>
-  }
-</section>
-
-<section class="card qb-section">
-  <label for="qb-entity">{{ 'queryBuilder.entity' | translate }}</label>
-  <div class="qb-row">
-    <input id="qb-entity" class="mono-input" [ngModel]="entityInput()" (ngModelChange)="entityInput.set($event)"
-           data-testid="qb-entity" />
-    <button type="button" class="btn-ghost" (click)="loadEntity()" data-testid="qb-load">
-      {{ 'queryBuilder.load' | translate }}
-    </button>
-  </div>
-  @if (schemaError()) { <p class="error-msg" role="alert">{{ schemaError() }}</p> }
-
-  @if (fields().length) {
-    <h4>{{ 'queryBuilder.columns' | translate }}</h4>
-    <div class="qb-columns">
-      @for (f of fields(); track f.name) {
-        <label class="qb-check">
-          <input type="checkbox" [checked]="state().select.includes(f.name)" (change)="toggleColumn(f.name)"
-                 [attr.data-column]="f.name" />
-          {{ f.display_name || f.name }}
-        </label>
+<section class="page-stack">
+  <base-page-header [heading]="heading()" [lead]="'queryBuilder.subtitle' | translate" [crumb]="'queryPages.title' | translate" crumbLink="/xrm/admin/queries">
+    @if (state().entity && !tooRich()) {
+      <button type="button" class="btn" data-testid="qb-run" [disabled]="running()" (click)="run()">{{ 'queryBuilder.run' | translate }}</button>
+      @if (locked()) {
+        <a class="btn-primary" routerLink="/xrm/admin/queries/builder" [queryParams]="{ copy: id() }">{{ 'queryPages.copy' | translate }}</a>
+      } @else {
+        <button type="button" class="btn-primary" data-testid="qb-save" [disabled]="saving()" (click)="save()">{{ 'queryBuilder.save' | translate }}</button>
       }
-    </div>
-    <div class="qb-row">
-      <input class="mono-input" [placeholder]="'queryBuilder.relatedPlaceholder' | translate"
-             [ngModel]="relatedPath()" (ngModelChange)="relatedPath.set($event)" data-testid="qb-related" />
-      <button type="button" class="btn-ghost" (click)="addRelated()" data-testid="qb-add-related">
-        {{ 'queryBuilder.addRelated' | translate }}
-      </button>
-    </div>
-    @if (state().select.length) {
-      <p class="hint">{{ 'queryBuilder.selected' | translate }} <span class="cell-mono">{{ state().select.join(', ') }}</span></p>
     }
+  </base-page-header>
 
-    <h4>{{ 'queryBuilder.conditions' | translate }}</h4>
-    @for (c of state().conditions; track $index; let i = $index) {
-      <div class="qb-row" data-testid="qb-condition">
-        <select [ngModel]="c.field" (ngModelChange)="setCondition(i, { field: $event })" [attr.aria-label]="'queryBuilder.field' | translate">
-          <option value="">{{ 'queryBuilder.pickField' | translate }}</option>
-          @for (f of fields(); track f.name) { <option [value]="f.name">{{ f.display_name || f.name }}</option> }
-        </select>
-        <select [ngModel]="c.op" (ngModelChange)="setCondition(i, { op: $event })" [attr.aria-label]="'queryBuilder.operator' | translate">
-          @for (op of operators; track op) { <option [value]="op">{{ 'queryBuilder.ops.' + op | translate }}</option> }
-        </select>
-        @if (c.op !== 'is_null' && c.op !== 'is_not_null') {
-          <input [ngModel]="c.value" (ngModelChange)="setCondition(i, { value: $event })"
-                 [attr.aria-label]="'queryBuilder.value' | translate" />
+  @if (loadError(); as message) {
+    <base-message kind="error" [text]="message" (retry)="open()" />
+  } @else if (loading()) {
+    <base-message kind="loading" [rows]="5" />
+  } @else {
+    @if (tooRich()) { <p class="notice" data-tone="info"><i class="las la-info-circle" aria-hidden="true"></i>{{ 'queryBuilder.tooRich' | translate }}</p> }
+    @else if (locked()) { <p class="notice" data-tone="info"><i class="las la-info-circle" aria-hidden="true"></i>{{ 'queryPages.locked' | translate }}</p> }
+    @if (problem(); as message) { <p class="notice" data-tone="danger" role="alert" data-testid="qb-error"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
+    @if (saved()) { <p class="notice" data-tone="good" role="status" data-testid="qb-saved"><i class="las la-check-circle" aria-hidden="true"></i>{{ 'queryBuilder.saved' | translate }}</p> }
+
+    @if (!id() && !copy()) {
+      <form class="card field-stack" data-testid="qb-sentence" (submit)="$event.preventDefault(); ask()">
+        <div class="field"><label for="qb-words">{{ 'queryBuilder.sentenceLabel' | translate }}</label>
+          <div class="with-buttons">
+            <input id="qb-words" type="text" dir="auto" autocomplete="off" data-testid="qb-sentence-text" [placeholder]="'queryBuilder.sentencePlaceholder' | translate"
+                   [value]="sentence()" (input)="sentence.set($any($event.target).value)" />
+            <button type="submit" class="btn" data-testid="qb-ask" [disabled]="asking() || !sentence().trim()">{{ (asking() ? 'queryBuilder.asking' : 'queryBuilder.ask') | translate }}</button>
+          </div>
+        </div>
+        @if (declined()) { <p class="muted" role="status" data-testid="qb-declined">{{ 'queryBuilder.declined' | translate }}</p> }
+        @if (proposal(); as proposed) {
+          <div class="notice" data-tone="accent" role="status" data-testid="qb-proposal"><i class="las la-lightbulb" aria-hidden="true"></i>
+            <div class="grow">
+              <p>{{ (proposed.words.length || proposed.state.extraWhere ? 'queryBuilder.proposal' : 'queryBuilder.proposalAll') | translate: { entity: typeName(proposed.state.entity) } }}</p>
+              <ul>
+                @for (one of proposed.words; track $index) { <li dir="auto">{{ one.name }}: {{ one.text }}</li> }
+                @if (proposed.state.extraWhere) { <li>{{ 'queryBuilder.extraWhere' | translate }}</li> }
+              </ul>
+              <div class="btn-row">
+                <button type="button" class="btn btn-sm" data-testid="qb-apply" (click)="applyProposal()">{{ 'queryBuilder.apply' | translate }}</button>
+                <button type="button" class="btn-text" (click)="proposal.set(null)">{{ 'queryBuilder.dismiss' | translate }}</button>
+              </div>
+            </div>
+          </div>
         }
-        <button type="button" class="btn-text" (click)="removeCondition(i)" [attr.aria-label]="'queryBuilder.remove' | translate">
-          <i class="las la-times" aria-hidden="true"></i>
-        </button>
-      </div>
+      </form>
     }
-    @if (state().extraWhere) { <p class="hint">{{ 'queryBuilder.extraWhere' | translate }}</p> }
-    <button type="button" class="btn-ghost" (click)="addCondition()" data-testid="qb-add-condition">
-      {{ 'queryBuilder.addCondition' | translate }}
-    </button>
 
-    <h4>{{ 'queryBuilder.grouping' | translate }}</h4>
-    @for (g of state().groups; track $index; let i = $index) {
-      <div class="qb-row" data-testid="qb-group">
-        <select [ngModel]="g.field" (ngModelChange)="setGroup(i, { field: $event })" [attr.aria-label]="'queryBuilder.field' | translate">
-          <option value="">{{ 'queryBuilder.pickField' | translate }}</option>
-          @for (f of fields(); track f.name) { <option [value]="f.name">{{ f.display_name || f.name }}</option> }
-        </select>
-        @if (dateFields().has(g.field)) {
-          <select [ngModel]="g.bucket" (ngModelChange)="setGroup(i, { bucket: $event })" [attr.aria-label]="'queryBuilder.bucket' | translate">
-            <option value="">{{ 'queryBuilder.exactValue' | translate }}</option>
-            @for (b of buckets; track b) { <option [value]="b">{{ 'queryBuilder.buckets.' + b | translate }}</option> }
-          </select>
-        }
-        <button type="button" class="btn-text" (click)="removeGroup(i)" [attr.aria-label]="'queryBuilder.remove' | translate">
-          <i class="las la-times" aria-hidden="true"></i>
-        </button>
-      </div>
-    }
-    @for (a of state().aggregates; track $index; let i = $index) {
-      <div class="qb-row" data-testid="qb-aggregate">
-        <select [ngModel]="a.func" (ngModelChange)="setAggregate(i, { func: $event })" [attr.aria-label]="'queryBuilder.function' | translate">
-          @for (fn of funcs; track fn) { <option [value]="fn">{{ 'queryBuilder.funcs.' + fn | translate }}</option> }
-        </select>
-        <select [ngModel]="a.field" (ngModelChange)="setAggregate(i, { field: $event })" [attr.aria-label]="'queryBuilder.field' | translate">
-          <option value="">{{ 'queryBuilder.records' | translate }}</option>
-          @for (f of fields(); track f.name) { <option [value]="f.name">{{ f.display_name || f.name }}</option> }
-        </select>
-        <input class="mono-input" [ngModel]="a.alias" (ngModelChange)="setAggregate(i, { alias: $event })"
-               [attr.aria-label]="'queryBuilder.alias' | translate" />
-        <button type="button" class="btn-text" (click)="removeAggregate(i)" [attr.aria-label]="'queryBuilder.remove' | translate">
-          <i class="las la-times" aria-hidden="true"></i>
-        </button>
-      </div>
-    }
-    <div class="qb-row">
-      <button type="button" class="btn-ghost" (click)="addGroup()" data-testid="qb-add-group">{{ 'queryBuilder.addGroup' | translate }}</button>
-      <button type="button" class="btn-ghost" (click)="addAggregate()" data-testid="qb-add-aggregate">{{ 'queryBuilder.addAggregate' | translate }}</button>
-    </div>
+    @if (!tooRich()) {
+      <fieldset class="bare page-stack" [disabled]="locked()">
+        <section class="card field-stack">
+          <div class="field type"><label for="qb-type">{{ 'queryBuilder.entity' | translate }}</label>
+            <xrm-type-picker required inputId="qb-type" testId="qb-type" [value]="state().entity || null" [disabled]="locked() || !!id()" (valueChange)="pickType($event)" /></div>
 
-    <h4>{{ 'queryBuilder.sort' | translate }}</h4>
-    <div class="qb-row">
-      <select [ngModel]="state().sortField" (ngModelChange)="update({ sortField: $event })" [attr.aria-label]="'queryBuilder.sort' | translate">
-        <option value="">{{ 'queryBuilder.noSort' | translate }}</option>
-        @for (f of fields(); track f.name) { <option [value]="f.name">{{ f.display_name || f.name }}</option> }
-      </select>
-      <label class="qb-check">
-        <input type="checkbox" [checked]="state().sortDesc" (change)="update({ sortDesc: !state().sortDesc })" />
-        {{ 'queryBuilder.descending' | translate }}
-      </label>
-    </div>
-  }
-</section>
-
-<section class="card qb-section">
-  <div class="qb-row">
-    <button type="button" class="btn-primary" (click)="run()" [disabled]="running() || !state().entity"
-            data-testid="qb-run">
-      {{ (running() ? 'queryBuilder.running' : 'queryBuilder.run') | translate }}
-    </button>
-    <input [placeholder]="'queryBuilder.saveName' | translate" [ngModel]="saveName()" (ngModelChange)="saveName.set($event)"
-           data-testid="qb-save-name" />
-    <button type="button" class="btn-ghost" (click)="save()" [disabled]="!saveName().trim() || !state().entity"
-            data-testid="qb-save">
-      {{ 'queryBuilder.save' | translate }}
-    </button>
-    @if (saved()) { <span class="badge" role="status">{{ 'queryBuilder.saved' | translate }}</span> }
-  </div>
-  @if (runError()) { <p class="error-msg" role="alert" data-testid="qb-error">{{ runError() }}</p> }
-
-  @if (groups(); as gs) {
-    <div class="table-wrap">
-      <table data-testid="qb-groups">
-        <thead><tr>@for (col of groupColumns(); track col) { <th scope="col">{{ col }}</th> }</tr></thead>
-        <tbody>
-          @for (g of gs; track $index) {
-            <tr>
-              @for (col of groupColumns(); track col) {
-                <td>{{ cell(g.keys[col] ?? g.values[col]) }}</td>
+          @if (schema()) {
+            @if (!grouped()) {
+              <div class="section-header"><h2>{{ 'queryBuilder.columns' | translate }}</h2><span class="muted">{{ 'queryBuilder.columnsHint' | translate }}</span></div>
+              @if (state().select.length) {
+                <ul class="chip-list" data-testid="qb-columns">
+                  @for (name of state().select; track name) {
+                    @let label = columnOf(name).label;
+                    <li class="chip" [attr.data-column]="name"><span dir="auto">{{ label }}</span>
+                      <button type="button" class="chip-remove" [attr.aria-label]="'queryBuilder.takeOut' | translate: { name: label }" (click)="dropColumn(name)"><i class="las la-times" aria-hidden="true"></i></button></li>
+                  }
+                </ul>
               }
-            </tr>
-          }
-        </tbody>
-      </table>
-    </div>
-  } @else if (rows(); as rs) {
-    @if (rs.length === 0) {
-      <p class="hint" data-testid="qb-empty">{{ 'queryBuilder.noRows' | translate }}</p>
-    } @else {
-      <div class="table-wrap">
-        <table data-testid="qb-rows">
-          <thead><tr>@for (col of columns(); track col) { <th scope="col">{{ col }}</th> }</tr></thead>
-          <tbody>
-            @for (r of rs; track $index) {
-              <tr>@for (col of columns(); track col) { <td>{{ cell(r[col]) }}</td> }</tr>
+              @if (!locked()) { <xrm-add-column [fields]="fields()" [taken]="state().select" (added)="addColumn($event)" /> }
             }
-          </tbody>
-        </table>
-      </div>
+          }
+        </section>
+
+        @if (schema()) {
+          <section class="card field-stack">
+            <h2>{{ 'queryBuilder.conditions' | translate }}</h2>
+            <xrm-conditions [fields]="narrowable()" [known]="fields()" [conditions]="state().conditions" (conditionsChange)="update({ conditions: $event })" />
+            @if (state().extraWhere) { <p class="muted">{{ 'queryBuilder.extraWhere' | translate }}</p> }
+          </section>
+
+          <section class="card field-stack">
+            <div class="section-header"><h2>{{ 'queryBuilder.grouping' | translate }}</h2><span class="muted">{{ 'queryBuilder.groupingHint' | translate }}</span></div>
+            @for (group of state().groups; track $index; let i = $index) {
+              <div class="line" data-testid="qb-group">
+                <span>{{ 'queryBuilder.groupBy' | translate }}</span>
+                <select data-field [attr.aria-label]="'queryBuilder.groupBy' | translate" (change)="setGroup(i, { field: $any($event.target).value, bucket: '' })">
+                  <option value="">{{ 'recordList.filter.add' | translate }}</option>
+                  @for (field of narrowable(); track field.name) { <option [value]="field.name" [selected]="field.name === group.field">{{ field.display_name || field.name }}</option> }
+                </select>
+                @if (isDate(group.field)) {
+                  <span>{{ 'queryBuilder.bucket' | translate }}</span>
+                  <select data-bucket [attr.aria-label]="'queryBuilder.bucket' | translate" (change)="setGroup(i, { bucket: $any($event.target).value })">
+                    <option value="">{{ 'queryBuilder.exactValue' | translate }}</option>
+                    @for (bucket of buckets; track bucket) { <option [value]="bucket" [selected]="bucket === group.bucket">{{ 'queryBuilder.buckets.' + bucket | translate }}</option> }
+                  </select>
+                }
+                <button type="button" class="icon-btn icon-btn-small" [attr.aria-label]="'queryBuilder.remove' | translate" (click)="removeGroup(i)"><i class="las la-times" aria-hidden="true"></i></button>
+              </div>
+            }
+            @for (total of state().aggregates; track $index; let i = $index) {
+              <div class="line" data-testid="qb-aggregate">
+                <select data-func [attr.aria-label]="'queryBuilder.function' | translate" (change)="setAggregate(i, { func: $any($event.target).value })">
+                  @for (func of funcs; track func) { <option [value]="func" [selected]="func === total.func">{{ 'queryBuilder.funcs.' + func | translate }}</option> }
+                </select>
+                <span>{{ 'queryBuilder.of' | translate }}</span>
+                <select data-field [attr.aria-label]="'queryBuilder.of' | translate" (change)="setAggregate(i, { field: $any($event.target).value })">
+                  <option value="">{{ (total.func === 'count' ? 'queryBuilder.records' : 'recordList.filter.add') | translate }}</option>
+                  @for (field of measurable(total.func); track field.name) { <option [value]="field.name" [selected]="field.name === total.field">{{ field.display_name || field.name }}</option> }
+                </select>
+                <button type="button" class="icon-btn icon-btn-small" [attr.aria-label]="'queryBuilder.remove' | translate" (click)="removeAggregate(i)"><i class="las la-times" aria-hidden="true"></i></button>
+              </div>
+            }
+            <div class="btn-row">
+              <button type="button" class="btn btn-sm" data-testid="qb-add-group" (click)="addGroup()"><i class="las la-plus" aria-hidden="true"></i>{{ 'queryBuilder.addGroup' | translate }}</button>
+              <button type="button" class="btn btn-sm" data-testid="qb-add-aggregate" (click)="addAggregate()"><i class="las la-plus" aria-hidden="true"></i>{{ 'queryBuilder.addAggregate' | translate }}</button>
+            </div>
+            <div class="line">
+              <span>{{ 'queryBuilder.sort' | translate }}</span>
+              <select data-testid="qb-sort" [attr.aria-label]="'queryBuilder.sort' | translate" (change)="update({ sortField: $any($event.target).value })">
+                <option value="">{{ 'queryBuilder.noSort' | translate }}</option>
+                @for (one of sortable(); track one.name) { <option [value]="one.name" [selected]="one.name === state().sortField">{{ one.label }}</option> }
+              </select>
+              @if (state().sortField) {
+                <label class="checkbox-row"><input type="checkbox" [checked]="state().sortDesc" (change)="update({ sortDesc: $any($event.target).checked })" /><span>{{ 'queryBuilder.descending' | translate }}</span></label>
+              }
+            </div>
+          </section>
+        }
+      </fieldset>
+
+      @if (result(); as answer) {
+        <section class="page-stack">
+          <div class="section-header"><h2>{{ 'queryBuilder.result' | translate }}</h2>@if (answer.more) { <span class="muted">{{ 'queryBuilder.first' | translate: { n: answer.rows.length } }}</span> }</div>
+          <xrm-result-table [columns]="answer.columns" [rows]="answer.rows" [label]="'queryBuilder.result' | translate" [emptyHeading]="'queryBuilder.noRows' | translate" testId="qb-rows" />
+        </section>
+      }
     }
   }
 </section>

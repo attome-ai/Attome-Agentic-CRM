@@ -94,7 +94,7 @@ export class AiBotAnalyticsComponent implements OnInit {
         },
         error: (err: ApiError) => {
           this.loading.set(false);
-          if (err.status !== 403 && err.status !== 404) this.error.set(err.message);
+          if (err.status !== 403 && err.status !== 404) this.error.set(this.lang.errorText(err));
         },
       });
   }

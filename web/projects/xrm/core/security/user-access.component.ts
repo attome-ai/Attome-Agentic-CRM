@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiError, ImpersonationService, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import { Router } from '@angular/router';
 import { DialogService } from '@attome/base/dialog';
 import { FeatureFlagsService } from '@attome/xrm/core/admin/data';
@@ -32,21 +33,13 @@ interface UserLookupResult {
   selector:   'xrm-user-access',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [FormsModule, TranslatePipe],
-  styleUrls:  ['../../styles/admin-page.css'],
+  imports: [FormsModule, MessageComponent, PageHeaderComponent, TranslatePipe],
   template: `
 
-    <div class="page-header">
-      <div>
-        <h2>{{ 'userAccess.title' | translate }}</h2>
-        <p class="subtitle">
-          {{ 'userAccess.subtitle' | translate }}
-        </p>
-      </div>
-    </div>
+    <base-page-header [heading]="'userAccess.title' | translate" [lead]="'userAccess.subtitle' | translate" />
 
     <div class="card">
-      <h3>{{ 'pages.findAUser' | translate }}</h3>
+      <h2>{{ 'pages.findAUser' | translate }}</h2>
       <div class="filter-bar">
         <input class="search" [(ngModel)]="searchEmail" (keyup.enter)="search()"
                [placeholder]="'userAccess.searchPlaceholder' | translate" autocomplete="off">
@@ -64,7 +57,7 @@ interface UserLookupResult {
                 <tr>
                   <td>{{ u.email ?? u.id }}</td>
                   <td class="actions">
-                    <button class="btn-sm btn-sm-accent" (click)="select(u)">{{ 'pages.viewAccess' | translate }}</button>
+                    <button class="btn btn-sm" (click)="select(u)">{{ 'pages.viewAccess' | translate }}</button>
                   </td>
                 </tr>
               }
@@ -81,12 +74,12 @@ interface UserLookupResult {
     } @else if (preview(); as p) {
 
       <div class="card">
-        <h3>
+        <h2>
           {{ p.user_email ?? p.user_id }}
           @if (p.is_active === false) {
             <span class="badge badge-choice">{{ 'pages.disabled' | translate }}</span>
           }
-        </h3>
+        </h2>
         <p class="cell-mono cell-muted">{{ p.user_id }}</p>
         <!-- Q13-T2: see or act as this person, with a reason. -->
         <div class="form-row-2 inline-form-panel">
@@ -109,12 +102,12 @@ interface UserLookupResult {
 
       <div class="card">
         <div class="section-header">
-          <h3>{{ 'pages.configuredAccess' | translate }}</h3>
+          <h2>{{ 'pages.configuredAccess' | translate }}</h2>
         </div>
 
-        <h4>{{ 'pages.directRoles' | translate }} <span class="count">{{ p.configured.direct_roles.length }}</span></h4>
+        <h3>{{ 'pages.directRoles' | translate }} <span class="count">{{ p.configured.direct_roles.length }}</span></h3>
         @if (p.configured.direct_roles.length === 0) {
-          <p class="state-msg">{{ 'pages.noRolesAssignedDirectlyTeamMediated' | translate }}</p>
+          <base-message kind="empty" [heading]="'pages.noRolesAssignedDirectlyTeamMediated' | translate" />
         } @else {
           <table class="nested-table">
             <thead><tr><th>{{ 'pages.role' | translate }}</th><th></th></tr></thead>
@@ -123,7 +116,7 @@ interface UserLookupResult {
                 <tr>
                   <td>{{ r.name }}</td>
                   <td class="actions">
-                    <button class="btn-sm btn-sm-danger" (click)="removeRole(r)">{{ 'formPages.remove' | translate }}</button>
+                    <button class="btn-sm btn-danger btn-sm" (click)="removeRole(r)">{{ 'formPages.remove' | translate }}</button>
                   </td>
                 </tr>
               }
@@ -162,7 +155,7 @@ interface UserLookupResult {
         </div>
         @if (roleError()) { <p class="error-msg">{{ roleError() }}</p> }
 
-        <h4>{{ 'pages.businessUnits' | translate }} <span class="count">{{ p.configured.organizations.length }}</span></h4>
+        <h3>{{ 'pages.businessUnits' | translate }} <span class="count">{{ p.configured.organizations.length }}</span></h3>
         <p class="hint">
           {{ 'userAccess.businessUnitsHint' | translate }}
         </p>
@@ -176,7 +169,7 @@ interface UserLookupResult {
                 <tr>
                   <td>{{ o.name ?? o.id }}</td>
                   <td class="actions">
-                    <button class="btn-sm btn-sm-danger" (click)="removeOrg(o)">{{ 'formPages.remove' | translate }}</button>
+                    <button class="btn-sm btn-danger btn-sm" (click)="removeOrg(o)">{{ 'formPages.remove' | translate }}</button>
                   </td>
                 </tr>
               }
@@ -204,7 +197,7 @@ interface UserLookupResult {
           {{ 'userAccess.expiryHint' | translate }}
         </p>
 
-        <h4>{{ 'pages.teamMemberships' | translate }} <span class="count">{{ p.configured.teams.length }}</span></h4>
+        <h3>{{ 'pages.teamMemberships' | translate }} <span class="count">{{ p.configured.teams.length }}</span></h3>
         <p class="hint">{{ 'pages.readOnlyHereEditTeamMembership' | translate }}</p>
         @if (p.configured.teams.length === 0) {
           <p class="state-msg">{{ 'pages.notAMemberOfAnyTeam' | translate }}</p>
@@ -223,14 +216,14 @@ interface UserLookupResult {
         }
 
         @if (p.configured.position) {
-          <h4>{{ 'pages.position' | translate }}</h4>
+          <h3>{{ 'pages.position' | translate }}</h3>
           <p>{{ p.configured.position.name }} <span class="hint">{{ 'pages.f138PositionHierarchy' | translate }}</span></p>
         }
       </div>
 
       <div class="card">
         <div class="section-header">
-          <h3>{{ 'pages.effectiveAccess' | translate }} <span class="hint">{{ 'pages.resolvedLiveUncached' | translate }}</span></h3>
+          <h2>{{ 'pages.effectiveAccess' | translate }} <span class="hint">{{ 'pages.resolvedLiveUncached' | translate }}</span></h2>
           <button class="btn-sm" (click)="refresh()">{{ 'pages.refresh' | translate }}</button>
         </div>
         <p>
@@ -252,9 +245,9 @@ interface UserLookupResult {
         <p>{{ 'pages.effectiveTeamReach' | translate }} <strong>{{ p.effective.team_ids.length }}</strong> {{ 'pages.teamS' | translate }}</p>
         <p>{{ 'pages.effectiveBusinessUnitReach' | translate }} <strong>{{ p.effective.accessible_org_ids.length }}</strong> {{ 'pages.organizationSIncludingSubOrgs' | translate }}</p>
 
-        <h4>{{ 'pages.resolvedPrivileges' | translate }} <span class="count">{{ p.effective.privileges.length }}</span></h4>
+        <h3>{{ 'pages.resolvedPrivileges' | translate }} <span class="count">{{ p.effective.privileges.length }}</span></h3>
         @if (p.effective.privileges.length === 0) {
-          <p class="state-msg">{{ 'pages.noPrivilegesHeldAndNotAn' | translate }}</p>
+          <base-message kind="empty" [heading]="'pages.noPrivilegesHeldAndNotAn' | translate" />
         } @else {
           <table class="nested-table">
             <thead><tr><th>{{ 'pages.key' | translate }}</th></tr></thead>
@@ -321,7 +314,7 @@ export class UserAccessComponent {
     this.searchError.set(null);
     this.svc.findUserByEmail(email).subscribe({
       next:  rs => { this.results.set(rs); this.searching.set(false); },
-      error: (e: ApiError) => { this.searching.set(false); this.searchError.set(e.message); },
+      error: (e: ApiError) => { this.searching.set(false); this.searchError.set(this.lang.errorText(e)); },
     });
   }
 
@@ -340,7 +333,7 @@ export class UserAccessComponent {
     this.previewError.set(null);
     this.svc.effectiveAccessPreview(userId).subscribe({
       next:  p => { this.preview.set(p); this.loadingPreview.set(false); },
-      error: (e: ApiError) => { this.loadingPreview.set(false); this.previewError.set(e.message); },
+      error: (e: ApiError) => { this.loadingPreview.set(false); this.previewError.set(this.lang.errorText(e)); },
     });
   }
 
@@ -363,7 +356,7 @@ export class UserAccessComponent {
         this.assignRoleId = ''; this.assignUntil = ''; this.assignReason = '';
         this.loadPreview(p.user_id);
       },
-      error: (e: ApiError) => { this.savingRole.set(false); this.roleError.set(e.message); },
+      error: (e: ApiError) => { this.savingRole.set(false); this.roleError.set(this.lang.errorText(e)); },
     });
   }
 
@@ -378,7 +371,7 @@ export class UserAccessComponent {
     if (!confirmed) return;
     this.svc.removeUserRole(p.user_id, r.id).subscribe({
       next:  () => this.loadPreview(p.user_id),
-      error: (e: ApiError) => { void this.dialogSvc.error(e.message); },
+      error: (e: ApiError) => { void this.dialogSvc.error(this.lang.errorText(e)); },
     });
   }
 
@@ -396,7 +389,7 @@ export class UserAccessComponent {
     this.orgError.set(null);
     this.svc.addOrganizationMember(this.assignOrgId, { user_email: p.user_email }).subscribe({
       next:  () => { this.savingOrg.set(false); this.assignOrgId = ''; this.loadPreview(p.user_id); },
-      error: (e: ApiError) => { this.savingOrg.set(false); this.orgError.set(e.message); },
+      error: (e: ApiError) => { this.savingOrg.set(false); this.orgError.set(this.lang.errorText(e)); },
     });
   }
 
@@ -411,7 +404,7 @@ export class UserAccessComponent {
     if (!confirmed) return;
     this.svc.removeOrganizationMember(o.id, p.user_id).subscribe({
       next:  () => this.loadPreview(p.user_id),
-      error: (e: ApiError) => { void this.dialogSvc.error(e.message); },
+      error: (e: ApiError) => { void this.dialogSvc.error(this.lang.errorText(e)); },
     });
   }
 

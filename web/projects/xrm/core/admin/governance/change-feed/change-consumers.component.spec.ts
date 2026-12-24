@@ -1,9 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
-import { LangService } from '@attome/base';
 import { ChangeFeedService } from '@attome/xrm/core/admin/data';
 
+import { pageProviders } from '../../../../testing/page-providers';
 import { ChangeConsumersComponent, lagText } from './change-consumers.component';
 
 describe('ChangeConsumersComponent (L7-T7)', () => {
@@ -21,8 +21,8 @@ describe('ChangeConsumersComponent (L7-T7)', () => {
     TestBed.configureTestingModule({
       imports: [ChangeConsumersComponent],
       providers: [
+        ...pageProviders({}),
         { provide: ChangeFeedService, useValue: { listConsumers } },
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
       ],
     });
     const fixture = TestBed.createComponent(ChangeConsumersComponent);

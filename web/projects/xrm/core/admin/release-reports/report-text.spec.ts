@@ -1,66 +1,57 @@
+import { TestBed } from '@angular/core/testing';
+import { LangService } from '@attome/base';
+import { of } from 'rxjs';
 import { describe, expect, it } from 'vitest';
-import { describeItem, formatValue } from './report-text';
 
-describe('report text', () => {
-  const calls: { key: string; params?: Record<string, unknown> }[] = [];
-  const lang = {
-    translate: (key: string, params?: Record<string, unknown>) => {
-      calls.push({ key, params });
-      return params ? `${key}|${JSON.stringify(params)}` : key;
-    },
-  };
+import { pageProviders } from '../../../testing/page-providers';
+import { type Described, ReportWords, changesOf } from './report-text';
 
-  const item = (kind: string, detail: Record<string, unknown>, field: string | null = 'rating') => ({
-    kind, entity_logicalname: 'contact', field_logicalname: field, object_kind: null, detail,
+const item = (kind: string, detail: Record<string, unknown> = {}, field: string | null = 'rating'): Described =>
+  ({ kind, entity_logicalname: 'contact', field_logicalname: field, object_kind: 'view', detail });
+
+describe('release report words', () => {
+  function words() {
+    TestBed.configureTestingModule({ providers: pageProviders({ get: () => of({ fields: [], relationships: [] }) }) });
+    // The stub writes the key and then every value.
+    const lang = TestBed.inject(LangService);
+    lang.translate = (key: string, values?: Record<string, unknown>) => key.startsWith('releaseReport.text.') ? `${key.slice(19)}|${JSON.stringify(values)}` : [key, ...Object.values(values ?? {})].join(' ');
+    return TestBed.inject(ReportWords);
+  }
+
+  it('reads what a release is made of', () => {
+    expect(changesOf('0.1.2: platform/platform/0042-audit-names, product/sales/0034-tax')).toEqual({
+      version: '0.1.2', changes: [{ scope: 'platform', name: 'Audit names' }, { scope: 'sales', name: 'Tax' }],
+    });
+    expect(changesOf('by hand')).toEqual({ version: '', changes: [{ scope: '', name: 'By hand' }] });
   });
 
-  it('says how many values a deleted field archived', () => {
-    const text = describeItem(lang, item('field_deleted', { archived: 12, attribute_id: 'x' }));
-    expect(text).toContain('releaseReport.text.field_deleted');
-    expect(text).toContain('"count":"12"');
-    expect(text).toContain('"field":"rating"');
+  it('calls a release by its first change and how many more there are', () => {
+    const say = words();
+    expect(say.release('0.1.2: product/sales/0034-tax')).toBe('Tax');
+    expect(say.release('0.1.2: a/b/0001-one, a/b/0002-two, a/b/0003-three')).toBe('releaseReport.andMore One 2 2');
   });
 
-  it('names the from and to types of a type change', () => {
-    const text = describeItem(lang, item('conversion_nulled', { nulled: 3, from: 'text', to: 'number' }));
-    expect(text).toContain('"from":"text"');
-    expect(text).toContain('"to":"number"');
-    expect(text).toContain('"count":"3"');
+  it('counts, and names the field and the types', () => {
+    const say = words();
+    expect(say.sentence(item('field_deleted', { archived: 1200 }))).toMatch(/^field_deleted\|.*"count":1200,"n":"1,200","field":"Rating","type":"contact"/);
+    expect(say.sentence(item('conversion_nulled', { nulled: 3, from: 'text', to: 'number' }))).toMatch(/"count":3.*"from":"Text","to":"Number"/);
+    // A count nobody wrote down is none, which the text words as "some".
+    expect(say.sentence(item('required_empty'))).toContain('"count":0');
   });
 
-  it('picks the breaking-change sentence by the change', () => {
-    expect(describeItem(lang, item('breaking_api_change', { change: 'renamed', to: 'renewal_on' })))
-      .toContain('releaseReport.text.breaking_renamed');
-    expect(describeItem(lang, item('breaking_api_change', { change: 'removed' })))
-      .toContain('releaseReport.text.breaking_removed');
-    expect(describeItem(lang, item('breaking_api_change', { change: 'type', from: 'text', to: 'date' })))
-      .toContain('releaseReport.text.breaking_type');
-    expect(describeItem(lang, item('breaking_api_change', {})))
-      .toContain('releaseReport.text.breaking_other');
+  it('picks the sentence by what happened', () => {
+    const say = words();
+    const key = (kind: string, detail = {}, field?: string | null) => say.sentence(item(kind, detail, field)).replaceAll(/\|\{[^}]*\}/g, '');
+    expect(['renamed', 'removed', 'type', 'other'].map(change => key('breaking_api_change', { change }))).toEqual(['breaking_renamed', 'breaking_removed', 'breaking_type', 'breaking_other']);
+    expect([key('conflict'), key('conflict', { rule: 'Credit limit' }, null)]).toEqual(['conflict', 'conflict_rule']);
+    expect([key('customisation_affected', { change: 'renamed', to: 'score' }), key('customisation_affected')]).toEqual(['customisation_renamed', 'customisation_removed']);
+    expect([key('customer_object_adjusted', { change: 'deactivated' }), key('customer_object_adjusted'), key('customer_object_removed')])
+      .toEqual(['customer_object deactivated', 'customer_object adjusted', 'customer_object taken_out']);
+    expect(key('something_new')).toBe('unknown');
   });
 
-  it('never shows a raw key for a missing count or field', () => {
-    const text = describeItem(lang, item('required_empty', {}, null));
-    expect(text).toContain('"count":"releaseReport.text.unknownCount"');
-    expect(text).toContain('"field":"releaseReport.text.noField"');
-  });
-
-  it('describes a business-rule conflict by the rule name', () => {
-    const text = describeItem(lang, item('conflict', { rule: 'Credit limit', change: 'updated' }, null));
-    expect(text).toContain('releaseReport.text.conflict_rule');
-    expect(text).toContain('"name":"Credit limit"');
-  });
-
-  it('falls back for an unknown kind', () => {
-    expect(describeItem(lang, item('something_new', {}))).toContain('releaseReport.text.unknown');
-  });
-
-  it('formats conflict values', () => {
-    expect(formatValue(lang, null)).toBe('releaseReport.item.empty');
-    expect(formatValue(lang, '')).toBe('releaseReport.item.empty');
-    expect(formatValue(lang, 'Gold')).toBe('Gold');
-    expect(formatValue(lang, 4)).toBe('4');
-    expect(formatValue(lang, false)).toBe('false');
-    expect(formatValue(lang, { a: 1 })).toBe('{"a":1}');
+  it('writes a value, and says when there is none', () => {
+    const say = words();
+    expect([null, '', true, 1200, 'Gold', { a: 1 }].map(value => say.value(value))).toEqual(['releaseReport.empty', 'releaseReport.empty', 'ui.yes', '1,200', 'Gold', '{"a":1}']);
   });
 });

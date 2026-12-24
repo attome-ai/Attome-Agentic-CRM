@@ -1,11 +1,11 @@
 import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { Router } from '@angular/router';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LangService } from '@attome/base';
 import { AdminService } from '@attome/xrm/core/admin/data';
 import { GraphCanvasComponent, checkConnection, type GraphDoc } from '@attome/xrm/canvas';
 
+import { pageProviders } from '../../testing/page-providers';
 import { Graph, NODE_TYPES, VersionDetail, WorkflowAdminService } from '../services/workflow-admin.service';
 import { WorkflowDesignerComponent, paletteMatches, placedGraph } from './workflow-designer.component';
 
@@ -51,10 +51,9 @@ function setup(graph: Graph | GraphDoc = FLOW, status = 'draft') {
   TestBed.configureTestingModule({
     imports: [WorkflowDesignerComponent],
     providers: [
-      provideRouter([]),
+      ...pageProviders({}),
       { provide: WorkflowAdminService, useValue: svc },
       { provide: AdminService, useValue: { listEntities: vi.fn(() => of([{ logicalname: 'account' }])) } },
-      { provide: LangService, useValue: { current: () => 'en', translate: (key: string) => key } },
     ],
   });
   const fixture = TestBed.createComponent(WorkflowDesignerComponent);
@@ -207,7 +206,7 @@ describe('WorkflowDesignerComponent', () => {
     const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     (el.querySelector('[data-testid="graph-open-subflow"]') as HTMLButtonElement).click();
     fixture.detectChanges();
-    expect(navigate).toHaveBeenCalledWith(['/xrm/workflow/definitions', 'd2', 'versions', 'c2', 'design']);
+    expect(navigate).toHaveBeenCalledWith(['/xrm/admin/workflow/definitions', 'd2', 'versions', 'c2', 'design']);
   });
 
   it('shows a published version read-only', () => {

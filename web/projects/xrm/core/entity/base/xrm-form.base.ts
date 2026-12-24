@@ -2,7 +2,7 @@ import {
   computed, DestroyRef, Directive, effect, inject, Injector, input, OnInit, signal, untracked,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormBuilder, FormGroup } from '@angular/forms';
+import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import {
   Announcer, ApiError, CommandRegistry, LangService, MetadataVersion, RulesEvaluatorService, VersionConflictState,
@@ -16,15 +16,16 @@ import {
   computeFieldPolicies, fieldErrorsFromApiError, isEmptyFieldValue, reconcileAllowed, ruleExpressions, writeWarnings,
   type FieldLockState, type FieldRuleMessage, type RuleWriteWarning,
 } from '@attome/xrm/core/entity/kit';
-import { withGoldenTab, type XrmFormTabDef } from '@attome/xrm/core/entity/data';
+import { textKind, withGoldenTab, type XrmFormTabDef } from '@attome/xrm/core/entity/data';
 import { EntityRecordResponse, EntityService } from '@attome/xrm/core/entity/data';
 import { entityFormRoute, entityListRoute } from '@attome/xrm/core/entity/data';
 import { RecordChange, RecordChangeNotifier } from '@attome/xrm/core/entity/fields';
 import { DuplicatesService } from '@attome/xrm/core/admin/data';
 import { DuplicateNotice, duplicateWarningsOf } from '@attome/xrm/core/entity/data';
 import { ConflictChoices } from '@attome/xrm/core/entity/kit';
-import { fieldValidators } from '@attome/xrm/core/entity/kit';
+import { fieldValidators, holdsTimeZone, timeZoneValidator } from '@attome/xrm/core/entity/shared';
 import { actionAllowed } from '@attome/xrm/core/entity/kit';
+import { RecordNames } from '@attome/xrm/core/shipped-names';
 
 /** The section names the product's own forms use. */
 const SECTION_KEYS: Readonly<Record<string, string>> = {
@@ -48,13 +49,8 @@ const SECTION_KEYS: Readonly<Record<string, string>> = {
   Roles: 'xrmForm.sectionTabs.roles',
 };
 
-/**
- * How long the post-save tick holds before the submit button returns to its
- * idle "Update" label. Long enough to be read after the eye moves back to the
- * button, short enough that the form isn't left claiming a save that is by
- * then several edits old.
- */
-export const SAVED_CONFIRMATION_MS = 1500;
+/** How long "Saved" stands beside the record's name: long enough to be read, short enough not to outlive the next edit. */
+export const SAVED_CONFIRMATION_MS = 3000;
 
 const EMPTY_LOCKS: ReadonlyMap<string, FieldLockState> = new Map();
 const EMPTY_ALLOWED: ReadonlyMap<string, readonly string[]> = new Map();
@@ -114,6 +110,7 @@ export type { XrmFormTabDef } from '@attome/xrm/core/entity/data';
  */
 @Directive()
 export abstract class EngineFormBase implements OnInit {
+  protected readonly lang = inject(LangService);
   // ── Router inputs ─────────────────────────────────────────────────────────
   readonly name = input.required<string>();            // entity logicalname from router
   readonly id   = input<string | null>(null);           // record id (null = create mode)
@@ -132,6 +129,9 @@ export abstract class EngineFormBase implements OnInit {
   readonly form   = signal<FormGroup>(new FormGroup({}));
   readonly isEdit = computed(() => !!this.id());
 
+  /** Why the record could not be shown: it is gone, not this person's to see, or the server did not answer. */
+  readonly loadFailure = signal<ApiError | null>(null);
+
   /**
    * Mirrors `form().dirty` as a signal. A `FormGroup`'s own `dirty` is a plain
    * property with no change notification, so a `computed()` reading it would
@@ -139,6 +139,15 @@ export abstract class EngineFormBase implements OnInit {
    * the user's edits — hence the explicit mirror, fed from `valueChanges`.
    */
   readonly dirty = signal(false);
+
+  /** Somebody pressed "Edit" on a saved record. */
+  readonly editing = signal(false);
+
+  /**
+   * A saved record opens to be read: its values stand as text until `edit()`
+   * turns them into fields. A new record is always edited.
+   */
+  readonly reading = computed(() => this.isEdit() && !this.editing() && !this.dirty() && !this.viewOnly());
 
   /**
    * Update is disabled while a save is in flight and while there is nothing to
@@ -148,8 +157,7 @@ export abstract class EngineFormBase implements OnInit {
    * gating create the same way would make those records unreachable.
    */
   /** Q10-T11: and the schema says the caller may update (or create) this entity. */
-  readonly canSave = computed(() => !this.saving() && (!this.isEdit() || this.dirty())
-    && actionAllowed(this.schema()?.allowed_actions, this.isEdit() ? 'update' : 'create'));
+  readonly canSave = computed(() => !this.saving() && (!this.isEdit() || this.dirty()) && !this.viewOnly());
 
   /** Set when a save's field validation fails client-side (not the same as a server error banner). */
   readonly validationError = signal(false);
@@ -207,9 +215,29 @@ export abstract class EngineFormBase implements OnInit {
   private readonly ruleOutcome = computed(() => computeFieldPolicies(
     this.businessRules(), this.recordValue(), this.ruleFieldKinds(), this.expressionResults()));
 
-  /** Field to the lock the rules put on it for this user (`hidden` beats `disabled`). */
-  readonly fieldPolicies = computed<ReadonlyMap<string, FieldLockState>>(() =>
-    this.businessRules().length ? this.ruleOutcome().locks : EMPTY_LOCKS);
+  /** This person may read the record but not change it, or not add one. */
+  readonly viewOnly = computed(() => {
+    const schema = this.schema();
+    return !!schema && !actionAllowed(schema.allowed_actions, this.isEdit() ? 'update' : 'create');
+  });
+
+  /**
+   * Field to the lock on it for this user: a business rule's (`hidden` beats
+   * `disabled`), or their own rights, or that the system fills it, or that the
+   * record is only being read. A locked control is disabled, so a save never
+   * sends it.
+   */
+  readonly fieldPolicies = computed<ReadonlyMap<string, FieldLockState>>(() => {
+    const rules = this.businessRules().length ? this.ruleOutcome().locks : EMPTY_LOCKS;
+    const whole = this.viewOnly() || this.reading();
+    const fixed = (this.schema()?.fields ?? []).filter(field => whole || field.is_read_only);
+    if (!fixed.length) return rules;
+    const locks = new Map(rules);
+    for (const { name } of fixed) {
+      if (locks.get(name)?.effect !== 'hidden') locks.set(name, { effect: 'disabled', ruleName: null, whole });
+    }
+    return locks;
+  });
 
   /** Field to its field-attached `error` policies firing now (shown live, never blocking). */
   readonly fieldErrors = computed(() => this.ruleOutcome().errors);
@@ -270,7 +298,19 @@ export abstract class EngineFormBase implements OnInit {
   // it and letting a required-field deserialization error be the first sign
   // (found while wiring `DashboardEditorComponent` through `DashboardService`,
   // R-10).
-  protected record: EntityRecordResponse | null = null;
+  protected get record(): EntityRecordResponse | null { return this.stored(); }
+  protected set record(record: EntityRecordResponse | null) { this.stored.set(record); }
+  private readonly stored = signal<EntityRecordResponse | null>(null);
+
+  /** The record as it was loaded or last saved. What heads its page follows this, not what is being typed. */
+  readonly savedValues = computed<Readonly<Record<string, unknown>>>(() => this.stored()?.data ?? {});
+  /** What the record is called, or an empty text when nothing names it. */
+  readonly title = computed(() => this.titleOf(this.savedValues()));
+  /** Override when something other than the record type's main field names the record. */
+  protected titleOf(values: Readonly<Record<string, unknown>>): string {
+    const name = values[this.schema()?.primary_name_attribute ?? 'name'];
+    return typeof name === 'string' ? name.trim() : '';
+  }
 
   constructor() {
     // The save-confirmation timer outlives a form the operator navigates away
@@ -284,6 +324,7 @@ export abstract class EngineFormBase implements OnInit {
     // B10-T1: this record's actions come first in the command palette while
     // the form is open.
     this.destroyRef.onDestroy(this.formInjector.get(CommandRegistry).register(
+      { id: 'record.edit', labelKey: 'xrmForm.cmdEdit', icon: 'las la-pen', context: true, run: () => this.edit() },
       { id: 'record.save', labelKey: 'xrmForm.cmdSave', icon: 'las la-save', context: true, run: () => this.save() },
       { id: 'record.duplicate', labelKey: 'xrmForm.cmdDuplicate', icon: 'las la-copy', context: true,
         run: () => void this.duplicate() },
@@ -296,6 +337,11 @@ export abstract class EngineFormBase implements OnInit {
     effect(() => {
       this.name();
       untracked(() => this.activeTab.set(this.tabs()[0]?.id ?? 'general'));
+    });
+    // Another record opens to be read, whatever was done with the one before.
+    effect(() => {
+      this.id();
+      untracked(() => this.editing.set(false));
     });
     this.recordChanges.changes
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -389,7 +435,7 @@ export abstract class EngineFormBase implements OnInit {
         }
         this.dirty.set(fg.dirty);
       },
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -408,6 +454,17 @@ export abstract class EngineFormBase implements OnInit {
   // ── Lifecycle ─────────────────────────────────────────────────────────────
   ngOnInit(): void {
     this.followLanguage();
+    this.load();
+  }
+
+  /** Asks for the record type and the record again after either could not be loaded. */
+  retry(): void {
+    this.loading.set(true);
+    this.load();
+  }
+
+  private load(): void {
+    this.loadFailure.set(null);
     this.svc.getSchema(this.entityLogicalName).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: schema => {
         this.schema.set(schema);
@@ -425,8 +482,13 @@ export abstract class EngineFormBase implements OnInit {
           this.applyDefaults(fg);
         }
       },
-      error: () => this.loading.set(false),
+      error: (e: ApiError) => this.failLoad(e),
     });
+  }
+
+  private failLoad(e: ApiError): void {
+    this.loadFailure.set(e);
+    this.loading.set(false);
   }
 
   /** The field labels come in one language, so a language chosen while the form
@@ -474,36 +536,34 @@ export abstract class EngineFormBase implements OnInit {
     const lang = this.formInjector.get(LangService);
     const dialogs = this.formInjector.get(DialogService);
     const impact = await firstValueFrom(this.svc.deleteImpact(this.entityLogicalName, [id])).catch(() => null);
+    const named = (rows: { entity: string; count: number }[]) => this.formInjector.get(RecordNames).countedTypes(rows);
     if (impact?.blocked_by.length) {
       dialogs.error({
-        title: lang.translate('entityList.actionFailedTitle'),
-        message: lang.translate('entityList.deleteBlocked', {
-          details: impact.blocked_by.map(b => `${b.entity} (${b.count})`).join(', '),
-        }),
+        title: lang.translate('recordList.failed'),
+        message: lang.translate('xrmForm.deleteBlocked', { details: await named(impact.blocked_by) }),
       });
       return;
     }
     const question = lang.translate('xrmForm.deleteConfirm') + (impact?.cascades.length
-      ? ' ' + lang.translate('entityList.deleteCascades', {
-        details: impact.cascades.map(c => `${c.entity} (${c.count})`).join(', '),
-      })
+      ? ' ' + lang.translate('recordList.delete.cascades', { details: await named(impact.cascades) })
       : '');
     let reason: string | undefined;
     if (impact?.reason_required) {
       const given = await dialogs.prompt({
         title: lang.translate('xrmForm.delete'),
         message: question,
-        label: lang.translate('entityList.deleteReason'),
-        confirmText: lang.translate('entityList.confirmButtonDelete'),
-        validator: value => value.trim() ? null : lang.translate('entityList.deleteReasonRequired'),
+        label: lang.translate('recordList.delete.reason'),
+        confirmText: lang.translate('recordList.delete.go'),
+        validator: value => value.trim() ? null : lang.translate('recordList.delete.reasonNeeded'),
       });
       if (given === null || !given.trim()) return;
       reason = given.trim();
     } else {
       const confirmed = await dialogs.confirm({
+        title: lang.translate('xrmForm.deleteAsk'),
         message: question,
         variant: 'danger',
-        confirmText: lang.translate('entityList.confirmButtonDelete'),
+        confirmText: lang.translate('recordList.delete.go'),
       });
       if (!confirmed) return;
     }
@@ -511,12 +571,13 @@ export abstract class EngineFormBase implements OnInit {
     this.svc.delete(this.entityLogicalName, id, { reason }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
         this.deleting.set(false);
+        this.dirty.set(false);
         this.announcer.announce(lang.translate('xrmForm.deleted'));
         void this.router.navigate(entityListRoute(this.entityLogicalName));
       },
       error: (err: ApiError) => {
         this.deleting.set(false);
-        dialogs.error({ title: lang.translate('entityList.actionFailedTitle'), message: err.message });
+        dialogs.error({ title: lang.translate('recordList.failed'), message: this.lang.errorText(err) });
       },
     });
   }
@@ -538,7 +599,7 @@ export abstract class EngineFormBase implements OnInit {
         const lang = this.formInjector.get(LangService);
         const copyThem = await this.formInjector.get(DialogService).confirm({
           message: lang.translate('xrmForm.duplicateWithChildren', {
-            details: found.map(c => `${c.entity} (${c.count})`).join(', '),
+            details: await this.formInjector.get(RecordNames).countedTypes(found),
           }),
           confirmText: lang.translate('xrmForm.duplicateCopyChildren'),
           cancelText: lang.translate('xrmForm.duplicateRecordOnly'),
@@ -553,7 +614,10 @@ export abstract class EngineFormBase implements OnInit {
           void this.router.navigate(entityFormRoute(this.entityLogicalName), { queryParams: { id: copy.id } });
         }
       },
-      error: () => this.duplicating.set(false),
+      error: (e: ApiError) => {
+        this.duplicating.set(false);
+        this.error.set(this.lang.errorText(e));
+      },
     });
   }
 
@@ -576,6 +640,18 @@ export abstract class EngineFormBase implements OnInit {
       error: () => undefined,
     });
   }
+
+  /** The named fields of the record type, in this order; one it does not have (its app is not installed) is left out. */
+  fieldsIn(names: readonly string[]): FieldSchema[] {
+    const all = this.schema()?.fields ?? [];
+    return names.map(name => all.find(f => f.name === name)).filter((f): f is FieldSchema => !!f);
+  }
+
+  /** A form laid out from metadata says itself where every field goes. */
+  protected readonly placesEveryField: boolean = false;
+  /** Fields added on this deployment. A form in code cannot name them, so its page shows them after the form's own. */
+  readonly addedFields = computed<readonly FieldSchema[]>(() =>
+    this.placesEveryField ? [] : (this.schema()?.fields ?? []).filter(field => field.is_custom));
 
   /** Hook — override to react when schema arrives (e.g. add cross-field validators). */
   protected onSchemaLoaded(_schema: EntitySchema): void {}
@@ -643,7 +719,11 @@ export abstract class EngineFormBase implements OnInit {
       }
       // A3-T7: the server's own checks (required, pattern, format, range),
       // shown under the field as the person types.
-      controls[f.name] = [def, fieldValidators(f)];
+      // An address must be one, and a time zone one the browser knows, also when nobody set a format.
+      const checks = fieldValidators(f);
+      if (f.field_type === 'text' && textKind(f) === 'email') checks.push(Validators.email);
+      if (holdsTimeZone(f)) checks.push(timeZoneValidator);
+      controls[f.name] = [def, checks];
     }
     return this.fb.group(controls);
   }
@@ -736,10 +816,7 @@ export abstract class EngineFormBase implements OnInit {
         this.onRecordLoaded(r);
         this.loading.set(false);
       },
-      error: (e: ApiError) => {
-        this.error.set(e.message);
-        this.loading.set(false);
-      },
+      error: (e: ApiError) => this.failLoad(e),
     });
   }
 
@@ -765,7 +842,7 @@ export abstract class EngineFormBase implements OnInit {
       },
       error: (e: ApiError) => {
         this.reloading.set(false);
-        this.error.set(e.message);
+        this.error.set(this.lang.errorText(e));
       },
     });
   }
@@ -785,7 +862,7 @@ export abstract class EngineFormBase implements OnInit {
     this.saving.set(false);
   }
 
-  /** Shows the tick, then falls back to the idle button on its own. */
+  /** Shows "Saved" for a moment. */
   protected confirmSaved(): void {
     this.clearSavedTimer();
     this.justSaved.set(true);
@@ -812,6 +889,62 @@ export abstract class EngineFormBase implements OnInit {
   }
 
   // ── Actions ───────────────────────────────────────────────────────────────
+
+  /** Whether leaving now would lose something that was typed. */
+  hasUnsavedChanges(): boolean {
+    return this.dirty() && !this.viewOnly();
+  }
+
+  /** Turns the values of a saved record into fields, at once: whoever calls this may set one next. */
+  edit(): void {
+    if (this.viewOnly()) return;
+    this.editing.set(true);
+    this.applyFieldLocks(this.form(), this.fieldPolicies());
+  }
+
+  /** Sets one field for the person (the next stage, say) and saves it, unless they are changing more. */
+  change(field: string, value: unknown): void {
+    if (!this.form().get(field) || this.viewOnly()) return;
+    const alone = !this.dirty();
+    this.edit();
+    const control = this.form().get(field)!;
+    control.setValue(value);
+    control.markAsDirty();
+    this.dirty.set(true);
+    if (alone && this.isEdit()) this.save();
+  }
+
+  /** Back to reading. What was typed since the last save is lost, so it asks first. */
+  async stopEditing(): Promise<void> {
+    if (this.dirty()) {
+      const lost = await this.formInjector.get(DialogService).confirm({
+        title: this.lang.translate('xrmForm.discardAsk'),
+        message: this.lang.translate('xrmForm.unsavedText'),
+        confirmText: this.lang.translate('xrmForm.discard'),
+        cancelText: this.lang.translate('xrmForm.stay'),
+        variant: 'danger',
+      });
+      if (!lost) return;
+    }
+    this.discardChanges();
+  }
+
+  /** Puts every field back to what is stored and drops what the last save attempt said. */
+  private discardChanges(): void {
+    const fg = this.form();
+    for (const [name, control] of Object.entries(fg.controls)) {
+      if (!sameValue(control.value, this.storedValue(name))) control.setValue(this.storedValue(name), { emitEvent: false });
+    }
+    fg.markAsPristine();
+    fg.markAsUntouched();
+    this.syncRecordValue(fg);
+    this.dirty.set(false);
+    this.editing.set(false);
+    this.validationError.set(false);
+    this.error.set(null);
+    this.serverFieldErrors.set(new Map());
+    this.clearedValues.set(new Map());
+  }
 
   /** A15-T4: saves again with the reason an `allow_with_reason` rule asks for. */
   saveWithDuplicateReason(reason: string): void {
@@ -921,15 +1054,15 @@ export abstract class EngineFormBase implements OnInit {
         // `reload()`.
         if (e.kind === 'version_conflict') {
           this.conflict.set(true);
-          this.announcer.announce(e.message, 'assertive');
+          this.announcer.announce(this.lang.errorText(e), 'assertive');
           // A16-T3: the dialog lists what changed when the server said so.
           const details = e.versionConflict;
           this.conflictDetails.set(details && details.changedAttributes.length ? details : null);
         }
         else if (e.duplicates) this.onDuplicateRefusal(data, e.duplicates);
         else {
-          this.error.set(e.message);
-          this.announcer.announce(e.message, 'assertive');
+          this.error.set(this.lang.errorText(e));
+          this.announcer.announce(this.lang.errorText(e), 'assertive');
           // D-789 sections 3.4/3.5: a `field_locked*` or field-attached
           // `rule_violation` refusal is also shown under its field (it covers
           // a rule that changed after the form loaded).
@@ -976,9 +1109,8 @@ export abstract class EngineFormBase implements OnInit {
    * into the saved record's form instead of leaving it pointed at a create
    * that already happened (which would insert a duplicate on the next save).
    *
-   * `confirmSaved` shows the tick and hands the button back to "Update" after
-   * `SAVED_CONFIRMATION_MS` — the button stays disabled at that point, since
-   * a pristine record still has nothing to save.
+   * The saved record is read again, with `confirmSaved`'s "Saved" beside its
+   * name for `SAVED_CONFIRMATION_MS`.
    */
   protected onSaved(record: EntityRecordResponse): void {
     if (!this.isEdit()) {
@@ -988,6 +1120,7 @@ export abstract class EngineFormBase implements OnInit {
     fg.patchValue(record.data);
     fg.markAsPristine();
     this.dirty.set(false);
+    this.editing.set(false);
     this.confirmSaved();
     this.announcer.announce(this.formInjector.get(LangService).translate('xrmForm.saved'));
   }
@@ -1007,30 +1140,6 @@ export abstract class EngineFormBase implements OnInit {
     this.activeTab.set(tab);
   }
 
-  /**
-   * ArrowRight/Left/Home/End cycling through `tabs()`, refocusing the
-   * corresponding DOM tab button by index. Bind `(keydown)` on each
-   * individual tab button (not the `role="tablist"` wrapper) — the buttons
-   * are expected to be direct children of that wrapper, so
-   * `event.currentTarget`'s parent is where the `[role="tab"]` query below
-   * finds its siblings.
-   */
-  onTabKeydown(event: KeyboardEvent): void {
-    const list = this.tabs();
-    const current = list.findIndex(t => t.id === this.activeTab());
-    let next: number;
-    if (event.key === 'ArrowRight') next = (current + 1) % list.length;
-    else if (event.key === 'ArrowLeft') next = (current - 1 + list.length) % list.length;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = list.length - 1;
-    else return;
-
-    event.preventDefault();
-    this.activeTab.set(list[next].id);
-    const tabButton = event.currentTarget as HTMLElement;
-    tabButton.parentElement?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
-  }
-
   // ── Template helpers ──────────────────────────────────────────────────────
 
   /** True when a control for `name` exists in the current form. */
@@ -1045,7 +1154,7 @@ export abstract class EngineFormBase implements OnInit {
 
   // ── Business-rule helpers (D-789 section 5) ──────────────────────────────
 
-  /** The lock a business rule puts on `name` for this user, or `null`. */
+  /** The lock on `name` for this user (a rule's, or their own rights), or `null`. */
   fieldLock(name: string): FieldLockState | null {
     return this.fieldPolicies().get(name) ?? null;
   }
@@ -1060,7 +1169,7 @@ export abstract class EngineFormBase implements OnInit {
     return this.fieldLock(name)?.effect === 'disabled';
   }
 
-  /** The rule that locks `name` (display name, else name), or `null`. */
+  /** The rule that locks `name` (display name, else name), or `null` when none does. */
   lockReason(name: string): string | null {
     return this.fieldLock(name)?.ruleName ?? null;
   }
@@ -1070,6 +1179,8 @@ export abstract class EngineFormBase implements OnInit {
    * (A11-T3) a firing `required` policy on an empty field.
    */
   ruleMessages(name: string): readonly FieldRuleMessage[] {
+    // They are about the next save; nothing is being changed yet.
+    if (this.reading()) return NO_RULE_MESSAGES;
     const messages = this.fieldErrors().get(name) ?? NO_RULE_MESSAGES;
     const rule = this.ruleOutcome().required.get(name);
     if (rule === undefined || !isEmptyFieldValue(this.recordValue()[name])) return messages;
@@ -1110,8 +1221,8 @@ export abstract class EngineFormBase implements OnInit {
 
   /** A required field a rule locks and that is empty: saving fails naming field and rule (section 3.4). */
   isRequiredLocked(name: string): boolean {
-    return this.required(name) && this.fieldLock(name) !== null
-      && isEmptyFieldValue(this.recordValue()[name]);
+    const lock = this.fieldLock(name);
+    return !!lock && !lock.whole && this.required(name) && isEmptyFieldValue(this.recordValue()[name]);
   }
 
   /** Whether a specific field is required per schema. */

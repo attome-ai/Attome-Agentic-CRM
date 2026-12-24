@@ -1,5 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal } from '@angular/core';
-import { LangService, TranslatePipe, VersionConflictState } from '@attome/base';
+import { LangService, MomentPipe, TranslatePipe, VersionConflictState } from '@attome/base';
+import { ModalComponent } from '@attome/base/ui';
+import type { FieldSchema } from '@attome/xrm';
+import { FieldText, fieldShape } from '@attome/xrm/core/entity/data';
 
 /** Per attribute: keep the value typed here, or take the other writer's. */
 export type ConflictChoice = 'mine' | 'theirs';
@@ -12,7 +15,7 @@ interface ConflictRow {
   mine: string;
   theirs: string;
   by: string | null;
-  at: string;
+  at: string | null;
 }
 
 /**
@@ -27,15 +30,12 @@ interface ConflictRow {
   selector: 'xrm-conflict-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
-  styleUrls: ['./conflict-dialog.component.css'],
+  imports: [ModalComponent, MomentPipe, TranslatePipe],
   template: `
-    <section class="conflict-dialog" role="dialog" aria-modal="false" aria-labelledby="conflict-dialog-title"
-             data-conflict-dialog>
-      <h3 id="conflict-dialog-title">{{ 'conflictDialog.title' | translate }}</h3>
-      <p class="conflict-intro">{{ 'conflictDialog.intro' | translate }}</p>
+    <base-modal [open]="true" wide testId="conflict-dialog" [heading]="'conflictDialog.title' | translate"
+                [lead]="'conflictDialog.intro' | translate" (closed)="cancelled.emit()">
       <div class="table-wrap">
-        <table class="conflict-table">
+        <table>
           <thead>
             <tr>
               <th scope="col">{{ 'conflictDialog.field' | translate }}</th>
@@ -48,25 +48,19 @@ interface ConflictRow {
               <tr [attr.data-conflict-row]="row.name">
                 <th scope="row">{{ row.label }}</th>
                 <td>
-                  <label class="conflict-pick">
+                  <label class="checkbox-row">
                     <input type="radio" [name]="'conflict-' + row.name" [attr.data-conflict-pick]="row.name + ':mine'"
                            [checked]="choices()[row.name] !== 'theirs'" (change)="pick(row.name, 'mine')" />
-                    <span>{{ row.mine }}</span>
+                    <span dir="auto">{{ row.mine }}</span>
                   </label>
                 </td>
                 <td>
-                  <label class="conflict-pick">
+                  <label class="checkbox-row">
                     <input type="radio" [name]="'conflict-' + row.name" [attr.data-conflict-pick]="row.name + ':theirs'"
                            [checked]="choices()[row.name] === 'theirs'" (change)="pick(row.name, 'theirs')" />
-                    <span>{{ row.theirs }}</span>
+                    <span dir="auto">{{ row.theirs }}</span>
                   </label>
-                  <span class="conflict-who">
-                    @if (row.by) {
-                      {{ 'conflictDialog.changedBy' | translate: { name: row.by, time: row.at } }}
-                    } @else if (row.at) {
-                      {{ 'conflictDialog.changedAt' | translate: { time: row.at } }}
-                    }
-                  </span>
+                  @if (row.by || row.at) { <span class="hint">{{ row.by }} {{ row.at | moment }}</span> }
                 </td>
               </tr>
             }
@@ -74,30 +68,25 @@ interface ConflictRow {
         </table>
       </div>
       @if (details().hiddenChanges > 0) {
-        <p class="conflict-hidden" data-conflict-hidden>
-          {{ 'conflictDialog.hidden' | translate: { count: details().hiddenChanges } }}
-        </p>
+        <p class="hint" data-conflict-hidden>{{ 'conflictDialog.hidden' | translate: { count: details().hiddenChanges } }}</p>
       }
-      <div class="conflict-actions">
-        <button type="button" class="xf-btn xf-btn-primary" data-conflict-confirm (click)="confirm()">
-          {{ 'conflictDialog.confirm' | translate }}
-        </button>
-        <button type="button" class="xf-btn xf-btn-secondary" data-conflict-cancel (click)="cancelled.emit()">
-          {{ 'conflictDialog.cancel' | translate }}
-        </button>
-      </div>
-    </section>
+      <ng-container modalActions>
+        <button type="button" class="btn" data-conflict-cancel (click)="cancelled.emit()">{{ 'conflictDialog.cancel' | translate }}</button>
+        <button type="button" class="btn-primary" data-conflict-confirm (click)="confirm()">{{ 'conflictDialog.confirm' | translate }}</button>
+      </ng-container>
+    </base-modal>
   `,
 })
 export class ConflictDialogComponent {
   private readonly lang = inject(LangService);
+  private readonly words = inject(FieldText);
 
   /** What the 409 said changed. */
   readonly details = input.required<VersionConflictState>();
   /** The values on the form now. */
   readonly mine = input<Readonly<Record<string, unknown>>>({});
-  /** The display name of an attribute. */
-  readonly labelOf = input<(name: string) => string>(name => name);
+  /** The record type's fields: their names, and how their values read. */
+  readonly fields = input<readonly FieldSchema[]>([]);
 
   /** Confirmed, with a choice for every listed attribute. */
   readonly resolve = output<ConflictChoices>();
@@ -108,15 +97,20 @@ export class ConflictDialogComponent {
 
   readonly rows = computed<ConflictRow[]>(() => {
     const mine = this.mine();
-    const label = this.labelOf();
-    return this.details().changedAttributes.map(change => ({
-      name: change.name,
-      label: label(change.name),
-      mine: this.show(mine[change.name]),
-      theirs: this.show(change.their_value),
-      by: change.changed_by,
-      at: this.time(change.changed_at),
-    }));
+    const fields = new Map(this.fields().map(field => [field.name, field]));
+    const read = (field: FieldSchema | undefined, name: string, value: unknown) =>
+      this.words.of(value, field ? fieldShape(field) : { name }, mine) || this.lang.translate('conflictDialog.empty');
+    return this.details().changedAttributes.map(change => {
+      const field = fields.get(change.name);
+      return {
+        name: change.name,
+        label: field?.display_name || change.name,
+        mine: read(field, change.name, mine[change.name]),
+        theirs: read(field, change.name, change.their_value),
+        by: change.changed_by,
+        at: change.changed_at,
+      };
+    });
   });
 
   constructor() {
@@ -133,19 +127,5 @@ export class ConflictDialogComponent {
 
   confirm(): void {
     this.resolve.emit({ ...this.choices() });
-  }
-
-  private show(value: unknown): string {
-    if (value === null || value === undefined || value === '') return this.lang.translate('conflictDialog.empty');
-    if (typeof value === 'object') return JSON.stringify(value);
-    return String(value);
-  }
-
-  private time(at: string | null): string {
-    if (!at) return '';
-    const date = new Date(at);
-    return Number.isNaN(date.getTime())
-      ? ''
-      : new Intl.DateTimeFormat(this.lang.intlLocale(), { dateStyle: 'short', timeStyle: 'short' }).format(date);
   }
 }

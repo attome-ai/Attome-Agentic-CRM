@@ -3,7 +3,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { LocalDatePipe, TranslatePipe } from '@attome/base';
+import { LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
 import type { ApiError } from '@attome/base';
 import { AdminAiService } from '../../services/admin-ai.service';
 import type { SurfaceSwitchView } from '../../services/admin-ai.service';
@@ -31,6 +31,7 @@ import type { SurfaceSwitchView } from '../../services/admin-ai.service';
   templateUrl: './ai-runtime-switch.component.html',
 })
 export class AiRuntimeSwitchComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly adminAi = inject(AdminAiService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -54,7 +55,7 @@ export class AiRuntimeSwitchComponent implements OnInit {
         },
         error: (err: ApiError) => {
           // Not an administrator, or the route is not there: no card at all.
-          if (err.status !== 403 && err.status !== 404) this.error.set(err.message);
+          if (err.status !== 403 && err.status !== 404) this.error.set(this.lang.errorText(err));
         },
       });
   }
@@ -93,7 +94,7 @@ export class AiRuntimeSwitchComponent implements OnInit {
         },
         error: (err: ApiError) => {
           this.busy.set(null);
-          this.error.set(err.message);
+          this.error.set(this.lang.errorText(err));
         },
       });
   }

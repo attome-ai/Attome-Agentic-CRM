@@ -188,6 +188,7 @@ pub const PORTAL_PARITY: &[(&str, Parity)] = &[
         SIGN_IN,
     ),
     ("GET /{keyword}/api/v1/auth/oidc/{provider}/start", SIGN_IN),
+    ("GET /{keyword}/api/v1/auth/oidc/providers", SIGN_IN),
     ("POST /{keyword}/api/v1/auth/refresh", SIGN_IN),
     ("POST /{keyword}/api/v1/auth/reset-confirm", SIGN_IN),
     ("POST /{keyword}/api/v1/auth/reset-request", SIGN_IN),

@@ -12,7 +12,11 @@ import type { Translation } from '@jsverse/transloco';
 export interface LanguageDef {
   readonly code: string;
   readonly dir: 'ltr' | 'rtl';
-  /** For Intl.NumberFormat/DateTimeFormat, e.g. `ar-SA` so digits follow the region. */
+  /**
+   * For Intl.NumberFormat/DateTimeFormat. Arabic names its calendar and digits, because
+   * `ar-SA` alone means Umm al-Qura dates and Arabic-Indic digits; a person who wants
+   * those chooses them in the preferences.
+   */
   readonly intl: string;
   /** The language's name in itself, shown in the language picker. */
   readonly label: string;
@@ -23,8 +27,8 @@ export interface LanguageDef {
 
 /** The languages the product ships with. */
 export const DEFAULT_LANGUAGES: readonly LanguageDef[] = [
-  { code: 'en', dir: 'ltr', intl: 'en-US', label: 'EN' },
-  { code: 'ar', dir: 'rtl', intl: 'ar-SA', label: 'AR' },
+  { code: 'en', dir: 'ltr', intl: 'en-GB', label: 'EN' },
+  { code: 'ar', dir: 'rtl', intl: 'ar-SA-u-ca-gregory-nu-latn', label: 'AR' },
 ];
 
 /** The configured languages; `provideAttomeI18n(languages)` sets it. */

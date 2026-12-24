@@ -281,7 +281,7 @@ pub async fn add_comment(
             subject: Some("A comment on your call".to_owned()),
             body_html: None,
             body_text: Some(body.chars().take(300).collect()),
-            route: Some(format!("/xrm/entity/call_analysis/{analysis}")),
+            route: Some(attome_core::links::record("call_analysis", analysis)),
             variables: std::collections::HashMap::new(),
             priority: "normal".to_owned(),
             escalate_after_minutes: None,

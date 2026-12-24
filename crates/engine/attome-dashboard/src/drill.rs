@@ -245,11 +245,16 @@ pub fn drill_through(
 }
 
 /// A clicked key as a parameter value: the value itself, a time bucket's
-/// start, or null for the NULL group. Pure.
-fn key_value(key: &BucketKey) -> Option<Value> {
+/// first and last day (what a `date_range` parameter takes), or null for the
+/// NULL group. Pure.
+fn key_value(key: &BucketKey, tz: chrono_tz::Tz) -> Option<Value> {
     match key {
         BucketKey::Value { value } => Some(Value::String(value.clone())),
-        BucketKey::Range { start, .. } => Some(Value::String(start.to_rfc3339())),
+        BucketKey::Range { start, end } => {
+            let first = start.with_timezone(&tz).date_naive();
+            let after = end.with_timezone(&tz).date_naive();
+            Some(serde_json::json!({ "start": first, "end": after.pred_opt().unwrap_or(first) }))
+        }
         BucketKey::Bin { low, .. } => Some(Value::from(*low)),
         BucketKey::Null => Some(Value::Null),
         BucketKey::Total | BucketKey::Other => None,
@@ -257,13 +262,15 @@ fn key_value(key: &BucketKey) -> Option<Value> {
 }
 
 /// P7-T6: `target` resolved for a click on `bucket_key` (of the grouping
-/// field `group`) and `series_key` (of `series`). Pure.
+/// field `group`) and `series_key` (of `series`), days counted on the clock
+/// of `tz`. Pure.
 pub fn resolve_drill_through(
     target: &DrillThrough,
     group: Option<&str>,
     series: Option<&str>,
     bucket_key: Option<&BucketKey>,
     series_key: Option<&BucketKey>,
+    tz: chrono_tz::Tz,
 ) -> ResolvedDrillThrough {
     let mut parameters = BTreeMap::new();
     for (parameter, attribute) in &target.param_map {
@@ -274,7 +281,7 @@ pub fn resolve_drill_through(
         } else {
             None
         };
-        if let Some(value) = clicked.and_then(key_value) {
+        if let Some(value) = clicked.and_then(|key| key_value(key, tz)) {
             parameters.insert(parameter.clone(), value);
         }
     }
@@ -290,18 +297,19 @@ pub fn resolve_drill_through(
 /// P7-T6: the widget's drill-through for this click, given its grouping
 /// fields.
 fn click_target(
-    config: &serde_json::Map<String, Value>,
+    wc: &WidgetContext<'_>,
     group: Option<&str>,
     series: Option<&str>,
     inputs: &WidgetRecordsInputs,
 ) -> Result<Option<ResolvedDrillThrough>, AppError> {
-    Ok(drill_through(config)?.map(|target| {
+    Ok(drill_through(&wc.config)?.map(|target| {
         resolve_drill_through(
             &target,
             group,
             series,
             inputs.bucket_key.as_ref(),
             inputs.series_key.as_ref(),
+            wc.tz,
         )
     }))
 }
@@ -443,7 +451,7 @@ async fn widget_records(
         let (records, applied_filters, chart) =
             query_records(&state, &ctx, &definition, &wc, &inputs).await?;
         let drill_through = click_target(
-            &wc.config,
+            &wc,
             chart.as_ref().map(|c| c.x_field.as_str()),
             chart.as_ref().and_then(|c| c.group_by_field.as_deref()),
             &inputs,
@@ -489,7 +497,7 @@ async fn widget_records(
             records,
             metric_parity: Some(parity),
             some_records_hidden,
-            drill_through: click_target(&wc.config, None, None, &inputs)?,
+            drill_through: click_target(&wc, None, None, &inputs)?,
             trails,
         }));
     }
@@ -534,7 +542,7 @@ async fn widget_records(
     };
     let parity = parity_of(value, records.total, counts);
     let drill_through = click_target(
-        &wc.config,
+        &wc,
         plan.data.group.as_ref().map(|g| g.field.as_str()),
         plan.data.series.as_deref(),
         &inputs,
@@ -2169,6 +2177,7 @@ mod query_drill_tests {
                 value: "Riyadh".into(),
             }),
             Some(&BucketKey::Null),
+            chrono_tz::UTC,
         );
         assert_eq!(
             resolved.parameters.get("region"),
@@ -2180,6 +2189,24 @@ mod query_drill_tests {
             "not part of the click"
         );
         assert_eq!(resolved.target_dashboard_id, Some(Uuid::nil()));
+        // regression: a clicked month was handed over as the instant it began,
+        // which no filter takes. It is its days, on the widget's clock.
+        let march = BucketKey::Range {
+            start: "2026-02-28T21:00:00Z".parse().unwrap(),
+            end: "2026-03-31T21:00:00Z".parse().unwrap(),
+        };
+        let resolved = resolve_drill_through(
+            &target,
+            Some("region"),
+            None,
+            Some(&march),
+            None,
+            chrono_tz::Asia::Riyadh,
+        );
+        assert_eq!(
+            resolved.parameters.get("region"),
+            Some(&serde_json::json!({ "start": "2026-03-01", "end": "2026-03-31" }))
+        );
         let config = serde_json::json!({ "drill_through": { "target_kind": "teleport" } });
         assert!(drill_through(config.as_object().unwrap()).is_err());
     }

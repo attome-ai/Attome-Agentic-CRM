@@ -42,7 +42,7 @@
 )]
 
 use attome_api::EngineSystem;
-use attome_api::bundle::{EntityDef, export_bundle};
+use attome_api::bundle::{EntityDef, PlanOptions, export_bundle, plan_bundle};
 use attome_config::{AppConfig, KeyRing};
 use attome_core::EngineState;
 use attome_server::AppState;
@@ -1173,7 +1173,8 @@ fn a_bundle_using_every_u9_type_applies_to_a_fresh_deployment() {
         // new types round-trips).
         let mut again = export_bundle(&db).await.expect("export after apply");
         again.normalize();
-        let replan = plan_bundle(&db, &license, &bundle, PlanOptions::default())
+        let modules = state.modules.load_full();
+        let replan = plan_bundle(&db, &modules, &bundle, PlanOptions::default())
             .await
             .expect("replan");
         assert!(replan.blocked.is_empty(), "{:#?}", replan.blocked);

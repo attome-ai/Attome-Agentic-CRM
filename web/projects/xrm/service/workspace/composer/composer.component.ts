@@ -1,5 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal } from '@angular/core';
-import { LangService, SdkService, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, model, output, signal, untracked } from '@angular/core';
+import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
 
 /** A reply template suggested for the record (G6-T3, `Suggestion`). */
 export interface ReplyTemplate {
@@ -10,6 +10,18 @@ export interface ReplyTemplate {
 }
 
 export type ComposerChannel = 'email' | 'note';
+
+/** What is being written for one case and has not been sent. */
+export interface Draft {
+  channel: ComposerChannel;
+  /** Null until a person changes it: then it is the customer's address. */
+  to: string | null;
+  /** Null until a person changes it: then an email is about the case itself. */
+  subject: string | null;
+  body: string;
+}
+
+export const NOTHING_WRITTEN: Draft = { channel: 'email', to: null, subject: null, body: '' };
 
 /** The `/query` being typed at the start of a line, or null. Pure. */
 export function slashQuery(text: string, caret: number): { start: number; query: string } | null {
@@ -33,7 +45,8 @@ export function matchTemplates(templates: ReplyTemplate[], query: string): Reply
  * the customer or an internal note on the record — and types `/` and part of
  * a name at the start of a line to insert a reply template (G6), rendered for
  * the case. Sending goes through the ordinary record routes, so the message
- * lands on the record's timeline with its audit.
+ * lands on the record's timeline with its audit. What is written lives in
+ * `draft`, so whoever shows the composer can keep it, its channel included.
  */
 @Component({
   selector: 'xrm-service-composer',
@@ -41,63 +54,59 @@ export function matchTemplates(templates: ReplyTemplate[], query: string): Reply
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [TranslatePipe],
   template: `
-    <form class="cp" (submit)="send($event)" [attr.aria-label]="'composer.title' | translate">
-      <div class="cp-channels" role="radiogroup" [attr.aria-label]="'composer.channel' | translate">
+    <form class="field-stack" (submit)="send($event)" [attr.aria-label]="'composer.title' | translate">
+      <div class="seg" role="group" [attr.aria-label]="'composer.channel' | translate">
         @for (c of channels; track c) {
-          <label class="cp-channel">
-            <input type="radio" name="cp-channel" [value]="c" [checked]="channel() === c"
-                   (change)="channel.set(c)" [attr.data-testid]="'composer-channel-' + c" />
-            {{ ('composer.channels.' + c) | translate }}
-          </label>
+          <button type="button" [attr.aria-pressed]="channel() === c" [attr.data-testid]="'composer-channel-' + c" (click)="write({ channel: c })">
+            <i [class]="c === 'email' ? 'las la-envelope' : 'las la-lock'" aria-hidden="true"></i>{{ 'composer.channels.' + c | translate }}
+          </button>
         }
       </div>
       @if (channel() === 'email') {
-        <input type="email" class="cp-input" [value]="to()" (input)="to.set($any($event.target).value)"
-               [placeholder]="'composer.to' | translate" [attr.aria-label]="'composer.to' | translate"
-               data-testid="composer-to" />
+        <label class="field">
+          <span>{{ 'composer.to' | translate }}</span>
+          <input type="email" dir="ltr" required autocomplete="off" data-testid="composer-to" [value]="to()" (input)="write({ to: $any($event.target).value })">
+        </label>
       }
-      <input type="text" class="cp-input" [value]="subject()" (input)="subject.set($any($event.target).value)"
-             [placeholder]="(channel() === 'email' ? 'composer.subject' : 'composer.noteTitle') | translate"
-             data-testid="composer-subject" />
-      <textarea #box class="cp-input" rows="5" [value]="body()"
-                (input)="onInput($any($event.target))" (keydown)="onKey($event, box)"
-                [placeholder]="'composer.bodyHint' | translate" [attr.aria-label]="'composer.body' | translate"
-                data-testid="composer-body"></textarea>
-      @if (matches().length) {
-        <ul class="cp-templates" role="listbox" [attr.aria-label]="'composer.templates' | translate" data-testid="composer-templates">
-          @for (t of matches(); track t.id; let i = $index) {
-            <li role="option" [attr.aria-selected]="i === active()" [class.cp-active]="i === active()"
-                (mousedown)="$event.preventDefault(); insert(t, box)" data-testid="composer-template">
-              <strong>{{ t.name }}</strong>
-              @if (t.folder) { <span class="cp-hint">{{ t.folder }}</span> }
-            </li>
-          }
-        </ul>
+      <label class="field">
+        <span>{{ (channel() === 'email' ? 'composer.subject' : 'composer.noteTitle') | translate }}</span>
+        <input type="text" dir="auto" data-testid="composer-subject" [value]="subject()" (input)="write({ subject: $any($event.target).value })">
+      </label>
+      <div class="field">
+        <label [attr.for]="'composer-body-' + recordId()">{{ (channel() === 'email' ? 'composer.body' : 'composer.note') | translate }}</label>
+        <textarea #box rows="6" dir="auto" required aria-autocomplete="list" data-testid="composer-body" [id]="'composer-body-' + recordId()"
+                  [value]="draft().body" [attr.aria-controls]="matches().length ? 'composer-templates' : null"
+                  [attr.aria-activedescendant]="matches().length ? 'composer-template-' + active() : null"
+                  (input)="onInput(box)" (keydown)="onKey($event, box)" (blur)="query.set(null)"></textarea>
+        @if (matches().length) {
+          <div class="menu" role="listbox" id="composer-templates" data-testid="composer-templates" [attr.aria-label]="'composer.templates' | translate">
+            @for (t of matches(); track t.id; let i = $index) {
+              <div role="option" tabindex="-1" data-testid="composer-template" [id]="'composer-template-' + i" [attr.aria-selected]="i === active()"
+                   (mousedown)="$event.preventDefault(); insert(t, box)">
+                <span dir="auto">{{ t.name }}</span> @if (t.folder) { <span class="muted" dir="auto">{{ t.folder }}</span> }
+              </div>
+            }
+          </div>
+        } @else if (templates().length) {
+          <span class="hint">{{ 'composer.bodyHint' | translate }}</span>
+        }
+      </div>
+      @if (outcome(); as said) {
+        <p class="notice" data-testid="composer-notice" [attr.data-tone]="said.failed ? 'danger' : 'good'" [attr.role]="said.failed ? 'alert' : 'status'">
+          <i [class]="said.failed ? 'las la-exclamation-circle' : 'las la-check-circle'" aria-hidden="true"></i>{{ said.text }}
+        </p>
       }
-      <div class="cp-row">
-        @if (notice(); as message) { <span class="cp-hint" role="status" data-testid="composer-notice">{{ message }}</span> }
-        <button type="submit" class="cp-send" [disabled]="!canSend()" data-testid="composer-send">
-          {{ (sending() ? 'composer.sending' : 'composer.send') | translate }}
+      <div class="btn-row">
+        <button type="submit" class="btn-primary" data-testid="composer-send" [disabled]="!canSend()">
+          {{ (sending() ? 'composer.sending' : channel() === 'email' ? 'composer.send' : 'composer.save') | translate }}
         </button>
       </div>
     </form>
   `,
-  styles: [`
-    .cp { display: grid; gap: 8px; }
-    .cp-channels { display: flex; gap: 12px; }
-    .cp-channel { display: inline-flex; align-items: center; gap: 4px; }
-    .cp-input { inline-size: 100%; padding-block: 6px; padding-inline: 8px; border: 1px solid var(--color-border);
-                border-radius: 6px; background: var(--color-bg); color: var(--color-text-primary); font: inherit; }
-    textarea.cp-input { resize: vertical; }
-    .cp-templates { list-style: none; margin: 0; padding: 0; border: 1px solid var(--color-border); border-radius: 6px; }
-    .cp-templates li { padding-block: 6px; padding-inline: 10px; cursor: pointer; display: flex; gap: 8px; }
-    .cp-active, .cp-templates li:hover { background: var(--color-bg-alt); }
-    .cp-row { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
-    .cp-hint { font-size: 12px; color: var(--color-text-secondary); }
-    .cp-send { padding-block: 6px; padding-inline: 14px; border: none; border-radius: 6px; cursor: pointer;
-               background: var(--color-accent); color: var(--color-bg); font-weight: 700; }
-    .cp-send:disabled { opacity: .5; cursor: not-allowed; }
-  `],
+  styles: `
+    .menu { max-inline-size: none; }
+    .seg { justify-self: start; }
+  `,
 })
 export class ComposerComponent {
   private readonly sdk = inject(SdkService);
@@ -108,17 +117,19 @@ export class ComposerComponent {
   readonly recordId = input.required<string>();
   /** The customer's address, when known. */
   readonly defaultTo = input<string>('');
+  /** What an email is about when nobody writes a subject. */
+  readonly defaultSubject = input<string>('');
+  readonly draft = model<Draft>(NOTHING_WRITTEN);
 
   /** A message was sent or a note saved. */
   readonly sent = output<ComposerChannel>();
 
   readonly channels: ComposerChannel[] = ['email', 'note'];
-  readonly channel = signal<ComposerChannel>('email');
-  readonly to = signal('');
-  readonly subject = signal('');
-  readonly body = signal('');
+  protected readonly channel = computed(() => this.draft().channel);
+  protected readonly to = computed(() => this.draft().to ?? this.defaultTo());
+  protected readonly subject = computed(() => this.draft().subject ?? (this.channel() === 'email' ? this.defaultSubject() : ''));
   readonly sending = signal(false);
-  readonly notice = signal<string | null>(null);
+  readonly outcome = signal<{ failed: boolean; text: string } | null>(null);
   readonly templates = signal<ReplyTemplate[]>([]);
   readonly query = signal<{ start: number; query: string } | null>(null);
   readonly active = signal(0);
@@ -128,25 +139,34 @@ export class ComposerComponent {
     return q ? matchTemplates(this.templates(), q.query) : [];
   });
   readonly canSend = computed(() =>
-    !this.sending() && !!this.body().trim() && (this.channel() === 'note' || !!this.to().trim()));
+    !this.sending() && !!this.draft().body.trim() && (this.channel() === 'note' || !!this.to().trim()));
 
   constructor() {
-    effect(() => this.to.set(this.defaultTo()));
     effect(() => {
+      this.recordId();
+      untracked(() => { this.outcome.set(null); this.query.set(null); });
+    });
+    effect(onCleanup => {
       const entity = this.entity();
       const recordId = this.recordId();
       const channel = this.channel() === 'note' ? 'portal' : 'email';
-      this.sdk.get<{ items: ReplyTemplate[] }>('/api/v1/model/reply-suggestions', { query: {
+      const asked = this.sdk.get<{ items: ReplyTemplate[] }>('/api/v1/model/reply-suggestions', { query: {
         entity, record_id: recordId, channel,
       } }).subscribe({
         next: page => this.templates.set(page.items),
         error: () => this.templates.set([]),
       });
+      onCleanup(() => asked.unsubscribe());
     });
   }
 
+  protected write(change: Partial<Draft>): void {
+    this.draft.update(draft => ({ ...draft, ...change }));
+  }
+
   onInput(box: HTMLTextAreaElement): void {
-    this.body.set(box.value);
+    this.outcome.set(null);
+    this.write({ body: box.value });
     this.query.set(slashQuery(box.value, box.selectionStart ?? box.value.length));
     this.active.set(0);
   }
@@ -170,10 +190,9 @@ export class ComposerComponent {
   insert(t: ReplyTemplate, box: HTMLTextAreaElement): void {
     const q = this.query();
     if (!q) return;
-    const text = this.body();
-    const end = q.start + 1 + q.query.length;
-    const next = text.slice(0, q.start) + t.reply + text.slice(end);
-    this.body.set(next);
+    const text = this.draft().body;
+    const next = text.slice(0, q.start) + t.reply + text.slice(q.start + 1 + q.query.length);
+    this.write({ body: next });
     box.value = next;
     const caret = q.start + t.reply.length;
     box.setSelectionRange(caret, caret);
@@ -187,32 +206,34 @@ export class ComposerComponent {
     event.preventDefault();
     if (!this.canSend()) return;
     this.sending.set(true);
-    this.notice.set(null);
+    this.outcome.set(null);
     const channel = this.channel();
+    const recordId = this.recordId();
     const request = channel === 'email'
-      ? this.sdk.post<unknown>(`/api/v1/${this.entity()}/${this.recordId()}/communications`, { body: {
+      ? this.sdk.post<unknown>(`/api/v1/${this.entity()}/${recordId}/communications`, { body: {
           channel: 'email',
           to: [this.to().trim()],
           subject: this.subject().trim(),
-          body: this.body(),
+          body: this.draft().body,
         } })
       : this.sdk.post<unknown>('/api/v1/note', { body: {
           entity_name: this.entity(),
-          record_id: this.recordId(),
+          record_id: recordId,
           title: this.subject().trim() || this.lang.translate('composer.noteDefaultTitle'),
-          note_text: this.body(),
+          note_text: this.draft().body,
         } });
     request.subscribe({
       next: () => {
         this.sending.set(false);
-        this.body.set('');
-        this.subject.set('');
-        this.notice.set(this.lang.translate(channel === 'email' ? 'composer.sent' : 'composer.saved'));
+        // Another case may be open by now; its draft stays.
+        if (recordId !== this.recordId()) return;
+        this.draft.set({ ...NOTHING_WRITTEN, channel });
+        this.outcome.set({ failed: false, text: this.lang.translate(channel === 'email' ? 'composer.sent' : 'composer.saved') });
         this.sent.emit(channel);
       },
-      error: () => {
+      error: (e: ApiError) => {
         this.sending.set(false);
-        this.notice.set(this.lang.translate('composer.failed'));
+        if (recordId === this.recordId()) this.outcome.set({ failed: true, text: this.lang.errorText(e) });
       },
     });
   }

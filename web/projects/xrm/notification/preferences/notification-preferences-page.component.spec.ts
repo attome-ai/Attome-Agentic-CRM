@@ -1,11 +1,10 @@
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService } from '@attome/base';
 import type { ApiError } from '@attome/base';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { pageProviders } from '../../testing/page-providers';
 import { NotificationPreferences, NotificationPreferencesService } from './notification-preferences.service';
-import { NotificationPreferencesPageComponent, quietHoursValue } from './notification-preferences-page.component';
-import { sdkFromApi } from '../../testing/sdk-from-api';
+import { NotificationPreferencesPageComponent, areaOf, quietHoursValue } from './notification-preferences-page.component';
 
 function doc(items: NotificationPreferences['items'] = []): NotificationPreferences {
   return { categories: ['sla_warning', 'reminder'], channels: ['in_app', 'email', 'sms', 'push', 'chat'], items };
@@ -26,18 +25,7 @@ describe('NotificationPreferencesPageComponent', () => {
     };
     TestBed.configureTestingModule({
       imports: [NotificationPreferencesPageComponent],
-      providers: [
-        { provide: NotificationPreferencesService, useValue: svc },
-        { provide: SdkService, useValue: sdkFromApi(api) },
-        {
-          provide: LangService,
-          useValue: {
-            intlLocale: () => 'en-US',
-            translate: (key: string, params?: Record<string, unknown>) =>
-              params ? `${key} ${JSON.stringify(params)}` : key,
-          },
-        },
-      ],
+      providers: [...pageProviders(api), { provide: NotificationPreferencesService, useValue: svc }],
     });
   });
 
@@ -57,9 +45,15 @@ describe('NotificationPreferencesPageComponent', () => {
     expect(qa('notification-prefs-row').length).toBe(2);
     expect(q<HTMLInputElement>('notification-prefs-toggle-reminder-email')?.checked).toBe(true);
     expect(q<HTMLInputElement>('notification-prefs-toggle-sla_warning-in_app')?.checked).toBe(true);
-    // The platform event gets its translated label; a template key shows as is.
-    expect(qa('notification-prefs-row')[1].textContent).toContain('notificationPrefs.category.reminder');
-    expect(qa('notification-prefs-row')[0].textContent).toContain('sla_warning');
+    // A kind the product does not know reads as words, never as its key.
+    expect(qa('notification-prefs-row')[0].textContent).toContain('Sla warning');
+  });
+
+  it('groups the kinds by the area their key names', () => {
+    expect(areaOf('reminder')).toBe('own');
+    expect(areaOf('fulfilment.shipped')).toBe('fulfilment');
+    svc.load.mockReturnValue(of({ ...doc(), categories: ['fulfilment.shipped', 'reminder'] }));
+    expect(render().fixture.componentInstance.areas().map(a => [a.key, a.rows.length])).toEqual([['own', 1], ['fulfilment', 1]]);
   });
 
   it('shows a stored mute as unchecked', () => {
@@ -104,7 +98,7 @@ describe('NotificationPreferencesPageComponent', () => {
     const err: ApiError = { kind: 'internal', status: 500, message: 'Internal server error' };
     svc.load.mockReturnValue(throwError(() => err));
     const { q } = render();
-    expect(q('notification-prefs-error')?.textContent).toContain('Internal server error');
+    expect(q('notification-prefs-load-error')?.textContent).toContain('words for the error');
   });
 
   it('M15-T3: shows and saves the digest and quiet hours', () => {

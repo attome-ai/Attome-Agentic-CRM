@@ -1,11 +1,10 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
 import { Subject, of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LangService } from '@attome/base';
 import { AdminService } from '@attome/xrm/core/admin/data';
 import { type GraphDoc, type GraphDocNode } from '@attome/xrm/canvas';
 
+import { pageProviders } from '../../testing/page-providers';
 import { type VersionSummary, WorkflowAdminService } from '../services/workflow-admin.service';
 import { stepOrder } from './step-list.component';
 import { defaultBase, diffGraphs } from './version-diff.component';
@@ -46,10 +45,9 @@ function setup(graph: GraphDoc = NEW, others: Record<string, GraphDoc> = { v1: O
   TestBed.configureTestingModule({
     imports: [WorkflowDesignerComponent],
     providers: [
-      provideRouter([]),
+      ...pageProviders({}),
       { provide: WorkflowAdminService, useValue: svc },
       { provide: AdminService, useValue: { listEntities: vi.fn(() => of([])) } },
-      { provide: LangService, useValue: { current: () => 'en', translate: (key: string) => key } },
     ],
   });
   const fixture = TestBed.createComponent(WorkflowDesignerComponent);

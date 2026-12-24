@@ -1,100 +1,119 @@
-import { ChangeDetectionStrategy, Component, OnChanges, inject, input, signal } from '@angular/core';
-import { TranslatePipe, ApiError } from '@attome/base';
+import { ChangeDetectionStrategy, Component, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { ApiError, AuthService, LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
+import { Tone } from '@attome/base/ui';
 import { EntityRecord } from '@attome/xrm';
-import { EntityService } from '@attome/xrm/core/entity';
+import { AccessService } from '@attome/xrm/core/access/data';
+import { EntityService } from '@attome/xrm/core/entity/data';
 import { RelatedGridComponent } from '@attome/xrm/core/entity/tabs';
+import { RecordNameComponent } from '@attome/xrm/core/shipped-names';
+import { Observable, finalize } from 'rxjs';
+
 import { ChangeRequestDecisionResponse, ProjectService } from '../../services/project.service';
 
-const ENTITY = 'project_change_request';
+const CHANGE_REQUEST = 'project_change_request';
 
 /**
- * The Change Requests tab — a "Pending Decisions" panel (Approve/Reject
- * against `POST /project/change-request/{id}/approve|reject`,
- * `crates/engine/attome-project/src/change_request.rs`) above the existing generic
- * grid, which stays for browsing/editing every change request (decided or
- * not) and creating new ones. Only `status = 'pending'` rows for this
- * project are fetched for the decision panel — a decided request has
- * nothing left to decide and belongs in the grid below instead.
+ * A project's change requests: the ones that wait for a decision with what they
+ * would change, and all of them in a list. Approving moves the project's budget
+ * and end date (`attome-project`'s change_request.rs), so it is decided here
+ * and not by changing a status.
  */
 @Component({
   selector: 'attome-project-change-requests-tab',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, RelatedGridComponent],
-  styleUrls: ['./project-change-requests-tab.component.css'],
+  imports: [RecordNameComponent, RelatedGridComponent, RouterLink, TranslatePipe],
   templateUrl: './project-change-requests-tab.component.html',
+  styles: ':host { display: grid; gap: 1rem; }',
 })
-export class ProjectChangeRequestsTabComponent implements OnChanges {
-  private readonly entitySvc = inject(EntityService);
-  private readonly projectSvc = inject(ProjectService);
+export class ProjectChangeRequestsTabComponent {
+  private readonly lang = inject(LangService);
+  private readonly entities = inject(EntityService);
+  private readonly project = inject(ProjectService);
+  private readonly dialog = inject(DialogService);
+  private readonly access = inject(AccessService);
+  protected readonly format = inject(LocalFormat);
 
-  readonly ENTITY = ENTITY;
+  protected readonly entity = CHANGE_REQUEST;
   readonly projectId = input.required<string>();
 
-  readonly pending = signal<EntityRecord[]>([]);
-  readonly loading = signal(true);
-  readonly error = signal<string | null>(null);
+  readonly waiting = signal<EntityRecord[]>([]);
+  readonly busy = signal(false);
+  readonly said = signal<{ tone: Tone; text: string } | null>(null);
+  /** Whether this person decides change requests; nobody decides their own. */
+  private readonly decides = signal(false);
+  private readonly me = inject(AuthService).userId();
+  private readonly list = viewChild(RelatedGridComponent);
 
-  /** id of the change request whose Approve/Reject is in flight, if any —
-   *  disables just that row's buttons rather than the whole panel. */
-  readonly decidingId = signal<string | null>(null);
-  readonly decisionNote = signal<string | null>(null);
-
-  ngOnChanges(): void { this.load(); }
-
-  private load(): void {
-    this.loading.set(true);
-    this.error.set(null);
-    this.entitySvc
-      .list(ENTITY, {
-        filters: [
-          { field: 'project_id', op: 'eq', value: this.projectId() },
-          { field: 'status', op: 'eq', value: 'pending' },
-        ],
-        sorts: [{ field: 'requested_date', dir: 'desc' }],
-        limit: 100,
-      })
-      .subscribe({
-        next: res => { this.pending.set(res.data); this.loading.set(false); },
-        error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
-      });
+  constructor() {
+    this.access.ready().subscribe(() => this.decides.set(this.access.hasPrivilege('project_change_request.approve')));
+    effect(() => {
+      this.projectId();
+      untracked(() => { this.said.set(null); this.load(); });
+    });
   }
 
-  title(r: EntityRecord): string {
-    return String(r.data['title'] ?? '(untitled)');
+  load(): void {
+    this.entities.list(CHANGE_REQUEST, {
+      filters: [{ field: 'project_id', op: 'eq', value: this.projectId() }, { field: 'status', op: 'eq', value: 'pending' }],
+      sorts: [{ field: 'requested_date', dir: 'desc' }],
+      limit: 100,
+    }).subscribe({
+      next: found => this.waiting.set(found.data),
+      // The list below says what is wrong when nothing can be read.
+      error: () => this.waiting.set([]),
+    });
   }
 
-  impactBudget(r: EntityRecord): number | null {
-    const v = r.data['impact_budget'];
-    return v == null ? null : Number(v);
+  mayDecide(request: EntityRecord): boolean {
+    return this.decides() && request.data['requested_by'] !== this.me;
   }
 
-  impactScheduleDays(r: EntityRecord): number | null {
-    const v = r.data['impact_schedule_days'];
-    return v == null ? null : Number(v);
+  title(request: EntityRecord): string {
+    return String(request.data['title'] ?? '') || this.lang.translate('names.unnamed');
   }
 
-  isCustomerFacing(r: EntityRecord): boolean {
-    return r.data['is_customer_facing'] === true;
+  /** What the project would gain or lose: "SAR 20,000 more, 5 days later". */
+  effect(request: EntityRecord): string {
+    const number = (field: string) => Number(request.data[field] ?? 0) || 0;
+    const money = number('impact_budget');
+    const days = number('impact_schedule_days');
+    const parts: string[] = [];
+    if (money) parts.push(this.lang.translate(money > 0 ? 'projectChanges.costMore' : 'projectChanges.costLess', { amount: this.format.money(Math.abs(money)) }));
+    if (days) {
+      parts.push(this.lang.translate(days > 0 ? 'projectChanges.daysLater' : 'projectChanges.daysEarlier', { count: Math.abs(days), n: this.format.number(Math.abs(days)) }));
+    }
+    return parts.length ? this.format.list(parts) : this.lang.translate('projectChanges.noEffect');
   }
 
-  approve(r: EntityRecord): void { this.decide(r, this.projectSvc.approveChangeRequest(r.id)); }
-  reject(r: EntityRecord): void { this.decide(r, this.projectSvc.rejectChangeRequest(r.id)); }
+  approve(request: EntityRecord): void {
+    this.decide(this.project.approveChangeRequest(request.id), 'approved', request);
+  }
 
-  private decide(r: EntityRecord, call: ReturnType<ProjectService['approveChangeRequest']>): void {
-    this.decidingId.set(r.id);
-    this.decisionNote.set(null);
-    call.subscribe({
-      next: (res: ChangeRequestDecisionResponse) => {
-        this.decidingId.set(null);
-        this.decisionNote.set(
-          res.approval_pending
-            ? `Submitted for a second admin's approval (request ${res.approval_request_id?.slice(0, 8)}…).`
-            : `Change request ${res.status}.`,
-        );
+  async reject(request: EntityRecord): Promise<void> {
+    const name = this.title(request);
+    const sure = await this.dialog.confirm({
+      title: this.lang.translate('projectChanges.rejectAsk', { name }),
+      message: this.lang.translate('projectChanges.rejectText'),
+      confirmText: this.lang.translate('projectChanges.reject'),
+      cancelText: this.lang.translate('work.keep'),
+      variant: 'danger',
+    });
+    if (sure) this.decide(this.project.rejectChangeRequest(request.id), 'rejected', request);
+  }
+
+  private decide(call: Observable<ChangeRequestDecisionResponse>, done: string, request: EntityRecord): void {
+    this.busy.set(true);
+    this.said.set(null);
+    call.pipe(finalize(() => this.busy.set(false))).subscribe({
+      next: answer => {
+        this.said.set({ tone: 'good', text: this.lang.translate(`projectChanges.${answer.approval_pending ? 'secondDecision' : done}`, { name: this.title(request) }) });
         this.load();
+        this.list()?.refresh();
       },
-      error: (e: ApiError) => { this.decidingId.set(null); this.error.set(e.message); },
+      error: (e: ApiError) => this.said.set({ tone: 'danger', text: this.lang.errorText(e) }),
     });
   }
 }

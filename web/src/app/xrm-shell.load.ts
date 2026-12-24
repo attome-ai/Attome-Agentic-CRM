@@ -22,14 +22,11 @@ export function loadXrmShellRoutes(path: string = currentPath()): Promise<Routes
     import('@attome/xrm/core/i18n-en/rest').catch(() => undefined);
   }
   import('@attome/xrm/shell').catch(() => undefined);
-  if (opensRecords(path)) {
-    import('@attome/xrm/core/entity/dispatcher').catch(() => undefined);
-  }
+  const page = recordPage(path);
+  if (page) import('@attome/xrm/core/entity/dispatcher').catch(() => undefined);
   // The generic list page is its own entry, which the router asks for only
   // once it runs; on a list URL it starts here, beside the router.
-  if (opensRecords(path) && /\/list\/?$/.test(path)) {
-    import('@attome/xrm/core/entity/list-page').catch(() => undefined);
-  }
+  if (page === 'list') import('@attome/xrm/core/entity/list-page').catch(() => undefined);
   // The home page's dashboard embed, which the page asks for only once it
   // has rendered.
   if (/^\/xrm(\/dashboard)?\/?$/.test(path)) {
@@ -37,7 +34,7 @@ export function loadXrmShellRoutes(path: string = currentPath()): Promise<Routes
   }
   // Every entity form extends the record-form code in core/entity, which the
   // form's own module only names once it has arrived.
-  if (opensRecords(path) && /\/form\/?$/.test(path)) {
+  if (page === 'form') {
     import('@attome/xrm/core/entity').catch(() => undefined);
     // A vertical's form and its registration, which otherwise start only once
     // the route tree below has evaluated and registered its loaders.
@@ -55,9 +52,15 @@ export function startsSignedInApp(path: string = currentPath()): boolean {
   return /^\/xrm(\/|$)/.test(path) && !/^\/xrm\/(login|auth)(\/|$)/.test(path);
 }
 
-/** Whether `path` is a record list or form (`/xrm/entity/{e}/list`, `/xrm/{module}/{e}/form`). */
-export function opensRecords(path: string): boolean {
-  return /^\/xrm\/.+\/(list|form)\/?$/.test(path);
+/**
+ * Which page of a record type `path` opens: its list (`/xrm/entity/{e}` and
+ * `…/list`) or a record (`…/form` and `…/{id}`); the longer
+ * `/xrm/{module}/{e}/list` and `…/form` count too.
+ */
+export function recordPage(path: string): 'list' | 'form' | null {
+  const match = /^\/xrm\/(?:entity\/[^/]+(?:\/(list|form|[0-9a-f]{8}-[0-9a-f-]{27}))?|.+\/(list|form))\/?$/i.exec(path);
+  if (!match) return null;
+  return (match[1] ?? match[2] ?? 'list') === 'list' ? 'list' : 'form';
 }
 
 function currentPath(): string {
@@ -73,18 +76,19 @@ function currentPath(): string {
  */
 export function rendersWithFirstCatalog(url: string): boolean {
   const path = url.split(/[?#]/)[0].replace(/\/$/, '');
-  return path === '/xrm' || path === '/xrm/dashboard' || /^\/xrm\/.+\/(list|form)$/.test(path);
+  return path === '/xrm' || path === '/xrm/dashboard' || recordPage(path) !== null;
 }
 
 /**
- * The logical names a record URL may name: every tail of the path between
- * `/xrm/` and `/list` or `/form`, joined with `_` (`/xrm/bmd/work/package/list`
- * gives `bmd_work_package`, `work_package`, `package`). Only registered names
- * start a loader, so the extra candidates cost a `Map` lookup each.
+ * The logical names a record URL may name: the one after `/xrm/entity/`, else
+ * every tail of the path between `/xrm/` and `/list` or `/form`, joined with
+ * `_` (`/xrm/bmd/work/package/list` gives `bmd_work_package`, `work_package`,
+ * `package`). Only registered names start a loader, so the extra candidates
+ * cost a `Map` lookup each.
  */
 export function currentEntityCandidates(path: string): string[] {
-  const match = /^\/xrm\/(.+)\/(?:list|form)\/?$/.exec(path);
-  if (!match) return [];
-  const segments = match[1].split('/').map(s => decodeURIComponent(s).replace(/-/g, '_'));
+  if (!recordPage(path)) return [];
+  const named = /^\/xrm\/entity\/([^/]+)/.exec(path)?.[1] ?? path.replace(/^\/xrm\/|\/(?:list|form)\/?$/g, '');
+  const segments = named.split('/').map(s => decodeURIComponent(s).replace(/-/g, '_'));
   return segments.map((_, i) => segments.slice(i).join('_'));
 }

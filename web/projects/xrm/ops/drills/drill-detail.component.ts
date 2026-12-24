@@ -1,6 +1,9 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, input, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { ApiError, SdkService, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { DayPipe, LangService, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
+import { type DataColumn, DataTableComponent, MessageComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
+import { answerTo } from '@attome/xrm/core/query/data';
+
+import { checkName, timeWords } from '../words';
 
 /** One check of `attome_ops::evidence::Evidence`. */
 export interface DrillCheck {
@@ -30,70 +33,69 @@ export interface SignedDrillEvidence {
   };
 }
 
+const TONES = { pass: 'good', fail: 'danger', skipped: 'neutral' } as const;
+
 /**
- * One recovery drill (roadmap AB4-T11): every check with its result and
- * detail, the numbers, and the key that signed it. The signature was
- * checked when the evidence was uploaded; the kind-specific `extra` data is
- * not shown.
+ * AB4-T11: one drill: what was checked and how it went, how long it took, and
+ * the key that signed the result. The signature was checked when the result
+ * came in.
  */
 @Component({
   selector: 'attome-ops-drill-detail',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslatePipe, LocalDatePipe],
+  imports: [DataTableComponent, DayPipe, MessageComponent, PageHeaderComponent, StatusComponent, TranslatePipe],
   template: `
-    <section class="dd-page">
-      <a routerLink="..">{{ 'ops.drills.back' | translate }}</a>
-      @if (error(); as message) {
-        <p class="dd-error" role="alert">{{ message }}</p>
-      }
-      @if (signed(); as s) {
-        <h2>{{ 'ops.drills.kind.' + s.evidence.kind | translate }} · {{ s.evidence.finished_at | localDate }}</h2>
-        <p data-testid="dd-result">
-          {{ (s.evidence.overall_ok ? 'ops.drills.passed' : 'ops.drills.failed') | translate }}
-        </p>
-        <dl class="dd-facts">
-          <dt>{{ 'ops.drills.rpo' | translate }}</dt><dd dir="ltr">{{ s.evidence.rpo_seconds ?? '—' }}</dd>
-          <dt>{{ 'ops.drills.rto' | translate }}</dt><dd dir="ltr">{{ s.evidence.rto_seconds ?? '—' }}</dd>
-          <dt>{{ 'ops.drills.version' | translate }}</dt><dd dir="ltr">{{ s.evidence.platform_version }}</dd>
-          <dt>{{ 'ops.drills.keyId' | translate }}</dt><dd dir="ltr"><code>{{ s.key_id }}</code></dd>
+    <section class="page-stack">
+      @if (drill.value()?.evidence; as run) {
+        <base-page-header [heading]="'ops.drills.one' | translate: { name: ('ops.drills.kind.' + run.kind | translate), day: (run.finished_at | day) }"
+                          [crumb]="'ops.drills.title' | translate" crumbLink="/xrm/ops/drills">
+          <base-status titleNote data-testid="dd-result" [label]="(run.overall_ok ? 'ops.drills.passed' : 'ops.drills.failed') | translate" [tone]="run.overall_ok ? 'good' : 'danger'" />
+        </base-page-header>
+        <dl class="facts card">
+          @for (fact of facts(); track fact.key) { <dt>{{ 'ops.drills.' + fact.key | translate }}</dt><dd [attr.dir]="fact.code ? 'ltr' : null">{{ fact.text }}</dd> }
         </dl>
-        <p class="dd-note">{{ 'ops.drills.signatureNote' | translate }}</p>
-        <ul class="dd-checks" data-testid="dd-checks">
-          @for (c of s.evidence.checks; track c.name) {
-            <li [attr.data-result]="c.result">
-              <strong dir="ltr">{{ c.name }}</strong>
-              {{ 'ops.drills.check.' + c.result | translate }}
-              @if (c.detail) { <span class="dd-detail" dir="auto">{{ c.detail }}</span> }
-            </li>
-          }
-        </ul>
+        <h2>{{ 'ops.drills.checked' | translate }}</h2>
+        <base-data-table rowKey="name" testId="dd-checks" [columns]="columns()" [rows]="run.checks" [searchFrom]="1000"
+                         [label]="'ops.drills.checked' | translate" [emptyHeading]="'ops.drills.noChecks' | translate" />
+        <p class="muted">{{ 'ops.drills.signatureNote' | translate: { key: drill.value()?.key_id } }}</p>
+      } @else {
+        <base-page-header [heading]="'ops.drills.title' | translate" [crumb]="'ops.drills.title' | translate" crumbLink="/xrm/ops/drills" />
+        @if (drill.problem()) { <base-message kind="error" [text]="drill.error()" (retry)="turn.set(turn() + 1)" /> } @else { <base-message kind="loading" /> }
       }
     </section>
   `,
-  styles: [`
-    .dd-page { padding-inline: 1rem; max-inline-size: 48rem; }
-    .dd-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; }
-    .dd-facts dd { margin: 0; }
-    .dd-note { font-size: 0.8125rem; color: var(--color-text-secondary); }
-    .dd-checks { padding-inline-start: 1.25rem; }
-    .dd-checks li[data-result='fail'] strong { color: var(--color-danger); }
-    .dd-detail { display: block; font-size: 0.8125rem; }
-    .dd-error { color: var(--color-danger); }
-  `],
 })
-export class DrillDetailComponent implements OnInit {
+export class DrillDetailComponent {
   private readonly sdk = inject(SdkService);
   private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
 
   readonly id = input.required<string>();
-  readonly signed = signal<SignedDrillEvidence | null>(null);
-  readonly error = signal<string | null>(null);
+  protected readonly turn = signal(0);
+  protected readonly drill = answerTo(() => ({ id: this.id(), turn: this.turn() }), ({ id }) =>
+    this.sdk.get<SignedDrillEvidence>(`/api/v1/ops/drills/${encodeURIComponent(id)}`));
 
-  ngOnInit(): void {
-    this.sdk.get<SignedDrillEvidence>(`/api/v1/ops/drills/${encodeURIComponent(this.id())}`).subscribe({
-      next: s => this.signed.set(s),
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
-    });
-  }
+  protected readonly facts = computed(() => {
+    const run = this.drill.value()?.evidence;
+    if (!run) return [];
+    const took = (Date.parse(run.finished_at) - Date.parse(run.started_at)) / 1000;
+    return [
+      { key: 'started', text: this.format.moment(run.started_at) },
+      { key: 'took', text: timeWords(took, this.format) },
+      { key: 'lost', text: timeWords(run.rpo_seconds, this.format) },
+      { key: 'back', text: timeWords(run.rto_seconds, this.format) },
+      { key: 'size', text: this.format.bytes(run.data_size_bytes) },
+      { key: 'version', text: run.platform_version, code: true },
+    ].filter(fact => fact.text);
+  });
+
+  protected readonly columns = computed<DataColumn<DrillCheck>[]>(() => {
+    const say = (key: string) => this.lang.translate(`ops.drills.${key}`);
+    return [
+      { key: 'name', label: say('checkLabel'), value: check => checkName(check.name, this.lang) },
+      { key: 'result', label: say('result'), kind: 'status', value: check => say(`check.${check.result}`), tone: check => TONES[check.result] },
+      { key: 'detail', label: say('detail') },
+    ];
+  });
 }

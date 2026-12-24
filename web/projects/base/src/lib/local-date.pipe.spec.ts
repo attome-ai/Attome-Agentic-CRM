@@ -99,10 +99,12 @@ describe('LocalDatePipe', () => {
     expect(pipe.transform('1979-11-20T12:00:00Z', { timeZone: 'UTC' })).toBe('1 Muharram 1400 AH');
   });
 
-  it('localeTag adds only the extensions the viewer chose', () => {
+  it('localeTag keeps what the language names for itself until the viewer chooses', () => {
     expect(localeTag('en-US', null, null)).toBe('en-US');
     expect(localeTag('ar-SA', 'hijri', 'arab')).toBe('ar-SA-u-ca-islamic-umalqura-nu-arab');
-    expect(localeTag('ar-SA-u-nu-latn', 'gregorian', null)).toBe('ar-SA-u-ca-gregory');
+    expect(localeTag('ar-SA-u-ca-gregory-nu-latn', null, null)).toBe('ar-SA-u-ca-gregory-nu-latn');
+    expect(localeTag('ar-SA-u-ca-gregory-nu-latn', 'hijri', null)).toBe('ar-SA-u-ca-islamic-umalqura-nu-latn');
+    expect(localeTag('ar-SA-u-ca-gregory-nu-latn', null, 'arab')).toBe('ar-SA-u-ca-gregory-nu-arab');
   });
 
   it('setTimezone(null) clears the preference back to browser-default behavior', () => {

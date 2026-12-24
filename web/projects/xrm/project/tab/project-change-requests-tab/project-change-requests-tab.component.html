@@ -1,50 +1,30 @@
-<section class="cr-panel">
-  <header class="cr-panel-header">
-    <i class="las la-gavel"></i>
-    <h3>{{ 'pages.pendingDecisions' | translate }}</h3>
-  </header>
-
-  @if (loading()) {
-    <p class="cr-state-msg">{{ 'pages.loadingPendingChangeRequests' | translate }}</p>
-  } @else if (error()) {
-    <p class="cr-state-msg cr-state-error">{{ error() }}</p>
-  } @else if (pending().length === 0) {
-    <p class="cr-state-msg">{{ 'pages.noChangeRequestsAwaitingADecision' | translate }}</p>
-  } @else {
-    @if (decisionNote()) { <p class="cr-note">{{ decisionNote() }}</p> }
-    <div class="cr-table-wrap">
-      <table class="cr-table">
-        <thead>
-          <tr>
-            <th>{{ 'pages.title2' | translate }}</th>
-            <th>{{ 'pages.budgetImpact' | translate }}</th>
-            <th>{{ 'pages.scheduleImpact' | translate }}</th>
-            <th>{{ 'pages.customerFacing' | translate }}</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (r of pending(); track r.id) {
-            <tr>
-              <td>{{ title(r) }}</td>
-              <td>{{ impactBudget(r) ?? '—' }}</td>
-              <td>{{ impactScheduleDays(r) ?? '—' }}{{ impactScheduleDays(r) !== null ? 'd' : '' }}</td>
-              <td>{{ isCustomerFacing(r) ? ('pages.yes' | translate) : 'No' }}</td>
-              <td class="cr-actions">
-                <button type="button" class="cr-btn cr-btn-approve" [disabled]="decidingId() === r.id" (click)="approve(r)">
-                  {{ 'pages.approve' | translate }}
-                </button>
-                <button type="button" class="cr-btn cr-btn-reject" [disabled]="decidingId() === r.id" (click)="reject(r)">
-                  {{ 'pages.reject' | translate }}
-                </button>
-              </td>
-            </tr>
+@if (said(); as s) {
+  <p class="notice" [attr.data-tone]="s.tone" [attr.role]="s.tone === 'danger' ? 'alert' : 'status'" data-testid="changes-said">
+    <i class="las" [class.la-check-circle]="s.tone === 'good'" [class.la-exclamation-circle]="s.tone !== 'good'" aria-hidden="true"></i>{{ s.text }}
+  </p>
+}
+@if (waiting().length) {
+  <section class="card" data-testid="changes-waiting">
+    <div class="section-header"><h2>{{ 'projectChanges.waiting' | translate }}</h2></div>
+    <ul class="row-list">
+      @for (request of waiting(); track request.id) {
+        <li [attr.data-request]="request.id">
+          <div class="row-text">
+            <a class="cell-link" [routerLink]="['/xrm/entity', entity, 'form']" [queryParams]="{ id: request.id }">{{ title(request) }}</a>
+            @if (request.data['is_customer_facing'] === true) { <span class="chip">{{ 'projectChanges.customer' | translate }}</span> }
+            <span class="row-note">
+              {{ effect(request) }}
+              @if (request.data['requested_by']) { · <xrm-record-name [id]="$any(request.data['requested_by'])" /> }
+              @if (request.data['requested_date']) { · {{ format.day($any(request.data['requested_date'])) }} }
+            </span>
+          </div>
+          @if (mayDecide(request)) {
+            <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="approve(request)" data-approve>{{ 'projectChanges.approve' | translate }}</button>
+            <button type="button" class="btn btn-sm btn-danger" [disabled]="busy()" (click)="reject(request)" data-reject>{{ 'projectChanges.reject' | translate }}</button>
           }
-        </tbody>
-      </table>
-    </div>
-  }
-</section>
-
-<xrm-related-grid [entityName]="ENTITY" [allowCreate]="true"
-  [filters]="[{ field: 'project_id', value: projectId() }]" />
+        </li>
+      }
+    </ul>
+  </section>
+}
+<xrm-related-grid [entityName]="entity" [allowCreate]="true" [filters]="[{ field: 'project_id', value: projectId() }]" />

@@ -1,23 +1,15 @@
 import { TestBed } from '@angular/core/testing';
-import { LangService } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { pageProviders } from '../../testing/page-providers';
 import { ServiceAdminService, TriageItem, triageColumns } from '../services/service-admin.service';
 import { TriageBoardComponent } from './triage-board.component';
 
-function item(id: string, status: string, created_at: string): TriageItem {
-  return {
-    id,
-    title: `Request ${id}`,
-    reference: `REQ-2026-0000${id}`,
-    status,
-    priority: 'high',
-    category: null,
-    created_at,
-    row_version: 3,
-  };
-}
+const item = (id: string, status: string, created_at: string): TriageItem => ({
+  id, title: `Request ${id}`, reference: `REQ-2026-0000${id}`, status, priority: 'high', category: null, created_at, row_version: 3,
+});
 
 describe('triageColumns', () => {
   it('groups requests by status, newest first, with every column present', () => {
@@ -34,61 +26,67 @@ describe('triageColumns', () => {
 });
 
 describe('TriageBoardComponent', () => {
-  const svc = {
-    listWorkRequests: vi.fn(),
-    listConversionMaps: vi.fn(),
-    setWorkRequestStatus: vi.fn(),
-    convertWorkRequest: vi.fn(),
-  };
+  const svc = { listWorkRequests: vi.fn(), listConversionMaps: vi.fn(), setWorkRequestStatus: vi.fn(), convertWorkRequest: vi.fn() };
+  const confirm = vi.fn();
 
   beforeEach(() => {
     vi.resetAllMocks();
-    svc.listWorkRequests.mockReturnValue(of([
-      item('1', 'new', '2026-10-19T08:00:00Z'),
-      item('2', 'triaged', '2026-10-19T07:00:00Z'),
-    ]));
+    svc.listWorkRequests.mockReturnValue(of([item('1', 'new', '2026-10-19T08:00:00Z'), item('2', 'triaged', '2026-10-19T07:00:00Z')]));
     svc.listConversionMaps.mockReturnValue(of([{ id: 'm1', name: 'To ticket', target_entity: 'service_ticket' }]));
     svc.setWorkRequestStatus.mockReturnValue(of({}));
-    svc.convertWorkRequest.mockReturnValue(of({ records: [] }));
+    svc.convertWorkRequest.mockReturnValue(of([{ entity: 'service_ticket', id: 't-9' }]));
     TestBed.configureTestingModule({
       imports: [TriageBoardComponent],
-      providers: [
-        { provide: ServiceAdminService, useValue: svc },
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
-      ],
+      providers: [...pageProviders({}), { provide: ServiceAdminService, useValue: svc }, { provide: DialogService, useValue: { confirm } }],
     });
   });
 
   function render() {
     const fixture = TestBed.createComponent(TriageBoardComponent);
     fixture.detectChanges();
-    return fixture;
+    const el = fixture.nativeElement as HTMLElement;
+    return { fixture, el, card: (id: string, button: string) => el.querySelector<HTMLButtonElement>(`[data-id="${id}"] [data-testid="${button}"]`) };
   }
 
   it('shows each request in its status column', () => {
-    const el: HTMLElement = render().nativeElement;
-    const column = (status: string) =>
-      el.querySelector(`[data-status="${status}"]`)!.querySelectorAll('[data-testid="triage-card"]');
-    expect(column('new').length).toBe(1);
-    expect(column('triaged').length).toBe(1);
-    expect(column('converted').length).toBe(0);
+    const { el } = render();
+    const column = (status: string) => el.querySelectorAll(`[data-status="${status}"] [data-testid="triage-card"]`).length;
+    expect([column('new'), column('triaged'), column('converted')]).toEqual([1, 1, 0]);
+  });
+
+  // regression: four empty columns that never explained themselves.
+  it('says once that there is no request yet', () => {
+    svc.listWorkRequests.mockReturnValue(of([]));
+    const { el } = render();
+    expect(el.querySelector('[data-testid="triage-board"]')).toBeNull();
+    expect(el.textContent).toContain('serviceTriage.none');
   });
 
   it('accepts a new request against its version and reloads', () => {
-    const fixture = render();
-    const el: HTMLElement = fixture.nativeElement;
-    (el.querySelector('[data-id="1"] [data-testid="triage-accept"]') as HTMLButtonElement).click();
-    expect(svc.setWorkRequestStatus).toHaveBeenCalledWith(
-      expect.objectContaining({ id: '1', row_version: 3 }),
-      'triaged',
-    );
+    render().card('1', 'triage-accept')!.click();
+    expect(svc.setWorkRequestStatus).toHaveBeenCalledWith(expect.objectContaining({ id: '1', row_version: 3 }), 'triaged');
     expect(svc.listWorkRequests).toHaveBeenCalledTimes(2);
   });
 
-  it('offers no accept on a triaged request, but converts it with the chosen map', () => {
-    const el: HTMLElement = render().nativeElement;
-    expect(el.querySelector('[data-id="2"] [data-testid="triage-accept"]')).toBeNull();
-    (el.querySelector('[data-id="2"] [data-testid="triage-convert"]') as HTMLButtonElement).click();
+  it('rejects only when asked twice', async () => {
+    const { card } = render();
+    confirm.mockResolvedValueOnce(false);
+    card('1', 'triage-reject')!.click();
+    await Promise.resolve();
+    expect(svc.setWorkRequestStatus).not.toHaveBeenCalled();
+    confirm.mockResolvedValueOnce(true);
+    card('1', 'triage-reject')!.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(svc.setWorkRequestStatus).toHaveBeenCalledWith(expect.objectContaining({ id: '1' }), 'rejected');
+  });
+
+  it('offers no accept on a triaged request, but converts it and leads to the record it made', () => {
+    const { fixture, el, card } = render();
+    expect(card('2', 'triage-accept')).toBeNull();
+    card('2', 'triage-convert')!.click();
+    fixture.detectChanges();
     expect(svc.convertWorkRequest).toHaveBeenCalledWith('2', 'm1');
+    expect(el.querySelector('[data-testid="triage-made"] a')?.getAttribute('href')).toBe('/xrm/entity/service_ticket/form?id=t-9');
   });
 });

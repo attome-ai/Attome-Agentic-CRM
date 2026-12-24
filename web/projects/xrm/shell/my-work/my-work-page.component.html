@@ -1,0 +1,72 @@
+<div class="page-stack">
+  <base-page-header [heading]="'work.page' | translate" [lead]="'work.lead' | translate">
+    @if (mayAdd()) {
+      <a class="btn-primary" routerLink="/xrm/entity/activity/form" data-testid="work-add">
+        <i class="las la-plus" aria-hidden="true"></i>{{ 'work.newActivity' | translate }}
+      </a>
+    }
+  </base-page-header>
+
+  @if (sources().length) {
+    <div class="seg" role="group" [attr.aria-label]="'work.sources' | translate">
+      <button type="button" [attr.aria-pressed]="source() === null" (click)="choose(null)">
+        {{ 'work.all' | translate }} <span class="count">{{ total() | localNumber }}</span>
+      </button>
+      @for (entry of sources(); track entry.source) {
+        <button type="button" [attr.aria-pressed]="source() === entry.source" [attr.data-source]="entry.source" (click)="choose(entry.source)">
+          {{ 'work.source_' + entry.source | translate }} <span class="count">{{ entry.count | localNumber }}</span>
+        </button>
+      }
+    </div>
+  }
+
+  <p class="visually-hidden" role="status">{{ notice() }}</p>
+  @if (failed(); as message) {
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+  } @else if (notice(); as message) {
+    <p class="notice" data-tone="good" data-testid="work-notice"><i class="las la-check-circle" aria-hidden="true"></i>{{ message }}</p>
+  }
+  @if (picked().size) {
+    <div class="filter-bar" role="region" [attr.aria-label]="'work.together' | translate" data-testid="work-together">
+      <strong>{{ 'work.picked' | translate: { count: picked().size } }}</strong>
+      <button type="button" class="btn-primary" data-testid="work-approve-many" [disabled]="deciding()" (click)="reason.set(''); decidePicked('approve')">
+        {{ 'work.approve' | translate }}
+      </button>
+      <button type="button" class="btn" data-testid="work-decline-many" [disabled]="deciding()" (click)="askToDecline()">{{ 'work.decline' | translate }}</button>
+      <button type="button" class="btn-link" (click)="picked.set(emptySet)">{{ 'work.unpick' | translate }}</button>
+    </div>
+  }
+
+  <section class="card work-card">
+    @switch (state()) {
+      @case ('loading') { <base-message kind="loading" /> }
+      @case ('error') { <base-message kind="error" [heading]="'work.loadFailed' | translate" (retry)="load()" /> }
+      @default {
+        @if (items().length) {
+          <xrm-work-list [items]="items()" [pickable]="source() === 'approvals'" [(picked)]="picked" [problems]="problems()" (done)="dropped($event)" />
+          @if (more()) {
+            <p class="work-more">
+              <button type="button" class="btn" [disabled]="loadingMore()" (click)="loadMore()">{{ 'work.more' | translate }}</button>
+            </p>
+          } @else if (cut()) {
+            <p class="work-more hint">{{ 'work.cut' | translate }}</p>
+          }
+        } @else {
+          <base-message icon="las la-check-circle" [heading]="'work.nothing' | translate" [text]="'work.nothingText' | translate" />
+        }
+      }
+    }
+  </section>
+</div>
+<base-modal [open]="askReason()" [heading]="'work.declineMany' | translate: { count: picked().size }" testId="work-decline-many-dialog"
+            (closed)="askReason.set(false)">
+  <label class="field">
+    <span>{{ 'work.reason' | translate }}</span>
+    <textarea rows="3" [attr.maxlength]="reasonMax" [value]="reason()" (input)="reason.set($any($event.target).value)"></textarea>
+    <span class="hint">{{ 'work.reasonHint' | translate }}</span>
+  </label>
+  <ng-container modalActions>
+    <button type="button" class="btn" (click)="askReason.set(false)">{{ 'work.keep' | translate }}</button>
+    <button type="button" class="btn-danger-fill" data-testid="work-decline-many-confirm" (click)="decidePicked('reject')">{{ 'work.decline' | translate }}</button>
+  </ng-container>
+</base-modal>

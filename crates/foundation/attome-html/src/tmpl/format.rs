@@ -17,7 +17,7 @@
 //! turns them back. A filter's name, argument and input type are checked
 //! when the template compiles. The result is text, escaped like any value.
 
-use attome_calendar::hijri;
+use attome_calendar::{gregorian, hijri};
 use attome_rules::currency::minor_units;
 use attome_rules::{Type, Value};
 use chrono::format::{Item, StrftimeItems};
@@ -275,51 +275,14 @@ pub(crate) fn apply(
     Ok(value)
 }
 
-const MONTHS_EN: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-
-const MONTHS_AR: [&str; 12] = [
-    "يناير",
-    "فبراير",
-    "مارس",
-    "أبريل",
-    "مايو",
-    "يونيو",
-    "يوليو",
-    "أغسطس",
-    "سبتمبر",
-    "أكتوبر",
-    "نوفمبر",
-    "ديسمبر",
-];
-
 fn date(at: &chrono::DateTime<Tz>, style: &DateStyle, locale: &Locale) -> String {
     match style {
         DateStyle::Short => at.format("%d/%m/%Y").to_string(),
         DateStyle::Iso => at.format("%Y-%m-%d").to_string(),
         DateStyle::DateTime => at.format("%d/%m/%Y %H:%M").to_string(),
         DateStyle::Long => {
-            let months = if locale.is_arabic() {
-                &MONTHS_AR
-            } else {
-                &MONTHS_EN
-            };
-            let month = months
-                .get(usize::try_from(at.month0()).unwrap_or(0))
-                .copied()
-                .unwrap_or_default();
+            let lang = if locale.is_arabic() { "ar" } else { "en" };
+            let month = gregorian::month_name(at.month(), lang).unwrap_or_default();
             format!("{} {month} {}", at.day(), at.year())
         }
         // Checked for `Item::Error` when the filter compiled, so formatting

@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, effect, inject, input, signal } fro
 import { DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LangService, TranslatePipe } from '@attome/base';
+import { StatusComponent } from '@attome/base/ui';
 
 import { MemberExplainDialogComponent } from './member-explain-dialog.component';
 import {
@@ -22,7 +23,7 @@ import {
   selector: 'xrm-segment-insight-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DecimalPipe, FormsModule, MemberExplainDialogComponent, TranslatePipe],
+  imports: [DecimalPipe, FormsModule, MemberExplainDialogComponent, StatusComponent, TranslatePipe],
   template: `
     <section class="si" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" aria-labelledby="si-title" data-testid="si">
       <h3 id="si-title">{{ 'segmentInsight.title' | translate }}</h3>
@@ -59,7 +60,7 @@ import {
       <h4>{{ 'segmentInsight.sample' | translate }}</h4>
       @if (sample(); as s) {
         @if (s.person_ids.length === 0) {
-          <p class="si-empty">{{ 'segmentInsight.noSample' | translate }}</p>
+          <p class="muted">{{ 'segmentInsight.noSample' | translate }}</p>
         } @else {
           <ul class="si-sample" data-testid="si-sample">
             @for (person of s.person_ids; track person) {
@@ -83,7 +84,7 @@ import {
               <span class="si-kind">{{ 'segmentInsight.kind.' + use.kind | translate }}</span>
               <bdi>{{ use.name ?? use.id }}</bdi>
               @if (use.status) {
-                <span class="si-status">{{ use.status }}</span>
+                <base-status [state]="use.status" />
               }
             </li>
           }
@@ -102,8 +103,8 @@ import {
     .si-number { font-weight: 600; }
     .si-sample, .si-uses { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
     .si-sample li, .si-uses li { display: flex; gap: .5rem; align-items: baseline; }
-    .si-kind, .si-status, .si-empty { color: var(--color-text-secondary, #666); font-size: .875rem; }
-    .si-error { color: var(--color-danger, #c53030); }
+    .si-kind, .si-status, .si-empty { color: var(--color-text-secondary); font-size: var(--text-body); }
+    .si-error { color: var(--color-danger); }
   `],
 })
 export class SegmentInsightPanelComponent {

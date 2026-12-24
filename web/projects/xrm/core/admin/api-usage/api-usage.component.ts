@@ -1,260 +1,143 @@
-import {
-  ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal,
-} from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
-import { LocalDatePipe, LocalNumberPipe, TranslatePipe } from '@attome/base';
-import type { ApiError } from '@attome/base';
-import {
-  ApiUsageService, MAX_KEY_QUOTA, USAGE_WINDOWS,
-  type ApiKeyUsageRow, type ApiUsageSummaryRow,
-} from '@attome/xrm/core/admin/data';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { type ApiError, LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { type DataColumn, DataTableComponent, ModalComponent, PageHeaderComponent, RowActionsDirective } from '@attome/base/ui';
+import { type ApiKeyUsageRow, ApiUsageService, type ApiUsageSummaryRow, MAX_KEY_QUOTA, USAGE_WINDOWS } from '@attome/xrm/core/admin/data';
+import { answerTo } from '@attome/xrm/core/query/data';
 
-/** What a quota field holds: a whole number in range, an empty field
- * (no quota), or neither. Pure. */
+/** How many keys one page holds. */
+const PAGE = 50;
+
+/** What somebody wrote as a limit: a whole number in range, nothing (no limit), or neither. Pure. */
 export function parseQuota(text: string): { ok: true; value: number | null } | { ok: false } {
-  const t = text.trim();
-  if (t === '') return { ok: true, value: null };
-  if (!/^\d+$/.test(t)) return { ok: false };
-  const n = Number(t);
-  return n >= 1 && n <= MAX_KEY_QUOTA ? { ok: true, value: n } : { ok: false };
+  const written = text.trim();
+  if (!written) return { ok: true, value: null };
+  const value = /^\d+$/.test(written) ? Number(written) : 0;
+  return value >= 1 && value <= MAX_KEY_QUOTA ? { ok: true, value } : { ok: false };
 }
 
 /**
- * S10-T1 — `/xrm/admin/api-usage`: every API key with its owner, its
- * requests over the window and its own per-minute quota (set or cleared in
- * place; the rate limiter enforces it across every route the key calls),
- * and the most requested routes. Counts come from the nightly rollup, so
- * today's requests show tomorrow. `system.admin` only, like the API.
+ * S10-T1, `/xrm/admin/api-usage`: every API key with its owner, how much it
+ * asked in the period and its own limit per minute, which the server holds
+ * it to on every address; and what was asked most. Requests are counted each
+ * night, so today's show tomorrow. For administrators of the system, as the
+ * API is.
  */
 @Component({
   selector: 'xrm-api-usage',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, LocalDatePipe, LocalNumberPipe, TranslatePipe],
-  styleUrls: ['../../../styles/admin-page.css', './api-usage.component.css'],
+  imports: [DataTableComponent, ModalComponent, PageHeaderComponent, RowActionsDirective, TranslatePipe],
   template: `
-    <div class="page-header">
-      <div>
-        <h2>{{ 'apiUsage.title' | translate }}</h2>
-        <p class="subtitle">{{ 'apiUsage.subtitle' | translate }}</p>
-      </div>
-      <label class="au-window">{{ 'apiUsage.window' | translate }}
-        <select data-usage-window [ngModel]="days()" (ngModelChange)="setDays($event)">
-          @for (d of windows; track d) {
-            <option [ngValue]="d">{{ 'apiUsage.days' | translate: { count: d } }}</option>
-          }
-        </select>
-      </label>
-    </div>
+    <section class="page-stack">
+      <base-page-header [heading]="'apiUsage.title' | translate" [lead]="'apiUsage.subtitle' | translate">
+        <label class="inline-field"><span>{{ 'apiUsage.window' | translate }}</span>
+          <select data-testid="usage-window" (change)="look($any($event.target).value)">
+            @for (count of windows; track count) { <option [value]="count" [selected]="count === days()">{{ 'apiUsage.days' | translate: { count, n: format.number(count) } }}</option> }
+          </select>
+        </label>
+      </base-page-header>
+      @if (done(); as text) { <p class="notice" data-tone="good" role="status"><i class="las la-check-circle" aria-hidden="true"></i>{{ text }}</p> }
 
-    @if (notice(); as n) { <p class="au-notice" role="status" aria-live="polite">{{ n | translate }}</p> }
+      <h2>{{ 'apiUsage.keys' | translate }}</h2>
+      <base-data-table testId="api-keys" [columns]="keyColumns()" [rows]="keys()" [total]="answer.value()?.total ?? 0" [at]="page()" [pageSize]="size" [error]="answer.error()"
+                       [label]="'apiUsage.keys' | translate" [emptyHeading]="'apiUsage.noKeys' | translate" (turned)="page.set($event)" (retry)="again()">
+        <ng-template [baseRowActions]="keys()" let-row>
+          @if (row.is_active) { <button type="button" class="btn btn-sm" [attr.data-limit]="row.id" (click)="ask(row)">{{ 'apiUsage.change' | translate }}</button> }
+        </ng-template>
+      </base-data-table>
 
-    <section class="card" aria-labelledby="au-keys-title">
-      <h3 id="au-keys-title">{{ 'apiUsage.keys' | translate }} <span class="count">{{ keysTotal() | localNumber }}</span></h3>
-      @if (keysLoading()) {
-        <p class="state-msg">{{ 'apiUsage.loading' | translate }}</p>
-      } @else if (keysError(); as e) {
-        <p class="error-msg" role="alert">{{ e }}</p>
-      } @else if (keys().length === 0) {
-        <p class="state-msg">{{ 'apiUsage.noKeys' | translate }}</p>
-      } @else {
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">{{ 'apiUsage.key' | translate }}</th>
-                <th scope="col">{{ 'apiUsage.owner' | translate }}</th>
-                <th scope="col">{{ 'apiUsage.requests' | translate }}</th>
-                <th scope="col">{{ 'apiUsage.lastUsed' | translate }}</th>
-                <th scope="col">{{ 'apiUsage.quota' | translate }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (k of keys(); track k.id) {
-                <tr data-usage-key [attr.data-id]="k.id" [class.au-inactive]="!k.is_active">
-                  <td>
-                    <span>{{ k.name }}</span>
-                    <span class="hint cell-mono" dir="ltr">{{ k.public_key }}</span>
-                    @if (!k.is_active) { <span class="badge">{{ 'apiUsage.revoked' | translate }}</span> }
-                  </td>
-                  <td>{{ k.owner_name || k.owner_id }}</td>
-                  <td>{{ k.total_requests | localNumber }}</td>
-                  <td class="cell-muted">
-                    @if (k.last_used_at) { {{ k.last_used_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }} }
-                    @else { {{ 'apiUsage.never' | translate }} }
-                  </td>
-                  <td>
-                    <form class="au-quota" (ngSubmit)="saveQuota(k)">
-                      <input class="mono-input" inputmode="numeric" data-quota-input
-                             [attr.aria-label]="'apiUsage.quotaFor' | translate: { name: k.name }"
-                             [name]="'q-' + k.id" [placeholder]="'apiUsage.noQuota' | translate"
-                             [ngModel]="draft(k)" (ngModelChange)="setDraft(k.id, $event)" />
-                      <span class="hint">{{ 'apiUsage.perMinute' | translate }}</span>
-                      <button type="submit" class="btn-sm" data-quota-save [disabled]="savingId() === k.id || !changed(k)">
-                        {{ 'apiUsage.save' | translate }}
-                      </button>
-                    </form>
-                    @if (invalidId() === k.id) {
-                      <p class="error-msg" role="alert">{{ 'apiUsage.invalidQuota' | translate: { max: maxQuota } }}</p>
-                    }
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
-        @if (keyPages() > 1) {
-          <nav class="au-pager" [attr.aria-label]="'apiUsage.pagination' | translate">
-            <button type="button" class="btn-ghost" (click)="keyPage(-1)" [disabled]="keysPage() <= 1">{{ 'apiUsage.previous' | translate }}</button>
-            <span>{{ 'apiUsage.pageOf' | translate: { page: keysPage(), pages: keyPages() } }}</span>
-            <button type="button" class="btn-ghost" (click)="keyPage(1)" [disabled]="keysPage() >= keyPages()">{{ 'apiUsage.next' | translate }}</button>
-          </nav>
-        }
-      }
-    </section>
+      <h2>{{ 'apiUsage.routes' | translate }}</h2>
+      <base-data-table rowKey="route_template" testId="api-routes" [columns]="routeColumns()" [rows]="routes.value()?.items" [error]="routes.error()"
+                       [label]="'apiUsage.routes' | translate" [emptyHeading]="'apiUsage.noRoutes' | translate" (retry)="again()" />
 
-    <section class="card" aria-labelledby="au-routes-title">
-      <h3 id="au-routes-title">{{ 'apiUsage.routes' | translate }}</h3>
-      @if (routesError(); as e) {
-        <p class="error-msg" role="alert">{{ e }}</p>
-      } @else if (routes().length === 0) {
-        <p class="state-msg">{{ 'apiUsage.noRoutes' | translate }}</p>
-      } @else {
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">{{ 'apiUsage.route' | translate }}</th>
-                <th scope="col">{{ 'apiUsage.caller' | translate }}</th>
-                <th scope="col">{{ 'apiUsage.requests' | translate }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (r of routes(); track r.method + r.route_template + r.identity_kind + r.identity_label) {
-                <tr data-usage-route>
-                  <td class="cell-mono" dir="ltr">{{ r.method }} {{ r.route_template }}</td>
-                  <td>
-                    <span class="badge">{{ 'apiUsage.kinds.' + r.identity_kind | translate }}</span>
-                    <span class="hint cell-mono" dir="ltr">{{ keyName(r) }}</span>
-                  </td>
-                  <td>{{ r.total_requests | localNumber }}</td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
-      }
+      <base-modal testId="key-limit" [open]="asked() !== null" [heading]="'apiUsage.quotaFor' | translate: { name: asked()?.name ?? '' }" (closed)="asked.set(null)">
+        <form id="key-limit-form" (submit)="$event.preventDefault(); save()">
+          <label class="field"><span>{{ 'apiUsage.quota' | translate }}</span>
+            <input type="text" inputmode="numeric" autocomplete="off" data-testid="key-limit-value" [placeholder]="'apiUsage.noQuota' | translate" [value]="draft()" (input)="draft.set($any($event.target).value)" />
+            <span class="hint">{{ 'apiUsage.quotaHint' | translate }}</span></label>
+        </form>
+        @if (failed(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
+        <ng-container modalActions>
+          <button type="button" class="btn" (click)="asked.set(null)">{{ 'work.keep' | translate }}</button>
+          <button type="submit" form="key-limit-form" class="btn-primary" data-testid="key-limit-save" [disabled]="busy()">{{ 'apiUsage.save' | translate }}</button>
+        </ng-container>
+      </base-modal>
     </section>
   `,
 })
-export class ApiUsageComponent implements OnInit {
+export class ApiUsageComponent {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(ApiUsageService);
-  private readonly destroyRef = inject(DestroyRef);
+  protected readonly format = inject(LocalFormat);
 
-  readonly windows = USAGE_WINDOWS;
-  readonly maxQuota = MAX_KEY_QUOTA;
-  readonly pageSize = 50;
+  protected readonly windows = USAGE_WINDOWS;
+  protected readonly size = PAGE;
+  protected readonly days = signal(7);
+  protected readonly page = signal(1);
+  private readonly turn = signal(0);
+  protected readonly answer = answerTo(() => ({ days: this.days(), page: this.page(), turn: this.turn() }), ({ days, page }) => this.svc.keys(days, page, PAGE));
+  protected readonly routes = answerTo(() => ({ days: this.days(), turn: this.turn() }), ({ days }) => this.svc.summary(days));
+  protected readonly keys = computed(() => this.answer.value()?.items);
+  private readonly names = computed(() => new Map(this.keys()?.map(({ id, name }) => [id, name])));
 
-  readonly days = signal<number>(7);
-  readonly keys = signal<ApiKeyUsageRow[]>([]);
-  readonly keysTotal = signal(0);
-  readonly keysPage = signal(1);
-  readonly keysLoading = signal(true);
-  readonly keysError = signal<string | null>(null);
-  readonly routes = signal<ApiUsageSummaryRow[]>([]);
-  readonly routesError = signal<string | null>(null);
+  protected readonly done = signal<string | null>(null);
+  /** The key whose limit is being changed. */
+  protected readonly asked = signal<ApiKeyUsageRow | null>(null);
+  protected readonly draft = signal('');
+  protected readonly busy = signal(false);
+  protected readonly failed = signal<string | null>(null);
 
-  /** Quota fields being edited, by key id. */
-  private readonly drafts = signal<Record<string, string>>({});
-  readonly savingId = signal<string | null>(null);
-  readonly invalidId = signal<string | null>(null);
-  readonly notice = signal<string | null>(null);
+  protected readonly keyColumns = computed<DataColumn<ApiKeyUsageRow>[]>(() => [
+    { key: 'name', label: this.say('key'), note: row => row.public_key },
+    { key: 'owner', label: this.say('owner'), value: row => row.owner_name || this.say('ownerGone') },
+    { key: 'total_requests', label: this.say('requests'), kind: 'number' },
+    { key: 'last_used_at', label: this.say('lastUsed'), kind: 'ago' },
+    { key: 'limit', label: this.say('quota'), value: row => (row.requests_per_minute ? this.say('aMinute', { n: this.format.number(row.requests_per_minute) }) : this.say('noQuota')) },
+    { key: 'state', label: this.say('state'), kind: 'status', value: row => (row.is_active ? 'active' : 'revoked') },
+  ]);
+  protected readonly routeColumns = computed<DataColumn<ApiUsageSummaryRow>[]>(() => [
+    { key: 'route', label: this.say('route'), kind: 'code', value: row => `${row.method} ${row.route_template}` },
+    // A key that is on another page of the list above has no name here.
+    { key: 'caller', label: this.say('caller'), value: row => this.names().get(row.identity_label) ?? this.say(`kinds.${row.identity_kind}`) },
+    { key: 'total_requests', label: this.say('requests'), kind: 'number' },
+  ]);
 
-  readonly keyPages = computed(() => Math.max(1, Math.ceil(this.keysTotal() / this.pageSize)));
-  private readonly names = computed(() => new Map(this.keys().map(k => [k.id, k.name])));
-
-  ngOnInit(): void {
-    this.load();
-  }
-
-  setDays(days: number): void {
+  protected look(days: string): void {
+    this.page.set(1);
     this.days.set(Number(days));
-    this.keysPage.set(1);
-    this.load();
+  }
+  protected again(): void { this.turn.update(turn => turn + 1); }
+
+  protected ask(key: ApiKeyUsageRow): void {
+    this.done.set(null);
+    this.failed.set(null);
+    this.draft.set(key.requests_per_minute ? String(key.requests_per_minute) : '');
+    this.asked.set(key);
   }
 
-  keyPage(step: number): void {
-    const next = this.keysPage() + step;
-    if (next < 1 || next > this.keyPages()) return;
-    this.keysPage.set(next);
-    this.loadKeys();
-  }
-
-  /** The quota field's text: the draft, else the key's quota. */
-  draft(key: ApiKeyUsageRow): string {
-    return this.drafts()[key.id] ?? (key.requests_per_minute ? String(key.requests_per_minute) : '');
-  }
-
-  setDraft(id: string, text: string): void {
-    this.drafts.update(d => ({ ...d, [id]: text }));
-    if (this.invalidId() === id) this.invalidId.set(null);
-  }
-
-  changed(key: ApiKeyUsageRow): boolean {
-    const parsed = parseQuota(this.draft(key));
-    return !parsed.ok || parsed.value !== (key.requests_per_minute ?? null);
-  }
-
-  /** A usage row's key name, when the caller is a key on this page. */
-  keyName(row: ApiUsageSummaryRow): string {
-    return (row.identity_kind === 'api_key' && this.names().get(row.identity_label)) || row.identity_label;
-  }
-
-  saveQuota(key: ApiKeyUsageRow): void {
-    const parsed = parseQuota(this.draft(key));
-    if (!parsed.ok) {
-      this.invalidId.set(key.id);
+  protected save(): void {
+    const key = this.asked();
+    if (!key || this.busy()) return;
+    const limit = parseQuota(this.draft());
+    if (!limit.ok) {
+      this.failed.set(this.say('invalidQuota', { max: this.format.number(MAX_KEY_QUOTA) }));
       return;
     }
-    this.savingId.set(key.id);
-    this.notice.set(null);
-    this.svc.setQuota(key.id, parsed.value).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: set => {
-        this.savingId.set(null);
-        this.keys.update(list => list.map(k => (k.id === key.id ? { ...k, requests_per_minute: set.requests_per_minute ?? null } : k)));
-        this.drafts.update(d => {
-          const rest = { ...d };
-          delete rest[key.id];
-          return rest;
-        });
-        this.notice.set(set.requests_per_minute ? 'apiUsage.quotaSaved' : 'apiUsage.quotaCleared');
+    this.busy.set(true);
+    this.failed.set(null);
+    this.svc.setQuota(key.id, limit.value).subscribe({
+      next: () => {
+        this.busy.set(false);
+        this.asked.set(null);
+        this.done.set(this.say(limit.value ? 'quotaSaved' : 'quotaCleared', { name: key.name }));
+        this.again();
       },
       error: (e: ApiError) => {
-        this.savingId.set(null);
-        this.keysError.set(e.message);
+        this.busy.set(false);
+        this.failed.set(this.lang.errorText(e));
       },
     });
   }
 
-  private load(): void {
-    this.loadKeys();
-    this.svc.summary(this.days()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: page => { this.routes.set(page.items); this.routesError.set(null); },
-      error: (e: ApiError) => this.routesError.set(e.message),
-    });
-  }
-
-  private loadKeys(): void {
-    this.keysLoading.set(true);
-    this.keysError.set(null);
-    this.svc.keys(this.days(), this.keysPage(), this.pageSize).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: page => {
-        this.keys.set(page.items);
-        this.keysTotal.set(page.total);
-        this.keysLoading.set(false);
-      },
-      error: (e: ApiError) => { this.keysError.set(e.message); this.keysLoading.set(false); },
-    });
-  }
+  private say(key: string, args?: Record<string, string>): string { return this.lang.translate(`apiUsage.${key}`, args); }
 }

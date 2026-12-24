@@ -10,6 +10,7 @@
 //!   or a page that finishes a pending link or MFA step. Every failure
 //!   redirects to the same login error, whatever went wrong.
 //! - `POST …/auth/oidc/link` and `POST …/auth/oidc/mfa` finish those steps.
+//! - `GET …/auth/oidc/providers` names the providers for the sign-in page.
 
 use attome_audit::security::{MandatoryCategory, x_audit};
 use attome_audit::{AuditCategory, AuditOperation, AuditOutcome};
@@ -22,13 +23,14 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::{
-    PortalSessionInfo, check_same_origin, cookie, event, mint, portal_base_url, portal_budget,
-    portal_for, secure_cookies, session_cookies, set_cookie, write,
+    PortalSessionInfo, check_same_origin, cookie, event, mint, portal_base_url,
+    portal_browse_budget, portal_budget, portal_for, secure_cookies, session_cookies, set_cookie,
+    write,
 };
 use crate::auth::{self, LoginOutcome};
 use crate::oidc::{self, PendingKind, Resolution};
@@ -101,8 +103,59 @@ fn redirect(location: &str) -> Result<Response, AppError> {
     Ok(response)
 }
 
+/// To a page of the portal, which the web app serves under `/p/{keyword}`.
+fn to_page(portal: &PortalDetail, page: &str) -> Result<Response, AppError> {
+    redirect(&format!("/p/{}{page}", portal.keyword))
+}
+
 fn failed(portal: &PortalDetail) -> Result<Response, AppError> {
-    redirect(&format!("/{}/login?error=oidc", portal.keyword))
+    to_page(portal, "/login?error=oidc")
+}
+
+/// An identity provider the portal's sign-in page offers.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PortalProvider {
+    /// What `…/auth/oidc/{provider}/start` takes.
+    pub key: String,
+    pub display_name: String,
+}
+
+/// List a portal's identity providers
+///
+/// The providers people can sign in with instead of a password, by key and name, in the portal's
+/// order; empty when there are none.
+#[utoipa::path(
+    get,
+    path = "/{keyword}/api/v1/auth/oidc/providers",
+    operation_id = "portal_oidc_providers",
+    tag = "auth",
+    params(("keyword" = String, Path, description = "Web portal keyword")),
+    responses(
+        (status = 200, description = "Success", body = Vec<PortalProvider>),
+        (status = 404, description = "No such portal", body = ErrorResponse),
+    ),
+)]
+async fn providers(
+    State(state): State<EngineState>,
+    Path(keyword): Path<String>,
+) -> Result<Json<Vec<PortalProvider>>, AppError> {
+    let portal = portal_for(&state, &keyword).await?;
+    portal_browse_budget(&state, &portal).await?;
+    let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
+    let policy = policy::load(&mut conn, portal.id).await?;
+    let configured = &state.base.config.portal.oidc_providers;
+    Ok(Json(
+        policy
+            .oidc_providers
+            .iter()
+            .filter_map(|key| {
+                configured.get(key).map(|provider| PortalProvider {
+                    key: key.clone(),
+                    display_name: provider.display_name.clone(),
+                })
+            })
+            .collect(),
+    ))
 }
 
 /// Start signing in with an identity provider
@@ -300,7 +353,7 @@ async fn callback(
                     .await?;
                     tx.commit().await.map_err(AppError::internal)?;
                     let access = mint(&state, &portal, user_id, epoch, family.family_id)?;
-                    let mut response = redirect(&format!("/{}/", portal.keyword))?;
+                    let mut response = to_page(&portal, "")?;
                     session_cookies(&state, &portal, &access, &family.bearer, &mut response)?;
                     response
                 }
@@ -312,11 +365,11 @@ async fn callback(
         }
         Resolution::NeedsMfa { pending } => {
             tx.commit().await.map_err(AppError::internal)?;
-            redirect(&format!("/{}/oidc/mfa?pending={pending}", portal.keyword))?
+            to_page(&portal, &format!("/login?mfa={pending}"))?
         }
         Resolution::NeedsLink { pending } => {
             tx.commit().await.map_err(AppError::internal)?;
-            redirect(&format!("/{}/oidc/link?pending={pending}", portal.keyword))?
+            to_page(&portal, &format!("/login?link={pending}"))?
         }
         Resolution::Refused => {
             write(
@@ -591,6 +644,7 @@ async fn mfa(
 
 pub(super) fn routes() -> Router<EngineState> {
     Router::new()
+        .route("/{keyword}/api/v1/auth/oidc/providers", get(providers))
         .route("/{keyword}/api/v1/auth/oidc/{provider}/start", get(start))
         .route(
             "/{keyword}/api/v1/auth/oidc/{provider}/callback",
@@ -601,5 +655,5 @@ pub(super) fn routes() -> Router<EngineState> {
 }
 
 #[derive(utoipa::OpenApi)]
-#[openapi(paths(start, callback, link, mfa))]
+#[openapi(paths(providers, start, callback, link, mfa))]
 pub(super) struct OidcApiDoc;

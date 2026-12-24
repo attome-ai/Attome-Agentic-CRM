@@ -1126,7 +1126,9 @@ async fn my_branding(
     };
     let resolved = theme_store::resolve(&state.base.db, scope).await?;
     let assets = theme_store::published_assets(&state.base.db, scope).await?;
-    branding_response(&headers, resolved, &assets, "private, max-age=60")
+    // Asked again every time, so a brand shows as soon as it is published;
+    // the ETag keeps the answer empty while nothing changed.
+    branding_response(&headers, resolved, &assets, "private, no-cache")
 }
 
 /// `kind` of a brand asset.
@@ -1276,9 +1278,6 @@ async fn public_brand_asset(
     headers: axum::http::HeaderMap,
     axum::extract::Query(query): axum::extract::Query<AssetKindQuery>,
 ) -> Result<axum::response::Response, AppError> {
-    use axum::http::{HeaderValue, StatusCode, header};
-    use axum::response::IntoResponse;
-    use object_store::ObjectStoreExt;
     if !theme_store::PUBLIC_ASSET_KINDS.contains(&query.kind.as_str()) {
         return Err(AppError::NotFound);
     }
@@ -1292,12 +1291,59 @@ async fn public_brand_asset(
         .into_iter()
         .find(|a| a.kind == query.kind)
         .ok_or(AppError::NotFound)?;
+    asset_response(&state, &headers, &asset, "public, max-age=300").await
+}
+
+/// One file of a theme version
+///
+/// B13-T4: a version's logo, icon, font or guidelines as uploaded, so a draft
+/// can be seen before it is published. Served inert like the published ones.
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/themes/{id}/assets/{kind}",
+    tag = "settings",
+    params(
+        ("id" = Uuid, Path, description = "The theme"),
+        ("kind" = String, Path, description = "`logo`, `logo_dark`, `favicon`, `font_arabic`, `font_latin` or `guidelines_pdf`"),
+    ),
+    responses(
+        (status = 200, description = "The file", body = Vec<u8>, content_type = "application/octet-stream"),
+        (status = 304, description = "Unchanged since the ETag the caller holds"),
+        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
+        (status = 403, description = "Caller is not an administrator", body = ErrorResponse),
+        (status = 404, description = "The version has no file of that kind", body = ErrorResponse),
+    ),
+    security(("session_cookie" = []), ("api_key" = [])),
+)]
+async fn get_theme_asset(
+    State(state): State<EngineState>,
+    _ctx: Authorized<Privilege<area::Deployment>>,
+    Path((id, kind)): Path<(Uuid, String)>,
+    headers: axum::http::HeaderMap,
+) -> Result<axum::response::Response, AppError> {
+    let asset = theme_store::stored_asset(&state.base.db, id, &kind)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    asset_response(&state, &headers, &asset, "private, no-cache").await
+}
+
+/// The bytes of a brand file with its ETag, served so that nothing in it can
+/// run: `nosniff` and a `sandbox` content security policy.
+async fn asset_response(
+    state: &EngineState,
+    headers: &axum::http::HeaderMap,
+    asset: &theme_store::PublishedAsset,
+    cache_control: &'static str,
+) -> Result<axum::response::Response, AppError> {
+    use axum::http::{HeaderValue, StatusCode, header};
+    use axum::response::IntoResponse;
+    use object_store::ObjectStoreExt;
     let etag =
         HeaderValue::from_str(&format!("\"{}\"", asset.sha256)).map_err(AppError::internal)?;
     let fixed = [
         (
             header::CACHE_CONTROL,
-            HeaderValue::from_static("public, max-age=300"),
+            HeaderValue::from_static(cache_control),
         ),
         (
             header::X_CONTENT_TYPE_OPTIONS,
@@ -1535,6 +1581,10 @@ pub(crate) struct RegionSetupView {
     /// The deployment's country (`core.country`), or null before the first
     /// run picked one.
     country: Option<String>,
+    /// The deployment's language, `ar` or `en`; null without a country.
+    language: Option<String>,
+    /// The deployment's calendar; null without a country.
+    calendar: Option<String>,
     /// Whether the regions pack is next to the server (`app.packs_root`).
     pack_available: bool,
     /// The countries the pack presets, by code.
@@ -1611,17 +1661,53 @@ async fn regions_documents(state: &EngineState) -> Option<Vec<serde_json::Value>
     }
 }
 
-/// The deployment's `core.country`, or `None` while it is empty.
-fn current_country(state: &EngineState) -> Option<String> {
-    let descriptor = setting_registry().get("core.country")?;
+/// A text setting of the deployment, or `None` while it is empty.
+fn deployment_text(state: &EngineState, key: &str) -> Option<String> {
+    let descriptor = setting_registry().get(key)?;
     let (value, _) = state.settings.load().resolve(descriptor, None, None);
     value.as_str().filter(|c| !c.is_empty()).map(str::to_owned)
 }
 
+/// What a country sets for the deployment. The currency and the country of
+/// local phone numbers follow only a country that is new here: the setup run
+/// again for the same one keeps a currency somebody chose since.
+fn region_settings(
+    preset: &RegionPreset,
+    language: &str,
+    calendar: Option<String>,
+    new_country: bool,
+) -> Vec<(&'static str, serde_json::Value)> {
+    let calendar = calendar.unwrap_or_else(|| preset.default_date_calendar.clone());
+    let mut values = vec![
+        ("core.country", serde_json::json!(preset.code)),
+        (
+            "core.locale",
+            serde_json::json!(format!("{language}-{}", preset.code)),
+        ),
+        ("core.time_zone", serde_json::json!(preset.time_zone)),
+        ("core.calendar", serde_json::json!(calendar)),
+    ];
+    if new_country {
+        values.push(("core.default_country", serde_json::json!(preset.code)));
+        if let Some(currency) = &preset.currency_code {
+            values.push((
+                attome_core::money::BASE_CURRENCY_SETTING,
+                serde_json::json!(currency),
+            ));
+        }
+    }
+    values
+}
+
 async fn region_setup_view(state: &EngineState) -> RegionSetupView {
     let documents = regions_documents(state).await;
+    let country = deployment_text(state, "core.country");
+    let of_country = |key: &str| country.as_ref().and_then(|_| deployment_text(state, key));
     RegionSetupView {
-        country: current_country(state),
+        language: of_country("core.locale")
+            .map(|locale| attome_core::label_store::language_of(&locale).to_owned()),
+        calendar: of_country("core.calendar"),
+        country,
         pack_available: documents.is_some(),
         countries: documents.as_deref().map(region_presets).unwrap_or_default(),
     }
@@ -1657,8 +1743,9 @@ async fn get_region_setup(
 /// ledger path as `attome init --pack`; a second run changes nothing), then
 /// stores the deployment defaults: `core.country`, `core.locale`
 /// (`{language}-{country}`), `core.time_zone` and `core.calendar` (the given
-/// one, else the country's). Each setting write is audited. A person's own
-/// choices still win over these defaults.
+/// one, else the country's), and for a country that is new here also
+/// `core.base_currency` and `core.default_country`. Each setting write is
+/// audited. A person's own choices still win over these defaults.
 #[utoipa::path(
     post,
     path = "/api/v1/admin/setup/region",
@@ -1703,16 +1790,8 @@ async fn post_region_setup(
     for document in &documents {
         crate::changeset::boot::apply_pack_document(&state, document).await?;
     }
-    let calendar = request
-        .calendar
-        .unwrap_or_else(|| preset.default_date_calendar.clone());
-    let locale = format!("{}-{}", request.language, preset.code);
-    let values = [
-        ("core.country", serde_json::json!(preset.code)),
-        ("core.locale", serde_json::json!(locale)),
-        ("core.time_zone", serde_json::json!(preset.time_zone)),
-        ("core.calendar", serde_json::json!(calendar)),
-    ];
+    let new_country = deployment_text(&state, "core.country").as_ref() != Some(&preset.code);
+    let values = region_settings(&preset, &request.language, request.calendar, new_country);
     for (key, value) in values {
         write_setting(
             &state,
@@ -1730,6 +1809,29 @@ async fn post_region_setup(
 #[cfg(test)]
 mod region_setup_tests {
     use super::*;
+
+    // regression: a deployment set up for Saudi Arabia kept US dollars as the
+    // currency of every amount written without one.
+    #[test]
+    fn a_new_country_brings_its_currency_and_the_same_one_keeps_what_was_chosen() {
+        let preset = RegionPreset {
+            code: "AE".into(),
+            name: "United Arab Emirates".into(),
+            name_ar: None,
+            currency_code: Some("AED".into()),
+            time_zone: "Asia/Dubai".into(),
+            default_date_calendar: "gregorian".into(),
+            week_start: None,
+        };
+        let new = region_settings(&preset, "ar", None, true);
+        assert!(new.contains(&("core.base_currency", serde_json::json!("AED"))));
+        assert!(new.contains(&("core.default_country", serde_json::json!("AE"))));
+        assert!(new.contains(&("core.locale", serde_json::json!("ar-AE"))));
+        assert!(new.contains(&("core.calendar", serde_json::json!("gregorian"))));
+        let again = region_settings(&preset, "en", Some("both".into()), false);
+        assert!(again.contains(&("core.calendar", serde_json::json!("both"))));
+        assert!(again.iter().all(|(key, _)| *key != "core.base_currency"));
+    }
 
     #[test]
     fn presets_come_from_country_records_only() {
@@ -1815,6 +1917,10 @@ pub fn routes() -> Router<EngineState> {
             "/api/v1/admin/themes/{id}/assets",
             get(list_theme_assets).post(upload_theme_asset),
         )
+        .route(
+            "/api/v1/admin/themes/{id}/assets/{kind}",
+            get(get_theme_asset),
+        )
 }
 
 #[derive(utoipa::OpenApi)]
@@ -1837,6 +1943,7 @@ pub fn routes() -> Router<EngineState> {
     backup_status,
     upload_theme_asset,
     list_theme_assets,
+    get_theme_asset,
     get_region_setup,
     post_region_setup
 ))]

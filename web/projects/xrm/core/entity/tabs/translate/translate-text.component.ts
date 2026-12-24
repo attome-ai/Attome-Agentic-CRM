@@ -20,24 +20,21 @@ type TranslateOutcome =
   imports:         [TranslatePipe],
   template: `
     @if (translation(); as text) {
-      <div class="xtt-result" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" data-test="translation">{{ text }}</div>
-      <button type="button" class="xtt-link" (click)="translation.set(null)">{{ 'translateText.hide' | translate }}</button>
+      <p class="quoted" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" data-test="translation">{{ text }}</p>
+      <button type="button" class="btn-link" (click)="translation.set(null)">{{ 'translateText.hide' | translate }}</button>
     } @else {
-      <button type="button" class="xtt-link" [disabled]="busy()" (click)="translate()">
+      <button type="button" class="btn-link" [disabled]="busy()" (click)="translate()">
         {{ (busy() ? 'translateText.working' : 'translateText.translate') | translate }}
       </button>
     }
     @if (error()) {
-      <span class="xtt-error" role="alert">{{ 'translateText.failed' | translate }}</span>
+      <span class="field-error" role="alert">{{ 'translateText.failed' | translate }}</span>
     }
   `,
-  styles: [`
-    :host { display: block; margin-block-start: 0.25rem; }
-    .xtt-link { background: none; border: 0; padding: 0; color: var(--accent-color, #2563eb); cursor: pointer; font-size: 0.8125rem; }
-    .xtt-link:disabled { opacity: 0.6; cursor: default; }
-    .xtt-result { margin-block: 0.25rem; padding-inline-start: 0.5rem; border-inline-start: 2px solid var(--border-color, #d0d4da); white-space: pre-wrap; }
-    .xtt-error { color: var(--danger-color, #b42318); font-size: 0.8125rem; margin-inline-start: 0.5rem; }
-  `],
+  styles: `
+    :host { display: contents; }
+    p { flex-basis: 100%; margin: 0; white-space: pre-line; }
+  `,
 })
 export class TranslateTextComponent {
   private readonly sdk = inject(SdkService);

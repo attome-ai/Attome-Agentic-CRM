@@ -1,12 +1,12 @@
 import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService, UserPreferencesService } from '@attome/base';
+import { LangService, UserPreferencesService } from '@attome/base';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountStatement } from '../data/billing.service';
 import { AccountStatementComponent, monthStart } from './account-statement.component';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
+import { pageProviders } from '../../../testing/page-providers';
 
 const STATEMENT: AccountStatement = {
   account_id: 'a1',
@@ -30,7 +30,7 @@ describe('AccountStatementComponent (F4-T16)', () => {
     TestBed.configureTestingModule({
       imports: [AccountStatementComponent],
       providers: [
-        { provide: SdkService, useValue: sdkFromApi({ get }) },
+        ...pageProviders({ get }),
         {
           provide: LangService,
           useValue: {

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiError, SdkService, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
 import { EntityService, logicalToUrlPath } from '@attome/xrm/core/entity';
 
 /** `attome_sales::competitor_routes::SalesBattlecard`. */
@@ -57,7 +57,7 @@ function text(record: Record<string, unknown> | null | undefined, field: string)
     @if (visible()) {
       <section class="bcp" aria-labelledby="bcp-title">
         <h3 id="bcp-title">{{ 'battlecards.title' | translate }}</h3>
-        @if (error(); as message) { <p class="bcp-error" role="alert">{{ message }}</p> }
+        @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
 
         @if (reviewLink(); as link) {
           <p class="bcp-review" role="status">
@@ -107,7 +107,7 @@ function text(record: Record<string, unknown> | null | undefined, field: string)
                   <p>{{ field(a, 'body') }}</p>
                 </article>
               } @else {
-                <p class="bcp-muted">{{ 'battlecards.noArticle' | translate }}</p>
+                <p class="muted">{{ 'battlecards.noArticle' | translate }}</p>
               }
             </div>
           }
@@ -119,11 +119,11 @@ function text(record: Record<string, unknown> | null | undefined, field: string)
     :host { display: block; }
     .bcp { display: flex; flex-direction: column; gap: 0.75rem; padding-block: 0.75rem;
       border-block-start: 1px solid var(--color-border); }
-    .bcp h3 { margin-block: 0; font-size: 1rem; }
-    .bcp h4 { margin-block: 0 0.375rem; font-size: 0.875rem; }
+    .bcp h3 { margin-block: 0; font-size: var(--text-section); }
+    .bcp h4 { margin-block: 0 0.375rem; font-size: var(--text-body); }
     .bcp ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.375rem; }
     .bcp-chip { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding-block: 0.25rem;
-      padding-inline: 0.5rem; border: 1px solid var(--color-border); border-radius: 0.5rem; }
+      padding-inline: 0.5rem; border: 1px solid var(--color-border); border-radius: var(--radius); }
     .bcp-chip q { flex: 1 1 12rem; color: var(--color-text-secondary); }
     .bcp-tabs { display: flex; flex-wrap: wrap; gap: 0.25rem; }
     .bcp-tabs [aria-selected="true"] { border-block-end: 2px solid var(--color-primary); }
@@ -133,12 +133,13 @@ function text(record: Record<string, unknown> | null | undefined, field: string)
     .bcp-card dd { margin: 0; white-space: pre-wrap; }
     .bcp-article p { white-space: pre-wrap; margin: 0; }
     .bcp-review { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0;
-      padding-block: 0.5rem; padding-inline: 0.75rem; background: var(--color-bg-alt); border-radius: 0.5rem; }
-    .bcp-muted { color: var(--color-text-secondary); font-size: 0.8125rem; margin: 0; }
+      padding-block: 0.5rem; padding-inline: 0.75rem; background: var(--color-bg-alt); border-radius: var(--radius); }
+    .bcp-muted { color: var(--color-text-secondary); font-size: var(--text-label); margin: 0; }
     .bcp-error { color: var(--color-danger); margin: 0; }
   `],
 })
 export class BattlecardPanelComponent {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
   private readonly entities = inject(EntityService);
 
@@ -203,7 +204,7 @@ export class BattlecardPanelComponent {
     this.card.set(null);
     this.sdk.get<CompetitorCard>(`/api/v1/sales/competitors/${encodeURIComponent(competitorId)}/card`).subscribe({
       next: card => { if (this.active() === competitorId) this.card.set(card); },
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -217,7 +218,7 @@ export class BattlecardPanelComponent {
       { ifMatch: mention.row_version },
     ).subscribe({
       next: () => { this.busy.set(false); if (id) this.load(id); },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 

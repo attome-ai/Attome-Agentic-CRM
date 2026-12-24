@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslatePipe } from '@attome/base';
+import { PageHeaderComponent } from '@attome/base/ui';
 import { FeatureFlagsService } from '@attome/xrm/core/admin/data';
 
 import { SECURITY_FLAGS } from './security-admin.service';
@@ -29,21 +30,13 @@ interface SecurityAdminLink {
   selector:   'attome-security-admin-overview',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ShippedNamePipe, RouterLink, TranslatePipe],
-  styleUrls:  ['../../styles/admin-page.css'],
+  imports: [PageHeaderComponent, RouterLink, ShippedNamePipe, TranslatePipe],
   template: `
 
-    <div class="page-header">
-      <div>
-        <h2>{{ 'securityOverview.title' | translate }}</h2>
-        <p class="subtitle">
-          {{ 'securityOverview.subtitle' | translate }}
-        </p>
-      </div>
-    </div>
+    <base-page-header [heading]="'securityOverview.title' | translate" [lead]="'securityOverview.subtitle' | translate" />
 
     <div class="card">
-      <h3>{{ 'securityOverview.threeViews' | translate }}</h3>
+      <h2>{{ 'securityOverview.threeViews' | translate }}</h2>
       <p>
         <strong>{{ 'securityOverview.configured' | translate }}</strong>
         {{ 'securityOverview.configuredDesc' | translate }}
@@ -55,7 +48,7 @@ interface SecurityAdminLink {
     </div>
 
     <div class="card">
-      <h3>{{ 'securityOverview.knownLimitation' | translate }}</h3>
+      <h2>{{ 'securityOverview.knownLimitation' | translate }}</h2>
       <p class="warn-msg">
         {{ 'securityOverview.expiryNote' | translate }}
       </p>
@@ -63,7 +56,7 @@ interface SecurityAdminLink {
 
     @for (group of groups; track group) {
       <div class="card">
-        <h3>{{ group | shippedName }}</h3>
+        <h2>{{ group | shippedName }}</h2>
         <div class="table-wrap">
           <table>
             <tbody>
@@ -86,17 +79,15 @@ export class SecurityAdminOverviewComponent {
   private readonly flags = inject(FeatureFlagsService);
 
   private readonly links: SecurityAdminLink[] = [
-    { group: 'Roles', title: 'Roles', desc: 'The unified Role form — privilege grants, record access, assignments, and notes for one role.', path: ['/xrm/core/role/list'] },
+    { group: 'Roles', title: 'Roles', desc: 'The unified Role form — privilege grants, record access, assignments, and notes for one role.', path: ['/xrm/entity/role/list'] },
     { group: 'Roles', title: 'Role Access Levels', desc: 'How far a role\'s read/write/delete reach extends, per entity (None/Team/Business Unit/Global).', path: ['/xrm/admin/security/role-entity-access'] },
     { group: 'Roles', title: 'securityOverview.roleTemplates', desc: 'securityOverview.roleTemplatesDesc', path: ['/xrm/admin/security/role-templates'], i18n: true },
     { group: 'Roles', title: 'securityOverview.permissionSets', desc: 'securityOverview.permissionSetsDesc', path: ['/xrm/admin/security/permission-sets'], i18n: true, flag: SECURITY_FLAGS.permissionSets },
     { group: 'Roles', title: 'securityOverview.roleConflicts', desc: 'securityOverview.roleConflictsDesc', path: ['/xrm/admin/security/role-conflicts'], i18n: true, flag: SECURITY_FLAGS.roleConflicts },
     { group: 'Roles', title: 'Field Security Profiles', desc: 'Per-field read grants for sensitive attributes, assigned to roles.', path: ['/xrm/admin/security/field-profiles'] },
     { group: 'Users', title: 'User Access', desc: 'Direct role assignment, business-unit membership, and effective access preview for one user.', path: ['/xrm/admin/security/users'] },
-    { group: 'Users', title: 'Privileges', desc: 'The full privilege catalog — every key a role or user grant can assign.', path: ['/xrm/core/privilege/list'] },
-    { group: 'Users', title: 'My Access', desc: 'What the current session is authorized to do.', path: ['/xrm/admin/security/whoami'] },
-    { group: 'Users', title: 'MFA', desc: 'Manage your own two-factor enrollment.', path: ['/xrm/admin/security/mfa'] },
-    { group: 'Teams', title: 'Teams', desc: 'Browse and edit team records.', path: ['/xrm/core/team/list'] },
+    { group: 'Users', title: 'Privileges', desc: 'The full privilege catalog — every key a role or user grant can assign.', path: ['/xrm/entity/privilege/list'] },
+    { group: 'Teams', title: 'Teams', desc: 'Browse and edit team records.', path: ['/xrm/entity/team/list'] },
     { group: 'Sharing', title: 'Record Shares', desc: 'Per-record shares/denies, entity-wide default shares, and owner reassignment.', path: ['/xrm/admin/security/record-shares'] },
   ];
 

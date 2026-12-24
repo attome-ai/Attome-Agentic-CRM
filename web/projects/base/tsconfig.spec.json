@@ -11,7 +11,9 @@
       "@attome/base/account": ["projects/base/account/public-api.ts"],
       "@attome/base/dialog":  ["projects/base/dialog/public-api.ts"],
       "@attome/base/step-up": ["projects/base/step-up/public-api.ts"],
-      "@attome/base/pow":     ["projects/base/pow/public-api.ts"]
+      "@attome/base/pow":     ["projects/base/pow/public-api.ts"],
+      "@attome/base/ui":      ["projects/base/ui/public-api.ts"],
+      "@attome/base/scan":    ["projects/base/scan/public-api.ts"]
     },
     // Node types: catalog-coverage.spec.ts walks the workspace with node:fs to
     // derive required keys from consumers. Same setting projects/xrm already
@@ -23,6 +25,7 @@
     "account/**/*.spec.ts",
     "dialog/**/*.spec.ts",
     "step-up/**/*.spec.ts",
+    "ui/**/*.spec.ts",
     "src/**/*.d.ts"
   ]
 }

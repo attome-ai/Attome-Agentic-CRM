@@ -38,7 +38,7 @@ export function hijriDate(date: string, locale: string): string | null {
           <span dir="ltr">{{ s.score ?? 0 | number: '1.0-1' }} / {{ s.threshold ?? 0 | number: '1.0-1' }}</span>
         </p>
         @if (s.content_seen?.length) {
-          <p>{{ 'nurturePanel.seen' | translate }} <span dir="ltr">{{ s.content_seen?.length }}</span></p>
+          <p>{{ 'nurturePanel.seen' | translate }} <span dir="ltr">{{ s.content_seen.length }}</span></p>
         }
       }
       @if (handoff().due_at) {
@@ -73,7 +73,7 @@ export function hijriDate(date: string, locale: string): string | null {
     .hp { display: grid; gap: .5rem; padding-block: .5rem; border-block-end: 1px solid var(--color-border); }
     .hp p { margin: 0; }
     .hp-actions, .hp-return { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-    .hp-hijri { color: var(--color-text-secondary); font-size: .875rem; }
+    .hp-hijri { color: var(--color-text-secondary); font-size: var(--text-body); }
     .hp-error { color: var(--color-danger); }
   `],
 })

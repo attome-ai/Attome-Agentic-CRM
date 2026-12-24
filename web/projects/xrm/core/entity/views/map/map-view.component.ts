@@ -1,14 +1,18 @@
-import { ChangeDetectionStrategy, Component, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
-import { AvailableView, MapViewMetadata, QueryService, ViewAdminService } from '@attome/xrm/core/query/data';
-
-import { MapPoint, PointsMapComponent } from './points-map.component';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import { LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { MessageComponent, statusTone } from '@attome/base/ui';
+import { entityFormRoute } from '@attome/xrm/core/entity/data';
+import { CellText, ListQuery, LiveBarComponent, answerOf } from '@attome/xrm/core/entity/list';
+import type { MapViewMetadata } from '@attome/xrm/core/query/data';
+import { DRAWN_AT_ONCE } from '../record-days';
+import { MapPoint, PointTone, PointsMapComponent } from './points-map.component';
 
 export { MAP_LIBRARY_LOADER } from './points-map.component';
 export type { MapLibraryLoader, MapPoint, PointTone } from './points-map.component';
 
-/** The most records one map reads. */
-export const MAP_MAX_POINTS = 500;
+/** A state's colour on the map. */
+const TONES: Readonly<Partial<Record<ReturnType<typeof statusTone>, PointTone>>> = { good: 'success', warning: 'warning', danger: 'danger' };
 
 /** A geolocation value as stored (`{lat, lng}`, A2-T3) or as text
  * (`"lat,lng"`), or `null` when it is neither or out of range. Pure. */
@@ -26,139 +30,72 @@ export function pointOf(value: unknown): { lat: number; lng: number } | null {
   return { lat, lng };
 }
 
-/**
- * `kind = map` (B15-T2): each record of the view's bound query at its
- * geolocation field, on `PointsMapComponent` (tiles through the server,
- * nearby records clustered). The records come from the same
- * `POST /api/v1/query/execute` feed a list uses, so record security is the
- * feed's. The records are also listed under the map, for keyboards and
- * screen readers, and open on click there or on the map.
- */
+/** The records of a list where they are. They stand as links under the map too, for the keyboard and for screen readers. */
 @Component({
-  selector:   'xrm-map-view',
+  selector: 'xrm-map-view',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [PointsMapComponent, TranslatePipe],
+  imports: [LiveBarComponent, MessageComponent, PointsMapComponent, RouterLink, TranslatePipe],
   template: `
-    @if (error(); as message) {
-      <p class="mv-error" role="alert">{{ message }}</p>
-    }
-    @if (loading()) {
-      <p class="mv-muted" role="status">{{ 'entityViews.map.loading' | translate }}</p>
-    }
-    @if (ready()) {
-      <xrm-points-map [points]="points()" (pointClick)="recordClick.emit($event)" />
-    }
-    @if (truncated(); as t) {
-      <p class="mv-muted">{{ 'entityViews.map.truncated' | translate: { shown: t.shown, total: t.total } }}</p>
-    }
-    @if (missing() > 0) {
-      <p class="mv-muted">{{ 'entityViews.map.withoutLocation' | translate: { count: missing() } }}</p>
-    }
-    @if (points().length > 0) {
-      <ul class="mv-list" [attr.aria-label]="'entityViews.map.list' | translate">
-        @for (p of points(); track p.id) {
-          <li><button type="button" class="mv-link" dir="auto" (click)="recordClick.emit(p.id)">{{ p.label }}</button></li>
-        }
-      </ul>
+    @if (!settings().location_field) {
+      <div class="card"><base-message kind="error" [text]="'recordList.map.unfinished' | translate" [canRetry]="false" /></div>
+    } @else if (answer.error(); as text) {
+      <div class="card"><base-message kind="error" [text]="text" (retry)="query().again()" /></div>
+    } @else if (!answer.records()) {
+      <div class="card"><base-message kind="loading" [rows]="6" /></div>
+    } @else {
+      <xrm-points-map [points]="points()" (pointClick)="open($event)" />
+      @if (cut(); as counts) { <p class="muted">{{ 'recordList.cut' | translate: counts }}</p> }
+      @if (missing(); as count) { <p class="muted" data-testid="map-missing">{{ 'recordList.map.missing' | translate: { count: count, n: format.number(count) } }}</p> }
+      @if (points().length) {
+        <ul class="places" [attr.aria-label]="'entityViews.map.list' | translate">
+          @for (point of points(); track point.id) {
+            <li><a class="btn-link" dir="auto" [routerLink]="form()" [queryParams]="{ id: point.id }">{{ point.label }}</a></li>
+          }
+        </ul>
+      }
+      <xrm-live-bar [query]="query()" [shown]="ids()" />
     }
   `,
-  styles: [`
-    :host { display: flex; flex-direction: column; gap: 0.5rem; }
-    .mv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem;
-      max-block-size: 10rem; overflow: auto; font-size: 0.8125rem; }
-    .mv-link { background: none; border: 0; padding: 0; color: var(--color-primary); cursor: pointer; }
-    .mv-muted { color: var(--color-text-secondary); font-size: 0.8125rem; margin: 0; }
-    .mv-error { color: var(--color-danger); margin: 0; }
-  `],
+  styles: `
+    :host { display: grid; gap: .75rem; --map-height: max(24rem, calc(100vh - 22rem)); }
+    p { margin: 0; }
+    .places { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: 0; padding: 0; list-style: none; }
+  `,
 })
 export class MapViewComponent {
-  readonly entityName = input.required<string>();
-  readonly viewId = input<string | null>(null);
-  readonly recordClick = output<string>();
-
-  private readonly querySvc = inject(QueryService);
-  private readonly viewSvc = inject(ViewAdminService);
+  private readonly words = inject(CellText);
   private readonly lang = inject(LangService);
+  private readonly router = inject(Router);
+  protected readonly format = inject(LocalFormat);
 
-  readonly loading = signal(false);
-  readonly ready = signal(false);
-  readonly error = signal<string | null>(null);
-  readonly points = signal<MapPoint[]>([]);
-  readonly missing = signal(0);
-  readonly truncated = signal<{ shown: number; total: number } | null>(null);
+  readonly query = input.required<ListQuery>();
 
-  private generation = 0;
+  protected readonly settings = computed(() => (this.query().view()?.view_metadata ?? {}) as Partial<MapViewMetadata>);
+  protected readonly form = computed(() => entityFormRoute(this.query().entity()));
+  protected readonly answer = answerOf(this.query, () => DRAWN_AT_ONCE);
+  protected readonly ids = computed(() => (this.answer.records() ?? []).map(record => record.id));
 
-  constructor() {
-    effect(() => {
-      this.entityName();
-      this.viewId();
-      untracked(() => this.load());
+  readonly points = computed<MapPoint[]>(() => {
+    const { location_field, label_field, color_field } = this.settings();
+    const name = this.query().offered().find(column => column.name === label_field) ?? this.query().shown().at(0);
+    return (this.answer.records() ?? []).flatMap(record => {
+      const at = pointOf(record.data[location_field ?? '']);
+      const colour = color_field ? String(record.data[color_field] ?? '') : '';
+      return at ? [{
+        id: record.id,
+        label: (name && this.words.of(record, name)) || this.lang.translate('names.unnamed'),
+        ...at,
+        ...(/^#[0-9a-f]{3,8}$/i.test(colour) ? { color: colour } : { tone: TONES[statusTone(colour)] }),
+      }] : [];
     });
-  }
+  });
+  /** How many of them say no place. */
+  readonly missing = computed(() => (this.answer.records()?.length ?? 0) - this.points().length);
+  protected readonly cut = computed(() => {
+    const total = this.query().total() ?? 0;
+    return total > DRAWN_AT_ONCE ? { most: this.format.number(DRAWN_AT_ONCE), total: this.format.number(total) } : null;
+  });
 
-  private fail(message: string): void {
-    this.loading.set(false);
-    this.error.set(message);
-  }
-
-  private load(): void {
-    const generation = ++this.generation;
-    this.loading.set(true);
-    this.ready.set(false);
-    this.error.set(null);
-    this.viewSvc.listAvailable(this.entityName()).subscribe({
-      next: views => {
-        const requested = this.viewId();
-        const view = requested
-          ? views.find(v => v.id === requested && v.kind === 'map')
-          : views.find(v => v.kind === 'map');
-        if (!view) {
-          this.fail(this.lang.translate('entityViews.map.noView'));
-          return;
-        }
-        this.loadPoints(view, generation);
-      },
-      error: (e: ApiError) => this.fail(e.message),
-    });
-  }
-
-  private loadPoints(view: AvailableView, generation: number): void {
-    const meta = view.view_metadata as unknown as MapViewMetadata;
-    if (!meta.location_field) {
-      this.fail(this.lang.translate('entityViews.map.noField'));
-      return;
-    }
-    this.querySvc.execute({ view_id: view.id, page: 1, page_size: MAP_MAX_POINTS, include_total: true }).subscribe({
-      next: res => {
-        if (generation !== this.generation) return;
-        const labelField = meta.label_field || res.data.columns.find(c => c.is_visible)?.name;
-        const points: MapPoint[] = [];
-        let missing = 0;
-        for (const record of res.data.records) {
-          const at = pointOf(record[meta.location_field]);
-          if (!at) {
-            missing++;
-            continue;
-          }
-          const id = String(record['id'] ?? '');
-          const colour = meta.color_field ? record[meta.color_field] : null;
-          points.push({
-            id,
-            label: labelField ? String(record[labelField] ?? id) : id,
-            ...at,
-            color: typeof colour === 'string' && colour ? colour : null,
-          });
-        }
-        this.points.set(points);
-        this.missing.set(missing);
-        const total = res.data.total ?? res.data.records.length;
-        this.truncated.set(total > res.data.records.length ? { shown: res.data.records.length, total } : null);
-        this.loading.set(false);
-        this.ready.set(true);
-      },
-      error: (e: ApiError) => this.fail(e.message),
-    });
-  }
+  protected open(id: string): void { void this.router.navigate(this.form(), { queryParams: { id } }); }
 }

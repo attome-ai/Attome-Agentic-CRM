@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
-import { LocalDatePipe, TranslatePipe } from '@attome/base';
+import { DayPipe, TranslatePipe } from '@attome/base';
 import type { AssignmentView, DayCoverage, PickOption, ScheduleDetail } from '../workforce-api.service';
 
 /** One shift or break drawn in a day cell, as a share of the day. */
@@ -98,7 +98,7 @@ export function dayTotals(coverage: readonly DayCoverage[]): DayTotal[] {
   selector: 'xrm-workforce-schedule-grid',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, TranslatePipe],
+  imports: [DayPipe, TranslatePipe],
   templateUrl: './schedule-grid.component.html',
   styleUrl: './schedule-grid.component.css',
 })

@@ -1,5 +1,5 @@
-<section class="search-page">
-  <h1 class="search-page__title">{{ 'searchPage.title' | translate }}</h1>
+<section class="page-stack search-page">
+  <base-page-header [heading]="'searchPage.title' | translate" />
 
   <form class="search-page__bar" (submit)="$event.preventDefault(); run()">
     <input
@@ -34,7 +34,7 @@
   }
 
   @if (error()) {
-    <p class="search-page__error" role="alert">{{ error() }}</p>
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ error() }}</p>
   }
 
   @if (askResult(); as a) {
@@ -60,7 +60,7 @@
               </ul>
             }
           } @else {
-            <p>{{ 'searchPage.noAnswer' | translate }}</p>
+            <p class="muted">{{ 'searchPage.noAnswer' | translate }}</p>
           }
         </article>
       }
@@ -109,7 +109,7 @@
           <p class="search-page__note">{{ 'omniSearch.degraded' | translate }}</p>
         }
         @if (!groups().length) {
-          <p>{{ 'omniSearch.noMatches' | translate }}</p>
+          <p class="muted">{{ 'omniSearch.noMatches' | translate }}</p>
         }
         @for (g of groups(); track g.entity) {
           <section class="search-page__group" data-group>

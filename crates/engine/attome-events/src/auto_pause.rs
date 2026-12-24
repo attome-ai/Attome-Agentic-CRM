@@ -104,7 +104,7 @@ pub async fn check(
              failing ({reason}). Fix the endpoint, turn the subscription back on, then replay \
              its dead letters."
         )),
-        route: Some("/xrm/jobs/dead-letters".to_owned()),
+        route: Some("/xrm/admin/jobs/dead-letters".to_owned()),
         variables: std::collections::HashMap::new(),
         priority: "high".to_owned(),
         escalate_after_minutes: None,

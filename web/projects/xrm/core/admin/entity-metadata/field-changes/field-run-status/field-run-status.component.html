@@ -1,68 +1,34 @@
-<section class="frs" aria-labelledby="frs-title" data-testid="field-run-status">
-  <h5 id="frs-title" class="frs-title">
-    <i class="las la-history" aria-hidden="true"></i> {{ 'fieldChange.run.title' | translate }}
-  </h5>
-  @if (outcome(); as o) {
-    <p role="status" data-testid="abandoned">{{ 'fieldChange.run.abandoned' | translate }}</p>
-    <ul class="frs-list">
-      @if (o.shadow_dropped) {
-        <li>{{ 'fieldChange.run.shadowDropped' | translate }}</li>
-      }
-      @if (o.conversion_completed) {
-        <li>{{ 'fieldChange.run.conversionCompleted' | translate }}</li>
-      } @else {
-        <li>{{ 'fieldChange.run.archiveRemoved' | translate: { count: o.archive_rows_removed } }}</li>
-      }
-      @for (l of o.labels; track $index) {
-        <li>{{ l }}</li>
-      }
-    </ul>
-  } @else {
-    @if (status(); as s) {
-      <p role="status" data-testid="run-state">{{ 'fieldChange.run.state.' + s.status | translate }}</p>
-      @if (percent() !== null) {
-        <progress class="frs-progress" max="100" [value]="percent()"
-                  [attr.aria-label]="'fieldChange.run.progress' | translate: { percent: percent() }"></progress>
-      }
-      <p class="frs-muted" data-testid="rows">
-        {{ 'fieldChange.run.rows' | translate: { done: s.rows_scanned, total: s.rows_total ?? '?' } }}
-      </p>
-      @if (etaMinutes() !== null) {
-        <p data-testid="eta">{{ 'fieldChange.run.eta' | translate: { minutes: etaMinutes() } }}</p>
-      }
-      @if (s.error_message) {
-        <p class="frs-muted">{{ s.error_message }}</p>
-      }
+<section class="notice" data-tone="info" data-testid="field-run-status">
+  <i class="las la-history" aria-hidden="true"></i>
+  <div class="field-stack">
+    <strong>{{ 'fieldChange.run.title' | translate }}</strong>
+    @if (outcome(); as o) {
+      <span role="status" data-testid="abandoned">{{ 'fieldChange.run.abandoned' | translate }}</span>
+      @if (o.shadow_dropped) { <span>{{ 'fieldChange.run.shadowDropped' | translate }}</span> }
+      <span>{{ (o.conversion_completed ? 'fieldChange.run.conversionCompleted' : 'fieldChange.run.archiveRemoved') | translate: { count: o.archive_rows_removed } }}</span>
+      @for (note of o.labels; track $index) { <span>{{ note }}</span> }
     } @else {
-      <p>{{ 'fieldChange.run.running' | translate }}</p>
-      <p class="frs-muted">{{ 'fieldChange.run.noStatus' | translate }}</p>
+      @if (status(); as s) {
+        <span role="status" data-testid="run-state">{{ 'fieldChange.run.state.' + s.status | translate }}</span>
+        @if (percent() !== null) { <progress max="100" [value]="percent()" [attr.aria-label]="'fieldChange.run.progress' | translate: { percent: percent() }"></progress> }
+        <span class="muted" data-testid="rows">
+          {{ (s.rows_total ? 'fieldChange.run.rows' : 'fieldChange.run.rowsOnly') | translate: { done: format.number(s.rows_scanned), total: format.number(s.rows_total ?? 0) } }}
+          @if (etaMinutes() !== null) { <span data-testid="eta">{{ 'fieldChange.run.eta' | translate: { minutes: etaMinutes() } }}</span> }
+        </span>
+        @if (s.error_message) { <span class="muted" dir="auto">{{ s.error_message }}</span> }
+      } @else {
+        <span>{{ 'fieldChange.run.running' | translate }}</span>
+        <span class="muted">{{ 'fieldChange.run.noStatus' | translate }}</span>
+      }
+      <div class="btn-row-inline">
+        @if (canPause()) { <button type="button" class="btn btn-sm" data-testid="pause" [disabled]="busy()" (click)="pause()">{{ 'fieldChange.run.pause' | translate }}</button> }
+        @if (canResume()) { <button type="button" class="btn btn-sm" data-testid="resume" [disabled]="busy()" (click)="resume()">{{ 'fieldChange.run.resume' | translate }}</button> }
+        @if (live()) { <button type="button" class="btn btn-danger btn-sm" data-testid="cancel" [disabled]="busy()" (click)="cancel()">{{ 'fieldChange.run.cancel' | translate }}</button> }
+        @if (canAbandon()) {
+          <button type="button" class="btn btn-danger btn-sm" data-testid="abandon" [disabled]="busy()" (click)="abandon()">{{ (busy() ? 'fieldChange.dialog.working' : 'fieldChange.run.abandon') | translate }}</button>
+        }
+      </div>
     }
-    <p class="frs-muted frs-mono" dir="ltr">{{ 'fieldChange.run.runId' | translate: { id: runId() } }}</p>
-    <div class="frs-actions">
-      @if (canPause()) {
-        <button type="button" class="btn-secondary btn-sm" data-testid="pause" [disabled]="busy()" (click)="pause()">
-          {{ 'fieldChange.run.pause' | translate }}
-        </button>
-      }
-      @if (canResume()) {
-        <button type="button" class="btn-secondary btn-sm" data-testid="resume" [disabled]="busy()" (click)="resume()">
-          {{ 'fieldChange.run.resume' | translate }}
-        </button>
-      }
-      @if (live()) {
-        <button type="button" class="btn-danger-outline btn-sm" data-testid="cancel" [disabled]="busy()" (click)="cancel()">
-          {{ 'fieldChange.run.cancel' | translate }}
-        </button>
-      }
-      @if (canAbandon()) {
-        <button type="button" class="btn-danger-outline btn-sm" data-testid="abandon"
-                [disabled]="busy()" (click)="abandon()">
-          {{ (busy() ? 'fieldChange.dialog.working' : 'fieldChange.run.abandon') | translate }}
-        </button>
-      }
-    </div>
-  }
-  @if (error()) {
-    <p class="error-msg" role="alert" data-testid="run-error">{{ error() }}</p>
-  }
+    @if (error(); as message) { <span class="field-error" role="alert" data-testid="run-error">{{ message }}</span> }
+  </div>
 </section>

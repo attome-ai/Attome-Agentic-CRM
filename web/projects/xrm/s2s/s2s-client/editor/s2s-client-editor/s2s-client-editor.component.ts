@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, StatusComponent } from '@attome/base/ui';
 
 import {
   AccessLogItem, ClientDetail, PermissionItem, S2S_ENVIRONMENTS, S2sAdminService, S2sEnvironment,
@@ -30,8 +30,8 @@ function emptyPermForm(): PermForm {
   selector:   'attome-s2s-client-editor',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [FormsModule, RouterLink, DatePipe, TranslatePipe],
-  styleUrls:  ['../../../../styles/admin-page.css', './s2s-client-editor.component.css'],
+  imports: [FormsModule, MessageComponent, MomentPipe, RouterLink, StatusComponent, TranslatePipe],
+  styleUrl: './s2s-client-editor.component.css',
   templateUrl: './s2s-client-editor.component.html',
 })
 export class S2sClientEditorComponent implements OnInit {
@@ -99,7 +99,7 @@ export class S2sClientEditorComponent implements OnInit {
 
   keyFor(slot: string) { return this.client()?.keys.find(k => k.slot === slot) ?? null; }
 
-  private load(): void {
+  load(): void {
     this.loading.set(true);
     this.svc.getClient(this.id()).subscribe({
       next: c => {
@@ -119,7 +119,7 @@ export class S2sClientEditorComponent implements OnInit {
         this.loadedExpiry = this.editExpiry;
         this.loading.set(false);
       },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 
@@ -157,7 +157,7 @@ export class S2sClientEditorComponent implements OnInit {
         this.removeOauthKey = false;
         this.savingMeta.set(false);
       },
-      error: (e: ApiError) => { this.metaError.set(e.message); this.savingMeta.set(false); },
+      error: (e: ApiError) => { this.metaError.set(this.lang.errorText(e)); this.savingMeta.set(false); },
     });
   }
 
@@ -171,7 +171,7 @@ export class S2sClientEditorComponent implements OnInit {
         this.generating.set(false);
         this.load();
       },
-      error: (e: ApiError) => { this.keyError.set(e.message); this.generating.set(false); },
+      error: (e: ApiError) => { this.keyError.set(this.lang.errorText(e)); this.generating.set(false); },
     });
   }
 
@@ -236,7 +236,7 @@ export class S2sClientEditorComponent implements OnInit {
     if (!confirm(`Revoke the ${slot} key? This cannot be undone.`)) return;
     this.svc.revokeKey(this.id(), slot).subscribe({
       next:  () => this.load(),
-      error: (e: ApiError) => { this.keyError.set(e.message); },
+      error: (e: ApiError) => { this.keyError.set(this.lang.errorText(e)); },
     });
   }
 
@@ -253,7 +253,7 @@ export class S2sClientEditorComponent implements OnInit {
         this.permForm = emptyPermForm();
         this.load();
       },
-      error: (e: ApiError) => { this.permError.set(e.message); this.savingPerm.set(false); },
+      error: (e: ApiError) => { this.permError.set(this.lang.errorText(e)); this.savingPerm.set(false); },
     });
   }
 

@@ -1,21 +1,21 @@
 import { TestBed } from '@angular/core/testing';
-import { LangService, SdkService, WorkspaceState } from '@attome/base';
+import { SdkService, WorkspaceState } from '@attome/base';
 import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-
-import { type AppChecklist, DevelopStartComponent, openItems, recentWorkspaces } from './develop-start.component';
+import { pageProviders } from '../../../testing/page-providers';
+import { type AppChecklist, openItems } from './checklist';
+import { DevelopStartComponent, openWorkspaces } from './develop-start.component';
 
 const ws = (id: string, status: string, used: string) => ({ id, name: id, status, last_used_at: used });
 
-describe('recentWorkspaces (T1-T1)', () => {
+describe('openWorkspaces (T1-T1)', () => {
   it('keeps open workspaces, most recently used first', () => {
     const rows = [
       ws('a', 'open', '2026-11-01T10:00:00Z'),
       ws('b', 'published', '2026-11-03T10:00:00Z'),
       ws('c', 'open', '2026-11-02T10:00:00Z'),
     ];
-    expect(recentWorkspaces(rows).map(w => w.id)).toEqual(['c', 'a']);
-    expect(recentWorkspaces(rows, 1)).toHaveLength(1);
+    expect(openWorkspaces(rows).map(w => w.id)).toEqual(['c', 'a']);
   });
 });
 
@@ -47,7 +47,7 @@ describe('DevelopStartComponent', () => {
       if (path.endsWith('/workspaces')) return of({ items: [ws('w1', 'open', '2026-11-03T10:00:00Z')] });
       if (path.endsWith('/apps')) return of({ items: [{ id: 'app1', name: 'Sales' }] });
       if (path.endsWith('/checklist')) return of(checklist);
-      return of({ items: [{ id: 't1', name: 'Welcome series' }] });
+      return of({ items: [] });
     });
     const post = vi.fn((path: string, _opts?: unknown) =>
       path.includes('model.app.plan')
@@ -56,53 +56,57 @@ describe('DevelopStartComponent', () => {
     TestBed.configureTestingModule({
       imports: [DevelopStartComponent],
       providers: [
+        ...pageProviders({}),
         { provide: SdkService, useValue: { get, post } },
-        { provide: LangService, useValue: { translate: (key: string) => key } },
       ],
     });
     const fixture = TestBed.createComponent(DevelopStartComponent);
     fixture.detectChanges();
-    return { fixture, get, post };
+    const root = fixture.nativeElement as HTMLElement;
+    const submit = (form: string) => { root.querySelector(`form[data-testid="${form}"]`)!.dispatchEvent(new Event('submit')); fixture.detectChanges(); };
+    return { fixture, root, submit, get, post };
   }
 
-  it('offers the three ways to start and the recent work', () => {
-    const { fixture } = setup();
-    const root = fixture.nativeElement as HTMLElement;
-    for (const id of ['ds-blank', 'ds-describe', 'ds-templates', 'ds-recent']) {
-      expect(root.querySelector(`[data-testid="${id}"]`)).not.toBeNull();
-    }
-    expect(root.querySelector('[data-testid="ds-templates"]')?.textContent).toContain('Sales');
-    expect(root.querySelectorAll('[data-testid="ds-enter"]')).toHaveLength(1);
+  it('lists what is in progress and offers three ways to start', () => {
+    const { root } = setup();
+    expect(root.querySelectorAll('[data-testid="ds-recent"] tbody tr')).toHaveLength(1);
+    expect(root.querySelector('[data-testid="ds-review"]')?.getAttribute('href')).toBe('/xrm/admin/develop/review/w1');
+    for (const id of ['ds-blank', 'ds-describe', 'ds-templates']) expect(root.querySelector(`[data-testid="${id}"]`)).not.toBeNull();
   });
 
-  it('starts a blank app in a new workspace and enters it', () => {
-    const { fixture, post } = setup();
+  it('starts an empty app in a new workspace and enters it', () => {
+    const { fixture, submit, post } = setup();
+    submit('ds-blank');
+    expect(post).not.toHaveBeenCalled();
     fixture.componentInstance.name.set('New app');
-    fixture.componentInstance.startBlank();
+    submit('ds-blank');
     expect(post.mock.calls[0][1]).toEqual({ body: { name: 'New app', data: { mode: 'none' } } });
     expect(TestBed.inject(WorkspaceState).active()?.id).toBe('w9');
   });
 
-  it('shows the written plan before the steps', () => {
-    const { fixture } = setup();
-    const c = fixture.componentInstance;
-    c.description.set('A clinic');
-    c.plan(false);
-    expect(c.written()).toEqual(['Create the entity visit.']);
-    expect(c.steps()).toBeNull();
-    c.plan(true);
-    expect(c.steps()).toBe(3);
+  it('shows the plan AI wrote before any step', () => {
+    const { fixture, root, submit } = setup();
+    fixture.componentInstance.describe('A clinic');
+    submit('ds-describe');
+    expect(root.querySelector('[data-testid="ds-written"]')?.textContent).toContain('Create the entity visit.');
+    expect(root.querySelector('[data-testid="ds-steps"]')).toBeNull();
+    (root.querySelector('[data-testid="ds-confirm"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(root.querySelector('[data-testid="ds-steps"]')?.textContent).toContain('dataModel.planSteps 3');
+    fixture.componentInstance.describe('A school');
+    expect(fixture.componentInstance.written()).toBeNull();
   });
 
-  it('shows an app\'s checklist with a fix link for each open item', () => {
-    const { fixture, get } = setup();
-    fixture.componentInstance.loadChecklist('app1');
+  it('shows what an app still needs, each with the page that puts it right', () => {
+    const { fixture, root, get } = setup();
+    const app = root.querySelector('[data-testid="ds-app"]') as HTMLSelectElement;
+    expect(app.textContent).toContain('Sales');
+    app.value = 'app1';
+    app.dispatchEvent(new Event('change'));
     fixture.detectChanges();
     expect(get).toHaveBeenCalledWith('/api/v1/admin/apps/app1/checklist');
-    const root = fixture.nativeElement as HTMLElement;
-    const result = root.querySelector('[data-testid="ds-checklist-result"]');
-    expect(result).not.toBeNull();
-    expect(result?.querySelectorAll('li[data-done="false"] a')).toHaveLength(4);
-    expect(fixture.componentInstance.open()).toBe(3);
+    const result = root.querySelector('[data-testid="ds-checklist-result"]')!;
+    expect(result.querySelectorAll('li[data-done="false"] a')).toHaveLength(4);
+    expect(result.querySelector('[data-testid="checklist-sum"]')?.textContent).toContain('dataModel.checklistOpenItems 3');
   });
 });

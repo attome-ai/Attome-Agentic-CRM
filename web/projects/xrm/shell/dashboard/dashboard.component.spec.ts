@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { ATTOME_CONFIG, provideAttomeI18n } from '@attome/base';
 import { provideXrmI18n } from '@attome/xrm/core/i18n';
 import { xrmEn } from '@attome/xrm/core/i18n-en';
-import { AppContextService } from '../services/app-context.service';
+import { AppContextService } from '@attome/xrm/core/admin/data';
 import { DashboardComponent } from './dashboard.component';
 
 /**
@@ -72,7 +72,7 @@ describe('DashboardComponent', () => {
     fixture.componentInstance.loadError.set('dashboard.shell.loadFailed');
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.querySelector('.xf-error-banner')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('.xf-loading')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain('Could not load the dashboard');
+    expect(fixture.nativeElement.querySelector('.skeleton')).toBeNull();
   });
 });

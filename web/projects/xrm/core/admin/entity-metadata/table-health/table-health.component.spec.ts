@@ -1,8 +1,9 @@
 import { TestBed } from '@angular/core/testing';
-import { LangService, SdkService } from '@attome/base';
+import { SdkService } from '@attome/base';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { pageProviders } from '../../../../testing/page-providers';
 import { TableHealthComponent, canKey, canPartition, copiedPercent } from './table-health.component';
 
 const HEALTH = {
@@ -32,17 +33,14 @@ describe('TableHealthComponent (Y2-T15)', () => {
     };
     TestBed.configureTestingModule({
       imports: [TableHealthComponent],
-      providers: [
-        { provide: SdkService, useValue: sdk },
-        { provide: LangService, useValue: { translate: (k: string) => k, isRtl: () => false, errorText: () => 'error' } },
-      ],
+      providers: [...pageProviders({}), { provide: SdkService, useValue: sdk }],
     });
   });
 
   function render() {
     const fixture = TestBed.createComponent(TableHealthComponent);
     fixture.componentRef.setInput('entityId', 'e1');
-    fixture.componentRef.setInput('lookups', [{ id: 'f-account', logicalname: 'account_ref' }]);
+    fixture.componentRef.setInput('lookups', [{ id: 'f-account', logicalname: 'account_ref', label: 'Account' }]);
     fixture.detectChanges();
     TestBed.flushEffects();
     fixture.detectChanges();
@@ -53,7 +51,9 @@ describe('TableHealthComponent (Y2-T15)', () => {
     const { el } = render();
     expect(sdk.get).toHaveBeenCalledWith('/api/v1/admin/entities/e1/orphans', { query: { page: 1, page_size: 100 } });
     expect(el.querySelector('[data-orphan-count]')?.textContent?.trim()).toBe('3');
-    expect(el.querySelector('[data-orphans]')?.textContent).toContain('account_ref');
+    expect(el.querySelector('[data-orphans]')?.textContent).toContain('Account');
+    expect(el.querySelector('[data-testid="rows"]')?.textContent).toBe('1,200');
+    expect(el.textContent).toContain('tableHealth.unindexedLookups Account');
   });
 
   it('apply index calls POST', () => {

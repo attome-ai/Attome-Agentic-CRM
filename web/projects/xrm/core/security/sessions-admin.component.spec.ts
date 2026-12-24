@@ -1,9 +1,9 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LangService } from '@attome/base';
 import { ConfirmService } from '@attome/base/dialog';
 
+import { pageProviders } from '../../testing/page-providers';
 import { SecurityAdminService } from './security-admin.service';
 import { SessionsAdminComponent } from './sessions-admin.component';
 
@@ -30,16 +30,9 @@ describe('SessionsAdminComponent', () => {
     await TestBed.configureTestingModule({
       imports: [SessionsAdminComponent],
       providers: [
+        ...pageProviders({}),
         { provide: SecurityAdminService, useValue: svc },
         { provide: ConfirmService, useValue: { confirm: vi.fn().mockResolvedValue(true) } },
-        {
-          provide: LangService,
-          useValue: {
-            translate: (key: string, params?: Record<string, unknown>) => (params ? `${key}:${JSON.stringify(params)}` : key),
-            errorText: () => 'error',
-            intlLocale: () => 'en-US',
-          },
-        },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(SessionsAdminComponent);

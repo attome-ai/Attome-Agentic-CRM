@@ -40,7 +40,7 @@ pub const DEFAULT_IDLE_DAYS: i64 = 30;
 /// How many days before expiry the owner is warned.
 pub const WARN_DAYS: i64 = 7;
 /// Where the warning points.
-const WORKSPACES_ROUTE: &str = "/xrm/admin/workspaces";
+const WORKSPACES_ROUTE: &str = "/xrm/admin/develop";
 
 /// The configured idle time in days, at least one.
 fn idle_days(state: &EngineState) -> i64 {

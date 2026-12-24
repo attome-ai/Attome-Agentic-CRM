@@ -1,0 +1,143 @@
+<div class="page-stack" data-testid="resource-board">
+  <base-page-header [heading]="'resourceBoard.title' | translate" [lead]="'resourceBoard.lead' | translate">
+    @if (technicians()?.length) {
+      <xrm-add-record entity="technician_profile">{{ 'resourceBoard.addTechnician' | translate }}</xrm-add-record>
+      <button type="button" class="btn btn-primary" data-testid="rb-propose" [disabled]="busy()" (click)="propose()">{{ 'resourceBoard.propose' | translate }}</button>
+    }
+  </base-page-header>
+
+  @if (missing()) {
+    <xrm-app-missing />
+  } @else if (error()) {
+    <base-message kind="error" [text]="error()" (retry)="retry()" />
+  } @else if (technicians(); as all) {
+    @if (!all.length) {
+      <base-message kind="empty" icon="las la-user-cog" [heading]="'resourceBoard.noTechnicians' | translate" [text]="'resourceBoard.noTechniciansText' | translate">
+        <xrm-add-record entity="technician_profile" main>{{ 'resourceBoard.addTechnician' | translate }}</xrm-add-record>
+      </base-message>
+    } @else {
+      @if (said(); as s) {
+        <p class="notice" [attr.data-tone]="s.tone" [attr.role]="s.tone === 'danger' ? 'alert' : 'status'" data-testid="rb-message">
+          <i class="las" [class.la-info-circle]="s.tone === 'info'" [class.la-exclamation-circle]="s.tone !== 'info'" aria-hidden="true"></i>{{ s.text }}
+        </p>
+      }
+      @if (ghosts().length; as count) {
+        <div class="notice" data-tone="info" role="status" data-testid="rb-proposed">
+          <i class="las la-info-circle" aria-hidden="true"></i>
+          <p>{{ 'resourceBoard.proposed' | translate: { count: count, n: count } }}</p>
+          <button type="button" class="btn btn-sm" data-testid="rb-accept-all" [disabled]="busy()" (click)="acceptAll()">{{ 'resourceBoard.acceptAll' | translate }}</button>
+          <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="ghosts.set([])">{{ 'resourceBoard.dropAll' | translate }}</button>
+        </div>
+      }
+
+      <div class="with-aside">
+        <div class="card">
+          <base-period-bar unit="day" [heading]="format.fullDay(date())" [current]="isToday()" (moved)="shift($event)" (now)="show(format.today())">
+            <input type="date" class="period-end" [attr.aria-label]="'resourceBoard.goToDay' | translate" [value]="date()" (change)="show($any($event.target).value)" />
+          </base-period-bar>
+          <div class="plan" role="table" [attr.aria-label]="'resourceBoard.grid' | translate">
+            <div class="plan-row plan-axis" role="row">
+              <div class="plan-name" role="columnheader"><span>{{ 'resourceBoard.technician' | translate }}</span></div>
+              <div class="plan-track" role="columnheader">
+                @for (h of hours(); track h) { <span class="plan-step"><bdi>{{ hour(h) }}</bdi></span> }
+              </div>
+            </div>
+            @for (row of rows(); track row.technician.userId) {
+              <div class="plan-row" role="row" data-testid="rb-row" [attr.data-user]="row.technician.userId" (dragover)="$event.preventDefault()" (drop)="drop($event, row.technician)">
+                <div class="plan-name" role="rowheader">
+                  <xrm-record-name [id]="row.technician.userId" [name]="row.technician.name" />
+                  <span class="row-note">{{ 'resourceBoard.jobs' | translate: { count: row.count, n: row.count } }}</span>
+                </div>
+                <div class="plan-track" role="cell" [style.--lanes]="row.lanes">
+                  @for (h of hours(); track h) { <span class="plan-step"></span> }
+                  @for (bar of row.bars; track bar.item.id) {
+                    @if (bar.item.job; as j) {
+                      <button type="button" class="plan-bar" draggable="true" data-testid="rb-bar" [attr.data-job]="j.id" [title]="j.title + ' · ' + times(j)"
+                              [style.--lane]="bar.lane" [style.inset-inline-start.%]="bar.offset" [style.inline-size.%]="bar.width" (dragstart)="dragStart(j)" (click)="open(j)">
+                        <span dir="auto">{{ j.title || ('names.unnamed' | translate) }}</span>
+                      </button>
+                    } @else if (bar.item.ghost; as g) {
+                      <div class="plan-bar" data-proposed data-testid="rb-ghost" [attr.data-job]="g.work_order_id" [title]="titleOf(g.work_order_id) + ' · ' + times(g)"
+                           [style.--lane]="bar.lane" [style.inset-inline-start.%]="bar.offset" [style.inline-size.%]="bar.width">
+                        <button type="button" class="rb-step" data-testid="rb-accept" [disabled]="busy()" [attr.aria-label]="'resourceBoard.accept' | translate: { name: titleOf(g.work_order_id) }" (click)="accept(g)">
+                          <i class="las la-check" aria-hidden="true"></i>
+                        </button>
+                        <button type="button" class="rb-step" data-testid="rb-reject" [disabled]="busy()" [attr.aria-label]="'resourceBoard.reject' | translate: { name: titleOf(g.work_order_id) }" (click)="reject(g)">
+                          <i class="las la-times" aria-hidden="true"></i>
+                        </button>
+                        <span dir="auto">{{ titleOf(g.work_order_id) }}</span>
+                      </div>
+                    }
+                  }
+                  @if (nowAt(); as at) { <span class="plan-now" [style.inset-inline-start.%]="at"></span> }
+                </div>
+              </div>
+            }
+          </div>
+        </div>
+
+        <aside [attr.aria-label]="'resourceBoard.unassigned' | translate">
+          <section class="card">
+            <h2>{{ 'resourceBoard.unassigned' | translate }} @if (unassigned().length; as count) { <span class="count">{{ count }}</span> }</h2>
+            @if (unassigned().length) {
+              <ul class="row-list rb-jobs">
+                @for (j of unassigned(); track j.id) {
+                  <li draggable="true" data-testid="rb-unassigned" [attr.data-job]="j.id" (dragstart)="dragStart(j)">
+                    <div class="row-text">
+                      <span dir="auto">{{ j.title || ('names.unnamed' | translate) }}</span>
+                      <span class="row-note"><bdi>{{ times(j) }}</bdi></span>
+                    </div>
+                    <button type="button" class="btn btn-sm" data-testid="rb-assign" (click)="open(j)">{{ 'resourceBoard.assign' | translate }}</button>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p class="muted">{{ (jobs().length ? 'resourceBoard.allAssigned' : 'resourceBoard.noJobs') | translate }}</p>
+            }
+          </section>
+        </aside>
+      </div>
+
+      @if (mapPoints().length) {
+        <section class="card" data-testid="rb-map">
+          <h2>{{ 'resourceBoard.map' | translate }}</h2>
+          <xrm-points-map [points]="mapPoints()" label="resourceBoard.map" />
+        </section>
+      }
+    }
+  } @else {
+    <base-message kind="loading" />
+  }
+</div>
+
+<base-modal [open]="job() !== null" side [heading]="job()?.title || ('names.unnamed' | translate)" [lead]="job() ? times(job()!) : ''" testId="rb-job" (closed)="opened.set(null)">
+  @if (job(); as j) {
+    <form id="rb-give" class="field-stack" (submit)="$event.preventDefault(); give()">
+      <dl class="facts">
+        @if (j.account) { <dt>{{ 'resourceBoard.customer' | translate }}</dt><dd><xrm-record-name entity="account" [id]="j.account" link /></dd> }
+        @if (j.status) { <dt>{{ 'resourceBoard.status' | translate }}</dt><dd><base-status [state]="j.status" /></dd> }
+        @if (j.priority) { <dt>{{ 'resourceBoard.priority' | translate }}</dt><dd><base-status [state]="j.priority" /></dd> }
+      </dl>
+      @if (fits(); as list) {
+        @if (fitting().length) {
+          <label class="field">
+            <span>{{ 'resourceBoard.technician' | translate }}</span>
+            <select required data-testid="rb-who" (change)="picked.set($any($event.target).value)">
+              <option value="" [selected]="!picked()">{{ 'resourceBoard.choose' | translate }}</option>
+              @for (t of fitting(); track t.userId) { <option [value]="t.userId" [selected]="t.userId === picked()">{{ t.name }}</option> }
+            </select>
+            @if (rules(list.rules); as checked) { <span class="hint">{{ 'resourceBoard.onlyFitting' | translate: { rules: checked } }}</span> }
+          </label>
+        } @else {
+          <p class="notice" data-tone="warning"><i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'resourceBoard.nobodyFits' | translate: { rules: rules(list.rules) } }}</p>
+        }
+      } @else {
+        <base-message kind="loading" [rows]="1" />
+      }
+    </form>
+  }
+  <ng-container modalActions>
+    <a class="btn" [routerLink]="formOf('work_order')" [queryParams]="{ id: opened() }">{{ 'resourceBoard.openJob' | translate }}</a>
+    <button type="submit" form="rb-give" class="btn btn-primary" data-testid="rb-give" [disabled]="busy() || !picked() || picked() === job()?.assignedTo">{{ 'resourceBoard.assign' | translate }}</button>
+  </ng-container>
+</base-modal>

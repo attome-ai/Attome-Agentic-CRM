@@ -6,10 +6,10 @@
   gap: 10px;
 }
 
-.tp-title { margin: 0; font-size: 1rem; }
+.tp-title { margin: 0; font-size: var(--text-section); }
 
 .tp-note { margin: 0; color: var(--color-text-secondary); }
-.tp-error { margin: 0; color: var(--color-danger, #b91c1c); }
+.tp-error { margin: 0; color: var(--color-danger); }
 
 .tp-table {
   inline-size: 100%;
@@ -31,7 +31,7 @@
   margin: 0;
   padding: 10px;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius);
 }
 .tp-add label {
   display: flex;
@@ -43,24 +43,9 @@
   padding-block: 6px;
   padding-inline: 8px;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--color-bg);
   color: var(--color-text-primary);
-}
-
-.tp-btn {
-  padding-block: 6px;
-  padding-inline: 12px;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background: var(--color-bg);
-  color: var(--color-text-primary);
-  cursor: pointer;
-}
-.tp-primary {
-  border-color: var(--color-primary);
-  background: var(--color-primary);
-  color: var(--color-on-accent, #fff);
 }
 
 .tp-sr {

@@ -7,27 +7,27 @@
   align-items: center;
   gap: 10px;
   padding: 12px 14px;
-  border: 1px solid var(--color-border, #24324d);
-  border-radius: 10px;
-  background: var(--color-surface, transparent);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg-alt);
 }
 
 /* Task / Phone call as a segmented toggle instead of bare radio buttons. */
 .act-type {
   display: inline-flex;
   padding: 3px;
-  border: 1px solid var(--color-border, #24324d);
-  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
 }
 .act-type-option {
   position: relative;
   display: inline-flex;
   align-items: center;
   padding: 5px 12px;
-  border-radius: 6px;
-  font-size: 12px;
+  border-radius: var(--radius);
+  font-size: var(--text-note);
   font-weight: 600;
-  color: var(--color-text-secondary, #94a3b8);
+  color: var(--color-text-secondary);
   cursor: pointer;
   transition: background .15s ease, color .15s ease;
 }
@@ -38,49 +38,25 @@
   height: 1px;
 }
 .act-type-option:has(input:checked) {
-  background: color-mix(in srgb, var(--color-accent, #5D5CDE) 20%, transparent);
-  color: var(--color-text-primary, #e5eefc);
+  background: color-mix(in srgb, var(--color-accent) 20%, transparent);
+  color: var(--color-text-primary);
 }
 .act-type-option:has(input:focus-visible) {
-  outline: 2px solid var(--color-accent, #5D5CDE);
+  outline: 2px solid var(--color-accent);
   outline-offset: 1px;
 }
 
 .act-input {
   height: 34px;
   padding: 0 10px;
-  border: 1px solid var(--color-border, #24324d);
-  border-radius: 8px;
-  background: var(--color-bg-alt, transparent);
-  color: var(--color-text-primary, inherit);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg-alt);
+  color: var(--color-text-primary);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-label);
 }
 .act-subject { flex: 1 1 220px; min-width: 0; }
-
-.act-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 14px;
-  border: 1px solid var(--color-border, #24324d);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--color-text-secondary, #94a3b8);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.act-btn:disabled { opacity: .4; cursor: not-allowed; }
-.act-btn:focus-visible { outline: 2px solid var(--color-accent, #5D5CDE); outline-offset: 2px; }
-.act-btn-primary {
-  color: #fff;
-  border-color: var(--color-accent, #5D5CDE);
-  background: var(--color-accent, #5D5CDE);
-}
 
 /* ── List: framed like the Communications table ────────────────────── */
 .act-list {
@@ -89,8 +65,8 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--color-border, #24324d);
-  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
   overflow: hidden;
 }
 .act-row {
@@ -99,22 +75,22 @@
   align-items: center;
   gap: 12px;
   padding: 10px 14px;
-  border-bottom: 1px solid var(--color-border, #24324d);
-  font-size: 13px;
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--text-label);
   animation: act-row-in .18s ease-out both;
 }
 .act-row:last-child { border-bottom: 0; }
-.act-kind, .act-status, .act-due { color: var(--color-text-secondary, #94a3b8); font-size: 12px; }
+.act-kind, .act-status, .act-due { color: var(--color-text-secondary); font-size: var(--text-note); }
 .act-subject-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.act-closed .act-subject-text { text-decoration: line-through; color: var(--color-text-secondary, #94a3b8); }
-.act-overdue { box-shadow: inset 3px 0 0 #f87171; }
-.act-overdue .act-due { color: #f87171; }
+.act-closed .act-subject-text { text-decoration: line-through; color: var(--color-text-secondary); }
+.act-overdue { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--color-danger) 60%, transparent); }
+.act-overdue .act-due { color: var(--color-danger); }
 .act-badge { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: 6px; font-weight: 600; }
 
-.act-hint { margin: 0; font-size: 13px; color: var(--color-text-secondary, #94a3b8); }
+.act-hint { margin: 0; font-size: var(--text-label); color: var(--color-text-secondary); }
 /* The empty message sits inside the list frame, centred. */
 .act-list > .act-hint { padding: 28px 14px; text-align: center; }
-.act-error { margin: 0; color: #f87171; font-size: 13px; }
+.act-error { margin: 0; color: var(--color-danger); font-size: var(--text-label); }
 
 @keyframes act-row-in {
   from { opacity: 0; transform: translateY(2px); }
@@ -142,7 +118,7 @@
   align-items: center;
   padding: 0.75rem;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--color-bg-alt);
 }
 

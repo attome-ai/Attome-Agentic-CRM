@@ -1,80 +1,77 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { SdkService, LangService } from '@attome/base';
+import { LangService } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { FirstRunComponent, RegionSetupView, SETUP_URL, countryName, initialCountry } from './first-run.component';
-import { sdkFromApi } from '../../../../testing/sdk-from-api';
+import { pageProviders } from '../../../../testing/page-providers';
+import { FirstRunComponent, type RegionSetupView, SETUP_URL } from './first-run.component';
 
 const VIEW: RegionSetupView = {
-  country: null,
-  pack_available: true,
+  country: null, language: null, calendar: null, pack_available: true,
   countries: [
-    { code: 'AE', name: 'United Arab Emirates', name_ar: 'الإمارات', currency_code: 'AED',
-      time_zone: 'Asia/Dubai', default_date_calendar: 'gregorian', week_start: 'mon' },
-    { code: 'SA', name: 'Saudi Arabia', name_ar: 'السعودية', currency_code: 'SAR',
-      time_zone: 'Asia/Riyadh', default_date_calendar: 'both', week_start: 'sun' },
+    { code: 'AE', name: 'United Arab Emirates', name_ar: 'الإمارات', currency_code: 'AED', time_zone: 'Asia/Dubai', default_date_calendar: 'gregorian', week_start: 'mon' },
+    { code: 'SA', name: 'Saudi Arabia', name_ar: 'السعودية', currency_code: 'SAR', time_zone: 'Asia/Riyadh', default_date_calendar: 'both', week_start: 'sun' },
   ],
 };
+const IN_UAE: RegionSetupView = { ...VIEW, country: 'AE', language: 'en', calendar: 'hijri' };
 
 describe('FirstRunComponent (X12-T3)', () => {
-  function create(view: RegionSetupView = VIEW, lang = 'ar') {
-    const get = vi.fn((_: string) => of(view));
-    const post = vi.fn((_: string, body: { country: string }) =>
-      of({ ...view, country: body.country }));
-    const set = vi.fn(() => Promise.resolve());
-    TestBed.configureTestingModule({
-      imports: [FirstRunComponent],
-      providers: [
-        provideRouter([]),
-        { provide: SdkService, useValue: sdkFromApi({ get, post }) },
-        { provide: LangService, useValue: { translate: (k: string) => k, current: signal(lang), set } },
-      ],
-    });
+  async function open(view: RegionSetupView, sure = true) {
+    const api = { get: vi.fn(() => of(view)), post: vi.fn(() => of(view)) };
+    const confirm = vi.fn(async () => sure);
+    TestBed.configureTestingModule({ providers: [...pageProviders(api), { provide: DialogService, useValue: { confirm } }] });
+    const set = vi.fn(async () => undefined);
+    Object.assign(TestBed.inject(LangService), { set });
     const fixture = TestBed.createComponent(FirstRunComponent);
-    fixture.detectChanges();
-    return { fixture, get, post, set };
+    const page: HTMLElement = fixture.nativeElement;
+    const settle = async (): Promise<void> => { await fixture.whenStable(); fixture.detectChanges(); };
+    await settle();
+    const chosen = (): (string | undefined)[] => ['country', 'language', 'calendar'].map(name => page.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)?.value);
+    const pick = async (selector: string): Promise<void> => { page.querySelector<HTMLInputElement>(`${selector} input`)!.click(); await settle(); };
+    const save = async (): Promise<void> => { page.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await settle(); };
+    return { api, confirm, set, page, chosen, pick, save };
   }
 
-  it('starts on Saudi Arabia, in Arabic, with its default calendar', () => {
-    const { fixture, get } = create();
-    expect(get).toHaveBeenCalledWith(SETUP_URL);
-    const c = fixture.componentInstance;
-    expect(c.country()).toBe('SA');
-    expect(c.language()).toBe('ar');
-    expect(c.calendar()).toBe('both');
-    const root = fixture.nativeElement as HTMLElement;
-    expect(root.querySelector('[data-country="SA"] .fr-name')!.textContent).toContain('السعودية');
+  it('starts on Saudi Arabia, in Arabic, with its own calendar', async () => {
+    const { page, chosen, pick } = await open(VIEW);
+    expect(chosen()).toEqual(['SA', 'ar', 'both']);
+    expect(page.querySelector('[data-country="AE"]')?.textContent).toContain('firstRun.brings United Arab Emirates Dirham Gulf Standard Time Monday');
+    await pick('[data-country="AE"]');
+    expect(chosen()).toEqual(['AE', 'ar', 'gregorian']);
   });
 
-  it('saves the picked country, language and calendar and switches the language', () => {
-    const { fixture, post, set } = create();
-    const root = fixture.nativeElement as HTMLElement;
-    root.querySelector<HTMLInputElement>('[data-country="AE"] input')!.click();
-    root.querySelector<HTMLInputElement>('[data-language="en"] input')!.click();
-    fixture.detectChanges();
-    expect(fixture.componentInstance.calendar()).toBe('gregorian');
-    root.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
-    fixture.detectChanges();
-    expect(post).toHaveBeenCalledWith(SETUP_URL, { country: 'AE', language: 'en', calendar: 'gregorian' });
+  it('sets up the country, and starts the person in its language', async () => {
+    const { api, confirm, set, page, pick, save } = await open(VIEW);
+    await pick('[data-language="en"]');
+    await save();
+    expect(api.post).toHaveBeenCalledWith(SETUP_URL, { country: 'SA', language: 'en', calendar: 'both' });
+    expect(confirm).not.toHaveBeenCalled();
     expect(set).toHaveBeenCalledWith('en');
-    expect(root.querySelector('[data-done]')).not.toBeNull();
+    expect(page.querySelector('[data-done]')?.textContent).toContain('firstRun.done Saudi Arabia');
   });
 
-  it('says so when the regions pack is missing, and offers nothing to save', () => {
-    const { fixture } = create({ country: null, pack_available: false, countries: [] });
-    const root = fixture.nativeElement as HTMLElement;
-    expect(root.querySelector('[data-no-pack]')).not.toBeNull();
-    expect(root.querySelector('button[type="submit"]')).toBeNull();
+  it('opens on what is set, and leaves the person\'s own language alone', async () => {
+    // regression: it always opened on Arabic, so saving again turned an English deployment Arabic.
+    const { api, set, chosen, page, save } = await open(IN_UAE);
+    expect(chosen()).toEqual(['AE', 'en', 'hijri']);
+    expect(page.querySelector('[data-country="AE"] .chip')).not.toBeNull();
+    await save();
+    expect(api.post).toHaveBeenCalledWith(SETUP_URL, { country: 'AE', language: 'en', calendar: 'hijri' });
+    expect(set).not.toHaveBeenCalled();
   });
 
-  it('keeps the deployment country and names countries per language', () => {
-    expect(initialCountry({ ...VIEW, country: 'AE' })).toBe('AE');
-    expect(initialCountry({ ...VIEW, country: 'XX' })).toBe('SA');
-    expect(initialCountry({ country: null, pack_available: true, countries: [] })).toBeNull();
-    expect(countryName(VIEW.countries[1], 'en')).toBe('Saudi Arabia');
-    expect(countryName({ ...VIEW.countries[1], name_ar: null }, 'ar')).toBe('Saudi Arabia');
+  it('asks before the country changes', async () => {
+    const { api, confirm, pick, save } = await open(IN_UAE, false);
+    await pick('[data-country="SA"]');
+    await save();
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'firstRun.ask Saudi Arabia', message: 'firstRun.askText Saudi Riyal' }));
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('says what to do when the countries are not on the server', async () => {
+    const { page } = await open({ ...VIEW, pack_available: false, countries: [] });
+    expect(page.querySelector('base-message')?.textContent).toContain('firstRun.missingText');
+    expect(page.querySelector('form')).toBeNull();
   });
 });

@@ -1,7 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LangService, LiveChannel, UserPreferencesService } from '@attome/base';
+import { LiveChannel } from '@attome/base';
+import { pageProviders } from '../../../../testing/page-providers';
 import { RecordTimelinePanelComponent, TIMELINE_PAGE_SIZE, contactGaps } from './record-timeline-panel.component';
 import { RecordTimelineService, TimelineEntry, timelineSummary } from './record-timeline.service';
 
@@ -45,9 +46,8 @@ describe('RecordTimelinePanelComponent', () => {
     TestBed.configureTestingModule({
       imports: [RecordTimelinePanelComponent],
       providers: [
+        ...pageProviders({}),
         { provide: RecordTimelineService, useValue: { timeline, summary, pinned, pin, unpin, addNote, logActivity } },
-        { provide: LangService, useValue: { translate: (k: string) => k, intlLocale: () => 'en-US' } },
-        { provide: UserPreferencesService, useValue: { timezone: () => null, calendar: () => null, digits: () => null } },
       ],
     });
   });

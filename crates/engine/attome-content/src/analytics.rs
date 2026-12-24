@@ -243,7 +243,7 @@ pub async fn sweep_review_reminders(
             subject: Some("A knowledge article is due for review".to_string()),
             body_html: None,
             body_text: Some(format!("\"{title}\" passed its review-by date.")),
-            route: Some(format!("/content/pages/{page_id}")),
+            route: Some(format!("/xrm/admin/content/pages/{page_id}")),
             variables: std::collections::HashMap::new(),
             priority: "normal".to_string(),
             escalate_after_minutes: None,

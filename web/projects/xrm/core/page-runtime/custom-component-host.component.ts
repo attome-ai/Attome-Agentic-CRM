@@ -100,7 +100,7 @@ export function propertyValue(
   template: `
     <div class="cch-mount" #mount [attr.data-component]="componentId()" [hidden]="failed()"></div>
     @if (failed()) {
-      <p class="pn-error" role="alert" data-component-error>{{ 'pageRuntime.componentFailed' | translate }}</p>
+      <p class="notice" data-tone="danger" role="alert" data-component-error><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ 'pageRuntime.componentFailed' | translate }}</p>
     }
   `,
   styles: [`:host { display: block; } .cch-mount { display: block; }`],

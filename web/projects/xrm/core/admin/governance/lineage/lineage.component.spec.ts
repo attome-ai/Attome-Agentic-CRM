@@ -1,3 +1,4 @@
+import { pageProviders } from '../../../../testing/page-providers';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
@@ -181,7 +182,7 @@ describe('ImpactPanelComponent (L5-T7)', () => {
     impact = vi.fn(() => of(report));
     TestBed.configureTestingModule({
       imports: [ImpactPanelComponent],
-      providers: [{ provide: LineageService, useValue: { impact } }, { provide: LangService, useValue: lang(false) }],
+      providers: [...pageProviders({}), { provide: LineageService, useValue: { impact } }],
     });
     const fixture = TestBed.createComponent(ImpactPanelComponent);
     fixture.componentRef.setInput('entity', 'contact');

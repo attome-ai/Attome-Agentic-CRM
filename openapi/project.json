@@ -761,7 +761,7 @@
           "project"
         ],
         "summary": "Submit a timesheet",
-        "description": "Moves the owner's timesheet from draft to submitted for review; no approval gate applies to one's\nown submission. Audited.",
+        "description": "Moves the owner's timesheet to submitted for review, from draft or after it was sent back; no\napproval gate applies to one's own submission. Audited.",
         "operationId": "submit_timesheet",
         "parameters": [
           {
@@ -817,7 +817,7 @@
             }
           },
           "409": {
-            "description": "Not in draft status",
+            "description": "Neither a draft nor sent back",
             "content": {
               "application/json": {
                 "schema": {
@@ -1435,7 +1435,7 @@
           {
             "name": "from",
             "in": "query",
-            "description": "From this time (inclusive).",
+            "description": "The first day.",
             "required": true,
             "schema": {
               "type": "string",
@@ -1445,7 +1445,7 @@
           {
             "name": "to",
             "in": "query",
-            "description": "Up to this time (exclusive).",
+            "description": "The last day, itself included.",
             "required": true,
             "schema": {
               "type": "string",
@@ -2022,6 +2022,7 @@
               "description": "One row of `GET /api/v1/resources/capacity` — a single resource's\ncapacity/demand picture over the requested `[from, to]` period (M72).\nSee `capacity.rs`'s module doc for the exact arithmetic behind each\nfield — in short: `capacity_hours` is the platform's default business\ncalendar over the period, net of approved leave; `allocated_hours` is\n`resource_allocation.allocation_percent` prorated by date overlap;\n`actual_hours` is `project_time_entry.hours`, unrelated to either.",
               "required": [
                 "resource_id",
+                "resource_name",
                 "capacity_hours",
                 "allocated_hours",
                 "actual_hours",
@@ -2053,11 +2054,8 @@
                   "format": "uuid"
                 },
                 "resource_name": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "description": "`user_account.user_name` — `None` for a legacy row with no\nusername set, same optionality the column itself carries."
+                  "type": "string",
+                  "description": "What the person is called; their email address when the account has no\nname."
                 },
                 "utilization_pct": {
                   "type": "number",

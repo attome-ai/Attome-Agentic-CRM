@@ -152,8 +152,8 @@ async fn decide_as(
 
 /// Submit a timesheet
 ///
-/// Moves the owner's timesheet from draft to submitted for review; no approval gate applies to one's
-/// own submission. Audited.
+/// Moves the owner's timesheet to submitted for review, from draft or after it was sent back; no
+/// approval gate applies to one's own submission. Audited.
 #[utoipa::path(
     post,
     path = "/api/v1/project/timesheet/{id}/submit",
@@ -164,7 +164,7 @@ async fn decide_as(
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
         (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
         (status = 404, description = "No such timesheet, or not visible to this caller", body = ErrorResponse),
-        (status = 409, description = "Not in draft status", body = ErrorResponse),
+        (status = 409, description = "Neither a draft nor sent back", body = ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
     extensions(("x-audit" = json!(attome_audit::security::x_audit(&[
@@ -177,6 +177,14 @@ async fn submit_timesheet(
     Path(timesheet_id): Path<Uuid>,
 ) -> Result<Json<TimesheetDecisionResponse>, AppError> {
     authorize_timesheet_access(&state, &ctx, timesheet_id).await?;
+    // The state model lets a rejected week go on as a draft only, so handing
+    // it in again is the two steps its owner would otherwise take.
+    let current = load_timesheet(&state, timesheet_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if current.status == "rejected" {
+        decide_as(&state, &ctx, timesheet_id, "rejected", "draft").await?;
+    }
     let response = decide_as(&state, &ctx, timesheet_id, "draft", "submitted").await?;
     Ok(Json(response))
 }

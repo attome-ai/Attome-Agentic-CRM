@@ -64,7 +64,7 @@ const MAX_BATCHES: usize = 10;
 const MAX_ATTEMPTS: i16 = 5;
 
 /// Where the pending-actions list lives in the app.
-const PENDING_ROUTE: &str = "/ai/pending-actions";
+const PENDING_ROUTE: &str = "/xrm/ai/pending-actions";
 
 /// Removes [`UNDO_WINDOW_ARG`] from an action's arguments: the cleaned
 /// arguments, and the window asked for. A value that is not a whole number

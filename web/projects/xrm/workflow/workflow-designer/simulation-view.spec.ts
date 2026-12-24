@@ -1,11 +1,10 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LangService } from '@attome/base';
 import { AdminService } from '@attome/xrm/core/admin/data';
 import { GraphCanvasComponent, edgeKey, type GraphDoc, type GraphDocNode } from '@attome/xrm/canvas';
 
+import { pageProviders } from '../../testing/page-providers';
 import {
   type FlowCoverage, type SimulateNodeTrace, type SimulateResponse, WorkflowAdminService,
 } from '../services/workflow-admin.service';
@@ -53,10 +52,9 @@ function setup(simulate: () => unknown = () => of(RUN), coverage: () => unknown 
   TestBed.configureTestingModule({
     imports: [WorkflowDesignerComponent],
     providers: [
-      provideRouter([]),
+      ...pageProviders({}),
       { provide: WorkflowAdminService, useValue: svc },
       { provide: AdminService, useValue: { listEntities: vi.fn(() => of([])) } },
-      { provide: LangService, useValue: { current: () => 'en', translate: (key: string) => key } },
     ],
   });
   const fixture = TestBed.createComponent(WorkflowDesignerComponent);
@@ -177,6 +175,6 @@ describe('the designer', () => {
   it('shows the server\'s message when the run is refused', () => {
     const { el, click } = setup(() => throwError(() => ({ message: 'no permission' })));
     click('wd-simulate');
-    expect(el.querySelector('[data-testid="wd-save-error"]')?.textContent).toContain('no permission');
+    expect(el.querySelector('[data-testid="wd-save-error"]')?.textContent).toContain('words for the error');
   });
 });

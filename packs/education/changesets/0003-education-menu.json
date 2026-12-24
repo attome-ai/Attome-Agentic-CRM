@@ -1,0 +1,128 @@
+{
+  "author": "packs",
+  "checksum": "sha256:cf77d10a6bcb4eb50438c15e230ab3a69c47c6fb7572804fb0be477b71b0460d",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: names read like the rest of the menu.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-88d8-74bb-8ca1-19646b89000f",
+  "layer": "product",
+  "name": "education-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 1,
+          "entity": null,
+          "icon": "las la-file-alt",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Education",
+            "Student applications"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/edu_application/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Education/Student applications"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 5,
+          "entity": null,
+          "icon": "las la-money-bill",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Education",
+            "Fee plans"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/edu_fee_plan/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Education/Fee plans"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 6,
+          "entity": null,
+          "icon": "las la-bell",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Education",
+            "Success alerts"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/edu_success_alert/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "path": "Education/Success alerts"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 4,
+      "target": {
+        "path": "Education/Applications"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 5,
+      "target": {
+        "path": "Education/Fee Plans"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 6,
+      "target": {
+        "path": "Education/Success Alerts"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "education",
+  "seq": 3,
+  "title": "Pack: its pages in the new menu"
+}

@@ -1,6 +1,5 @@
-// Metadata layers (roadmap Y11-T15): where an entity's or a field's settings
-// come from, resetting a customisation, and resolving upgrade conflicts,
-// against `/api/v1/admin/metadata/*`.
+// Y11-T15: where a record type's or a field's settings come from, and what an
+// update changed that had been changed here too, against
+// `/api/v1/admin/metadata/*`.
 export { LayerStackComponent } from './layer-stack.component';
-export { MetadataConflictsComponent, PROPOSE_CONFLICT_ACTION } from './conflicts.component';
-export * from './metadata-layers.model';
+export { MetadataConflictsComponent } from './conflicts.component';

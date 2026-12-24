@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { LangService } from '@attome/base';
+import { LangService, SdkService } from '@attome/base';
 import { DuplicatesService, MergePreview } from '@attome/xrm/core/admin/data';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -37,6 +37,7 @@ describe('MergeDialogComponent (A15-T10)', () => {
       providers: [
         { provide: EntityService, useValue: { getSchema: () => of(schema), get: (_: string, id: string) => of(records[id]) } },
         { provide: DuplicatesService, useValue: { mergePreview, mergeRecords } },
+        { provide: SdkService, useValue: { post: () => of({ names: [{ entity: 'contact', id: 'a', name: 'Mona' }], types: { note: { name: 'Note', given_name: 'Note' } } }) } },
         {
           provide: LangService,
           useValue: {
@@ -57,8 +58,12 @@ describe('MergeDialogComponent (A15-T10)', () => {
     return { fixture, dialog: fixture.componentInstance, el: fixture.nativeElement as HTMLElement, mergePreview, mergeRecords };
   }
 
-  it('shows preview counts before confirm', () => {
-    const { el, mergeRecords } = setUp();
+  it('shows preview counts, by record type, before confirm', async () => {
+    const { el, fixture, mergeRecords } = setUp();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(el.querySelector('[data-merge-moved]')?.textContent).toContain('Note (3)');
+    });
     expect(el.querySelector('[data-merge-moved]')?.textContent).toContain('"count":5');
     expect(el.querySelector('[data-merge-flows]')?.textContent).toContain('Welcome flow');
     expect(el.querySelector('[data-merge-confirm]')).not.toBeNull();

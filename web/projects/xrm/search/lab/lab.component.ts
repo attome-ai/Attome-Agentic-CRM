@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { TranslatePipe } from '@attome/base';
+import { ApiError, LangService, TranslatePipe } from '@attome/base';
 import {
   SearchHit,
   SearchResponse,
@@ -124,6 +124,7 @@ interface Card extends Feature {
   templateUrl: './lab.component.html',
 })
 export class SearchLabComponent {
+  private readonly lang = inject(LangService);
   private readonly service = inject(SearchService);
   private nextId = 1;
 
@@ -410,8 +411,6 @@ export class SearchLabComponent {
   }
 
   private describe(err: unknown): string {
-    const e = err as { status?: number; error?: { message?: string }; message?: string };
-    const status = e?.status ? `${e.status} ` : '';
-    return `${status}${e?.error?.message ?? e?.message ?? 'request failed'}`;
+    return this.lang.errorText(err as ApiError);
   }
 }

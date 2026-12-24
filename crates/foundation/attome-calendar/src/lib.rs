@@ -76,6 +76,7 @@
 //! features themselves.
 
 pub mod availability;
+pub mod gregorian;
 pub mod hijri;
 pub mod recurrence;
 pub mod rrule;

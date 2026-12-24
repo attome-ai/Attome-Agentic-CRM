@@ -176,6 +176,13 @@ export class FavouritesService {
     this.add({ kind: 'record', entity, ref: recordId, label, pinned: false });
   }
 
+  /** Keeps the open page: the record when it is a record's form, else the page under `title`. */
+  addPage(url: string, title: string): void {
+    const record = recordFromUrl(url);
+    if (!record) this.add({ kind: 'page', entity: null, ref: url, label: title || url, pinned: false });
+    else if (!this.listWithRecord(record.entity, record.record_id)) this.toggleRecord(record.entity, record.record_id, title || null);
+  }
+
   /** Adds an item to the person's first own list, creating it when there is none. */
   add(item: FavouriteItemInput): void {
     const own = this.lists().find(l => !l.team_id);

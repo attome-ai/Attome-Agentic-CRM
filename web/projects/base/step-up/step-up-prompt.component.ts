@@ -51,9 +51,9 @@ export const KNOWN_OPERATIONS = ['identity_link', 'api_key_create'] as const;
           <p id="attome-step-up-intro" class="attome-step-up-message">{{ intro() }}</p>
 
           @if (s.enrollmentRequired) {
-            <p class="attome-step-up-notice" role="status">{{ 'stepUp.enrollmentRequired' | translate }}</p>
+            <p class="notice" data-tone="warning" role="status">{{ 'stepUp.enrollmentRequired' | translate }}</p>
             <div class="attome-step-up-actions">
-              <button #closeBtn type="button" class="attome-step-up-btn attome-step-up-btn-secondary" (click)="cancel()">
+              <button #closeBtn type="button" class="btn" (click)="cancel()">
                 {{ 'stepUp.close' | translate }}
               </button>
             </div>
@@ -62,9 +62,9 @@ export const KNOWN_OPERATIONS = ['identity_link', 'api_key_create'] as const;
               <form class="attome-step-up-form" (submit)="$event.preventDefault(); submit()">
                 @if (s.localFactors.length > 1) {
                   <fieldset class="attome-step-up-factors" [disabled]="s.busy">
-                    <legend class="attome-step-up-label">{{ 'stepUp.chooseFactor' | translate }}</legend>
+                    <legend class="field-label">{{ 'stepUp.chooseFactor' | translate }}</legend>
                     @for (f of s.localFactors; track f) {
-                      <label class="attome-step-up-factor">
+                      <label>
                         <input
                           type="radio"
                           name="attome-step-up-factor"
@@ -78,7 +78,7 @@ export const KNOWN_OPERATIONS = ['identity_link', 'api_key_create'] as const;
                   </fieldset>
                 }
 
-                <label class="attome-step-up-label" for="attome-step-up-credential">
+                <label for="attome-step-up-credential">
                   {{ 'stepUp.factor.' + factor() | translate }}
                 </label>
                 <!-- One input: a password is masked; TOTP and recovery codes are
@@ -98,16 +98,16 @@ export const KNOWN_OPERATIONS = ['identity_link', 'api_key_create'] as const;
                 />
 
                 @if (s.error) {
-                  <p class="attome-step-up-error" role="alert">{{ s.error | translate }}</p>
+                  <p class="error-msg" role="alert">{{ s.error | translate }}</p>
                 }
 
                 <div class="attome-step-up-actions">
-                  <button type="button" class="attome-step-up-btn attome-step-up-btn-secondary" (click)="cancel()">
+                  <button type="button" class="btn" (click)="cancel()">
                     {{ 'stepUp.cancel' | translate }}
                   </button>
                   <button
                     type="submit"
-                    class="attome-step-up-btn attome-step-up-btn-primary"
+                    class="btn-primary"
                     [disabled]="s.busy || credential().length === 0"
                   >
                     {{ (s.busy ? 'stepUp.verifying' : 'stepUp.verify') | translate }}
@@ -127,7 +127,7 @@ export const KNOWN_OPERATIONS = ['identity_link', 'api_key_create'] as const;
                   @for (p of s.providers; track p.protocol + ':' + p.key) {
                     <button
                       type="button"
-                      class="attome-step-up-btn attome-step-up-btn-secondary attome-step-up-provider"
+                      class="btn"
                       [disabled]="s.busy"
                       (click)="startFederated(p)"
                     >
@@ -136,14 +136,14 @@ export const KNOWN_OPERATIONS = ['identity_link', 'api_key_create'] as const;
                   }
                 }
                 @if (s.error && s.localFactors.length === 0) {
-                  <p class="attome-step-up-error" role="alert">{{ s.error | translate }}</p>
+                  <p class="error-msg" role="alert">{{ s.error | translate }}</p>
                 }
               </div>
               @if (s.passkey) {
                 <div class="attome-step-up-passkey">
                   <button
                     type="button"
-                    class="attome-step-up-btn attome-step-up-btn-secondary"
+                    class="btn"
                     data-testid="step-up-passkey"
                     [disabled]="s.busy"
                     (click)="usePasskey()"
@@ -151,13 +151,13 @@ export const KNOWN_OPERATIONS = ['identity_link', 'api_key_create'] as const;
                     {{ 'stepUp.usePasskey' | translate }}
                   </button>
                   @if (s.error && s.localFactors.length === 0 && !s.federated) {
-                    <p class="attome-step-up-error" role="alert">{{ s.error | translate }}</p>
+                    <p class="error-msg" role="alert">{{ s.error | translate }}</p>
                   }
                 </div>
               }
               @if (s.localFactors.length === 0) {
                 <div class="attome-step-up-actions">
-                  <button type="button" class="attome-step-up-btn attome-step-up-btn-secondary" (click)="cancel()">
+                  <button type="button" class="btn" (click)="cancel()">
                     {{ 'stepUp.cancel' | translate }}
                   </button>
                 </div>
@@ -170,40 +170,33 @@ export const KNOWN_OPERATIONS = ['identity_link', 'api_key_create'] as const;
   `,
   styles: [`
     .attome-step-up-backdrop {
-      position: fixed; inset: 0; z-index: 10060; background: rgba(0,0,0,.72);
-      display: flex; align-items: center; justify-content: center; padding: 20px;
+      position: fixed;
+      inset: 0;
+      z-index: 10060;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      background: var(--color-overlay);
     }
-    /* NGB-3.4 — theme tokens, with the previous literals as fallbacks. */
     .attome-step-up-card {
-      width: 100%; max-width: 420px; box-sizing: border-box;
-      background: var(--color-bg-alt, #121829); color: var(--color-text-primary, #f1f5f9);
-      border: 1px solid var(--color-border, rgba(255,255,255,.12)); border-radius: 14px; padding: 22px 24px 20px;
+      display: grid;
+      gap: .75rem;
+      inline-size: 100%;
+      max-inline-size: 26rem;
+      padding: 1.25rem;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-card);
+      background: var(--color-bg-alt);
+      color: var(--color-text-primary);
+      box-shadow: var(--shadow-pop);
     }
-    /* NGB-3.2 — the card's entrance is decoration; honour reduced motion. */
-    @media (prefers-reduced-motion: reduce) {
-      .attome-step-up-card { animation: none; }
-      .attome-step-up-btn { transition: none; }
-    }
-    .attome-step-up-title { font-size: 16px; font-weight: 600; margin: 0 0 6px; color: var(--color-text-primary, #f8fafc); }
-    .attome-step-up-message { font-size: 13px; color: var(--color-text-secondary, #94a3b8); margin: 0 0 14px; }
-    .attome-step-up-notice { font-size: 13px; color: #fde68a; margin: 0 0 16px; }
-    .attome-step-up-form, .attome-step-up-federated { display: flex; flex-direction: column; gap: 8px; }
-    .attome-step-up-federated { margin-top: 12px; }
-    .attome-step-up-passkey { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
-    .attome-step-up-factors { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 12px; }
-    .attome-step-up-factor, .attome-step-up-label { font-size: 13px; color: var(--color-text-secondary, #cbd5e1); }
-    .attome-step-up-input {
-      box-sizing: border-box; width: 100%; padding: 10px 14px; font-size: 14px;
-      color: var(--color-text-primary, #f8fafc);
-      background: var(--color-bg, #0f172a); border: 1px solid var(--color-border, rgba(255,255,255,.14));
-      border-radius: 8px;
-    }
-    .attome-step-up-error { font-size: 12px; color: #f87171; margin: 0; }
-    .attome-step-up-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; }
-    .attome-step-up-btn { padding: 8px 16px; font-size: 13px; border-radius: 7px; border: 0; cursor: pointer; }
-    .attome-step-up-btn:disabled { opacity: .45; cursor: not-allowed; }
-    .attome-step-up-btn-secondary { background: rgba(255,255,255,.1); color: var(--color-text-secondary, #cbd5e1); }
-    .attome-step-up-btn-primary { background: var(--color-accent, #5D5CDE); color: #fff; }
+    .attome-step-up-title { font-size: var(--text-section); line-height: 1.5rem; font-weight: 600; }
+    .attome-step-up-message { color: var(--color-text-secondary); }
+    .attome-step-up-form, .attome-step-up-federated, .attome-step-up-passkey { display: grid; gap: .5rem; }
+    .attome-step-up-factors { display: flex; flex-wrap: wrap; gap: .75rem; padding: 0; border: 0; }
+    .attome-step-up-input { inline-size: 100%; }
+    .attome-step-up-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-block-start: .5rem; }
   `],
 })
 export class StepUpPromptComponent {

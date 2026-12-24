@@ -1,3 +1,5 @@
+import { countryChoices } from '@attome/base';
+
 import { humanise } from './setting-names';
 
 /** What a word in a setting names, so it is picked by name and not typed. */
@@ -193,17 +195,6 @@ const LOCALES = [
   'en-US', 'en-GB', 'en-AE', 'en', 'fr-FR', 'de-DE', 'es-ES', 'tr-TR', 'ur-PK', 'hi-IN',
 ];
 
-function countryCodes(): string[] {
-  const names = new Intl.DisplayNames('en', { type: 'region', fallback: 'none' });
-  const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
-  const notCountries = new Set(['EU', 'EZ', 'UN', 'QO', 'XA', 'XB', 'ZZ', 'AC', 'CP', 'DG', 'EA', 'IC', 'TA', 'CQ']);
-  return letters.flatMap(a => letters.map(b => a + b)).filter(c => {
-    if (notCountries.has(c) || !names.of(c)) return false;
-    // A retired code (DD, SU, YU) canonicalises to today's country.
-    return new Intl.Locale(`und-${c}`).region === c && Intl.getCanonicalLocales(`und-${c}`)[0] === `und-${c}`;
-  });
-}
-
 /** The choices for `of`, named in `lang` and sorted by name (`entity` comes from the server). */
 export function wordChoices(of: Exclude<WordOf, 'entity'>, lang: string): { value: string; label: string }[] {
   if (of === 'action') return EMAIL_ACTIONS.map(value => ({ value, label: valueName(value, lang) }));
@@ -211,9 +202,9 @@ export function wordChoices(of: Exclude<WordOf, 'entity'>, lang: string): { valu
   if (of === 'timezone') {
     return Intl.supportedValuesOf('timeZone').map(value => ({ value, label: value.replace(/_/g, ' ') }));
   }
-  const type = of === 'country' ? 'region' : of === 'currency' ? 'currency' : 'language';
-  const names = new Intl.DisplayNames(lang, { type });
-  const values = of === 'country' ? countryCodes() : of === 'currency' ? Intl.supportedValuesOf('currency') : LOCALES;
+  if (of === 'country') return countryChoices(lang);
+  const names = new Intl.DisplayNames(lang, { type: of === 'currency' ? 'currency' : 'language' });
+  const values = of === 'currency' ? Intl.supportedValuesOf('currency') : LOCALES;
   const named = values.map(value => ({ value, label: names.of(value) ?? value }));
   return of === 'locale' ? named : named.sort((a, b) => a.label.localeCompare(b.label, lang));
 }

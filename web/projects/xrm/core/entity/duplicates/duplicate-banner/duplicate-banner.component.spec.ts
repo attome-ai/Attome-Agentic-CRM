@@ -1,13 +1,15 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { LangService } from '@attome/base';
+import { LangService, SdkService } from '@attome/base';
 import { DuplicatesService } from '@attome/xrm/core/admin/data';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DuplicateBannerComponent } from './duplicate-banner.component';
 import { DuplicateNotice, duplicateWarningsOf } from '@attome/xrm/core/entity/data';
+
+const MATCH = '0198c0de-0000-7000-8000-000000000001';
 
 describe('DuplicateBannerComponent (A15-T4/T10)', () => {
   function setUp(notice: DuplicateNotice | null) {
@@ -16,6 +18,7 @@ describe('DuplicateBannerComponent (A15-T4/T10)', () => {
       providers: [
         provideRouter([]),
         { provide: DuplicatesService, useValue: { candidatesForRecord: vi.fn(() => of([])) } },
+        { provide: SdkService, useValue: { post: () => of({ names: [{ entity: 'contact', id: MATCH, name: 'Mona' }], types: {} }) } },
         {
           provide: LangService,
           useValue: {
@@ -34,7 +37,18 @@ describe('DuplicateBannerComponent (A15-T4/T10)', () => {
     return { fixture, el: fixture.nativeElement as HTMLElement };
   }
 
-  const match = { record_id: 'r1', rule_id: 'm1', rule_name: 'Phone', score: 0.92 };
+  const match = { record_id: MATCH, rule_id: 'm1', rule_name: 'Phone', score: 0.92 };
+
+  it('names the record it looks like, never by its id', async () => {
+    const { fixture, el } = setUp({ refused: true, action: 'block', matches: [match], hidden: 0 });
+    const link = await vi.waitFor(() => {
+      fixture.detectChanges();
+      const found = el.querySelector('[data-duplicate-notice] li a');
+      expect(found?.textContent?.trim()).toBe('Mona');
+      return found;
+    });
+    expect(el.textContent).not.toContain(MATCH);
+  });
 
   it('shows hidden-count message', () => {
     const { el } = setUp({ refused: true, action: 'block', matches: [match], hidden: 2 });

@@ -5,6 +5,7 @@ import { ActivatedRoute, UrlSegment } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { EntityRouteRegistry } from '@attome/xrm/core/entity/data';
+import { pageProviders } from '../../../testing/page-providers';
 
 import { EntityRouterComponent } from './entity-router.component';
 import { RuntimeFormSwitch } from './runtime-form-switch';
@@ -40,6 +41,7 @@ describe('EntityRouterComponent form pages', () => {
     TestBed.configureTestingModule({
       imports: [EntityRouterComponent],
       providers: [
+        ...pageProviders({}),
         { provide: ActivatedRoute, useValue: { url, queryParams } },
         {
           provide: RuntimeFormSwitch,
@@ -81,6 +83,18 @@ describe('EntityRouterComponent form pages', () => {
     const fixture = await open('account', 'a1');
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('own form');
     expect(created).toEqual([]);
+  });
+
+  // regression: `/xrm/entity/{type}/{id}` and addresses that name no records loaded for ever.
+  it('opens a record by its id in the address, and says so when an address leads nowhere', async () => {
+    const id = '01980000-0000-7000-8000-000000000001';
+    url.next(['entity', 'job', id].map(path => new UrlSegment(path, {})));
+    const fixture = TestBed.createComponent(EntityRouterComponent);
+    await fixture.whenStable();
+    expect(created).toEqual([`job:${id}:default`]);
+    url.next(['somewhere', 'else'].map(path => new UrlSegment(path, {})));
+    await fixture.whenStable();
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="page-not-found"]')).not.toBeNull();
   });
 
   it('starts a new form for another entity and for another record', async () => {

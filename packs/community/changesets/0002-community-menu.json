@@ -1,0 +1,140 @@
+{
+  "author": "packs",
+  "checksum": "sha256:9953781be14b836c82a1d7b329c06eba8c544b74833253e658e7654b8c7e0132",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: the community is in Service.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-59f8-7082-88a4-52de83fd2ea6",
+  "layer": "product",
+  "name": "community-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 10,
+          "entity": null,
+          "icon": "las la-folder",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Service",
+            "Community",
+            "Forum categories"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/forum_category/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Service/Community/Forum categories"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 20,
+          "entity": null,
+          "icon": "las la-comments",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Service",
+            "Community",
+            "Threads"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/forum_thread/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Service/Community/Threads"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 30,
+          "entity": null,
+          "icon": "las la-shield-alt",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Service",
+            "Community",
+            "Posts"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/forum_post/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "path": "Service/Community/Posts"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 40,
+          "entity": null,
+          "icon": "las la-flag",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Service",
+            "Community",
+            "Ideas"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/forum_idea/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "path": "Service/Community/Ideas"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 5,
+      "target": {
+        "path": "Community"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "community",
+  "seq": 2,
+  "title": "Pack: its pages in the new menu"
+}

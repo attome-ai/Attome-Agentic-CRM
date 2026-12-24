@@ -1,12 +1,12 @@
-<section class="cp">
-  <h2>{{ 'callPage.title' | translate }}</h2>
+<section class="page-stack cp">
+  <base-page-header [heading]="'callPage.title' | translate" />
 
   @if (error(); as message) {
-    <p class="error-msg" role="alert">{{ message }}</p>
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
   }
 
   @if (loading()) {
-    <p class="cp-muted">{{ 'callPage.loading' | translate }}</p>
+    <base-message kind="loading" />
   } @else if (page(); as p) {
     <div class="cp-player">
       @if (audioUrl(); as url) {
@@ -35,7 +35,7 @@
 
     <div class="cp-columns">
       <section class="cp-transcript">
-        <h3>{{ 'callPage.transcript' | translate }}</h3>
+        <h2>{{ 'callPage.transcript' | translate }}</h2>
         @for (s of p.transcript; track $index) {
           <p class="cp-line" dir="auto" data-testid="segment">
             <button type="button" class="btn-text cp-at" (click)="seek(s.start_ms)">{{ clock(s.start_ms) }}</button>
@@ -43,14 +43,14 @@
             {{ s.text }}
           </p>
         } @empty {
-          <p class="cp-muted">{{ 'callPage.noTranscript' | translate }}</p>
+          <p class="muted">{{ 'callPage.noTranscript' | translate }}</p>
         }
       </section>
 
       <aside class="cp-side">
         @if (talkRows().length > 0) {
           <section class="cp-talk" data-testid="talk">
-            <h3>{{ 'callPage.talk' | translate }}</h3>
+            <h2>{{ 'callPage.talk' | translate }}</h2>
             <p class="cp-muted">{{ 'callPage.coachingAid' | translate }}</p>
             <dl>
               @for (row of talkRows(); track row[0]) {
@@ -62,7 +62,7 @@
         }
 
         <section class="cp-scorecard">
-          <h3>{{ 'callPage.scorecard' | translate }}</h3>
+          <h2>{{ 'callPage.scorecard' | translate }}</h2>
           @for (a of p.scorecard; track a.id) {
             <div class="cp-answer">
               <span>{{ a.question_key }}</span>
@@ -79,7 +79,7 @@
         </section>
 
         <section class="cp-comments">
-          <h3>{{ 'callPage.comments' | translate }}</h3>
+          <h2>{{ 'callPage.comments' | translate }}</h2>
           <textarea [value]="note()" (input)="onNote($event)" [attr.aria-label]="'callPage.commentLabel' | translate"></textarea>
           <button type="button" class="btn-primary" (click)="postComment()">{{ 'callPage.comment' | translate }}</button>
           @if (posted()) {

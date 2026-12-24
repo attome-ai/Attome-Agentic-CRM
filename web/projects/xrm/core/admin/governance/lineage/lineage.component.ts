@@ -5,6 +5,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { LangService, TranslatePipe } from '@attome/base';
+import { PageHeaderComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import {
   LINEAGE_KINDS, LINEAGE_MAX_DEPTH, LineageService,
@@ -28,16 +29,11 @@ import { walkTarget } from './lineage-layout';
   selector: 'xrm-lineage',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe, GovernanceNavComponent, LineageGraphComponent, CleanupListComponent],
-  styleUrls: ['../../../../styles/admin-page.css', '../governance.css', './lineage.component.css'],
+  imports: [CleanupListComponent, FormsModule, GovernanceNavComponent, LineageGraphComponent, PageHeaderComponent, TranslatePipe],
+  styleUrls: ['../governance.css', './lineage.component.css'],
   template: `
     <xrm-governance-nav />
-    <div class="page-header">
-      <div>
-        <h2>{{ 'governance.lineage.title' | translate }}</h2>
-        <p class="subtitle">{{ 'governance.lineage.subtitle' | translate }}</p>
-      </div>
-    </div>
+    <base-page-header [heading]="'governance.lineage.title' | translate" [lead]="'governance.lineage.subtitle' | translate" />
 
     <form class="gov-filters ln-form" (ngSubmit)="walk()">
       <label>{{ 'governance.lineage.kind' | translate }}
@@ -86,11 +82,11 @@ import { walkTarget } from './lineage-layout';
       <p class="hint">{{ 'governance.lineage.compareNeedsVersion' | translate }}</p>
     }
 
-    @if (error(); as e) { <p class="error-msg" role="alert">{{ e }}</p> }
+    @if (error(); as e) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ e }}</p> }
 
     @if (graph(); as g) {
       <section class="card" aria-labelledby="ln-graph-title">
-        <h3 id="ln-graph-title">{{ walked() }}</h3>
+        <h2 id="ln-graph-title">{{ walked() }}</h2>
         @if (g.hidden > 0) { <p class="hint">{{ 'governance.lineage.hidden' | translate: { count: g.hidden } }}</p> }
         @if (g.truncated) { <p class="hint" role="status">{{ 'governance.lineage.truncated' | translate }}</p> }
         <p class="ln-legend">
@@ -105,14 +101,14 @@ import { walkTarget } from './lineage-layout';
 
     @if (comparison(); as c) {
       <section class="card" aria-labelledby="ln-compare-title" data-lineage-comparison>
-        <h3 id="ln-compare-title">{{ 'governance.lineage.compareTitle' | translate: { from: c.from, to: c.to } }}</h3>
-        <h4>{{ 'governance.lineage.added' | translate }} <span class="count">{{ c.added.length }}</span></h4>
+        <h2 id="ln-compare-title">{{ 'governance.lineage.compareTitle' | translate: { from: c.from, to: c.to } }}</h2>
+        <h3>{{ 'governance.lineage.added' | translate }} <span class="count">{{ c.added.length }}</span></h3>
         <ul class="lc-list">
           @for (e of c.added; track e.from + e.to + e.edge_kind) {
             <li class="cell-mono" dir="ltr">{{ e.from }} → {{ e.to }} ({{ e.edge_kind }})</li>
           }
         </ul>
-        <h4>{{ 'governance.lineage.removed' | translate }} <span class="count">{{ c.removed.length }}</span></h4>
+        <h3>{{ 'governance.lineage.removed' | translate }} <span class="count">{{ c.removed.length }}</span></h3>
         <ul class="lc-list">
           @for (e of c.removed; track e.from + e.to + e.edge_kind) {
             <li class="cell-mono lc-gone" dir="ltr">{{ e.from }} → {{ e.to }} ({{ e.edge_kind }})</li>
@@ -191,14 +187,14 @@ export class LineageComponent implements OnInit {
           this.walked.set(`${kind}:${ref}`);
           this.loading.set(false);
         },
-        error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+        error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
       });
     const from = this.compareFrom();
     const to = this.version();
     if (from !== null && to !== null) {
       this.svc.compare(from, to).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: c => this.comparison.set(c),
-        error: (e: ApiError) => this.error.set(e.message),
+        error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
       });
     } else {
       this.comparison.set(null);

@@ -30,7 +30,7 @@
   inline-size: 100%;
   padding: 8px 10px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: transparent;
   color: var(--color-text-primary);
   text-align: start;
@@ -48,7 +48,7 @@
 }
 
 .dc-entity__name { font-weight: 600; }
-.dc-entity__meta { font-size: 12px; color: var(--color-text-secondary); }
+.dc-entity__meta { font-size: var(--text-note); color: var(--color-text-secondary); }
 
 .dc-detail h4 {
   margin-block-start: 20px;
@@ -59,18 +59,18 @@
   grid-template-columns: max-content 1fr;
   gap: 6px 16px;
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: var(--text-label);
 }
 
 .dc-facts dt { color: var(--color-text-secondary); }
 .dc-facts dd { margin: 0; color: var(--color-text-primary); }
 
 .dc-glossary dt { font-weight: 600; margin-block-start: 8px; }
-.dc-glossary dd { margin: 2px 0 0; color: var(--color-text-secondary); font-size: 13px; }
+.dc-glossary dd { margin: 2px 0 0; color: var(--color-text-secondary); font-size: var(--text-label); }
 
 /* L4-T6: the catalogue's views. */
 .gov-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-block-end: 12px; }
 .gov-tabs .active {
-  border-color: var(--color-accent, #14b8a6);
-  color: var(--color-text-primary, #e5eefc);
+  border-color: var(--color-accent);
+  color: var(--color-text-primary);
 }

@@ -1,17 +1,18 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
-import { LangService, SdkService, TranslatePipe } from '@attome/base';
-import {
-  EngineFormBase, FieldInputComponent, XrmBaseFormComponent, XrmTabDirective, recordTabDefs,
-} from '@attome/xrm/core/entity';
+import { ApiError, SdkService } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
+import { EngineFormBase, XrmBaseFormComponent, XrmTabDirective, recordTabDefs } from '@attome/xrm/core/entity';
 import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import type { FieldSchema } from '@attome/xrm';
 
 import {
   CHANGE_DEBOUNCE_MS, FormHookAnswer, FormHookEvent, FormPlanShape, LaidOutTab, PlanSection,
-  defaultPlan, gridClass, isLabelKey, layOut, rejectionText, sectionShown,
+  defaultPlan, labelIn, layOut, rejectionText, sectionShown,
 } from './plan';
+import type { Labelled } from './plan';
+import { PlanSectionComponent } from './plan-section.component';
 
 /**
  * A12-T5: the record form of an entity switched to a published metadata form
@@ -27,8 +28,7 @@ import {
   selector: 'xrm-plan-form',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, XrmBaseFormComponent, XrmTabDirective, FieldInputComponent, TranslatePipe],
-  styleUrls: ['../../../styles/xrm-form.css', './plan-form.component.css'],
+  imports: [ReactiveFormsModule, MessageComponent, PlanSectionComponent, XrmBaseFormComponent, XrmTabDirective],
   templateUrl: './plan-form.component.html',
 })
 export class PlanFormComponent extends EngineFormBase {
@@ -36,8 +36,8 @@ export class PlanFormComponent extends EngineFormBase {
   readonly formId = input<string | null>(null);
 
   private readonly sdk = inject(SdkService);
-  private readonly lang = inject(LangService);
   private readonly destroy = inject(DestroyRef);
+  protected override readonly placesEveryField = true;
 
   private readonly publishedPlan = signal<FormPlanShape | null>(null);
   /** The published form's plan, or the default one built from the schema. */
@@ -51,15 +51,27 @@ export class PlanFormComponent extends EngineFormBase {
   /** The plan's tabs with their sections; empty until the plan arrives. */
   readonly planTabs = computed<LaidOutTab[]>(() => {
     const plan = this.plan();
-    return plan ? layOut(plan, text => this.labelOf(text)) : [];
+    return plan ? layOut(plan, named => this.labelOf(named)) : [];
   });
-
-  protected readonly gridClass = gridClass;
 
   override ngOnInit(): void {
     const formId = this.formId();
     if (formId !== null) this.loadPlan(formId);
     super.ngOnInit();
+  }
+
+  /** What each tab shows: its sections with something in them, their names and fields. */
+  protected readonly drawn = computed(() => this.planTabs().map(tab => ({
+    id: tab.id,
+    sections: tab.sections
+      .map(section => ({ section, heading: this.labelOf(section), fields: this.fieldsOf(section) }))
+      .filter(drawn => drawn.fields.length > 0 || !!drawn.section.related?.length),
+  })));
+
+  protected reloadPlan(): void {
+    const formId = this.formId();
+    this.planError.set(null);
+    if (formId !== null) this.loadPlan(formId);
   }
 
   private loadPlan(formId: string): void {
@@ -70,7 +82,7 @@ export class PlanFormComponent extends EngineFormBase {
           this.publishedPlan.set(plan);
           this.openFirstTab();
         },
-        error: (e: { message?: string }) => this.planError.set(e?.message ?? 'The form could not be loaded.'),
+        error: (e: ApiError) => this.planError.set(this.lang.errorText(e)),
       });
   }
 
@@ -86,26 +98,22 @@ export class PlanFormComponent extends EngineFormBase {
     ];
   }
 
-  /** A label that is a catalog key is shown translated; any other as written. */
-  protected labelOf(label: string): string {
-    return isLabelKey(label) ? this.lang.translate(label) : label;
+  /** What a tab or a section is called in the reader's language. */
+  private labelOf(named: Labelled): string {
+    return labelIn(named, this.lang.current(), key => this.lang.translate(key));
   }
 
-  /** The schema fields a section shows, in the plan's order; a field the schema lacks is skipped. */
-  protected fieldsOf(section: PlanSection): FieldSchema[] {
+  /** The schema fields a section shows, in the plan's order; one the schema lacks (its pack is not here) is skipped. */
+  private fieldsOf(section: PlanSection): FieldSchema[] {
     const all = this.schema()?.fields ?? [];
     return section.fields
       .map(field => all.find(f => f.name === field.attribute))
       .filter((f): f is FieldSchema => !!f);
   }
 
-  /**
-   * Whether a section shows: the schema has one of its fields (a field from a
-   * pack the deployment lacks is skipped, and a section left with none is
-   * hidden), and D24-T11's `any_filled` holds for the current values.
-   */
+  /** D24-T11: whether an `any_filled` section shows for the values on the form. */
   protected shown(section: PlanSection): boolean {
-    return this.fieldsOf(section).length > 0 && sectionShown(section, this.recordValue());
+    return sectionShown(section, this.recordValue());
   }
 
   // ── A12-T4: extension hooks ───────────────────────────────────────────────

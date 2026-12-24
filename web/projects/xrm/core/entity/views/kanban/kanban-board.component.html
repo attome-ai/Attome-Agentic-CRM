@@ -1,88 +1,88 @@
-<div class="kanban-container">
-  @if (loading()) {
-  <div class="kanban-status">{{ 'entityViews.kanban.loading' | translate }}</div>
-  } @else if (error()) {
-  <div class="kanban-status kanban-status--error">{{ error() }}</div>
-  } @else {
-
-  @if (transitionError(); as message) {
-  <div class="kanban-banner kanban-banner--error">
-    <span>{{ message }}</span>
-    <button type="button" class="kanban-banner-close" (click)="dismissTransitionError()">
-      <i class="las la-times"></i>
-    </button>
-  </div>
-  }
-
-  <div class="kanban-board">
-    @for (col of columns(); track col.value) {
-    <div class="kanban-column"
-      [class.kanban-column--droppable]="isDropTarget(col)"
-      (dragover)="onDragOver(col, $event)"
-      (drop)="onDrop(col, $event)">
-      <div class="kanban-column-header">
-        <span class="kanban-column-title">{{ col.value }}</span>
-        @if (col.wipLimit !== null) {
-        <span class="kanban-wip" [class.kanban-wip--over]="isOverWip(col)">
-          {{ col.cards.length }} / {{ col.wipLimit }}
-        </span>
-        } @else {
-        <span class="kanban-wip">{{ col.cards.length }}</span>
-        }
-      </div>
-      @if (col.total !== null || col.weighted !== null) {
-      <div class="kanban-column-totals">
-        @if (col.total !== null) {
-        <span class="kanban-total">
-          {{ 'entityViews.kanban.total' | translate }} <bdi>{{ formatTotal(col.total) }}</bdi>
-        </span>
-        }
-        @if (col.weighted !== null) {
-        <span class="kanban-total kanban-total--weighted">
-          {{ 'entityViews.kanban.weighted' | translate }} <bdi>{{ formatTotal(col.weighted) }}</bdi>
-        </span>
-        }
-      </div>
-      }
-      <div class="kanban-column-body">
-        @for (card of col.cards; track card.id) {
-        <div class="kanban-card" draggable="true" role="button" tabindex="0"
-          [class.kanban-card--stalled]="card.stalledDays !== null"
-          (dragstart)="onDragStart(card, $event)"
-          (dragend)="onDragEnd()"
-          (click)="onCardClick(card)"
-          (keydown.enter)="onCardClick(card)"
-          (keydown.space)="onCardClick(card)">
-          @for (f of card.fields; track f.label) {
-          <div class="kanban-card-field">
-            <span class="kanban-card-label">{{ f.label }}</span>
-            <span class="kanban-card-value">{{ f.value }}</span>
-          </div>
-          }
-          @if (card.stalledDays !== null || card.flag !== null) {
-          <div class="kanban-card-flags">
-            @if (card.stalledDays !== null) {
-            <span class="kanban-flag kanban-flag--stalled">
-              <i class="las la-clock" aria-hidden="true"></i>
-              {{ 'entityViews.kanban.stalled' | translate: { days: card.stalledDays } }}
-            </span>
-            }
-            @if (card.flag !== null) {
-            <span class="kanban-flag">
-              <i class="las la-flag" aria-hidden="true"></i>
-              {{ 'entityViews.kanban.flagged' | translate: { count: card.flag } }}
-            </span>
-            }
-          </div>
-          }
-        </div>
-        }
-        @if (col.cards.length === 0) {
-        <div class="kanban-column-empty">{{ 'entityViews.kanban.empty' | translate }}</div>
-        }
-      </div>
+@if (unfinished()) {
+  <div class="card"><base-message kind="error" [text]="'recordList.board.unfinished' | translate" [canRetry]="false" /></div>
+} @else if (answer.error(); as text) {
+  <div class="card"><base-message kind="error" [text]="text" (retry)="query().again()" /></div>
+} @else if (!records() || !query().described()) {
+  <div class="card"><base-message kind="loading" [rows]="6" /></div>
+} @else if (!records()?.length && query().narrowed()) {
+  <div class="card"><xrm-empty-state reason="filtered" (clearFilters)="query().clear()" /></div>
+} @else {
+  @if (refused(); as no) {
+    <div class="notice" data-tone="danger" role="alert" data-testid="move-refused">
+      <i class="las la-exclamation-circle" aria-hidden="true"></i><p>{{ no.text }}</p>
+      <a class="btn btn-sm" [routerLink]="form()" [queryParams]="{ id: no.id }">{{ 'recordList.row.open' | translate }}</a>
+      <button type="button" class="icon-btn" [attr.aria-label]="'ui.close' | translate" (click)="refused.set(null)"><i class="las la-times" aria-hidden="true"></i></button>
     </div>
+  }
+  @if (cut(); as total) { <p class="muted">{{ 'recordList.board.cut' | translate: { most: most, total: total } }}</p> }
+  @let part = parts();
+  <div class="lanes" [class.waiting]="answer.slow()">
+    @for (column of columns(); track column.value) {
+      <section class="lane" data-testid="board-column" [attr.data-state]="column.value" [attr.data-drop]="isDropTarget(column) ? '' : null" [attr.aria-label]="nameOf(column.value)"
+               (dragover)="over(column, $event)" (drop)="dropOn(column, $event)">
+        <header class="lane-head">
+          <h2 dir="auto">{{ nameOf(column.value) }}</h2>
+          @if (isOverWip(column)) {
+            <span class="badge" data-tone="warning" [title]="'recordList.board.full' | translate"><i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ count(column.cards.length, column.wipLimit) }}</span>
+          } @else { <span class="count">{{ count(column.cards.length, column.wipLimit) }}</span> }
+          @if (column.total) { <span class="lane-sum">{{ column.total }}</span> }
+        </header>
+        @if (column.weighted) { <p class="weighted">{{ 'recordList.board.weighted' | translate: { amount: column.weighted } }}</p> }
+        @for (card of column.cards; track card.record.id) {
+          @let record = card.record;
+          <article class="lane-card" draggable="true" data-testid="board-card" [attr.data-record-id]="record.id" [class.lifted]="lifted() === record.id"
+                   (dragstart)="lift(record, $event)" (dragend)="drop()">
+            <div class="head">
+              <a class="cell-link" dir="auto" draggable="false" [routerLink]="form()" [queryParams]="{ id: record.id }">{{ title(record) }}</a>
+              <base-menu icon="las la-ellipsis-h" iconOnly buttonClass="icon-btn icon-btn-small" testId="card-move" [label]="'recordList.board.move' | translate: { name: title(record) }"
+                         (opened)="lift(record)" (closed)="drop()">
+                <p class="menu-title">{{ 'recordList.board.moveTo' | translate }}</p>
+                @if (!allowed()) {
+                  <p class="muted" role="status">{{ 'ui.loading' | translate }}</p>
+                } @else {
+                  @for (to of columns(); track to.value) {
+                    @if (to !== column && allowed()?.has(to.value)) {
+                      <button type="button" role="menuitem" [attr.data-to]="to.value" (click)="move(record, to.value)">{{ nameOf(to.value) }}</button>
+                    }
+                  }
+                  @if (!allowed()?.size) { <p class="muted">{{ 'recordList.board.nowhere' | translate }}</p> }
+                }
+              </base-menu>
+            </div>
+            @for (line of part.lines; track line.name) {
+              @if (says(record, line); as text) { <span class="line" dir="auto">{{ text }}</span> }
+            }
+            @if (says(record, part.amount) || (person() && says(record, person()))) {
+              <div class="foot">
+                <strong>{{ says(record, part.amount) }}</strong>
+                @if (person(); as who) {
+                  @if (says(record, who); as name) { <xrm-record-name avatar [id]="'' + record.data[who.name]" [name]="name" /> }
+                }
+              </div>
+            }
+            @for (day of part.foot; track day.name) {
+              @if (says(record, day); as text) {
+                <span class="line" [class.late]="late(record, day)">
+                  @if (late(record, day)) { <i class="las la-exclamation-circle" role="img" [attr.aria-label]="'states.overdue' | translate"></i> }
+                  {{ day.label }}: {{ text }}
+                </span>
+              }
+            }
+            @if (card.stalledDays; as days) {
+              <span class="chip" data-tone="warning"><i class="las la-clock" aria-hidden="true"></i>{{ 'recordList.board.stalled' | translate: { count: days, n: number(days) } }}</span>
+            }
+            @if (card.flag; as times) {
+              <span class="chip" data-tone="warning"><i class="las la-history" aria-hidden="true"></i>{{ 'recordList.board.putOff' | translate: { count: times, n: number(times) } }}</span>
+            }
+          </article>
+        } @empty { <p class="muted none">{{ 'recordList.board.empty' | translate }}</p> }
+        @if (canAdd() && column.value) {
+          <button type="button" class="btn-quiet" data-testid="board-add" [attr.aria-label]="'recordList.board.addTo' | translate: { state: nameOf(column.value) }" (click)="addIn(column)">
+            <i class="las la-plus" aria-hidden="true"></i>{{ 'recordList.add' | translate }}
+          </button>
+        }
+      </section>
     }
   </div>
-  }
-</div>
+  <xrm-live-bar [query]="query()" [shown]="ids()" />
+}

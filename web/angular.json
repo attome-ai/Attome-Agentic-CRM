@@ -229,7 +229,8 @@
               "node_modules/@fontsource/playfair-display/index.css",
               "node_modules/@fontsource/playfair-display/700.css",
               "src/styles/line-awesome-subset.css",
-              "projects/xrm/styles/xrm-form-global.css",
+              "projects/base/styles/ui.css",
+              "projects/xrm/styles/forms.css",
               "src/styles.css"
             ],
             "scripts": [],

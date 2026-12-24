@@ -214,7 +214,7 @@ pub async fn check_tick(state: &EngineState) -> Result<u64, AppError> {
                     manager,
                     subject,
                     reason.unwrap_or("Waiting for a decision.").to_owned(),
-                    format!("/xrm/entity/{}/{id}", kind.entity()),
+                    attome_core::links::record(kind.entity(), id),
                 )
                 .await;
             }

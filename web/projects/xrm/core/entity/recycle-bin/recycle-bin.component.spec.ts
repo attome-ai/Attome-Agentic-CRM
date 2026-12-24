@@ -1,8 +1,9 @@
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService, UserPreferencesService } from '@attome/base';
+import { SdkService } from '@attome/base';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { pageProviders } from '../../../testing/page-providers';
 import { RecycleBinComponent } from './recycle-bin.component';
 import { sdkFromApi } from '../../../testing/sdk-from-api';
 
@@ -16,9 +17,8 @@ describe('RecycleBinComponent (A18-T9)', () => {
     TestBed.configureTestingModule({
       imports: [RecycleBinComponent],
       providers: [
+        ...pageProviders({}),
         { provide: SdkService, useValue: sdkFromApi({ get, post }) },
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
-        { provide: UserPreferencesService, useValue: { timezone: () => 'UTC', calendar: () => null, digits: () => null } },
       ],
     });
     const fixture = TestBed.createComponent(RecycleBinComponent);

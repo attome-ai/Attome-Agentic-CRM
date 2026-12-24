@@ -19,6 +19,48 @@ export interface QueryColumnDef {
   choice_styles?: Record<string, { color?: string | null; icon?: string | null }> | null;
 }
 
+/** One comparison of a question asked through `POST /api/v1/query/run`. */
+export interface QueryComparison {
+  kind: 'compare';
+  field: string;
+  op: string;
+  value?: unknown;
+}
+
+/** A question about one record type, answered in groups: how many, how much. */
+export interface GroupsSpec {
+  entity: string;
+  where?: { kind: 'and'; all: QueryComparison[] };
+  group_by?: { field: string }[];
+  aggregates: { func: string; alias: string; field?: string; filter?: QueryComparison }[];
+  page_size?: number;
+}
+
+/** One group of the answer: what it is grouped by, and its figures by alias. */
+export interface QueryGroup {
+  keys: Record<string, unknown>;
+  values: Record<string, unknown>;
+}
+
+/** One comparison a list is narrowed by, as `query/execute` takes it. */
+export interface QueryFilter {
+  field: string;
+  op: string;
+  value?: string | readonly string[];
+}
+
+/** What a list asks for, whichever way it is drawn: as a table, a board, a calendar or a map. */
+export interface ListRequest {
+  readonly entity: string;
+  readonly view: string;
+  readonly filters: readonly QueryFilter[];
+  readonly search: string;
+  readonly sort: { readonly field: string; readonly descending: boolean } | null;
+  readonly page: number;
+  /** Grows each time the same list is wanted again. */
+  readonly turn: number;
+}
+
 export interface QueryExecParams {
   query_id?:            string;
   view_id?:             string;
@@ -29,7 +71,7 @@ export interface QueryExecParams {
   search?:    string;
   order_by?:  string;
   order_dir?: 'asc' | 'desc';
-  filters?:   { field: string; op: string; value?: string }[];
+  filters?:   readonly QueryFilter[];
   // P-stored-query-containment (D-126): the server's default flipped to
   // keyset/cursor mode (no total) when neither of these is set — pass
   // include_total: true for page-number-style UIs that need an exact count,

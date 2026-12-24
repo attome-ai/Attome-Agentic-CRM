@@ -1,0 +1,54 @@
+<p class="visually-hidden" role="status">{{ said() }}</p>
+<ul class="work-list">
+  @for (row of rows(); track row.item.record_id) {
+    <li class="work" data-testid="work-item" [attr.data-source]="row.item.provider">
+      @if (pickable() && row.decides) {
+        <input type="checkbox" data-testid="work-pick" [checked]="picked().has(row.item.record_id)" [disabled]="busy() !== null"
+               [attr.aria-label]="'work.pickThis' | translate: { title: row.title }" (change)="pick(row, $any($event.target).checked)" />
+      }
+      <span class="work-icon" [attr.data-tone]="row.tone" aria-hidden="true"><i [class]="row.icon"></i></span>
+      <div class="work-text">
+        <a class="work-title" [routerLink]="row.link.path" [queryParams]="row.link.query">{{ row.title }}</a>
+        @if (row.note) { <span class="work-note" dir="auto">{{ row.note }}</span> }
+        @if (errors()[row.item.record_id] || problems()[row.item.record_id]; as problem) { <span class="error-msg" role="alert">{{ problem }}</span> }
+      </div>
+      @if (row.chip; as chip) {
+        <span class="chip" [attr.data-tone]="chip.tone">
+          @if (chip.icon) { <i [class]="chip.icon" aria-hidden="true"></i> }{{ chip.text }}
+        </span>
+      }
+      <div class="work-actions">
+        @if (row.decides) {
+          <button type="button" class="btn btn-sm" data-testid="work-decline" [disabled]="busy() !== null"
+                  [attr.aria-label]="'work.declineThis' | translate: { title: row.title }" (click)="askDecline(row)">{{ 'work.decline' | translate }}</button>
+          <button type="button" class="btn-primary btn-sm" data-testid="work-approve" [disabled]="busy() !== null"
+                  [attr.aria-label]="'work.approveThis' | translate: { title: row.title }" (click)="approve(row)">{{ 'work.approve' | translate }}</button>
+        } @else if (row.finishes) {
+          <button type="button" class="btn btn-sm" data-testid="work-finish" [disabled]="busy() !== null"
+                  [attr.aria-label]="'work.finishThis' | translate: { title: row.title }" (click)="finish(row)">
+            <i class="las la-check" aria-hidden="true"></i>{{ 'work.finish' | translate }}
+          </button>
+        } @else {
+          <a class="btn btn-sm" [routerLink]="row.link.path" [queryParams]="row.link.query"
+             [attr.aria-label]="'work.openThis' | translate: { title: row.title }">{{ 'work.open' | translate }}</a>
+        }
+      </div>
+    </li>
+  }
+</ul>
+<base-modal [open]="declining() !== null" [heading]="'work.declineHeading' | translate" [lead]="declining()?.title"
+            testId="work-decline-dialog" (closed)="declining.set(null)">
+  @if (declining()?.item.provider === 'approvals') {
+    <label class="field">
+      <span>{{ 'work.reason' | translate }}</span>
+      <textarea rows="3" [attr.maxlength]="reasonMax" [value]="reason()" (input)="reason.set($any($event.target).value)"></textarea>
+      <span class="hint">{{ 'work.reasonHint' | translate }}</span>
+    </label>
+  } @else {
+    <p>{{ 'work.declineSure' | translate }}</p>
+  }
+  <ng-container modalActions>
+    <button type="button" class="btn" (click)="declining.set(null)">{{ 'work.keep' | translate }}</button>
+    <button type="button" class="btn-danger-fill" data-testid="work-decline-confirm" (click)="decline()">{{ 'work.decline' | translate }}</button>
+  </ng-container>
+</base-modal>

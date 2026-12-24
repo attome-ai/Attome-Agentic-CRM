@@ -1,0 +1,157 @@
+{
+  "author": "packs",
+  "checksum": "sha256:a03e3e631ec966230dfe91637555062c8b25ceb5b54f3a8e77b7430cfe666c66",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: plans, runs, payouts and disputes are in Sales, Commission; a person finds their statement in My work.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-4288-7072-8361-be0b461ea118",
+  "layer": "product",
+  "name": "commission-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 10,
+          "entity": null,
+          "icon": "las la-file-alt",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "commission",
+          "path": [
+            "Sales",
+            "Commission",
+            "Commission plans"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/comp_plan/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Sales/Commission/Commission plans"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 20,
+          "entity": null,
+          "icon": "las la-cogs",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "commission",
+          "path": [
+            "Sales",
+            "Commission",
+            "Calculation runs"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/comp_run/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Sales/Commission/Calculation runs"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 30,
+          "entity": null,
+          "icon": "las la-money-bill",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "commission",
+          "path": [
+            "Sales",
+            "Commission",
+            "Payouts"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/comp_payout/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "path": "Sales/Commission/Payouts"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 40,
+          "entity": null,
+          "icon": "las la-comment-dots",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "commission",
+          "path": [
+            "Sales",
+            "Commission",
+            "Commission disputes"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/comp_dispute/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "path": "Sales/Commission/Commission disputes"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 75,
+          "entity": null,
+          "icon": "las la-coins",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "commission",
+          "path": [
+            "My work",
+            "My commission"
+          ],
+          "privileges": [],
+          "route": "/xrm/commission/statement"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 5,
+      "target": {
+        "path": "My work/My commission"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "commission",
+  "seq": 7,
+  "title": "Pack: its pages in the new menu"
+}

@@ -103,18 +103,17 @@ export function userAccountStateActions(): SelectionAction[] {
   return [
     {
       key:        'user-deactivate',
-      labelKey:   'entityList.deactivateSelected',
-      style:      'danger',
-      confirmKey: 'entityList.deactivateConfirm',
+      labelKey:   'userForm.bulk.deactivate',
+      danger:     true,
+      confirmKey: 'userForm.bulk.deactivateAsk',
       isVisible:  rows => someAre(rows, 'active'),
       isEnabled:  rows => allAre(rows, 'active'),
       run:        id => post(id, 'disable'),
     },
     {
       key:        'user-activate',
-      labelKey:   'entityList.activateSelected',
-      style:      'primary',
-      confirmKey: 'entityList.activateConfirm',
+      labelKey:   'userForm.bulk.activate',
+      confirmKey: 'userForm.bulk.activateAsk',
       isVisible:  rows => someAre(rows, 'inactive'),
       isEnabled:  rows => allAre(rows, 'inactive'),
       run:        id => post(id, 'enable'),
@@ -123,9 +122,9 @@ export function userAccountStateActions(): SelectionAction[] {
       // Last in the array so it renders to the right of Deactivate/Activate,
       // where the stock Delete used to sit.
       key:        'user-delete',
-      labelKey:   'entityList.deleteSelected',
-      style:      'danger',
-      confirmKey: 'entityList.deleteUserConfirm',
+      labelKey:   'userForm.bulk.delete',
+      danger:     true,
+      confirmKey: 'userForm.bulk.deleteAsk',
       // Gated on *active* for the same reason the order above is fixed: the
       // server's delete only sees live rows. An already-inactive account is
       // already `is_active = false` — the flag delete would set — so hiding

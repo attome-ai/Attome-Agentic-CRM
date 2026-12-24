@@ -1,68 +1,54 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService, UserPreferencesService } from '@attome/base';
+import { provideRouter, withComponentInputBinding } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { pageProviders } from '../../../../testing/page-providers';
 import { OpsOverviewComponent, areaOf } from './ops-overview.component';
-import { sdkFromApi } from '../../../../testing/sdk-from-api';
 
-describe('OpsOverviewComponent (U4-T4)', () => {
-  function create() {
-    const get = vi.fn((path: string) => {
-      if (path.endsWith('/nodes')) {
-        return of({ items: [
-          { node: 'web-1:7865', version: '2.0.0', last_seen: '2026-10-15T08:00:00Z', healthy: true },
-          { node: 'web-2:7865', version: '2.0.0', last_seen: '2026-10-15T07:00:00Z', healthy: false },
-        ] });
-      }
-      if (path.endsWith('/catalogue')) {
-        return of({ items: [
-          { name: 'http_requests_total', kind: 'counter', unit: 'requests', en: 'Requests', ar: 'طلبات' },
-          { name: 'apalis_pending_jobs', kind: 'gauge', unit: 'jobs', en: 'Pending jobs', ar: 'مهام' },
-          { name: 'cache_hits_total', kind: 'counter', unit: 'hits', en: 'Hits', ar: 'إصابات' },
-        ] });
-      }
-      if (path.endsWith('/names')) return of({ items: ['http_requests_total', 'apalis_pending_jobs'] });
-      if (path.endsWith('/deploys')) return of({ items: [] });
-      return of({ items: [{ at: '2026-10-15T08:00:00Z', value: 3 }, { at: '2026-10-15T08:01:00Z', value: 5 }] });
-    });
+const metric = (name: string) => ({ name, kind: 'gauge', unit: 'items', en: `${name}.`, ar: `${name}.` });
+const JOBS = Array.from({ length: 14 }, (_, n) => `job_${n}`);
+
+describe('OpsOverviewComponent', () => {
+  async function open() {
+    const get = vi.fn((path: string, _query?: Record<string, unknown>) => of({ items:
+      path.endsWith('/nodes') ? [
+        { node: 'web-1:7865', version: '2.0.0', last_seen: '2026-10-15T08:00:00Z', healthy: true },
+        { node: 'web-2:7865', version: '2.0.0', last_seen: '2026-10-15T07:00:00Z', healthy: false },
+      ] : path.endsWith('/catalogue') ? ['http_requests_total', ...JOBS, 'cache_hits_total'].map(metric)
+        : path.endsWith('/names') ? ['http_requests_total', ...JOBS]
+          : path.endsWith('/query') ? [{ at: new Date().toISOString(), value: 5 }] : [] as unknown[] }));
     TestBed.configureTestingModule({
-      imports: [OpsOverviewComponent],
-      providers: [
-        { provide: SdkService, useValue: sdkFromApi({ get }) },
-        { provide: LangService, useValue: { translate: (k: string) => k, current: signal('en'), intlLocale: () => 'en-US' } },
-        { provide: UserPreferencesService, useValue: { timezone: () => 'UTC', calendar: () => null, digits: () => null } },
-      ],
+      providers: [...pageProviders({ get }), provideRouter([{ path: 'ops', component: OpsOverviewComponent }], withComponentInputBinding())],
     });
-    const fixture = TestBed.createComponent(OpsOverviewComponent);
-    fixture.detectChanges();
-    return { fixture, get };
+    const harness = await RouterTestingHarness.create('/ops');
+    const settle = async () => { await harness.fixture.whenStable(); harness.detectChanges(); };
+    await settle();
+    return { page: harness.routeNativeElement as HTMLElement, settle };
   }
 
-  it('sorts metrics into pages by name', () => {
-    expect(areaOf('http_request_duration_seconds')).toBe('requests');
-    expect(areaOf('db_pool_connections')).toBe('database');
-    expect(areaOf('apalis_pending_jobs')).toBe('jobs');
-    expect(areaOf('attome_inference_requests_total')).toBe('models');
-    expect(areaOf('ai_turns_total')).toBe('models');
-    expect(areaOf('something_else')).toBe('other');
+  it('says which server is silent', async () => {
+    const rows = [...(await open()).page.querySelectorAll('[data-testid="servers"] tbody tr')].map(row => row.textContent ?? '');
+    expect(rows[0]).toContain('opsOverview.healthy');
+    expect(rows[1]).toContain('opsOverview.silent');
   });
 
-  it('shows nodes by health and the sampled metrics of the chosen page', () => {
-    const { fixture, get } = create();
-    const el: HTMLElement = fixture.nativeElement;
-    expect(el.querySelectorAll('[data-node]').length).toBe(2);
-    expect(el.querySelector('[data-node="web-2:7865"]')?.classList.contains('oo-down')).toBe(true);
-    expect(el.querySelector('[data-chart="http_requests_total"]')?.textContent).toContain('5');
-    expect(get).toHaveBeenCalledWith('/api/v1/admin/ops/metrics/query', expect.objectContaining({ name: 'http_requests_total' }));
+  it('draws one part at a time, twelve charts at first, and only parts that were measured', async () => {
+    const { page, settle } = await open();
+    expect([...page.querySelectorAll('[data-area]')].map(tab => tab.getAttribute('data-area'))).toEqual(['requests', 'jobs']);
+    const drawn = () => [...page.querySelectorAll('[data-metric]')].map(card => card.getAttribute('data-metric'));
+    expect(drawn()).toEqual(['http_requests_total']);
+    page.querySelector<HTMLElement>('[data-area="jobs"]')?.click();
+    await settle();
+    expect(drawn()).toHaveLength(12);
+    page.querySelector<HTMLElement>('[data-testid="all-charts"]')?.click();
+    await settle();
+    expect(drawn()).toEqual(JOBS);
+  });
 
-    fixture.componentInstance.choose('jobs');
-    fixture.detectChanges();
-    expect(el.querySelector('[data-chart="apalis_pending_jobs"]')).toBeTruthy();
-    // Not sampled, so not drawn.
-    fixture.componentInstance.choose('cache');
-    fixture.detectChanges();
-    expect(el.querySelector('[data-chart="cache_hits_total"]')).toBeNull();
+  it('sorts metrics into parts by name', () => {
+    expect(['http_request_duration_seconds', 'db_pool_connections', 'apalis_pending_jobs', 'attome_inference_requests_total', 'ai_turns_total', 'something_else'].map(areaOf))
+      .toEqual(['requests', 'database', 'jobs', 'models', 'models', 'other']);
   });
 });

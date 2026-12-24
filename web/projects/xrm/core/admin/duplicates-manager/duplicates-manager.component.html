@@ -1,256 +1,207 @@
-<div class="page-header">
-  <div>
-    <h2>{{ 'duplicatesManager.title' | translate }}</h2>
-    <p class="subtitle">{{ 'duplicatesManager.subtitle' | translate }}</p>
-  </div>
-  <div class="header-actions">
-    <input class="mono-input" type="text" [placeholder]="'duplicatesManager.filterPlaceholder' | translate"
-           [ngModel]="entityFilter()" (ngModelChange)="entityFilter.set($event)" (keyup.enter)="load()" />
-    <button class="btn-ghost" (click)="load()" [disabled]="loading()">
-      <i class="las la-sync" aria-hidden="true"></i> {{ 'duplicatesManager.refresh' | translate }}
+<div class="page-stack">
+  <base-page-header [heading]="'duplicatesManager.title' | translate" [lead]="'duplicatesManager.subtitle' | translate">
+    <button type="button" class="btn-primary" data-rule-new (click)="openEditor()"><i class="las la-plus" aria-hidden="true"></i>{{ 'duplicatesManager.newRule' | translate }}</button>
+  </base-page-header>
+
+  @if (lastMerge(); as m) {
+    <xrm-merge-undo-bar [entity]="m.entity" [mergeId]="m.mergeId" (undone)="onUndone()" (closed)="lastMerge.set(null)" />
+  }
+  @if (note(); as n) {
+    <p class="notice" [attr.data-tone]="n.failed ? 'danger' : 'good'" [attr.role]="n.failed ? 'alert' : 'status'">
+      <i [class]="n.failed ? 'las la-exclamation-circle' : 'las la-check-circle'" aria-hidden="true"></i>{{ n.text }}
+    </p>
+  }
+
+  <div role="tablist" [attr.aria-label]="'duplicatesManager.title' | translate">
+    <button type="button" role="tab" id="duplicates-tab-pairs" aria-controls="duplicates-panel" data-duplicates-tab="pairs"
+            [attr.aria-selected]="tab() === 'pairs'" (click)="tab.set('pairs')">
+      {{ 'duplicatesManager.pairs' | translate }} @if (total()) { <span class="count">{{ format.number(total()) }}</span> }
     </button>
+    <button type="button" role="tab" id="duplicates-tab-rules" aria-controls="duplicates-panel" data-duplicates-tab="rules"
+            [attr.aria-selected]="tab() === 'rules'" (click)="tab.set('rules')">
+      {{ 'duplicatesManager.rules' | translate }} @if (rules()?.length; as count) { <span class="count">{{ format.number(count) }}</span> }
+    </button>
+  </div>
+
+  <div class="page-stack" role="tabpanel" id="duplicates-panel" [attr.aria-labelledby]="'duplicates-tab-' + tab()">
+    @if (items()?.length || rules()?.length || entityFilter()) {
+      <div class="filter-bar">
+        <xrm-type-picker class="search" [value]="entityFilter()" (valueChange)="filterBy($event)"
+                         [placeholder]="'duplicatesManager.allTypes' | translate" [label]="'duplicatesManager.entity' | translate" />
+      </div>
+    }
+
+    @if (tab() === 'pairs') {
+      <base-data-table testId="duplicate-pairs" sort="-score" [searchable]="false" [label]="'duplicatesManager.pairs' | translate" [columns]="pairColumns()"
+                       [rows]="items()" [error]="error()" [emptyHeading]="'duplicatesManager.empty' | translate"
+                       [emptyText]="(rules()?.length ? 'duplicatesManager.emptyText' : 'duplicatesManager.emptyNoRules') | translate" (retry)="load()">
+        <ng-template [baseCell]="items()" column="record_a" let-pair><xrm-record-name [entity]="pair.entity_logicalname" [id]="pair.record_a" link /></ng-template>
+        <ng-template [baseCell]="items()" column="record_b" let-pair><xrm-record-name [entity]="pair.entity_logicalname" [id]="pair.record_b" link /></ng-template>
+        <ng-template [baseRowActions]="items()" let-pair>
+          <button type="button" class="btn btn-sm" data-pair-merge (click)="merging.set(pair)">{{ 'duplicatesManager.merge' | translate }}</button>
+          <base-menu [label]="'ui.actions' | translate" icon="las la-ellipsis-h" iconOnly buttonClass="icon-btn">
+            <button type="button" role="menuitem" data-pair-explain (click)="explain(pair)"><i class="las la-question-circle" aria-hidden="true"></i>{{ 'duplicatesManager.explain' | translate }}</button>
+            <button type="button" role="menuitem" data-pair-dismiss (click)="dismissing.set(pair)"><i class="las la-times" aria-hidden="true"></i>{{ 'duplicatesManager.notAMatch' | translate }}</button>
+          </base-menu>
+        </ng-template>
+      </base-data-table>
+      @if (stats().length) {
+        <p class="hint" data-duplicate-stats>
+          @for (s of stats(); track s.entity; let last = $last) {
+            {{ 'duplicatesManager.statsRow' | translate: { entity: (s.entity | entityName), open: format.number(s.open), merged: format.number(s.merged), dismissed: format.number(s.dismissed) } }}@if (!last) { <br /> }
+          }
+        </p>
+      }
+    } @else {
+      <base-data-table testId="duplicate-rules" sort="name" [label]="'duplicatesManager.rules' | translate" [columns]="ruleColumns()" [rows]="rules()"
+                       [error]="rulesError()" [emptyHeading]="'duplicatesManager.noRules' | translate" [emptyText]="'duplicatesManager.noRulesText' | translate" (retry)="load()">
+        <button emptyAction type="button" class="btn" (click)="openEditor()">{{ 'duplicatesManager.newRule' | translate }}</button>
+        <ng-template [baseRowActions]="rules()" let-rule>
+          <button type="button" class="btn btn-sm" data-rule-scan [disabled]="busyId() === rule.id" (click)="scan(rule)">{{ 'duplicatesManager.scan' | translate }}</button>
+        </ng-template>
+      </base-data-table>
+    }
   </div>
 </div>
 
-@if (stats().length) {
-  <section class="dup-stats" data-duplicate-stats [attr.aria-label]="'duplicatesManager.stats' | translate">
-    @for (s of stats(); track s.entity) {
-      <span class="badge">{{ 'duplicatesManager.statsRow' | translate: { entity: s.entity, open: s.open, merged: s.merged, dismissed: s.dismissed } }}</span>
-    }
-  </section>
+@if (merging(); as pair) {
+  <xrm-merge-dialog [entity]="pair.entity_logicalname" [survivorId]="pair.record_a" [mergedId]="pair.record_b"
+                    [candidateId]="pair.id" (merged)="onMerged(pair, $event)" (cancelled)="merging.set(null)" />
 }
 
-@if (lastMerge(); as m) {
-  <xrm-merge-undo-bar [entity]="m.entity" [mergeId]="m.mergeId" (undone)="onUndone()" (closed)="lastMerge.set(null)" />
-}
-
-@if (merging(); as c) {
-  <xrm-merge-dialog [entity]="c.entity_logicalname" [survivorId]="c.record_a" [mergedId]="c.record_b"
-                    [candidateId]="c.id" (merged)="onMerged(c, $event)" (cancelled)="merging.set(null)" />
-}
-
-@if (loading()) {
-  <p class="state-msg">{{ 'duplicatesManager.loading' | translate }}</p>
-} @else if (error()) {
-  <p class="error-msg" role="alert">{{ error() }}</p>
-} @else if (items().length === 0) {
-  <div class="empty-state"><p>{{ 'duplicatesManager.empty' | translate }}</p></div>
-} @else {
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>{{ 'duplicatesManager.entity' | translate }}</th>
-          <th>{{ 'duplicatesManager.recordA' | translate }}</th>
-          <th>{{ 'duplicatesManager.recordB' | translate }}</th>
-          <th>{{ 'duplicatesManager.score' | translate }}</th>
-          <th>{{ 'duplicatesManager.detected' | translate }}</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (c of items(); track c.id) {
-          <tr>
-            <td class="mono-input">{{ c.entity_logicalname }}</td>
-            <td class="mono-input">{{ c.record_a }}</td>
-            <td class="mono-input">{{ c.record_b }}</td>
-            <td>
-              {{ percent(c.score) }}
-              @if (c.auto_merge_eligible) {
-                <span class="badge" [title]="'duplicatesManager.autoTitle' | translate">{{ 'duplicatesManager.auto' | translate }}</span>
-              }
-            </td>
-            <td class="cell-muted">{{ c.detected_at | date:'medium' }}</td>
-            <td class="actions">
-              <button class="btn-sm" data-pair-merge (click)="openMerge(c)" [disabled]="busyId() === c.id">
-                <i class="las la-code-branch" aria-hidden="true"></i> {{ 'duplicatesManager.merge' | translate }}
-              </button>
-              <button class="btn-sm btn-ghost" data-pair-dismiss (click)="toggleDismiss(c)" [disabled]="busyId() === c.id">
-                <i class="las la-times" aria-hidden="true"></i> {{ 'duplicatesManager.notAMatch' | translate }}
-              </button>
-              <button class="btn-sm btn-ghost" data-pair-explain (click)="toggleExplain(c)">
-                {{ (explainingId() === c.id ? 'duplicatesManager.hideExplain' : 'duplicatesManager.explain') | translate }}
-              </button>
-            </td>
-          </tr>
-          @if (explainingId() === c.id) {
-            <tr class="detail-row" data-pair-explanation>
-              <td colspan="6">
-                @if (explanation(); as x) {
-                  <p>{{ 'duplicatesManager.explainSummary' | translate: { score: percent(x.score), threshold: percent(x.threshold) } }}</p>
-                  <table class="explain-table">
-                    <thead>
-                      <tr>
-                        <th>{{ 'duplicatesManager.fieldName' | translate }}</th>
-                        <th>{{ 'duplicatesManager.comparator' | translate }}</th>
-                        <th>{{ 'duplicatesManager.weight' | translate }}</th>
-                        <th>{{ 'duplicatesManager.fieldScore' | translate }}</th>
-                        <th>{{ 'duplicatesManager.keyA' | translate }}</th>
-                        <th>{{ 'duplicatesManager.keyB' | translate }}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      @for (f of x.fields; track f.field) {
-                        <tr>
-                          <td class="mono-input">{{ f.field }}</td>
-                          <td>{{ comparatorKey(f.comparator) | translate }}</td>
-                          <td>{{ f.weight }}</td>
-                          <td>{{ f.score === null ? ('duplicatesManager.noEvidence' | translate) : percent(f.score) }}</td>
-                          <td class="mono-input">{{ f.key_a ?? '' }}</td>
-                          <td class="mono-input">{{ f.key_b ?? '' }}</td>
-                        </tr>
-                      }
-                    </tbody>
-                  </table>
-                } @else {
-                  <p class="state-msg">{{ 'duplicatesManager.loading' | translate }}</p>
-                }
-              </td>
-            </tr>
-          }
-          @if (dismissingId() === c.id) {
-            <tr class="dismiss-row">
-              <td colspan="6">
-                <div class="dismiss-form">
-                  <label>
-                    {{ 'duplicatesManager.note' | translate }}
-                    <input class="mono-input" type="text" [ngModel]="dismissNote()" (ngModelChange)="dismissNote.set($event)"
-                           [placeholder]="'duplicatesManager.notePlaceholder' | translate" />
-                  </label>
-                  <button class="btn-sm" (click)="confirmDismiss(c)" [disabled]="busyId() === c.id">
-                    {{ (busyId() === c.id ? 'duplicatesManager.dismissing' : 'duplicatesManager.confirmDismiss') | translate }}
-                  </button>
-                  <button class="btn-sm btn-ghost" (click)="toggleDismiss(c)">{{ 'duplicatesManager.cancel' | translate }}</button>
-                </div>
-              </td>
-            </tr>
-          }
-        }
-      </tbody>
-    </table>
-  </div>
-}
-
-<!-- A15-T6/T10: the match rules, their scans, and the rule editor. -->
-<section class="dup-rules" data-match-rules>
-  <div class="dup-rules-head">
-    <h3>{{ 'duplicatesManager.rules' | translate }}</h3>
-    <button class="btn-sm" data-rule-new (click)="openEditor()" [disabled]="editorOpen()">
-      <i class="las la-plus" aria-hidden="true"></i> {{ 'duplicatesManager.newRule' | translate }}
-    </button>
-  </div>
-  @if (rules().length === 0) {
-    <p class="state-msg">{{ 'duplicatesManager.noRules' | translate }}</p>
-  } @else {
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>{{ 'duplicatesManager.ruleName' | translate }}</th>
-            <th>{{ 'duplicatesManager.entity' | translate }}</th>
-            <th>{{ 'duplicatesManager.ruleFields' | translate }}</th>
-            <th>{{ 'duplicatesManager.onSave' | translate }}</th>
-            <th>{{ 'duplicatesManager.lastScan' | translate }}</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (r of rules(); track r.id) {
+<!-- Why the two look alike, field by field. -->
+<base-modal wide testId="duplicate-why" [open]="!!explaining()" [heading]="'duplicatesManager.explainTitle' | translate" (closed)="explaining.set(null)">
+  @if (explaining(); as pair) {
+    @if (explanation(); as x) {
+      <p>{{ 'duplicatesManager.explainSummary' | translate: { score: format.percent(x.score), threshold: format.percent(x.threshold) } }}</p>
+      <div class="table-wrap">
+        <table data-pair-explanation>
+          <thead>
             <tr>
-              <td>{{ r.name }}</td>
-              <td class="mono-input">{{ r.entity_logicalname }}</td>
-              <td>{{ fieldsText(r) }}</td>
-              <td>{{ onSaveKey(r.on_save) | translate }}</td>
-              <td class="cell-muted">
-                @if (r.last_scan_at) { {{ r.last_scan_at | date:'medium' }} } @else { {{ 'duplicatesManager.never' | translate }} }
-              </td>
-              <td class="actions">
-                <button class="btn-sm btn-ghost" data-rule-scan (click)="scan(r)" [disabled]="busyId() === r.id">
-                  <i class="las la-search" aria-hidden="true"></i> {{ 'duplicatesManager.scan' | translate }}
-                </button>
-                @if (scanNote()[r.id]; as note) { <span class="cell-muted">{{ note }}</span> }
-              </td>
+              <th scope="col">{{ 'duplicatesManager.fieldName' | translate }}</th>
+              <th scope="col"><xrm-record-name [entity]="pair.entity_logicalname" [id]="pair.record_a" /></th>
+              <th scope="col"><xrm-record-name [entity]="pair.entity_logicalname" [id]="pair.record_b" /></th>
+              <th scope="col">{{ 'duplicatesManager.comparator' | translate }}</th>
+              <th scope="col" class="num">{{ 'duplicatesManager.weight' | translate }}</th>
+              <th scope="col" class="num">{{ 'duplicatesManager.score' | translate }}</th>
             </tr>
-          }
-        </tbody>
-      </table>
-    </div>
-  }
-
-  @if (editorOpen()) {
-    <form class="rule-editor" data-rule-editor (submit)="$event.preventDefault(); saveRule()">
-      <div class="rule-editor-row">
-        <label>
-          <span>{{ 'duplicatesManager.entity' | translate }}</span>
-          <input class="mono-input" type="text" name="entity" [ngModel]="draftEntity()" (ngModelChange)="draftEntity.set($event)" />
-        </label>
-        <label>
-          <span>{{ 'duplicatesManager.ruleName' | translate }}</span>
-          <input type="text" name="name" [ngModel]="draftName()" (ngModelChange)="draftName.set($event)" />
-        </label>
-        <label>
-          <span>{{ 'duplicatesManager.threshold' | translate }}</span>
-          <input type="number" name="threshold" min="0.01" max="1" step="0.05"
-                 [ngModel]="draftThreshold()" (ngModelChange)="draftThreshold.set($event)" />
-        </label>
-        <label>
-          <span>{{ 'duplicatesManager.onSave' | translate }}</span>
-          <select name="on_save" data-rule-on-save [ngModel]="draftOnSave()" (ngModelChange)="draftOnSave.set($event)">
-            @for (m of onSaveModes; track m) {
-              <option [value]="m">{{ onSaveKey(m) | translate }}</option>
+          </thead>
+          <tbody>
+            @for (f of x.fields; track f.field) {
+              <tr>
+                <th scope="row">{{ f.field | fieldName: pair.entity_logicalname }}</th>
+                <td dir="auto">{{ f.key_a || '—' }}</td>
+                <td dir="auto">{{ f.key_b || '—' }}</td>
+                <td>{{ comparatorKey(f.comparator) | translate }}</td>
+                <td class="num">{{ format.number(f.weight) }}</td>
+                <td class="num">{{ f.score === null ? ('duplicatesManager.noEvidence' | translate) : format.percent(f.score) }}</td>
+              </tr>
             }
-          </select>
-        </label>
+          </tbody>
+        </table>
       </div>
+    } @else { <base-message kind="loading" [rows]="3" /> }
+  }
+  <button modalActions type="button" class="btn" (click)="explaining.set(null)">{{ 'ui.close' | translate }}</button>
+</base-modal>
+
+<base-modal testId="duplicate-dismiss" [open]="!!dismissing()" [heading]="'duplicatesManager.dismissTitle' | translate"
+            [lead]="'duplicatesManager.dismissLead' | translate" (closed)="closeDismiss()">
+  <form id="duplicate-dismiss" class="field-stack" (submit)="$event.preventDefault(); confirmDismiss()">
+    <label class="field">
+      <span>{{ 'duplicatesManager.note' | translate }}</span>
+      <input type="text" dir="auto" [value]="dismissNote()" [placeholder]="'duplicatesManager.notePlaceholder' | translate" (input)="dismissNote.set($any($event.target).value)" />
+    </label>
+  </form>
+  <ng-container modalActions>
+    <button type="button" class="btn" (click)="closeDismiss()">{{ 'duplicatesManager.cancel' | translate }}</button>
+    <button type="submit" class="btn-primary" form="duplicate-dismiss" [disabled]="!!busyId()">{{ 'duplicatesManager.notAMatch' | translate }}</button>
+  </ng-container>
+</base-modal>
+
+<!-- A15-T6/T10: what makes two records look alike. -->
+<base-modal wide testId="duplicate-rule" [open]="editorOpen()" [heading]="'duplicatesManager.newRule' | translate" [lead]="'duplicatesManager.ruleLead' | translate" (closed)="editorOpen.set(false)">
+  <form id="duplicate-rule" class="field-stack" data-rule-editor (submit)="$event.preventDefault(); saveRule()">
+    @if (editorError(); as message) {
+      <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+    }
+    <div class="form-row-2">
+      <label class="field">
+        <span>{{ 'duplicatesManager.entity' | translate }}</span>
+        <xrm-type-picker required [value]="draftEntity()" (valueChange)="chooseType($event)" />
+      </label>
+      <label class="field">
+        <span>{{ 'duplicatesManager.ruleName' | translate }}</span>
+        <input type="text" dir="auto" [value]="draftName()" [placeholder]="'duplicatesManager.ruleNamePlaceholder' | translate" (input)="draftName.set($any($event.target).value)" />
+      </label>
+    </div>
+
+    <fieldset class="field-stack">
+      <legend>{{ 'duplicatesManager.ruleFields' | translate }}</legend>
       @for (f of draftFields(); track $index; let i = $index) {
-        <div class="rule-editor-row">
-          <label>
+        <div class="rule-field">
+          <label class="field">
             <span>{{ 'duplicatesManager.fieldName' | translate }}</span>
-            <input class="mono-input" type="text" [name]="'field-' + i" [ngModel]="f.field" (ngModelChange)="setField(i, { field: $event })" />
+            <xrm-field-picker [entity]="draftEntity()" [value]="f.field" (valueChange)="setField(i, { field: $event ?? '' })" />
           </label>
-          <label>
+          <label class="field">
             <span>{{ 'duplicatesManager.comparator' | translate }}</span>
-            <select [name]="'comparator-' + i" data-rule-comparator [ngModel]="f.comparator" (ngModelChange)="setField(i, { comparator: $event })">
-              @for (c of comparators; track c) {
-                <option [value]="c">{{ comparatorKey(c) | translate }}</option>
-              }
+            <select data-rule-comparator (change)="setField(i, { comparator: $any($event.target).value })">
+              @for (c of comparators; track c) { <option [value]="c" [selected]="c === f.comparator">{{ comparatorKey(c) | translate }}</option> }
             </select>
           </label>
-          <label>
+          <label class="field">
             <span>{{ 'duplicatesManager.weight' | translate }}</span>
-            <input type="number" [name]="'weight-' + i" min="0.1" step="0.1" [ngModel]="f.weight" (ngModelChange)="setField(i, { weight: $event })" />
+            <input type="number" min="0.1" step="0.1" [value]="f.weight" (input)="setField(i, { weight: $any($event.target).valueAsNumber })" />
           </label>
-          <button type="button" class="btn-sm btn-ghost" (click)="removeField(i)" [disabled]="draftFields().length === 1">
-            {{ 'duplicatesManager.removeField' | translate }}
+          <button type="button" class="icon-btn" [disabled]="draftFields().length === 1" [attr.aria-label]="'duplicatesManager.removeField' | translate" (click)="removeField(i)">
+            <i class="las la-trash" aria-hidden="true"></i>
           </button>
         </div>
       }
-      <div class="rule-editor-actions">
-        <button type="button" class="btn-sm btn-ghost" (click)="addField()">{{ 'duplicatesManager.addField' | translate }}</button>
-        <button type="button" class="btn-sm btn-ghost" data-rule-suggest (click)="suggestRules()" [disabled]="!draftEntity().trim() || editorBusy()">
-          <i class="las la-magic" aria-hidden="true"></i> {{ 'duplicatesManager.suggestRules' | translate }}
+      <div class="btn-row">
+        <button type="button" class="btn-quiet" (click)="addField()"><i class="las la-plus" aria-hidden="true"></i>{{ 'duplicatesManager.addField' | translate }}</button>
+        <button type="button" class="btn-quiet" data-rule-suggest [disabled]="!draftEntity() || editorBusy()" (click)="suggestRules()">
+          <i class="las la-magic" aria-hidden="true"></i>{{ 'duplicatesManager.suggestRules' | translate }}
         </button>
-        <button type="button" class="btn-sm" data-rule-preview (click)="previewRule()" [disabled]="!canSubmitRule()">
-          {{ 'duplicatesManager.previewRule' | translate }}
-        </button>
-        <button type="submit" class="btn-sm btn-sm-accent" data-rule-save [disabled]="!canSubmitRule() || !rulePreview()">
-          {{ 'duplicatesManager.saveRule' | translate }}
-        </button>
-        <button type="button" class="btn-sm btn-ghost" (click)="editorOpen.set(false)">{{ 'duplicatesManager.cancel' | translate }}</button>
       </div>
-      @if (rulePreview(); as p) {
-        <p data-rule-preview-result>{{ 'duplicatesManager.previewResult' | translate: { pairs: p.pairs, sampled: p.sampled } }}</p>
-        @if (p.examples.length) {
-          <ul class="rule-examples">
-            @for (e of p.examples; track e.record_a + e.record_b) {
-              <li class="mono-input">{{ e.record_a }} / {{ e.record_b }} ({{ percent(e.score) }})</li>
-            }
-          </ul>
-        }
-      }
-      @if (editorError()) {
-        <p class="error-msg" role="alert">{{ editorError() }}</p>
-      }
-    </form>
-  }
-</section>
+    </fieldset>
+
+    <div class="form-row-2">
+      <label class="field">
+        <span>{{ 'duplicatesManager.threshold' | translate }}</span>
+        <input type="number" min="1" max="100" step="1" [value]="alike()" (input)="setAlike($any($event.target).valueAsNumber)" />
+        <span class="hint">{{ 'duplicatesManager.thresholdHint' | translate }}</span>
+      </label>
+      <label class="field">
+        <span>{{ 'duplicatesManager.onSave' | translate }}</span>
+        <select data-rule-on-save (change)="draftOnSave.set($any($event.target).value)">
+          @for (m of onSaveModes; track m) { <option [value]="m" [selected]="m === draftOnSave()">{{ onSaveKey(m) | translate }}</option> }
+        </select>
+      </label>
+    </div>
+
+    @if (rulePreview(); as p) {
+      <div class="notice" data-tone="info" role="status" data-rule-preview-result>
+        <i class="las la-info-circle" aria-hidden="true"></i>
+        <div>
+          {{ 'duplicatesManager.previewResult' | translate: { count: p.pairs, pairs: format.number(p.pairs), sampled: format.number(p.sampled) } }}
+          @if (p.examples.length) {
+            <ul>
+              @for (e of p.examples; track e.record_a + e.record_b) {
+                <li>
+                  <xrm-record-name [entity]="draftEntity()" [id]="e.record_a" /> / <xrm-record-name [entity]="draftEntity()" [id]="e.record_b" /> ({{ format.percent(e.score) }})
+                </li>
+              }
+            </ul>
+          }
+        </div>
+      </div>
+    } @else { <p class="hint">{{ 'duplicatesManager.tryFirst' | translate }}</p> }
+  </form>
+  <ng-container modalActions>
+    <button type="button" class="btn" (click)="editorOpen.set(false)">{{ 'duplicatesManager.cancel' | translate }}</button>
+    <button type="button" class="btn" data-rule-preview [disabled]="!canSubmitRule()" (click)="previewRule()">{{ 'duplicatesManager.previewRule' | translate }}</button>
+    <button type="submit" class="btn-primary" form="duplicate-rule" data-rule-save [disabled]="!canSubmitRule() || !rulePreview()">{{ 'duplicatesManager.saveRule' | translate }}</button>
+  </ng-container>
+</base-modal>

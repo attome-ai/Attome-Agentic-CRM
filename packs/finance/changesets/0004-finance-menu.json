@@ -1,0 +1,187 @@
+{
+  "author": "packs",
+  "checksum": "sha256:6a39440eaf4335363c5f9341a723ac8c55c8f911ff2ae7f01a26dfc26643ab37",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: invoices come first, and every entry has an icon.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-61c8-7b6c-9309-bff7c0617451",
+  "layer": "product",
+  "name": "finance-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 140,
+          "entity": null,
+          "icon": "las la-coins",
+          "is_container": false,
+          "is_customized": false,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Finance"
+          ],
+          "privileges": [],
+          "route": null
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Finance"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 10,
+          "entity": null,
+          "icon": "las la-file-invoice-dollar",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Finance",
+            "Invoices"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/invoice/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Finance/Invoices"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 20,
+          "entity": null,
+          "icon": "las la-money-bill",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Finance",
+            "Payments"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/payment/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "path": "Finance/Payments"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 70,
+          "entity": null,
+          "icon": "las la-receipt",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Finance",
+            "Expenses"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/expense/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "path": "Finance/Expenses"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 80,
+          "entity": null,
+          "icon": "las la-chart-pie",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Finance",
+            "Budgets"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/budget/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 5,
+      "target": {
+        "path": "Finance/Budgets"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 90,
+          "entity": null,
+          "icon": "las la-sitemap",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Finance",
+            "Cost centers"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/cost_center/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 6,
+      "target": {
+        "path": "Finance/Cost centers"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 7,
+      "target": {
+        "path": "Finance/Cost Centers"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "finance",
+  "seq": 4,
+  "title": "Pack: its pages in the new menu"
+}

@@ -1056,7 +1056,7 @@ pub async fn run_escalation_sweep(
                              capacity.",
                             queue.name
                         ),
-                        format!("/xrm/service/queue-board?queue={}", queue.id),
+                        attome_core::links::record("service_work_queue", queue.id),
                     )
                     .await;
                     stats.overflow_alerts += 1;
@@ -1083,7 +1083,7 @@ pub async fn run_escalation_sweep(
                                  {escalate_after_minutes} minutes.",
                                 queue.name
                             ),
-                            format!("/xrm/service/queue-board?queue={}", queue.id),
+                            attome_core::links::record("service_work_queue", queue.id),
                         )
                         .await;
                         stats.idle_escalations += 1;

@@ -7,8 +7,8 @@
 .xee-code { position: relative; }
 .xee-mirror,
 .xee-input {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.875rem;
+  font-family: ui-monospace, monospace;
+  font-size: var(--text-body);
   line-height: 1.5;
   padding: 0.5rem 0.625rem;
   border: 1px solid transparent;
@@ -28,15 +28,15 @@
 .xee-input {
   position: relative;
   background: transparent;
-  border-color: var(--border, #d0d5dd);
-  border-radius: 6px;
+  border-color: var(--color-border);
+  border-radius: var(--radius);
   resize: vertical;
   color: inherit;
 }
 .xee-bad {
   background: transparent;
   color: transparent;
-  text-decoration: underline wavy var(--danger, #d92d20);
+  text-decoration: underline wavy var(--color-danger);
   text-decoration-thickness: 2px;
   text-underline-offset: 3px;
 }
@@ -51,10 +51,10 @@
   margin: 0.25rem 0 0;
   padding: 0.25rem 0;
   list-style: none;
-  background: var(--surface, #fff);
-  border: 1px solid var(--border, #d0d5dd);
-  border-radius: 6px;
-  box-shadow: 0 4px 12px var(--color-card-shadow);
+  background: var(--color-bg-alt);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-pop);
 }
 .xee-suggest li {
   display: flex;
@@ -63,21 +63,7 @@
   padding: 0.25rem 0.625rem;
   cursor: pointer;
 }
-.xee-suggest li.xee-active { background: var(--surface-hover, #f2f4f7); }
+.xee-suggest li.xee-active { background: var(--color-surface-muted); }
 
-.xee-detail { color: var(--text-muted, #667085); font-size: 0.8125rem; }
-.xee-error { color: var(--danger, #d92d20); margin: 0; font-size: 0.8125rem; }
-.xee-ok { color: var(--text-muted, #667085); margin: 0; font-size: 0.8125rem; }
-
-.xee-preview {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 0.5rem;
-  padding-block-start: 0.25rem;
-}
-.xee-preview > p,
-.xee-preview > details { flex-basis: 100%; margin: 0; }
-.xee-sample { display: flex; flex-direction: column; gap: 0.125rem; font-size: 0.8125rem; }
-.xee-sample input { min-inline-size: 18rem; }
-.xee-trace ol { margin: 0.25rem 0 0; padding-inline-start: 1.25rem; }
+.xee-preview { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; }
+.xee-preview > .field { flex: 1 1 14rem; max-inline-size: 26rem; }

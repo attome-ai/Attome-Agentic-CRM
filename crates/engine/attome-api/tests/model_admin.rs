@@ -456,7 +456,7 @@ fn two_entities_share_a_published_option_set() {
                     "commands": [{ "op": "set", "path": "/values", "value": [
                         { "code": "won", "label_en": "Won", "order": 2 },
                         { "code": "open", "label_en": "Open", "label_ar": "مفتوح", "order": 1 },
-                        { "code": "lost", "label_en": "Lost", "retired": true }
+                        { "code": "lost", "label_en": "Lost", "colour": "#b91c1c", "retired": true }
                     ] }]
                 }),
             ))
@@ -511,6 +511,58 @@ fn two_entities_share_a_published_option_set() {
                 "{logicalname} offers the set's active codes in order"
             );
         }
+
+        // regression: the form of such a field offered nothing, and nobody
+        // saw the names and colours the set gives its values.
+        let facts = attome_core::fetch_schema_facts(&db, Some(&[entities[0].0]))
+            .await
+            .expect("schema facts");
+        let stage = facts[&entities[0].0]
+            .fields
+            .iter()
+            .find(|f| f.logicalname.as_deref() == Some("stage"))
+            .expect("the field on the form");
+        let options = stage.options.as_ref().expect("its options");
+        assert_eq!(options["choices"], serde_json::json!(["open", "won"]));
+        assert_eq!(options["choice_styles"]["lost"]["color"], "#b91c1c");
+        let name = |code, locale| {
+            attome_core::meta_registry::choice_name(stage.options.as_ref(), code, locale)
+        };
+        assert_eq!(name("open", "ar-SA"), Some("مفتوح"));
+        assert_eq!(name("won", "ar"), Some("Won"));
+        assert_eq!(name("lost", "en"), Some("Lost"));
+        assert_eq!(name("else", "en"), None);
+
+        // The report of the set names the fields that use it, and the kinds
+        // are listed with how many there are of each.
+        let resp = app
+            .clone()
+            .oneshot(get_req(
+                &format!("/api/v1/admin/model/option_set/{set_id}/impact"),
+                &cookie,
+            ))
+            .await
+            .unwrap();
+        let report = body_json(resp).await;
+        assert_eq!(
+            report["fields"],
+            serde_json::json!([
+                { "entity": entities[0].1, "field": "stage" },
+                { "entity": entities[1].1, "field": "stage" }
+            ])
+        );
+        let resp = app
+            .oneshot(get_req("/api/v1/admin/model/kinds", &cookie))
+            .await
+            .unwrap();
+        let kinds = body_json(resp).await;
+        let sets = kinds["items"]
+            .as_array()
+            .expect("kinds")
+            .iter()
+            .find(|k| k["name"] == "option_set")
+            .expect("the option set kind");
+        assert!(sets["object_count"].as_i64() >= Some(1));
     });
 }
 
@@ -613,6 +665,242 @@ fn a_published_form_has_a_render_plan() {
         );
         let resp = app.oneshot(again).await.unwrap();
         assert_eq!(resp.status(), StatusCode::NOT_MODIFIED);
+    });
+}
+
+/// A form as saved and published with `commands`.
+async fn publish_form(app: &axum::Router, cookie: &str, id: Uuid, commands: serde_json::Value) {
+    for (step, body) in [
+        (
+            "commands",
+            serde_json::json!({ "base_hash": "", "name": format!("form {id}"), "commands": commands }),
+        ),
+        ("publish", serde_json::json!({})),
+    ] {
+        let resp = app
+            .clone()
+            .oneshot(post_req(
+                &format!("/api/v1/admin/model/form/{id}/{step}"),
+                cookie,
+                body,
+            ))
+            .await
+            .unwrap();
+        let status = resp.status();
+        let answer = body_json(resp).await;
+        assert_eq!(status, StatusCode::OK, "{step}: {answer}");
+    }
+}
+
+/// A lookup from one entity to another, and one attribute of the entity it
+/// points at.
+#[derive(sqlx::FromRow)]
+struct Link {
+    target: Uuid,
+    target_name: String,
+    shown: Uuid,
+    listed: Uuid,
+    listed_name: String,
+    via: Uuid,
+    via_name: String,
+}
+
+// regression: a form kept its related lists and the record page never got them.
+// negative: a list of records the caller may not read is left out.
+#[test]
+fn a_form_s_related_lists_reach_whoever_may_read_them() {
+    attome_testkit::run_shared(async {
+        let system = skip_if_no_db!(test_system().await);
+        let db = system.state().base.db.clone();
+        let (_, admin) = seed_admin(&db).await;
+        let (reader_id, reader) = seed_user(&db, "reader").await;
+        let app = full_app(system);
+        // The entity with the fewest lookups to it, so all of them are listed.
+        let link: Link = sqlx::query_as(
+            "SELECT t.id AS target, t.logicalname AS target_name, f.id AS shown, \
+                    e.id AS listed, e.logicalname AS listed_name, \
+                    a.id AS via, a.logicalname AS via_name \
+               FROM attribute_info a \
+               JOIN entity_info e ON e.id = a.entity_ref \
+               JOIN entity_info t ON t.id = a.lookup_entity_ref \
+               JOIN attribute_info f ON f.entity_ref = t.id \
+              WHERE a.is_active IS NOT FALSE AND e.is_active IS NOT FALSE \
+                AND t.is_active IS NOT FALSE AND f.is_active IS NOT FALSE \
+                AND a.is_sensitive IS NOT TRUE AND e.id <> t.id \
+                AND EXISTS (SELECT 1 FROM privilege p WHERE p.key = t.logicalname || '.read') \
+              ORDER BY (SELECT count(*) FROM attribute_info x WHERE x.lookup_entity_ref = t.id), a.id \
+              LIMIT 1",
+        )
+        .fetch_one(&db)
+        .await
+        .expect("a seeded entity with a lookup to another");
+        sqlx::query(
+            "INSERT INTO user_account_mm_privilege (id, user_ref, privilege_ref, is_active, created_at) \
+             SELECT $1, $2, id, true, NOW() FROM privilege WHERE key = $3 || '.read' LIMIT 1",
+        )
+        .bind(Uuid::now_v7())
+        .bind(reader_id)
+        .bind(&link.target_name)
+        .execute(&db)
+        .await
+        .expect("the reader may read the form's entity only");
+
+        // The record type names every lookup that points at it.
+        let detail = body_json(
+            app.clone()
+                .oneshot(get_req(
+                    &format!("/api/v1/admin/entities/{}", link.target),
+                    &admin,
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert!(
+            detail["referenced_by"]
+                .as_array()
+                .expect("a list")
+                .iter()
+                .any(|r| r["entity"] == link.listed_name.as_str()
+                    && r["attribute"] == link.via_name.as_str()
+                    && r["attribute_id"] == link.via.to_string()),
+            "{detail}"
+        );
+
+        let form = Uuid::now_v7();
+        publish_form(
+            &app,
+            &admin,
+            form,
+            serde_json::json!([
+                { "op": "set", "path": "/entity", "value": link.target.to_string() },
+                { "op": "set", "path": "/sections", "value": [ {
+                    "label": "Main", "fields": [link.shown.to_string()],
+                    "related": [ { "entity": link.listed.to_string(), "via": link.via.to_string() } ]
+                } ] }
+            ]),
+        )
+        .await;
+        let plan = async |cookie: &str| {
+            let resp = app
+                .clone()
+                .oneshot(get_req(&format!("/api/v1/model/forms/{form}/plan"), cookie))
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+            body_json(resp).await
+        };
+        let full = plan(&admin).await;
+        assert_eq!(
+            full["sections"][0]["related"],
+            serde_json::json!([ { "entity": link.listed_name, "via": link.via_name } ]),
+            "{full}"
+        );
+        let less = plan(&reader).await;
+        assert!(less["sections"][0].get("related").is_none(), "{less}");
+    });
+}
+
+/// The entry of `id` in the list of forms; the list comes in pages.
+async fn listed_form(app: &axum::Router, cookie: &str, id: Uuid) -> serde_json::Value {
+    let mut page = 1;
+    loop {
+        let resp = app
+            .clone()
+            .oneshot(get_req(
+                &format!("/api/v1/admin/model/form?page={page}"),
+                cookie,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let list = body_json(resp).await;
+        let items = list["items"].as_array().expect("a page of forms");
+        if let Some(found) = items.iter().find(|item| item["id"] == id.to_string()) {
+            return found.clone();
+        }
+        assert!(!items.is_empty(), "form {id} is not in the list");
+        page += 1;
+    }
+}
+
+// regression: a form kept the name it was made with, whatever was saved.
+// negative: what a pack ships, and a name that is taken, are refused.
+#[test]
+fn only_what_the_deployment_made_can_be_renamed() {
+    attome_testkit::run_shared(async {
+        let system = skip_if_no_db!(test_system().await);
+        let db = system.state().base.db.clone();
+        let (_, admin) = seed_admin(&db).await;
+        let app = full_app(system);
+        let (entity, entity_name): (Uuid, String) = sqlx::query_as(
+            "SELECT id, logicalname FROM entity_info WHERE is_active IS NOT FALSE LIMIT 1",
+        )
+        .fetch_one(&db)
+        .await
+        .expect("a seeded entity");
+        let form = Uuid::now_v7();
+        let other = Uuid::now_v7();
+        for id in [form, other] {
+            publish_form(
+                &app,
+                &admin,
+                id,
+                serde_json::json!([
+                    { "op": "set", "path": "/entity", "value": entity.to_string() },
+                    { "op": "set", "path": "/sections", "value": [ { "label": "Main", "fields": [] } ] }
+                ]),
+            )
+            .await;
+        }
+        let save = async |id: Uuid, name: &str| {
+            let hash = body_json(
+                app.clone()
+                    .oneshot(get_req(&format!("/api/v1/admin/model/form/{id}"), &admin))
+                    .await
+                    .unwrap(),
+            )
+            .await["content_hash"]
+                .clone();
+            let resp = app
+                .clone()
+                .oneshot(post_req(
+                    &format!("/api/v1/admin/model/form/{id}/commands"),
+                    &admin,
+                    serde_json::json!({ "base_hash": hash, "name": name, "commands": [
+                        { "op": "set", "path": "/sections/0/label", "value": name }
+                    ] }),
+                ))
+                .await
+                .unwrap();
+            resp.status()
+        };
+
+        let before = listed_form(&app, &admin, form).await;
+        assert_eq!(before["entity"], entity_name.as_str(), "{before}");
+        assert_eq!(before["published"], true, "{before}");
+        assert!(before["changed_at"].is_string(), "{before}");
+
+        let new_name = format!("renamed {form}");
+        assert_eq!(save(form, &new_name).await, StatusCode::OK);
+        let after = listed_form(&app, &admin, form).await;
+        assert_eq!(after["name"], new_name.as_str(), "{after}");
+        // The draft is newer; the published version is still in use.
+        assert_eq!(after["state"], "draft", "{after}");
+        assert_eq!(after["published"], true, "{after}");
+
+        assert_eq!(save(other, &new_name).await, StatusCode::CONFLICT);
+        assert_eq!(
+            listed_form(&app, &admin, other).await["name"],
+            format!("form {other}")
+        );
+
+        sqlx::query("UPDATE metadata_object SET owner_layer = 'app' WHERE id = $1")
+            .bind(other)
+            .execute(&db)
+            .await
+            .expect("a form as a pack ships it");
+        assert_eq!(save(other, "ours").await, StatusCode::UNPROCESSABLE_ENTITY);
     });
 }
 

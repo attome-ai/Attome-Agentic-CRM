@@ -21,7 +21,7 @@
   padding-block: 0.5rem;
   padding-inline: 0.75rem;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--color-bg-alt);
   color: var(--color-text-primary);
 }
@@ -54,7 +54,7 @@
 
 .search-page__facets h2,
 .search-page__group-title {
-  font-size: 0.95rem;
+  font-size: var(--text-section);
   margin-block: 0.75rem 0.25rem;
 }
 
@@ -71,7 +71,7 @@
 
 .search-page__count {
   padding-inline: 0.5rem;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: var(--color-bg-alt);
   color: var(--color-text-secondary);
 }
@@ -117,7 +117,7 @@
   align-self: flex-start;
   padding-block: 0.25rem;
   padding-inline: 0.75rem;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: var(--color-bg-alt);
   border: 1px solid var(--color-border);
   overflow-wrap: anywhere;

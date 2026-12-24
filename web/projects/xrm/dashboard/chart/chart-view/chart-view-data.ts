@@ -1,7 +1,8 @@
+import { addDays } from '@attome/base';
 import type { ChartAggregation, ChartDateBucket, ChartViewMetadata } from '@attome/xrm/core/query/data';
-import {
-  ChartBucket, ChartCategory, ChartKind, ChartSeries, SLICE_COLORS,
-} from '../dashboard-chart/dashboard-chart.component';
+import { chartColor } from '../dashboard-chart/chart-colors';
+import type { ChartBucket, ChartCategory, ChartKind, ChartSeries } from '../dashboard-chart/dashboard-chart.component';
+import type { TimeName } from '../words/time-names';
 
 /**
  * Turns the rows a `kind = chart` view's own query returned
@@ -43,6 +44,14 @@ export interface ChartViewLabels {
   empty: string;
   /** Use `label_ar` when a series has one. */
   arabic: boolean;
+  /** The day a stored date falls on for the viewer, `YYYY-MM-DD`; null when it is no date. */
+  day: (value: unknown) => string | null;
+  /** What a stretch of time that begins on `day` is called. */
+  time: (day: string, stretch: ChartDateBucket) => TimeName;
+  /** A stored value in words: a choice by its label, a record by its name. */
+  value: (field: string, value: unknown, row: Record<string, unknown>) => string;
+  /** The values a field knows, in the order its builder gave them. */
+  order: (field: string) => readonly string[];
 }
 
 /** The view's metadata is configured enough to draw: an x field and at least one series. */
@@ -65,34 +74,33 @@ export function chartKindFor(type: ChartViewMetadata['chart_type'] | undefined, 
   }
 }
 
-const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})/;
+const UMM_AL_QURA = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura-nu-latn', { timeZone: 'UTC', month: 'numeric', day: 'numeric' });
 
-function pad(n: number): string { return String(n).padStart(2, '0'); }
+/** The first day of the Hijri month `day` falls in, and the month's number. */
+function hijriMonth(day: string): { first: string; month: number } {
+  const parts = UMM_AL_QURA.formatToParts(new Date(`${day}T00:00:00Z`));
+  const part = (type: string) => Number(parts.find(p => p.type === type)?.value ?? 1);
+  return { first: addDays(day, 1 - part('day')), month: part('month') };
+}
 
-/** The bucket key of a date value, or `null` when `raw` is not a date. Keys
- * sort chronologically as strings. Date-only values are taken literally (no
- * time zone shift); timestamps are bucketed in the viewer's local time. */
-export function dateBucketKey(raw: unknown, bucket: ChartDateBucket): string | null {
-  if (typeof raw !== 'string' || !DATE_RE.test(raw)) return null;
-  let date: Date;
-  if (raw.length === 10) {
-    const [, y, m, d] = DATE_RE.exec(raw)!;
-    date = new Date(Number(y), Number(m) - 1, Number(d));
-  } else {
-    date = new Date(raw);
-    if (Number.isNaN(date.getTime())) return null;
-  }
-  const y = date.getFullYear();
-  switch (bucket) {
-    case 'day':     return `${y}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-    case 'week': {
-      // Weeks start on Monday; the key is that Monday's date.
-      const monday = new Date(y, date.getMonth(), date.getDate() - ((date.getDay() + 6) % 7));
-      return `${monday.getFullYear()}-${pad(monday.getMonth() + 1)}-${pad(monday.getDate())}`;
+/** The first day of the stretch of time `day` falls in (all `YYYY-MM-DD`). Pure. */
+export function stretchStart(day: string, stretch: ChartDateBucket): string {
+  switch (stretch) {
+    case 'day': return day;
+    // From Monday on, as the server counts weeks.
+    case 'week': return addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
+    case 'month': return `${day.slice(0, 7)}-01`;
+    case 'quarter': {
+      const month = Number(day.slice(5, 7));
+      return `${day.slice(0, 5)}${String(month - ((month - 1) % 3)).padStart(2, '0')}-01`;
     }
-    case 'month':   return `${y}-${pad(date.getMonth() + 1)}`;
-    case 'quarter': return `${y}-Q${Math.floor(date.getMonth() / 3) + 1}`;
-    case 'year':    return String(y);
+    case 'year': return `${day.slice(0, 4)}-01-01`;
+    case 'hijri_month': return hijriMonth(day).first;
+    case 'hijri_year': {
+      let at = hijriMonth(day);
+      while (at.month > 1) at = hijriMonth(addDays(at.first, -1));
+      return at.first;
+    }
   }
 }
 
@@ -103,17 +111,18 @@ function lookupName(row: Record<string, unknown>, field: string): string | null 
   return meta && typeof meta.name === 'string' && meta.name !== '' ? meta.name : null;
 }
 
-interface Keyed { key: string; label: string }
+interface Keyed { key: string; label: string; short?: string; scale?: boolean }
 
 function keyOf(row: Record<string, unknown>, field: string, bucket: ChartDateBucket | null | undefined, labels: ChartViewLabels): Keyed {
   const raw = row[field];
   if (raw === null || raw === undefined || raw === '') return { key: EMPTY_KEY, label: labels.empty };
-  if (bucket) {
-    const k = dateBucketKey(raw, bucket);
-    if (k !== null) return { key: k, label: k };
+  const day = bucket ? labels.day(raw) : null;
+  if (bucket && day) {
+    const first = stretchStart(day, bucket);
+    return { key: first, scale: true, ...labels.time(first, bucket) };
   }
   const key = Array.isArray(raw) ? raw.map(String).join(', ') : String(raw);
-  return { key, label: lookupName(row, field) ?? key };
+  return { key, label: lookupName(row, field) ?? (labels.value(field, raw, row) || key) };
 }
 
 function toNumber(value: unknown): number | null {
@@ -147,7 +156,15 @@ export function aggregate(values: readonly unknown[], fn: ChartAggregation): num
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
-interface SeriesSpec { trackKey: string; name: string; color: string; field: string; fn: ChartAggregation; groupKey: string | null }
+/** The one currency a money field's rows are in; amounts of several currencies have none. */
+function currencyOf(rows: readonly Record<string, unknown>[], field: string, fn: ChartAggregation): string | null {
+  if (fn === 'count' || fn === 'count_distinct') return null;
+  const codes = new Set(rows.filter(r => toNumber(r[field]) !== null).map(r => r[`${field}_currency`]));
+  const [code] = codes;
+  return codes.size === 1 && typeof code === 'string' && code !== '' ? code : null;
+}
+
+interface SeriesSpec { trackKey: string; name: string; color: string; field: string; fn: ChartAggregation; groupKey: string | null; currency: string | null }
 
 /**
  * Builds the chart for `rows` under `meta`. Returns `null` when the view is
@@ -164,13 +181,13 @@ export function buildChartViewData(
   const groupField = meta.group_by_field || null;
 
   // Categories and group values, first-seen order.
-  const categoryLabels = new Map<string, string>();
+  const names = new Map<string, Keyed>();
   const groups = new Map<string, string>();
   const rowCategory: string[] = [];
   const rowGroup: (string | null)[] = [];
   for (const row of rows) {
     const x = keyOf(row, xField, meta.x_bucket, labels);
-    if (!categoryLabels.has(x.key)) categoryLabels.set(x.key, x.label);
+    if (!names.has(x.key)) names.set(x.key, x);
     rowCategory.push(x.key);
     if (groupField) {
       const g = keyOf(row, groupField, null, labels);
@@ -185,8 +202,9 @@ export function buildChartViewData(
   const specs: SeriesSpec[] = [];
   yFields.forEach((y, yi) => {
     const yName = (labels.arabic && y.label_ar) ? y.label_ar : y.label;
+    const currency = meta.percent_of_total ? null : currencyOf(rows, y.field, y.aggregation);
     if (!groupField) {
-      specs.push({ trackKey: `y${yi}`, name: yName, color: y.color || SLICE_COLORS[yi % SLICE_COLORS.length], field: y.field, fn: y.aggregation, groupKey: null });
+      specs.push({ trackKey: `y${yi}`, name: yName, color: y.color || chartColor(yi), field: y.field, fn: y.aggregation, groupKey: null, currency });
       return;
     }
     for (const [gKey, gLabel] of groups) {
@@ -194,8 +212,8 @@ export function buildChartViewData(
       specs.push({
         trackKey: `y${yi}|${gKey}`,
         name: yFields.length > 1 ? `${yName} · ${gLabel}` : gLabel,
-        color: SLICE_COLORS[i % SLICE_COLORS.length],
-        field: y.field, fn: y.aggregation, groupKey: gKey,
+        color: chartColor(i),
+        field: y.field, fn: y.aggregation, groupKey: gKey, currency,
       });
     }
   });
@@ -214,17 +232,24 @@ export function buildChartViewData(
   };
 
   // Sort the categories.
-  let categories = [...categoryLabels.keys()];
+  let categories = [...names.keys()];
   let values = compute(r => rowCategory[r], categories);
   const sort = meta.sort ?? 'x_asc';
   const total = (i: number) => values.reduce((sum, s) => sum + (s[i] ?? 0), 0);
   const order = categories.map((key, i) => ({ key, i }));
+  // Time by its key; stages in their own order; everything else by the name a reader sees.
+  const known = new Map(labels.order(xField).map((value, i) => [value, i]));
+  const rank = (key: string) => known.get(key) ?? (key === EMPTY_KEY ? -1 : known.size);
+  const nameOf = (key: string) => names.get(key)?.label ?? key;
+  const byName = (a: string, b: string) => meta.x_bucket
+    ? collator.compare(a, b)
+    : rank(a) - rank(b) || collator.compare(nameOf(a), nameOf(b));
   order.sort((a, b) => {
     switch (sort) {
-      case 'x_desc':     return collator.compare(b.key, a.key);
-      case 'value_asc':  return total(a.i) - total(b.i) || collator.compare(a.key, b.key);
-      case 'value_desc': return total(b.i) - total(a.i) || collator.compare(a.key, b.key);
-      default:           return collator.compare(a.key, b.key);
+      case 'x_desc':     return byName(b.key, a.key);
+      case 'value_asc':  return total(a.i) - total(b.i) || byName(a.key, b.key);
+      case 'value_desc': return total(b.i) - total(a.i) || byName(a.key, b.key);
+      default:           return byName(a.key, b.key);
     }
   });
   categories = order.map(o => o.key);
@@ -267,11 +292,17 @@ export function buildChartViewData(
     return out;
   });
 
-  const chartCategories: ChartCategory[] = categories.map(key => ({
-    trackKey: key === OTHER_KEY ? 'other' : `c:${key}`,
-    label: key === OTHER_KEY ? labels.other : (categoryLabels.get(key) ?? key),
-    date: meta.x_bucket === 'day' && key !== OTHER_KEY && key !== EMPTY_KEY ? key : undefined,
-  }));
+  const chartCategories: ChartCategory[] = categories.map(key => {
+    if (key === OTHER_KEY) return { trackKey: 'other', label: labels.other, rest: true };
+    const name = names.get(key);
+    return {
+      trackKey: `c:${key}`,
+      label: name?.label ?? key,
+      short: name?.short,
+      scale: name?.scale,
+      date: meta.x_bucket === 'day' && key !== EMPTY_KEY ? key : undefined,
+    };
+  });
   const series: ChartSeries[] = specs.map((spec, s) => ({
     trackKey: spec.trackKey,
     name: spec.name,
@@ -282,6 +313,7 @@ export function buildChartViewData(
       value,
       key: null,
       seriesLabel: spec.name,
+      currency: spec.currency,
     }),
   }));
 

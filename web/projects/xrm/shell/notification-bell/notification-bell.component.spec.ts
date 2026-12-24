@@ -1,7 +1,6 @@
-import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
-import { SdkService, LangService, LiveChannel } from '@attome/base';
+import { Router } from '@angular/router';
+import { SdkService, LiveChannel } from '@attome/base';
 import { Observable, defer, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -12,6 +11,7 @@ import {
   groupNotifications,
   notificationPollDelay,
 } from './notification-bell.component';
+import { pageProviders } from '../../testing/page-providers';
 import { sdkFromApi } from '../../testing/sdk-from-api';
 
 interface PollResponse { notifications: XrmNotif[]; unread_count: number }
@@ -51,11 +51,7 @@ function setVisibility(state: DocumentVisibilityState): void {
 function mount(api = new StubApi()): { fixture: ComponentFixture<NotificationBellComponent>; component: NotificationBellComponent; api: StubApi } {
   TestBed.configureTestingModule({
     imports: [NotificationBellComponent],
-    providers: [
-      provideRouter([]),
-      { provide: SdkService, useValue: sdkFromApi(api) },
-      { provide: LangService, useValue: { current: signal('en'), set: vi.fn(), translate: (key: string) => key } },
-    ],
+    providers: [...pageProviders({}), { provide: SdkService, useValue: sdkFromApi(api) }],
   });
   const fixture = TestBed.createComponent(NotificationBellComponent);
   fixture.detectChanges();

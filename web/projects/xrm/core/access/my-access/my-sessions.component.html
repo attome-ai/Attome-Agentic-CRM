@@ -1,15 +1,17 @@
 <section class="card" aria-labelledby="my-sessions-title">
-  <h3 id="my-sessions-title">
-    {{ 'mySessions.title' | translate }}
-    <span class="count">{{ sessions().length }}</span>
-  </h3>
-  <p class="subtitle">{{ 'mySessions.subtitle' | translate }}</p>
-  @if (loading()) {
-    <p class="state-msg">{{ 'mySessions.loading' | translate }}</p>
-  } @else {
-    @if (error()) {
-      <p class="error-msg" role="alert">{{ error() }}</p>
+  <header class="section-header">
+    <h2 id="my-sessions-title">{{ 'mySessions.title' | translate }}</h2>
+    @if (hasOthers()) {
+      <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="endOthers()">{{ 'mySessions.endOthers' | translate }}</button>
     }
+  </header>
+  <p class="page-lead">{{ 'mySessions.subtitle' | translate }}</p>
+  @if (loading()) {
+    <base-message kind="loading" [rows]="2" />
+  } @else if (error() && !sessions().length) {
+    <base-message kind="error" [text]="error() ?? ''" (retry)="load()" />
+  } @else {
+    @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
     <div class="table-wrap">
       <table>
         <thead>
@@ -25,25 +27,15 @@
           @for (s of sessions(); track s.id) {
             <tr>
               <td [attr.title]="s.user_agent">
-                {{ s.device_label ?? ('mySessions.unknownDevice' | translate) }}
-                @if (s.is_current) {
-                  <span class="badge badge-boolean">{{ 'mySessions.thisDevice' | translate }}</span>
-                }
+                {{ s.device_label ? deviceName(s.device_label) : ('mySessions.unknownDevice' | translate) }}
+                @if (s.is_current) { <base-status tone="good" [label]="'mySessions.thisDevice' | translate" /> }
               </td>
-              <td class="cell-mono">{{ s.sign_in_method ?? '—' }}</td>
-              <td class="cell-muted">{{ s.created_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}</td>
-              <td class="cell-muted">
-                @if (s.last_activity_at) {
-                  {{ s.last_activity_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}
-                } @else {
-                  —
-                }
-              </td>
-              <td>
+              <td>{{ methodKey(s.sign_in_method) | translate }}</td>
+              <td class="nowrap">{{ s.created_at | moment }}</td>
+              <td class="nowrap">{{ s.last_activity_at ? (s.last_activity_at | ago) : '—' }}</td>
+              <td class="actions">
                 @if (!s.is_current) {
-                  <button type="button" class="btn-text" [disabled]="busy()" (click)="end(s)">
-                    {{ 'mySessions.end' | translate }}
-                  </button>
+                  <button type="button" class="btn-link" [disabled]="busy()" (click)="end(s)">{{ 'mySessions.end' | translate }}</button>
                 }
               </td>
             </tr>
@@ -51,10 +43,5 @@
         </tbody>
       </table>
     </div>
-    @if (hasOthers()) {
-      <button type="button" class="btn-ghost" [disabled]="busy()" (click)="endOthers()">
-        <i class="las la-sign-out-alt" aria-hidden="true"></i> {{ 'mySessions.endOthers' | translate }}
-      </button>
-    }
   }
 </section>

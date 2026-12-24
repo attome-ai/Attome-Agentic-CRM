@@ -1,0 +1,167 @@
+{
+  "author": "packs",
+  "checksum": "sha256:68eb02a7cd0fafa60e8560eefe2768c2dce5435e6617b86fcd3388cfea96385e",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: requisitions, orders, receipts, bills and quotation requests are in Finance, Purchasing.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-6998-74ed-ac42-5d6caee00e0f",
+  "layer": "product",
+  "name": "procurement-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 10,
+          "entity": null,
+          "icon": "las la-clipboard-check",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "procurement",
+          "path": [
+            "Finance",
+            "Purchasing",
+            "Requisitions"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/purchase_requisition/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Finance/Purchasing/Requisitions"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 20,
+          "entity": null,
+          "icon": "las la-file-alt",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "procurement",
+          "path": [
+            "Finance",
+            "Purchasing",
+            "Purchase orders"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/purchase_order/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Finance/Purchasing/Purchase orders"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 30,
+          "entity": null,
+          "icon": "las la-boxes",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "procurement",
+          "path": [
+            "Finance",
+            "Purchasing",
+            "Goods receipts"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/goods_receipt/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "path": "Finance/Purchasing/Goods receipts"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 40,
+          "entity": null,
+          "icon": "las la-file-invoice-dollar",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "procurement",
+          "path": [
+            "Finance",
+            "Purchasing",
+            "Vendor bills"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/vendor_bill/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "path": "Finance/Purchasing/Vendor bills"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 50,
+          "entity": null,
+          "icon": "las la-envelope-open-text",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "procurement",
+          "path": [
+            "Finance",
+            "Purchasing",
+            "Quotation requests"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/rfq/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 5,
+      "target": {
+        "path": "Finance/Purchasing/Quotation requests"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 6,
+      "target": {
+        "path": "Procurement"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "procurement",
+  "seq": 4,
+  "title": "Pack: its pages in the new menu"
+}

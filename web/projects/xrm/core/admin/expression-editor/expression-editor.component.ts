@@ -5,6 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import { LangService, RulesEvaluatorService, SdkService, TranslatePipe } from '@attome/base';
 import type { RulesAnswer, RulesDiagnostic, RulesSchema } from '@attome/base';
 import type { EntitySchema } from '@attome/xrm';
+import { RecordPickerComponent } from '@attome/xrm/core/entity/pickers';
 import {
   dottedPaths, errorKey, indexOfByte, lookupTarget, pathAt, replaceWord, rulesSchemaOf, withPaths, wordAt,
 } from './expression-text';
@@ -54,7 +55,7 @@ interface Suggestion {
  */
 @Component({
   selector: 'xrm-expression-editor',
-  imports: [TranslatePipe],
+  imports: [RecordPickerComponent, TranslatePipe],
   templateUrl: './expression-editor.component.html',
   styleUrl: './expression-editor.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -83,6 +84,7 @@ export class ExpressionEditorComponent {
   /** The suggestion list's id, unique per editor, for `aria-controls`. */
   protected readonly listId = `xee-list-${nextId++}`;
   protected readonly errorId = `${this.listId}-error`;
+  protected readonly sampleField = `${this.listId}-sample`;
 
   private readonly schema = signal<RulesSchema | null>(null);
   private readonly functions = signal<FunctionSpec[]>([]);
@@ -90,7 +92,8 @@ export class ExpressionEditorComponent {
   protected readonly suggestions = signal<Suggestion[]>([]);
   protected readonly active = signal(0);
   private readonly caret = signal(0);
-  protected readonly sampleId = signal('');
+  /** The record the preview runs on. */
+  readonly sampleId = signal<string | null>(null);
   protected readonly check = signal<ExpressionCheck | null>(null);
   protected readonly checking = signal(false);
   protected readonly previewError = signal(false);
@@ -273,7 +276,7 @@ export class ExpressionEditorComponent {
     this.checking.set(true);
     this.previewError.set(false);
     try {
-      const sample = this.sampleId().trim();
+      const sample = this.sampleId();
       this.check.set(await firstValueFrom(this.sdk.post<ExpressionCheck>('/api/v1/admin/expressions/validate', { body: {
         expression: this.value(),
         entity: this.entity(),
@@ -285,6 +288,13 @@ export class ExpressionEditorComponent {
     } finally {
       this.checking.set(false);
     }
+  }
+
+  /** The kind of value in words; the evaluator's own word when it has none here. */
+  protected typeWord(type: string | null | undefined): string {
+    const key = `fieldTypes.${type}`;
+    const word = this.lang.translate(key);
+    return word === key ? type ?? '' : word;
   }
 
   protected show(value: unknown): string {

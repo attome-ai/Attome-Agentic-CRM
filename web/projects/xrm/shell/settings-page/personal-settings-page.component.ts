@@ -1,26 +1,47 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
-import { PERSONAL_KEYS, PersonalKey, PersonalSettingsService } from '@attome/xrm/shell';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
+import { MenuService } from '@attome/xrm/core/admin/data';
+import { PersonalKey, PersonalSettingsService } from '@attome/xrm/shell';
 
-/** How each setting is edited. */
-type Control =
-  | { kind: 'choice'; options: string[] }
-  | { kind: 'text'; placeholder: string }
-  | { kind: 'toggle' };
+/** How each setting is chosen. */
+type Control = 'segments' | 'list' | 'switch';
 
-const CONTROLS: Record<PersonalKey, Control> = {
-  'core.locale':         { kind: 'choice', options: ['en-US', 'ar-SA'] },
-  'core.time_zone':      { kind: 'text', placeholder: 'Asia/Riyadh' },
-  'core.calendar':       { kind: 'choice', options: ['gregorian', 'hijri', 'both'] },
-  'core.digits':         { kind: 'choice', options: ['latn', 'arab'] },
-  'core.date_format':    { kind: 'choice', options: ['dmy', 'mdy', 'ymd'] },
-  'core.start_page':     { kind: 'text', placeholder: '/xrm/dashboard' },
-  'core.theme':          { kind: 'choice', options: ['auto', 'light', 'dark'] },
-  'core.text_size':      { kind: 'choice', options: ['normal', 'large'] },
-  'core.reduced_motion': { kind: 'toggle' },
-  'core.simple_mode':    { kind: 'toggle' },
-};
+interface Setting {
+  key: PersonalKey;
+  control: Control;
+  /** The fixed choices; the time zones and start pages are looked up. */
+  options?: readonly string[];
+}
+
+/** The settings by what they are about, in the order the page shows them. */
+const SECTIONS: readonly { title: string; settings: readonly Setting[] }[] = [
+  {
+    title: 'settingsPage.languageAndDates',
+    settings: [
+      { key: 'core.locale', control: 'segments', options: ['en-US', 'ar-SA'] },
+      { key: 'core.time_zone', control: 'list' },
+      { key: 'core.calendar', control: 'segments', options: ['gregorian', 'hijri', 'both'] },
+      { key: 'core.digits', control: 'segments', options: ['latn', 'arab'] },
+      { key: 'core.date_format', control: 'segments', options: ['dmy', 'mdy', 'ymd'] },
+    ],
+  },
+  {
+    title: 'settingsPage.look',
+    settings: [
+      { key: 'core.theme', control: 'segments', options: ['auto', 'light', 'dark'] },
+      { key: 'core.text_size', control: 'segments', options: ['normal', 'large'] },
+      { key: 'core.reduced_motion', control: 'switch' },
+    ],
+  },
+  {
+    title: 'settingsPage.work',
+    settings: [
+      { key: 'core.start_page', control: 'list' },
+      { key: 'core.simple_mode', control: 'switch' },
+    ],
+  },
+];
 
 /** The catalogue key of a setting's label: `core.time_zone` -> `settingsPage.time_zone`. */
 export function labelKey(key: string): string {
@@ -30,6 +51,12 @@ export function labelKey(key: string): string {
 /** The catalogue key of one choice: `settingsPage.option.hijri`. */
 export function optionKey(option: string): string {
   return `settingsPage.option.${option.replace(/[^a-z0-9]/gi, '_')}`;
+}
+
+/** Every time zone this browser knows, by name. */
+function timeZones(): string[] {
+  const known = (Intl as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf?.('timeZone') ?? [];
+  return known.length ? known : [Intl.DateTimeFormat().resolvedOptions().timeZone];
 }
 
 /**
@@ -42,37 +69,48 @@ export function optionKey(option: string): string {
   selector: 'xrm-personal-settings-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe],
-  styleUrls: ['../../styles/admin-page.css', './personal-settings-page.component.css'],
+  imports: [MessageComponent, PageHeaderComponent, TranslatePipe],
+  styleUrl: './personal-settings-page.component.css',
   templateUrl: './personal-settings-page.component.html',
 })
 export class PersonalSettingsPageComponent implements OnInit {
   protected readonly svc = inject(PersonalSettingsService);
   private readonly lang = inject(LangService);
+  private readonly menu = inject(MenuService);
 
   readonly loading = signal(true);
+  readonly loadError = signal<string | null>(null);
   readonly error = signal<string | null>(null);
   readonly savedKey = signal<string | null>(null);
   readonly busyKey = signal<string | null>(null);
 
-  readonly rows = computed(() => PERSONAL_KEYS.map(key => {
-    const setting = this.svc.byKey().get(key);
-    return {
-      key,
-      label: labelKey(key),
-      control: CONTROLS[key],
-      value: setting?.value,
-      source: setting?.source ?? 'default',
-    };
-  }));
+  readonly sections = computed(() => SECTIONS.map(section => ({
+    title: section.title,
+    rows: section.settings.map(setting => {
+      const stored = this.svc.byKey().get(setting.key);
+      return {
+        ...setting,
+        value: stored?.value,
+        source: stored?.source ?? 'default',
+        choices: setting.options ? [] : this.choices(setting.key, stored?.value),
+      };
+    }),
+  })));
 
   readonly labelKey = labelKey;
   readonly optionKey = optionKey;
 
   ngOnInit(): void {
+    this.menu.load();
+    this.load();
+  }
+
+  load(): void {
+    this.loading.set(true);
+    this.loadError.set(null);
     this.svc.load().subscribe({
       next: () => this.loading.set(false),
-      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
+      error: (e: ApiError) => { this.loadError.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 
@@ -89,8 +127,12 @@ export class PersonalSettingsPageComponent implements OnInit {
     });
   }
 
-  saveText(key: PersonalKey, event: Event): void {
-    const value = (event.target as HTMLInputElement).value.trim();
-    if (value) this.save(key, value);
+  /** The time zones, or the pages of the person's own menu; what is stored is always among them. */
+  private choices(key: PersonalKey, stored: unknown): { value: string; name: string; group?: string }[] {
+    const all = key === 'core.time_zone'
+      ? timeZones().map(zone => ({ value: zone, name: zone.replace(/_/g, ' ') }))
+      : this.menu.pages().map(page => ({ value: page.route, name: [...page.where, page.name].join(' › ') }));
+    const value = typeof stored === 'string' ? stored : '';
+    return value && !all.some(choice => choice.value === value) ? [{ value, name: value }, ...all] : all;
   }
 }

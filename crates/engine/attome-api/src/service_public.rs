@@ -62,7 +62,11 @@ async fn list_offerings(
         return Ok(Json(Vec::new()));
     }
 
-    let offerings = attome_service::portal::list_public_offerings(&state.base.db).await?;
+    let offerings = attome_service::portal::list_public_offerings(
+        &state.base.db,
+        &attome_service::portal::intake_offerings(&state),
+    )
+    .await?;
     Ok(Json(offerings))
 }
 

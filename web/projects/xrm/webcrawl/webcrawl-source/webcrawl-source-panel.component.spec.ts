@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
-import { LangService } from '@attome/base';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { pageProviders } from '../../testing/page-providers';
 import { TargetListItem, WebcrawlAdminService } from '../services/webcrawl-admin.service';
 import { WebcrawlSourcePanelComponent, draftOf, settingsOf } from './webcrawl-source-panel.component';
 
@@ -27,8 +27,8 @@ function setup() {
   TestBed.configureTestingModule({
     imports: [WebcrawlSourcePanelComponent],
     providers: [
+      ...pageProviders({}),
       { provide: WebcrawlAdminService, useValue: svc },
-      { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
     ],
   });
   const fixture = TestBed.createComponent(WebcrawlSourcePanelComponent);

@@ -1,0 +1,55 @@
+<div class="page-stack">
+  @if (active(); as script) {
+    <base-page-header [heading]="script.name" [lead]="script.description" [crumb]="'acceptanceScripts.title' | translate" crumbLink="/xrm/acceptance-scripts" />
+    @if (error(); as message) {
+      <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+    }
+    @if (result(); as r) {
+      <div class="notice" role="status" data-testid="as-result" [attr.data-tone]="r.passed ? 'good' : 'warning'">
+        <i class="las" [class.la-check-circle]="r.passed" [class.la-exclamation-triangle]="!r.passed" aria-hidden="true"></i>
+        <div>
+          <strong>{{ (r.passed ? 'acceptanceScripts.recordedPassed' : 'acceptanceScripts.recordedFailed') | translate }}</strong>
+          @for (f of r.failures; track $index) { <div dir="auto">{{ f }}</div> }
+        </div>
+      </div>
+    }
+    <section class="card">
+      <ol class="script-steps" data-testid="as-steps">
+        @for (step of script.steps; track $index; let i = $index) {
+          <li>
+            <div class="script-step">
+              <span dir="auto">{{ step }}</span>
+              <span class="seg" role="group" [attr.aria-label]="'acceptanceScripts.markStep' | translate: { n: i + 1 }">
+                <button type="button" [attr.aria-pressed]="marks()[i].passed === true" (click)="mark(i, true)">
+                  <i class="las la-check" aria-hidden="true"></i>{{ 'acceptanceScripts.pass' | translate }}
+                </button>
+                <button type="button" [attr.aria-pressed]="marks()[i].passed === false" (click)="mark(i, false)">
+                  <i class="las la-times" aria-hidden="true"></i>{{ 'acceptanceScripts.fail' | translate }}
+                </button>
+              </span>
+            </div>
+            @if (marks()[i].passed === false) {
+              <label class="field script-note">
+                <span>{{ 'acceptanceScripts.note' | translate }}</span>
+                <input type="text" dir="auto" [value]="marks()[i].note" (input)="note(i, $any($event.target).value)" />
+              </label>
+            }
+          </li>
+        }
+      </ol>
+    </section>
+    <div class="btn-row">
+      <button type="button" class="btn-primary" data-testid="as-record" [disabled]="busy() || !complete()" (click)="record(script)">{{ 'acceptanceScripts.record' | translate }}</button>
+      <button type="button" class="btn" (click)="close()">{{ 'acceptanceScripts.back' | translate }}</button>
+      @if (!complete()) { <span class="hint">{{ 'acceptanceScripts.markAll' | translate }}</span> }
+    </div>
+  } @else {
+    <base-page-header [heading]="'acceptanceScripts.title' | translate" [lead]="'acceptanceScripts.intro' | translate" />
+    <base-data-table [columns]="columns()" [rows]="scripts()" [error]="listError()" [label]="'acceptanceScripts.title' | translate" testId="as-list" (retry)="load()"
+                     [emptyHeading]="'acceptanceScripts.none' | translate" [emptyText]="'acceptanceScripts.noneText' | translate">
+      <ng-template [baseRowActions]="scripts()" let-row>
+        <a class="btn btn-sm" [routerLink]="[]" [queryParams]="{ id: row.id }">{{ 'acceptanceScripts.open' | translate }}</a>
+      </ng-template>
+    </base-data-table>
+  }
+</div>

@@ -3,10 +3,10 @@
 </nav>
 
 @if (loading() && !deployment()) {
-  <p class="state-msg" role="status">{{ 'fleet.common.loading' | translate }}</p>
+  <base-message kind="loading" [rows]="2" />
 }
 @if (error()) {
-  <p class="error-msg" role="alert">{{ error() }}</p>
+  <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ error() }}</p>
 }
 @if (notice()) {
   <p class="fleet-status" role="status">{{ notice() }}</p>
@@ -22,16 +22,16 @@
       </p>
     </div>
     <div class="fleet-header-actions">
-      <button type="button" class="btn-ghost" (click)="sync()" [disabled]="syncing()">
+      <button type="button" class="btn" (click)="sync()" [disabled]="syncing()">
         <i class="las la-sync" aria-hidden="true"></i> {{ 'fleet.detail.syncNow' | translate }}
       </button>
-      <button type="button" class="btn-ghost" (click)="openEdit()" [disabled]="panel() !== 'none'">
+      <button type="button" class="btn" (click)="openEdit()" [disabled]="panel() !== 'none'">
         <i class="las la-pen" aria-hidden="true"></i> {{ 'fleet.detail.edit' | translate }}
       </button>
-      <button type="button" class="btn-ghost" (click)="openCredential()" [disabled]="panel() !== 'none'">
+      <button type="button" class="btn" (click)="openCredential()" [disabled]="panel() !== 'none'">
         <i class="las la-key" aria-hidden="true"></i> {{ 'fleet.detail.setCredential' | translate }}
       </button>
-      <a class="btn-ghost" [routerLink]="['/xrm/fleet/release-reports']" [queryParams]="{ deployment: d.id }">
+      <a class="btn" [routerLink]="['/xrm/fleet/release-reports']" [queryParams]="{ deployment: d.id }">
         <i class="las la-list" aria-hidden="true"></i> {{ 'fleet.detail.releaseReports' | translate }}
       </a>
     </div>
@@ -90,7 +90,7 @@
           <button type="submit" class="btn-primary" [disabled]="saving()">
             {{ (saving() ? 'fleet.common.saving' : 'fleet.common.save') | translate }}
           </button>
-          <button type="button" class="btn-ghost" (click)="closePanel()" [disabled]="saving()">{{ 'fleet.common.cancel' | translate }}</button>
+          <button type="button" class="btn" (click)="closePanel()" [disabled]="saving()">{{ 'fleet.common.cancel' | translate }}</button>
         </div>
       </form>
     </section>
@@ -132,7 +132,7 @@
           <button type="submit" class="btn-primary" [disabled]="!canSaveCredential() || saving()">
             {{ (saving() ? 'fleet.common.saving' : 'fleet.credential.save') | translate }}
           </button>
-          <button type="button" class="btn-ghost" (click)="closePanel()" [disabled]="saving()">{{ 'fleet.common.cancel' | translate }}</button>
+          <button type="button" class="btn" (click)="closePanel()" [disabled]="saving()">{{ 'fleet.common.cancel' | translate }}</button>
         </div>
       </form>
     </section>
@@ -226,7 +226,7 @@
                   <td>{{ row.scope }}</td>
                   <td>{{ row.seq }}</td>
                   <td class="fleet-code">{{ row.changeset_id }}</td>
-                  <td class="fleet-code">{{ row.status }}</td>
+                  <td><base-status [state]="row.status" /></td>
                 </tr>
               }
             </tbody>
@@ -241,7 +241,7 @@
   <section class="card" aria-labelledby="fleet-drift-title">
     <h3 id="fleet-drift-title">{{ 'fleet.columns.drift' | translate }}</h3>
     <p>
-      <span [class]="'fleet-pill ' + driftTone(d.drift.status)">{{ text('drift', d.drift.status) }}</span>
+      <base-status [state]="d.drift.status" [label]="text('drift', d.drift.status)" />
     </p>
     <p class="fleet-muted">{{ 'fleet.detail.driftExplain' | translate }}</p>
     @if (d.drift.fields.length > 0) {
@@ -264,7 +264,7 @@
       <span class="count">{{ actionsTotal() | localNumber }}</span>
     </h3>
     @if (actionsLoading()) {
-      <p class="state-msg" role="status">{{ 'fleet.common.loading' | translate }}</p>
+      <base-message kind="loading" [rows]="2" />
     } @else if (actionsError()) {
       <p class="error-msg" role="alert">{{ actionsError() }}</p>
     } @else if (actions().length === 0) {
@@ -301,9 +301,9 @@
       </div>
       @if (actionsPages() > 1) {
         <nav class="fleet-pager" [attr.aria-label]="'fleet.pager.label' | translate">
-          <button type="button" class="btn-ghost" (click)="previousActions()" [disabled]="actionsPage() <= 1">{{ 'fleet.pager.previous' | translate }}</button>
+          <button type="button" class="btn" (click)="previousActions()" [disabled]="actionsPage() <= 1">{{ 'fleet.pager.previous' | translate }}</button>
           <span>{{ 'fleet.pager.pageOf' | translate: { page: actionsPage(), pages: actionsPages() } }}</span>
-          <button type="button" class="btn-ghost" (click)="nextActions()" [disabled]="actionsPage() >= actionsPages()">{{ 'fleet.pager.next' | translate }}</button>
+          <button type="button" class="btn" (click)="nextActions()" [disabled]="actionsPage() >= actionsPages()">{{ 'fleet.pager.next' | translate }}</button>
         </nav>
       }
     }

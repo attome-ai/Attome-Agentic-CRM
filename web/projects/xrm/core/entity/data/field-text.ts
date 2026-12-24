@@ -1,0 +1,180 @@
+import { Injectable, Pipe, PipeTransform, inject } from '@angular/core';
+import { LangService, LocalFormat } from '@attome/base';
+import {
+  ChoiceOptions, FieldSchema, FormulaOptions, LookupOptions, TextOptions, choiceText, dayOf, isDayField,
+} from '@attome/xrm';
+import { PERSON, RecordNames } from '@attome/xrm/core/shipped-names';
+
+/** What is known about the field a value belongs to. */
+export interface FieldShape {
+  name: string;
+  /** The field's type; a list drawn without one reads it from the value. */
+  type?: string | null;
+  /** The field's own words for its choices. */
+  labels?: Readonly<Record<string, string>> | null;
+  /** The record type a lookup points at. */
+  target?: string | null;
+}
+
+/** A field as the record type's schema describes it. */
+export function fieldShape(field: Pick<FieldSchema, 'name' | 'field_type' | 'options'>): FieldShape {
+  const options = field.options as Partial<ChoiceOptions & LookupOptions & FormulaOptions> | null;
+  const type = field.field_type;
+  return {
+    name: field.name,
+    type: type === 'formula' ? options?.result_type ?? null : type === 'rollup' ? options?.result_type ?? type : type,
+    labels: options?.option_labels ?? null,
+    target: options?.target_entity_name ?? null,
+  };
+}
+
+/** What a text holds, so it can be opened: an email address, a phone number, a web address. */
+export type TextKind = 'text' | 'email' | 'tel' | 'url';
+
+/** What its builder chose for the field, else what its name says. */
+export function textKind(field: Pick<FieldSchema, 'name' | 'field_type' | 'options'>): TextKind {
+  const chosen = field.field_type === 'text' ? (field.options as TextOptions | null)?.text_type : null;
+  if (chosen) return chosen;
+  const name = field.name.toLowerCase();
+  if (/(?:^|_)email$/.test(name)) return 'email';
+  if (/(?:^|_)(?:phone|mobile)$/.test(name)) return 'tel';
+  if (/(?:^|_)(?:url|link|website)$/.test(name)) return 'url';
+  return 'text';
+}
+
+const SEVERAL_LINES = 500;
+const LONG_NAME = /(?:^|_)(?:description|notes?|comments?|summary|address|instructions|terms|details|reason|message|remarks|scope|justification|body)$/;
+
+/** Whether a text field needs a box of several lines. */
+export function isLongText(field: Pick<FieldSchema, 'name' | 'field_type' | 'options' | 'max_length'>): boolean {
+  if (field.field_type !== 'text' || textKind(field) !== 'text') return false;
+  return field.max_length ? field.max_length >= SEVERAL_LINES : LONG_NAME.test(field.name);
+}
+
+/** Whether a field says where its record stands, so its value is drawn as a state. */
+export function holdsState(field: Pick<FieldShape, 'name'>): boolean {
+  return /(?:^|_)(?:status|stage|state)$/.test(field.name);
+}
+
+/** Whether a field's number is so many of a hundred: `discount_percent`. */
+export function holdsPercent(field: Pick<FieldShape, 'name'>): boolean {
+  return /(?:^|_)(?:percent|pct|percentage)$/.test(field.name);
+}
+
+/**
+ * The record type an id in this field belongs to: the lookup's own, the one
+ * named by the field it is paired with (`regarding_id` and
+ * `regarding_entity`), or a person for a field like `assigned_to`.
+ */
+export function targetOf(field: Pick<FieldSchema, 'name' | 'field_type' | 'options'>, row?: Readonly<Record<string, unknown>> | null): string | null {
+  const options = field.options as { target_entity_name?: string | null; polymorphic?: { pair?: string } | null } | null;
+  if (options?.target_entity_name) return options.target_entity_name;
+  const paired = options?.polymorphic?.pair ? row?.[options.polymorphic.pair] : null;
+  if (typeof paired === 'string' && paired) return paired;
+  return field.field_type === 'lookup' && PERSON_FIELD.test(field.name) ? PERSON : null;
+}
+
+const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const DATE = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}(?::?\d{2})?)?)?$/;
+/** Fields that name a person on every record type. */
+const PERSON_FIELD = /^(?:created|updated|modified|deleted|assigned|approved|requested|decided)_by$|^(?:owner|assignee|assigned_to|user|manager)(?:_ref|_id|_user_ref)?$/;
+const LONGEST = 80;
+
+/**
+ * The visible text of a stored rich-text value. `DOMParser` builds an inert
+ * document: nothing in it runs or loads, and only its text is read back.
+ */
+export function richTextToPlainText(html: string): string {
+  if (!html) return '';
+  // A space before every tag keeps the words of two paragraphs apart.
+  const doc = new DOMParser().parseFromString(html.replace(/</g, ' <'), 'text/html');
+  return (doc.body.textContent ?? '').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * A stored value the way a person reads it: a choice by its label, a person
+ * or another record by its name, a day, an amount with its currency. Lists,
+ * boards, histories and requests all write their values through it. Nothing
+ * stored gives an empty text.
+ */
+@Injectable({ providedIn: 'root' })
+export class FieldText {
+  private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
+  private readonly names = inject(RecordNames);
+
+  /** `row` holds the record's other values: an amount finds its currency there. */
+  of(value: unknown, field: FieldShape, row?: Readonly<Record<string, unknown>> | null): string {
+    if (value === null || value === undefined || value === '') return '';
+    if (Array.isArray(value)) return value.map(one => this.of(one, field, row)).filter(Boolean).join(', ');
+    if (typeof value === 'object') return this.object(value as Record<string, unknown>);
+    const text = String(value).trim();
+    switch (field.type) {
+      case 'bool': return this.yesNo(text);
+      case 'choice': return choiceText(text, field.labels, this.lang.current());
+      case 'lookup': return ID.test(text) ? this.name(text, field) : text;
+      case 'currency': return this.format.money(text, this.currency(field.name, row)) || text;
+      case 'number':
+      case 'rollup': return this.number(text, field);
+      case 'rich_text': return shorten(richTextToPlainText(text));
+      case 'date': return this.format.day(dayOf(text) ?? text) || text;
+      case 'time': return /^\d{2}:\d{2}/.test(text) ? text.slice(0, 5) : text;
+      default: return typeof value === 'boolean' ? this.yesNo(text) : this.guess(text, field);
+    }
+  }
+
+  /** A value whose field type is not known, or is plain text. */
+  private guess(text: string, field: FieldShape): string {
+    if (DATE.test(text)) {
+      const day = dayOf(text);
+      return day && (text.length === 10 || isDayField(field.name)) ? this.format.day(day) : this.format.moment(text);
+    }
+    if (ID.test(text)) return this.name(text, field);
+    return field.labels ? choiceText(text, field.labels, this.lang.current()) : shorten(text);
+  }
+
+  private name(id: string, field: FieldShape): string {
+    const target = field.target ?? (PERSON_FIELD.test(field.name) ? PERSON : null);
+    return this.names.record(target, id) ?? '';
+  }
+
+  private yesNo(text: string): string {
+    const yes = ['true', '1', 't'].includes(text.toLowerCase());
+    const no = ['false', '0', 'f'].includes(text.toLowerCase());
+    return yes || no ? this.lang.translate(yes ? 'ui.yes' : 'ui.no') : text;
+  }
+
+  private number(text: string, field: FieldShape): string {
+    const amount = Number(text);
+    if (!Number.isFinite(amount)) return text;
+    return holdsPercent(field) ? this.format.percent(amount / 100, 2) : this.format.number(amount);
+  }
+
+  private currency(name: string, row?: Readonly<Record<string, unknown>> | null): string | null {
+    const code = row?.[`${name}_currency`] ?? row?.['currency'];
+    return typeof code === 'string' && /^[A-Z]{3}$/.test(code) ? code : null;
+  }
+
+  /** An address, a place or another small group of values. */
+  private object(value: Record<string, unknown>): string {
+    const { lat, lng, latitude, longitude } = value;
+    const place = [lat ?? latitude, lng ?? longitude];
+    if (place.every(one => typeof one === 'number')) return place.join(', ');
+    const parts = Object.values(value).filter(one => typeof one === 'string' || typeof one === 'number');
+    return shorten(parts.join(', '));
+  }
+}
+
+function shorten(text: string): string {
+  return text.length > LONGEST ? `${text.slice(0, LONGEST - 1).trimEnd()}…` : text;
+}
+
+/** `{{ value | fieldText: field }}`: a stored value the way a person reads it. */
+@Pipe({ name: 'fieldText', standalone: true, pure: false })
+export class FieldTextPipe implements PipeTransform {
+  private readonly words = inject(FieldText);
+
+  transform(value: unknown, field: FieldShape, row?: Readonly<Record<string, unknown>> | null): string {
+    return this.words.of(value, field, row);
+  }
+}

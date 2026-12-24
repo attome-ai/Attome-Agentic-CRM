@@ -1022,7 +1022,7 @@ async fn a_cancelled_sign_in_redirects_to_the_login_error_page() {
             "query {query:?} must redirect, not answer a bare 400"
         );
         assert!(
-            location(&res).ends_with("/login?oidc_error=1"),
+            location(&res).ends_with("/xrm/login?oidc_error=1"),
             "query {query:?} must land on the login error page, got {}",
             location(&res)
         );

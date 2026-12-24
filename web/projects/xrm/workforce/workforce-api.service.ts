@@ -96,6 +96,21 @@ export interface KpiRow {
 export class WorkforceApiService {
   private readonly sdk = inject(SdkService);
 
+  /** The offers in one state, soonest first (the list cannot be sorted by its start on the server). */
+  private offers(status: string): Observable<OfferRow[]> {
+    return this.list('wfm_offer', { 'filter[status][eq]': status }).pipe(
+      map(rows => rows.map(r => ({
+        id: String(r['id']),
+        kind: text(field(r, 'kind')),
+        status: text(field(r, 'status')),
+        start_at: text(field(r, 'start_at')),
+        end_at: text(field(r, 'end_at')),
+        people: typeof field(r, 'people') === 'number' ? (field(r, 'people') as number) : null,
+        reason: text(field(r, 'reason')),
+      })).sort((a, b) => (a.start_at ?? '').localeCompare(b.start_at ?? ''))),
+    );
+  }
+
   private list(entity: string, params: Record<string, string>): Observable<Record<string, unknown>[]> {
     return this.sdk
       .get<{ items: Record<string, unknown>[] }>(`/api/v1/${entity}`, { query: { page_size: '200', ...params } })
@@ -173,17 +188,7 @@ export class WorkforceApiService {
   }
 
   proposals(): Observable<OfferRow[]> {
-    return this.list('wfm_offer', { 'filter[status][eq]': 'proposed' }).pipe(
-      map(rows => rows.map(r => ({
-        id: String(r['id']),
-        kind: text(field(r, 'kind')),
-        status: text(field(r, 'status')),
-        start_at: text(field(r, 'start_at')),
-        end_at: text(field(r, 'end_at')),
-        people: typeof field(r, 'people') === 'number' ? (field(r, 'people') as number) : null,
-        reason: text(field(r, 'reason')),
-      }))),
-    );
+    return this.offers('proposed');
   }
 
   sendOffer(id: string): Observable<unknown> {
@@ -204,17 +209,7 @@ export class WorkforceApiService {
 
   /** G17-T14: the offers sent to people (overtime and time off) still open. */
   openOffers(): Observable<OfferRow[]> {
-    return this.list('wfm_offer', { 'filter[status][eq]': 'sent', sort: 'start_at' }).pipe(
-      map(rows => rows.map(r => ({
-        id: String(r['id']),
-        kind: text(field(r, 'kind')),
-        status: text(field(r, 'status')),
-        start_at: text(field(r, 'start_at')),
-        end_at: text(field(r, 'end_at')),
-        people: typeof field(r, 'people') === 'number' ? (field(r, 'people') as number) : null,
-        reason: text(field(r, 'reason')),
-      }))),
-    );
+    return this.offers('sent');
   }
 
   /** G17-T14: take an offer; the first to accept gets it. */

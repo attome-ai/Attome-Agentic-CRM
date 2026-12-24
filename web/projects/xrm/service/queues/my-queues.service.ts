@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { SdkService } from '@attome/base';
 import { EntityRecord } from '@attome/xrm';
-import { EntityService } from '@attome/xrm/core/entity';
+import { EntityService } from '@attome/xrm/core/entity/data';
 import { Observable, concat, forkJoin, map, of, catchError, toArray } from 'rxjs';
 
 /** A V7 queue (`queue`). */
@@ -107,9 +107,14 @@ export class MyQueuesService {
   private readonly sdk = inject(SdkService);
   private readonly entities = inject(EntityService);
 
+  /** What the caller may do with queues, when the server says. */
+  allowedActions(): Observable<string[] | undefined> {
+    return this.entities.getSchema('queue').pipe(map(schema => schema.allowed_actions));
+  }
+
   queues(): Observable<QueueRef[]> {
     return this.entities.list('queue', { limit: 200, sorts: [{ field: 'name', dir: 'asc' }] }).pipe(
-      map(page => page.data.map(r => ({ id: r.id, name: text(r, 'name') || r.id }))),
+      map(page => page.data.map(r => ({ id: r.id, name: text(r, 'name') }))),
     );
   }
 

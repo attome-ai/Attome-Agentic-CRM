@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal } from '@angular/core';
-import { LangService, LiveChannel, LiveRecords, TranslatePipe } from '@attome/base';
+import { LiveChannel, LiveRecords, LocalFormat, TranslatePipe } from '@attome/base';
 import { EntityService } from '@attome/xrm/core/entity/data';
 
 /** What the banner says happened to the open record. */
@@ -27,9 +27,9 @@ export interface ServerChange {
   imports: [TranslatePipe],
   template: `
     @if (change(); as c) {
-      <div class="xf-warning-banner" role="status" data-record-changed>
+      <div class="notice" data-tone="warning" role="status" data-record-changed>
         <i class="las la-sync" aria-hidden="true"></i>
-        <span>
+        <p>
           @if (c.deleted) {
             {{ 'xrmForm.recordDeleted' | translate }}
           } @else if (c.by) {
@@ -37,20 +37,21 @@ export interface ServerChange {
           } @else {
             {{ 'xrmForm.recordChanged' | translate: { time: time() } }}
           }
-        </span>
+        </p>
         @if (!c.deleted) {
-          <button type="button" class="xf-btn xf-btn-secondary" data-record-changed-reload (click)="reload.emit()">
+          <button type="button" class="btn btn-sm" data-record-changed-reload (click)="reload.emit()">
             {{ 'xrmForm.recordChangedReload' | translate }}
           </button>
         }
       </div>
     }
   `,
+  styles: ':host { display: contents; }',
 })
 export class RecordChangedBannerComponent {
   private readonly live = inject(LiveChannel);
   private readonly svc = inject(EntityService);
-  private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
 
   readonly entity = input.required<string>();
   readonly recordId = input<string | null>(null);
@@ -61,14 +62,7 @@ export class RecordChangedBannerComponent {
 
   readonly change = signal<ServerChange | null>(null);
 
-  readonly time = computed(() => {
-    const at = this.change()?.at;
-    if (!at) return '';
-    const date = new Date(at);
-    return Number.isNaN(date.getTime())
-      ? ''
-      : new Intl.DateTimeFormat(this.lang.intlLocale(), { timeStyle: 'short' }).format(date);
-  });
+  readonly time = computed(() => { const at = this.change()?.at; return at ? this.format.time(at) : ''; });
 
   constructor() {
     effect(onCleanup => {

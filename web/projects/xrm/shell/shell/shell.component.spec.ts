@@ -1,190 +1,122 @@
-import { signal } from '@angular/core';
+import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import {
-  AuthService, SdkService, BrandService, CommandRegistry, IdleSessionService, LangService, ThemeService,
-} from '@attome/base';
-import { of, Subject } from 'rxjs';
+import { AuthService, BrandService, CommandRegistry, IdleSessionService, ScreenService, UiTextOverrides } from '@attome/base';
+import { AppContextService, AvailableApp, MenuService } from '@attome/xrm/core/admin/data';
+import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
-import { AdminService } from '@attome/xrm/core/admin/data';
-import { SidebarPreferencesService } from '@attome/xrm/core/admin/data';
+import { menuProviders, openPage } from '../../testing/menu';
+import { FavouritesService } from '../favourites/favourites.service';
+import { WebVitals } from '../services/web-vitals.service';
+import { PersonalSettingsService } from '../settings/personal-settings.service';
 import { ShellComponent } from './shell.component';
 
-function createComponent() {
-  const navigate = vi.fn();
-  // The palette ranks by stored use counts; each test starts without any.
-  localStorage.removeItem('attome.palette.uses');
+/** The shell without its template: the parts in it have tests of their own. */
+function setUp({ startPage = null as string | null } = {}) {
+  const app = signal<Partial<AvailableApp> | null>(null);
+  const openPinned = vi.fn((n: number) => n <= 2);
   TestBed.configureTestingModule({
     providers: [
-      { provide: AuthService, useValue: { userId: signal('user-id'), profile: signal(null), bootstrapSession: () => of(null), logout: () => of(undefined) } },
-      // Y9-T3: the header search's service sends through the SDK.
-      { provide: SdkService, useValue: { post: () => of({}), get: () => of({}) } },
-      { provide: BrandService, useValue: { loadMine: vi.fn() } },
-      {
-        provide: IdleSessionService,
-        useValue: { startFromSession: vi.fn(), warning: signal(false), secondsLeft: signal(null), stay: vi.fn() },
-      },
-      { provide: AdminService, useValue: { getSidebar: () => of([]) } },
-      {
-        provide: Router,
-        useValue: { url: '/xrm', events: new Subject(), navigate, navigateByUrl: vi.fn() },
-      },
-      { provide: SidebarPreferencesService, useValue: { style: signal('classic') } },
-      {
-        provide: ThemeService,
-        useValue: { mode: signal('light'), setMode: vi.fn() },
-      },
-      { provide: LangService, useValue: { current: signal('en'), set: vi.fn(), translate: (key: string) => key } },
+      ...menuProviders(),
+      { provide: AuthService, useValue: { userId: () => 'u-9', isLoggedIn: () => true, logout: () => of(undefined) } },
+      { provide: BrandService, useValue: { loadMine: vi.fn(), name: () => 'Najd Cooling' } },
+      { provide: UiTextOverrides, useValue: { start: vi.fn() } },
+      { provide: WebVitals, useValue: { start: vi.fn() } },
+      { provide: IdleSessionService, useValue: { startFromSession: vi.fn() } },
+      { provide: PersonalSettingsService, useValue: { load: () => of({}), startPage: () => startPage } },
+      { provide: FavouritesService, useValue: { start: vi.fn(), openPinned } },
+      { provide: AppContextService, useValue: { load: vi.fn(), selectedApp: computed(() => app()) } },
+      { provide: ScreenService, useValue: { phone: signal(false) } },
     ],
   });
-  const component = TestBed.runInInjectionContext(() => new ShellComponent());
-  component.sidebarItems.set([
-    { id: 'accounts', name: 'Accounts', icon: 'las la-building', color: '', route: '/xrm/entity/account/list', child: [] },
-    { id: 'contacts', name: 'Contacts', icon: 'las la-user', color: '', route: '/xrm/entity/contact/list', child: [] },
-  ]);
-  component.qsQuery.set('c');
-  component.quickSearchOpen.set(true);
-  return { component, navigate };
+  const shell = TestBed.runInInjectionContext(() => new ShellComponent());
+  const search = TestBed.inject(CommandRegistry);
+  const press = (key: string, more: KeyboardEventInit = {}, target?: HTMLElement) => {
+    const event = new KeyboardEvent('keydown', { key, cancelable: true, ...more });
+    if (target) Object.defineProperty(event, 'target', { value: target });
+    shell['onKeydown'](event);
+    return event;
+  };
+  return { shell, search, press, app, openPinned };
 }
 
-describe('ShellComponent quick search keyboard navigation', () => {
-  it('navigates to the selected result when Enter comes from the search input', () => {
-    const { component, navigate } = createComponent();
-    component.qsActive.set(1);
-    const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true });
-    const preventDefault = vi.spyOn(event, 'preventDefault');
-    const stopPropagation = vi.spyOn(event, 'stopPropagation');
-
-    component.onQuickSearchKeydown(event);
-
-    expect(preventDefault).toHaveBeenCalled();
-    expect(stopPropagation).toHaveBeenCalled();
-    expect(navigate).toHaveBeenCalledWith(['/xrm/entity/contact/list']);
-    expect(component.quickSearchOpen()).toBe(false);
+describe('ShellComponent', () => {
+  it('opens and closes the search on Ctrl+K (B10-T1)', () => {
+    const { search, press } = setUp();
+    expect(press('k', { ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(search.palette()).toBe('');
+    press('K', { metaKey: true });
+    expect(search.palette()).toBeNull();
   });
 
-  it('moves the selected result down and up, wrapping at each end', () => {
-    const { component } = createComponent();
-    component.qsActive.set(0);
-
-    component.onQuickSearchKeydown(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
-    expect(component.qsActive()).toBe(1);
-
-    component.onQuickSearchKeydown(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
-    expect(component.qsActive()).toBe(0);
-
-    component.onQuickSearchKeydown(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
-    expect(component.qsActive()).toBe(1);
-  });
-});
-
-// M65 Phase 1 (D-467) — "apps only filter, never authorize": the switcher's
-// selection narrows `filteredSidebarItems`, a pure view over `sidebarItems`,
-// nothing more.
-describe('ShellComponent app switcher filter', () => {
-  it('shows the full tree when no app is selected (the default)', () => {
-    const { component } = createComponent();
-    expect(component.filteredSidebarItems()).toBe(component.sidebarItems());
+  it('opens the search on two quick presses of Shift, not on one or on two slow ones', () => {
+    vi.useFakeTimers({ now: 10_000 });
+    try {
+      const { search, press } = setUp();
+      press('Shift');
+      expect(search.palette()).toBeNull();
+      vi.advanceTimersByTime(1_000);
+      press('Shift');
+      expect(search.palette()).toBeNull();
+      vi.advanceTimersByTime(100);
+      press('Shift');
+      expect(search.palette()).toBe('');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it('keeps only sidebar items whose route resolves to a selected entity, and drops empty groups', () => {
-    const { component } = createComponent();
-    component.sidebarItems.set([
-      {
-        id: 'sales', name: 'Sales', icon: '', color: '', route: '',
-        child: [
-          { id: 'accounts', name: 'Accounts', icon: '', color: '', route: '/xrm/entity/account/list', child: [] },
-          { id: 'contacts', name: 'Contacts', icon: '', color: '', route: '/xrm/entity/contact/list', child: [] },
-        ],
-      },
-      {
-        id: 'reports', name: 'Reports', icon: '', color: '', route: '',
-        child: [
-          { id: 'sales-dash', name: 'Sales dashboard', icon: '', color: '', route: '/xrm/dashboard/sales', child: [] },
-        ],
-      },
-      {
-        id: 'security', name: 'Security', icon: '', color: '', route: '',
-        child: [
-          { id: 'roles', name: 'Roles', icon: '', color: '', route: '/xrm/entity/role/list', child: [] },
-        ],
-      },
-    ]);
-
-    component.onAppChanged(['account']);
-
-    const filtered = component.filteredSidebarItems();
-    // 'security' is dropped entirely: its only child is a recognizable
-    // entity route ('role') that isn't in the selected app.
-    expect(filtered.map(g => g.id)).toEqual(['sales', 'reports']);
-    expect(filtered[0].child.map(c => c.id)).toEqual(['accounts']);
-    // A non-entity route (no recognizable `entityListRoute` shape) is never
-    // guessed at, so its group survives the filter untouched.
-    expect(filtered[1].child.map(c => c.id)).toEqual(['sales-dash']);
+  it('lists the shortcuts on "?", but not while somebody writes (B10-T2)', () => {
+    const { shell, press } = setUp();
+    press('?', {}, document.createElement('input'));
+    expect(shell.shortcutsOpen()).toBe(false);
+    press('?', {}, document.createElement('main'));
+    expect(shell.shortcutsOpen()).toBe(true);
   });
 
-  it('clearing the selection (null) restores the unfiltered tree', () => {
-    const { component } = createComponent();
-    component.onAppChanged(['account']);
-    component.onAppChanged(null);
-    expect(component.filteredSidebarItems()).toBe(component.sidebarItems());
-  });
-});
-
-describe('ShellComponent header record search (U13)', () => {
-  it('opens the selected record through the entity form route', () => {
-    const { component, navigate } = createComponent();
-
-    component.openSearchHit({
-      hit: {
-        entity_logicalname: 'user_account', record_id: '0190a1b2-0000-7000-8000-000000000001',
-        matched_legs: ['fts'], score: 1, title: 'Jane',
-      },
-      rank: 0,
-      impressionId: null,
-    });
-
-    expect(navigate).toHaveBeenCalledWith(['/xrm', 'entity', 'user_account', 'form'], {
-      queryParams: { id: '0190a1b2-0000-7000-8000-000000000001' },
-    });
-  });
-});
-
-describe('ShellComponent command palette (B10-T1)', () => {
-  it('opens on Ctrl+K', () => {
-    const { component } = createComponent();
-    component.quickSearchOpen.set(false);
-    component.onKeydown(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }));
-    expect(component.quickSearchOpen()).toBe(true);
+  it('opens a pinned page on Ctrl and its number, and leaves the browser the rest (B9-T3)', () => {
+    const { press, openPinned } = setUp();
+    expect(press('2', { ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(press('5', { ctrlKey: true }).defaultPrevented).toBe(false);
+    expect(openPinned.mock.calls).toEqual([[2], [5]]);
   });
 
-  it('lists the open page commands first, and only commands after >', () => {
-    const { component } = createComponent();
-    const run = vi.fn();
-    TestBed.inject(CommandRegistry).register(
-      { id: 'other', labelKey: 'Clear cache', run: vi.fn() },
-      { id: 'save', labelKey: 'Save contact', context: true, run },
-    );
-    component.qsQuery.set('c');
-    expect(component.qsResults()[0].id).toBe('cmd:save');
-    expect(component.qsResults().map(r => r.id)).toContain('contacts');
-
-    component.qsQuery.set('>');
-    expect(component.qsResults().map(r => r.id)).toEqual(['cmd:save', 'cmd:other']);
-
-    component.navigateTo(component.qsResults()[0]);
-    expect(run).toHaveBeenCalled();
-    expect(component.quickSearchOpen()).toBe(false);
+  // M65 (D-467): an app narrows what the menu shows, and decides nothing about access.
+  it('shows only the picked app\'s record types in the menu', () => {
+    const { app } = setUp();
+    const menu = TestBed.inject(MenuService);
+    TestBed.tick();
+    expect(menu.work().map(area => area.name)).toEqual(['Home', 'Sales', 'Service']);
+    app.set({ entities: ['service_ticket'] });
+    TestBed.tick();
+    expect(menu.work().map(area => area.name)).toEqual(['Home', 'Service']);
+    app.set({ id: 'app-1', entities: [], has_menu: true });
+    TestBed.tick();
+    expect([menu.narrowTo(), menu.app()]).toEqual([null, 'app-1']);
+    app.set(null);
+    TestBed.tick();
+    expect(menu.work()).toHaveLength(3);
   });
 
-  it('ranks what this person picks most', () => {
-    const { component } = createComponent();
-    component.qsQuery.set('c');
-    const contacts = component.qsResults().find(r => r.id === 'contacts');
-    if (!contacts) throw new Error('Contacts should match "c"');
-    component.navigateTo(contacts);
-    component.quickSearchOpen.set(true);
-    component.qsQuery.set('c');
-    expect(component.qsResults()[0].id).toBe('contacts');
+  it('says on a phone where you are', async () => {
+    const { shell } = setUp();
+    TestBed.tick();
+    expect(shell['place']()).toBe('Najd Cooling');
+    await openPage('/xrm/entity/opportunity/form?id=1');
+    expect(shell['place']()).toBe('Opportunities');
+    await openPage('/xrm/admin/console');
+    expect(shell['place']()).toBe('Administration');
+  });
+
+  it('opens the start page somebody chose, only at the front door (B11-T2)', async () => {
+    const { shell } = setUp({ startPage: '/xrm/my-work' });
+    const go = vi.spyOn(TestBed.inject(Router), 'navigateByUrl');
+    shell.ngOnInit();
+    expect(go).toHaveBeenCalledWith('/xrm/my-work');
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/xrm/my-work'));
+    await TestBed.inject(Router).navigateByUrl('/xrm/feed');
+    go.mockClear();
+    shell.ngOnInit();
+    expect(go).not.toHaveBeenCalled();
   });
 });

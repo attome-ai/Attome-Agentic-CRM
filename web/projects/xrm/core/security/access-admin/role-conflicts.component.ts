@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import { DialogService } from '@attome/base/dialog';
 
 import { FeatureFlagsService } from '@attome/xrm/core/admin/data';
@@ -35,23 +36,17 @@ const KIND_KEYS: Record<ConflictKind, string> = {
   selector: 'xrm-role-conflicts',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe],
-  styleUrls: ['../../../styles/admin-page.css'],
+  imports: [FormsModule, MessageComponent, PageHeaderComponent, TranslatePipe],
   template: `
-    <div class="page-header">
-      <div>
-        <h2>{{ 'roleConflicts.title' | translate }}</h2>
-        <p class="subtitle">{{ 'roleConflicts.subtitle' | translate }}</p>
-      </div>
-    </div>
+    <base-page-header [heading]="'roleConflicts.title' | translate" [lead]="'roleConflicts.subtitle' | translate" />
 
     @if (!enabled()) {
       <p class="state-msg">{{ 'roleConflicts.off' | translate }}</p>
     } @else {
-      @if (error()) { <p class="error-msg" role="alert">{{ error() }}</p> }
+      @if (error()) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ error() }}</p> }
 
       <div class="create-panel">
-        <h3>{{ 'roleConflicts.new' | translate }}</h3>
+        <h2>{{ 'roleConflicts.new' | translate }}</h2>
         <div class="form-row-2">
           @for (side of sides; track side) {
             <fieldset>
@@ -91,9 +86,9 @@ const KIND_KEYS: Record<ConflictKind, string> = {
       </div>
 
       <div class="card">
-        <h3>{{ 'roleConflicts.rules' | translate }} <span class="count">{{ rules().length }}</span></h3>
+        <h2>{{ 'roleConflicts.rules' | translate }} <span class="count">{{ rules().length }}</span></h2>
         @if (rules().length === 0) {
-          <p class="state-msg">{{ 'roleConflicts.noRules' | translate }}</p>
+          <base-message kind="empty" [heading]="'roleConflicts.noRules' | translate" />
         } @else {
           <div class="table-wrap">
             <table>
@@ -114,7 +109,7 @@ const KIND_KEYS: Record<ConflictKind, string> = {
                     <td>{{ ('roleConflicts.mode_' + r.mode) | translate }}</td>
                     <td class="cell-muted">{{ r.reason }}</td>
                     <td class="actions">
-                      <button class="btn-sm btn-sm-danger" (click)="remove(r)">{{ 'roleConflicts.delete' | translate }}</button>
+                      <button class="btn-sm btn-danger btn-sm" (click)="remove(r)">{{ 'roleConflicts.delete' | translate }}</button>
                     </td>
                   </tr>
                 }
@@ -125,9 +120,9 @@ const KIND_KEYS: Record<ConflictKind, string> = {
       </div>
 
       <div class="card">
-        <h3>{{ 'roleConflicts.current' | translate }} <span class="count">{{ current().length }}</span></h3>
+        <h2>{{ 'roleConflicts.current' | translate }} <span class="count">{{ current().length }}</span></h2>
         @if (current().length === 0) {
-          <p class="state-msg">{{ 'roleConflicts.noCurrent' | translate }}</p>
+          <base-message kind="empty" [heading]="'roleConflicts.noCurrent' | translate" />
         } @else {
           <div class="table-wrap">
             <table>
@@ -191,11 +186,11 @@ export class RoleConflictsComponent implements OnInit {
   private load(): void {
     this.svc.listConflictRules().subscribe({
       next:  rs => this.rules.set(rs),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
     this.svc.listCurrentConflicts().subscribe({
       next:  cs => this.current.set(cs),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -255,7 +250,7 @@ export class RoleConflictsComponent implements OnInit {
         this.draft.set({ left: { kind: 'role', ref: '' }, right: { kind: 'role', ref: '' } });
         this.svc.listCurrentConflicts().subscribe({ next: cs => this.current.set(cs) });
       },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 
@@ -271,7 +266,7 @@ export class RoleConflictsComponent implements OnInit {
         this.rules.update(list => list.filter(x => x.id !== r.id));
         this.current.update(list => list.filter(c => c.rule_id !== r.id));
       },
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 }

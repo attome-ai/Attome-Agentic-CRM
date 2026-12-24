@@ -4,6 +4,7 @@ import { DOCUMENT } from '@angular/common';
 import { TranslocoService } from '@jsverse/transloco';
 import { ATTOME_CONFIG } from './config';
 import { ConditionalCache } from './conditional-cache';
+import { ProductName } from './product-name';
 import type { Translation } from '@jsverse/transloco';
 import { CATALOG_LOAD, EAGER_CATALOGS } from './i18n/catalogs';
 import { ATTOME_LANGUAGES, BASE_LANGUAGE, LanguageDef, fallbackChain } from './i18n/languages';
@@ -81,6 +82,7 @@ export class LangService {
   private readonly platformId = inject(PLATFORM_ID);
   private readonly config     = inject(ATTOME_CONFIG);
   private readonly transloco  = inject(TranslocoService);
+  private readonly product    = inject(ProductName);
   private readonly load       = inject(CATALOG_LOAD);
   private readonly registry   = inject(LayerCatalogRegistry);
   private readonly conditional = inject(ConditionalCache);
@@ -147,8 +149,9 @@ export class LangService {
     let saved: string | null = null;
     try { saved = localStorage.getItem(this.storageKey); } catch { /* private mode */ }
     this.apply(BASE_LANGUAGE);
-    this.ready = saved && saved !== BASE_LANGUAGE && this.isKnown(saved)
-      ? raceBootDeadline(this.switchTo(saved, false))
+    const first = saved && this.isKnown(saved) ? saved : this.browserLanguage();
+    this.ready = first !== BASE_LANGUAGE
+      ? raceBootDeadline(this.switchTo(first, false))
       : Promise.resolve();
   }
 
@@ -180,7 +183,7 @@ export class LangService {
   /** Resolve a catalog key (optionally with ICU MessageFormat params) in the active language. */
   translate(key: string, params?: Record<string, unknown>): string {
     this.catalogVersion();
-    return this.transloco.translate(key, params, this.current());
+    return this.product.in(this.transloco.translate(key, params, this.current()));
   }
 
   /**
@@ -280,6 +283,19 @@ export class LangService {
     for (const lang of this.registered) {
       if (lang !== BASE_LANGUAGE) void this.track(this.mergeLayer(layer, lang));
     }
+  }
+
+  /**
+   * For somebody who has not chosen a language here, a customer who opens a
+   * link for the first time above all: the first of their browser's own
+   * languages the interface can be shown in.
+   */
+  private browserLanguage(): Lang {
+    for (const wanted of this.doc.defaultView?.navigator.languages ?? []) {
+      const known = [wanted, wanted.split('-')[0]].find(code => this.isKnown(code));
+      if (known) return known;
+    }
+    return BASE_LANGUAGE;
   }
 
   private isKnown(lang: Lang): boolean {

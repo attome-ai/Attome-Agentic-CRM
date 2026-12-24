@@ -1,0 +1,178 @@
+{
+  "author": "packs",
+  "checksum": "sha256:32011867347cdfa7f86fc5b9fcdfe1d89931b6de344b8d17771d8205a2c8e47f",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: requisitions, candidates, applications, interviews and offers are in Human Resources.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-7550-7df2-bee2-ee8da512b7e4",
+  "layer": "product",
+  "name": "recruiting-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 50,
+          "entity": null,
+          "icon": "las la-users",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Human Resources"
+          ],
+          "privileges": [],
+          "route": null
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Human Resources"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 110,
+          "entity": null,
+          "icon": "las la-briefcase",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Human Resources",
+            "Job requisitions"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/job_requisition/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Human Resources/Job requisitions"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 120,
+          "entity": null,
+          "icon": "las la-user-plus",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Human Resources",
+            "Candidates"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/candidate/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "path": "Human Resources/Candidates"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 130,
+          "entity": null,
+          "icon": "las la-file-alt",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Human Resources",
+            "Job applications"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/job_application/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "path": "Human Resources/Job applications"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 140,
+          "entity": null,
+          "icon": "las la-comments",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Human Resources",
+            "Interviews"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/interview/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 5,
+      "target": {
+        "path": "Human Resources/Interviews"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 150,
+          "entity": null,
+          "icon": "las la-file-signature",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Human Resources",
+            "Job offers"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/job_offer/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 6,
+      "target": {
+        "path": "Human Resources/Job offers"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "recruiting",
+  "seq": 2,
+  "title": "Pack: its pages in the new menu"
+}

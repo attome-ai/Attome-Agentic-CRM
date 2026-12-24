@@ -1,7 +1,9 @@
-import { ChangeDetectionStrategy, Component, OnInit, input, isDevMode } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import { entityListRoute } from '@attome/xrm/core/entity/data';
+import { EntityNamePipe } from '@attome/xrm/core/shipped-names';
 
 /**
  * What `EntityRouterComponent` shows when an entity's own form in code could
@@ -14,26 +16,12 @@ import { entityListRoute } from '@attome/xrm/core/entity/data';
   selector:   'xrm-missing-form-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [RouterLink, TranslatePipe],
-  styleUrls:  ['../../../../styles/xrm-form.css'],
-  styles: [`
-    :host { display: block; padding: 24px; }
-    .xf-missing-form { display: flex; flex-direction: column; gap: 12px; max-width: 640px; }
-    .xf-missing-form h1 { margin: 0; font-size: 18px; }
-    .xf-missing-form p { margin: 0; }
-  `],
+  imports:    [EntityNamePipe, MessageComponent, RouterLink, TranslatePipe],
   template: `
-    <section class="xf-missing-form" data-testid="missing-form">
-      <h1>{{ 'xrmForm.noFormTitle' | translate }}</h1>
-      <div class="xf-error-banner" role="alert">
-        <i class="las la-exclamation-triangle" aria-hidden="true"></i>
-        <p>{{ 'xrmForm.noFormMessage' | translate: { name: name() } }}</p>
-      </div>
-      @if (devMode) {
-        <p class="xf-empty">{{ 'xrmForm.noFormHint' | translate }}</p>
-      }
-      <a [routerLink]="listRoute()">{{ 'xrmForm.backToList' | translate }}</a>
-    </section>
+    <base-message kind="error" [canRetry]="false" data-testid="missing-form"
+                  [heading]="'xrmForm.noFormTitle' | translate" [text]="'xrmForm.noFormMessage' | translate: { name: (name() | entityName) }">
+      <a class="btn" [routerLink]="listRoute()">{{ 'xrmForm.backToList' | translate }}</a>
+    </base-message>
   `,
 })
 export class MissingFormPageComponent implements OnInit {
@@ -41,8 +29,6 @@ export class MissingFormPageComponent implements OnInit {
   readonly name = input('');
   /** Passed by the router like any form's input; unused here. */
   readonly id = input<string | null>(null);
-
-  protected readonly devMode = isDevMode();
 
   ngOnInit(): void {
     console.error(`No form is available for entity "${this.name()}".`);

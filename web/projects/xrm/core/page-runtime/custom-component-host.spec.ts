@@ -98,7 +98,7 @@ describe('CustomComponentHostComponent (T3-T2)', () => {
     });
     ctx = TestBed.inject(PageContext);
     ctx.recordId.set('r1');
-    ctx.record.set({ limit: 7000 });
+    ctx.entry.set({ id: 'r1', entity_id: '', data: { limit: 7000 }, created_at: '', updated_at: '', row_version: 1 });
   });
 
   async function render(id = ID) {

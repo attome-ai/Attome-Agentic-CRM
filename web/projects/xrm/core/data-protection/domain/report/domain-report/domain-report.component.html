@@ -1,18 +1,14 @@
-<div class="page-header">
-  <div>
-    <p class="breadcrumb"><a routerLink="/xrm/admin/data-protection/domains">{{ 'pages.dataDomains' | translate }}</a> {{ 'pages.report2' | translate }}</p>
-    <h2>{{ report()?.domain_name ?? ('pages.domainReport' | translate) }}</h2>
-    <p class="subtitle">{{ 'pages.accountabilityReportWhoOwnsThisData' | translate }}</p>
-  </div>
-</div>
+<base-page-header [heading]="report()?.domain_name ?? ('pages.domainReport' | translate)" [lead]="'pages.accountabilityReportWhoOwnsThisData' | translate">
+  <p class="breadcrumb"><a routerLink="/xrm/admin/data-protection/domains">{{ 'pages.dataDomains' | translate }}</a> {{ 'pages.report2' | translate }}</p>
+</base-page-header>
 
 @if (loading()) {
-  <p class="state-msg">{{ 'pages.loadingReport' | translate }}</p>
+  <base-message kind="loading" />
 } @else if (error()) {
-  <p class="error-msg">{{ error() }}</p>
+  <base-message kind="error" [text]="error()" (retry)="loadReport(id()!)" />
 } @else if (report(); as r) {
   <div class="card">
-    <h3>{{ 'pages.ownership' | translate }}</h3>
+    <h2>{{ 'pages.ownership' | translate }}</h2>
     <div class="form-row-2">
       <div class="field">
         <span class="field-caption">{{ 'pages.steward' | translate }}</span>
@@ -28,13 +24,13 @@
         <span class="field-caption">
           {{ 'pages.lastReviewed' | translate }} <span class="hint">{{ 'pages.bestEffortThisDomainsLastEdit' | translate }}</span>
         </span>
-        <span>{{ r.last_review_date ? (r.last_review_date | date:'medium') : 'never' }}</span>
+        <span>{{ r.last_review_date ? (r.last_review_date | moment) : 'never' }}</span>
       </div>
     </div>
   </div>
 
   <div class="card">
-    <h3>{{ 'pages.classificationBreakdown' | translate }}</h3>
+    <h2>{{ 'pages.classificationBreakdown' | translate }}</h2>
     <p class="subtitle">{{ 'pages.attributeCountByDataClassificationD' | translate }}</p>
     <div class="classification-grid">
       <div class="classification-tile">
@@ -54,10 +50,10 @@
 
   <div class="card">
     <div class="section-header">
-      <h3>{{ 'pages.entities' | translate }} <span class="count">{{ r.entities.length }}</span></h3>
+      <h2>{{ 'pages.entities' | translate }} <span class="count">{{ r.entities.length }}</span></h2>
     </div>
     @if (r.entities.length === 0) {
-      <div class="empty-state"><p>{{ 'pages.noEntitiesAssignedToThisDomain' | translate }}</p></div>
+      <base-message kind="empty" [heading]="'pages.noEntitiesAssignedToThisDomain' | translate" />
     } @else {
       <table class="nested-table">
         <thead><tr><th>{{ 'pages.logicalname' | translate }}</th><th>{{ 'pages.displayName' | translate }}</th></tr></thead>
@@ -72,7 +68,7 @@
 
   <div class="card">
     <div class="section-header">
-      <h3>{{ 'pages.openIssues' | translate }} <span class="count">{{ r.open_issues.length }}</span></h3>
+      <h2>{{ 'pages.openIssues' | translate }} <span class="count">{{ r.open_issues.length }}</span></h2>
     </div>
     <p class="subtitle hint">
       {{ 'pages.alwaysEmptyTodayDuplicateQueueM13' | translate }}
@@ -81,10 +77,10 @@
 
   <div class="card">
     <div class="section-header">
-      <h3>{{ 'pages.legalHolds' | translate }} <span class="count">{{ r.legal_holds.length }}</span></h3>
+      <h2>{{ 'pages.legalHolds' | translate }} <span class="count">{{ r.legal_holds.length }}</span></h2>
     </div>
     @if (r.legal_holds.length === 0) {
-      <div class="empty-state"><p>{{ 'pages.noLegalHoldsTouchThisDomains' | translate }}</p></div>
+      <base-message kind="empty" [heading]="'pages.noLegalHoldsTouchThisDomains' | translate" />
     } @else {
       <table class="nested-table">
         <thead><tr><th>{{ 'formPages.entity2' | translate }}</th><th>{{ 'pages.record' | translate }}</th><th>{{ 'pages.matter' | translate }}</th><th>{{ 'pages.placed' | translate }}</th><th>{{ 'pages.released' | translate }}</th></tr></thead>
@@ -94,8 +90,8 @@
               <td class="cell-mono">{{ h.entity_logicalname }}</td>
               <td class="cell-mono">{{ h.record_id ?? ('pages.wholeEntity' | translate) }}</td>
               <td>{{ h.matter_reference }}</td>
-              <td class="cell-muted">{{ h.placed_at | date:'medium' }}</td>
-              <td class="cell-muted">{{ h.released_at ? (h.released_at | date:'medium') : '—' }}</td>
+              <td class="cell-muted">{{ h.placed_at | moment }}</td>
+              <td class="cell-muted">{{ h.released_at ? (h.released_at | moment) : '—' }}</td>
             </tr>
           }
         </tbody>
@@ -105,13 +101,13 @@
 
   <div class="card">
     <div class="section-header">
-      <h3>{{ 'pages.dsrRequests' | translate }} <span class="count">{{ r.dsr_requests.length }}</span></h3>
+      <h2>{{ 'pages.dsrRequests' | translate }} <span class="count">{{ r.dsr_requests.length }}</span></h2>
     </div>
     <p class="subtitle hint">
       {{ 'pages.bestEffortOnlyFulfilledBlockedRequests' | translate }}
     </p>
     @if (r.dsr_requests.length === 0) {
-      <div class="empty-state"><p>{{ 'pages.noDsrRequestsTouchThisDomains' | translate }}</p></div>
+      <base-message kind="empty" [heading]="'pages.noDsrRequestsTouchThisDomains' | translate" />
     } @else {
       <table class="nested-table">
         <thead><tr><th>{{ 'pages.subject' | translate }}</th><th>{{ 'pages.type' | translate }}</th><th>{{ 'formPages.status' | translate }}</th><th>{{ 'pages.requested' | translate }}</th><th>{{ 'pages.fulfilled' | translate }}</th></tr></thead>
@@ -120,9 +116,9 @@
             <tr>
               <td>{{ d.subject_reference }}</td>
               <td>{{ d.request_type }}</td>
-              <td>{{ d.status }}</td>
-              <td class="cell-muted">{{ d.requested_at | date:'medium' }}</td>
-              <td class="cell-muted">{{ d.fulfilled_at ? (d.fulfilled_at | date:'medium') : '—' }}</td>
+              <td><base-status [state]="d.status" /></td>
+              <td class="cell-muted">{{ d.requested_at | moment }}</td>
+              <td class="cell-muted">{{ d.fulfilled_at ? (d.fulfilled_at | moment) : '—' }}</td>
             </tr>
           }
         </tbody>

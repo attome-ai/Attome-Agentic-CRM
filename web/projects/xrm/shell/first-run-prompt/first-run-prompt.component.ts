@@ -22,18 +22,13 @@ interface RegionSetupState {
   imports: [TranslatePipe, RouterLink],
   template: `
     @if (needed()) {
-      <p class="frp" role="status" data-first-run-prompt>
+      <div class="notice" role="status" data-first-run-prompt>
         <i class="las la-flag" aria-hidden="true"></i>
-        {{ 'firstRun.prompt' | translate }}
+        <p>{{ 'firstRun.prompt' | translate }}</p>
         <a routerLink="/xrm/admin/first-run">{{ 'firstRun.promptLink' | translate }}</a>
-      </p>
+      </div>
     }
   `,
-  styles: [`
-    .frp { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;
-      padding-block: 0.5rem; padding-inline: 1rem; font-size: 0.875rem;
-      background: var(--color-info-bg, var(--color-bg)); border-block-end: 1px solid var(--color-border); }
-  `],
 })
 export class FirstRunPromptComponent implements OnInit {
   private readonly sdk = inject(SdkService);

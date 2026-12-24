@@ -1,17 +1,16 @@
-<div class="access-reviews">
-  <div class="heading">
-    <h2>{{ 'accessReviews.title' | translate }}</h2>
-    <button type="button" class="btn-ghost" (click)="load()">{{ 'accessReviews.refresh' | translate }}</button>
-  </div>
+<div class="page-stack access-reviews">
+  <base-page-header [heading]="'accessReviews.title' | translate">
+    <button type="button" class="btn" (click)="load()">{{ 'accessReviews.refresh' | translate }}</button>
+  </base-page-header>
 
   @if (error()) {
-    <p class="error-msg" role="alert">{{ error() }}</p>
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ error() }}</p>
   }
 
   @if (loading()) {
-    <p class="state-msg">{{ 'accessReviews.loading' | translate }}</p>
+    <base-message kind="loading" />
   } @else if (campaigns().length === 0) {
-    <p class="state-msg">{{ 'accessReviews.none' | translate }}</p>
+    <base-message kind="empty" [heading]="'accessReviews.none' | translate" />
   } @else {
     <table class="reviews">
       <thead>
@@ -30,7 +29,7 @@
             <td>{{ c.name }}</td>
             <td>{{ 'accessReviews.scopes.' + c.scope | translate }}</td>
             <td>{{ c.due_date | localDate }}</td>
-            <td>{{ c.status }}</td>
+            <td><base-status [state]="c.status" /></td>
             <td>{{ c.decided_count }} / {{ c.item_count }}</td>
             <td><button type="button" class="btn-sm" (click)="open(c)">{{ 'accessReviews.open' | translate }}</button></td>
           </tr>
@@ -42,17 +41,17 @@
   @if (selected(); as campaign) {
     <section class="items">
       <div class="heading">
-        <h3>{{ campaign.name }}</h3>
+        <h2>{{ campaign.name }}</h2>
         <label class="mine">
           <input type="checkbox" name="mineOnly" [ngModel]="mineOnly()" (ngModelChange)="mineOnly.set($event)" />
           {{ 'accessReviews.mineOnly' | translate }}
         </label>
         <span class="count">{{ 'accessReviews.undecided' | translate }}: {{ undecided() }}</span>
         <button type="button" class="btn-sm" (click)="exportCsv()">{{ 'accessReviews.exportCsv' | translate }}</button>
-        <button type="button" class="btn-ghost" (click)="close()">{{ 'accessReviews.close' | translate }}</button>
+        <button type="button" class="btn" (click)="close()">{{ 'accessReviews.close' | translate }}</button>
       </div>
       @if (shown().length === 0) {
-        <p class="state-msg">{{ 'accessReviews.noItems' | translate }}</p>
+        <p class="muted">{{ 'accessReviews.noItems' | translate }}</p>
       } @else {
         <table class="reviews">
           <thead>

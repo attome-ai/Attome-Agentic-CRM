@@ -1,8 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LangService } from '@attome/base';
+import { pageProviders } from '../../testing/page-providers';
 import { FleetService } from '../data/fleet.service';
 import { fixtureDeployment, fixtureItem } from '../data/fleet-fixtures';
 import { FleetReleaseReportsComponent } from './fleet-release-reports.component';
@@ -21,12 +20,8 @@ describe('FleetReleaseReportsComponent', () => {
     await TestBed.configureTestingModule({
       imports: [FleetReleaseReportsComponent],
       providers: [
-        provideRouter([]),
+        ...pageProviders({}),
         { provide: FleetService, useValue: svc },
-        {
-          provide: LangService,
-          useValue: { translate: (key: string) => key, errorText: () => 'errors.unknown', intlLocale: () => 'en-US' },
-        },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(FleetReleaseReportsComponent);
@@ -79,7 +74,7 @@ describe('FleetReleaseReportsComponent', () => {
     expect(svc['decideItem']).toHaveBeenCalledWith('d1', 'i1', 'accept', 3, null);
     expect(c.openItems()[0].item.status).toBe('accepted');
     expect(c.openItems()[0].item.values?.ours).toBe('b@example');
-    expect(c.notice()).toBe('fleet.reports.decided');
+    expect(c.notice()).toBe('fleet.reports.decided fleet.reports.accept');
   });
 
   it('needs the record version before Use mine on a record conflict', async () => {

@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { LocalDatePipe, TranslatePipe } from '@attome/base';
+import { LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import {
   AuditExportFormat,
@@ -52,11 +53,12 @@ export const OPERATIONS: readonly { value: number; key: string }[] = [
   selector: 'attome-audit-search',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, LocalDatePipe, TranslatePipe],
+  imports: [FormsModule, MessageComponent, MomentPipe, PageHeaderComponent, TranslatePipe],
   templateUrl: './audit-search.component.html',
   styleUrl: './audit-search.component.css',
 })
 export class AuditSearchComponent {
+  private readonly lang = inject(LangService);
   private readonly auditSearch = inject(AuditSearchService);
 
   protected readonly operations = OPERATIONS;
@@ -183,7 +185,7 @@ export class AuditSearchComponent {
         },
         error: (err: ApiError) => {
           this.packBusy.set(false);
-          this.packError.set(err.message);
+          this.packError.set(this.lang.errorText(err));
         },
       });
   }

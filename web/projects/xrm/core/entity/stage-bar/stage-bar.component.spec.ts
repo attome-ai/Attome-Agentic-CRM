@@ -1,11 +1,8 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService } from '@attome/base';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
-
+import { pageProviders } from '../../../testing/page-providers';
 import { StageBarComponent, StageProcessView, missingFor } from './stage-bar.component';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
 
 const PROCESS: StageProcessView = {
   id: 'p-1', name: 'Pipeline', entity: 'opportunity',
@@ -18,51 +15,51 @@ const PROCESS: StageProcessView = {
 };
 
 describe('StageBarComponent (M7-T2)', () => {
-  function create(values: Record<string, unknown>, fail = false) {
-    const get = vi.fn((_url: string) => fail ? throwError(() => ({ status: 404, message: 'nf' })) : of(PROCESS));
-    TestBed.configureTestingModule({
-      imports: [StageBarComponent],
-      providers: [
-        { provide: SdkService, useValue: sdkFromApi({ get }) },
-        { provide: LangService, useValue: { translate: (k: string) => k, current: signal('en'), intlLocale: () => 'en-US' } },
-      ],
-    });
+  function create(values: Record<string, unknown>, failure?: { status: number }) {
+    const get = vi.fn((_url: string) => failure ? throwError(() => failure) : of(PROCESS));
+    TestBed.configureTestingModule({ imports: [StageBarComponent], providers: pageProviders({ get }) });
     const fixture = TestBed.createComponent(StageBarComponent);
     fixture.componentRef.setInput('entityName', 'opportunity');
     fixture.componentRef.setInput('values', values);
+    fixture.componentRef.setInput('labelOf', (field: string) => field === 'close_date' ? 'Close date' : field);
     fixture.detectChanges();
-    return { fixture, get };
+    const el: HTMLElement = fixture.nativeElement;
+    return { fixture, get, el, next: (code: string) => el.querySelector<HTMLButtonElement>(`[data-next="${code}"]`) };
   }
 
-  it('shows the stages with the current one marked', () => {
-    const { fixture, get } = create({ stage: 'qualify', budget: 1000 });
+  it('shows the stages with the present one marked and those behind it ticked', () => {
+    const { el, get } = create({ stage: 'propose', budget: 1000 });
     expect(get).toHaveBeenCalledWith('/api/v1/stage-processes/for/opportunity');
-    const current: HTMLElement | null = fixture.nativeElement.querySelector('[aria-current="step"]');
-    expect(current?.getAttribute('data-stage')).toBe('qualify');
-    expect(fixture.nativeElement.textContent).toContain('Call the buyer');
+    expect(el.querySelector('[aria-current="step"]')?.getAttribute('data-stage')).toBe('propose');
+    expect([...el.querySelectorAll('[data-stage]')].map(step => step.getAttribute('data-step'))).toEqual(['done', 'now', 'ahead', 'ahead']);
   });
 
-  it('names the required fields a next stage still needs and disables it', () => {
-    const { fixture } = create({ stage: 'qualify', amount: 900 });
-    const propose: HTMLElement = fixture.nativeElement.querySelector('[data-next="propose"]');
-    expect((propose.querySelector('button') as HTMLButtonElement).disabled).toBe(true);
-    expect(propose.textContent).toContain('stageBar.missing');
-    const lost: HTMLElement = fixture.nativeElement.querySelector('[data-next="lost"]');
-    expect((lost.querySelector('button') as HTMLButtonElement).disabled).toBe(false);
+  it('starts a record without a stage at the first one, with its checklist', () => {
+    const { el } = create({});
+    expect(el.querySelector('[aria-current="step"]')?.getAttribute('data-stage')).toBe('qualify');
+    expect(el.textContent).toContain('Call the buyer');
   });
 
-  it('emits the chosen next stage', () => {
-    const { fixture } = create({ stage: 'qualify', amount: 900, close_date: '2026-11-01' });
+  it('names the fields a next stage still needs, and cannot be moved there', () => {
+    const { el, next } = create({ stage: 'qualify', amount: 900 });
+    expect(next('propose')!.disabled).toBe(true);
+    expect(el.querySelector('[data-missing="propose"]')?.textContent).toContain('Close date');
+    expect(next('lost')!.disabled).toBe(false);
+    expect(next('won')).toBeNull();
+  });
+
+  it('says which stage was chosen', () => {
+    const { fixture, next } = create({ stage: 'qualify', amount: 900, close_date: '2026-11-01' });
     const chosen: string[] = [];
     fixture.componentInstance.choose.subscribe(code => chosen.push(code));
-    (fixture.nativeElement.querySelector('[data-next="propose"] button') as HTMLButtonElement).click();
+    next('propose')!.click();
     expect(chosen).toEqual(['propose']);
   });
 
-  it('renders nothing for an entity without a stage process', () => {
-    const { fixture } = create({}, true);
-    expect(fixture.nativeElement.querySelector('.sb')).toBeNull();
-    expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
+  it('draws nothing for an entity without a stage process, and says when it could not be read', () => {
+    expect(create({}, { status: 404 }).el.querySelector('nav, [role="alert"]')).toBeNull();
+    TestBed.resetTestingModule();
+    expect(create({}, { status: 500 }).el.querySelector('[role="alert"]')).not.toBeNull();
   });
 
   it('finds the empty required fields', () => {

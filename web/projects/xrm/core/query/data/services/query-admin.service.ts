@@ -25,11 +25,15 @@ export interface QueryDetail {
   is_report:           boolean;
   /** Solution 7 (D-785): the owning layer, typed from the generated `QueryDetail`. */
   owner_layer?: ApiComponents['schemas']['QueryDetail']['owner_layer'];
+  /** S4-T9: what the query builder made; such a query has no SQL of its own. */
+  query_spec?: Record<string, unknown> | null;
 }
 
 export interface CreateQueryBody {
   name?:                string;
-  sql_query:            string;
+  /** Not needed with a `query_spec`. */
+  sql_query?:           string;
+  query_spec?:          Record<string, unknown>;
   table_definition?:    string;
   entity_logical_name?: string;
   required_privilege?:  string;
@@ -39,6 +43,7 @@ export interface CreateQueryBody {
 export interface UpdateQueryBody {
   name?:                string;
   sql_query?:           string;
+  query_spec?:          Record<string, unknown>;
   table_definition?:    string;
   entity_logical_name?: string | null;
   required_privilege?:  string;

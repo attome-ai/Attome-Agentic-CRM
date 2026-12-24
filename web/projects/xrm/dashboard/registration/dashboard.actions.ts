@@ -35,7 +35,7 @@ export function dashboardActions(): SelectionAction[] {
     {
       key: 'dashboard-archive-selected',
       labelKey: 'dashboard.archiveSelected',
-      style: 'danger',
+      danger: true,
       confirmKey: 'dashboard.archiveSelectedConfirm',
       isVisible: rows => rows.some(r => r['lifecycle_status'] !== 'archived'),
       isEnabled: rows => rows.every(r => r['lifecycle_status'] !== 'archived'),

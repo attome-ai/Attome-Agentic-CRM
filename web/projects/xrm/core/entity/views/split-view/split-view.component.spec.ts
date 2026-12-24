@@ -1,105 +1,69 @@
 import { TestBed } from '@angular/core/testing';
-import { LangService } from '@attome/base';
-import { QueryService } from '@attome/xrm/core/query/data';
+import { Router } from '@angular/router';
 import { of } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { TestList, listProviders, openedList, testColumn, testField, testLink } from '../../../../testing/list';
+import { SplitViewComponent, nextIndex } from './split-view.component';
 
-import { SplitViewComponent, displayValue, nextIndex } from './split-view.component';
-
-describe('split view helpers (A13-T3)', () => {
+describe('split view (A13-T3)', () => {
   it('moves with the arrow keys inside the list', () => {
-    expect(nextIndex(0, 'ArrowDown', 3)).toBe(1);
-    expect(nextIndex(2, 'ArrowDown', 3)).toBe(2);
-    expect(nextIndex(0, 'ArrowUp', 3)).toBe(0);
-    expect(nextIndex(1, 'End', 3)).toBe(2);
-    expect(nextIndex(2, 'Home', 3)).toBe(0);
-    expect(nextIndex(1, 'a', 3)).toBe(1);
-    expect(nextIndex(0, 'ArrowDown', 0)).toBe(-1);
+    const at = (index: number, key: string, count = 3) => nextIndex(index, key, count);
+    expect([at(0, 'ArrowDown'), at(2, 'ArrowDown'), at(0, 'ArrowUp'), at(1, 'End'), at(2, 'Home'), at(1, 'a'), at(0, 'ArrowDown', 0)])
+      .toEqual([1, 2, 0, 2, 0, 1, -1]);
   });
 
-  it('shows a value as text', () => {
-    expect(displayValue(null)).toBe('—');
-    expect(displayValue(['a', 'b'])).toBe('a, b');
-    expect(displayValue(12)).toBe('12');
-  });
-});
-
-describe('SplitViewComponent (A13-T3)', () => {
-  let execute: ReturnType<typeof vi.fn>;
-
-  beforeEach(() => {
-    execute = vi.fn(() => of({ data: {
-      columns: [
-        { name: 'id', display_name: 'Id', is_visible: false },
-        { name: 'name', display_name: 'Name', is_visible: true },
-        { name: 'account_ref.name', display_name: 'Account', is_visible: true },
-      ],
-      records: [
-        { id: 'r1', name: 'Alpha', 'account_ref.name': 'Acme' },
-        { id: 'r2', name: 'Beta', 'account_ref.name': null },
-        { id: 'r3', name: 'Gamma', 'account_ref.name': 'Globex' },
-      ],
-    } }));
-    TestBed.resetTestingModule();
-    TestBed.configureTestingModule({
-      imports: [SplitViewComponent],
-      providers: [
-        { provide: QueryService, useValue: { execute } },
-        { provide: LangService, useValue: { translate: (k: string) => k, isRtl: () => false } },
-      ],
-    });
-  });
-
-  function render(viewId: string | null = null) {
+  function create(list: Partial<TestList> = {}) {
+    const rows = [{ id: 'r1', name: 'Alpha', account_ref: 'a1' }, { id: 'r2', name: 'Beta', account_ref: null }, { id: 'r3', name: '', account_ref: 'a3' }];
+    const get = vi.fn((_entity: string, id: string) => of({ id, data: { ...rows.find(row => row.id === id), note: `Note of ${id}`, empty: '' } }));
+    const { asked, providers } = listProviders({
+      fields: [testField('name'), testLink('account_ref', 'account'), testField('note', 'text', { display_name: 'Note' }), testField('empty', 'text', { display_name: 'Empty' })],
+      columns: [testColumn('name'), testColumn('account_ref', 'lookup')], rows, ...list,
+    }, { get });
+    TestBed.configureTestingModule({ imports: [SplitViewComponent], providers });
+    const query = openedList();
     const fixture = TestBed.createComponent(SplitViewComponent);
-    fixture.componentRef.setInput('entityName', 'opportunity');
-    fixture.componentRef.setInput('viewId', viewId);
+    fixture.componentRef.setInput('query', query);
     fixture.detectChanges();
-    TestBed.flushEffects();
     fixture.detectChanges();
-    return fixture;
+    const el = fixture.nativeElement as HTMLElement;
+    const press = (key: string) => {
+      el.querySelector('[data-testid="split-list"]')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      fixture.detectChanges();
+      fixture.detectChanges();
+    };
+    return { fixture, view: fixture.componentInstance, query, el, get, asked, press, record: () => el.querySelector('[data-testid="split-record"]')?.textContent ?? '' };
   }
 
-  const record = (root: HTMLElement) => root.querySelector('[data-testid="split-record"]') as HTMLElement;
-
-  it('lists the records and shows the first one, related columns included', () => {
-    const root: HTMLElement = render().nativeElement;
-    expect(execute).toHaveBeenCalledWith(expect.objectContaining({ entity: 'opportunity', page: 1 }));
-    expect(root.querySelectorAll('[role="option"]').length).toBe(3);
-    expect(record(root).textContent).toContain('Alpha');
-    expect(record(root).textContent).toContain('Acme');
+  it('shows the first record, with what the list does not carry and without what is empty', () => {
+    const { record, get } = create();
+    expect(get).toHaveBeenCalledWith('deal', 'r1');
+    expect(record()).toContain('Alpha');
+    expect(record()).toContain('Note of r1');
+    expect(record()).not.toContain('Empty');
   });
 
-  it('reads the chosen view when one is given', () => {
-    render('view-1');
-    expect(execute).toHaveBeenCalledWith(expect.objectContaining({ view_id: 'view-1' }));
+  it('goes from one to the next with the keyboard, and opens with Enter', () => {
+    const { press, record, el } = create();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    press('ArrowDown');
+    expect(record()).toContain('Beta');
+    expect(el.querySelector('[aria-current="true"]')?.getAttribute('data-record-id')).toBe('r2');
+    press('End');
+    expect(record()).toContain('names.unnamed');
+    press('Enter');
+    expect(navigate).toHaveBeenCalledWith(['/xrm', 'entity', 'deal', 'form'], { queryParams: { id: 'r3' } });
+    expect(el.querySelector('[data-testid="split-open"]')?.getAttribute('href')).toBe('/xrm/entity/deal/form?id=r3');
   });
 
-  it('moves through the records with the keyboard and opens with Enter', () => {
-    const fixture = render();
-    const root: HTMLElement = fixture.nativeElement;
-    const opened = vi.fn();
-    fixture.componentInstance.openRecord.subscribe(opened);
-    const list = root.querySelector('[data-testid="split-list"]') as HTMLElement;
-    list.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  it('stays with the chosen record when the list is read again', () => {
+    const { view, query, press, fixture } = create();
+    press('ArrowDown');
+    query.again();
     fixture.detectChanges();
-    expect(record(root).textContent).toContain('Beta');
-    expect(list.getAttribute('aria-activedescendant')).toBe('sv-r2');
-    list.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
-    fixture.detectChanges();
-    expect(record(root).textContent).toContain('Gamma');
-    list.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    expect(opened).toHaveBeenCalledWith('r3');
+    expect(view.selected()?.id).toBe('r2');
   });
 
-  it('opens a record from its button and selects one by click', () => {
-    const fixture = render();
-    const root: HTMLElement = fixture.nativeElement;
-    const opened = vi.fn();
-    fixture.componentInstance.openRecord.subscribe(opened);
-    (root.querySelectorAll('[role="option"]')[2] as HTMLElement).click();
-    fixture.detectChanges();
-    (root.querySelector('[data-testid="split-open"]') as HTMLButtonElement).click();
-    expect(opened).toHaveBeenCalledWith('r3');
+  it('says that nothing is there', () => {
+    expect(create({ rows: [] }).el.querySelector('[data-testid="split-empty"]')).not.toBeNull();
   });
 });

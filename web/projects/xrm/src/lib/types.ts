@@ -79,8 +79,14 @@ export interface FieldSchema {
   options:      ChoiceOptions | LookupOptions | FileOptions | TextOptions | FormulaOptions | DateOptions | NumberOptions | null;
   sort_order:   number;
   is_required:  boolean;
+  /** The most characters a text may have. */
+  max_length?:  number | null;
   /** B17-T5: holds sensitive data; the phone app hides the record from screenshots. */
   is_sensitive?: boolean;
+  /** This person may not change it, or only the system sets it: a form shows its value. */
+  is_read_only?: boolean;
+  /** Added on this deployment, so a form in code does not name it (`EngineFormBase.addedFields`). */
+  is_custom?: boolean;
 }
 
 // ── Business rules (D-789) ────────────────────────────────────────────────────
@@ -226,7 +232,9 @@ export interface EntityRecord {
 // ── Query params ──────────────────────────────────────────────────────────────
 
 export type FilterOp =
-  | 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'contains' | 'starts_with' | 'ends_with' | 'is_null' | 'is_not_null';
+  | 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'contains' | 'starts_with' | 'ends_with' | 'is_null' | 'is_not_null'
+  /** On `id`: the records that carry the tag with this id. */
+  | 'tagged';
 
 export interface ListFilter {
   field: string;

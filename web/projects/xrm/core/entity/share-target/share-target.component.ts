@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AuthService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import { FileUploadService } from '@attome/xrm/core/entity/kit';
 import { UploadPipeline } from '@attome/xrm/core/entity/fields';
 import { EntityService } from '@attome/xrm/core/entity/data';
@@ -34,14 +35,14 @@ type FileState = 'waiting' | 'saving' | 'saved' | 'failed';
   selector: 'xrm-share-target',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, RouterLink],
+  imports: [MessageComponent, PageHeaderComponent, RouterLink, TranslatePipe],
   template: `
-    <section class="share" data-share>
-      <h2>{{ 'shareTarget.title' | translate }}</h2>
+    <section class="page-stack share" data-share>
+      <base-page-header [heading]="'shareTarget.title' | translate" />
       @if (loading()) {
-        <p>{{ 'shareTarget.loading' | translate }}</p>
+        <base-message kind="loading" />
       } @else if (!files().length) {
-        <p data-share-empty>{{ 'shareTarget.empty' | translate }}</p>
+        <base-message kind="empty" [heading]="'shareTarget.empty' | translate" data-share-empty />
       } @else {
         @if (meta()?.text || meta()?.url) {
           <p class="share-text">{{ meta()?.text }} {{ meta()?.url }}</p>
@@ -74,7 +75,7 @@ type FileState = 'waiting' | 'saving' | 'saved' | 'failed';
     :host { display: block; padding: 16px; }
     .share-files { list-style: none; padding: 0; }
     .share-files li { display: flex; gap: 12px; padding-block: 6px; }
-    .share-state { margin-inline-start: auto; font-size: 13px; }
+    .share-state { margin-inline-start: auto; font-size: var(--text-label); }
     .share-actions { display: flex; gap: 8px; }
   `],
 })

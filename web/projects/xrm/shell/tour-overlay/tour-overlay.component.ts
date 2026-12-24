@@ -65,7 +65,7 @@ export function placeBubble(
                [style.top.px]="v.place.top" [style.left.px]="v.place.left" data-tour-bubble>
         <header class="to-head">
           <strong>{{ v.title }}</strong>
-          <button type="button" class="to-close" (click)="tours.finish()"
+          <button type="button" class="icon-btn" (click)="tours.finish()"
                   [attr.aria-label]="'tour.skip' | translate"><i class="las la-times" aria-hidden="true"></i></button>
         </header>
         <p class="to-text" data-tour-text>{{ v.text }}</p>
@@ -75,7 +75,7 @@ export function placeBubble(
             @if (v.step > 1) {
               <button type="button" (click)="tours.back()" data-tour-back>{{ 'tour.back' | translate }}</button>
             }
-            <button type="button" class="to-primary" (click)="tours.next()" data-tour-next>
+            <button type="button" class="btn-primary" (click)="tours.next()" data-tour-next>
               {{ (v.step === v.total ? 'tour.done' : 'tour.next') | translate }}
             </button>
           </span>
@@ -84,18 +84,16 @@ export function placeBubble(
     }
   `,
   styles: [`
-    .to-ring { position: fixed; z-index: 1000; pointer-events: none; border-radius: 0.5rem;
-      box-shadow: 0 0 0 3px var(--color-primary), 0 0 0 9999px var(--color-backdrop, rgb(0 0 0 / 0.35)); }
+    .to-ring { position: fixed; z-index: 1000; pointer-events: none; border-radius: var(--radius);
+      box-shadow: 0 0 0 3px var(--color-primary), 0 0 0 9999px var(--color-overlay); }
     .to-bubble { position: fixed; z-index: 1001; inline-size: min(20rem, calc(100vw - 1.5rem));
-      background: var(--color-bg); color: var(--color-text); border: 1px solid var(--color-border);
-      border-radius: 0.75rem; padding-block: 0.75rem; padding-inline: 1rem;
-      box-shadow: 0 8px 24px var(--color-shadow, rgb(0 0 0 / 0.2)); display: flex; flex-direction: column; gap: 0.5rem; }
+      background: var(--color-bg); color: var(--color-text-primary); border: 1px solid var(--color-border);
+      border-radius: var(--radius-card); padding-block: 0.75rem; padding-inline: 1rem;
+      box-shadow: 0 8px 24px var(--color-card-shadow); display: flex; flex-direction: column; gap: 0.5rem; }
     .to-head, .to-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-    .to-close { background: none; border: none; cursor: pointer; color: inherit; }
     .to-text { margin: 0; line-height: 1.5; }
     .to-count { color: var(--color-text-secondary); }
     .to-actions { display: flex; gap: 0.5rem; }
-    .to-primary { font-weight: 600; }
   `],
 })
 export class TourOverlayComponent implements OnInit {

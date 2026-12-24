@@ -1,9 +1,3 @@
-export { MetricListComponent }               from './metric/list/metric-list/metric-list.component';
-export { MetricService }                     from './services/metric.service';
-export type {
-  MetricDefinitionSummary, MetricSnapshot, SnapshotStatus,
-  ComputeMetricRequest, ComputeMetricResponse,
-} from './services/metric.service';
 export { ReportDataService }                 from './services/report-data.service';
 export { resolveDateRange, withDateRangeFilters } from './services/report-data.service';
 export type { QueryRunRequest, QueryRunResponse, AggregateResult } from './services/report-data.service';

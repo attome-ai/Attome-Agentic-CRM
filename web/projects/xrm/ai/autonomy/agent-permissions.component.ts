@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
-import { ApiError, SdkService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, LocalDatePipe, SdkService, TranslatePipe } from '@attome/base';
 
 /** `permission_test::Failure`. */
 export interface PermissionFailure {
@@ -55,6 +55,7 @@ interface RunPage {
   styleUrls:       ['./autonomy.component.css'],
 })
 export class AiAgentPermissionsComponent {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
 
   readonly agentId = input.required<string>();
@@ -75,7 +76,7 @@ export class AiAgentPermissionsComponent {
     this.sdk.get<RunPage>(`/api/v1/admin/ai/agents/${encodeURIComponent(agentId)}/permission-tests?page=1&page_size=1`)
       .subscribe({
         next: page => this.lastRun.set(page.items[0] ?? null),
-        error: (e: ApiError) => this.error.set(e.message),
+        error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
       });
   }
 
@@ -88,7 +89,7 @@ export class AiAgentPermissionsComponent {
         this.report.set(r);
         this.lastRun.set({ id: r.run_id, passed: r.passed, cases: r.cases, created_at: new Date().toISOString() });
       },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 }

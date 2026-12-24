@@ -1,0 +1,211 @@
+/* ── Record forms ─────────────────────────────────────────────────────────────
+   Every form's `xf-*` parts, loaded once from angular.json `styles` next to
+   the shared look (projects/base/styles/ui.css), whose size tokens it uses.
+   A form needs no style file of its own for these. */
+
+.xf-page { display: flex; flex-direction: column; inline-size: 100%; min-inline-size: 0; }
+
+/* ── Header: where it is, its name, its state, its buttons ────────────────── */
+.xf-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .75rem 1rem; padding-block-end: 1rem; }
+.xf-breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; color: var(--color-text-secondary); font-size: var(--text-label); }
+.xf-breadcrumb-link { color: inherit; text-decoration: none; cursor: pointer; }
+.xf-breadcrumb-link:hover { color: var(--color-accent-hover); text-decoration: underline; }
+.xf-title { margin: 0; color: var(--color-text-primary); font-size: var(--text-title); line-height: 2rem; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.xf-subtitle { margin-block-start: .125rem; color: var(--color-text-secondary); font-size: var(--text-body); }
+.xf-actions { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; min-inline-size: 0; }
+.xf-identity { display: flex; align-items: center; gap: .875rem; min-inline-size: 0; }
+.xf-identity-text { min-inline-size: 0; }
+.xf-avatar { flex: none; inline-size: 3rem; block-size: 3rem; border-radius: 50%; object-fit: cover; background: var(--color-accent-soft); }
+.xf-avatar-initials { display: inline-flex; align-items: center; justify-content: center; color: var(--color-accent-hover); font-size: var(--text-section); font-weight: 700; }
+.xf-avatar-initials i { font-size: 1.375rem; }
+.xf-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; margin-block-start: .125rem; color: var(--color-text-secondary); font-size: var(--text-body); }
+.xf-status-pill, .xf-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: .3125rem;
+  min-block-size: 1.5rem;
+  padding: .0625rem .625rem;
+  border-radius: var(--radius-round);
+  font-size: var(--text-note);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.xf-status-pill { background: var(--color-success-soft); color: var(--color-success); }
+.xf-status-pill-off { background: var(--color-danger-soft); color: var(--color-danger); }
+.xf-badge { background: var(--color-line); color: var(--color-text-primary); }
+.xf-badge-published { background: var(--color-success-soft); color: var(--color-success); }
+
+/* ── Body ─────────────────────────────────────────────────────────────────── */
+.xf-body { display: flex; flex-direction: column; gap: 1rem; }
+.xf-tabs { display: flex; gap: .25rem; overflow-x: auto; border-block-end: 1px solid var(--color-border); }
+.xf-tab {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: .375rem;
+  min-block-size: 2.5rem;
+  padding: 0 .75rem;
+  border: 0;
+  border-block-end: 2px solid transparent;
+  background: none;
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: var(--text-body);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.xf-tab:hover { color: var(--color-text-primary); }
+.xf-tab-active { border-block-end-color: var(--color-accent); color: var(--color-accent-hover); font-weight: 600; }
+.xf-tab:focus-visible { outline-offset: -2px; }
+/* Marks a tab with unsaved changes; the template says it in words as well. */
+.xf-tab-dot { flex: none; inline-size: .4375rem; block-size: .4375rem; border-radius: 50%; background: var(--color-accent); }
+.xf-tab-panel { display: flex; flex-direction: column; gap: 1rem; }
+/* Hidden panels stay in the page, so switching tabs never loses what was typed. */
+.xf-tab-panel[hidden] { display: none; }
+
+/* ── Sections ─────────────────────────────────────────────────────────────────
+   No `overflow: hidden`: a list or a calendar opened from the last field must
+   be able to leave its card. */
+.xf-section { border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-bg-alt); }
+.xf-section-header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding: .875rem 1rem .25rem; }
+.xf-section-meta { flex: 1 1 12rem; min-inline-size: 0; }
+/* The only section of a tab says nothing its tab does not say, unless something else stands beside its name. */
+.xf-tab-panel > .xf-section:only-child > .xf-section-header:not(:has(.xf-section-header-action, .xf-section-desc, button, a)),
+.xf-tab-panel > :only-child > .xf-section > .xf-section-header:not(:has(.xf-section-header-action, .xf-section-desc, button, a)) { display: none; }
+.xf-section-header + .xf-section-body { padding-block-start: .75rem; }
+.xf-section-title-row { display: flex; align-items: center; gap: .375rem; }
+.xf-section-title { margin: 0; color: var(--color-text-primary); font-size: var(--text-section); line-height: 1.5rem; font-weight: 600; }
+.xf-section-desc { max-inline-size: 75ch; margin: 0; color: var(--color-text-secondary); font-size: var(--text-label); }
+.xf-section-header-action { flex: none; margin-inline-start: auto; }
+.xf-section-body { padding: 1rem; }
+
+/* ── Fields ───────────────────────────────────────────────────────────────── */
+.xf-grid-2, .xf-grid-3 { display: grid; gap: 1rem 1.25rem; }
+.xf-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.xf-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* A picture beside the fields that belong to it: a square as high as two of them. */
+.xf-grid-photo {
+  --xf-field-row: 5rem;
+  --xf-photo-card: calc(var(--xf-field-row) * 2 - 1.25rem);
+  display: grid;
+  grid-template-columns: var(--xf-photo-card) minmax(0, 35rem);
+  gap: 1rem 1.25rem;
+  align-items: start;
+}
+.xf-photo-fields { display: flex; flex-direction: column; gap: 1rem; min-inline-size: 0; }
+.xf-field { display: flex; flex-direction: column; min-inline-size: 0; }
+.xf-field-full { grid-column: 1 / -1; }
+.xf-field-stretch { block-size: calc(var(--xf-field-row) * 2); }
+.xf-field-stretch > * { flex: 1 1 auto; min-block-size: 0; }
+.xf-field-stretch > :is(.xf-label-row, .xf-helper) { flex: none; }
+.xf-label-row { display: flex; flex-wrap: wrap; align-items: center; gap: .125rem .375rem; min-block-size: 1.5rem; margin-block-end: .25rem; }
+/* What can be done with the field, or why it cannot be changed: at the end of its name's line. */
+.xf-field-tools, .xf-lock-note { display: inline-flex; align-items: center; gap: .375rem; margin-inline-start: auto; font-size: var(--text-note); }
+.xf-lock-note { color: var(--color-text-secondary); }
+/* The value of a field this person reads and does not change: text, not a box. */
+.xf-value { display: grid; align-content: center; min-block-size: var(--control-height); }
+.xf-field > :is(.hint, .field-error, .btn-link) { margin-block-start: .25rem; }
+.xf-field > .btn-link { justify-self: start; align-self: flex-start; font-size: var(--text-note); }
+.xf-label-inline { display: inline-flex; align-items: center; gap: .375rem; }
+/* `.xf-field-caption` heads a group or a value that cannot be edited; a <label> there would point at nothing. */
+.xf-label-row :is(label, .xf-field-caption), .xf-field > label, .xf-field > .xf-field-caption { color: var(--color-text-primary); font-size: var(--text-label); font-weight: 600; line-height: 1.25rem; }
+.xf-field > label:not(.xf-switch), .xf-field > .xf-field-caption { display: block; margin-block-end: .375rem; }
+/* "Required" is heard, and seen as a red star. */
+.xf-required { color: var(--color-danger); font-size: 0; }
+.xf-required::before { content: '*'; font-size: var(--text-body); font-weight: 700; line-height: 1; }
+@supports (content: '*' / '') { .xf-required::before { content: '*' / ''; } }
+.xf-helper, .xf-hint { margin-block-start: .25rem; color: var(--color-text-secondary); font-size: var(--text-note); line-height: 1.125rem; }
+.xf-field-error { margin-block-start: .25rem; color: var(--color-danger); font-size: var(--text-note); font-weight: 500; line-height: 1.125rem; }
+
+.xf-input {
+  inline-size: 100%;
+  min-block-size: var(--control-height);
+  padding: .375rem .75rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg-alt);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: var(--text-body);
+  line-height: 1.25rem;
+  transition: border-color .12s, box-shadow .12s;
+}
+.xf-input::placeholder { color: var(--color-text-secondary); opacity: .85; }
+.xf-input:hover:not(:focus, :disabled) { border-color: color-mix(in srgb, var(--color-text-secondary) 45%, var(--color-border)); }
+.xf-input:is(:focus, :focus-visible) { border-color: var(--color-accent); outline: none; box-shadow: var(--focus-ring); }
+.xf-input:is(:disabled, [readonly]) { background: var(--color-surface-muted); }
+.xf-input:is(.ng-invalid.ng-touched, [aria-invalid='true']) { border-color: var(--color-danger); }
+.xf-input:is(.ng-invalid.ng-touched, [aria-invalid='true']):focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-danger) 20%, transparent); }
+textarea.xf-input { min-block-size: 5.5rem; resize: vertical; }
+/* A record that is only read: the boxes a hand-written form draws look like the text in them. */
+.xf-page[data-reading] .xf-input:disabled { padding-inline: 0; border-color: transparent; background: none; color: var(--color-text-primary); opacity: 1; cursor: default; resize: none; }
+.xf-page[data-reading] .xf-select-wrap::after { display: none; }
+.xf-select-wrap { position: relative; }
+.xf-select-wrap::after {
+  content: '';
+  position: absolute;
+  inset-block-start: calc(50% - .375rem);
+  inset-inline-end: .875rem;
+  inline-size: .4375rem;
+  block-size: .4375rem;
+  border: solid var(--color-text-secondary);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+select.xf-input { appearance: none; padding-inline-end: 2.25rem; text-overflow: ellipsis; cursor: pointer; }
+
+/* The knob moves by its inline start, so it goes the right way in Arabic too. */
+.xf-switch { position: relative; display: flex; align-items: center; gap: .625rem; min-block-size: var(--control-height); cursor: pointer; }
+.xf-switch-input { position: absolute; inset: 0; z-index: 1; inline-size: 100%; block-size: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.xf-switch-input:disabled { cursor: not-allowed; }
+.xf-switch-pill { position: relative; flex: none; inline-size: 2.5rem; block-size: 1.5rem; border-radius: var(--radius-round); background: color-mix(in srgb, var(--color-text-secondary) 55%, var(--color-bg-alt)); transition: background .15s; }
+.xf-switch-pill::after { content: ''; position: absolute; inset-block-start: 3px; inset-inline-start: 3px; inline-size: 18px; block-size: 18px; border-radius: 50%; background: var(--color-knob); transition: inset-inline-start .15s; }
+.xf-switch-input:checked + .xf-switch-pill { background: var(--color-accent); }
+.xf-switch-input:checked + .xf-switch-pill::after { inset-inline-start: calc(100% - 21px); }
+.xf-switch-input:disabled + .xf-switch-pill { opacity: .5; }
+.xf-switch-input:focus-visible + .xf-switch-pill { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.xf-switch-content { display: flex; flex: 1; flex-direction: column; }
+.xf-switch-label { color: var(--color-text-primary); font-size: var(--text-body); font-weight: 500; }
+.xf-switch-desc { color: var(--color-text-secondary); font-size: var(--text-note); }
+
+/* ── Messages ─────────────────────────────────────────────────────────────── */
+.xf-error-banner, .xf-notice { display: flex; align-items: flex-start; gap: .625rem; padding: .625rem .875rem; border-radius: var(--radius); font-size: var(--text-body); }
+.xf-error-banner { background: var(--color-danger-soft); color: var(--color-danger); }
+.xf-notice { background: var(--color-info-soft); color: var(--color-info); }
+:is(.xf-error-banner, .xf-notice) > i { flex: none; margin-block-start: .125rem; font-size: 1.0625rem; }
+.xf-conflict-banner { align-items: center; }
+.xf-conflict-text { flex: 1; }
+.xf-conflict-reload { flex: none; white-space: nowrap; }
+.xf-loading { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .625rem; padding: 4rem 1.5rem; color: var(--color-text-secondary); font-size: var(--text-body); }
+.xf-loading i { color: var(--color-accent); font-size: 1.75rem; }
+.xf-empty { padding-block: .75rem; color: var(--color-text-secondary); font-size: var(--text-body); }
+.xf-empty-state { display: flex; flex-direction: column; align-items: center; gap: .375rem; padding: 2.5rem 1.5rem; border: 1px dashed var(--color-border); border-radius: var(--radius-card); color: var(--color-text-secondary); text-align: center; }
+.xf-empty-state > i { color: var(--color-accent); font-size: 1.75rem; }
+.xf-empty-state .xf-helper { max-inline-size: 52ch; margin: 0; }
+.xf-empty-lead { max-inline-size: 60ch; color: var(--color-text-primary); font-size: var(--text-body); }
+.xf-fieldset { display: flex; flex-direction: column; gap: 1rem; min-inline-size: 0; margin: 0; padding: 0; border: 0; border-radius: 0; }
+
+/* ── A list inside a section ──────────────────────────────────────────────── */
+.xf-table-wrap { overflow-x: auto; border: 1px solid var(--color-border); border-radius: var(--radius); }
+.xf-table .xf-cell-muted { color: var(--color-text-secondary); }
+.xf-table td.xf-cell-actions { text-align: end; white-space: nowrap; }
+.xf-table td.xf-cell-actions > * + * { margin-inline-start: .375rem; }
+
+.xf-sr-only { position: absolute; inline-size: 1px; block-size: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); border: 0; white-space: nowrap; }
+/* Forms write `style="animation: xf-spin …"`, so the name must exist unscoped. */
+@keyframes xf-spin { to { transform: rotate(360deg); } }
+.xf-spin { animation: xf-spin .9s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .xf-spin, [style*='xf-spin'] { animation: none !important; }
+}
+
+@media (max-width: 1024px) {
+  .xf-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .xf-grid-2, .xf-grid-3, .xf-grid-photo { grid-template-columns: minmax(0, 1fr); }
+  .xf-field-stretch { max-inline-size: var(--xf-photo-card); }
+  .xf-actions { inline-size: 100%; justify-content: flex-start; }
+}

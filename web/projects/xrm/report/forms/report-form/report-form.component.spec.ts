@@ -1,16 +1,14 @@
 import { TestBed } from '@angular/core/testing';
-import { Component, input, signal } from '@angular/core';
-import { Router } from '@angular/router';
-import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { Observable, Subject, of, throwError } from 'rxjs';
+import { Component, input } from '@angular/core';
+import { EMPTY, Observable, Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ATTOME_CONFIG, LangService } from '@attome/base';
+import { ATTOME_CONFIG } from '@attome/base';
 import { EntityService, XrmBaseFormComponent, RecordTabPanelsComponent } from '@attome/xrm/core/entity';
 import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import type { EntitySchema } from '@attome/xrm';
 import { ReportFormComponent } from './report-form.component';
 import { ReportRunService, ReportRunStatus } from '../../services/report-run.service';
+import { pageProviders } from '../../../testing/page-providers';
 
 // The record tabs (D-773: rendered by <xrm-base-form>) have their own specs
 // and each fetches on init; a stub with the same selector and inputs keeps
@@ -46,8 +44,7 @@ describe('ReportFormComponent — Run (U16)', () => {
     TestBed.configureTestingModule({
       imports: [ReportFormComponent],
       providers: [
-        provideHttpClient(),
-        provideHttpClientTesting(),
+        ...pageProviders({ get: () => EMPTY, getAllPages: () => EMPTY, post: () => EMPTY }),
         { provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } },
         {
           provide: EntityService,
@@ -57,18 +54,6 @@ describe('ReportFormComponent — Run (U16)', () => {
           },
         },
         { provide: ReportRunService, useValue: { runAndWait } },
-        {
-          provide: Router,
-          useValue: { navigate: vi.fn(), url: '/', parseUrl: () => ({ queryParamMap: { get: () => null } }) },
-        },
-        {
-          provide: LangService,
-          useValue: {
-            translate: (key: string, params?: Record<string, unknown>) =>
-              params ? `${key}:${JSON.stringify(params)}` : key,
-            current: signal('en'),
-          },
-        },
       ],
     });
     TestBed.overrideComponent(XrmBaseFormComponent, {
@@ -88,8 +73,7 @@ describe('ReportFormComponent — Run (U16)', () => {
   }
 
   function runButton(el: HTMLElement): HTMLButtonElement | undefined {
-    return Array.from(el.querySelectorAll<HTMLButtonElement>('.xf-actions button'))
-      .find(b => b.textContent?.includes('reportRun.'));
+    return el.querySelector<HTMLButtonElement>('[data-testid="report-run"]') ?? undefined;
   }
 
   it('offers Run only on a saved record', () => {
@@ -107,7 +91,7 @@ describe('ReportFormComponent — Run (U16)', () => {
     expect(runAndWait).toHaveBeenCalledWith('rep-1');
     expect(cmp.runState()).toBe('running');
     expect(runButton(el)!.disabled).toBe(true);
-    expect(el.querySelector('.report-run-banner[role="status"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="report-outcome"][role="status"]')).not.toBeNull();
 
     pending.next(run('completed', { row_count: 12, download_url: 'http://storage/r.xlsx' }));
     pending.complete();
@@ -115,7 +99,7 @@ describe('ReportFormComponent — Run (U16)', () => {
 
     expect(cmp.runState()).toBe('completed');
     expect(openSpy).toHaveBeenCalledWith('http://storage/r.xlsx', '_blank', 'noopener');
-    const link = el.querySelector<HTMLAnchorElement>('.report-run-banner--ok a');
+    const link = el.querySelector<HTMLAnchorElement>('[data-testid="report-outcome"] a');
     expect(link?.getAttribute('href')).toBe('http://storage/r.xlsx');
   });
 
@@ -138,7 +122,7 @@ describe('ReportFormComponent — Run (U16)', () => {
     cmp.runReport();
 
     expect(cmp.runState()).toBe('failed');
-    expect(cmp.runError()).toBe('Forbidden');
+    expect(cmp.runError()).toBe('words for the error');
   });
 
   it('reports a run that outlived the poll budget as still running, not failed', () => {
@@ -153,6 +137,7 @@ describe('ReportFormComponent — Run (U16)', () => {
 
   it('does not run while the form holds unsaved edits', () => {
     const { fixture, cmp, el } = create();
+    cmp.edit();
     const control = cmp.form().get('name')!;
     control.markAsDirty();
     control.setValue('Edited');
@@ -161,6 +146,7 @@ describe('ReportFormComponent — Run (U16)', () => {
     cmp.runReport();
 
     expect(runAndWait).not.toHaveBeenCalled();
-    expect(runButton(el)!.disabled).toBe(true);
+    // While something is being changed, "Save" is what comes next.
+    expect(runButton(el)).toBeUndefined();
   });
 });

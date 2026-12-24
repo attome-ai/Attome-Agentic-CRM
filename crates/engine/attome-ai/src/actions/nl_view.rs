@@ -8,8 +8,8 @@
 //! default query, D-429), which checks it again.
 //!
 //! Filters may use the dynamic values (`@me`, `@my_team`, `@my_unit`,
-//! `@today`, `@this_month`, `@last_n_days(n)`), which the view keeps as
-//! written and expands for whoever runs it (A13-T1).
+//! `@today`, `@this_month`, `@last_n_days(n)`, `@next_n_days(n)`), which the
+//! view keeps as written and expands for whoever runs it (A13-T1).
 
 use std::future::Future;
 use std::pin::Pin;
@@ -39,7 +39,7 @@ const VIEW_PLAN_SCHEMA: &str = r#"{
     "columns": { "type": "array", "items": { "type": "string" }, "description": "Fields to show, in order; a related field through a lookup is lookup.field." },
     "filters": {
       "type": "array",
-      "description": "Conditions every row must meet. Values are strings; a date may be @today, @this_month or @last_n_days(n), a person @me, a team @my_team, a unit @my_unit.",
+      "description": "Conditions every row must meet. Values are strings; a date may be @today, @this_month, @last_n_days(n) or @next_n_days(n), a person @me, a team @my_team, a unit @my_unit.",
       "items": {
         "type": "object",
         "properties": {

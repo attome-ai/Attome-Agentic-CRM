@@ -343,7 +343,7 @@ async fn a_sign_in_callback_from_another_browser_signs_nobody_in() {
     assert_eq!(res.status(), StatusCode::FOUND);
     let location = header_str(&res, header::LOCATION).expect("callback must redirect");
     assert!(
-        location.ends_with("/login?oidc_error=1"),
+        location.ends_with("/xrm/login?oidc_error=1"),
         "a refused callback redirects to the login error page, got {location}"
     );
 }

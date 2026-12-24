@@ -445,8 +445,16 @@ async fn assignment_route_sets_user_calendar() {
     );
     let (status, _) = send(&app, "GET", &uri, &cookie, None).await;
     assert_eq!(status, StatusCode::OK);
+    let list = format!("/api/v1/calendar-assignments?calendar_id={calendar}");
+    let (status, page) = send(&app, "GET", &list, &cookie, None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["total"], 1, "{page}");
+    assert_eq!(page["items"][0]["subject_type"], "user");
+    assert_eq!(page["items"][0]["subject_id"], json!(person));
     let (status, _) = send(&app, "DELETE", &uri, &cookie, None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, page) = send(&app, "GET", &list, &cookie, None).await;
+    assert_eq!(page["total"], 0, "{page}");
     let (status, _) = send(&app, "GET", &uri, &cookie, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = send(

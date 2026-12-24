@@ -1,6 +1,6 @@
 <section class="sg-wrap" data-testid="schedule-grid">
   @if (rows().length === 0) {
-    <p class="sg-note">{{ 'xrm.workforce.grid.empty' | translate }}</p>
+    <p class="muted">{{ 'xrm.workforce.grid.empty' | translate }}</p>
   } @else {
     <div class="sg-scroll">
       <table class="sg-table">
@@ -8,7 +8,7 @@
           <tr>
             <th scope="col">{{ 'xrm.workforce.grid.person' | translate }}</th>
             @for (day of days(); track day) {
-              <th scope="col" class="sg-day">{{ day | localDate: { dateStyle: 'medium', timeZone: 'UTC' } : 'both' }}</th>
+              <th scope="col" class="sg-day">{{ day | day }}</th>
             }
           </tr>
         </thead>
@@ -38,7 +38,7 @@
     <ul class="sg-coverage" data-testid="schedule-coverage">
       @for (t of totals(); track t.day) {
         <li [class.sg-short]="t.under > 0">
-          <span class="sg-label">{{ t.day | localDate: { dateStyle: 'medium', timeZone: 'UTC' } }}</span>
+          <span class="sg-label">{{ t.day | day }}</span>
           <span class="sg-track">
             <span class="sg-required" [style.inline-size.%]="share(t.required)"></span>
             <span class="sg-scheduled" [style.inline-size.%]="share(t.scheduled)"></span>

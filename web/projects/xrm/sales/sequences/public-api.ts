@@ -4,5 +4,5 @@ export {
   EXITS, SequenceBuilderComponent, logicalNameOf, starterGraph,
 } from './sequence-builder.component';
 export type {
-  EnrolOutcome, ExitOn, ListOption, SequenceSummary,
+  EnrolOutcome, ExitOn, SequenceSummary,
 } from './sequence-builder.component';

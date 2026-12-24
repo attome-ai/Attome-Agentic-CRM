@@ -36,6 +36,18 @@ export function isQuestion(text: string): boolean {
   return t.split(/\s+/).length >= 3;
 }
 
+/**
+ * How well `name` answers the typed `words` (lower case): 3 when it starts
+ * with them, 2 when one of its words does, 1 when they stand somewhere in it,
+ * 0 when they do not.
+ */
+export function nameMatch(name: string, words: string): number {
+  const text = name.toLowerCase();
+  if (text.startsWith(words)) return 3;
+  if (text.includes(` ${words}`)) return 2;
+  return text.includes(words) ? 1 : 0;
+}
+
 /** True when the entity's name, or one of its `_` parts, starts with the prefix. */
 export function entityMatchesPrefix(entity: string, prefix: string): boolean {
   const name = entity.toLowerCase();

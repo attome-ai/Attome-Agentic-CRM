@@ -74,9 +74,8 @@ pub fn form_document(
             let mut related = Vec::new();
             for name in &section.related {
                 match entities.iter().find(|(n, _)| n == name) {
-                    Some((_, id)) => {
-                        related.push(json!({ "entity": id.to_string(), "label": name }))
-                    }
+                    // Without a label the list is called what the entity is called.
+                    Some((_, id)) => related.push(json!({ "entity": id.to_string() })),
                     None => unknown.push(format!("entity {name}")),
                 }
             }
@@ -196,7 +195,7 @@ mod tests {
             "each field once"
         );
         assert_eq!(first["columns"], attome_model::kinds::form::MAX_COLUMNS);
-        assert_eq!(first["related"][0]["label"], "visit");
+        assert!(first["related"][0].get("label").is_none(), "{first}");
         assert_eq!(
             unknown,
             vec!["field colour", "entity ghost", "field nothing"]

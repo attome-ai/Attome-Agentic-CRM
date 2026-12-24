@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LangService } from '@attome/base';
 import { ConfirmService } from '@attome/base/dialog';
 import { FieldChangeService } from '@attome/xrm/core/admin/data';
+import { pageProviders } from '../../../../../testing/page-providers';
 import { FieldRunStatusComponent } from './field-run-status.component';
 
 function runStatus(status: string, extra: Record<string, unknown> = {}) {
@@ -27,9 +28,10 @@ describe('FieldRunStatusComponent', () => {
     await TestBed.configureTestingModule({
       imports: [FieldRunStatusComponent],
       providers: [
+        ...pageProviders({}),
         { provide: FieldChangeService, useValue: svc },
         { provide: ConfirmService, useValue: confirm },
-        { provide: LangService, useValue: { translate: (key: string) => (key.startsWith('structureErrors.') ? `T:${key}` : key), errorText: () => 'errors.unknown' } },
+        { provide: LangService, useValue: { translate: (key: string) => (key.startsWith('structureErrors.') ? `T:${key}` : key), errorText: () => 'errors.unknown', intlLocale: () => 'en-US', current: () => 'en', isRtl: () => false } },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(FieldRunStatusComponent);

@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest';
 
-import { opensRecords, rendersWithFirstCatalog, startsSignedInApp } from './xrm-shell.load';
+import { recordPage, rendersWithFirstCatalog, startsSignedInApp } from './xrm-shell.load';
 
-describe('opensRecords (AA14-T6)', () => {
-  it('is true for a record list or form and false elsewhere', () => {
-    expect(opensRecords('/xrm/entity/account/list')).toBe(true);
-    expect(opensRecords('/xrm/entity/account/form')).toBe(true);
-    expect(opensRecords('/xrm/service/ticket/form/')).toBe(true);
-    expect(opensRecords('/xrm/dashboard')).toBe(false);
-    expect(opensRecords('/xrm/admin/entities')).toBe(false);
-    expect(opensRecords('/xrm/login')).toBe(false);
-    expect(opensRecords('/p/acme/list')).toBe(false);
+describe('recordPage (AA14-T6)', () => {
+  it('knows a list and a record by every address they have, and nothing else', () => {
+    expect(recordPage('/xrm/entity/account')).toBe('list');
+    expect(recordPage('/xrm/entity/account/list')).toBe('list');
+    expect(recordPage('/xrm/entity/account/form')).toBe('form');
+    expect(recordPage('/xrm/entity/account/01900000-0000-7000-8000-0000000000a1')).toBe('form');
+    expect(recordPage('/xrm/service/ticket/form/')).toBe('form');
+    expect(recordPage('/xrm/dashboard')).toBeNull();
+    expect(recordPage('/xrm/admin/entities')).toBeNull();
+    expect(recordPage('/xrm/entity')).toBeNull();
+    expect(recordPage('/xrm/login')).toBeNull();
+    expect(recordPage('/p/acme/list')).toBeNull();
   });
 });
 
@@ -20,6 +23,7 @@ describe('rendersWithFirstCatalog (AA14-T6)', () => {
     expect(rendersWithFirstCatalog('/xrm/dashboard?tab=2')).toBe(true);
     expect(rendersWithFirstCatalog('/xrm/entity/account/list/')).toBe(true);
     expect(rendersWithFirstCatalog('/xrm/entity/account/form?id=1')).toBe(true);
+    expect(rendersWithFirstCatalog('/xrm/entity/account?q=x')).toBe(true);
     expect(rendersWithFirstCatalog('/xrm/entity/account/form/x')).toBe(false);
     expect(rendersWithFirstCatalog('/xrm/admin/entities')).toBe(false);
   });

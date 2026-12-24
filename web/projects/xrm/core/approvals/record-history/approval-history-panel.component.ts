@@ -1,6 +1,9 @@
-import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiError, SdkService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, MomentPipe, SdkService, TranslatePipe } from '@attome/base';
+import { MessageComponent, StatusComponent } from '@attome/base/ui';
+import { EntityService } from '@attome/xrm/core/entity/data';
+import { ApprovalWords } from '@attome/xrm/core/shipped-names';
 
 /** `attome_api::approval_process::ApprovalHistoryItem`. */
 export interface ApprovalHistoryItem {
@@ -29,65 +32,68 @@ export const APPROVAL_HISTORY_PAGE_SIZE = 20;
   selector: 'xrm-approval-history-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, RouterLink, TranslatePipe],
-  template: `
-    <section class="ah">
-      @if (error(); as message) { <p class="ah-error" role="alert">{{ message }}</p> }
-      @for (r of items(); track r.id) {
-        <a class="ah-item" [routerLink]="['/xrm/admin/approvals/requests', r.id]" [attr.data-request]="r.id">
-          <span class="ah-title">{{ r.title ?? r.action_type }}</span>
-          <span class="ah-status" [attr.data-status]="r.status">{{ 'approvalRequest.status.' + r.status | translate }}</span>
-          <span class="ah-meta">{{ r.requested_by_name ?? r.requested_by }} · {{ r.requested_at | localDate }}</span>
-          @if (r.changed_attributes.length > 0) {
-            <span class="ah-meta" dir="ltr">{{ r.changed_attributes.join(', ') }}</span>
-          }
-        </a>
-      } @empty {
-        @if (!error()) { <p class="ah-muted">{{ 'approvalHistory.none' | translate }}</p> }
-      }
-      @if (total() > items().length) {
-        <p class="ah-muted">{{ 'approvalHistory.more' | translate: { shown: items().length, total: total() } }}</p>
-      }
-    </section>
-  `,
-  styles: [`
-    :host { display: block; }
-    .ah { display: flex; flex-direction: column; gap: 0.375rem; }
-    .ah-item { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline;
-      padding-block: 0.375rem; padding-inline: 0.5rem; border: 1px solid var(--color-border);
-      border-radius: 0.375rem; color: inherit; text-decoration: none; }
-    .ah-title { font-weight: 600; }
-    .ah-status { font-size: 0.75rem; }
-    .ah-meta, .ah-muted { color: var(--color-text-secondary); font-size: 0.8125rem; }
-    .ah-error { color: var(--color-danger); }
-  `],
+  imports: [MessageComponent, MomentPipe, RouterLink, StatusComponent, TranslatePipe],
+  templateUrl: './approval-history-panel.component.html',
+  styles: ':host { display: block; }',
 })
 export class ApprovalHistoryPanelComponent {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
+  private readonly entities = inject(EntityService);
+  readonly words = inject(ApprovalWords);
 
   readonly entityName = input.required<string>();
   readonly recordId = input<string | null>(null);
 
   readonly items = signal<ApprovalHistoryItem[]>([]);
   readonly total = signal(0);
+  readonly loading = signal(true);
   readonly error = signal<string | null>(null);
+  /** The labels of the record's fields, by name. */
+  private readonly labels = signal<ReadonlyMap<string, string>>(new Map());
 
   constructor() {
     effect(() => {
       const entity = this.entityName();
       const id = this.recordId();
-      if (id) this.load(entity, id);
+      untracked(() => {
+        if (id) this.load(entity, id);
+        else this.loading.set(false);
+      });
     });
+  }
+
+  /** The fields a request would change, by their labels. */
+  fields(request: ApprovalHistoryItem): string {
+    return request.changed_attributes.map(name => this.labels().get(name) ?? name.replaceAll('_', ' ')).join(', ');
+  }
+
+  reload(): void {
+    const id = this.recordId();
+    if (id) this.load(this.entityName(), id);
   }
 
   private load(entity: string, id: string): void {
     this.error.set(null);
+    this.loading.set(true);
     this.sdk.get<Page<ApprovalHistoryItem>>(
       `/api/v1/approvals/regarding/${encodeURIComponent(entity)}/${encodeURIComponent(id)}`,
       { query: { page_size: String(APPROVAL_HISTORY_PAGE_SIZE) } },
     ).subscribe({
-      next: page => { this.items.set(page.items); this.total.set(page.total); },
-      error: (e: ApiError) => this.error.set(e.message),
+      next: page => {
+        this.items.set(page.items);
+        this.total.set(page.total);
+        this.loading.set(false);
+        if (page.items.some(item => item.changed_attributes.length)) this.readLabels(entity);
+      },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
+    });
+  }
+
+  private readLabels(entity: string): void {
+    this.entities.getSchema(entity).subscribe({
+      next: schema => this.labels.set(new Map(schema.fields.map(field => [field.name, field.display_name]))),
+      error: () => undefined,
     });
   }
 }

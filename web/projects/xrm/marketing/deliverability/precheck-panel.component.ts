@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { LangService, TranslatePipe } from '@attome/base';
+import { StatusComponent } from '@attome/base/ui';
 
 import type { PrecheckFinding, PrecheckReport } from './deliverability.service';
 
@@ -24,40 +25,35 @@ export function orderFindings(findings: readonly PrecheckFinding[]): PrecheckFin
   selector: 'xrm-deliverability-precheck',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [StatusComponent, TranslatePipe],
   template: `
-    <section class="dp" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" aria-labelledby="dpc-title" data-testid="dpc">
-      <h3 id="dpc-title">{{ 'marketingDeliverability.precheck' | translate }}</h3>
+    <section [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" aria-labelledby="dpc-title" data-testid="dpc">
+      <h2 id="dpc-title">{{ 'marketingDeliverability.precheck' | translate }}</h2>
       @if (report(); as r) {
-        <p class="dp-score" [class.dp-pass]="r.passed" data-testid="dpc-score">
-          {{ 'marketingDeliverability.score' | translate }}
+        <p class="dp-score" data-testid="dpc-score">
           <strong dir="ltr">{{ r.score }}/100</strong>
-          · {{ (r.passed ? 'marketingDeliverability.passed' : 'marketingDeliverability.failed') | translate }}
+          <base-status [tone]="r.passed ? 'good' : 'danger'" [label]="(r.passed ? 'marketingDeliverability.passed' : 'marketingDeliverability.failed') | translate" />
         </p>
         @if (ordered().length) {
-          <ol class="dp-findings">
+          <ul class="dp-findings">
             @for (f of ordered(); track $index) {
-              <li [class]="'dp-' + f.severity" data-testid="dpc-finding" [attr.data-code]="f.code">
-                <span class="dp-sev">{{ 'marketingDeliverability.severity.' + f.severity | translate }}</span>
-                {{ f.guidance_key | translate }}
-                @if (f.detail) { <span class="dp-detail" dir="ltr">{{ f.detail }}</span> }
+              <li data-testid="dpc-finding" [attr.data-code]="f.code">
+                <base-status [tone]="f.severity === 'error' ? 'danger' : f.severity === 'warning' ? 'warning' : 'info'" [label]="'marketingDeliverability.severity.' + f.severity | translate" />
+                <p>{{ f.guidance_key | translate }} @if (f.detail) { <span class="muted" dir="auto">{{ f.detail }}</span> }</p>
               </li>
             }
-          </ol>
+          </ul>
         }
       } @else {
-        <p class="dp-empty">{{ 'marketingDeliverability.noPrecheck' | translate }}</p>
+        <p class="muted">{{ 'marketingDeliverability.noPrecheck' | translate }}</p>
       }
     </section>
   `,
   styles: [`
-    .dp-score { font-size: 1.125rem; color: var(--color-danger, #c53030); }
-    .dp-score.dp-pass { color: var(--color-success, #2f855a); }
-    .dp-findings { margin: 0; padding-inline-start: 1.25rem; display: grid; gap: .25rem; }
-    .dp-sev { font-weight: 600; margin-inline-end: .25rem; }
-    .dp-error .dp-sev { color: var(--color-danger, #c53030); }
-    .dp-warning .dp-sev { color: var(--color-warning, #b7791f); }
-    .dp-detail { margin-inline-start: .5rem; color: var(--color-text-secondary, #666); }
+    .dp-score { display: flex; align-items: center; gap: .75rem; margin-block: .5rem 0; }
+    .dp-score strong { font-size: var(--text-figure); font-variant-numeric: tabular-nums; }
+    .dp-findings { display: grid; gap: .75rem; margin: 1rem 0 0; padding: 0; list-style: none; }
+    .dp-findings p { margin: .25rem 0 0; }
   `],
 })
 export class PrecheckPanelComponent {

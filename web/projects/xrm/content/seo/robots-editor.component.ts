@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ApiError, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, TranslatePipe } from '@attome/base';
 
 import { SeoService } from './seo.service';
 import { lineChanges } from './seo-text';
@@ -24,11 +24,11 @@ import { lineChanges } from './seo-text';
           <span>{{ 'e13.siteKey' | translate }}</span>
           <input type="text" dir="ltr" [(ngModel)]="siteKey" name="reSite" />
         </label>
-        <button type="button" class="btn-ghost" (click)="load()" [disabled]="!siteKey.trim()">
+        <button type="button" class="btn" (click)="load()" [disabled]="!siteKey.trim()">
           {{ 'e13.load' | translate }}
         </button>
       </div>
-      @if (error(); as message) { <p class="re-error" role="alert">{{ message }}</p> }
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
       @if (loaded()) {
         <label class="re-field">
           <span>{{ 'e13.robotsBody' | translate }}</span>
@@ -40,7 +40,7 @@ import { lineChanges } from './seo-text';
             <button type="button" class="btn-primary" (click)="confirm()" [disabled]="saving()">
               {{ 'e13.confirm' | translate }}
             </button>
-            <button type="button" class="btn-ghost" (click)="confirming.set(false)">
+            <button type="button" class="btn" (click)="confirming.set(false)">
               {{ 'e13.cancel' | translate }}
             </button>
           </div>
@@ -57,12 +57,13 @@ import { lineChanges } from './seo-text';
     .re-row { display: flex; gap: 0.6rem; align-items: end; flex-wrap: wrap; }
     .re-field { display: grid; gap: 0.25rem; }
     .re-body, .re-served { font-family: monospace; }
-    .re-served { background: var(--surface-muted, #f9fafb); padding-block: 0.6rem; padding-inline: 0.8rem; }
+    .re-served { background: var(--color-surface-muted); padding-block: 0.6rem; padding-inline: 0.8rem; }
     .re-confirm { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
-    .re-error { color: var(--danger, #b91c1c); }
+    .re-error { color: var(--color-danger); }
   `],
 })
 export class RobotsEditorComponent {
+  private readonly lang = inject(LangService);
   private readonly seo = inject(SeoService);
 
   siteKey = '';
@@ -86,7 +87,7 @@ export class RobotsEditorComponent {
         this.loaded.set(true);
         this.confirming.set(false);
       },
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -107,7 +108,7 @@ export class RobotsEditorComponent {
       },
       error: (e: ApiError) => {
         this.saving.set(false);
-        this.error.set(e.message);
+        this.error.set(this.lang.errorText(e));
       },
     });
   }

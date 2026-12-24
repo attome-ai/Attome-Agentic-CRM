@@ -30,7 +30,7 @@ export interface ScanHit {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, TranslatePipe],
   template: `
-    <button type="button" class="sf-button" data-testid="scan-find" [attr.aria-label]="'shell.scan.button' | translate"
+    <button type="button" class="icon-btn" data-testid="scan-find" [attr.aria-label]="'shell.scan.button' | translate"
             [attr.aria-expanded]="open()" (click)="toggle()">
       <i class="las la-barcode" aria-hidden="true"></i>
     </button>
@@ -57,19 +57,18 @@ export interface ScanHit {
   `,
   styles: [`
     :host { position: relative; display: inline-flex; }
-    .sf-button { background: none; border: none; cursor: pointer; padding: 0 .375rem; font-size: 1.25rem; color: inherit; }
     .sf-panel { position: absolute; inset-block-start: 100%; inset-inline-end: 0; z-index: 10; inline-size: min(22rem, 90vw);
-                padding: .75rem; display: grid; gap: .5rem; background: var(--color-bg, #fff);
-                border: 1px solid var(--color-border, #ddd); border-radius: 8px; box-shadow: 0 6px 20px var(--color-shadow, rgba(0,0,0,.12)); }
-    .sf-video { inline-size: 100%; border-radius: 6px; background: var(--color-media-bg, #000); }
+                padding: .75rem; display: grid; gap: .5rem; background: var(--color-bg);
+                border: 1px solid var(--color-border); border-radius: var(--radius); box-shadow: 0 6px 20px var(--color-card-shadow); }
+    .sf-video { inline-size: 100%; border-radius: var(--radius); background: var(--color-media-bg, var(--color-bg-alt)); }
     .sf-form { display: flex; flex-wrap: wrap; gap: .375rem; align-items: center; }
-    .sf-form label { flex-basis: 100%; font-size: .8125rem; }
+    .sf-form label { flex-basis: 100%; font-size: var(--text-label); }
     .sf-form input { flex: 1; min-inline-size: 8rem; }
     .sf-hits { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
-    .sf-hits button { inline-size: 100%; text-align: start; background: none; border: 1px solid var(--color-border, #ddd);
-                      border-radius: 6px; padding: .375rem .5rem; cursor: pointer; }
-    .sf-sub { color: var(--color-text-secondary, #666); font-size: .75rem; margin-inline-start: .375rem; }
-    .sf-message { margin: 0; font-size: .875rem; }
+    .sf-hits button { inline-size: 100%; text-align: start; background: none; border: 1px solid var(--color-border);
+                      border-radius: var(--radius); padding: .375rem .5rem; cursor: pointer; }
+    .sf-sub { color: var(--color-text-secondary); font-size: var(--text-note); margin-inline-start: .375rem; }
+    .sf-message { margin: 0; font-size: var(--text-body); }
   `],
 })
 export class ScanFindComponent {

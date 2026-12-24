@@ -1,13 +1,12 @@
 import { TestBed } from '@angular/core/testing';
-import { signal } from '@angular/core';
+import { DialogService } from '@attome/base/dialog';
+import { FileUploadService, FileVersion } from '@attome/xrm/core/entity/shared';
 import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LangService, UserPreferencesService } from '@attome/base';
-import { DialogService } from '@attome/base/dialog';
 
-import { FileVersionsComponent } from './file-versions.component';
-import { FileUploadService, FileVersion } from '../../../shared/field/file-upload.service';
+import { pageProviders } from '../../../../../testing/page-providers';
 import { RecordChange, RecordChangeNotifier } from '../../services/record-change-notifier.service';
+import { FileVersionsComponent } from './file-versions.component';
 
 const SESSION = '00000000-0000-0000-0000-000000000000';
 
@@ -47,18 +46,9 @@ describe('FileVersionsComponent', () => {
     TestBed.configureTestingModule({
       imports: [FileVersionsComponent],
       providers: [
+        ...pageProviders({}),
         { provide: FileUploadService, useValue: fileSvc },
         { provide: DialogService, useValue: { confirm } },
-        {
-          provide: LangService,
-          useValue: {
-            translate: (key: string, params?: Record<string, unknown>) =>
-              params ? `${key}:${JSON.stringify(params)}` : key,
-            intlLocale: () => 'en-US',
-            current: signal('en'),
-          },
-        },
-        { provide: UserPreferencesService, useValue: { timezone: signal(null), calendar: () => null, digits: () => null } },
       ],
     });
     TestBed.inject(RecordChangeNotifier).changes.subscribe(c => changes.push(c));
@@ -72,44 +62,47 @@ describe('FileVersionsComponent', () => {
     fixture.componentRef.setInput('recordId', 'rec-1');
     fixture.componentRef.setInput('fieldName', 'resume');
     fixture.detectChanges();
-    return { fixture, cmp: fixture.componentInstance, el: fixture.nativeElement as HTMLElement };
+    const el: HTMLElement = fixture.nativeElement;
+    return { fixture, cmp: fixture.componentInstance, el, trigger: el.querySelector<HTMLButtonElement>('[data-testid="file-versions"]')! };
   }
 
   it('stays closed and fetches nothing until opened', () => {
-    const { el } = create();
-    expect(el.querySelector('.xfv-panel')).toBeNull();
-    expect(el.querySelector('.xfv-trigger')!.getAttribute('aria-expanded')).toBe('false');
+    const { el, trigger } = create();
+    expect(el.querySelector('.versions')).toBeNull();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
     expect(fileSvc.listVersions).not.toHaveBeenCalled();
   });
 
-  it('lists versions newest first, marking the current one and offering restore/purge only on the others', () => {
-    const { fixture, el } = create();
-    (el.querySelector('.xfv-trigger') as HTMLButtonElement).click();
+  it('lists the versions with who sent each; only an earlier one can be put back or deleted', () => {
+    const { fixture, el, trigger } = create();
+    trigger.click();
     fixture.detectChanges();
 
     expect(fileSvc.listVersions).toHaveBeenCalledWith('contact', 'rec-1', 'resume');
-    const items = el.querySelectorAll('.xfv-item');
-    expect(items.length).toBe(2);
-    expect(items[0].querySelector('.xfv-badge')).not.toBeNull();
-    expect(items[0].querySelectorAll('.xfv-icon-btn').length).toBe(1);
-    expect(items[1].querySelectorAll('.xfv-icon-btn').length).toBe(3);
-    expect(items[1].textContent).toContain('cv-v1.pdf');
+    const [now, before] = el.querySelectorAll('[data-testid="file-version"]');
+    expect(now.textContent).toContain('fileVersions.current');
+    expect(now.querySelector('[data-testid="file-version-menu"]')).toBeNull();
+    expect(before.querySelector('[data-testid="file-version-restore"]')).not.toBeNull();
+    expect(before.querySelector('[data-testid="file-version-purge"]')).not.toBeNull();
+    expect(before.textContent).toContain('cv-v1.pdf');
+    expect(before.textContent).toContain('name of 0190a1b2');
   });
 
-  it('shows an empty state', () => {
+  it('says when there are none', () => {
     fileSvc.listVersions.mockReturnValue(of({ items: [], total: 0, page: 1, page_size: 1 }));
-    const { fixture, cmp, el } = create();
-    cmp.toggle();
+    const { fixture, el, trigger } = create();
+    trigger.click();
     fixture.detectChanges();
-    expect(el.querySelector('.xfv-empty')!.textContent).toContain('fileVersions.empty');
+    expect(el.textContent).toContain('fileVersions.empty');
   });
 
-  it('shows a load failure as an alert', () => {
-    fileSvc.listVersions.mockReturnValue(throwError(() => ({ message: 'Forbidden' })));
-    const { fixture, cmp, el } = create();
-    cmp.toggle();
+  it('says when they cannot be read', () => {
+    fileSvc.listVersions.mockReturnValue(throwError(() => ({ kind: 'forbidden', message: 'Forbidden' })));
+    const { fixture, el, trigger } = create();
+    trigger.click();
     fixture.detectChanges();
-    expect(el.querySelector('[role="alert"]')!.textContent).toContain('Forbidden');
+    expect(el.querySelector('[role="alert"]')!.textContent).toContain('words for the error');
+    expect(el.textContent).not.toContain('fileVersions.empty');
   });
 
   it('downloads one version through ?version=', () => {
@@ -149,7 +142,7 @@ describe('FileVersionsComponent', () => {
 
     cmp.restore(version(1));
 
-    expect(cmp.error()).toBe('this version is already current');
+    expect(cmp.error()).toBe('words for the error');
     expect(changes).toEqual([]);
   });
 
@@ -180,19 +173,18 @@ describe('FileVersionsComponent', () => {
 
     await cmp.purge(version(1));
 
-    expect(cmp.error()).toBe('under legal hold');
+    expect(cmp.error()).toBe('words for the error');
     expect(cmp.versions().length).toBe(2);
   });
 
-  it('closes on Escape and returns focus to the trigger', () => {
-    const { fixture, cmp, el } = create();
-    cmp.toggle();
+  it('closes on Escape and gives the focus back', () => {
+    const { fixture, el, trigger } = create();
+    document.body.append(el);
+    trigger.click();
     fixture.detectChanges();
-
-    cmp.onPanelKeydown(new KeyboardEvent('keydown', { key: 'Escape' }));
+    el.querySelector('.versions')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     fixture.detectChanges();
-
-    expect(el.querySelector('.xfv-panel')).toBeNull();
-    expect(document.activeElement === el.querySelector('.xfv-trigger') || !el.isConnected).toBe(true);
+    expect(el.querySelector('.versions')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
   });
 });

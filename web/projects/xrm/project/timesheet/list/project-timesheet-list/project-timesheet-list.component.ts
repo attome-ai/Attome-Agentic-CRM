@@ -1,102 +1,183 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { DatePipe } from '@angular/common';
-import { TranslatePipe, ApiError } from '@attome/base';
-import { EntityRecord } from '@attome/xrm';
-import { EntityService } from '@attome/xrm/core/entity';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { ApiError, AuthService, LangService, LocalFormat, TranslatePipe, addDays } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
+import {
+  CellDirective, DataColumn, DataTableComponent, PageHeaderComponent, PagerComponent, RowActionsDirective, Tone, stateText,
+} from '@attome/base/ui';
+import { AccessService } from '@attome/xrm/core/access/data';
+import { QueryService } from '@attome/xrm/core/query/data';
+import { PERSON, RecordNameComponent, RecordNames } from '@attome/xrm/core/shipped-names';
+import { Observable, Subscription, catchError, finalize, map, of, switchMap } from 'rxjs';
+
 import { ProjectService, TimesheetDecisionResponse } from '../../../services/project.service';
 
-const ENTITY = 'project_timesheet';
-const STATUS_FILTERS = ['all', 'draft', 'submitted', 'approved', 'rejected'] as const;
-type StatusFilter = (typeof STATUS_FILTERS)[number];
+const TIMESHEET = 'project_timesheet';
+/** The states somebody may look for; none of them means every timesheet. */
+const STATES = ['', 'submitted', 'draft', 'approved', 'rejected'] as const;
+const PAGE_SIZE = 50;
+
+/** One timesheet; `hours` is empty when this person may not read them. */
+interface Row {
+  id: string;
+  week: string;
+  person: string;
+  hours: number | null;
+  status: string;
+  decidedBy: string;
+  decidedAt: string;
+}
 
 /**
- * Timesheets — `crates/engine/attome-project/src/timesheet.rs`'s M07 state model +
- * D-195/D-421 four-eyes gate (submit/approve/reject), previously API-only.
- * Not scoped to one project: `project_timesheet` carries `user_id` +
- * `week_start_date` only (which project(s) it covers comes from its
- * `project_time_entry` children, each pointing at a work item), so this
- * is a standalone list — same "not scoped to one project" posture
- * `ResourceCapacityPageComponent` already takes for the same reason.
+ * Everybody's timesheets this person may see, the newest week first. A week
+ * opens with its hours; one's own draft is submitted here, and whoever
+ * approves timesheets decides somebody else's (`attome-project`'s
+ * timesheet.rs: nobody decides their own).
  */
 @Component({
   selector: 'attome-project-timesheet-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, FormsModule, DatePipe],
-  styleUrls: ['./project-timesheet-list.component.css'],
+  imports: [CellDirective, DataTableComponent, PageHeaderComponent, PagerComponent, RecordNameComponent, RouterLink, RowActionsDirective, TranslatePipe],
   templateUrl: './project-timesheet-list.component.html',
 })
-export class ProjectTimesheetListComponent implements OnInit {
-  private readonly entitySvc = inject(EntityService);
-  private readonly projectSvc = inject(ProjectService);
+export class ProjectTimesheetListComponent {
+  private readonly lang = inject(LangService);
+  private readonly query = inject(QueryService);
+  private readonly project = inject(ProjectService);
+  private readonly access = inject(AccessService);
+  private readonly names = inject(RecordNames);
+  private readonly dialog = inject(DialogService);
+  private readonly me = inject(AuthService).userId() ?? '';
+  protected readonly format = inject(LocalFormat);
 
-  readonly statusOptions = STATUS_FILTERS;
-  readonly statusFilter = signal<StatusFilter>('submitted');
+  readonly states = STATES;
+  readonly status = signal<string>('');
+  /** How many timesheets each state has. */
+  readonly counts = signal<ReadonlyMap<string, number>>(new Map());
+  readonly rows = signal<Row[] | null>(null);
+  readonly page = signal(1);
+  readonly pageSize = PAGE_SIZE;
+  readonly total = signal(0);
+  readonly loading = signal(false);
+  readonly error = signal('');
+  readonly busy = signal(false);
+  readonly said = signal<{ tone: Tone; text: string } | null>(null);
+  private readonly mayApprove = signal(false);
+  private request?: Subscription;
 
-  readonly rows = signal<EntityRecord[]>([]);
-  readonly loading = signal(true);
-  readonly error = signal<string | null>(null);
-  readonly decidingId = signal<string | null>(null);
-  readonly note = signal<string | null>(null);
+  protected readonly columns = computed((): DataColumn<Row>[] => [
+    { key: 'week', label: this.lang.translate('timesheets.week'), sortable: false },
+    { key: 'person', label: this.lang.translate('timesheets.person'), sortable: false },
+    { key: 'hours', label: this.lang.translate('timesheets.hours'), kind: 'number', sortable: false },
+    { key: 'status', label: this.lang.translate('timesheets.status'), kind: 'status', sortable: false },
+    { key: 'decidedBy', label: this.lang.translate('timesheets.decided'), sortable: false },
+  ]);
 
-  ngOnInit(): void { this.load(); }
-
-  setStatusFilter(value: StatusFilter): void {
-    this.statusFilter.set(value);
-    this.load();
+  constructor() {
+    this.access.ready().subscribe(() => this.mayApprove.set(this.access.hasPrivilege('project_timesheet.approve')));
+    effect(() => {
+      this.status();
+      this.page();
+      untracked(() => this.load());
+    });
+    inject(DestroyRef).onDestroy(() => this.request?.unsubscribe());
   }
 
-  private load(): void {
+  narrow(status: string): void {
+    this.page.set(1);
+    this.status.set(status);
+  }
+
+  stateName(state: string): string {
+    return state ? stateText(this.lang, state) : this.lang.translate('timesheets.all');
+  }
+
+  count(state: string): number {
+    return state ? this.counts().get(state) ?? 0 : [...this.counts().values()].reduce((sum, n) => sum + n, 0);
+  }
+
+  weekOf(row: Row): string {
+    return this.format.days(row.week, addDays(row.week, 6));
+  }
+
+  maySubmit(row: Row): boolean {
+    return row.person === this.me && (row.status === 'draft' || row.status === 'rejected') && !!row.hours;
+  }
+
+  mayDecide(row: Row): boolean {
+    return row.person !== this.me && row.status === 'submitted' && this.mayApprove();
+  }
+
+  load(): void {
+    this.request?.unsubscribe();
     this.loading.set(true);
-    this.error.set(null);
-    const filter = this.statusFilter();
-    this.entitySvc
-      .list(ENTITY, {
-        filters: filter === 'all' ? [] : [{ field: 'status', op: 'eq', value: filter }],
-        sorts: [{ field: 'week_start_date', dir: 'desc' }],
-        limit: 100,
-      })
-      .subscribe({
-        next: res => { this.rows.set(res.data); this.loading.set(false); },
-        error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
-      });
+    this.error.set('');
+    const status = this.status();
+    this.request = this.query.execute({
+      entity: TIMESHEET, page: this.page(), page_size: PAGE_SIZE, include_total: true, order_by: 'week_start_date', order_dir: 'desc',
+      filters: status ? [{ field: 'status', op: 'eq', value: status }] : [],
+    }).pipe(
+      switchMap(found => this.withHours(found.data.records).pipe(map(rows => ({ rows, total: found.data.total ?? rows.length })))),
+      finalize(() => this.loading.set(false)),
+    ).subscribe({
+      next: ({ rows, total }) => { this.rows.set(rows); this.total.set(total); },
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
+    });
+    this.query.groups({ entity: TIMESHEET, group_by: [{ field: 'status' }], aggregates: [{ func: 'count', alias: 'n' }] })
+      .pipe(catchError(() => of([])))
+      .subscribe(groups => this.counts.set(new Map(groups.map(g => [String(g.keys['status']), Number(g.values['n'])]))));
   }
 
-  status(r: EntityRecord): string { return String(r.data['status'] ?? ''); }
-
-  weekStart(r: EntityRecord): string | null {
-    const v = r.data['week_start_date'];
-    return v == null ? null : String(v);
+  submit(row: Row): void {
+    this.decide(this.project.submitTimesheet(row.id), 'timesheetGrid.submitted');
   }
 
-  approvedAt(r: EntityRecord): string | null {
-    const v = r.data['approved_at'];
-    return v == null ? null : String(v);
+  approve(row: Row): void {
+    this.decide(this.project.approveTimesheet(row.id), 'timesheetGrid.approved');
   }
 
-  shortId(id: unknown): string {
-    return id == null || id === '' ? '—' : String(id).slice(0, 8);
+  async reject(row: Row): Promise<void> {
+    const name = this.names.record(PERSON, row.person) ?? '';
+    const sure = await this.dialog.confirm({
+      title: this.lang.translate('timesheetGrid.rejectAsk', { name }),
+      message: this.lang.translate('timesheetGrid.rejectText', { name }),
+      confirmText: this.lang.translate('timesheetGrid.reject'),
+      cancelText: this.lang.translate('work.keep'),
+      variant: 'danger',
+    });
+    if (sure) this.decide(this.project.rejectTimesheet(row.id), 'timesheetGrid.rejected');
   }
 
-  submit(r: EntityRecord): void { this.decide(r, this.projectSvc.submitTimesheet(r.id)); }
-  approve(r: EntityRecord): void { this.decide(r, this.projectSvc.approveTimesheet(r.id)); }
-  reject(r: EntityRecord): void { this.decide(r, this.projectSvc.rejectTimesheet(r.id)); }
-
-  private decide(r: EntityRecord, call: ReturnType<ProjectService['submitTimesheet']>): void {
-    this.decidingId.set(r.id);
-    this.note.set(null);
-    call.subscribe({
-      next: (res: TimesheetDecisionResponse) => {
-        this.decidingId.set(null);
-        this.note.set(
-          res.approval_pending
-            ? `Submitted for a second admin's approval (request ${res.approval_request_id?.slice(0, 8)}…).`
-            : `Timesheet ${res.status}.`,
-        );
+  private decide(request: Observable<TimesheetDecisionResponse>, done: string): void {
+    this.busy.set(true);
+    this.said.set(null);
+    request.pipe(finalize(() => this.busy.set(false))).subscribe({
+      next: answer => {
+        this.said.set({ tone: 'good', text: this.lang.translate(answer.approval_pending ? 'timesheetGrid.secondDecision' : done) });
         this.load();
       },
-      error: (e: ApiError) => { this.decidingId.set(null); this.error.set(e.message); },
+      error: (e: ApiError) => this.said.set({ tone: 'danger', text: this.lang.errorText(e) }),
     });
+  }
+
+  /** The timesheets with the hours of each added up by the server. */
+  private withHours(records: Record<string, unknown>[]): Observable<Row[]> {
+    const text = (value: unknown) => String(value ?? '');
+    const rows = records.map((r): Row => ({
+      id: text(r['id']), week: text(r['week_start_date']).slice(0, 10), person: text(r['user_id']), hours: null,
+      status: text(r['status']), decidedBy: text(r['approved_by']), decidedAt: text(r['approved_at']),
+    }));
+    if (!rows.length) return of(rows);
+    return this.query.groups({
+      entity: 'project_time_entry', group_by: [{ field: 'timesheet_id' }], aggregates: [{ func: 'sum', field: 'hours', alias: 'hours' }], page_size: PAGE_SIZE,
+      where: { kind: 'and', all: [{ kind: 'compare', field: 'timesheet_id', op: 'in', value: rows.map(r => r.id) }] },
+    }).pipe(
+      map(groups => {
+        const hours = new Map(groups.map(g => [String(g.keys['timesheet_id']), Number(g.values['hours'] ?? 0)]));
+        return rows.map(r => ({ ...r, hours: hours.get(r.id) ?? 0 }));
+      }),
+      catchError(() => of(rows)),
+    );
   }
 }

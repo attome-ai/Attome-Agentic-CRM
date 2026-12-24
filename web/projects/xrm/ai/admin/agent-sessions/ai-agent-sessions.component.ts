@@ -4,7 +4,8 @@ import {
 import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { switchMap, takeWhile, timer } from 'rxjs';
-import { LocalDatePipe, TranslatePipe } from '@attome/base';
+import { LangService, LocalDatePipe, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, StatusComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import { AiActionsService } from '../../services/ai-actions.service';
 import type { ActionOutcome } from '../../services/ai-actions.service';
@@ -49,11 +50,14 @@ type GrantState = 'unrestricted' | 'nothing' | 'listed' | 'unreadable';
   selector: 'attome-ai-agent-sessions',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, LocalDatePipe, TranslatePipe, AiRuntimeSwitchComponent, AiBotAnalyticsComponent],
-  styleUrls: ['../../../styles/xrm-form.css', './ai-agent-sessions.component.css'],
+  imports: [
+    AiBotAnalyticsComponent, AiRuntimeSwitchComponent, FormsModule, LocalDatePipe, MessageComponent, MomentPipe, StatusComponent, TranslatePipe,
+  ],
+  styleUrl: './ai-agent-sessions.component.css',
   templateUrl: './ai-agent-sessions.component.html',
 })
 export class AiAgentSessionsComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly adminAi = inject(AdminAiService);
   private readonly actions = inject(AiActionsService);
   private readonly viewDestroyRef = inject(DestroyRef);
@@ -148,7 +152,7 @@ export class AiAgentSessionsComponent implements OnInit {
       .pipe(takeUntilDestroyed(this.viewDestroyRef))
       .subscribe({
         next: (page) => this.trace.set(page.items ?? []),
-        error: (e: ApiError) => this.error.set(e.message),
+        error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
       });
   }
 
@@ -189,7 +193,7 @@ export class AiAgentSessionsComponent implements OnInit {
           this.undoSteps.set(preview.steps.items ?? []);
           this.undoBusy.set(false);
         },
-        error: (e: ApiError) => { this.undoBusy.set(false); this.undoError.set(e.message); },
+        error: (e: ApiError) => { this.undoBusy.set(false); this.undoError.set(this.lang.errorText(e)); },
       });
   }
 
@@ -218,7 +222,7 @@ export class AiAgentSessionsComponent implements OnInit {
       .pipe(takeUntilDestroyed(this.viewDestroyRef))
       .subscribe({
         next: (page) => { this.undoSteps.set(page.items ?? []); this.undoBusy.set(false); },
-        error: (e: ApiError) => { this.undoBusy.set(false); this.undoError.set(e.message); },
+        error: (e: ApiError) => { this.undoBusy.set(false); this.undoError.set(this.lang.errorText(e)); },
       });
   }
 
@@ -252,7 +256,7 @@ export class AiAgentSessionsComponent implements OnInit {
           this.undoRun.set(run);
           if (run.status === 'done' || run.status === 'failed') this.undoBusy.set(false);
         },
-        error: (e: ApiError) => { this.undoBusy.set(false); this.undoError.set(e.message); },
+        error: (e: ApiError) => { this.undoBusy.set(false); this.undoError.set(this.lang.errorText(e)); },
       });
   }
 
@@ -273,7 +277,7 @@ export class AiAgentSessionsComponent implements OnInit {
       .pipe(takeUntilDestroyed(this.viewDestroyRef))
       .subscribe({
         next: (page) => this.childTrace.set({ ...this.childTrace(), [id]: page.items ?? [] }),
-        error: (e: ApiError) => this.error.set(e.message),
+        error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
       });
   }
 
@@ -301,7 +305,7 @@ export class AiAgentSessionsComponent implements OnInit {
             this.total.set(0);
             return;
           }
-          this.error.set(e?.message ?? 'Could not read live sessions.');
+          this.error.set(this.lang.errorText(e));
         },
       });
   }
@@ -483,10 +487,10 @@ export class AiAgentSessionsComponent implements OnInit {
   }
 
   private describeError(err: unknown): string {
-    const e = err as Partial<ApiError> | null;
-    if (e?.status === 403) {
+    const e = err as ApiError;
+    if (e.status === 403) {
       return 'Your account does not hold ai_agent.supervise, which the session read and the three supervisor actions all require. Nothing was changed.';
     }
-    return `${e?.message ?? 'The request failed'}. Nothing was changed.`;
+    return `${this.lang.errorText(e)}. Nothing was changed.`;
   }
 }

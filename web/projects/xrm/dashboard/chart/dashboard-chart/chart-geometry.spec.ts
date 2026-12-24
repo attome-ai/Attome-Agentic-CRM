@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barRects, donutPaths, plotArea, scale, valueAxis } from './chart-geometry';
+import { barPath, barRects, donutPaths, plotArea, scale, valueAxis } from './chart-geometry';
 
 // Dashboard 10/10 Phase 4.1 — placement rules of the chart primitive.
 
@@ -38,6 +38,22 @@ describe('chart geometry', () => {
     expect(up.y + up.height).toBeCloseTo(zero);
     expect(down.y).toBeCloseTo(zero);
     expect(up.x).toBeLessThan(down.x);
+  });
+
+  it('keeps bars narrow, and a gap between those that stand together', () => {
+    const [first, second] = barRects([[100], [50]], valueAxis([100]), plotArea(900, 180, 30));
+
+    expect(first.width).toBe(24);
+    expect(second.x - first.x - first.width).toBeCloseTo(2);
+  });
+
+  it('rounds the end of a bar, never its foot', () => {
+    const bar = { x: 10, y: 20, width: 24, height: 100 };
+    // It starts and ends at its foot, without a corner there.
+    expect(barPath(bar, false)).toBe('M10,120 V24 Q10,20 14,20 H30 Q34,20 34,24 V120 Z');
+    expect(barPath(bar, true)).toBe('M10,20 V116 Q10,120 14,120 H30 Q34,120 34,116 V20 Z');
+    // A bar lower than its corner is still a bar.
+    expect(barPath({ ...bar, height: 1 }, false)).toBe('M10,21 V21 Q10,20 11,20 H33 Q34,20 34,21 V21 Z');
   });
 
   it('mirrors category order and moves the value labels to the right in RTL', () => {

@@ -1,13 +1,9 @@
-<section class="gap-page">
-  <header class="gap-header">
-    <div>
-      <h1>{{ 'knowledgeCoverage.title' | translate }}</h1>
-      <p class="gap-sub">{{ 'knowledgeCoverage.lede' | translate }}</p>
-    </div>
-    <button type="button" class="kc-refresh" [disabled]="loading()" (click)="load()">
+<section class="page-stack gap-page">
+  <base-page-header [heading]="'knowledgeCoverage.title' | translate" [lead]="'knowledgeCoverage.lede' | translate">
+    <button type="button" class="btn" [disabled]="loading()" (click)="load()">
       {{ (loading() ? 'knowledgeCoverage.loading' : 'knowledgeCoverage.refresh') | translate }}
     </button>
-  </header>
+  </base-page-header>
 
   @if (indexer(); as status) {
     <dl class="kc-indexer">
@@ -15,7 +11,7 @@
         <dt>{{ 'knowledgeCoverage.drainLastAdvanced' | translate }}</dt>
         <dd>
           @if (status.drain_last_advanced_at) {
-            {{ status.drain_last_advanced_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}
+            {{ status.drain_last_advanced_at | moment }}
           } @else {
             {{ 'knowledgeCoverage.drainNeverRan' | translate }}
           }
@@ -39,7 +35,7 @@
   } @else if (failed()) {
     <div class="gap-error" role="alert">{{ error() ?? ('knowledgeCoverage.loadFailed' | translate) }}</div>
   } @else if (!loading() && collections().length === 0) {
-    <div class="gap-empty">{{ 'knowledgeCoverage.empty' | translate }}</div>
+    <base-message kind="empty" [heading]="'knowledgeCoverage.empty' | translate" />
   }
 
   @if (collections().length > 0) {
@@ -75,7 +71,7 @@
             <td class="gap-num">{{ c.chunks }}</td>
             <td>
               @if (c.last_indexed_at) {
-                {{ c.last_indexed_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}
+                {{ c.last_indexed_at | moment }}
               } @else {
                 <span class="kc-muted">{{ 'knowledgeCoverage.neverIndexed' | translate }}</span>
               }

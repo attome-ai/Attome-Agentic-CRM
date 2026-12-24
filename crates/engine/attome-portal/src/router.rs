@@ -38,7 +38,9 @@ use attome_audit::security::{
 };
 use attome_audit::{AuditCategory, AuditOperation, AuditOutcome, AuditRequestContext};
 use attome_core::EngineState;
-use attome_records::access_plan::{self, AccessPlan, PortalListQuery, PortalRecord};
+use attome_records::access_plan::{
+    self, AccessPlan, PortalFieldView, PortalListQuery, PortalRecord,
+};
 use attome_types::PaginatedResponse;
 use attome_types::{AppError, ErrorResponse};
 use axum::{
@@ -63,6 +65,8 @@ use crate::provision::PortalDetail;
 use crate::refresh::{self, Rotation};
 use crate::session;
 use crate::telemetry;
+
+use self::metadata::ReaderQuery;
 
 mod account;
 mod assistant;
@@ -638,12 +642,11 @@ pub(crate) fn portal_base_url(state: &EngineState) -> String {
     }
 }
 
-fn link(state: &EngineState, portal: &PortalDetail, page: &str, bearer: &str) -> String {
-    format!(
-        "{}/{}/{page}?token={bearer}",
-        portal_base_url(state),
-        portal.keyword
-    )
+/// The portal page an emailed link opens. The web app serves a portal under
+/// `/p/{keyword}`; the routes under `/{keyword}` are its API.
+pub(crate) fn link(state: &EngineState, keyword: &str, page: &str, bearer: &str) -> String {
+    let base = portal_base_url(state);
+    format!("{base}/p/{keyword}/{page}?token={bearer}")
 }
 
 // ── Wire types ────────────────────────────────────────────────────────────────
@@ -776,6 +779,8 @@ pub struct PortalMe {
     /// when none are editable).
     #[schema(value_type = HashMap<String, serde_json::Value>)]
     pub profile: serde_json::Map<String, Value>,
+    /// What the fields of `profile` are called and hold, in the reader's language.
+    pub fields: Vec<PortalFieldView>,
 }
 
 impl std::fmt::Debug for PortalMe {
@@ -1188,7 +1193,12 @@ async fn reset_request(
     if let Some(issued) =
         auth::request_reset(&mut tx, &state.base.pepper_ring(), &portal, &body.email).await?
     {
-        let link = link(&state, &portal, "reset-password", &issued.token.bearer);
+        let link = link(
+            &state,
+            &portal.keyword,
+            "reset-password",
+            &issued.token.bearer,
+        );
         email_link(
             &mut tx,
             attome_email::delivery::EmailDeliveryKind::PasswordReset,
@@ -1510,7 +1520,7 @@ async fn mfa_disable(
     operation_id = "portal_me",
     path = "/{keyword}/api/v1/me",
     tag = "auth",
-    params(("keyword" = String, Path, description = "Web portal keyword")),
+    params(("keyword" = String, Path, description = "Web portal keyword"), ReaderQuery),
     responses(
         (status = 200, description = "The signed-in portal user", body = PortalMe),
         (status = 401, description = "No valid portal session", body = ErrorResponse),
@@ -1521,11 +1531,13 @@ async fn mfa_disable(
 async fn me(
     State(state): State<EngineState>,
     Path(keyword): Path<String>,
+    Query(reader): Query<ReaderQuery>,
     headers: HeaderMap,
 ) -> Result<Json<PortalMe>, AppError> {
     let entry = portal_entry_for(&state, &keyword).await?;
     let principal = authenticate(&state, &entry.detail, &headers, false).await?;
-    Ok(Json(me_of(&state, &entry, &principal).await?))
+    let locale = reader.locale.as_deref();
+    Ok(Json(me_of(&state, &entry, &principal, locale).await?))
 }
 
 /// The signed-in user's name and email (never self-editable: staff rename a
@@ -1534,6 +1546,7 @@ async fn me_of(
     state: &EngineState,
     entry: &PortalEntry,
     principal: &PortalPrincipal,
+    locale: Option<&str>,
 ) -> Result<PortalMe, AppError> {
     let (name, email, username): (String, Option<String>, Option<String>) =
         sqlx::query_as("SELECT name, email, username FROM webportal_user WHERE id = $1")
@@ -1550,6 +1563,7 @@ async fn me_of(
         attome_core::ROOT_ORGANIZATION_ID,
     );
     let profile = access_plan::plan_get(state, &plan, principal.user_id).await?;
+    let described = metadata::described(state, &plan, locale).await?;
     Ok(PortalMe {
         id: principal.user_id,
         webportal_id: principal.webportal_id,
@@ -1559,6 +1573,7 @@ async fn me_of(
         mfa_enabled: principal.mfa_enabled,
         row_version: profile.row_version,
         profile: profile.data,
+        fields: described.fields,
     })
 }
 
@@ -1575,6 +1590,7 @@ async fn me_of(
     params(
         ("keyword" = String, Path, description = "Web portal keyword"),
         ("If-Match" = String, Header, description = "The profile's row_version from GET /me"),
+        ReaderQuery,
     ),
     request_body = HashMap<String, serde_json::Value>,
     extensions(("x-audit" = json!(x_audit(&[(AuditCategory::Entity, AuditOperation::Update)])))),
@@ -1590,6 +1606,7 @@ async fn me_of(
 async fn update_me(
     State(state): State<EngineState>,
     Path(keyword): Path<String>,
+    Query(reader): Query<ReaderQuery>,
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Result<Json<PortalMe>, AppError> {
@@ -1617,7 +1634,9 @@ async fn update_me(
     }
     plan.request_context = request_context();
     access_plan::plan_update(&state, &plan, caller.principal.user_id, expected, body).await?;
-    Ok(Json(me_of(&state, &caller.entry, &caller.principal).await?))
+    let locale = reader.locale.as_deref();
+    let me = me_of(&state, &caller.entry, &caller.principal, locale).await?;
+    Ok(Json(me))
 }
 
 // ── Records: PortalSession → PortalContext → AccessPlan → engine ─────────────
@@ -1750,7 +1769,8 @@ fn if_match(headers: &HeaderMap, required: bool) -> Result<Option<i64>, AppError
 /// List records in a portal
 ///
 /// The records of the entity inside the caller's role scope, one-based pages up to the portal's cap,
-/// sorted by a filterable field; any other query key is an equality filter on a filterable field.
+/// the newest first unless sorted by a filterable field; any other query key is an equality filter on
+/// a filterable field.
 #[utoipa::path(
     get,
     operation_id = "portal_list_records",
@@ -1761,7 +1781,7 @@ fn if_match(headers: &HeaderMap, required: bool) -> Result<Option<i64>, AppError
         ("entity" = String, Path, description = "Entity logical name"),
         ("page" = Option<i64>, Query, description = "One-based: page 1 is the first page."),
         ("page_size" = Option<i64>, Query, description = "At most the portal's page-size cap (100 or less)"),
-        ("order_by" = Option<String>, Query, description = "A filterable field"),
+        ("order_by" = Option<String>, Query, description = "A filterable field; the newest records come first without one"),
         ("order" = Option<String>, Query, description = "`asc` (default) or `desc`"),
     ),
     responses(

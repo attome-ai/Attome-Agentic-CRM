@@ -1,121 +1,37 @@
-/* Circular icon button (bell) */
-.icon-btn {
-  position: relative;
-  width: 38px; height: 38px; border-radius: 50%;
-  display: grid; place-items: center;
-  background: transparent; border: none;
-  color: var(--color-text-secondary);
-  font-size: 1.25rem; cursor: pointer;
-  transition: background .15s, color .15s;
-}
-.icon-btn:hover { background: var(--color-border); color: var(--color-text-primary); }
-.icon-btn.active {
-  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
-  color: var(--color-accent);
-}
+:host { position: relative; display: inline-flex; }
 
-/* Notification count badge */
-.icon-badge {
-  position: absolute; top: 3px; inset-inline-end: 3px;
-  min-width: 16px; height: 16px; padding: 0 3px;
-  border-radius: 999px;
-  background: #ef4444; color: #fff;
-  font-size: 9px; font-weight: 800; line-height: 16px; text-align: center;
+.unread-count {
+  position: absolute;
+  inset-block-start: .125rem;
+  inset-inline-end: 0;
+  min-inline-size: 1.125rem;
+  padding-inline: .25rem;
+  border: 2px solid var(--color-bg-alt);
+  border-radius: var(--radius-round);
+  background: var(--color-danger);
+  color: var(--color-bg-alt);
+  box-sizing: content-box;
+  font-size: var(--text-note);
+  font-weight: 700;
+  line-height: 1.125rem;
+  text-align: center;
   pointer-events: none;
 }
+.unread-count.in-bar { inset-inline-end: calc(50% - 1.75rem); }
 
-/* Subtle pulse ring around the badge */
-.icon-pulse {
-  position: absolute; top: 3px; inset-inline-end: 3px;
-  width: 16px; height: 16px; border-radius: 50%;
-  background: rgba(239, 68, 68, 0.35);
-  animation: pulse-ring 2s ease-out infinite;
-  pointer-events: none;
-}
-@keyframes pulse-ring {
-  0%   { transform: scale(1);   opacity: 0.8; }
-  70%  { transform: scale(2.2); opacity: 0; }
-  100% { transform: scale(2.2); opacity: 0; }
-}
-
-.notif-panel { width: 360px; }
-
-.notif-list { max-height: 380px; overflow-y: auto; }
-.notif-list::-webkit-scrollbar { width: 4px; }
-.notif-list::-webkit-scrollbar-thumb { background: var(--color-border); border-radius: 2px; }
-
-.panel-empty {
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  padding: 44px 20px; gap: 8px; text-align: center;
-  color: var(--color-text-secondary);
-}
-.panel-empty-icon { font-size: 2.2rem; opacity: 0.35; color: var(--color-accent); }
-.panel-empty p { font-size: 14px; font-weight: 600; margin: 0; color: var(--color-text-primary); }
-.panel-empty small { font-size: 12px; opacity: 0.7; }
-
-.notif-item {
-  display: flex; align-items: flex-start; gap: 12px;
-  padding: 13px 16px;
-  border-bottom: 1px solid var(--color-border);
-  cursor: pointer; position: relative;
-  transition: background 0.15s;
-}
-.notif-item:last-child { border-bottom: none; }
-.notif-item:hover { background: color-mix(in srgb, var(--color-border) 30%, transparent); }
-.notif-item.unread {
-  background: color-mix(in srgb, var(--color-accent) 5%, transparent);
-}
-.notif-item.unread::before {
-  content: ''; position: absolute; inset-inline-start: 0; top: 0; bottom: 0;
-  width: 3px; background: var(--color-accent);
-}
-
-.notif-icon-bubble {
-  width: 36px; height: 36px; border-radius: 50%;
-  display: grid; place-items: center; flex-shrink: 0;
-  font-size: 1.1rem; margin-top: 1px;
-}
-
-.notif-content { flex: 1; min-width: 0; }
-.notif-title {
-  font-size: 13px; font-weight: 700; color: var(--color-text-primary);
-  display: block; margin-bottom: 2px;
-}
-.notif-msg {
-  font-size: 12px; color: var(--color-text-secondary);
-  margin: 0 0 4px; line-height: 1.45; word-break: break-word;
-}
-.notif-time { font-size: 11px; color: var(--color-text-secondary); opacity: 0.6; }
-
-.notif-mark-btn {
-  width: 24px; height: 24px; border-radius: 50%;
-  display: grid; place-items: center;
-  background: none; border: 1px solid var(--color-border);
-  cursor: pointer; font-size: 11px;
-  color: var(--color-text-secondary);
-  flex-shrink: 0; align-self: center;
-  transition: background .15s, color .15s, border-color .15s;
-}
-.notif-mark-btn:hover {
-  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
-  color: var(--color-accent);
-  border-color: var(--color-accent);
-}
-
-/* J11-T2: how many more notifications a grouped row stands for. */
-.notif-more {
-  display: inline-block;
-  margin-block-start: 2px;
-  font-size: 11px;
-  color: var(--color-text-secondary);
-}
-
-/* B19-T2: the browser notifications toggle under the list. */
-.panel-footer {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-block: 8px;
-  padding-inline: 12px;
-  border-block-start: 1px solid var(--color-border, #334155);
-}
+.top { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .75rem 1rem; border-block-end: 1px solid var(--color-line); }
+ul { margin: 0; padding: 0; list-style: none; }
+li { display: flex; align-items: flex-start; gap: .25rem; padding-inline-end: .5rem; border-block-end: 1px solid var(--color-line); }
+li:last-child { border-block-end: 0; }
+.unread { background: color-mix(in srgb, var(--color-accent) 5%, transparent); }
+.open { display: flex; flex: 1; align-items: flex-start; gap: .75rem; min-inline-size: 0; padding: .75rem 0 .75rem 0; padding-inline-start: 1rem; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.open:hover strong { text-decoration: underline; }
+.sign { display: grid; place-items: center; flex: none; inline-size: 2rem; block-size: 2rem; border-radius: 50%; background: var(--color-info-soft); color: var(--color-info); font-size: 1.0625rem; }
+.sign[data-tone='good'] { background: var(--color-success-soft); color: var(--color-success); }
+.sign[data-tone='warning'] { background: var(--color-warning-soft); color: var(--color-warning); }
+.sign[data-tone='danger'] { background: var(--color-danger-soft); color: var(--color-danger); }
+.words { display: grid; gap: .125rem; min-inline-size: 0; overflow-wrap: anywhere; }
+.words > span { color: var(--color-text-secondary); font-size: var(--text-label); }
+.words > small { color: var(--color-text-secondary); }
+li > .icon-btn { margin-block-start: .5rem; }
+footer { display: grid; gap: .25rem; padding: .75rem 1rem; border-block-start: 1px solid var(--color-line); font-size: var(--text-label); }

@@ -84,9 +84,44 @@ fn subtract(free: &[Interval], busy: &[Interval], buffer: Duration) -> Vec<Inter
     out
 }
 
-/// Start times, `step` apart from each free interval's start, where a
-/// meeting of `request.duration` fits for every attendee. Each attendee is
-/// a calendar and their busy intervals.
+/// When every attendee is free in `[from, to)`: inside their working hours
+/// and `buffer` away from everything they are busy with. Each attendee is a
+/// calendar and their busy intervals.
+pub fn free_time(
+    attendees: &[(&BusinessCalendar, &[Interval])],
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+    buffer: Duration,
+) -> Result<Vec<Interval>, CalendarError> {
+    let mut common: Option<Vec<Interval>> = None;
+    for (calendar, busy) in attendees {
+        let mine = subtract(&working(calendar, from, to)?, busy, buffer);
+        common = Some(match common {
+            None => mine,
+            Some(so_far) => intersect(&so_far, &mine),
+        });
+    }
+    Ok(common.unwrap_or_default())
+}
+
+/// The first moment from `at` on that is worth offering as a start: on the
+/// quarter hour, or on a multiple of a shorter `step`.
+fn round_start(at: DateTime<Utc>, step: Duration) -> DateTime<Utc> {
+    let grain = step.min(Duration::minutes(15)).num_seconds().max(1);
+    let seconds = at.timestamp() + i64::from(at.timestamp_subsec_nanos() > 0);
+    let over = seconds.rem_euclid(grain);
+    let round = if over == 0 {
+        seconds
+    } else {
+        seconds + grain - over
+    };
+    DateTime::from_timestamp(round, 0).unwrap_or(at)
+}
+
+/// Start times, `step` apart from the first round one of each stretch of
+/// [`free_time`], where a meeting of `request.duration` fits. A stretch that
+/// begins at 10:07, because somebody asks at 10:07 or a call ended then,
+/// starts with 10:15.
 pub fn free_slots(
     attendees: &[(&BusinessCalendar, &[Interval])],
     request: &SlotRequest,
@@ -97,21 +132,9 @@ pub fn free_slots(
     {
         return Ok(Vec::new());
     }
-    let mut common: Option<Vec<Interval>> = None;
-    for (calendar, busy) in attendees {
-        let mine = subtract(
-            &working(calendar, request.from, request.to)?,
-            busy,
-            request.buffer,
-        );
-        common = Some(match common {
-            None => mine,
-            Some(so_far) => intersect(&so_far, &mine),
-        });
-    }
     let mut slots = Vec::new();
-    for (start, end) in common.unwrap_or_default() {
-        let mut at = start;
+    for (start, end) in free_time(attendees, request.from, request.to, request.buffer)? {
+        let mut at = round_start(start, request.step);
         while at + request.duration <= end {
             slots.push((at, at + request.duration));
             if slots.len() >= request.limit {
@@ -197,6 +220,28 @@ mod tests {
         assert_eq!(starts[2], local(2027, 1, 3, 12, 15));
         assert_eq!(*starts.last().expect("a slot"), local(2027, 1, 3, 15, 45));
         assert!(slots.iter().all(|(s, e)| *e - *s == Duration::minutes(60)));
+    }
+
+    // regression: whoever looked at 10:07 was offered 10:07, 10:37 and so on.
+    #[test]
+    fn slots_start_on_round_times() {
+        let cal = gulf(&[]);
+        let now = local(2027, 1, 3, 10, 7) + Duration::milliseconds(12_345);
+        // A call that ended at 13:02, and its buffer.
+        let busy = [(local(2027, 1, 3, 12, 0), local(2027, 1, 3, 13, 2))];
+        let slots =
+            free_slots(&[(&cal, &busy)], &request(now, local(2027, 1, 4, 0, 0))).expect("slots");
+        let starts: Vec<DateTime<Utc>> = slots.iter().map(|s| s.0).collect();
+        assert_eq!(starts[0], local(2027, 1, 3, 10, 15));
+        assert_eq!(starts[1], local(2027, 1, 3, 10, 45));
+        assert_eq!(starts[2], local(2027, 1, 3, 13, 30));
+
+        // A shorter step keeps its own times; a longer one is not stretched.
+        let step = |minutes: i64| round_start(now, Duration::minutes(minutes));
+        assert_eq!(step(5), local(2027, 1, 3, 10, 10));
+        assert_eq!(step(45), local(2027, 1, 3, 10, 15));
+        let nine = local(2027, 1, 3, 9, 0);
+        assert_eq!(round_start(nine, Duration::minutes(20)), nine);
     }
 
     #[test]

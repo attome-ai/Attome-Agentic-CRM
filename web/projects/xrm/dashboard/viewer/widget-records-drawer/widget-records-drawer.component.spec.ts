@@ -1,142 +1,206 @@
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { of } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
-import { ATTOME_CONFIG, LangService, provideAttomeI18n } from '@attome/base';
-import { provideXrmI18n } from '@attome/xrm/core/i18n';
-import { xrmEn } from '@attome/xrm/core/i18n-en';
-import { EntityService } from '@attome/xrm/core/entity';
+import { EntityService } from '@attome/xrm/core/entity/data';
 import { DashboardService, WidgetRecordsResponse } from '@attome/xrm/dashboard/data';
-import { WidgetRecordsDrawerComponent, parityKey, periodBody } from './widget-records-drawer.component';
+import { testChoice, testField } from '../../../testing/list';
+import { pageProviders } from '../../../testing/page-providers';
+import { WidgetRecordsDrawerComponent, targetAddress } from './widget-records-drawer.component';
 
-// Dashboard 10/10 Phase 3.1/3.4 — the drawer renders the server's records and
-// context, pages with the keyset cursor, and exports with the drill's filters.
+const WON = [{ field: 'status', op: 'eq', value: 'won' }];
 
-function page(rows: Record<string, unknown>[], cursor?: string, drillFilters: unknown[] | null = [
-  { field: 'status', op: 'eq', value: 'won' },
-]): WidgetRecordsResponse {
+function found(rows: Record<string, unknown>[], part: Partial<WidgetRecordsResponse> = {}, records: Partial<WidgetRecordsResponse['records']> = {}): WidgetRecordsResponse {
   return {
-    widget_id: 'w1',
-    drillability: 'exact',
-    definition_source: 'published',
-    definition_fingerprint: 'fp',
-    timezone: 'UTC',
-    timezone_source: 'utc',
-    applied_filters: [{ filter: { field: 'status', op: 'eq', value: 'won' }, origin: { kind: 'parameter', name: 'stage' } }],
+    widget_id: 'w1', drillability: 'exact', definition_source: 'published', definition_fingerprint: 'fp', timezone: 'UTC', timezone_source: 'utc',
+    applied_filters: [{ filter: WON[0], origin: { kind: 'parameter', name: 'stage' } }],
+    some_records_hidden: false, trails: [], parity: { matches: true, reason: 'equal', value: 3, listed_total: 3 },
     records: {
-      entity_logical_name: 'deal',
-      columns: [{ name: 'id', data_type: 'lookup' }, { name: 'amount', data_type: 'number' }],
-      rows,
-      total: 3,
-      as_of: '2026-09-17T10:00:00Z',
-      next_cursor: cursor,
-      drill_filters: drillFilters ?? undefined,
+      entity_logical_name: 'deal', rows, total: 3, as_of: '2026-09-17T10:00:00Z', next_cursor: null, drill_filters: WON,
+      columns: ['id', 'name', 'amount', 'amount_currency', 'owner_ref'].map(name => ({ name, data_type: 'text' })), ...records,
     },
-  } as WidgetRecordsResponse;
+    ...part,
+  } as unknown as WidgetRecordsResponse;
 }
 
-function setup(responses: WidgetRecordsResponse[], lang?: unknown) {
-  const widgetRecords = vi.fn((_dashboard: string, _widget: string, _inputs: unknown) => of(responses.shift()!));
-  const exportRecords = vi.fn(() => of({ id: 'e1', status: 'pending', matching_rows: 3 }));
-  const navigateByUrl = vi.fn();
+function open(answers: WidgetRecordsResponse[], inputs: Record<string, unknown> = {}, allowed = ['read', 'export']) {
+  const widgetRecords = vi.fn((_dashboard: string, _widget: string, _asked: Record<string, unknown>) => of(answers.shift()!));
+  const exportRecords = vi.fn(() => NEVER);
+  const schema = {
+    id: 'e1', name: 'Deal', plural_name: 'Deals', relationships: [], allowed_actions: allowed,
+    fields: [testField('name'), testChoice('status', ['won', 'lost']), testField('amount', 'currency')],
+  };
   TestBed.configureTestingModule({
     imports: [WidgetRecordsDrawerComponent],
     providers: [
-      { provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } },
-      provideAttomeI18n(), provideXrmI18n(xrmEn),
-      { provide: Router, useValue: { navigateByUrl } },
-      { provide: DashboardService, useValue: { widgetRecords } },
-      { provide: EntityService, useValue: { exportRecords } },
-      ...(lang ? [{ provide: LangService, useValue: lang }] : []),
+      ...pageProviders({}),
+      { provide: DashboardService, useValue: { widgetRecords, drillDown: () => NEVER, compare: () => NEVER } },
+      { provide: EntityService, useValue: { getSchema: () => of(schema), exportRecords } },
     ],
   });
   const fixture = TestBed.createComponent(WidgetRecordsDrawerComponent);
-  fixture.componentRef.setInput('dashboardId', 'd1');
-  fixture.componentRef.setInput('widgetId', 'w1');
-  fixture.componentRef.setInput('bucketKey', { kind: 'value', value: 'won' });
-  fixture.componentRef.setInput('parameters', { stage: 'won' });
+  const given = {
+    dashboardId: 'd1', widgetId: 'w1', widgetName: 'Deals by status', bucketLabel: 'Won', bucketKey: { kind: 'value', value: 'won' },
+    inputs: { parameters: { stage: 'won' } }, ...inputs,
+  };
+  for (const [name, value] of Object.entries(given)) fixture.componentRef.setInput(name, value);
   fixture.detectChanges();
-  return { fixture, widgetRecords, exportRecords, navigateByUrl };
+  const host = fixture.nativeElement as HTMLElement;
+  return { fixture, host, widgetRecords, exportRecords, mark: (id: string) => host.querySelector<HTMLElement>(`[data-testid="${id}"]`) };
 }
 
+const trail = (record_id: string, agent_run_id: string | null) => ({ record_id, agent_run_id, timeline_url: '' });
+const row = (id: string, part: Record<string, unknown> = {}) => ({ id, name: `Deal ${id}`, amount: 5000, amount_currency: 'SAR', owner_ref: 'u1', ...part });
+
 describe('WidgetRecordsDrawerComponent', () => {
-  it('asks for the bucket with the same values and shows the exact total and context', () => {
-    const { fixture, widgetRecords } = setup([page([{ id: 'r1', amount: 5 }], 'r1')]);
+  it('asks for one group with the filters its number was counted with', () => {
+    const { widgetRecords, mark } = open([found([row('r1')])]);
+
     expect(widgetRecords).toHaveBeenCalledWith('d1', 'w1', expect.objectContaining({
       bucket_key: { kind: 'value', value: 'won' }, parameters: { stage: 'won' }, page_size: 50,
     }));
-    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    // Parameterised messages compile lazily; assert the server's exact total.
-    expect(fixture.componentInstance.records()?.total).toBe(3);
-    expect(text).toContain('status eq won');
-    expect(text).toContain('parameter');
+    expect(mark('widget-records')?.textContent).toContain('Deals by status · Won');
+    expect(mark('widget-records')?.textContent).toContain('dashboard.records.total 3');
   });
 
-  it('says when the number counts records the viewer cannot open (P7-T3), and never how many', () => {
-    const hidden = { ...page([{ id: 'r1' }]), some_records_hidden: true } as WidgetRecordsResponse;
-    const { fixture } = setup([hidden]);
-    const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('[data-hidden]')).not.toBeNull();
+  it('writes conditions, headings and values in words, and shows no ids', () => {
+    const { host } = open([found([row('r1')])]);
+
+    expect(host.querySelector('[data-field="status"]')?.textContent).toContain('status: Won');
+    expect(host.querySelector('[data-field="status"]')?.textContent).toContain('dashboard.explain.origin.parameter');
+    expect([...host.querySelectorAll('th')].map(th => th.textContent?.trim())).toEqual(['name', 'amount', 'recordList.columns.owner_ref']);
+    const cells = [...host.querySelectorAll('tbody td')].map(td => td.textContent?.trim().replace(/\u00a0/g, ' '));
+    expect(cells[1]).toBe('SAR 5,000');
+    expect(cells[0]).toBe('Deal r1');
+    expect(host.querySelector('tbody a')?.getAttribute('href')).toContain('id=r1');
   });
 
-  it('says nothing about hidden records when the viewer reads them all', () => {
-    const { fixture } = setup([{ ...page([{ id: 'r1' }]), some_records_hidden: false } as WidgetRecordsResponse]);
-    expect((fixture.nativeElement as HTMLElement).querySelector('[data-hidden]')).toBeNull();
+  it('adds further records below the present ones', () => {
+    const { fixture, widgetRecords, mark } = open([found([row('r1')], {}, { next_cursor: 'after-r1' }), found([row('r2')])]);
+
+    mark('more-records')!.click();
+    fixture.detectChanges();
+    expect(widgetRecords.mock.lastCall![2]).toEqual(expect.objectContaining({ after_id: 'after-r1' }));
+    expect(fixture.componentInstance.records().map(record => record.id)).toEqual(['r1', 'r2']);
+    expect(mark('more-records')).toBeNull();
   });
 
-  it('pages with the keyset cursor and appends rows', () => {
-    const { fixture, widgetRecords } = setup([page([{ id: 'r1' }], 'r1'), page([{ id: 'r2' }])]);
-    fixture.componentInstance.loadMore();
-    expect(widgetRecords.mock.calls[1][2]).toEqual(expect.objectContaining({ after_id: 'r1' }));
-    expect(fixture.componentInstance.rows().map(r => r['id'])).toEqual(['r1', 'r2']);
+  // regression: the file was asked for, and never given.
+  it('saves exactly these records as a file, with the headings in words', () => {
+    const { host, exportRecords } = open([found([row('r1')])]);
+    host.querySelector<HTMLElement>('[data-export="csv"]')!.click();
+
+    expect(exportRecords).toHaveBeenCalledWith('deal', 'csv', [], WON, { labels: true });
   });
 
-  it("exports with the drill's exact filters and links each record", () => {
-    const { fixture, exportRecords, navigateByUrl } = setup([page([{ id: 'r1' }])]);
-    fixture.componentInstance.exportRecords('csv');
-    expect(exportRecords).toHaveBeenCalledWith('deal', 'csv', [], [{ field: 'status', op: 'eq', value: 'won' }]);
-    fixture.componentInstance.openRecord({ id: 'r1' });
-    expect(navigateByUrl).toHaveBeenCalledWith(expect.stringContaining('/form?id=r1'));
+  it('offers no file for "Other", which no condition can name', () => {
+    expect(open([found([row('r1')], {}, { drill_filters: null })]).mark('save-records')).toBeNull();
   });
 
-  it('offers no export for the Other bucket', () => {
-    const { fixture } = setup([page([{ id: 'r1' }], undefined, null)]);
-    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('Export CSV');
+  // negative: the right to export is a right of its own.
+  it('offers no file to who may not save one', () => {
+    expect(open([found([row('r1')])], {}, ['read']).mark('save-records')).toBeNull();
   });
 
-  it('shows parity reason when counts differ', () => {
-    const differs = {
-      ...page([{ id: 'r1' }]),
-      parity: { value: 4, listed_total: 3, matches: false, reason: 'data_changed_since_computed' },
-    } as unknown as WidgetRecordsResponse;
-    const { fixture } = setup([differs]);
-    const banner = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="parity"]');
-    expect(banner?.textContent).toContain('Records changed since it was computed');
-    expect(parityKey('rounding')).toBe('dashboard.records.parity.rounding');
+  it('says why the records do not add up to the number', () => {
+    const { mark } = open([found([row('r1')], { parity: { matches: false, reason: 'data_changed_since_computed', value: 4, listed_total: 3 } })]);
+
+    expect(mark('parity')?.textContent).toContain('dashboard.records.parity.data_changed_since_computed 4 3');
   });
 
-  it('shows no parity banner when the records match', () => {
-    const equal = {
-      ...page([{ id: 'r1' }]),
-      parity: { value: 3, listed_total: 3, matches: true, reason: 'equal' },
-    } as unknown as WidgetRecordsResponse;
-    const { fixture } = setup([equal]);
-    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="parity"]')).toBeNull();
+  it('says nothing when they do, or when nobody can tell', () => {
+    expect(open([found([row('r1')])]).mark('parity')).toBeNull();
+    TestBed.resetTestingModule();
+    expect(open([found([row('r1')], { parity: { matches: false, reason: 'not_comparable', value: 4, listed_total: 3 } })]).mark('parity')).toBeNull();
   });
 
-  it('renders right to left in Arabic', () => {
-    const arabic = {
-      translate: (k: string) => k, isRtl: () => true, intlLocale: () => 'ar', errorText: () => 'x',
+  it('sets the records beside the value a metric recorded', () => {
+    const metric = { metric_id: 'm1', period_start: '2026-09-01', listed_total: 3, counts_records: true, as_of_available: false };
+    const said = (part: object) => {
+      TestBed.resetTestingModule();
+      return open([found([row('r1')], { metric_parity: { ...metric, ...part } })]).host.querySelector('[data-parity]')?.textContent;
     };
-    const { fixture } = setup([page([{ id: 'r1' }])], arabic);
-    const panel = (fixture.nativeElement as HTMLElement).querySelector('.xwr-panel');
-    expect(panel?.getAttribute('dir')).toBe('rtl');
+    expect(said({ snapshot_value: 3 })).toContain('dashboard.records.snapshotMatches 3 3');
+    expect(said({ snapshot_value: 4 })).toContain('dashboard.records.snapshotDiffers 4 3');
+    expect(said({ snapshot_value: 4, counts_records: false })).toContain('dashboard.records.snapshotValue 4 3');
+    expect(said({ snapshot_value: null })).toContain('dashboard.records.noSnapshot');
   });
 
-  it('turns two date pairs into periods', () => {
-    expect(periodBody({ from: '2025-01-01', to: '2025-04-01' }))
-      .toEqual({ from: '2025-01-01T00:00:00Z', to: '2025-04-01T00:00:00Z' });
-    expect(periodBody({ from: '2025-04-01', to: '2025-01-01' })).toBeNull();
-    expect(periodBody({ from: '', to: '2025-01-01' })).toBeNull();
+  it('says when the number counts records this person may not open, and never how many', () => {
+    expect(open([found([row('r1')], { some_records_hidden: true })]).host.querySelector('[data-hidden]')?.textContent).toBe('dashboard.records.someHidden');
+    TestBed.resetTestingModule();
+    expect(open([found([row('r1')])]).host.querySelector('[data-hidden]')).toBeNull();
+  });
+
+  it('marks what an agent changed last', () => {
+    const { host } = open([found([row('r1'), row('r2')], { trails: [trail('r2', 'a1'), trail('r1', null)] })]);
+
+    const marked = [...host.querySelectorAll('tbody tr')].map(line => !!line.querySelector('[data-testid="agent-changed"]'));
+    expect(marked).toEqual([false, true]);
+  });
+
+  it('narrows the dashboard by this group, when other widgets follow it', () => {
+    const { fixture, mark } = open([found([row('r1')])], { canCrossFilter: true });
+    const asked = vi.fn();
+    fixture.componentInstance.crossFilter.subscribe(asked);
+    mark('filter-dashboard')!.click();
+
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+
+  it('leads on to where the widget points', () => {
+    const { mark } = open([found([row('r1')], {
+      drill_through: { target_kind: 'dashboard', target_dashboard_id: 'd2', target_page_id: 'p7', route: null, parameters: { stage: 'won' } } as unknown as WidgetRecordsResponse['drill_through'],
+    })]);
+    const go = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    mark('drill-through')!.click();
+
+    expect(go).toHaveBeenCalledWith('/xrm/dashboard/view?id=d2&page=p7&stage=won');
+  });
+
+  it('has a tab for the levels below a group and one for two periods, where there are any', () => {
+    const tabs = (inputs: Record<string, unknown>) => {
+      TestBed.resetTestingModule();
+      return [...open([found([row('r1')])], inputs).host.querySelectorAll('[role="tab"]')].map(tab => tab.getAttribute('data-testid'));
+    };
+    const levels = [{ attribute: 'status' }, { attribute: 'owner_ref' }];
+    expect(tabs({})).toEqual([]);
+    expect(tabs({ levels })).toEqual(['records-tab', 'levels-tab']);
+    expect(tabs({ levels: levels.slice(0, 1) })).toEqual([]);
+    expect(tabs({ levels, bucketKey: null })).toEqual([]);
+    expect(tabs({ canCompare: true })).toEqual(['records-tab', 'compare-tab']);
+  });
+
+  it('says what went wrong, and tries again', () => {
+    const { fixture, host, widgetRecords } = open([found([row('r1')], {}, { next_cursor: 'after-r1' }), found([row('r1')])]);
+    widgetRecords.mockReturnValueOnce(throwError(() => ({ status: 503 })) as never);
+    fixture.componentInstance.loadMore();
+    fixture.detectChanges();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('words for the error');
+
+    host.querySelector<HTMLElement>('[role="alert"] button')!.click();
+    fixture.detectChanges();
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(fixture.componentInstance.records()).toHaveLength(1);
+  });
+});
+
+describe('where a click leads', () => {
+  const target = (part: object) => targetAddress({ target_kind: 'dashboard', target_dashboard_id: 'd2', parameters: {}, ...part } as Parameters<typeof targetAddress>[0]);
+
+  // regression: a month was handed over as an instant, which no filter for days takes.
+  it('hands a stretch of time over as its days, and leaves out what has no value', () => {
+    expect(target({ parameters: { period: { start: '2026-09-01', end: '2026-09-30' }, stage: null, region: 'North & East' } }))
+      .toBe('/xrm/dashboard/view?id=d2&period=2026-09-01..2026-09-30&region=North+%26+East');
+  });
+
+  it('adds to the address of a page what it already asks for', () => {
+    expect(target({ target_kind: 'route', route: '/xrm/entity/deal/list?view=v1', parameters: { q: 'won' } })).toBe('/xrm/entity/deal/list?view=v1&q=won');
+    expect(target({ target_kind: 'route', route: '/xrm/my-work' })).toBe('/xrm/my-work');
+  });
+
+  it('is nowhere when the widget names no place', () => {
+    expect(target({ target_dashboard_id: null })).toBeNull();
+    expect(target({ target_kind: 'route', route: null })).toBeNull();
   });
 });

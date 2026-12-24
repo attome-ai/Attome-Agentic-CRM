@@ -1,157 +1,130 @@
-import {
-  ChangeDetectionStrategy, Component, computed, DestroyRef, inject, OnInit, signal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
-import {
-  AdminService, AudienceRoleOption, BusinessRule, BusinessRulesService, EntityMeta,
-} from '@attome/xrm/core/admin/data';
+import { Router, RouterLink } from '@angular/router';
+import { ApiError, LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { CellDirective, DataColumn, DataTableComponent, MessageComponent, PageHeaderComponent } from '@attome/base/ui';
+import { AdminService, AudienceRoleOption, BusinessRule, BusinessRulesService, EntityMeta, PolicyType } from '@attome/xrm/core/admin/data';
 import { OwnerLayerBadgeComponent } from '@attome/xrm/core/generic/components';
+import { EntityNames } from '@attome/xrm/core/shipped-names';
 import { BusinessRuleEditorComponent } from './business-rule-editor/business-rule-editor.component';
-import { ShippedNamePipe, EntityNamePipe } from '@attome/xrm/core/shipped-names';
+import { EFFECTS } from './business-rule-editor/rule-draft';
+import { stateOf, toneOf } from './rule-state';
 
-/** Counts of what a rule's policies do, for the list's summary column. */
-export interface PolicySummary { hides: number; locks: number; errors: number; sets: number }
-
-export function summarizePolicies(rule: Pick<BusinessRule, 'policies'>): PolicySummary {
-  const out: PolicySummary = { hides: 0, locks: 0, errors: 0, sets: 0 };
-  for (const p of rule.policies) {
-    if (p.type === 'hidden') out.hides++;
-    else if (p.type === 'disabled') out.locks++;
-    else if (p.type === 'error') out.errors++;
-    else out.sets++;
-  }
-  return out;
+/** How often a rule does each thing it does, in the order the things are offered. Pure. */
+export function effectCounts({ policies }: Pick<BusinessRule, 'policies'>): { type: PolicyType; count: number }[] {
+  return EFFECTS.map(type => ({ type, count: policies.filter(one => one.type === type).length })).filter(one => one.count);
 }
 
-/**
- * D-789 section 10 — the business-rule editor page (same route as the old
- * rules manager, title "Business rules"). The list: entity filter, audience
- * (all users or role names), policy summary, active and layer badges, and
- * flags for a rule that applies to nobody or that a release turned off.
- * Selecting a rule loads it (with its editor warnings) into
- * `<xrm-business-rule-editor>`. Calls `/api/v1/admin/business-rules`
- * (D-790 removed `/api/v1/admin/rules*`).
- */
+/** The rules of every record type; `?id=` opens one of them, `?id=new` begins another. */
 @Component({
   selector: 'xrm-rules-manager',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ShippedNamePipe, EntityNamePipe, TranslatePipe, OwnerLayerBadgeComponent, BusinessRuleEditorComponent],
-  styleUrls: ['./rules-manager.component.css'],
-  templateUrl: './rules-manager.component.html',
+  imports: [BusinessRuleEditorComponent, CellDirective, DataTableComponent, MessageComponent, OwnerLayerBadgeComponent, PageHeaderComponent, RouterLink, TranslatePipe],
+  template: `
+    @if (id(); as open) {
+      @if (open === 'new' || rule()) {
+        <xrm-business-rule-editor [rule]="rule()" [entities]="entities()" [staffRoles]="staffRoles()" [portalRoles]="portalRoles()" (saved)="saved($event)" />
+      } @else {
+        <div class="page-stack">
+          <base-page-header [heading]="'businessRules.title' | translate" [crumb]="'businessRules.title' | translate" crumbLink="/xrm/admin/rules" />
+          @if (fault(); as text) { <base-message kind="error" [text]="text" (retry)="read(open)" /> } @else { <base-message kind="loading" /> }
+        </div>
+      }
+    } @else {
+      <div class="page-stack">
+        <base-page-header [heading]="'businessRules.title' | translate" [lead]="'businessRules.lead' | translate">
+          <a class="btn-primary" data-testid="new-rule" [routerLink]="[]" [queryParams]="{ id: 'new' }"><i class="las la-plus" aria-hidden="true"></i>{{ 'businessRules.add' | translate }}</a>
+        </base-page-header>
+        <base-data-table testId="rules" sort="name" [label]="'businessRules.title' | translate" [searchLabel]="'businessRules.search' | translate" [columns]="columns()" [rows]="rules()"
+                         [error]="fault()" (retry)="load()" [emptyHeading]="'businessRules.empty' | translate" [emptyText]="'businessRules.emptyText' | translate">
+          <ng-template [baseCell]="rules()" column="layer" let-row><xrm-owner-layer-badge [layer]="row.owner_layer" /></ng-template>
+        </base-data-table>
+      </div>
+    }
+  `,
 })
 export class RulesManagerComponent implements OnInit {
   private readonly service = inject(BusinessRulesService);
   private readonly admin = inject(AdminService);
   private readonly lang = inject(LangService);
-  private readonly destroyRef = inject(DestroyRef);
+  private readonly format = inject(LocalFormat);
+  private readonly names = inject(EntityNames);
+  private readonly router = inject(Router);
+  private readonly destroyed = inject(DestroyRef);
 
-  readonly rules = signal<readonly BusinessRule[]>([]);
-  readonly entities = signal<readonly EntityMeta[]>([]);
-  readonly staffRoles = signal<readonly AudienceRoleOption[]>([]);
-  readonly portalRoles = signal<readonly AudienceRoleOption[]>([]);
-  readonly loading = signal(true);
-  readonly error = signal('');
+  /** The rule that is open, or `new`. */
+  readonly id = input<string>();
+  readonly rules = signal<readonly BusinessRule[] | null>(null);
+  readonly rule = signal<BusinessRule | null>(null);
+  protected readonly entities = signal<readonly EntityMeta[]>([]);
+  protected readonly staffRoles = signal<readonly AudienceRoleOption[]>([]);
+  protected readonly portalRoles = signal<readonly AudienceRoleOption[]>([]);
+  protected readonly fault = signal('');
 
-  readonly search = signal('');
-  readonly entityFilter = signal('');
-
-  /** The rule open in the editor (`null` with `editing` = a new rule). */
-  readonly selected = signal<BusinessRule | null>(null);
-  readonly editing = signal(false);
-  readonly opening = signal<string | null>(null);
-
-  readonly filtered = computed(() => {
-    const q = this.search().trim().toLowerCase();
-    return this.rules().filter(r =>
-      !q
-      || r.name.toLowerCase().includes(q)
-      || (r.display_name ?? '').toLowerCase().includes(q)
-      || r.entity_logicalname.toLowerCase().includes(q));
+  protected readonly columns = computed<DataColumn<BusinessRule>[]>(() => {
+    const say = (key: string) => this.lang.translate(`businessRules.${key}`);
+    return [
+      { key: 'name', label: say('columns.name'), value: rule => this.names.shipped(rule.display_name?.trim() || rule.name), note: rule => rule.description, link: rule => `/xrm/admin/rules?id=${rule.id}` },
+      { key: 'type', label: say('columns.type'), value: rule => this.names.label(rule.entity_logicalname), choose: say('columns.everyType') },
+      { key: 'audience', label: say('columns.audience'), value: rule => this.audience(rule) },
+      { key: 'effects', label: say('columns.effects'), value: rule => this.effects(rule), sortable: false },
+      { key: 'state', label: say('columns.state'), kind: 'status', value: rule => say(`state.${stateOf(rule)}`), tone: toneOf },
+      { key: 'layer', label: say('columns.layer'), value: rule => rule.owner_layer, wideOnly: true },
+    ];
   });
 
+  constructor() {
+    effect(() => {
+      const id = this.id();
+      untracked(() => {
+        if (this.rule()?.id === id) return;
+        this.rule.set(null);
+        if (id && id !== 'new') this.read(id);
+      });
+    });
+  }
+
   ngOnInit(): void {
-    this.admin.listEntities().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: items => this.entities.set([...items].sort((a, b) => a.name.localeCompare(b.name))),
-      error: (e: ApiError) => this.error.set(e.message || this.lang.errorText(e)),
-    });
-    this.service.staffRoles().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: roles => this.staffRoles.set(roles),
-      error: () => this.staffRoles.set([]),
-    });
-    this.service.portalRoles().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: roles => this.portalRoles.set(roles),
-    });
-    this.reload();
+    this.load();
+    // Each of these fills one part of a rule's page; without it that part stays empty and says so.
+    this.admin.listEntities().pipe(takeUntilDestroyed(this.destroyed)).subscribe({ next: found => this.entities.set(found), error: () => this.entities.set([]) });
+    this.service.staffRoles().pipe(takeUntilDestroyed(this.destroyed)).subscribe({ next: found => this.staffRoles.set(found), error: () => this.staffRoles.set([]) });
+    this.service.portalRoles().pipe(takeUntilDestroyed(this.destroyed)).subscribe(found => this.portalRoles.set(found));
   }
 
-  reload(): void {
-    this.loading.set(true);
-    this.error.set('');
-    const entity = this.entityFilter();
-    this.service.list(entity ? { entity } : {}).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: items => { this.rules.set(items); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(e.message || this.lang.errorText(e)); this.loading.set(false); },
+  protected load(): void {
+    this.fault.set('');
+    this.service.list().pipe(takeUntilDestroyed(this.destroyed)).subscribe({ next: rules => this.rules.set(rules), error: (e: ApiError) => this.fault.set(this.lang.errorText(e)) });
+  }
+
+  /** Reads one rule by itself: only then the server says what to watch out for. */
+  protected read(id: string): void {
+    this.fault.set('');
+    this.service.get(id).pipe(takeUntilDestroyed(this.destroyed)).subscribe({
+      next: rule => { if (this.id() === id) this.rule.set(rule); },
+      error: (e: ApiError) => this.fault.set(this.lang.errorText(e)),
     });
   }
 
-  setEntityFilter(entity: string): void {
-    this.entityFilter.set(entity);
-    this.reload();
+  protected saved(rule: BusinessRule): void {
+    this.rule.set(rule);
+    this.rules.update(rules => rules && [...rules.filter(one => one.id !== rule.id), rule]);
+    if (this.id() !== rule.id) void this.router.navigate([], { queryParams: { id: rule.id }, replaceUrl: true });
   }
 
-  /** Opens a rule: a single read carries its editor warnings (lists do not). */
-  open(rule: BusinessRule): void {
-    this.opening.set(rule.id);
-    this.service.get(rule.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: full => { this.opening.set(null); this.selected.set(full); this.editing.set(true); },
-      error: (e: ApiError) => { this.opening.set(null); this.error.set(e.message || this.lang.errorText(e)); },
-    });
+  /** Everybody, or the roles by name; a portal's role with its portal. */
+  private audience({ kind, applies_to, roles }: BusinessRule): string {
+    if (kind !== 'business' || applies_to === 'all') return this.lang.translate('businessRules.everybody');
+    const names = roles.filter(role => role.live).map(role => (role.portal ? `${role.portal}: ${role.name}` : this.names.shipped(role.name, 'role')));
+    return names.length ? this.format.list(names) : this.lang.translate('businessRules.nobody');
   }
 
-  startCreate(): void {
-    this.selected.set(null);
-    this.editing.set(true);
-  }
-
-  close(): void {
-    this.editing.set(false);
-    this.selected.set(null);
-  }
-
-  onSaved(rule: BusinessRule): void {
-    this.rules.update(items => items.some(r => r.id === rule.id)
-      ? items.map(r => r.id === rule.id ? rule : r)
-      : [...items, rule]);
-    this.selected.set(rule);
-  }
-
-  onRetired(): void {
-    this.close();
-    this.reload();
-  }
-
-  /** "All users", or the role names (portal roles with their portal). */
-  audienceText(rule: BusinessRule): string {
-    if (rule.kind !== 'business' || rule.applies_to === 'all') return this.lang.translate('businessRules.audience.all');
-    const names = rule.roles.filter(r => r.live).map(r => r.portal_role && r.portal ? `${r.portal}: ${r.name}` : r.name);
-    return names.length ? names.join(', ') : this.lang.translate('businessRules.list.nobody');
-  }
-
-  /** "hides 2, locks 1, 1 error, sets 1". */
-  policyText(rule: BusinessRule): string {
-    if (rule.kind !== 'business') return this.lang.translate('businessRules.badge.legacy', { kind: rule.kind });
-    const s = summarizePolicies(rule);
-    const parts: string[] = [];
-    if (s.hides) parts.push(this.lang.translate('businessRules.list.hides', { count: s.hides }));
-    if (s.locks) parts.push(this.lang.translate('businessRules.list.locks', { count: s.locks }));
-    if (s.errors) parts.push(this.lang.translate('businessRules.list.errors', { count: s.errors }));
-    if (s.sets) parts.push(this.lang.translate('businessRules.list.sets', { count: s.sets }));
-    return parts.length ? parts.join(', ') : this.lang.translate('businessRules.list.noPolicies');
-  }
-
-  label(rule: BusinessRule): string {
-    return rule.display_name?.trim() || rule.name;
+  private effects(rule: BusinessRule): string {
+    if (rule.kind !== 'business') return this.lang.translate(`businessRules.kinds.${rule.kind}`);
+    const does = effectCounts(rule).map(({ type, count }) => this.lang.translate(`businessRules.says.${type}`, { count, n: this.format.number(count) }));
+    if (!does.length) return this.lang.translate('businessRules.says.nothing');
+    const all = this.format.list(does);
+    return all.charAt(0).toUpperCase() + all.slice(1);
   }
 }

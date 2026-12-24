@@ -1,12 +1,12 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService, RulesEvaluatorService } from '@attome/base';
+import { LangService, RulesEvaluatorService } from '@attome/base';
 import type { RulesAnswer } from '@attome/base';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { ExpressionEditorComponent } from './expression-editor.component';
 import { errorKey, indexOfByte, rulesSchemaOf, wordAt } from './expression-text';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
+import { pageProviders } from '../../../testing/page-providers';
 
 const SCHEMA = {
   id: 'e', name: 'Deal', plural_name: 'Deals', relationships: [],
@@ -30,13 +30,13 @@ async function typed(text: string, lang: 'en' | 'ar') {
   const validate = vi.fn(async () => UNKNOWN_FIELD);
   TestBed.configureTestingModule({
     providers: [
-      { provide: SdkService, useValue: sdkFromApi({
+      ...pageProviders({
         get: (url: string) => of(url.startsWith('/api/v1/schema/') ? SCHEMA : { functions: [] }),
         post: vi.fn(),
-      }) },
+      }),
       { provide: RulesEvaluatorService, useValue: { validate } },
       { provide: LangService, useValue: {
-        current: signal(lang),
+        current: signal(lang), isRtl: () => lang === 'ar', intlLocale: () => 'en-GB', errorText: () => 'words for the error',
         translate: (k: string) => (lang === 'ar' ? ARABIC[k] : undefined) ?? k,
       } },
     ],

@@ -1,10 +1,10 @@
 .secret-once {
-  border: 1px solid var(--color-warning, #b45309);
-  border-radius: 8px;
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius);
   padding-block: 12px;
   padding-inline: 16px;
   margin-block-end: 16px;
-  background: var(--color-warning-bg, #fffbeb);
+  background: var(--color-warning-soft);
 }
 
 .secret-grid {

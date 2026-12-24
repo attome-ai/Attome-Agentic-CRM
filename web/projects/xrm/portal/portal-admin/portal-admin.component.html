@@ -5,16 +5,16 @@
   </div>
 </div>
 
-@if (error()) { <p class="error-msg" role="alert">{{ error() }}</p> }
+@if (error()) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ error() }}</p> }
 @if (notice()) { <p class="success-msg" role="status">{{ notice() }}</p> }
 
 <!-- Portals -->
 <section class="card" aria-labelledby="portals-heading">
   <h3 id="portals-heading">{{ 'portalAdmin.portals' | translate }}</h3>
   @if (loading()) {
-    <p class="state-msg">{{ 'portalAdmin.loading' | translate }}</p>
+    <base-message kind="loading" [rows]="2" />
   } @else if (portals().length === 0) {
-    <p class="state-msg">{{ 'portalAdmin.noPortals' | translate }}</p>
+    <p class="muted">{{ 'portalAdmin.noPortals' | translate }}</p>
   } @else {
     <table class="portal-table">
       <thead>
@@ -33,7 +33,7 @@
             <td><code>{{ p.keyword }}</code></td>
             <td>{{ ('portalAdmin.portalType.' + p.portal_type) | translate }}</td>
             <td>{{ (p.is_enabled ? 'portalAdmin.yes' : 'portalAdmin.no') | translate }}</td>
-            <td><button type="button" class="btn-ghost" (click)="select(p)">{{ 'portalAdmin.manage' | translate }}</button></td>
+            <td><button type="button" class="btn" (click)="select(p)">{{ 'portalAdmin.manage' | translate }}</button></td>
           </tr>
         }
       </tbody>
@@ -223,7 +223,7 @@
         <button type="submit" class="btn-primary" [disabled]="busy()">{{ 'portalAdmin.savePolicy' | translate }}</button>
       </form>
     } @else {
-      <p class="state-msg">{{ 'portalAdmin.loading' | translate }}</p>
+      <base-message kind="loading" [rows]="2" />
     }
   </section>
 
@@ -231,7 +231,7 @@
   <section class="card" aria-labelledby="users-heading">
     <h3 id="users-heading">{{ 'portalAdmin.usersOf' | translate: { name: portal.name } }}</h3>
     @if (users().length === 0) {
-      <p class="state-msg">{{ 'portalAdmin.noUsers' | translate }}</p>
+      <p class="muted">{{ 'portalAdmin.noUsers' | translate }}</p>
     } @else {
       <table class="portal-table">
         <thead>
@@ -250,29 +250,29 @@
               <td>{{ u.name }}</td>
               <td>{{ u.username ?? '—' }}</td>
               <td>{{ u.email ?? '—' }}</td>
-              <td>{{ ('portalAdmin.userStatus.' + u.status) | translate }}</td>
+              <td><base-status [state]="u.status" [label]="('portalAdmin.userStatus.' + u.status) | translate" /></td>
               <td class="row-actions">
                 <label class="visually-hidden" [for]="'role-' + u.id">{{ 'portalAdmin.chooseRole' | translate }}</label>
                 <select [id]="'role-' + u.id" [name]="'role-' + u.id" [(ngModel)]="roleChoice[u.id]">
                   <option value="">{{ 'portalAdmin.chooseRole' | translate }}</option>
                   @for (r of accountRoles(); track r.id) { <option [value]="r.id">{{ r.name }}</option> }
                 </select>
-                <button type="button" class="btn-ghost" [disabled]="busy() || !roleChoice[u.id]" (click)="assignRole(u)"
+                <button type="button" class="btn" [disabled]="busy() || !roleChoice[u.id]" (click)="assignRole(u)"
                         [attr.aria-label]="'portalAdmin.assignRoleTo' | translate: { name: u.name }">{{ 'portalAdmin.assignRole' | translate }}</button>
-                <button type="button" class="btn-ghost" [disabled]="busy()" (click)="unassignRole(u)"
+                <button type="button" class="btn" [disabled]="busy()" (click)="unassignRole(u)"
                         [attr.aria-label]="'portalAdmin.removeRoleOf' | translate: { name: u.name }">{{ 'portalAdmin.removeRole' | translate }}</button>
               </td>
               <td class="row-actions">
                 @if (u.status === 'invited' && u.email) {
-                  <button type="button" class="btn-ghost" [disabled]="busy()" (click)="invite(u)">{{ 'portalAdmin.invite' | translate }}</button>
+                  <button type="button" class="btn" [disabled]="busy()" (click)="invite(u)">{{ 'portalAdmin.invite' | translate }}</button>
                 }
                 @if (u.status === 'disabled') {
-                  <button type="button" class="btn-ghost" [disabled]="busy()" (click)="setEnabled(u, true)">{{ 'portalAdmin.enable' | translate }}</button>
+                  <button type="button" class="btn" [disabled]="busy()" (click)="setEnabled(u, true)">{{ 'portalAdmin.enable' | translate }}</button>
                 } @else {
-                  <button type="button" class="btn-ghost" [disabled]="busy()" (click)="setEnabled(u, false)">{{ 'portalAdmin.disable' | translate }}</button>
+                  <button type="button" class="btn" [disabled]="busy()" (click)="setEnabled(u, false)">{{ 'portalAdmin.disable' | translate }}</button>
                 }
-                <button type="button" class="btn-ghost" [disabled]="busy()" (click)="exportData(u)">{{ 'portalAdmin.exportData' | translate }}</button>
-                <button type="button" class="btn-danger-outline" [disabled]="busy()" (click)="erase(u)">{{ 'portalAdmin.erase' | translate }}</button>
+                <button type="button" class="btn" [disabled]="busy()" (click)="exportData(u)">{{ 'portalAdmin.exportData' | translate }}</button>
+                <button type="button" class="btn-danger" [disabled]="busy()" (click)="erase(u)">{{ 'portalAdmin.erase' | translate }}</button>
               </td>
             </tr>
           }
@@ -281,7 +281,7 @@
       @if (users().length < usersTotal()) {
         <div class="row-actions load-more">
           <span class="hint">{{ 'portalAdmin.usersShown' | translate: { shown: users().length, total: usersTotal() } }}</span>
-          <button type="button" class="btn-ghost" [disabled]="busy()" (click)="loadMoreUsers()">{{ 'portalAdmin.loadMore' | translate }}</button>
+          <button type="button" class="btn" [disabled]="busy()" (click)="loadMoreUsers()">{{ 'portalAdmin.loadMore' | translate }}</button>
         </div>
       }
     }
@@ -310,7 +310,7 @@
   <section class="card" aria-labelledby="roles-heading">
     <h3 id="roles-heading" tabindex="-1">{{ 'portalAdmin.roles' | translate }}</h3>
     @if (roles().length === 0) {
-      <p class="state-msg">{{ 'portalAdmin.noRoles' | translate }}</p>
+      <p class="muted">{{ 'portalAdmin.noRoles' | translate }}</p>
     } @else {
       <ul class="role-list">
         @for (r of roles(); track r.id) {
@@ -348,13 +348,13 @@
             <label for="rr-name">{{ 'portalAdmin.roleName' | translate }}</label>
             <input id="rr-name" name="rr-name" [(ngModel)]="roleName" required>
           </div>
-          <button type="submit" class="btn-ghost" [disabled]="busy() || !roleName.trim() || roleName.trim() === r.name">{{ 'portalAdmin.renameRole' | translate }}</button>
-          <button type="button" class="btn-danger-outline" [disabled]="busy()" (click)="deleteRole()"
+          <button type="submit" class="btn" [disabled]="busy() || !roleName.trim() || roleName.trim() === r.name">{{ 'portalAdmin.renameRole' | translate }}</button>
+          <button type="button" class="btn-danger" [disabled]="busy()" (click)="deleteRole()"
                   aria-describedby="rr-delete-hint">{{ 'portalAdmin.deleteRole' | translate }}</button>
           <span id="rr-delete-hint" class="hint">{{ 'portalAdmin.deleteRoleHint' | translate }}</span>
         </form>
         @if (r.grants.length === 0) {
-          <p class="state-msg">{{ 'portalAdmin.noGrants' | translate }}</p>
+          <p class="muted">{{ 'portalAdmin.noGrants' | translate }}</p>
         } @else {
           <table class="portal-table">
             <thead>
@@ -384,8 +384,8 @@
                     }
                   </td>
                   <td class="row-actions">
-                    <button type="button" class="btn-ghost" (click)="editGrant(g.entity)">{{ 'portalAdmin.edit' | translate }}</button>
-                    <button type="button" class="btn-danger-outline" [disabled]="busy()" (click)="deleteGrant(g.entity)">{{ 'portalAdmin.deleteGrant' | translate }}</button>
+                    <button type="button" class="btn" (click)="editGrant(g.entity)">{{ 'portalAdmin.edit' | translate }}</button>
+                    <button type="button" class="btn-danger" [disabled]="busy()" (click)="deleteGrant(g.entity)">{{ 'portalAdmin.deleteGrant' | translate }}</button>
                   </td>
                 </tr>
               }
@@ -432,12 +432,12 @@
                   <label [for]="'g-value-' + i">{{ 'portalAdmin.conditionValue' | translate }}</label>
                   <input [id]="'g-value-' + i" [name]="'g-value-' + i" [(ngModel)]="c.value" aria-describedby="g-value-hint">
                 </div>
-                <button type="button" class="btn-ghost" (click)="removeCondition(i)"
+                <button type="button" class="btn" (click)="removeCondition(i)"
                         [attr.aria-label]="'portalAdmin.removeCondition' | translate: { n: i + 1 }">{{ 'portalAdmin.remove' | translate }}</button>
               </div>
             }
             @if (grant.conditions.length < maxConditions) {
-              <button type="button" class="btn-ghost" (click)="addCondition()">{{ 'portalAdmin.addCondition' | translate }}</button>
+              <button type="button" class="btn" (click)="addCondition()">{{ 'portalAdmin.addCondition' | translate }}</button>
             } @else {
               <p class="hint">{{ 'portalAdmin.maxConditions' | translate: { max: maxConditions } }}</p>
             }
@@ -464,7 +464,7 @@
                   <td><input type="checkbox" [name]="'gfr-' + i" [(ngModel)]="f.can_read" [attr.aria-label]="'portalAdmin.canRead' | translate"></td>
                   <td><input type="checkbox" [name]="'gfw-' + i" [(ngModel)]="f.can_write" [attr.aria-label]="'portalAdmin.canWrite' | translate"></td>
                   <td><input type="checkbox" [name]="'gff-' + i" [(ngModel)]="f.can_filter" [attr.aria-label]="'portalAdmin.canFilter' | translate"></td>
-                  <td><button type="button" class="btn-ghost" (click)="removeField(i)">{{ 'portalAdmin.remove' | translate }}</button></td>
+                  <td><button type="button" class="btn" (click)="removeField(i)">{{ 'portalAdmin.remove' | translate }}</button></td>
                 </tr>
               }
             </tbody>
@@ -493,7 +493,7 @@
             </div>
           }
           <div class="row-actions">
-            <button type="button" class="btn-ghost" (click)="addField()">{{ 'portalAdmin.addField' | translate }}</button>
+            <button type="button" class="btn" (click)="addField()">{{ 'portalAdmin.addField' | translate }}</button>
             <button type="submit" class="btn-primary" [disabled]="busy() || (r.is_visitor && !visitorAck)">{{ 'portalAdmin.saveGrant' | translate }}</button>
           </div>
         </form>
@@ -543,7 +543,7 @@
   <section class="card" aria-labelledby="erasure-heading">
     <h3 id="erasure-heading">{{ 'portalAdmin.erasureRequests' | translate }}</h3>
     @if (erasures().length === 0) {
-      <p class="state-msg">{{ 'portalAdmin.noErasureRequests' | translate }}</p>
+      <p class="muted">{{ 'portalAdmin.noErasureRequests' | translate }}</p>
     } @else {
       <table class="portal-table">
         <thead>
@@ -558,11 +558,11 @@
           @for (e of erasures(); track e.id) {
             <tr>
               <td>{{ userName(e.webportal_user_id) }}</td>
-              <td>{{ ('portalAdmin.erasureStatus.' + e.status) | translate }}</td>
+              <td><base-status [state]="e.status" [label]="('portalAdmin.erasureStatus.' + e.status) | translate" /></td>
               <td>{{ e.requested_at | localDate }}</td>
               <td class="row-actions">
                 @if (e.status === 'open') {
-                  <button type="button" class="btn-ghost" [disabled]="busy()" (click)="rejectErasure(e)">{{ 'portalAdmin.reject' | translate }}</button>
+                  <button type="button" class="btn" [disabled]="busy()" (click)="rejectErasure(e)">{{ 'portalAdmin.reject' | translate }}</button>
                 }
               </td>
             </tr>

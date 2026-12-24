@@ -1,6 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
-import { TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { LangService, TranslatePipe } from '@attome/base';
 import type { EntityRecord } from '@attome/xrm';
+import { entityFormRoute } from '@attome/xrm/core/entity/data';
+import { CellText } from './cell-text';
+import { ListCellComponent } from './list-cell.component';
+import type { ListColumn } from './list-columns';
 
 /** A swipe action (`view_metadata.mobile`, B17-T6). */
 export type SwipeAction = 'call' | 'complete' | 'assign' | 'open';
@@ -16,21 +21,23 @@ export interface MobileListOptions {
 const ACTIONS: readonly SwipeAction[] = ['call', 'complete', 'assign', 'open'];
 /** How far a finger must travel, in pixels, for a swipe to count. */
 export const SWIPE_DISTANCE = 72;
+/** A finger that moved this far no longer taps. */
+const TAP = 8;
 
 /** A view's phone settings, or none; anything malformed is dropped. Pure. */
 export function mobileOptions(viewMetadata: unknown): MobileListOptions | null {
   const raw = (viewMetadata as { mobile?: unknown } | null | undefined)?.mobile;
   if (!raw || typeof raw !== 'object') return null;
-  const m = raw as Record<string, unknown>;
-  const action = (v: unknown): SwipeAction | null =>
-    typeof v === 'string' && (ACTIONS as readonly string[]).includes(v) ? (v as SwipeAction) : null;
+  const settings = raw as Record<string, unknown>;
+  const action = (value: unknown): SwipeAction | null =>
+    typeof value === 'string' && (ACTIONS as readonly string[]).includes(value) ? (value as SwipeAction) : null;
   return {
-    card_title: typeof m['card_title'] === 'string' ? m['card_title'] : null,
-    card_lines: Array.isArray(m['card_lines'])
-      ? (m['card_lines'] as unknown[]).filter((l): l is string => typeof l === 'string').slice(0, 3)
+    card_title: typeof settings['card_title'] === 'string' ? settings['card_title'] : null,
+    card_lines: Array.isArray(settings['card_lines'])
+      ? (settings['card_lines'] as unknown[]).filter((line): line is string => typeof line === 'string').slice(0, 3)
       : undefined,
-    swipe_start: action(m['swipe_start']),
-    swipe_end: action(m['swipe_end']),
+    swipe_start: action(settings['swipe_start']),
+    swipe_end: action(settings['swipe_end']),
   };
 }
 
@@ -45,94 +52,126 @@ export function swipeSide(dx: number, rtl: boolean): 'start' | 'end' | null {
   return towardRight !== rtl ? 'end' : 'start';
 }
 
+/** What a card shows, and where. */
+export interface CardParts {
+  title: ListColumn | null;
+  amount: ListColumn | null;
+  lines: ListColumn[];
+  foot: ListColumn[];
+}
+
+const DRAWN = new Set(['picture', 'icon', 'colour']);
+
 /**
- * B17-T6: a list as cards for a phone — the title and up to three lines per
- * record (the view's `mobile.card_title` / `card_lines`, else the first
- * column and the next two), and a swipe toward either side running the
- * view's `swipe_start` / `swipe_end`. Directions follow the writing
- * direction, so Arabic mirrors without a special case.
+ * The name and an amount on top, quieter lines below, and at the foot the
+ * state and a day. The view says which columns those are; without its word
+ * they are taken from the columns the list shows. Pure.
  */
+export function cardParts(shown: readonly ListColumn[], offered: readonly ListColumn[], options: MobileListOptions | null): CardParts {
+  const named = (name: string) => offered.find(column => column.name === name);
+  const title = named(options?.card_title ?? '') ?? shown.at(0) ?? null;
+  const asked = options?.card_lines?.map(named).filter(column => !!column) ?? [];
+  const pool = (asked.length ? asked : shown).filter(column => column !== title && !DRAWN.has(column.face));
+  const amount = pool.find(column => column.shape.type === 'currency') ?? null;
+  const state = pool.find(column => column.face === 'state');
+  const day = pool.find(column => column.shape.type === 'date' || column.shape.type === 'date_time');
+  const foot = [state, day].filter(column => !!column);
+  return { title, amount, foot, lines: pool.filter(column => column !== amount && !foot.includes(column)).slice(0, asked.length ? 3 : 2) };
+}
+
+/** A list on a phone: one card per record. A swipe to either side does what the view says; Arabic mirrors it. */
 @Component({
   selector: 'xrm-list-cards',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [ListCellComponent, RouterLink, TranslatePipe],
   template: `
-    <ul class="lc" data-testid="list-cards">
-      @for (row of records(); track row.id) {
-        <li class="lc-card" data-testid="list-card"
-            [style.transform]="dragging() === row.id ? 'translateX(' + offset() + 'px)' : null"
-            (pointerdown)="down($event, row)" (pointermove)="move($event, row)"
-            (pointerup)="up($event, row)" (pointercancel)="cancel()">
-          <button type="button" class="lc-open" (click)="activate.emit({ action: 'open', record: row })">
-            <strong class="lc-title">{{ text(row, titleField()) }}</strong>
-            @for (line of lineFields(); track line) {
-              @if (text(row, line)) { <span class="lc-line">{{ text(row, line) }}</span> }
+    @let part = parts();
+    <ul data-testid="list-cards">
+      @for (record of records(); track record.id) {
+        <li data-testid="list-card" [attr.data-record-id]="record.id" [style.transform]="dragging() === record.id ? 'translateX(' + offset() + 'px)' : null"
+            (pointerdown)="down($event, record)" (pointermove)="move($event, record)" (pointerup)="up($event, record)" (pointercancel)="cancel()">
+          <a draggable="false" [routerLink]="form()" [queryParams]="{ id: record.id }" [style.pointer-events]="moved() && dragging() === record.id ? 'none' : null">
+            <span class="head">
+              <strong dir="auto">{{ (part.title && says(record, part.title)) || ('names.unnamed' | translate) }}</strong>
+              @if (part.amount; as amount) { <strong class="amount">{{ says(record, amount) }}</strong> }
+            </span>
+            @for (line of part.lines; track line.name) {
+              @if (says(record, line); as text) { <span class="line" dir="auto">{{ text }}</span> }
             }
-          </button>
+            @if (footOf(record); as columns) {
+              <span class="foot">
+                @for (column of columns; track column.name) { <xrm-list-cell [entity]="entity()" [record]="record" [column]="column" /> }
+              </span>
+            }
+          </a>
         </li>
-      } @empty {
-        <li class="lc-empty">{{ 'entityList.noRecords' | translate }}</li>
       }
     </ul>
   `,
-  styles: [`
-    .lc { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; touch-action: pan-y; }
-    .lc-card { border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-bg);
-               transition: transform .15s; }
-    .lc-open { inline-size: 100%; display: grid; gap: 2px; text-align: start; background: none; border: none;
-               padding-block: 10px; padding-inline: 12px; color: var(--color-text-primary); font: inherit; cursor: pointer; }
-    .lc-title { font-size: 15px; }
-    .lc-line { font-size: 13px; color: var(--color-text-secondary); }
-    .lc-empty { color: var(--color-text-secondary); padding-block: 12px; }
-  `],
+  styles: `
+    ul { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; touch-action: pan-y; }
+    li { border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-bg-alt); }
+    a { display: grid; gap: .25rem; min-block-size: 2.75rem; padding: .75rem 1rem; color: var(--color-text-primary); text-decoration: none; }
+    .head, .foot { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; }
+    .head > :first-child { min-inline-size: 0; overflow-wrap: anywhere; }
+    .amount { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .line { overflow: hidden; color: var(--color-text-secondary); font-size: var(--text-label); text-overflow: ellipsis; white-space: nowrap; }
+    .foot { align-items: center; margin-block-start: .25rem; color: var(--color-text-secondary); font-size: var(--text-label); }
+  `,
 })
 export class ListCardsComponent {
-  readonly records = input.required<EntityRecord[]>();
-  /** The list's column names, in order (the default title and lines). */
-  readonly columns = input<string[]>([]);
+  private readonly words = inject(CellText);
+  private readonly lang = inject(LangService);
+
+  readonly entity = input.required<string>();
+  readonly records = input.required<readonly EntityRecord[]>();
+  /** The columns the list shows, in order. */
+  readonly columns = input.required<readonly ListColumn[]>();
+  /** Every column it has: the view may put one on the card that it does not show in the table. */
+  readonly offered = input<readonly ListColumn[] | null>(null);
   readonly options = input<MobileListOptions | null>(null);
-  readonly rtl = input(false);
 
-  /** A swipe or a tap: the action and the record. */
-  readonly activate = output<{ action: SwipeAction; record: EntityRecord }>();
+  /** A swipe: what it does and to which record. */
+  readonly swiped = output<{ action: SwipeAction; record: EntityRecord }>();
 
-  readonly titleField = computed(() => this.options()?.card_title || this.columns()[0] || 'id');
-  readonly lineFields = computed(() => {
-    const lines = this.options()?.card_lines;
-    if (lines?.length) return lines;
-    return this.columns().filter(c => c !== this.titleField()).slice(0, 2);
-  });
+  protected readonly parts = computed(() => cardParts(this.columns(), this.offered() ?? this.columns(), this.options()));
+  protected readonly form = computed(() => entityFormRoute(this.entity()));
 
-  readonly dragging = signal<string | null>(null);
-  readonly offset = signal(0);
+  protected readonly dragging = signal<string | null>(null);
+  protected readonly offset = signal(0);
+  protected readonly moved = computed(() => Math.abs(this.offset()) > TAP);
   private startX = 0;
 
-  text(row: EntityRecord, field: string): string {
-    const v = row.data?.[field];
-    return v === null || v === undefined ? '' : String(v);
+  protected says(record: EntityRecord, column: ListColumn): string { return this.words.of(record, column); }
+
+  /** The foot's columns that have something to say, or none. */
+  protected footOf(record: EntityRecord): ListColumn[] | null {
+    const filled = this.parts().foot.filter(column => this.says(record, column));
+    return filled.length ? filled : null;
   }
 
-  down(event: PointerEvent, row: EntityRecord): void {
+  protected down(event: PointerEvent, record: EntityRecord): void {
+    const { swipe_start, swipe_end } = this.options() ?? {};
+    if (!swipe_start && !swipe_end) return;
     this.startX = event.clientX;
-    this.dragging.set(row.id);
+    this.dragging.set(record.id);
     this.offset.set(0);
   }
 
-  move(event: PointerEvent, row: EntityRecord): void {
-    if (this.dragging() !== row.id) return;
-    this.offset.set(event.clientX - this.startX);
+  protected move(event: PointerEvent, record: EntityRecord): void {
+    if (this.dragging() === record.id) this.offset.set(event.clientX - this.startX);
   }
 
-  up(event: PointerEvent, row: EntityRecord): void {
-    if (this.dragging() !== row.id) return;
-    const side = swipeSide(event.clientX - this.startX, this.rtl());
+  protected up(event: PointerEvent, record: EntityRecord): void {
+    if (this.dragging() !== record.id) return;
+    const side = swipeSide(event.clientX - this.startX, this.lang.isRtl());
     this.cancel();
     const action = side === 'end' ? this.options()?.swipe_end : side === 'start' ? this.options()?.swipe_start : null;
-    if (action) this.activate.emit({ action, record: row });
+    if (action) this.swiped.emit({ action, record });
   }
 
-  cancel(): void {
+  protected cancel(): void {
     this.dragging.set(null);
     this.offset.set(0);
   }

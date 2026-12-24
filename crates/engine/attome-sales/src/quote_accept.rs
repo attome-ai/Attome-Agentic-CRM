@@ -76,6 +76,8 @@ pub struct GuestLink {
 #[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
 pub struct QuoteLineView {
     pub product: Option<String>,
+    /// The product's Arabic name, when it has one.
+    pub product_ar: Option<String>,
     /// Decimal text, exact.
     pub quantity: Option<String>,
     pub unit_price: Option<String>,
@@ -282,7 +284,8 @@ pub async fn view(state: &EngineState, token: &str) -> Result<QuoteView, AppErro
     .await
     .map_err(AppError::internal)?;
     let lines: Vec<QuoteLineView> = sqlx::query_as(
-        "SELECT p.name AS product, ql.quantity::text AS quantity, ql.unit_price::text AS unit_price, \
+        "SELECT p.name AS product, to_jsonb(p) ->> 'name_ar' AS product_ar, \
+                ql.quantity::text AS quantity, ql.unit_price::text AS unit_price, \
                 ql.discount_amount::text AS discount_amount, ql.tax_amount::text AS tax_amount, \
                 ql.line_total::text AS line_total \
            FROM quote_line ql LEFT JOIN product p ON p.id = ql.product_ref \

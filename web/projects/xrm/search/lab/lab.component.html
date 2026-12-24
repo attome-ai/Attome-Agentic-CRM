@@ -29,7 +29,7 @@
       <input type="number" min="1" max="50" style="width: 72px"
              [ngModel]="pageSize()" (ngModelChange)="pageSize.set(+$event || 10)" />
     </label>
-    <button type="button" class="primary" (click)="run('ad-hoc', 'ad-hoc', query(), audience())" [disabled]="busy()">
+    <button type="button" class="btn-primary" (click)="run('ad-hoc', 'ad-hoc', query(), audience())" [disabled]="busy()">
       {{ 'searchLab.run' | translate }}
     </button>
     <button type="button" (click)="runAll()" [disabled]="busy()">
@@ -83,7 +83,7 @@
               → {{ preview(c).route }}
             </span>
             @if (c.current !== c.query) {
-              <button type="button" class="link" (click)="reset(c.key)">{{ 'searchLab.reset' | translate }}</button>
+              <button type="button" class="btn-link" (click)="reset(c.key)">{{ 'searchLab.reset' | translate }}</button>
             }
           </div>
 

@@ -21,7 +21,7 @@ export type {
   SidebarItem,
   SidebarAdminItem, SidebarPrivilege, SidebarMutation,
   CalendarAdminItem, CalendarMutation, CalendarTimeRange,
-  CalendarHoliday, CalendarHolidayMutation,
+  CalendarHoliday,
   CalendarException, CalendarExceptionMutation,
   CalendarFull, CalendarRule, CalendarRuleBody, CalendarSeason, CalendarSeasonBody,
   CalendarSighting, CalendarSightingBody, CalendarPack, CalendarPackApplied,
@@ -30,6 +30,12 @@ export type {
   RelationshipDef, CreateRelationshipBody, UpdateRelationshipBody,
 } from './services/admin.service';
 export { XRM_FIELD_TYPES } from './services/admin.service';
+export { fieldTypeIcon } from './field-type-icon';
+export { apiName, isApiName } from './api-name';
+export { DefinitionKindPipe, definitionKind } from './definition-kind';
+export { changeParts } from './planned-change';
+export { appName, originName } from './app-name';
+export type { ChangeParts, PlannedChange } from './planned-change';
 export type { XrmFieldType } from './services/admin.service';
 export type { ScaffoldKind, DevToolsInfo, ScaffoldResult } from './services/admin.service';
 export { AUTOVALUE_ENTITY, AUTOVALUE_RESET_SCOPES } from './services/admin.service';
@@ -40,8 +46,6 @@ export type {
 // this `/data` entry point precisely so that consumer never has to import a
 // component barrel to reach it (D-314).
 export { EntityMetadataChangeService } from './services/entity-metadata-change.service';
-export { SidebarPreferencesService } from './services/sidebar-preferences.service';
-export type { SidebarStyle } from './services/sidebar-preferences.service';
 // M02/D-412 — the typed runtime-settings API System Settings drives.
 export { SettingsService } from './services/settings.service';
 export { CacheAdminService } from './services/cache-admin.service';
@@ -60,7 +64,7 @@ export { FeatureFlagDirective } from './services/feature-flag.directive';
 // `@attome/xrm/license/data` entry point). The sidebar manager reads it too.
 export { ModuleAdminService } from './services/module-admin.service';
 export type {
-  ModuleConfiguration, RuntimeModule, ProjectSection, ProjectArea,
+  ModuleConfiguration, RuntimeModule,
 } from './services/module-admin.service';
 // D-432 / M13 — match-rule/survivorship-rule admin CRUD and the duplicate
 // candidate steward queue. Exported from the `/data` entry point (not just
@@ -180,6 +184,15 @@ export type {
   MasterSystemId, MasterXrefGolden,
 } from './services/master-data.service';
 export { ARABIC_SIDEBAR_LABELS } from './sidebar-labels.ar';
+// The signed-in person's menu: what it holds, and where the open page stands in it.
+export { MenuService } from './services/menu.service';
+export { APP_SELECTION_STORAGE_KEY, AppContextService } from './services/app-context.service';
+export type { AvailableApp } from './services/app-context.service';
+export { ADMINISTRATION_ROUTE, HOME_ROUTE, MY_WORK_ROUTE, OPENS_ICONS, leavesApp, listedType, menuIcon, menuIcons, menuLabel, menuPages } from './menu';
+export type { CreateGroup, MenuPage } from './menu';
+export { BACKUP_LATE_HOURS, backupLate } from './backup';
+export type { BackupStatus } from './backup';
 export { humanise, plainDescription, settingHelp, settingName } from './setting-names';
+export { settingMatches } from './setting-search';
 export { APP_KEPT_SETTINGS, blank, closeValue, openValue, shapeOf, valueName, wordChoices } from './setting-shape';
 export type { SettingShape, WordOf } from './setting-shape';

@@ -6,7 +6,7 @@
 //!
 //! Today that is the AI assistant, which needs a generation model endpoint
 //! (`inference.generation.base_url`): without one the playground, sessions,
-//! agents, personalities, tones and spend screens have nothing to show.
+//! agents, follow-ups, prompts and spend screens have nothing to show.
 
 use attome_config::AppConfig;
 
@@ -42,12 +42,18 @@ pub const CAPABILITIES: [Capability; 1] = [Capability {
     name_ar: "المساعد الذكي",
     setup_route: "/xrm/ai/status",
     routes: &[
+        "/xrm/ai/agents/performance",
+        "/xrm/ai/follow-ups",
+        "/xrm/ai/pending-actions",
         "/xrm/ai/playground",
+        "/xrm/ai/principals",
         "/xrm/ai/sessions",
         "/xrm/ai/spend",
         "/xrm/entity/ai_agent/list",
         "/xrm/entity/ai_personality/list",
         "/xrm/entity/ai_tone/list",
+        "/xrm/model/agents",
+        "/xrm/model/prompts",
     ],
     configured: ai_configured,
 }];
@@ -76,21 +82,17 @@ pub fn setup_item(pending: &[&Capability], locale: &str) -> Option<SidebarItem> 
         id: "setup".to_owned(),
         name: if arabic { "الإعداد" } else { "Set up" }.to_owned(),
         icon: "las la-tools".to_owned(),
-        color: String::new(),
-        route: String::new(),
-        is_disabled: false,
         child: pending
             .iter()
             .map(|c| SidebarItem {
                 id: format!("setup-{}", c.key),
                 name: if arabic { c.name_ar } else { c.name_en }.to_owned(),
                 icon: "las la-cog".to_owned(),
-                color: String::new(),
                 route: c.setup_route.to_owned(),
-                is_disabled: false,
-                child: Vec::new(),
+                ..SidebarItem::default()
             })
             .collect(),
+        ..SidebarItem::default()
     })
 }
 

@@ -1,420 +1,251 @@
-<!-- D-789 section 5: a business rule may hide this field (nothing renders)
-     or lock it (read-only value plus a lock naming the rule). -->
+<!-- A rule may hide this field (nothing is drawn) or lock it; a field this
+     person may not change shows its value in place of a box. -->
 @if (!policyHidden()) {
-<div class="xf-field" [class.xf-field-locked]="policyDisabled()">
+<div class="xf-field" [class.xf-field-locked]="locked()">
   <div class="xf-label-row">
-    <label [for]="field().name">{{ field().display_name || field().name }}</label>
-    @if (field().is_required) { <span class="xf-required">{{ 'fieldInput.required' | translate }}</span> }
-    @if (hasHistory() && !policyDisabled()) {
-      <attome-field-history [entityName]="entityName()!" [recordId]="recordId()!" [field]="field()"
-                            (restored)="restoreValue($event)" />
+    @if (locked() || calculated() || holdsParts()) { <span class="xf-field-caption" [id]="captionId()">{{ caption() }}</span> }
+    @else { <label [for]="field().name" [id]="captionId()">{{ caption() }}</label> }
+    @if (field().is_required && !locked()) { <span class="xf-required">{{ 'fieldInput.required' | translate }}</span> }
+    @if (offersEdit()) {
+      <!-- With the mouse only: for the keyboard and a reader "Edit" at the top does the same. -->
+      <button type="button" class="icon-btn icon-btn-small xf-edit" tabindex="-1" aria-hidden="true"
+              [title]="'fieldInput.editNamed' | translate: { field: caption() }" (click)="startEdit()"><i class="las la-pen" aria-hidden="true"></i></button>
     }
-    @if (policyDisabled()) {
-      <span class="xf-lock-note" [id]="lockNoteId()">
-        <i class="las la-lock" aria-hidden="true"></i>
-        {{ 'fieldPolicy.lockedBy' | translate: { rule: lock()?.ruleName ?? '' } }}
+    @if (lockNote(); as note) {
+      <span class="xf-lock-note" [id]="lockNoteId()"><i class="las la-lock" aria-hidden="true"></i>{{ note }}</span>
+    }
+    @if (!locked()) {
+      <span class="xf-field-tools">
+        @if (canSuggest()) {
+          <button type="button" class="btn-link" data-testid="field-suggest" [disabled]="suggesting()" (click)="suggest()">
+            <i class="las la-magic" aria-hidden="true"></i>{{ (suggesting() ? 'fieldInput.suggesting' : 'fieldInput.suggest') | translate }}
+          </button>
+        }
+        @if (hasHistory()) {
+          <attome-field-history [entityName]="entityName()!" [recordId]="recordId()!" [field]="field()" (restored)="restoreValue($event)" />
+        }
       </span>
     }
   </div>
 
-  @if (policyDisabled()) {
-    <output [id]="field().name" class="xf-input xf-locked-value"
-            [attr.aria-describedby]="lockNoteId()">{{ lockedDisplay() }}</output>
+  @if (locked() || calculated()) {
+    <div class="xf-value" role="group" [id]="field().name" [attr.aria-labelledby]="captionId()"
+         [attr.aria-describedby]="lockNote() ? lockNoteId() : null">
+      <xrm-field-value [field]="field()" [value]="shownValue()" [row]="row()" [entityName]="entityName()" [recordId]="recordId()" />
+    </div>
+    @if (computedNote(); as note) { <p class="hint" [title]="formulaExpression()">{{ note }}</p> }
+    @if (field().field_type === 'rollup' && recordId() && entityName()) {
+      <!-- The records a total is made of. -->
+      <button type="button" class="btn-link" data-testid="rollup-explain-toggle"
+              [attr.aria-expanded]="rollupExplainOpen()" (click)="rollupExplainOpen.set(!rollupExplainOpen())">
+        {{ 'rollupExplain.toggle' | translate }}
+      </button>
+      @if (rollupExplainOpen()) {
+        <xrm-rollup-explain [entity]="entityName()!" [recordId]="recordId()!" [attribute]="field().name" />
+      }
+    }
   } @else {
   @if (scanOpen()) {
     <div class="scan-panel" data-testid="scan-panel">
       <video #scanVideo class="scan-video" playsinline muted></video>
-      @if (readTextAvailable()) {
-        <!-- B16-T14: the frame is sent only when this is pressed. -->
-        <button type="button" class="scan-close" data-testid="read-text" [disabled]="readingText()" (click)="readText()">
-          {{ (readingText() ? 'fieldInput.scan.readingText' : 'fieldInput.scan.readText') | translate }}
-        </button>
-      }
-      <button type="button" class="scan-close" (click)="closeScan()">{{ 'fieldInput.scan.cancel' | translate }}</button>
+      <div class="btn-row">
+        @if (readTextAvailable()) {
+          <!-- The picture is sent only when this is pressed. -->
+          <button type="button" class="btn btn-sm" data-testid="read-text" [disabled]="readingText()" (click)="readText()">
+            {{ (readingText() ? 'fieldInput.scan.readingText' : 'fieldInput.scan.readText') | translate }}
+          </button>
+        }
+        <button type="button" class="btn btn-sm" (click)="closeScan()">{{ 'fieldInput.scan.cancel' | translate }}</button>
+      </div>
     </div>
   }
-  @if (scanError(); as e) { <p class="field-error" role="alert" data-testid="scan-error">{{ e | translate }}</p> }
   @switch (field().field_type) {
 
     @case ('text') {
       @if (polymorphic(); as poly) {
-        <!-- A8-T5: a polymorphic id field picks its record (and sets its pair). -->
-        <xrm-polymorphic-lookup [targets]="poly.targets" [value]="polyValue()" (picked)="onPolyPicked($event)" />
-      }
-      <div class="scan-row" [hidden]="!!polymorphic()">
-      <input [id]="field().name" [type]="textType()" class="xf-input" dir="auto"
-             [class.is-invalid]="showRequiredError()"
-             [attr.aria-invalid]="showRequiredError()"
-             [formControlName]="field().name"
-             [placeholder]="textPlaceholder()" />
-      @if (encrypted()) {
-        <!-- A2-T5: an encrypted value is masked until the person reveals it. -->
-        <button type="button" class="scan-btn" data-testid="reveal-button" [attr.aria-pressed]="revealed()"
-                [attr.aria-label]="(revealed() ? 'fieldInput.hideValue' : 'fieldInput.showValue') | translate"
-                (click)="toggleReveal()">
-          <i [class]="revealed() ? 'las la-eye-slash' : 'las la-eye'" aria-hidden="true"></i>
-        </button>
-      }
-      @if (textType() === 'tel' && ctrl.value) {
-        <!-- B17-T7: call or message the number, on a phone through its own apps. -->
-        <button type="button" class="scan-btn" data-testid="phone-call"
-                [attr.aria-label]="'fieldInput.phone.call' | translate" (click)="callPhone()">
-          <i class="las la-phone" aria-hidden="true"></i>
-        </button>
-        <button type="button" class="scan-btn" data-testid="phone-whatsapp"
-                [attr.aria-label]="'fieldInput.phone.whatsapp' | translate" (click)="whatsAppPhone()">
-          <i class="las la-comment-dots" aria-hidden="true"></i>
-        </button>
-      }
-      @if (canScan()) {
-        <button type="button" class="scan-btn" data-testid="scan-button"
-                [attr.aria-label]="'fieldInput.scan.button' | translate: { field: field().display_name || field().name }"
-                (click)="openScan()">
-          <i class="las la-barcode" aria-hidden="true"></i>
-        </button>
-      }
-      </div>
-      @if (showRequiredError()) {
-        <p class="field-error" role="alert">{{ 'fieldInput.isRequired' | translate: { field: field().display_name || field().name } }}</p>
+        <!-- An id whose record type is in a second field: one box finds the record. -->
+        <xrm-any-record-picker [among]="poly.targets" [value]="polyValue()" [inputId]="field().name" [required]="field().is_required"
+                               (valueChange)="onPolyPicked($event)" />
+      } @else if (zone()) {
+        <base-combo [inputId]="field().name" [options]="zones" [free]="!zones.length" [text]="ctrl.value" [formControlName]="field().name"
+                    [placeholder]="'fieldInput.chooseZone' | translate" />
+      } @else if (long()) {
+        <textarea class="xf-input" dir="auto" rows="4" [id]="field().name" [attr.maxlength]="field().max_length || null"
+                  [attr.aria-invalid]="showRequiredError()" [formControlName]="field().name"></textarea>
+      } @else {
+        <div class="with-buttons">
+          <input class="xf-input" dir="auto" [id]="field().name" [type]="textType()" [attr.maxlength]="field().max_length || null"
+                 [attr.aria-invalid]="showRequiredError()" [formControlName]="field().name" [placeholder]="textPlaceholder()" />
+          @if (encrypted()) {
+            <button type="button" class="icon-btn" data-testid="reveal-button" [attr.aria-pressed]="revealed()"
+                    [attr.aria-label]="(revealed() ? 'fieldInput.hideValue' : 'fieldInput.showValue') | translate" (click)="toggleReveal()">
+              <i [class]="revealed() ? 'las la-eye-slash' : 'las la-eye'" aria-hidden="true"></i>
+            </button>
+          }
+          @if (textType() === 'tel' && ctrl.value) {
+            <button type="button" class="icon-btn" data-testid="phone-call"
+                    [attr.aria-label]="'fieldInput.phone.call' | translate" [title]="'fieldInput.phone.call' | translate" (click)="callPhone()">
+              <i class="las la-phone" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="icon-btn" data-testid="phone-whatsapp"
+                    [attr.aria-label]="'fieldInput.phone.whatsapp' | translate" [title]="'fieldInput.phone.whatsapp' | translate" (click)="whatsAppPhone()">
+              <i class="las la-comment-dots" aria-hidden="true"></i>
+            </button>
+          }
+          <ng-container [ngTemplateOutlet]="scanButton" />
+        </div>
       }
     }
 
     @case ('number') {
-      <div class="scan-row">
-      <input [id]="field().name" type="number" class="xf-input"
-             [formControlName]="field().name" />
-      @if (canScan()) {
-        <button type="button" class="scan-btn" data-testid="scan-button"
-                [attr.aria-label]="'fieldInput.scan.button' | translate: { field: field().display_name || field().name }"
-                (click)="openScan()">
-          <i class="las la-barcode" aria-hidden="true"></i>
-        </button>
-      }
+      <div class="with-buttons">
+        <input type="number" class="xf-input" [id]="field().name" [formControlName]="field().name" />
+        <ng-container [ngTemplateOutlet]="scanButton" />
       </div>
     }
 
     @case ('currency') {
-      <!-- A19-T5: the amount in its own currency (the `_currency`
-           companion), with that currency's decimals; the base amount, when
-           the field converts, as a hint. -->
-      <div class="currency-field">
-        <span class="currency-icon" aria-hidden="true">{{ currencySymbol() }}</span>
-        <input [id]="field().name" type="number" [step]="currencyStep()" class="xf-input"
-               [class.is-invalid]="showRequiredError()"
-               [attr.aria-invalid]="showRequiredError()"
-               [attr.title]="currencyBaseHint()"
-               [value]="currencyDisplayValue()"
-               (input)="onCurrencyAmountInput($any($event.target).value)" />
+      <!-- An amount in its own currency; what it is in the deployment's currency below it. -->
+      <div class="money-field">
         @if (hasCurrencyPicker()) {
-          <select class="currency-code-select" [value]="currencyCode()"
-                  (change)="onCurrencyCodeChange($any($event.target).value)"
-                  [attr.aria-label]="'fieldInput.currency' | translate">
-            @for (c of currencies(); track c.code) {
-              <option [value]="c.code">{{ c.code }}</option>
-            }
+          <select [attr.aria-label]="'fieldInput.currency' | translate" (change)="onCurrencyCodeChange($any($event.target).value)">
+            @for (code of currencyCodes(); track code) { <option [value]="code" [selected]="code === currencyCode()">{{ code }}</option> }
           </select>
-        } @else {
-          <span class="currency-code">{{ currencyCode() }}</span>
-        }
+        } @else { <span class="money-code">{{ currencyCode() }}</span> }
+        <base-amount [formControlName]="field().name" [inputId]="field().name" [decimals]="currencyDecimals()"
+                     [required]="field().is_required" [invalid]="showRequiredError()" />
       </div>
-      @if (currencyReadable(); as amount) {
-        <p class="field-hint" data-testid="amount-readable">{{ amount }}</p>
-      }
-      @if (currencyBaseHint(); as hint) {
-        <p class="field-hint">{{ hint }}</p>
-      }
-      @if (showRequiredError()) {
-        <p class="field-error" role="alert">{{ 'fieldInput.isRequired' | translate: { field: field().display_name || field().name } }}</p>
-      }
+      @if (currencyBaseHint(); as hint) { <p class="hint">{{ hint }}</p> }
     }
 
-    @case ('time') {
-      <input [id]="field().name" type="time" step="1" class="xf-input"
-             [formControlName]="field().name" />
-    }
+    @case ('time') { <input type="time" step="60" class="xf-input" [id]="field().name" [formControlName]="field().name" /> }
 
     @case ('geolocation') {
-      <div class="scan-row">
-      <input [id]="field().name" type="text" dir="ltr" inputmode="decimal" class="xf-input"
-             [placeholder]="'fieldInput.geoPlaceholder' | translate"
-             [value]="geoText()" (change)="setGeo($any($event.target).value)" />
-      <!-- B17-T7: check in, the device's position into the field. -->
-      <button type="button" class="scan-btn" data-testid="geo-check-in"
-              [attr.aria-label]="'fieldInput.checkIn' | translate" [title]="'fieldInput.checkIn' | translate"
-              (click)="checkIn()">
-        <i class="las la-globe" aria-hidden="true"></i>
-      </button>
+      <div class="with-buttons">
+        <input type="text" dir="ltr" inputmode="decimal" class="xf-input" [id]="field().name"
+               [placeholder]="'fieldInput.geoPlaceholder' | translate" [value]="geoText()" (change)="setGeo($any($event.target).value)" />
+        <button type="button" class="icon-btn" data-testid="geo-check-in"
+                [attr.aria-label]="'fieldInput.checkIn' | translate" [title]="'fieldInput.checkIn' | translate" (click)="checkIn()">
+          <i class="las la-map-marker" aria-hidden="true"></i>
+        </button>
       </div>
-      @if (checkInFailed()) {
-        <p class="field-error" role="alert">{{ 'fieldInput.checkInFailed' | translate }}</p>
-      }
+      @if (checkInFailed()) { <p class="field-error" role="alert">{{ 'fieldInput.checkInFailed' | translate }}</p> }
     }
 
     @case ('json') {
-      <textarea [id]="field().name" dir="ltr" rows="6" class="xf-input"
+      <textarea dir="ltr" rows="6" class="xf-input mono-input" [id]="field().name"
                 [value]="jsonText()" (change)="setJson($any($event.target).value)"></textarea>
-      @if (jsonError()) {
-        <p class="field-error" role="alert">{{ 'fieldInput.jsonInvalid' | translate }}</p>
-      }
+      @if (jsonError()) { <p class="field-error" role="alert">{{ 'fieldInput.jsonInvalid' | translate }}</p> }
     }
 
     @case ('date_time') {
       @if (holdsDay()) {
-        <input [id]="field().name" type="date" class="xf-input"
-               [value]="dayValue()" (change)="setDay($any($event.target).value)" />
+        <input type="date" class="xf-input" [id]="field().name" [value]="dayValue()" (change)="setDay($any($event.target).value)" />
       } @else {
-        <input [id]="field().name" type="datetime-local" class="xf-input"
-               [value]="localDateTime()" (change)="setDateTime($any($event.target).value)" />
+        <input type="datetime-local" class="xf-input" [id]="field().name" [value]="localDateTime()" (change)="setDateTime($any($event.target).value)" />
       }
     }
 
     @case ('date') {
-      <input [id]="field().name" type="date" class="xf-input"
-             [formControlName]="field().name" />
+      <input type="date" class="xf-input" [id]="field().name" [formControlName]="field().name" />
       @if (hijriEntry()) {
-        <div class="hijri-entry" role="group" [attr.aria-label]="'fieldInput.hijriDate' | translate"
-             data-testid="hijri-entry">
-          <input type="number" class="xf-input hijri-day" min="1" max="30"
-                 [attr.aria-label]="'fieldInput.hijriDay' | translate"
-                 [value]="hijriValue()?.day ?? ''"
-                 (change)="setHijriPart('day', $any($event.target).value)" />
+        <div class="hijri-entry" role="group" [attr.aria-label]="'fieldInput.hijriDate' | translate" data-testid="hijri-entry">
+          <input type="number" class="xf-input hijri-day" min="1" max="30" [attr.aria-label]="'fieldInput.hijriDay' | translate"
+                 [value]="hijriValue()?.day ?? ''" (change)="setHijriPart('day', $any($event.target).value)" />
           <select class="xf-input hijri-month" [attr.aria-label]="'fieldInput.hijriMonth' | translate"
                   (change)="setHijriPart('month', $any($event.target).value)">
-            @for (m of hijriMonths; track m) {
-              <option [value]="m" [selected]="hijriValue()?.month === m">{{ hijriMonthName(m) }}</option>
-            }
+            @for (m of hijriMonths; track m) { <option [value]="m" [selected]="hijriValue()?.month === m">{{ hijriMonthName(m) }}</option> }
           </select>
-          <input type="number" class="xf-input hijri-year" min="1356" max="1500"
-                 [attr.aria-label]="'fieldInput.hijriYear' | translate"
-                 [value]="hijriValue()?.year ?? ''"
-                 (change)="setHijriPart('year', $any($event.target).value)" />
-          <span class="hijri-suffix">{{ 'fieldInput.hijriSuffix' | translate }}</span>
+          <input type="number" class="xf-input hijri-year" min="1356" max="1500" [attr.aria-label]="'fieldInput.hijriYear' | translate"
+                 [value]="hijriValue()?.year ?? ''" (change)="setHijriPart('year', $any($event.target).value)" />
+          <span class="hint">{{ 'fieldInput.hijriSuffix' | translate }}</span>
         </div>
       }
     }
 
     @case ('bool') {
-      <label class="bool-label">
-        <input type="checkbox" [formControlName]="field().name" />
-        <span>{{ 'fieldInput.formulaTrue' | translate }}</span>
+      <label class="checkbox-row">
+        <input type="checkbox" role="switch" [id]="field().name" [formControlName]="field().name" />
+        <span>{{ (ctrl.value ? 'fieldInput.formulaTrue' : 'fieldInput.formulaFalse') | translate }}</span>
       </label>
     }
 
     @case ('choice') {
       @if (isMulti()) {
-        <div class="multi-choice">
+        <div class="pick-list" role="group" [attr.aria-labelledby]="captionId()">
           @for (c of choices(); track c) {
-            <label class="check-item">
-              <input type="checkbox" [checked]="isSelected(c)"
-                     (change)="toggleChoice(c)" />
-              {{ choiceLabel(c) }}
-            </label>
+            <label class="checkbox-row"><input type="checkbox" [checked]="isSelected(c)" (change)="toggleChoice(c)" />{{ choiceLabel(c) }}</label>
           }
         </div>
+      } @else if (choices().length > longList) {
+        <base-combo [formControlName]="field().name" [options]="choiceOptions()" [inputId]="field().name" [required]="field().is_required"
+                    [placeholder]="'fieldInput.choose' | translate" />
       } @else {
         <div class="xf-select-wrap">
-          <select [id]="field().name" class="xf-input" [formControlName]="field().name">
+          <select class="xf-input" [id]="field().name" [formControlName]="field().name">
             <option value="">{{ 'fieldInput.choose' | translate }}</option>
-            @for (c of choices(); track c) {
-              <option [value]="c">{{ choiceLabel(c) }}</option>
-            }
+            @for (c of choices(); track c) { <option [value]="c">{{ choiceLabel(c) }}</option> }
           </select>
         </div>
       }
     }
 
     @case ('lookup') {
-      <div class="lookup-wrap">
-        @if (lookupLabel()) {
-          <div class="lookup-selected">
-            <span class="lookup-label">{{ lookupLabel() }}</span>
-            <button type="button" class="btn-icon" [title]="'fieldInput.change' | translate"
-                    (click)="openLookup()">✎</button>
-            <button type="button" class="btn-icon btn-clear" [title]="'fieldInput.clear' | translate"
-                    (click)="clearLookup()">×</button>
-          </div>
-        } @else {
-          <button type="button" class="btn-lookup" (click)="openLookup()">
-            {{ 'fieldInput.selectNamed' | translate: { field: field().display_name || field().name } }}
-          </button>
-        }
-
-        @if (lookupOpen()) {
-          <div class="lookup-popup" #popup>
-            <div class="lookup-search-row">
-              <input #searchInput type="text" dir="auto" [placeholder]="'fieldInput.searchPlaceholder' | translate"
-                     [value]="lookupSearch()"
-                     (input)="onSearchInput($any($event.target).value)" />
-              <button type="button" class="btn-icon" (click)="closeLookup()">×</button>
-            </div>
-
-            @if (lookupLoading()) {
-              <p class="lookup-msg">{{ 'fieldInput.loading' | translate }}</p>
-            } @else if (lookupItems().length === 0) {
-              <p class="lookup-msg">{{ 'fieldInput.noResults' | translate }}</p>
-            } @else {
-              <ul class="lookup-results" role="listbox">
-                @for (item of lookupItems(); track item.id) {
-                  <li role="option" tabindex="0" [attr.aria-selected]="item.id === ctrl.value"
-                      (click)="selectLookup(item)" (keydown)="onLookupKeydown($event, item)"
-                      [class.is-selected]="item.id === ctrl.value">
-                    {{ item.label }}
-                  </li>
-                }
-              </ul>
-            }
-          </div>
-        }
-        @if (showRequiredError()) {
-          <p class="field-error" role="alert">{{ 'fieldInput.isRequired' | translate: { field: field().display_name || field().name } }}</p>
+      <div class="with-buttons">
+        <xrm-record-picker class="grow" [formControlName]="field().name" [entity]="target()" [inputId]="field().name"
+                           [required]="field().is_required" />
+        @if (ctrl.value) {
+          <a class="icon-btn" [routerLink]="['/xrm/entity', target(), 'form']" [queryParams]="{ id: ctrl.value }"
+             [attr.aria-label]="'fieldInput.openNamed' | translate: { field: caption() }" [title]="'fieldInput.openNamed' | translate: { field: caption() }">
+            <i class="las la-external-link-alt" aria-hidden="true"></i>
+          </a>
         }
       </div>
     }
 
     @case ('icon') {
-      <div class="icon-field">
-        <input [id]="field().name" type="text" class="xf-input"
-               [class.is-invalid]="showRequiredError()"
-               [attr.aria-invalid]="showRequiredError()"
-               [formControlName]="field().name"
-               placeholder="la-robot" />
-        @if (ctrl.value) {
-          <i class="las {{ ctrl.value }} icon-preview" aria-hidden="true"></i>
-        }
+      <div class="with-buttons">
+        <input type="text" dir="ltr" class="xf-input" placeholder="la-star" [id]="field().name"
+               [attr.aria-invalid]="showRequiredError()" [formControlName]="field().name" />
+        @if (ctrl.value) { <i class="las {{ ctrl.value }} icon-preview" aria-hidden="true"></i> }
       </div>
-      @if (showRequiredError()) {
-        <p class="field-error" role="alert">{{ 'fieldInput.isRequired' | translate: { field: field().display_name || field().name } }}</p>
-      }
     }
 
     @case ('color') {
-      <div class="color-field">
-        <input [id]="field().name" type="color" class="color-swatch-input"
-               [formControlName]="field().name" />
-        <input type="text" class="xf-input" [value]="ctrl.value"
-               (input)="ctrl.setValue($any($event.target).value)"
-               placeholder="#8b5cf6" />
+      <div class="with-buttons">
+        <input type="color" class="color-swatch-input" [attr.aria-label]="caption()" [formControlName]="field().name" />
+        <input type="text" dir="ltr" class="xf-input" placeholder="#8b5cf6" [id]="field().name"
+               [value]="ctrl.value ?? ''" (input)="ctrl.setValue($any($event.target).value); ctrl.markAsDirty()" />
       </div>
-      @if (showRequiredError()) {
-        <p class="field-error" role="alert">{{ 'fieldInput.isRequired' | translate: { field: field().display_name || field().name } }}</p>
-      }
     }
 
     @case ('file') {
-      @if (isFileMulti()) {
-        <xrm-multi-attachment [fieldName]="field().name"
-                              [entityName]="entityName()"
-                              [recordId]="recordId()"
-                              [required]="field().is_required" />
-      } @else {
-      <div class="file-field">
-        @if (!recordId() || !entityName()) {
-          <p class="file-hint">{{ 'fieldInput.saveBeforeAttach' | translate }}</p>
-        } @else {
-          @if (hasFileValue() && fileState() === 'idle') {
-            <div class="file-current">
-              <span class="file-name">{{ fileDisplayName() }}</span>
-              @if (canDownload()) {
-                <button type="button" class="btn-icon" (click)="downloadFile()" [disabled]="downloading()">
-                  {{ (downloading() ? 'fieldInput.preparing' : 'fieldInput.download') | translate }}
-                </button>
-              } @else {
-                <span class="file-pending-note">{{ 'fieldInput.saveToKeep' | translate }}</span>
-              }
-              <button type="button" class="btn-icon btn-clear" [title]="'fieldInput.remove' | translate" (click)="clearFile()">×</button>
-            </div>
-          }
-
-          <input [id]="field().name" type="file"
-                 [disabled]="fileState() === 'uploading' || fileState() === 'processing'"
-                 (change)="onFileSelected($any($event.target).files)" />
-
-          <xrm-file-versions [entityName]="entityName()!" [recordId]="recordId()!"
-                             [fieldName]="field().name"
-                             (restored)="onFileVersionRestored($event)" />
-
-          @switch (fileState()) {
-            @case ('uploading') {
-              <div class="file-progress">
-                <div class="file-progress-bar" [style.width.%]="fileProgress()"></div>
-              </div>
-              <p class="file-status">{{ 'fieldInput.uploading' | translate: { percent: fileProgress() } }}</p>
-            }
-            @case ('processing') {
-              <p class="file-status">{{ 'fieldInput.scanning' | translate }}</p>
-            }
-            @case ('rejected') {
-              <p class="file-status file-status-error">{{ fileMessage() }}</p>
-            }
-            @case ('error') {
-              <p class="file-status file-status-error">{{ fileMessage() }}</p>
-            }
-          }
-        }
-      </div>
-      }
-    }
-
-    @case ('formula') {
-      <!-- U9 (D-604): computed by the server on every write — shown, never
-           edited, never sent (the control is disabled). -->
-      <div class="formula-field">
-        <output [id]="field().name" class="xf-input formula-value"
-                [attr.aria-describedby]="field().name + '-formula-hint'">{{ formulaDisplay() }}</output>
-        <p class="file-hint" [id]="field().name + '-formula-hint'">
-          {{ 'fieldInput.formulaHint' | translate: { expression: formulaExpression() } }}
-        </p>
-      </div>
-    }
-
-    @case ('rollup') {
-      <!-- A10-T1: computed from related records — shown, never edited,
-           never sent (the control is disabled). -->
-      <div class="formula-field">
-        <output [id]="field().name" class="xf-input formula-value"
-                [attr.aria-describedby]="field().name + '-rollup-hint'">{{ formulaDisplay() }}</output>
-        <p class="file-hint" [id]="field().name + '-rollup-hint'">{{ rollupHint() }}</p>
-        @if (recordId() && entityName()) {
-          <button type="button" class="btn-link" data-testid="rollup-explain-toggle"
-                  [attr.aria-expanded]="rollupExplainOpen()" (click)="rollupExplainOpen.set(!rollupExplainOpen())">
-            {{ 'rollupExplain.toggle' | translate }}
-          </button>
-          @if (rollupExplainOpen()) {
-            <xrm-rollup-explain [entity]="entityName()!" [recordId]="recordId()!" [attribute]="field().name" />
-          }
-        }
-      </div>
+      <xrm-attachment [fieldName]="field().name" [entityName]="entityName()" [recordId]="recordId()" [many]="isFileMulti()" />
     }
 
     @case ('rich_text') {
-      <!-- U9 (D-605): sanitized server-side on every write; the editor
-           renders the stored value through Angular's sanitizer. -->
-      <xrm-rich-text-editor [fieldName]="field().name"
-                            [label]="field().display_name || field().name" />
-      @if (showRequiredError()) {
-        <p class="field-error" role="alert">{{ 'fieldInput.isRequired' | translate: { field: field().display_name || field().name } }}</p>
-      }
+      <!-- Cleaned by the server on every write, and by Angular when shown. -->
+      <xrm-rich-text-editor [fieldName]="field().name" [label]="caption()" />
     }
 
     @case ('image') {
-      <!-- U9: a file field limited to images (the server refuses any other
-           content type); the shared image picker shows the thumbnail. -->
-      <xrm-image-upload [fieldName]="field().name"
-                        [entityName]="entityName()" [recordId]="recordId()"
-                        [label]="field().display_name || field().name" />
+      <xrm-image-upload [fieldName]="field().name" [entityName]="entityName()" [recordId]="recordId()" [label]="caption()" />
     }
 
-    @default {
-      <input [id]="field().name" type="text" dir="auto"
-             [formControlName]="field().name" />
-    }
+    @default { <input type="text" dir="auto" class="xf-input" [id]="field().name" [formControlName]="field().name" /> }
   }
+  @if (hint(); as text) { <p class="hint">{{ text }}</p> }
+  @if (scanError(); as e) { <p class="field-error" role="alert" data-testid="scan-error">{{ e | translate }}</p> }
+  @if (suggestionNote(); as note) {
+    <p [class]="note.failed ? 'field-error' : 'hint'" [attr.role]="note.failed ? 'alert' : 'status'" data-testid="field-suggest-note">{{ note.text }}</p>
+  }
+  @if (showRequiredError()) { <p class="field-error" role="alert">{{ 'fieldInput.isRequired' | translate: { field: caption() } }}</p> }
   }
 
   @if (requiredLocked()) {
     <p class="field-error" role="alert">
       <i class="las la-lock" aria-hidden="true"></i>
-      {{ 'fieldPolicy.requiredLocked' | translate: { field: field().display_name || field().name, rule: lock()?.ruleName ?? '' } }}
+      {{ (lock()?.ruleName ? 'fieldPolicy.requiredLocked' : 'fieldPolicy.requiredReadOnly') | translate: { field: caption(), rule: lock()?.ruleName ?? '' } }}
     </p>
   }
   @if (checkError(); as failure) {
@@ -423,18 +254,24 @@
   @if (clearedNote(); as note) {
     <p class="field-error" role="status" data-testid="field-cleared-note">
       {{ 'fieldPolicy.cleared' | translate: { value: note.previous } }}
-      <button type="button" class="btn-ghost" (click)="undoClear()">{{ 'fieldPolicy.undo' | translate }}</button>
+      <button type="button" class="btn-link" (click)="undoClear()">{{ 'fieldPolicy.undo' | translate }}</button>
     </p>
   }
-  @if (serverError(); as message) {
-    <p class="field-error" role="alert" data-testid="field-server-error">{{ message }}</p>
-  }
+  @if (serverError(); as message) { <p class="field-error" role="alert" data-testid="field-server-error">{{ message }}</p> }
   @for (m of ruleMessages(); track $index) {
     <p class="xf-rule-message" [class.xf-rule-message-warning]="m.severity === 'warning'" role="status">
-      <i class="las" [class.la-exclamation-circle]="m.severity === 'error'"
-         [class.la-exclamation-triangle]="m.severity === 'warning'" aria-hidden="true"></i>
+      <i [class]="m.severity === 'warning' ? 'las la-exclamation-triangle' : 'las la-exclamation-circle'" aria-hidden="true"></i>
       {{ m.message }}
     </p>
   }
 </div>
 }
+
+<ng-template #scanButton>
+  @if (canScan()) {
+    <button type="button" class="icon-btn" data-testid="scan-button" (click)="openScan()"
+            [attr.aria-label]="'fieldInput.scan.button' | translate: { field: caption() }" [title]="'fieldInput.scan.button' | translate: { field: caption() }">
+      <i class="las la-barcode" aria-hidden="true"></i>
+    </button>
+  }
+</ng-template>

@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { SdkService, type Page } from '@attome/base';
-import { Observable, map, of, shareReplay, catchError } from 'rxjs';
+import { Observable } from 'rxjs';
 
 /** `attome_service::handoff::Handoff`. */
 export interface ServiceHandoff {
@@ -18,6 +18,11 @@ export interface ServiceHandoff {
   accepted_at: string | null;
   returned_at: string | null;
   row_version: number;
+}
+
+/** The record type of a hand-off party, for its name. Pure. */
+export function partyEntity(kind: string): string {
+  return kind === 'agent' ? 'ai_agent' : kind === 'queue' ? 'service_work_queue' : 'user_account';
 }
 
 /** The icon of a hand-off party, so agent and human hand-offs are told apart. Pure. */
@@ -38,7 +43,6 @@ export function canHandBack(handoff: ServiceHandoff): boolean {
 @Injectable({ providedIn: 'root' })
 export class ServiceHandoffService {
   private readonly sdk = inject(SdkService);
-  private readonly names = new Map<string, Observable<string>>();
 
   pending(): Observable<Page<ServiceHandoff>> {
     return this.sdk.get<Page<ServiceHandoff>>('/api/v1/service/handoffs?page=1&page_size=100');
@@ -64,23 +68,5 @@ export class ServiceHandoffService {
       { body: { note } },
       { ifMatch: handoff.row_version },
     );
-  }
-
-  /** A person's name (their user name, else email), cached; their id when unreadable. */
-  personName(userId: string): Observable<string> {
-    let name = this.names.get(userId);
-    if (!name) {
-      name = this.sdk.get<{ data: Record<string, unknown> }>(`/api/v1/user_account/${encodeURIComponent(userId)}`).pipe(
-        map(r => {
-          const d = r?.data ?? {};
-          const text = (k: string) => (typeof d[k] === 'string' && (d[k] as string).trim() ? (d[k] as string) : null);
-          return text('user_name') ?? text('email') ?? userId;
-        }),
-        catchError(() => of(userId)),
-        shareReplay(1),
-      );
-      this.names.set(userId, name);
-    }
-    return name;
   }
 }

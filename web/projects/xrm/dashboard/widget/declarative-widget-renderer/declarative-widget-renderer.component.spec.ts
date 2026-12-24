@@ -1,268 +1,118 @@
 import { TestBed } from '@angular/core/testing';
+import { LangService } from '@attome/base';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ATTOME_CONFIG, LangService, provideAttomeI18n } from '@attome/base';
-import { provideXrmI18n } from '@attome/xrm/core/i18n';
-import { xrmEn } from '@attome/xrm/core/i18n-en';
-
+import { pageProviders } from '../../../testing/page-providers';
 import { DeclarativeWidgetRendererComponent } from './declarative-widget-renderer.component';
-import type { DeclarativeWidgetConfig } from './declarative-widget.types';
+import type { DeclarativeWidgetColumn } from './declarative-widget.types';
+
+const hacked = globalThis as unknown as { __hacked?: boolean };
+
+function render(columns: DeclarativeWidgetColumn[], rows: Record<string, unknown>[], language = 'en') {
+  TestBed.configureTestingModule({ imports: [DeclarativeWidgetRendererComponent], providers: pageProviders({}) });
+  (TestBed.inject(LangService).current as unknown as { set(language: string): void }).set(language);
+  const fixture = TestBed.createComponent(DeclarativeWidgetRendererComponent);
+  fixture.componentRef.setInput('config', { query_ref: 'q1', columns });
+  fixture.componentRef.setInput('rows', rows);
+  fixture.detectChanges();
+  return fixture.nativeElement as HTMLElement;
+}
 
 /**
- * The security test that matters most for M67 Phase 1: a `declarative_widget`
- * config carries admin/viewer-influenced strings (labels, link targets,
- * conditional-color values, row data) that end up in the DOM. This suite
- * proves that no matter how those strings are chosen, they never execute as
- * HTML/script — the whole reason "declarative JSON schema" was chosen over
- * "customer code" for M67 Step 1.
- *
- * Every case here plants a classic injection payload somewhere a real admin
- * or a malicious/compromised upstream config source could put one, renders
- * the component, and asserts:
- *   1. no `<script>`/`<img>`/`<svg>`/event-handler element was actually
- *      created in the DOM (the payload never became markup), and
- *   2. the raw payload text is still present somewhere as inert text (proving
- *      the value really did reach the template, so the first assertion is
- *      not vacuously true because the string never arrived).
+ * Names, links, colours and values of such a table are written by people. A
+ * payload in any of them stays the text it is: it makes no element, no
+ * attribute that runs something, and it does arrive (or the test would prove
+ * nothing).
  */
-describe('DeclarativeWidgetRendererComponent — no HTML injection through config strings', () => {
-  afterEach(() => localStorage.clear());
+function staysText(host: HTMLElement, payload: string): void {
+  expect(host.querySelectorAll('script, img, svg, iframe')).toHaveLength(0);
+  expect([...host.querySelectorAll('*')].flatMap(node => [...node.attributes]).filter(attribute => attribute.name.startsWith('on'))).toEqual([]);
+  expect(host.textContent).toContain(payload);
+  expect(hacked.__hacked).toBeUndefined();
+}
 
-  function render(config: DeclarativeWidgetConfig, rows: Record<string, unknown>[]) {
-    TestBed.configureTestingModule({
-      imports: [DeclarativeWidgetRendererComponent],
-      providers: [
-        { provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } },
-        provideAttomeI18n(), provideXrmI18n(xrmEn),
-      ],
-    });
-    const fixture = TestBed.createComponent(DeclarativeWidgetRendererComponent);
-    fixture.componentRef.setInput('config', config);
-    fixture.componentRef.setInput('rows', rows);
-    fixture.detectChanges();
-    return fixture;
-  }
+// negative: nothing anybody writes into its settings or its rows runs.
+describe('a declared table keeps what people write as text', () => {
+  afterEach(() => { delete hacked.__hacked; });
 
-  function assertNoLiveMarkup(root: HTMLElement): void {
-    expect(root.querySelectorAll('script').length).toBe(0);
-    expect(root.querySelectorAll('img').length).toBe(0);
-    expect(root.querySelectorAll('svg').length).toBe(0);
-    expect(root.querySelectorAll('iframe').length).toBe(0);
-    // No element anywhere carries an inline event-handler attribute — proves
-    // an attribute-injection payload (e.g. `" onmouseover="...`) never landed
-    // as a live attribute either, not just that <script> tags are absent.
-    for (const el of Array.from(root.querySelectorAll('*'))) {
-      for (const attr of Array.from(el.attributes)) {
-        expect(attr.name.startsWith('on')).toBe(false);
-      }
-    }
-  }
-
-  it('a malicious column label renders as inert text, never as markup', () => {
-    const payload = '<img src=x onerror="window.__dw_pwned = true">';
-    const config: DeclarativeWidgetConfig = {
-      query_ref: 'q1',
-      columns: [{ field: 'name', label: payload }],
-    };
-    const fixture = render(config, [{ name: 'Acme' }]);
-    const root: HTMLElement = fixture.nativeElement;
-
-    assertNoLiveMarkup(root);
-    expect(root.textContent).toContain(payload);
-    expect((window as unknown as { __dw_pwned?: boolean }).__dw_pwned).toBeUndefined();
+  it('in the name of a column, in both languages', () => {
+    const payload = '<img src=x onerror="__hacked = true">';
+    staysText(render([{ field: 'name', label: payload }], [{ name: 'Acme' }]), payload);
+    TestBed.resetTestingModule();
+    const arabic = '<script>__hacked = true</script>';
+    staysText(render([{ field: 'name', label: 'Name', label_ar: arabic }], [{ name: 'Acme' }], 'ar'), arabic);
   });
 
-  it('a malicious label_ar renders as inert text when Arabic is active', async () => {
-    const payload = '<script>window.__dw_pwned_ar = true</script>';
-    const config: DeclarativeWidgetConfig = {
-      query_ref: 'q1',
-      columns: [{ field: 'name', label: 'Name', label_ar: payload }],
-    };
-    // Force the Arabic branch of columnLabel() to be exercised.
-    TestBed.configureTestingModule({
-      imports: [DeclarativeWidgetRendererComponent],
-      providers: [
-        { provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } },
-        provideAttomeI18n(), provideXrmI18n(xrmEn),
-      ],
-    });
-    const fixture = TestBed.createComponent(DeclarativeWidgetRendererComponent);
-    const lang = TestBed.inject(LangService);
-    await lang.set('ar');
-    fixture.componentRef.setInput('config', config);
-    fixture.componentRef.setInput('rows', [{ name: 'Acme' }]);
-    fixture.detectChanges();
-    const root: HTMLElement = fixture.nativeElement;
-
-    assertNoLiveMarkup(root);
-    expect(root.textContent).toContain(payload);
-    expect((window as unknown as { __dw_pwned_ar?: boolean }).__dw_pwned_ar).toBeUndefined();
+  it('in a value, also when it is shown as a badge', () => {
+    const payload = '<svg onload="__hacked = true">';
+    staysText(render([{ field: 'note', label: 'Note' }], [{ note: payload }]), payload);
+    TestBed.resetTestingModule();
+    const badge = '"><script>__hacked = true</script>';
+    const host = render([{ field: 'status', label: 'Status', format: { kind: 'badge' } }], [{ status: badge }]);
+    staysText(host, badge);
+    expect(host.querySelector('.badge')?.textContent).toContain(badge);
   });
 
-  it('a malicious row value in a plain text column renders as inert text', () => {
-    const payload = '<svg onload="window.__dw_pwned_row = true">';
-    const config: DeclarativeWidgetConfig = {
-      query_ref: 'q1',
-      columns: [{ field: 'note', label: 'Note' }],
-    };
-    const fixture = render(config, [{ note: payload }]);
-    const root: HTMLElement = fixture.nativeElement;
+  it.each(['javascript:__hacked = true', 'data:text/html,<script>alert(1)</script>', '//evil.example/x'])('in a link to %s, which is no link then', target => {
+    const host = render([{ field: 'name', label: 'Name', link: { kind: 'external', target } }], [{ name: 'Acme' }]);
 
-    assertNoLiveMarkup(root);
-    expect(root.textContent).toContain(payload);
-    expect((window as unknown as { __dw_pwned_row?: boolean }).__dw_pwned_row).toBeUndefined();
+    staysText(host, 'Acme');
+    expect(host.querySelector('a')).toBeNull();
   });
 
-  it('a malicious row value inside a badge-formatted column also renders as inert text', () => {
-    const payload = '"><script>window.__dw_pwned_badge = true</script>';
-    const config: DeclarativeWidgetConfig = {
-      query_ref: 'q1',
-      columns: [{ field: 'status', label: 'Status', format: { kind: 'badge' } }],
-    };
-    const fixture = render(config, [{ status: payload }]);
-    const root: HTMLElement = fixture.nativeElement;
+  it('in a link it is put into', () => {
+    const payload = '"><script>__hacked = true</script>';
+    const host = render([{ field: 'name', label: 'Name', link: { kind: 'external', target: 'https://example.com/{name}' } }], [{ name: payload }]);
 
-    assertNoLiveMarkup(root);
-    expect(root.querySelector('.dw-cell--badge')?.textContent).toContain(payload);
-    expect((window as unknown as { __dw_pwned_badge?: boolean }).__dw_pwned_badge).toBeUndefined();
+    staysText(host, payload);
+    expect(host.querySelector('a')?.getAttribute('href')).toBe(`https://example.com/${payload}`);
+    expect(host.querySelector('a')?.getAttribute('rel')).toContain('noopener');
   });
 
-  it('a javascript: scheme link target is never rendered as a clickable href', () => {
-    const config: DeclarativeWidgetConfig = {
-      query_ref: 'q1',
-      columns: [
-        {
-          field: 'name',
-          label: 'Name',
-          link: { kind: 'external', target: 'javascript:window.__dw_pwned_link = true' },
-        },
-      ],
-    };
-    const fixture = render(config, [{ name: 'Acme' }]);
-    const root: HTMLElement = fixture.nativeElement;
+  it('in a colour, which is none then', () => {
+    const color = 'red; background:url(javascript:__hacked=true)';
+    const host = render([{ field: 'amount', label: 'Amount', conditional_colors: [{ when: { field: 'amount', operator: 'gt', value: 0 }, color }] }], [{ amount: 100 }]);
 
-    assertNoLiveMarkup(root);
-    // Fail-safe: no <a> at all for an unsafe target, not an <a> with a
-    // neutered-but-present javascript: href.
-    const anchors = Array.from(root.querySelectorAll('a'));
-    for (const a of anchors) {
-      expect(a.getAttribute('href')?.toLowerCase().startsWith('javascript:')).not.toBe(true);
-    }
-    expect(root.textContent).toContain('Acme');
+    staysText(host, '100');
+    expect(host.querySelector('td')?.innerHTML).not.toContain('javascript:');
+    expect(host.querySelector('.marked')).toBeNull();
+  });
+});
+
+describe('a declared table', () => {
+  const plain = (node: Element | null) => node?.textContent?.trim().replace(/\u00a0/g, ' ');
+
+  // regression: amounts stood there as $1,234.50, whatever the reader's own settings.
+  it('writes amounts, numbers and days the way the product does', () => {
+    const host = render([
+      { field: 'amount', label: 'Amount', format: { kind: 'currency', currency_code: 'SAR' } },
+      { field: 'share', label: 'Share', format: { kind: 'number', decimals: 1 } },
+      { field: 'due', label: 'Due', format: { kind: 'date' } },
+    ], [{ amount: 1234.5, share: 3, due: '2026-04-05' }]);
+
+    expect([...host.querySelectorAll('td')].map(plain)).toEqual(['SAR 1,234.50', '3.0', '5 Apr 2026']);
+    expect([...host.querySelectorAll('td')].map(td => td.classList.contains('num'))).toEqual([true, true, false]);
   });
 
-  it('a data: scheme link target is never rendered as a clickable href', () => {
-    const config: DeclarativeWidgetConfig = {
-      query_ref: 'q1',
-      columns: [
-        {
-          field: 'name',
-          label: 'Name',
-          link: { kind: 'external', target: 'data:text/html,<script>alert(1)</script>' },
-        },
-      ],
-    };
-    const fixture = render(config, [{ name: 'Acme' }]);
-    const root: HTMLElement = fixture.nativeElement;
+  // regression: a light colour made the value itself unreadable.
+  it('marks a value with a colour beside it, and leaves the text as it is', () => {
+    const host = render([{ field: 'amount', label: 'Amount', conditional_colors: [{ when: { field: 'amount', operator: 'gt', value: 0 }, color: '#22c55e' }] }], [{ amount: 100 }, { amount: -5 }]);
 
-    assertNoLiveMarkup(root);
-    expect(root.querySelectorAll('a').length).toBe(0);
+    const [good, bad] = [...host.querySelectorAll<HTMLElement>('.dw-cell')];
+    expect(good.style.getPropertyValue('--mark')).toBe('#22c55e');
+    expect(good.style.color).toBe('');
+    expect(good.querySelector('.mark')).not.toBeNull();
+    expect(bad.querySelector('.mark')).toBeNull();
   });
 
-  it('a safe https link with a malicious {field} substitution keeps the payload as inert href text, never breaks out of the attribute', () => {
-    const config: DeclarativeWidgetConfig = {
-      query_ref: 'q1',
-      columns: [
-        {
-          field: 'name',
-          label: 'Name',
-          link: { kind: 'external', target: 'https://example.com/{name}' },
-        },
-      ],
-    };
-    const payload = '"><script>window.__dw_pwned_href = true</script>';
-    const fixture = render(config, [{ name: payload }]);
-    const root: HTMLElement = fixture.nativeElement;
+  // negative: no button promises something nobody carries out.
+  it('shows a value that names an action as text', () => {
+    const host = render([{ field: 'name', label: 'Name', link: { kind: 'action', action_id: 'record.get' } }], [{ name: 'Acme', id: 'r-1' }]);
 
-    assertNoLiveMarkup(root);
-    const anchor = root.querySelector('a');
-    expect(anchor).not.toBeNull();
-    // Property binding, not string concatenation into markup: the whole
-    // substituted string is the href VALUE, never parsed as HTML.
-    expect(anchor?.getAttribute('href')).toBe(`https://example.com/${payload}`);
-    expect((window as unknown as { __dw_pwned_href?: boolean }).__dw_pwned_href).toBeUndefined();
+    expect(host.querySelector('button, a')).toBeNull();
+    expect(plain(host.querySelector('td'))).toBe('Acme');
   });
 
-  it('a non-hex conditional-color value is ignored rather than injected into a style attribute', () => {
-    const config: DeclarativeWidgetConfig = {
-      query_ref: 'q1',
-      columns: [
-        {
-          field: 'amount',
-          label: 'Amount',
-          conditional_colors: [
-            {
-              when: { field: 'amount', operator: 'gt', value: 0 },
-              color: 'red; background:url(javascript:window.__dw_pwned_style=true)',
-            },
-          ],
-        },
-      ],
-    };
-    const fixture = render(config, [{ amount: 100 }]);
-    const root: HTMLElement = fixture.nativeElement;
-
-    assertNoLiveMarkup(root);
-    const cell = root.querySelector('.dw-cell') as HTMLElement;
-    expect(cell.style.color).toBe('');
-    expect(cell.getAttribute('style') ?? '').not.toContain('javascript:');
-    expect((window as unknown as { __dw_pwned_style?: boolean }).__dw_pwned_style).toBeUndefined();
-  });
-
-  it('a valid hex conditional color is applied verbatim as a CSS color, nothing more', () => {
-    const config: DeclarativeWidgetConfig = {
-      query_ref: 'q1',
-      columns: [
-        {
-          field: 'amount',
-          label: 'Amount',
-          conditional_colors: [{ when: { field: 'amount', operator: 'gt', value: 0 }, color: '#22c55e' }],
-        },
-      ],
-    };
-    const fixture = render(config, [{ amount: 100 }]);
-    const cell = (fixture.nativeElement as HTMLElement).querySelector('.dw-cell') as HTMLElement;
-    expect(cell.style.color).toBe('rgb(34, 197, 94)');
-  });
-
-  it('an action link renders as plain text, never as a button that does nothing (Phase 4.5)', () => {
-    const config: DeclarativeWidgetConfig = {
-      query_ref: 'q1',
-      columns: [{ field: 'name', label: 'Name', link: { kind: 'action', action_id: 'record.get' } }],
-    };
-    const fixture = render(config, [{ name: 'Acme', id: 'r-1' }]);
-    const host = fixture.nativeElement as HTMLElement;
-
-    expect(host.querySelector('button')).toBeNull();
-    expect(host.querySelector('.dw-cell')?.textContent?.trim()).toBe('Acme');
-  });
-
-  it('renders a well-formed config with normal formatting and no surprises', () => {
-    const config: DeclarativeWidgetConfig = {
-      query_ref: 'q1',
-      columns: [
-        { field: 'name', label: 'Name' },
-        { field: 'amount', label: 'Amount', format: { kind: 'currency', currency_code: 'USD' } },
-      ],
-    };
-    const fixture = render(config, [{ name: 'Acme', amount: 1234.5 }]);
-    const root: HTMLElement = fixture.nativeElement;
-    expect(root.textContent).toContain('Acme');
-    expect(root.textContent).toMatch(/\$1,234\.50/);
-  });
-
-  it('shows the empty-state message when there are no rows', () => {
-    const config: DeclarativeWidgetConfig = { query_ref: 'q1', columns: [{ field: 'name', label: 'Name' }] };
-    const fixture = render(config, []);
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('No records found.');
+  it('says when there is nothing to show', () => {
+    expect(render([{ field: 'name', label: 'Name' }], []).textContent).toContain('dashboard.viewer.noRowsReturned');
   });
 });

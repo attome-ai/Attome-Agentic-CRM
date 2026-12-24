@@ -1,9 +1,8 @@
-import {
-  ChangeDetectionStrategy, Component, ElementRef, inject, input, output, signal,
-} from '@angular/core';
-import { ApiComponents, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal, viewChild } from '@angular/core';
+import { ApiComponents, LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, PopoverComponent } from '@attome/base/ui';
 import { FieldSchema } from '@attome/xrm';
-import { EntityService } from '@attome/xrm/core/entity/data';
+import { EntityService, FieldText, fieldShape } from '@attome/xrm/core/entity/data';
 
 type HistoryChange = ApiComponents['schemas']['RecordHistoryChange'];
 type HistoryField = ApiComponents['schemas']['RecordHistoryField'];
@@ -38,8 +37,8 @@ export function controlValue(fieldType: string | null | undefined, raw: string |
   }
 }
 
-/** The entries for one field from a page of the record's history. */
-export function entriesFor(changes: readonly HistoryChange[], fieldName: string): FieldHistoryEntry[] {
+/** The entries for one field from a page of the record's history. `words` says a stored value as people read it. */
+export function entriesFor(changes: readonly HistoryChange[], fieldName: string, words: (raw: string) => string = raw => raw): FieldHistoryEntry[] {
   const out: FieldHistoryEntry[] = [];
   for (const change of changes) {
     const field: HistoryField | undefined = change.fields.find(f => f.field_name === fieldName);
@@ -48,7 +47,7 @@ export function entriesFor(changes: readonly HistoryChange[], fieldName: string)
       const raw = side === 'old' ? field.old_value : field.new_value;
       const display = side === 'old' ? field.old_display_value : field.new_display_value;
       const lookup = side === 'old' ? field.old_lookup_name : field.new_lookup_name;
-      return lookup || display || raw || null;
+      return lookup || display || (raw ? words(raw) : null);
     };
     out.push({
       auditId: change.audit_id,
@@ -64,17 +63,21 @@ export function entriesFor(changes: readonly HistoryChange[], fieldName: string)
 }
 
 /**
- * B2-T3: the clock beside a field's label. It lists the field's past values
- * (who, when, old → new) and puts one back into the form; saving the form
- * then writes it through the ordinary update path, with its row version.
+ * The clock beside a field's name: what the field held before (who changed it,
+ * when, from what to what), and a way to put a value back. Saving the form
+ * then writes it like any other change.
  */
 @Component({
   selector: 'attome-field-history',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, TranslatePipe],
-  host: { '(document:click)': 'onDocumentClick($event)' },
-  styleUrls: ['./field-history.component.css'],
+  imports: [MessageComponent, MomentPipe, PopoverComponent, TranslatePipe],
+  styles: `
+    :host { display: inline-flex; }
+    .row-list { margin: -.5rem; max-block-size: 20rem; overflow: auto; }
+    .change { font-weight: 400; }
+    del { color: var(--color-text-secondary); }
+  `,
   templateUrl: './field-history.component.html',
 })
 export class FieldHistoryComponent {
@@ -86,22 +89,22 @@ export class FieldHistoryComponent {
 
   private readonly entities = inject(EntityService);
   private readonly lang = inject(LangService);
-  private readonly host = inject(ElementRef<HTMLElement>);
+  private readonly text = inject(FieldText);
+  private readonly popover = viewChild.required(PopoverComponent);
 
-  readonly open = signal(false);
   readonly loading = signal(false);
   readonly failed = signal(false);
-  readonly entries = signal<FieldHistoryEntry[]>([]);
+  private readonly changes = signal<readonly HistoryChange[]>([]);
+  readonly entries = computed(() => entriesFor(this.changes(), this.field().name, raw => this.text.of(raw, fieldShape(this.field()))));
+  readonly label = computed(() =>
+    this.lang.translate('fieldInput.historyOf', { field: this.field().display_name || this.field().name }));
 
-  toggle(): void {
-    const opening = !this.open();
-    this.open.set(opening);
-    if (!opening) return;
+  load(): void {
     this.loading.set(true);
     this.failed.set(false);
     this.entities.fieldHistory(this.entityName(), this.recordId(), this.field().name).subscribe({
       next: page => {
-        this.entries.set(entriesFor(page.items, this.field().name));
+        this.changes.set(page.items);
         this.loading.set(false);
       },
       error: () => {
@@ -114,14 +117,6 @@ export class FieldHistoryComponent {
   restore(entry: FieldHistoryEntry): void {
     if (entry.masked) return;
     this.restored.emit(entry.restoreValue);
-    this.open.set(false);
-  }
-
-  label(): string {
-    return this.lang.translate('fieldInput.historyOf', { field: this.field().display_name || this.field().name });
-  }
-
-  onDocumentClick(event: MouseEvent): void {
-    if (this.open() && !this.host.nativeElement.contains(event.target as Node)) this.open.set(false);
+    this.popover().close();
   }
 }

@@ -39,12 +39,10 @@ export const OPS_NOTICE_POLL_MS = 60_000;
   template: `
     @if (notice(); as n) {
       @if (n.id !== dismissed()) {
-        <div class="sb sb-row" role="status" [attr.data-ops-notice]="n.kind">
-          <p class="sb-line">
-            <i class="las la-info-circle" aria-hidden="true"></i>
-            {{ (n.kind === 'incident' ? 'systemStatus.incident' : 'systemStatus.maintenance') | translate: { title: n.title } }}
-          </p>
-          <button type="button" class="sb-dismiss" data-dismiss (click)="dismissed.set(n.id)"
+        <div class="notice" [attr.data-tone]="n.kind === 'incident' ? 'warning' : 'info'" role="status" [attr.data-ops-notice]="n.kind">
+          <i class="las la-info-circle" aria-hidden="true"></i>
+          <p>{{ (n.kind === 'incident' ? 'systemStatus.incident' : 'systemStatus.maintenance') | translate: { title: n.title } }}</p>
+          <button type="button" class="icon-btn" data-dismiss (click)="dismissed.set(n.id)"
                   [attr.aria-label]="'systemStatus.dismiss' | translate">
             <i class="las la-times" aria-hidden="true"></i>
           </button>
@@ -53,30 +51,17 @@ export const OPS_NOTICE_POLL_MS = 60_000;
     }
     @if (status(); as s) {
       @if (s.read_only || s.degraded.length) {
-        <div class="sb" role="status" data-status-banner>
-          @if (s.read_only) {
-            <p class="sb-line sb-strong" data-read-only>
-              <i class="las la-lock" aria-hidden="true"></i> {{ 'systemStatus.readOnly' | translate }}
-            </p>
-          }
-          @for (d of s.degraded; track d.feature) {
-            <p class="sb-line" [attr.data-feature]="d.feature">
-              <i class="las la-exclamation-triangle" aria-hidden="true"></i> {{ d.message_key | translate }}
-            </p>
-          }
+        <div class="notice" data-tone="warning" role="status" data-status-banner>
+          <i [class]="s.read_only ? 'las la-lock' : 'las la-exclamation-triangle'" aria-hidden="true"></i>
+          <div>
+            @if (s.read_only) { <p data-read-only><strong>{{ 'systemStatus.readOnly' | translate }}</strong></p> }
+            @for (d of s.degraded; track d.feature) { <p [attr.data-feature]="d.feature">{{ d.message_key | translate }}</p> }
+          </div>
         </div>
       }
     }
   `,
-  styles: [`
-    .sb { display: flex; flex-direction: column; gap: 0.25rem; padding-block: 0.5rem; padding-inline: 1rem;
-      background: var(--color-warning-bg, var(--color-bg)); border-block-end: 1px solid var(--color-border);
-      font-size: 0.875rem; }
-    .sb-line { margin: 0; display: flex; align-items: center; gap: 0.5rem; }
-    .sb-strong { font-weight: 600; }
-    .sb-row { flex-direction: row; justify-content: space-between; align-items: center; }
-    .sb-dismiss { background: none; border: 0; cursor: pointer; color: inherit; padding-inline: 0.25rem; }
-  `],
+  styles: `p { margin: 0; }`,
 })
 export class StatusBannerComponent implements OnInit {
   private readonly sdk = inject(SdkService);

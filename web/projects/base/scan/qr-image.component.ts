@@ -20,7 +20,7 @@ import { renderCode } from './code-render';
   styles: [`
     :host { display: block; text-align: center; margin-block: 0.75rem; }
     /* A scanner needs dark on light, in the dark theme too. */
-    img { padding: 0.6rem; border-radius: 0.6rem; background: var(--color-qr-paper, #ffffff); }
+    img { padding: 0.6rem; border-radius: var(--radius); background: var(--color-qr-paper, var(--color-bg-alt)); }
   `],
 })
 export class QrImageComponent {

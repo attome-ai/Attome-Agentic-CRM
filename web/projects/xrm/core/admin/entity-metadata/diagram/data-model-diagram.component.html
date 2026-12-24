@@ -1,0 +1,119 @@
+<section class="page-stack">
+  <base-page-header [heading]="'dataModel.title' | translate" [lead]="'dataModel.subtitle' | translate">
+    @if (detail(); as type) {
+      <a class="btn" routerLink="/xrm/admin/entity" [queryParams]="{ id: type.id }"><i class="las la-list-alt" aria-hidden="true"></i>{{ 'recordTypes.open' | translate }}</a>
+    }
+    <base-menu [label]="'ui.moreActions' | translate" icon="las la-ellipsis-h" buttonClass="btn" testId="dm-more">
+      @if (detail()) {
+        <button type="button" role="menuitem" data-testid="dm-refactor" (click)="refactoring.set(true)"><i class="las la-code-branch" aria-hidden="true"></i>{{ 'dataModel.refactorOpen' | translate }}</button>
+      }
+      <button type="button" role="menuitem" data-testid="dm-draft" (click)="drafting.set(true)"><i class="las la-lightbulb" aria-hidden="true"></i>{{ 'dataModel.draftTitle' | translate }}</button>
+    </base-menu>
+  </base-page-header>
+
+  @if (error(); as message) {
+    <base-message kind="error" [text]="message" (retry)="load()" />
+  } @else if (!types()) {
+    <base-message kind="loading" [rows]="6" />
+  } @else {
+    <div class="with-list">
+      @if (screen.phone()) {
+        <xrm-type-picker [value]="centerName()" [label]="'dataModel.entity' | translate" testId="dm-entity" (chosen)="$event && pick($event.value)" />
+      } @else {
+        <nav class="card" [attr.aria-label]="'dataModel.entity' | translate">
+          <input type="search" class="search" data-testid="dm-find" [placeholder]="'recordTypes.search' | translate" [attr.aria-label]="'recordTypes.search' | translate" [value]="words()" (input)="words.set($any($event.target).value)" />
+          <ul class="pick-list" data-testid="dm-entity">
+            @for (type of found(); track type.id) {
+              <li><button type="button" [attr.aria-current]="type.logicalname === centerName() ? 'true' : null" (click)="pick(type.logicalname)">{{ type.name }}</button></li>
+            } @empty { <li class="muted">{{ 'ui.nothingFound' | translate }}</li> }
+          </ul>
+        </nav>
+      }
+
+      <div class="page-stack">
+        @if (detailError(); as message) {
+          <base-message kind="error" [text]="message" (retry)="read()" />
+        } @else if (diagram(); as d) {
+          <section class="card" [attr.aria-label]="'dataModel.diagramLabel' | translate">
+            <div class="section-header">
+              <h2>{{ center()!.name }}</h2>
+              <span class="muted">{{ 'dataModel.counts' | translate: { fields: format.number(fields().length), links: format.number(links().length) } }}</span>
+              @if (everything()) { <button type="button" class="btn btn-sm" (click)="everything.set(false)">{{ 'ui.less' | translate }}</button> }
+            </div>
+            <div class="dm-map">
+              <svg data-testid="dm-svg" [attr.viewBox]="'0 0 ' + d.width + ' ' + d.height" role="group" [attr.aria-label]="'dataModel.diagramLabel' | translate">
+                @for (edge of d.edges; track $index) {
+                  <path class="dm-edge" [attr.data-kind]="edge.kind" [attr.d]="edge.path"><title>{{ edge.label }}</title></path>
+                }
+                @for (node of d.nodes; track node.key) {
+                  <g class="dm-node" data-testid="dm-node" [attr.data-role]="node.role" [attr.data-name]="node.logicalname" [attr.data-x]="node.x"
+                     [attr.tabindex]="node.role === 'center' ? null : 0" [attr.role]="node.role === 'center' ? null : 'button'"
+                     (click)="open(node)" (keydown.enter)="open(node)" (keydown.space)="$event.preventDefault(); open(node)">
+                    @let label = node.more ? ('dataModel.more' | translate: { n: format.number(node.more) }) : node.label;
+                    <title>{{ label }}</title>
+                    <rect [attr.x]="node.x - box.width / 2" [attr.y]="node.y - box.height / 2" [attr.width]="box.width" [attr.height]="box.height" rx="8" />
+                    <text [attr.x]="node.x" [attr.y]="node.y">{{ short(label) }}</text>
+                  </g>
+                }
+              </svg>
+            </div>
+            @if (extended()) { <p class="hint">{{ 'dataModel.dashed' | translate }}</p> }
+          </section>
+
+          <div role="tablist" [attr.aria-label]="'recordType.parts' | translate">
+            @for (one of parts; track one) {
+              <button type="button" role="tab" [id]="'model-tab-' + one" aria-controls="model-panel" [attr.data-tab]="one" [attr.aria-selected]="part() === one" (click)="part.set(one)">
+                {{ 'dataModel.tabs.' + one | translate }}
+                @if (one !== 'uses') { <span class="count">{{ format.number(one === 'fields' ? fields().length : links().length) }}</span> }
+              </button>
+            }
+          </div>
+
+          <div role="tabpanel" id="model-panel" [attr.aria-labelledby]="'model-tab-' + part()">
+            @switch (part()) {
+              @case ('fields') {
+                <base-data-table [columns]="columns()" [rows]="detail() ? fields() : null" [label]="'dataModel.tabs.fields' | translate" testId="dm-fields" [pageSize]="100"
+                                 [searchLabel]="'recordType.fields.search' | translate" [emptyHeading]="'recordType.fields.none' | translate" [emptyText]="'recordType.fields.noneText' | translate">
+                  <ng-template [baseCell]="fields()" column="sensitivity" let-field>
+                    <span class="badge" [attr.data-tone]="toneOf(field)">{{ sensitivityOf(field) }}</span>
+                  </ng-template>
+                  <ng-template [baseRowActions]="fields()" let-field>
+                    <base-menu [label]="'fieldChange.editor.actions' | translate: { field: field.name }" icon="las la-ellipsis-h" iconOnly buttonClass="icon-btn">
+                      <p class="menu-title">{{ 'dataModel.before' | translate }}</p>
+                      @for (change of changes; track change) {
+                        <button type="button" role="menuitem" [attr.data-testid]="'dm-uses-' + change" (click)="check(field, change)">{{ changeKey(change) | translate }}</button>
+                      }
+                      <hr role="separator" />
+                      <a role="menuitem" routerLink="/xrm/admin/entity" [queryParams]="{ id: detail()!.id }"><i class="las la-pen" aria-hidden="true"></i>{{ 'dataModel.changeField' | translate }}</a>
+                    </base-menu>
+                  </ng-template>
+                </base-data-table>
+              }
+              @case ('links') {
+                <base-data-table [columns]="linkColumns()" [rows]="detail() ? links() : null" [label]="'dataModel.tabs.links' | translate" testId="dm-links" [pageSize]="100"
+                                 [emptyHeading]="'dataModel.noLinks' | translate" [emptyText]="'dataModel.noLinksText' | translate">
+                  <ng-template [baseRowActions]="links()" let-link>
+                    @if (link.entity !== centerName()) { <button type="button" class="btn btn-sm" (click)="pick(link.entity)">{{ 'dataModel.show' | translate }}</button> }
+                  </ng-template>
+                </base-data-table>
+              }
+              @case ('uses') {
+                <div class="card"><xrm-lineage-impact [entity]="centerName()!" change="delete" /></div>
+              }
+            }
+          </div>
+        }
+      </div>
+    </div>
+  }
+</section>
+
+@if (checking(); as asked) {
+  <base-modal side [open]="true" [heading]="'dataModel.usesTitle' | translate: { target: asked.field.name }" [lead]="changeKey(asked.change) | translate" testId="dm-uses" (closed)="checking.set(null)">
+    <xrm-lineage-impact [entity]="centerName()!" [attribute]="asked.field.logicalname" [change]="asked.change" />
+  </base-modal>
+}
+@if (refactoring() && detail()) {
+  <xrm-refactor-dialog [entityId]="detail()!.id" [entity]="detail()!.logicalname" [name]="center()!.name" [fields]="fields()" (closed)="refactoring.set(false)" />
+}
+@if (drafting()) { <xrm-draft-review (closed)="drafting.set(false); $event && load()" /> }

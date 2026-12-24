@@ -2,7 +2,8 @@ import {
   ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { StatusComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import { MasterDataService, type MasterSystemId } from '@attome/xrm/core/admin/data';
 
@@ -15,17 +16,17 @@ import { MasterDataService, type MasterSystemId } from '@attome/xrm/core/admin/d
   selector: 'xrm-master-contributions',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, TranslatePipe],
+  imports: [MomentPipe, StatusComponent, TranslatePipe],
   styleUrl: './master-data.css',
   template: `
     @if (error(); as e) {
-      <p class="md-error" role="alert" data-testid="contributions-error">{{ e }}</p>
+      <p class="notice" data-tone="danger" role="alert" data-testid="contributions-error"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ e }}</p>
     }
     @if (notice(); as n) {
       <p class="md-notice" role="status" data-testid="contributions-notice">{{ n }}</p>
     }
     @if (items().length === 0 && !loading()) {
-      <p class="md-hint">{{ 'masterData.contributions.empty' | translate }}</p>
+      <p class="muted">{{ 'masterData.contributions.empty' | translate }}</p>
     } @else {
       <ul class="md-list">
         @for (c of items(); track c.contribution_id) {
@@ -34,10 +35,10 @@ import { MasterDataService, type MasterSystemId } from '@attome/xrm/core/admin/d
               <strong>{{ c.source_system }}</strong>
               <span class="md-mono" dir="ltr">{{ c.external_id }}</span>
             </span>
-            <span [class]="'md-badge md-badge--' + c.status">{{ 'masterData.status.' + c.status | translate }}</span>
-            <time class="md-item__date" [attr.datetime]="c.received_at">{{ c.received_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}</time>
+            <base-status [state]="c.status" />
+            <time class="md-item__date" [attr.datetime]="c.received_at">{{ c.received_at | moment }}</time>
             @if (c.status === 'attached') {
-              <button type="button" class="btn btn-secondary btn-sm" data-testid="contribution-detach"
+              <button type="button" class="btn btn-sm" data-testid="contribution-detach"
                       [disabled]="busy() === c.contribution_id" (click)="detach(c)">
                 {{ 'masterData.contributions.detach' | translate }}
               </button>

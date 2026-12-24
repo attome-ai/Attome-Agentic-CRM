@@ -6,8 +6,10 @@ import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { NavigationEnd, Router } from '@angular/router';
 import { Observable, filter, map, of, switchMap } from 'rxjs';
-import { TranslatePipe } from '@attome/base';
+import { LangService, TranslatePipe } from '@attome/base';
 import type { ApiError } from '@attome/base';
+import { SpeechService } from '@attome/base/native';
+import { actionWords } from '@attome/xrm/core/shipped-names';
 import { ChatMessageComponent } from '../chat-message/chat-message.component';
 import { ConfirmCardComponent } from '../confirm-card/confirm-card.component';
 import type { ConfirmCardResult } from '../confirm-card/confirm-card.component';
@@ -62,6 +64,9 @@ export class CopilotPanelComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly eventSource = inject(CHAT_EVENT_SOURCE);
+  private readonly speech = inject(SpeechService);
+  private readonly lang = inject(LangService);
+  protected readonly actionWords = actionWords;
 
   readonly closed = output<void>();
   private readonly composer = viewChild<ElementRef<HTMLTextAreaElement>>('composer');
@@ -144,6 +149,21 @@ export class CopilotPanelComponent implements OnInit {
     }
   }
 
+  /** B17-T10: whether this device can turn speech into text. */
+  readonly canSpeak = this.speech.available();
+  readonly listening = signal(false);
+
+  /** B17-T10: writes what the person says into the box, to correct before sending. */
+  async speak(): Promise<void> {
+    if (this.listening()) return;
+    this.listening.set(true);
+    const heard = await this.speech.listen(this.lang.current());
+    this.listening.set(false);
+    if (!heard) return;
+    this.draft.update(text => (text.trim() ? `${text.trimEnd()} ${heard}` : heard));
+    this.composer()?.nativeElement.focus();
+  }
+
   ngOnInit(): void {
     this.destroyRef.onDestroy(() => {
       this.closeStream();
@@ -194,7 +214,7 @@ export class CopilotPanelComponent implements OnInit {
       },
       error: (e: ApiError) => {
         this.flowSaving.set(false);
-        this.errorText.set(e.message);
+        this.errorText.set(this.lang.errorText(e));
       },
     });
   }
@@ -454,7 +474,7 @@ export class CopilotPanelComponent implements OnInit {
         this.errorKey.set('aiChat.error.unavailable');
         return;
       default:
-        this.errorText.set(err.message);
+        this.errorText.set(this.lang.errorText(err));
     }
   }
 }

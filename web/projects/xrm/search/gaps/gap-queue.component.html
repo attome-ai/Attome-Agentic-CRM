@@ -1,11 +1,5 @@
-<section class="gap-page">
-  <header class="gap-header">
-    <div>
-      <h1>{{ 'pages.knowledgeGapQueue' | translate }}</h1>
-      <p class="gap-sub">
-        {{ 'pages.topicsTheAssistantCouldNotAnswer' | translate }}
-      </p>
-    </div>
+<section class="page-stack gap-page">
+  <base-page-header [heading]="'pages.knowledgeGapQueue' | translate" [lead]="'pages.topicsTheAssistantCouldNotAnswer' | translate">
     <div class="gap-filters" role="tablist" [attr.aria-label]="'pages.gapStatus' | translate">
       @for (option of filters; track option.id) {
         <button
@@ -17,18 +11,16 @@
         >{{ option.label | translate }}</button>
       }
     </div>
-  </header>
+  </base-page-header>
 
   @if (error(); as message) {
-    <div class="gap-error" role="alert">{{ message }}</div>
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
   }
 
   @if (loading()) {
-    <div class="gap-empty">{{ 'formPages.loading' | translate }}</div>
+    <base-message kind="loading" />
   } @else if (topics().length === 0) {
-    <div class="gap-empty">
-      {{ 'pages.nothingInThisQueueThatIs' | translate }}
-    </div>
+    <base-message kind="empty" [heading]="'pages.nothingInThisQueueThatIs' | translate" />
   } @else {
     <p class="gap-count-line">{{ 'pages.topicS' | translate: { total: total() } }}</p>
     <table class="gap-table">
@@ -45,9 +37,9 @@
         @for (topic of topics(); track topic.id) {
           <tr>
             <td class="gap-phrase">{{ topic.normalized_phrase }}</td>
-            <td>{{ topic.last_seen_at | date: 'mediumDate' }}</td>
+            <td>{{ topic.last_seen_at | day }}</td>
             <td class="gap-num">{{ topic.hit_count }}</td>
-            <td><span class="gap-pill gap-pill-{{ topic.status }}">{{ ('formPages.states.' + topic.status) | translate }}</span></td>
+            <td><base-status [state]="topic.status" [label]="('formPages.states.' + topic.status) | translate" /></td>
             <td class="gap-actions">
               @if (topic.status !== 'addressed') {
                 <button type="button" [disabled]="busy() === topic.id" (click)="openAddressedPicker(topic)">

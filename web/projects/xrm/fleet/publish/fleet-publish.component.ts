@@ -5,6 +5,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import { FleetService } from '../data/fleet.service';
 import { fleetErrorText } from '../data/fleet-error-text';
@@ -43,8 +44,8 @@ export function previewWaves(deployments: readonly DeploymentView[]): PlannedWav
   selector: 'attome-fleet-publish',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
-  styleUrls: ['../../styles/admin-page.css', '../fleet.css', './fleet-publish.component.css'],
+  imports: [MessageComponent, TranslatePipe],
+  styleUrls: ['../fleet.css', './fleet-publish.component.css'],
   templateUrl: './fleet-publish.component.html',
 })
 export class FleetPublishComponent implements OnInit {

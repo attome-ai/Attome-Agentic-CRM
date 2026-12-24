@@ -1,5 +1,8 @@
-import { ChangeDetectionStrategy, Component, OnChanges, computed, inject, input, signal } from '@angular/core';
-import { ApiError, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { ApiError, LangService, LocalFormat, TranslatePipe, addDays, weekStart } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
+
 import { GanttView, ProjectService } from '../../services/project.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -100,118 +103,145 @@ export function layoutGantt(view: GanttView): GanttLayout {
   return { origin, days: (end - origin) / DAY_MS + 1, bars, links };
 }
 
+/** One line across the chart and what stands above it. */
+export interface GanttMark {
+  /** How far along the chart, in percent. */
+  at: number;
+  /** The day it stands for (`YYYY-MM-DD`). */
+  day: string;
+}
+
+/** Up to this many days the chart is marked by weeks, a longer one by months. */
+const WEEKS_UNTIL = 98;
+
+/** The weeks (from Sunday) or months that begin within the chart. */
+export function ganttMarks(origin: number, days: number): GanttMark[] {
+  if (!days) return [];
+  const first = new Date(origin).toISOString().slice(0, 10);
+  const last = addDays(first, days - 1);
+  const marks: GanttMark[] = [];
+  const place = (day: string) => ((Date.parse(day) - origin) / DAY_MS / days) * 100;
+  let day = days <= WEEKS_UNTIL ? weekStart(first) : `${first.slice(0, 7)}-01`;
+  while (day <= last) {
+    if (day >= first) marks.push({ at: place(day), day });
+    day = days <= WEEKS_UNTIL ? addDays(day, 7) : `${addDays(day, 32).slice(0, 7)}-01`;
+  }
+  return marks;
+}
+
 /**
- * V1-T1: the project Gantt chart — bars over a day scale, the critical
- * path marked, the latest baseline as a thin bar under each item and the
- * dependencies as links. The time scale reads left to right in both
- * languages, as printed plans do.
+ * V1-T1: a project's dated work items over time: a bar each, the critical path
+ * in red, the kept plan as a thin line under its bar, and what waits for what
+ * as lines between them. It reads from the start of the line in both languages.
  */
 @Component({
   selector: 'attome-project-gantt',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
-  styles: `
-    :host { display: block; }
-    .gantt-state { margin: 0; padding-block: 16px; padding-inline: 20px; font-size: 13px;
-                   color: var(--color-text-secondary, #94a3b8); }
-    .gantt-legend { display: flex; gap: 16px; padding-block: 8px; padding-inline: 20px; font-size: 12px;
-                    color: var(--color-text-secondary, #94a3b8); }
-    .gantt-key { display: inline-block; inline-size: 14px; block-size: 8px; border-radius: 2px;
-                 margin-inline-end: 6px; vertical-align: middle; }
-    .gantt-key-planned { background: var(--color-accent, #8b5cf6); }
-    .gantt-key-critical { background: var(--color-danger, #ef4444); }
-    .gantt-key-baseline { background: var(--color-text-secondary, #94a3b8); block-size: 3px; }
-    .gantt-scroll { overflow-x: auto; }
-    .gantt-name { font-size: 12px; fill: var(--color-text-primary, #e5eefc); }
-    .gantt-bar { fill: var(--color-accent, #8b5cf6); }
-    .gantt-bar-critical { fill: var(--color-danger, #ef4444); }
-    .gantt-baseline { fill: var(--color-text-secondary, #94a3b8); }
-    .gantt-link { stroke: var(--color-text-secondary, #94a3b8); stroke-width: 1; fill: none; }
-    .gantt-link-critical { stroke: var(--color-danger, #ef4444); }
-    .gantt-grid { stroke: var(--color-border, #24324d); stroke-width: 1; }
-  `,
+  imports: [MessageComponent, RouterLink, TranslatePipe],
+  styleUrl: './project-gantt.component.css',
   template: `
-    @if (loading()) {
-      <p class="gantt-state">{{ 'projectGantt.loading' | translate }}</p>
-    } @else if (error()) {
-      <p class="gantt-state">{{ error() }}</p>
-    } @else if (layout().bars.length === 0) {
-      <p class="gantt-state" data-gantt-empty>{{ 'projectGantt.empty' | translate }}</p>
+    @if (error()) {
+      <base-message kind="error" [text]="error()" (retry)="load()" />
+    } @else if (!view()) {
+      <base-message kind="loading" [rows]="4" />
+    } @else if (!layout().bars.length) {
+      <base-message kind="empty" icon="las la-calendar" [heading]="'projectGantt.empty' | translate" [text]="'projectGantt.emptyText' | translate" data-gantt-empty />
     } @else {
-      <div class="gantt-legend">
-        <span><span class="gantt-key gantt-key-planned"></span>{{ 'projectGantt.planned' | translate }}</span>
-        <span><span class="gantt-key gantt-key-critical"></span>{{ 'projectGantt.critical' | translate }}</span>
-        <span><span class="gantt-key gantt-key-baseline"></span>{{ baselineLabel() | translate }}</span>
-      </div>
-      <div class="gantt-scroll" dir="ltr">
-        <svg [attr.width]="width()" [attr.height]="height()" role="img"
-             [attr.aria-label]="'projectGantt.title' | translate" data-gantt>
+      <div class="plan" data-gantt [style.--rows]="layout().bars.length" [style.--chart]="chartWidth()" role="group" [attr.aria-label]="'projectGantt.title' | translate">
+        <div class="plan-row plan-axis">
+          <span class="plan-name"></span>
+          <div class="plan-track">
+            @for (mark of marks(); track mark.day) { <span class="mark-name" [style.inset-inline-start.%]="mark.at">{{ markName(mark) }}</span> }
+          </div>
+        </div>
+        <div class="rows">
           @for (bar of layout().bars; track bar.id) {
-            <line class="gantt-grid" x1="0" [attr.y1]="rowY(bar.row) + rowHeight" [attr.x2]="width()"
-                  [attr.y2]="rowY(bar.row) + rowHeight" />
-            <text class="gantt-name" x="8" [attr.y]="rowY(bar.row) + 18">{{ bar.name }}</text>
-            @if (bar.baselineStart !== null) {
-              <rect class="gantt-baseline" [attr.x]="dayX(bar.baselineStart)" [attr.y]="rowY(bar.row) + 24"
-                    [attr.width]="span(bar.baselineLength ?? 0)" height="3" />
-            }
-            <rect [class]="bar.critical ? 'gantt-bar gantt-bar-critical' : 'gantt-bar'"
-                  [attr.x]="dayX(bar.start)" [attr.y]="rowY(bar.row) + 8" [attr.width]="span(bar.length)"
-                  height="14" rx="3" [attr.data-gantt-bar]="bar.id" />
+            <div class="plan-row">
+              <span class="plan-name"><a class="cell-link" routerLink="/xrm/entity/project_work_item/form" [queryParams]="{ id: bar.id }" [title]="bar.name">{{ bar.name }}</a></span>
+              <div class="plan-track">
+                @if (bar.baselineStart !== null) {
+                  <span class="kept" [style.inset-inline-start.%]="share(bar.baselineStart)" [style.inline-size.%]="share(bar.baselineLength ?? 0)"></span>
+                }
+                <a class="bar" routerLink="/xrm/entity/project_work_item/form" [queryParams]="{ id: bar.id }" [attr.data-gantt-bar]="bar.id"
+                   [attr.data-critical]="bar.critical || null" [attr.data-milestone]="bar.milestone || null" [title]="told(bar)" [attr.aria-label]="told(bar)"
+                   [style.inset-inline-start.%]="share(bar.start)" [style.inline-size.%]="share(bar.length)"></a>
+              </div>
+            </div>
           }
-          @for (link of layout().links; track $index) {
-            <path [class]="link.critical ? 'gantt-link gantt-link-critical' : 'gantt-link'"
-                  [attr.d]="linkPath(link.fromRow, link.fromDay, link.toRow, link.toDay)" />
-          }
-        </svg>
+          <div class="over" aria-hidden="true">
+            @for (mark of marks(); track mark.day) { <span class="mark" [style.inset-inline-start.%]="mark.at"></span> }
+            @if (now(); as at) { <span class="plan-now" [style.inset-inline-start.%]="at"></span> }
+            <svg class="flip-rtl" preserveAspectRatio="none" [attr.viewBox]="'0 0 ' + layout().days + ' ' + layout().bars.length">
+              @for (link of layout().links; track $index) {
+                <path [attr.data-critical]="link.critical || null" [attr.d]="linkPath(link)" />
+              }
+            </svg>
+          </div>
+        </div>
       </div>
+      <p class="legend">
+        <span><i data-kind="planned"></i>{{ 'projectGantt.planned' | translate }}</span>
+        <span><i data-kind="critical"></i>{{ 'projectGantt.critical' | translate }}</span>
+        @if (view()?.baseline; as plan) { <span><i data-kind="kept"></i>{{ 'projectGantt.kept' | translate: { name: plan.label || format.day(plan.captured_at) } }}</span> }
+      </p>
     }
   `,
 })
-export class ProjectGanttComponent implements OnChanges {
+export class ProjectGanttComponent {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(ProjectService);
+  protected readonly format = inject(LocalFormat);
 
   readonly projectId = input.required<string>();
 
-  readonly loading = signal(true);
-  readonly error = signal<string | null>(null);
-  private readonly view = signal<GanttView | null>(null);
-
-  readonly dayWidth = 24;
-  readonly rowHeight = 32;
-  readonly labelWidth = 220;
+  readonly error = signal('');
+  readonly view = signal<GanttView | null>(null);
 
   readonly layout = computed(() => {
     const v = this.view();
     return v ? layoutGantt(v) : { origin: 0, days: 0, bars: [], links: [] };
   });
-  readonly width = computed(() => this.labelWidth + Math.max(this.layout().days, 1) * this.dayWidth + 16);
-  readonly height = computed(() => this.layout().bars.length * this.rowHeight + 8);
-  readonly baselineLabel = computed(() =>
-    this.view()?.baseline ? 'projectGantt.baseline' : 'projectGantt.noBaseline');
+  protected readonly marks = computed(() => ganttMarks(this.layout().origin, this.layout().days));
+  /** Wide enough to tell the days of a short project apart, and no wider than a year needs. */
+  protected readonly chartWidth = computed(() => `${Math.min(Math.max(this.layout().days * 0.9, 40), 160)}rem`);
+  /** Where today is, while the project runs. */
+  protected readonly now = computed(() => {
+    const { origin, days } = this.layout();
+    const at = (Date.parse(this.format.today()) - origin) / DAY_MS;
+    return at > 0 && at < days ? (at / days) * 100 : null;
+  });
 
-  ngOnChanges(): void {
-    this.loading.set(true);
-    this.error.set(null);
-    this.svc.getGantt(this.projectId()).subscribe({
-      next: v => { this.view.set(v); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+  constructor() {
+    effect(() => {
+      this.projectId();
+      untracked(() => this.load());
     });
   }
 
-  rowY(row: number): number { return row * this.rowHeight; }
+  load(): void {
+    this.error.set('');
+    this.svc.getGantt(this.projectId()).subscribe({
+      next: v => this.view.set(v),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
+    });
+  }
 
-  dayX(days: number): number { return this.labelWidth + days * this.dayWidth; }
+  protected share(days: number): number { return (days / this.layout().days) * 100; }
 
-  /** A bar's width; a milestone keeps a visible sliver. */
-  span(days: number): number { return Math.max(days * this.dayWidth, 4); }
+  protected markName(mark: GanttMark): string {
+    return this.layout().days <= WEEKS_UNTIL ? this.format.shortDay(mark.day) : this.format.month(mark.day);
+  }
 
-  linkPath(fromRow: number, fromDay: number, toRow: number, toDay: number): string {
-    const x1 = this.dayX(fromDay);
-    const y1 = this.rowY(fromRow) + 15;
-    const x2 = this.dayX(toDay);
-    const y2 = this.rowY(toRow) + 15;
-    const mid = x1 + 8;
-    return `M ${x1} ${y1} H ${mid} V ${y2} H ${x2}`;
+  /** "Design, 1 – 4 Mar 2027". */
+  protected told(bar: GanttBar): string {
+    const first = new Date(this.layout().origin + bar.start * DAY_MS).toISOString().slice(0, 10);
+    const when = bar.length ? this.format.days(first, addDays(first, bar.length)) : this.format.day(first);
+    return this.format.list([bar.name, when, ...(bar.critical ? [this.lang.translate('projectGantt.critical')] : [])]);
+  }
+
+  /** From the end of what comes first, down (or up) to what waits for it; in days across and rows down. */
+  protected linkPath(link: GanttLink): string {
+    return `M ${link.fromDay} ${link.fromRow + 0.5} V ${link.toRow + 0.5} H ${link.toDay}`;
   }
 }

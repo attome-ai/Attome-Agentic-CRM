@@ -68,18 +68,69 @@ describe('authInterceptor (P-session-refresh-hardening, D-129)', () => {
     expect(navigateSpy).not.toHaveBeenCalled();
   });
 
-  it('leaves a portal keyword path 401 to the page: no refresh, no navigation', async () => {
-    setUp();
-    let error: unknown;
-    http.get(`${BASE}/acme/api/v1/records/forum_thread`).subscribe({ error: err => { error = err; } });
-    await tick();
-    httpMock
-      .expectOne(`${BASE}/acme/api/v1/records/forum_thread`)
-      .flush({ error: 'unauthorized' }, { status: 401, statusText: 'Unauthorized' });
-    await tick();
-    httpMock.expectNone(`${BASE}/api/v1/auth/refresh`);
-    expect((error as { status: number }).status).toBe(401);
-    expect(navigateSpy).not.toHaveBeenCalled();
+  describe('a web portal (its own session)', () => {
+    const LIST = `${BASE}/acme/api/v1/records/forum_thread`;
+    const RENEW = `${BASE}/acme/api/v1/auth/refresh`;
+    const signedOut = { status: 401, statusText: 'Unauthorized' };
+
+    /** Asks and answers "signed out". */
+    async function refusedOnce(ask: () => { subscribe(to: object): unknown }, url: string) {
+      const seen: { value?: unknown; error?: { status: number } } = {};
+      ask().subscribe({ next: (value: unknown) => { seen.value = value; }, error: (e: { status: number }) => { seen.error = e; } });
+      await tick();
+      httpMock.expectOne(url).flush({ error: 'unauthorized' }, signedOut);
+      await tick();
+      return seen;
+    }
+
+    // regression: a portal's customer was signed out after ten minutes.
+    it('renews the portal\'s session once for all its requests, and asks again', async () => {
+      setUp();
+      const list = await refusedOnce(() => http.get(LIST), LIST);
+      const me = await refusedOnce(() => http.get(`${BASE}/acme/api/v1/me`), `${BASE}/acme/api/v1/me`);
+      httpMock.expectOne(RENEW).flush({ user_id: 'p-1' });
+      await tick();
+      httpMock.expectOne(LIST).flush({ items: [] });
+      httpMock.expectOne(`${BASE}/acme/api/v1/me`).flush({ id: 'p-1' });
+      httpMock.expectNone(`${BASE}/api/v1/auth/refresh`);
+      expect(list.value).toEqual({ items: [] });
+      expect(me.value).toEqual({ id: 'p-1' });
+    });
+
+    it('leaves the 401 to the page when the portal\'s session is over: no staff refresh, no navigation', async () => {
+      setUp();
+      const list = await refusedOnce(() => http.get(LIST), LIST);
+      httpMock.expectOne(RENEW).flush({ error: 'unauthorized' }, signedOut);
+      await tick();
+      httpMock.expectNone(`${BASE}/api/v1/auth/refresh`);
+      expect(list.error?.status).toBe(401);
+      expect(navigateSpy).not.toHaveBeenCalled();
+    });
+
+    it('does not take a busy server for a session that is over', async () => {
+      setUp();
+      const list = await refusedOnce(() => http.get(LIST), LIST);
+      httpMock.expectOne(RENEW).flush({ error: 'unavailable' }, { status: 503, statusText: 'Service Unavailable' });
+      await tick();
+      expect(list.error?.status).toBe(503);
+    });
+
+    it('does not send a write twice', async () => {
+      setUp();
+      const made = await refusedOnce(() => http.post(LIST, {}), LIST);
+      httpMock.expectOne(RENEW).flush({ user_id: 'p-1' });
+      await tick();
+      httpMock.expectNone(LIST);
+      expect(made.error?.status).toBe(401);
+    });
+
+    it('takes a wrong password at the portal\'s sign-in for what it is', async () => {
+      setUp();
+      const url = `${BASE}/acme/api/v1/auth/login`;
+      const signIn = await refusedOnce(() => http.post(url, {}), url);
+      httpMock.expectNone(RENEW);
+      expect(signIn.error?.status).toBe(401);
+    });
   });
 
   it('does not auto-retry a non-idempotent POST after refresh — surfaces the original 401', async () => {

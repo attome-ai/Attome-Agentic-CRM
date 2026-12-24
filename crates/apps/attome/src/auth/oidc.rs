@@ -271,7 +271,7 @@ pub(super) async fn oidc_login(
 /// so a redirect (not JSON) is the only response an IdP's redirect can
 /// consume. Bypass-listed, same reasoning as `/refresh`.
 ///
-/// P2.8 step 5: any failure also redirects (to `{frontend_url}/login?oidc_error=1`)
+/// P2.8 step 5: any failure also redirects (to `{frontend_url}/xrm/login?oidc_error=1`)
 /// rather than returning the raw `AppError` JSON body — a JSON blob mid IdP-redirect
 /// isn't actionable for a browser user, and the `AppError` detail (e.g. exactly which
 /// claim/state check failed) isn't for the client anyway (see §6). The real reason is
@@ -370,7 +370,8 @@ fn oidc_error_redirect(state: &AppState, error: AppError) -> Response {
         AppError::RequestRejected("mfa_required") => "mfa_required",
         _ => "oidc_error",
     };
-    let location = format!("{}/login?{reason}=1", state.config.frontend_url());
+    // The web app's sign-in page, which says what went wrong.
+    let location = format!("{}/xrm/login?{reason}=1", state.config.frontend_url());
     (StatusCode::FOUND, [(header::LOCATION, location)]).into_response()
 }
 

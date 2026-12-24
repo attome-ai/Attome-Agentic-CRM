@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } 
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 
 import {
   CreateOidcProviderBody, OidcDomainItem, OidcGroupMappingItem, OidcPresetItem, OidcProviderHealthItem,
@@ -120,8 +121,7 @@ export function bodyOf(draft: OidcDraft, creating: boolean): { body: Record<stri
   selector: 'xrm-oidc-provider-form',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe],
-  styleUrls: ['../../styles/admin-page.css'],
+  imports: [FormsModule, MessageComponent, TranslatePipe],
   templateUrl: './oidc-provider-form.component.html',
 })
 export class OidcProviderFormComponent implements OnInit {

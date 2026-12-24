@@ -1,13 +1,15 @@
 import { Component, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
 import { EMPTY, of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ATTOME_CONFIG, LangService, SdkService } from '@attome/base';
+import { ATTOME_CONFIG, SdkService } from '@attome/base';
 import type { EntitySchema } from '@attome/xrm';
+import { MenuService } from '@attome/xrm/core/admin/data';
 import { EntityService, RecordTabPanelsComponent, XrmBaseFormComponent } from '@attome/xrm/core/entity';
 import type { XrmFormTabDef } from '@attome/xrm/core/entity';
+import { RecordNames } from '@attome/xrm/core/shipped-names';
 
+import { pageProviders } from '../../../testing/page-providers';
 import { PlanFormComponent } from './plan-form.component';
 import type { FormPlanShape } from './plan';
 import { sdkFromApi } from '../../../testing/sdk-from-api';
@@ -64,6 +66,7 @@ describe('PlanFormComponent (A12-T5)', () => {
     TestBed.configureTestingModule({
       imports: [PlanFormComponent],
       providers: [
+        ...pageProviders({}),
         {
           provide: EntityService,
           useValue: {
@@ -73,9 +76,9 @@ describe('PlanFormComponent (A12-T5)', () => {
           },
         },
         { provide: SdkService, useValue: sdkFromApi({ get, post, put: vi.fn().mockReturnValue(EMPTY), patch: vi.fn().mockReturnValue(EMPTY), delete: vi.fn().mockReturnValue(EMPTY) }) },
-        { provide: Router, useValue: { navigate: vi.fn(), parseUrl: () => ({ queryParamMap: { get: () => null } }), url: '/' } },
         { provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } },
-        { provide: LangService, useValue: { translate: (key: string) => key, current: () => 'en' } },
+        { provide: MenuService, useValue: { listName: (entity: string) => (entity === 'quote_line' ? 'Quote lines' : null) } },
+        { provide: RecordNames, useValue: { type: (entity: string) => ({ name: `type ${entity}`, given_name: entity }) } },
       ],
     });
     TestBed.overrideComponent(XrmBaseFormComponent, {
@@ -113,6 +116,21 @@ describe('PlanFormComponent (A12-T5)', () => {
     expect(titles).toEqual(['xrmForm.tabs.details', 'Notes']);
     expect(html.querySelectorAll('attome-field-input').length).toBe(3);
     expect(html.querySelector('.xf-grid-2')).not.toBeNull();
+  });
+
+  // regression: a list placed on a form never showed on the record.
+  it('draws the lists under a section by their names, and asks to save a new record first', async () => {
+    const lists: FormPlanShape = { ...PLAN, sections: [
+      { label: 'Lines', fields: [], related: [
+        { entity: 'quote_line', via: 'quote_ref' }, { entity: 'task', via: 'deal_ref' }, { entity: 'task', via: 'parent_ref', label: 'Follow-up' },
+      ] },
+    ] };
+    get.mockImplementation((path: string) => (path.endsWith('/plan') ? of(lists) : EMPTY));
+    const { html } = await render(null);
+    const names = [...html.querySelectorAll('xrm-plan-related h3')].map(h => h.textContent?.trim());
+    expect(names).toEqual(['Quote lines', 'type task', 'Follow-up']);
+    expect(html.querySelector('xrm-plan-related p')?.textContent).toContain('xrmForm.saveBeforeList');
+    expect(html.querySelector('xrm-related-grid')).toBeNull();
   });
 
   it('opens the details tab first and keeps the platform record tabs', async () => {

@@ -44,10 +44,10 @@ describe('ImpersonationBannerComponent', () => {
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
     const banner = el.querySelector('[data-impersonation-banner]');
-    expect(banner?.classList.contains('ib-act')).toBe(true);
+    expect(banner?.getAttribute('data-tone')).toBe('danger');
     expect(banner?.textContent).toContain('impersonation.acting');
     expect(fixture.componentInstance.minutesLeft()).toBe(10);
-    (el.querySelector('.ib-end') as HTMLButtonElement).click();
+    el.querySelector('button')!.click();
     expect(end).toHaveBeenCalled();
     fixture.detectChanges();
     expect(el.querySelector('[data-impersonation-banner]')).toBeNull();

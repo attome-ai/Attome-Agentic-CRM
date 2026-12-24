@@ -13,28 +13,19 @@ import { ImpersonationService, TranslatePipe } from '@attome/base';
   imports: [TranslatePipe],
   template: `
     @if (session(); as s) {
-      <div class="ib" [class.ib-act]="s.mode === 'act'" role="alert" data-impersonation-banner>
+      <div class="notice" [attr.data-tone]="s.mode === 'act' ? 'danger' : 'info'" role="alert" data-impersonation-banner>
         <i class="las la-user-secret" aria-hidden="true"></i>
-        <p class="ib-text">
+        <p>
           {{ (s.mode === 'act' ? 'impersonation.acting' : 'impersonation.viewing')
              | translate: { name: s.subject_label || s.subject_id } }}
-          <span class="ib-left">{{ 'impersonation.minutesLeft' | translate: { count: minutesLeft() } }}</span>
+          <span class="nowrap">{{ 'impersonation.minutesLeft' | translate: { count: minutesLeft() } }}</span>
         </p>
-        <button type="button" class="ib-end" (click)="end()" [disabled]="ending()">
+        <button type="button" class="btn btn-sm" (click)="end()" [disabled]="ending()">
           {{ 'impersonation.end' | translate }}
         </button>
       </div>
     }
   `,
-  styles: [`
-    .ib { display: flex; align-items: center; gap: 0.75rem; padding-block: 0.5rem; padding-inline: 1rem;
-      background: var(--color-info-bg, var(--color-bg)); border-block-end: 2px solid var(--color-primary, #2563eb);
-      font-size: 0.875rem; }
-    .ib-act { background: var(--color-warning-bg, var(--color-bg)); border-block-end-color: var(--color-danger, #dc2626); }
-    .ib-text { margin: 0; flex: 1; }
-    .ib-left { margin-inline-start: 0.5rem; color: var(--color-text-secondary); }
-    .ib-end { margin-inline-start: auto; }
-  `],
 })
 export class ImpersonationBannerComponent {
   private readonly impersonation = inject(ImpersonationService);

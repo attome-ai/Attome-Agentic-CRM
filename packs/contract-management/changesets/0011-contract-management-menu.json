@@ -1,0 +1,139 @@
+{
+  "author": "packs",
+  "checksum": "sha256:28d73c1577aa0fb3a6663e4339c12698809c908cfa51856d2be27f0095b5b3d5",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: contracts are in Sales, with their obligations, clauses and amendments in Contract terms.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-36d0-71a7-89cf-d599bb469619",
+  "layer": "product",
+  "name": "contract-management-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 70,
+          "entity": null,
+          "icon": "las la-file-signature",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Sales",
+            "Contracts"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/contract/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Sales/Contracts"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 10,
+          "entity": null,
+          "icon": "las la-tasks",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Sales",
+            "Contract terms",
+            "Obligations"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/obligation/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Sales/Contract terms/Obligations"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 20,
+          "entity": null,
+          "icon": "las la-book",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Sales",
+            "Contract terms",
+            "Clause library"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/clause/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "path": "Sales/Contract terms/Clause library"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 30,
+          "entity": null,
+          "icon": "las la-edit",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Sales",
+            "Contract terms",
+            "Amendments"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/amendment/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "path": "Sales/Contract terms/Amendments"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 5,
+      "target": {
+        "path": "Contract Management"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "contract-management",
+  "seq": 11,
+  "title": "Pack: its pages in the new menu"
+}

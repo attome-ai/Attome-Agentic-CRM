@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { PageHeaderComponent } from '@attome/base/ui';
 import { EntityService } from '@attome/xrm/core/entity';
 
 /** One form field and the lead or contact attribute it fills. */
@@ -150,11 +151,13 @@ export function embedSnippet(
   selector: 'xrm-marketing-form-builder',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [PageHeaderComponent, TranslatePipe],
   template: `
-    <section class="fb" aria-labelledby="fb-title">
-      <h2 id="fb-title">{{ 'marketingForm.title' | translate }} <span class="fb-name">{{ name() }}</span></h2>
-      @if (error(); as message) { <p class="fb-error" role="alert">{{ message }}</p> }
+    <section class="page-stack fb" aria-labelledby="fb-title">
+      <base-page-header [heading]="'marketingForm.title' | translate">
+        <ng-container titleNote><span class="fb-name">{{ name() }}</span></ng-container>
+      </base-page-header>
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
 
       <fieldset class="fb-group">
         <legend>{{ 'marketingForm.fields' | translate }}</legend>
@@ -207,7 +210,7 @@ export function embedSnippet(
         @if (saved()) { <span role="status">{{ 'marketingForm.saved' | translate }}</span> }
       </div>
 
-      <h3>{{ 'marketingForm.embed' | translate }}</h3>
+      <h2>{{ 'marketingForm.embed' | translate }}</h2>
       <p class="fb-muted">{{ 'marketingForm.embedHelp' | translate }}</p>
       <textarea class="fb-snippet" readonly rows="14" dir="ltr" data-testid="fb-snippet"
         [attr.aria-label]="'marketingForm.embed' | translate" [value]="snippet()"></textarea>
@@ -216,16 +219,16 @@ export function embedSnippet(
     </section>
   `,
   styles: [`
-    .fb { display: flex; flex-direction: column; gap: var(--space-3, 12px); }
-    .fb-group { display: flex; flex-direction: column; gap: var(--space-2, 8px); border: 1px solid var(--color-border); padding: var(--space-3, 12px); }
-    .fb-group label { display: flex; flex-direction: column; gap: var(--space-1, 4px); }
+    .fb { display: flex; flex-direction: column; gap: 12px; }
+    .fb-group { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--color-border); padding: 12px; }
+    .fb-group label { display: flex; flex-direction: column; gap: 4px; }
     .fb-rows { border-collapse: collapse; inline-size: 100%; }
-    .fb-rows th, .fb-rows td { padding: var(--space-1, 4px); text-align: start; }
+    .fb-rows th, .fb-rows td { padding: 4px; text-align: start; }
     .fb-rows input { inline-size: 100%; }
     .fb-sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-    .fb-problems { color: var(--color-danger); margin: 0; padding-inline-start: var(--space-4, 16px); }
-    .fb-actions { display: flex; align-items: center; gap: var(--space-2, 8px); }
-    .fb-snippet { inline-size: 100%; font-family: var(--font-mono, monospace); }
+    .fb-problems { color: var(--color-danger); margin: 0; padding-inline-start: 16px; }
+    .fb-actions { display: flex; align-items: center; gap: 8px; }
+    .fb-snippet { inline-size: 100%; font-family: monospace; }
     .fb-muted { color: var(--color-text-secondary); margin: 0; }
     .fb-error { color: var(--color-danger); margin: 0; }
   `],
@@ -312,7 +315,7 @@ export class FormBuilderComponent {
       },
       error: (e: ApiError) => {
         this.saving.set(false);
-        this.error.set(e.message);
+        this.error.set(this.lang.errorText(e));
       },
     });
   }
@@ -336,7 +339,7 @@ export class FormBuilderComponent {
         this.published.set(d['is_published'] === true);
         this.rowVersion.set(r.row_version);
       },
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 }

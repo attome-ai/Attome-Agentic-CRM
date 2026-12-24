@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { SdkService } from '@attome/base';
+import type { OrderFulfilment } from '@attome/xrm/fulfilment';
 import { Observable } from 'rxjs';
 
 /** A product on sale, priced for the account (`attome_sales::commerce::CatalogueItem`). */
@@ -8,9 +9,10 @@ export interface CatalogueItem {
   name?: string | null;
   name_ar?: string | null;
   sku?: string | null;
+  /** One of it, without VAT. */
   price: string;
   currency: string;
-  /** F8-T10: the VAT on one and the price with it (absent before the API regeneration). */
+  /** F8-T10: the VAT on one and the price with it. */
   vat?: string;
   price_with_vat?: string;
   /** F8-T10: free stock at the shop's location; absent when not tracked. */
@@ -22,13 +24,25 @@ export interface CatalogueItem {
 
 export type StockBadge = 'in_stock' | 'low' | 'sold_out';
 
+/** What an order comes to with one way to ship, before offers. */
+export interface ShippedTotal {
+  /** The delivery itself, without VAT. */
+  shipping: string;
+  /** The VAT on the products and the delivery. */
+  vat: string;
+  total: string;
+}
+
 /** A way to ship (`attome_sales::shipping::ShippingOption`). */
 export interface ShippingOption {
   rate_id: string;
   zone: string;
   method: string;
   amount: string;
+  /** What cash on delivery adds. */
   cod_fee: string;
+  paid_online: ShippedTotal;
+  paid_on_delivery: ShippedTotal;
 }
 
 /** A started guest checkout: a code was texted to the phone. */
@@ -53,6 +67,9 @@ export interface GuestConfirm {
 /** The order a guest placed. */
 export interface GuestOrder {
   order_id: string;
+  /** What the buyer quotes when asking about it, where orders are numbered. */
+  order_number?: string | null;
+  currency?: string | null;
   subtotal: string;
   discount_total: string;
   shipping: string;
@@ -63,7 +80,9 @@ export interface GuestOrder {
 
 export interface CartLine {
   product_id: string;
+  /** No name, and no price, once it is off sale. */
   name?: string | null;
+  name_ar?: string | null;
   quantity: string;
   unit_price?: string | null;
   line_total?: string | null;
@@ -73,6 +92,7 @@ export interface Cart {
   cart_id?: string | null;
   currency: string;
   lines: CartLine[];
+  /** Without VAT. */
   total: string;
   can_check_out: boolean;
 }
@@ -92,16 +112,6 @@ export interface ShopOrder {
   currency?: string | null;
   grand_total?: string | null;
   ordered_on?: string | null;
-}
-
-/** An order's line as the where-is-my-order route answers it (F6-T15). */
-export interface OrderLine {
-  line_id: string;
-  ordered: number;
-  shipped: number;
-  delivered: number;
-  status?: string | null;
-  shipments: { shipment_id: string; carrier?: string | null; tracking_number?: string | null; status?: string | null }[];
 }
 
 /**
@@ -129,6 +139,7 @@ export class StoreService {
     return this.sdk.get<CatalogueItem[]>(`${this.base(keyword)}/shop/guest/catalogue`, { query });
   }
 
+  /** The ways to ship products that cost `total` without VAT, with what the order then comes to. */
   shipping(keyword: string, country: string, city: string, total: string): Observable<ShippingOption[]> {
     return this.sdk.get<ShippingOption[]>(`${this.base(keyword)}/shop/shipping`, {
       query: { country, city: city.trim() || undefined, total },
@@ -155,16 +166,16 @@ export class StoreService {
     });
   }
 
-  checkout(keyword: string): Observable<CheckedOut> {
-    return this.sdk.post<CheckedOut>(`${this.base(keyword)}/shop/cart/checkout`, { body: {} });
+  checkout(keyword: string, coupon = ''): Observable<CheckedOut> {
+    return this.sdk.post<CheckedOut>(`${this.base(keyword)}/shop/cart/checkout`, { body: {}, query: { coupon: coupon || undefined } });
   }
 
   orders(keyword: string): Observable<ShopOrder[]> {
     return this.sdk.get<ShopOrder[]>(`${this.base(keyword)}/shop/orders`);
   }
 
-  orderLines(keyword: string, order: string): Observable<{ order_id: string; lines: OrderLine[] }> {
-    return this.sdk.get<{ order_id: string; lines: OrderLine[] }>(
-      `${this.base(keyword)}/fulfilment/orders/${encodeURIComponent(order)}`);
+  /** How far one of the account's orders is (F6-T15). */
+  tracking(keyword: string, order: string): Observable<OrderFulfilment> {
+    return this.sdk.get<OrderFulfilment>(`${this.base(keyword)}/fulfilment/orders/${encodeURIComponent(order)}`);
   }
 }

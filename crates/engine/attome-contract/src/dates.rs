@@ -538,7 +538,7 @@ async fn notify(
         subject: Some(subject),
         body_html: None,
         body_text: Some(body),
-        route: Some(format!("/xrm/entity/obligation/{obligation}")),
+        route: Some(attome_core::links::record("obligation", obligation)),
         variables: std::collections::HashMap::new(),
         priority: priority.to_string(),
         escalate_after_minutes: None,

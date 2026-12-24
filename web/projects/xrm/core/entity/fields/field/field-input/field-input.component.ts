@@ -1,63 +1,45 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
-  ChangeDetectionStrategy, Component, ElementRef, OnDestroy, OnInit,
-  computed, inject, input, signal, viewChild,
+  ChangeDetectionStrategy, Component, ElementRef, OnDestroy, OnInit, computed, inject, input, signal, viewChild,
 } from '@angular/core';
-import {
-  AbstractControl, ControlContainer, FormGroup,
-  FormGroupDirective, ReactiveFormsModule,
-} from '@angular/forms';
+import { AbstractControl, ControlContainer, FormGroup, FormGroupDirective, ReactiveFormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
+import {
+  CurrencyService, HijriParts, LangService, LocalFormat, TranslatePipe, UserPreferencesService, fromHijri, hijriMonthName, toHijri,
+} from '@attome/base';
 import { NativeService } from '@attome/base/native';
 import { ScanService } from '@attome/base/scan';
-
+import { AmountComponent, ComboComponent, type ComboOption } from '@attome/base/ui';
 import {
-  amountStep, CurrencyService, HijriParts, LangService, TranslatePipe, UserPreferencesService,
-  fromHijri, hijriMonthName, toHijri,
-} from '@attome/base';
-import {
-  choiceText, dayOf, isDayField, ChoiceOptions, DateOptions, FieldSchema, FileOptions, FormulaOptions, LookupOptions, TextOptions,
+  choiceText, dayOf, isDayField, ChoiceOptions, DateOptions, FieldSchema, FileOptions, FormulaOptions,
 } from '@attome/xrm';
-import { XRM_FIELD_POLICY, isEmptyFieldValue } from '@attome/xrm/core/entity/rules';
-import { EntityService } from '@attome/xrm/core/entity/data';
-import { FileUploadService, RestoreVersionResponse } from '@attome/xrm/core/entity/shared';
-import { FileVersionsComponent } from '../file-versions/file-versions.component';
-import { UploadPipeline } from '../upload-pipeline';
-import { MultiAttachmentComponent } from '../multi-attachment/multi-attachment.component';
-import { RichTextEditorComponent } from '../rich-text-editor/rich-text-editor.component';
+import { TextKind, isLongText, targetOf, textKind } from '@attome/xrm/core/entity/data';
+import { AnyRecordPickerComponent, RecordPickerComponent, type RecordRef } from '@attome/xrm/core/entity/pickers';
+import { XRM_FIELD_POLICY } from '@attome/xrm/core/entity/rules';
+import { checkFailure, holdsTimeZone, timeZoneOptions } from '@attome/xrm/core/entity/shared';
+import { RecordNames } from '@attome/xrm/core/shipped-names';
+import { AttachmentComponent } from '../attachment/attachment.component';
 import { FieldHistoryComponent } from '../field-history/field-history.component';
-import { PolymorphicLookupComponent, type PolymorphicValue } from '../polymorphic-lookup/polymorphic-lookup.component';
+import { FieldSuggestionService, suggestedValue } from '../field-suggestion.service';
+import { FieldValueComponent } from '../field-value/field-value.component';
 import { ImageUploadComponent } from '../image-upload/image-upload.component';
-import { ScanFieldOptions, scanToValues } from './scan-to-values';
 import { ReadTextService, captureFrame } from '../read-text.service';
-import { checkFailure } from '@attome/xrm/core/entity/shared';
+import { RichTextEditorComponent } from '../rich-text-editor/rich-text-editor.component';
 import { RollupExplainComponent } from './rollup-explain.component';
+import { ScanFieldOptions, scanToValues } from './scan-to-values';
 
-/** Y2-T1: a stored moment as a `datetime-local` value in the viewer's zone;
- *  empty for none or one that does not parse. */
-export function toLocalDateTimeInput(value: unknown): string {
-  if (typeof value !== 'string' || !value) return '';
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-/** Y2-T1: a `datetime-local` value (the viewer's zone) as the moment to
- *  store; `null` for an empty input, `undefined` for one that does not parse. */
-export function fromLocalDateTimeInput(raw: string): string | null | undefined {
-  if (!raw) return null;
-  const d = new Date(raw);
-  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
-}
+/** A list this long is searched, not scrolled. */
+const LONG_LIST = 12;
 
 @Component({
   selector: 'attome-field-input',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    ReactiveFormsModule, TranslatePipe, MultiAttachmentComponent, FileVersionsComponent,
-    RichTextEditorComponent, ImageUploadComponent, FieldHistoryComponent, PolymorphicLookupComponent,
-    RollupExplainComponent,
+    AmountComponent, AnyRecordPickerComponent, AttachmentComponent, ComboComponent, FieldHistoryComponent, FieldValueComponent, ImageUploadComponent,
+    NgTemplateOutlet, ReactiveFormsModule, RecordPickerComponent,
+    RichTextEditorComponent, RollupExplainComponent, RouterLink, TranslatePipe,
   ],
   viewProviders: [{ provide: ControlContainer, useExisting: FormGroupDirective }],
   // The grid item is this host element, not the .xf-field inside it, so the
@@ -66,14 +48,13 @@ export function fromLocalDateTimeInput(raw: string): string | null | undefined {
     '[class.xf-field-wide]':          'isWideField()',
     // D-789 section 5: a field a business rule hides takes no grid cell.
     '[style.display]':                "policyHidden() ? 'none' : null",
-    '(document:keydown.escape)':      'onEscape()',
     // B17-T9: a sensitive field, whose value an MDM's `block_copy` keeps
     // from being copied in the phone app (`<app-device-lock>`).
     '[attr.data-sensitive]':          'field().is_sensitive ? "" : null',
   },
   // Shares the form design language with the rest of the platform's forms, so
   // a generic metadata-driven field looks the same as a hand-written one.
-  styleUrls: ['../../../../../styles/xrm-form.css', './field-input.component.css'],
+  styleUrl: './field-input.component.css',
   templateUrl: './field-input.component.html',
 })
 export class FieldInputComponent implements OnInit, OnDestroy {
@@ -82,19 +63,100 @@ export class FieldInputComponent implements OnInit, OnDestroy {
   // an existing record) — other field types ignore these.
   readonly entityName = input<string | null>(null);
   readonly recordId   = input<string | null>(null);
+  /** What helps to fill it in, under the box. */
+  readonly hint       = input('');
 
-  private readonly searchInputRef = viewChild<ElementRef<HTMLInputElement>>('searchInput');
   private readonly scanVideoRef = viewChild<ElementRef<HTMLVideoElement>>('scanVideo');
 
   private readonly cc       = inject(ControlContainer);
-  private readonly svc      = inject(EntityService);
-  private readonly fileSvc  = inject(FileUploadService);
   private readonly currency = inject(CurrencyService);
   private readonly lang     = inject(LangService);
+  private readonly format   = inject(LocalFormat);
   private readonly prefs    = inject(UserPreferencesService);
   private readonly scanner  = inject(ScanService);
   private readonly readTextApi = inject(ReadTextService);
   private readonly native   = inject(NativeService);
+  private readonly names    = inject(RecordNames);
+  private readonly suggestions = inject(FieldSuggestionService);
+
+  /** The field's name as people read it. */
+  readonly caption = computed(() => this.field().display_name || this.field().name);
+  readonly long = computed(() => isLongText(this.field()));
+  readonly longList = LONG_LIST;
+  /** A time zone is chosen from the browser's list of them. */
+  readonly zone = computed(() => holdsTimeZone(this.field()));
+  readonly zones = timeZoneOptions();
+
+  // ── What this person may do with it ───────────────────────────────────────
+  // Provided by the enclosing `<xrm-base-form>`; absent outside one. Only what
+  // the form shows: the server refuses a write that changes a locked field.
+  private readonly policy = inject(XRM_FIELD_POLICY, { optional: true });
+
+  /** The lock on this field for the signed-in person: a rule's, or their own rights. */
+  readonly lock = computed(() => this.policy?.lock(this.field().name) ?? null);
+  /** `hidden`: draw nothing. */
+  readonly policyHidden = computed(() => this.lock()?.effect === 'hidden');
+  /** Calculated by the server, so nobody types it. */
+  readonly calculated = computed(() => ['formula', 'rollup'].includes(this.field().field_type));
+  /** Shown as its value, with a note saying why. */
+  readonly locked = computed(() => this.lock()?.effect === 'disabled' && !this.calculated());
+  readonly lockNote = computed(() => {
+    const lock = this.lock();
+    if (!lock || !this.locked() || lock.whole) return '';
+    return lock.ruleName
+      ? this.lang.translate('fieldPolicy.lockedBy', { rule: lock.ruleName })
+      : this.lang.translate('fieldPolicy.viewOnly');
+  });
+  /** The record is being read, and this field is one that may be changed. */
+  readonly offersEdit = computed(() => this.locked() && !!this.lock()?.whole && (this.policy?.reading?.() ?? false));
+  /** A rule's messages about the values as they are now. */
+  readonly ruleMessages = computed(() => this.policy?.ruleErrors(this.field().name) ?? []);
+  /** The last save's refusal naming this field. */
+  readonly serverError = computed(() => this.policy?.serverError(this.field().name) ?? null);
+  /** Required, locked and empty: the save will be refused. */
+  readonly requiredLocked = computed(() => !this.lock()?.whole && (this.policy?.requiredLocked(this.field().name) ?? false));
+  /** The record's values, for what one field needs of another. */
+  readonly row = computed(() => this.policy?.record?.() ?? null);
+  /** The value to read, of a field nobody types into here. */
+  readonly shownValue = computed(() => this.calculated() ? this.formulaCtrlValue() : this.policy?.value(this.field().name));
+
+  startEdit(): void { this.policy?.edit?.(this.field().name); }
+
+  captionId(): string { return `${this.field().name}-name`; }
+  lockNoteId(): string { return `${this.field().name}-lock`; }
+
+  // ── A suggestion from the assistant ───────────────────────────────────────
+  readonly suggesting = signal(false);
+  readonly suggestionNote = signal<{ text: string; failed: boolean } | null>(null);
+  /** The field's builder wrote how the assistant is to fill it. */
+  readonly canSuggest = computed(() => {
+    const prompt = (this.field().options as { ai?: { prompt?: string } | null } | null)?.ai?.prompt;
+    return !!prompt && !!this.entityName() && !!this.recordId();
+  });
+
+  /** Puts what the assistant proposes in the field, unsaved, for the person to check. */
+  suggest(): void {
+    const [entity, id, field] = [this.entityName(), this.recordId(), this.field()];
+    if (!entity || !id || this.suggesting()) return;
+    this.suggesting.set(true);
+    this.suggestionNote.set(null);
+    this.suggestions.suggest(entity, id, field.name).subscribe({
+      next: text => {
+        this.suggesting.set(false);
+        const value = text === null ? undefined : suggestedValue(field, text);
+        if (value === undefined) {
+          this.suggestionNote.set({ text: this.lang.translate('fieldInput.suggestNothing'), failed: true });
+          return;
+        }
+        this.restoreValue(value);
+        this.suggestionNote.set({ text: this.lang.translate('fieldInput.suggested'), failed: false });
+      },
+      error: error => {
+        this.suggesting.set(false);
+        this.suggestionNote.set({ text: this.lang.errorText(error), failed: true });
+      },
+    });
+  }
 
   // ── Scanning (B16-T4) ─────────────────────────────────────────────────────
   /** The field's `options.scan`, when it has one. */
@@ -217,13 +279,13 @@ export class FieldInputComponent implements OnInit, OnDestroy {
 
   /** Y2-T1: the control's moment for the `datetime-local` input. */
   localDateTime(): string {
-    return toLocalDateTimeInput(this.ctrl.value);
+    return this.format.toInput(this.ctrl.value);
   }
 
   /** Y2-T1: writes the moment the `datetime-local` input holds. */
   setDateTime(raw: string): void {
-    const value = fromLocalDateTimeInput(raw);
-    if (value === undefined) return;
+    const value = this.format.fromInput(raw);
+    if (raw && !value) return;
     this.ctrl.setValue(value);
     this.ctrl.markAsDirty();
   }
@@ -322,66 +384,6 @@ export class FieldInputComponent implements OnInit, OnDestroy {
     this.ctrl.markAsDirty();
   }
 
-  // ── Business-rule policy (D-789 section 5) ────────────────────────────────
-  // Provided by the enclosing `<xrm-base-form>`; absent outside one, where
-  // the field behaves as before. Presentation only: the server refuses a
-  // write that changes a locked field.
-  private readonly policy = inject(XRM_FIELD_POLICY, { optional: true });
-
-  /** The lock a business rule puts on this field for the signed-in user. */
-  readonly lock = computed(() => this.policy?.lock(this.field().name) ?? null);
-  /** `hidden`: render nothing (not shown, not editable). */
-  readonly policyHidden = computed(() => this.lock()?.effect === 'hidden');
-  /** `disabled`: render read-only with a lock naming the rule. A formula is read-only anyway. */
-  readonly policyDisabled = computed(() =>
-    this.lock()?.effect === 'disabled' && !['formula', 'rollup'].includes(this.field().field_type));
-  /** Field-attached `error` policies firing on the current values (live, never blocking). */
-  readonly ruleMessages = computed(() => this.policy?.ruleErrors(this.field().name) ?? []);
-  /** The last save's refusal naming this field. */
-  readonly serverError = computed(() => this.policy?.serverError(this.field().name) ?? null);
-  /** Required, locked and empty: the save will be refused (section 3.4). */
-  readonly requiredLocked = computed(() => this.policy?.requiredLocked(this.field().name) ?? false);
-
-  /** Element id of the lock note, referenced by the read-only value. */
-  lockNoteId(): string { return `${this.field().name}-lock`; }
-
-  /** The read-only rendering of a locked field's value. */
-  readonly lockedDisplay = computed(() => {
-    const f = this.field();
-    const v = this.policy?.value(f.name);
-    if (isEmptyFieldValue(v)) return this.lang.translate('fieldPolicy.noValue');
-    switch (f.field_type) {
-      case 'bool':
-        return this.lang.translate(v === true ? 'fieldInput.formulaTrue' : 'fieldInput.formulaFalse');
-      case 'choice':
-        return Array.isArray(v) ? v.map(c => this.choiceLabel(String(c))).join(', ') : this.choiceLabel(String(v));
-      case 'lookup':
-        return this.lookupLabel() || String(v);
-      case 'currency': {
-        const n = Number(v);
-        if (!Number.isFinite(n)) return String(v);
-        const code = this.policy?.value(`${f.name}_currency`);
-        return this.currency.format(n, typeof code === 'string' ? code : null);
-      }
-      case 'number': {
-        const n = Number(v);
-        return Number.isFinite(n) ? n.toLocaleString() : String(v);
-      }
-      case 'file':
-      case 'image': {
-        if (Array.isArray(v)) return this.lang.translate('fieldPolicy.fileCount', { count: v.length });
-        const key = String(v);
-        const last = key.split('/').pop() ?? key;
-        return last.length > 37 ? last.slice(37) : last;
-      }
-      case 'rich_text':
-        // Shown as plain text: the stored HTML is never rendered unsanitised.
-        return String(v).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-      default:
-        return String(v);
-    }
-  });
-
   // ── Formula state (U9, D-604) ─────────────────────────────────────────────
   // A formula's control is disabled (`EngineFormBase.buildFormGroup`), so it is
   // never submitted; its value is mirrored into a signal for the same OnPush
@@ -395,41 +397,8 @@ export class FieldInputComponent implements OnInit, OnDestroy {
   // converted here. A field with the `fx` option also has `<name>_base`, its
   // amount in the base currency, shown as a hint.
   readonly currencies = this.currency.currencies;
-  private readonly currencyCtrlValue = signal<unknown>(null);
   private readonly currencyCodeValue = signal<string | null>(null);
-  private currencyCtrlValueSub?: Subscription;
   private currencyCodeSub?: Subscription;
-
-  // ── Lookup state ──────────────────────────────────────────────────────────
-  readonly lookupSearch  = signal('');
-  readonly lookupOpen    = signal(false);
-  readonly lookupItems   = signal<{ id: string; label: string }[]>([]);
-  readonly lookupLoading = signal(false);
-  readonly lookupLabel   = signal('');
-
-  private searchTimer: ReturnType<typeof setTimeout> | null = null;
-  private lookupSub?: Subscription;
-
-  // ── File upload state (P-file-upload-pipeline, D-144's two-call flow) ─────
-  readonly fileState        = signal<'idle' | 'uploading' | 'processing' | 'rejected' | 'error'>('idle');
-  readonly fileProgress     = signal(0);
-  readonly fileMessage      = signal<string | null>(null);
-  readonly downloading      = signal(false);
-  private readonly fileInitialValue = signal<unknown>(null);
-  // The file `<input>` deliberately has no `[formControlName]` (browsers
-  // won't let one pre-fill a file input's value) — so unlike every other
-  // field type here, nothing else marks this OnPush view for check when the
-  // control changes from outside this component (e.g. the host form
-  // re-patching after navigating between records). Mirroring the value into
-  // this signal — read by `fileDisplayName`/`canDownload` below instead of
-  // `ctrl.value` directly — is what reschedules the view's check on a write,
-  // in place of an explicit manual change-detection call.
-  private readonly fileCtrlValue = signal<unknown>(null);
-  private fileCtrlValueSub?: Subscription;
-
-  // create-session -> PUT -> finalize -> poll, shared with
-  // `image-upload.component.ts` (upload-pipeline.ts).
-  private readonly pipeline = new UploadPipeline(this.fileSvc);
 
   // ── A8-T5: a polymorphic id field ───────────────────────────────────────
   /** The field's polymorphic pair and the entities it may point at, if it is one. */
@@ -441,17 +410,17 @@ export class FieldInputComponent implements OnInit, OnDestroy {
   });
 
   /** The pair as the picker shows it. */
-  polyValue(): PolymorphicValue | null {
+  polyValue(): RecordRef | null {
     const poly = this.polymorphic();
     if (!poly) return null;
     const form = this.cc.control as FormGroup;
     const id = form.get(this.field().name)?.value;
     const entity = form.get(poly.pair)?.value;
-    return typeof id === 'string' && id && typeof entity === 'string' && entity ? { entity, id, label: id } : null;
+    return typeof id === 'string' && id && typeof entity === 'string' && entity ? { entity, id } : null;
   }
 
   /** Writes both attributes of the pair. */
-  onPolyPicked(value: PolymorphicValue | null): void {
+  onPolyPicked(value: RecordRef | null): void {
     const poly = this.polymorphic();
     if (!poly) return;
     const form = this.cc.control as FormGroup;
@@ -476,11 +445,8 @@ export class FieldInputComponent implements OnInit, OnDestroy {
   }
 
   // ── Field-type helpers ────────────────────────────────────────────────────
-  private get lookupOpts(): LookupOptions | null {
-    return this.field().field_type === 'lookup'
-      ? (this.field().options as LookupOptions | null)
-      : null;
-  }
+  /** The record type a lookup finds its records in. */
+  readonly target = computed(() => targetOf(this.field()) ?? '');
 
   private get choiceOpts(): ChoiceOptions | null {
     return this.field().field_type === 'choice'
@@ -501,6 +467,10 @@ export class FieldInputComponent implements OnInit, OnDestroy {
     const all = this.choiceOpts?.choices ?? [];
     const allowed = this.policy?.allowedValues?.(this.field().name);
     return allowed ? all.filter(c => allowed.includes(c)) : all;
+  }
+
+  choiceOptions(): ComboOption[] {
+    return this.choices().map(code => ({ value: code, label: this.choiceLabel(code) }));
   }
 
   /** A6-T2: the value a rule just cleared from this field, while it can be undone. */
@@ -542,15 +512,6 @@ export class FieldInputComponent implements OnInit, OnDestroy {
     this.ctrl.markAsDirty();
   }
 
-  /**
-   * C-29 (M01 §7) — prefers the field's own metadata (`TextOptions.text_type`,
-   * attome-field's additive `options` field) over guessing from the field
-   * *name*. A field created before this option existed has no `text_type`
-   * set, so the name-based heuristic below stays as the fallback — nothing
-   * regresses for an untouched deployment, and an admin can now override it
-   * explicitly through the field editor for any field, named however it
-   * likes.
-   */
   /** A2-T5: an encrypted text field (`options.encryption`) is shown masked until revealed. */
   encrypted(): boolean {
     const options = this.field().options as { encryption?: unknown } | null;
@@ -564,20 +525,8 @@ export class FieldInputComponent implements OnInit, OnDestroy {
     this.revealed.update(r => !r);
   }
 
-  textType(): string {
-    if (this.encrypted() && !this.revealed()) return 'password';
-    const configured = this.field().field_type === 'text'
-      ? (this.field().options as TextOptions | null)?.text_type
-      : null;
-    if (configured) return configured;
-
-    const name = this.field().name.toLowerCase();
-    if (name === 'email' || name.endsWith('_email')) return 'email';
-    if (name === 'phone' || name.endsWith('_phone')) return 'tel';
-    if (name === 'url'   || name.endsWith('_url')
-     || name === 'link'  || name.endsWith('_link')
-     || name === 'website') return 'url';
-    return 'text';
+  textType(): TextKind | 'password' {
+    return this.encrypted() && !this.revealed() ? 'password' : textKind(this.field());
   }
 
   textPlaceholder(): string {
@@ -601,21 +550,13 @@ export class FieldInputComponent implements OnInit, OnDestroy {
   /** The amount's currency: its own, else the base currency. */
   currencyCode(): string { return this.currencyCodeValue() || this.currency.baseCurrency(); }
 
-  currencySymbol(): string { return this.currency.info(this.currencyCode()).symbol; }
+  currencyDecimals(): number { return this.currency.decimals(this.currencyCode()); }
 
-  /** A large amount with its separators, which a number input cannot show. */
-  currencyReadable(): string {
-    const amount = Number(this.currencyCtrlValue());
-    return Number.isFinite(amount) && Math.abs(amount) >= 1000
-      ? this.currency.format(amount, this.currencyCode()) : '';
-  }
-
-  currencyStep(): string { return amountStep(this.currency.decimals(this.currencyCode())); }
-
-  /** The amount as stored, in its own currency. */
-  currencyDisplayValue(): string {
-    const raw = this.currencyCtrlValue();
-    return raw === null || raw === undefined || raw === '' ? '' : String(raw);
+  /** The currencies to pick from; the amount's own is always among them. */
+  currencyCodes(): string[] {
+    const codes = this.currencies().map(c => c.code);
+    const own = this.currencyCode();
+    return codes.includes(own) ? codes : [own, ...codes];
   }
 
   /** The base amount hint, when the field converts and the base differs. */
@@ -629,19 +570,6 @@ export class FieldInputComponent implements OnInit, OnDestroy {
     });
   }
 
-  /** Writes the amount as typed, in the amount's own currency. */
-  onCurrencyAmountInput(displayed: string): void {
-    if (displayed.trim() === '') {
-      this.ctrl.setValue(null);
-      this.ctrl.markAsDirty();
-      return;
-    }
-    const n = Number(displayed);
-    if (!Number.isFinite(n)) return;
-    this.ctrl.setValue(n);
-    this.ctrl.markAsDirty();
-  }
-
   /** Sets the amount's currency (the `_currency` companion). */
   onCurrencyCodeChange(code: string): void {
     const companion = this.moneyCompanion('_currency');
@@ -651,234 +579,37 @@ export class FieldInputComponent implements OnInit, OnDestroy {
     this.currencyCodeValue.set(code);
   }
 
-  /**
-   * Field types whose control needs more than one form column — the file
-   * field's upload progress/status block, and a multi-choice field's wrapping
-   * checkbox row. A lookup stays column-width: its popup is positioned to the
-   * control, so it behaves like a select.
-   */
+  /** Several controls, or none a label can point at: its name heads the group. */
+  readonly holdsParts = computed(() => this.field().field_type === 'rich_text'
+    || (this.field().field_type === 'choice' && this.isMulti()));
+
+  /** A field with much in it takes the whole row of the form. */
   isWideField(): boolean {
-    const t = this.field().field_type;
-    return t === 'file' || t === 'rich_text' || (t === 'choice' && this.isMulti());
+    const type = this.field().field_type;
+    return type === 'file' || type === 'rich_text' || type === 'json' || (type === 'choice' && this.isMulti()) || this.long();
   }
 
   // ── Formula methods (U9, D-604) ───────────────────────────────────────────
-  private get formulaOpts(): FormulaOptions | null {
-    // A10-T1: a rollup's options carry a result_type too, which is all the
-    // display below reads.
-    return this.field().field_type === 'formula' || this.field().field_type === 'rollup'
-      ? (this.field().options as FormulaOptions | null)
-      : null;
-  }
-
   /** A10-T6: the rollup's explain list is open. */
   readonly rollupExplainOpen = signal(false);
 
-  /** A10-T1: what a rollup computes and over which related records. */
-  rollupHint(): string {
-    const o = this.field().options as { function?: string; path?: { entity?: string }[] } | null;
-    const path = o?.path ?? [];
-    return this.lang.translate('fieldInput.rollupHint', {
-      function: o?.function ?? '',
-      entity: path[path.length - 1]?.entity ?? '',
-    });
+  /** How the value comes about, for a field the server calculates. */
+  computedNote(): string {
+    if (this.field().field_type === 'formula') return this.lang.translate('fieldInput.formulaHint');
+    if (this.field().field_type !== 'rollup') return '';
+    const options = this.field().options as { function?: string; path?: { entity?: string }[] } | null;
+    const entity = options?.path?.at(-1)?.entity;
+    const records = entity ? this.names.type(entity)?.name ?? '' : '';
+    return this.lang.translate('fieldInput.rollupHint', { records: records || 'none', function: options?.function ?? 'other' });
   }
 
-  formulaExpression(): string { return this.formulaOpts?.expression ?? ''; }
-
-  /** The computed value, formatted for its declared result type. */
-  formulaDisplay(): string {
-    const v = this.formulaCtrlValue();
-    if (v === null || v === undefined || v === '') return this.lang.translate('fieldInput.formulaEmpty');
-    switch (this.formulaOpts?.result_type) {
-      case 'bool':
-        return this.lang.translate(v === true || v === 'true' ? 'fieldInput.formulaTrue' : 'fieldInput.formulaFalse');
-      case 'date': {
-        const d = new Date(String(v));
-        return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString();
-      }
-      case 'number':
-      case 'currency': {
-        const n = Number(v);
-        return Number.isFinite(n) ? n.toLocaleString() : String(v);
-      }
-      default:
-        return String(v);
-    }
-  }
-
-  // ── Lookup methods ────────────────────────────────────────────────────────
-  openLookup(): void {
-    this.lookupOpen.set(true);
-    this.lookupSearch.set('');
-    this.fetchLookup('');
-    setTimeout(() => this.searchInputRef()?.nativeElement.focus(), 0);
-  }
-
-  closeLookup(): void { this.lookupOpen.set(false); }
-
-  clearLookup(): void {
-    this.ctrl.setValue(null);
-    this.ctrl.markAsDirty();
-    this.lookupLabel.set('');
-  }
-
-  selectLookup(item: { id: string; label: string }): void {
-    this.ctrl.setValue(item.id);
-    this.ctrl.markAsDirty();
-    this.lookupLabel.set(item.label);
-    this.closeLookup();
-  }
-
-  onLookupKeydown(event: KeyboardEvent, item: { id: string; label: string }): void {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    this.selectLookup(item);
-  }
-
-  onSearchInput(value: string): void {
-    this.lookupSearch.set(value);
-    if (this.searchTimer) clearTimeout(this.searchTimer);
-    this.searchTimer = setTimeout(() => this.fetchLookup(value), 200);
-  }
-
-  private fetchLookup(search: string): void {
-    const opts = this.lookupOpts;
-    if (!opts?.target_entity_name) return;
-    // A slower earlier keystroke's response arriving after a faster later
-    // one would otherwise overwrite the fresher results — cancel it instead.
-    this.lookupSub?.unsubscribe();
-    this.lookupLoading.set(true);
-    this.lookupSub = this.svc.lookupSearch(opts.target_entity_name, search, opts.display_field).subscribe({
-      next: res => {
-        this.lookupLoading.set(false);
-        this.lookupItems.set(res.data.map(r => ({
-          id:    r.id,
-          label: this.resolveLabel(r, opts.display_field),
-        })));
-      },
-      error: () => { this.lookupLoading.set(false); this.lookupItems.set([]); },
-    });
-  }
-
-  // Structural, not `EntityRecord`/`EntityRecordResponse`: this is called both
-  // with a `list()` row (client-reshaped) and with a `get()` response (the
-  // generated wire type), and it only ever reads these two members.
-  private resolveLabel(r: { id: string; data: Record<string, unknown> }, displayField: string | null): string {
-    if (displayField && r.data[displayField] != null) return String(r.data[displayField]);
-    for (const k of ['name', 'title', 'label', 'display_name']) {
-      if (r.data[k] != null) return String(r.data[k]);
-    }
-    return r.id;
-  }
-
-  // ── File methods ──────────────────────────────────────────────────────────
-  /**
-   * Whether the file control currently holds a value — reads the `fileCtrlValue`
-   * signal rather than `ctrl.value` directly. This is what the template's outer
-   * `@if` gates the whole "file-current" block on: because it's the outermost,
-   * unconditionally-evaluated read, it registers this OnPush view's dependency
-   * on the signal from the very first render, before the block's own truthiness
-   * is even known. Reading the signal only inside the (initially-false) inner
-   * block would never establish that dependency, so a later external write
-   * (the host form patching this control) would silently fail to reschedule a
-   * check — confirmed live: `fixture.detectChanges()` alone did not re-render it.
-   */
-  hasFileValue(): boolean { return !!this.fileCtrlValue(); }
-
-  fileDisplayName(): string {
-    const key = this.fileCtrlValue();
-    if (typeof key !== 'string' || !key) return '';
-    const last = key.split('/').pop() ?? key;
-    // final_key's shape is `{session_id}-{filename}` (files.rs::final_key) —
-    // session_id is always a 36-char UUID, so the filename starts at index 37.
-    return last.length > 37 ? last.slice(37) : last;
-  }
-
-  // A locally-set value (just uploaded, not yet saved on the record) can't be
-  // downloaded yet — get_download_url reads the *persisted* column, not the
-  // form's pending value.
-  canDownload(): boolean {
-    const v = this.fileCtrlValue();
-    return !!v && v === this.fileInitialValue();
-  }
-
-  async onFileSelected(files: FileList | null): Promise<void> {
-    const file = files?.[0];
-    const entityName = this.entityName();
-    const recordId = this.recordId();
-    if (!file || !entityName || !recordId) return;
-
-    this.fileState.set('uploading');
-    this.fileProgress.set(0);
-    this.fileMessage.set(null);
-
-    const result = await this.pipeline.run(
-      { entityName, recordId, fieldName: this.field().name },
-      file,
-      {
-        onPhase:    phase   => this.fileState.set(phase),
-        onProgress: percent => this.fileProgress.set(percent),
-      },
-    );
-
-    if (result.kind === 'clean') {
-      this.ctrl.setValue(result.finalKey);
-      this.ctrl.markAsDirty();
-      this.fileState.set('idle');
-      this.fileMessage.set(null);
-    } else {
-      this.fileState.set(result.kind === 'rejected' ? 'rejected' : 'error');
-      this.fileMessage.set(result.message);
-    }
-  }
-
-  downloadFile(): void {
-    const entityName = this.entityName();
-    const recordId = this.recordId();
-    if (!entityName || !recordId) return;
-    this.downloading.set(true);
-    this.fileSvc.getDownloadUrl(entityName, recordId, this.field().name).subscribe({
-      next: res => {
-        this.downloading.set(false);
-        window.open(res.download_url, '_blank', 'noopener');
-      },
-      error: () => { this.downloading.set(false); },
-    });
-  }
-
-  /** U18 — see `AttachmentComponent.onVersionRestored`. */
-  onFileVersionRestored(res: RestoreVersionResponse): void {
-    this.fileInitialValue.set(res.object_key);
-    this.ctrl.setValue(res.object_key);
-    this.fileState.set('idle');
-    this.fileMessage.set(null);
-  }
-
-  clearFile(): void {
-    this.ctrl.setValue(null);
-    this.ctrl.markAsDirty();
-    this.fileState.set('idle');
-    this.fileMessage.set(null);
-  }
+  /** The formula as its builder wrote it, on pointing. */
+  formulaExpression(): string { return (this.field().options as Partial<FormulaOptions> | null)?.expression ?? ''; }
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
   ngOnInit(): void {
-    const opts  = this.lookupOpts;
     const value = this.ctrl?.value;
-    if (opts?.target_entity_name && value) {
-      this.svc.get(opts.target_entity_name, value).subscribe({
-        next: r => this.lookupLabel.set(this.resolveLabel(r, opts.display_field)),
-      });
-    }
-    if (this.field().field_type === 'file') {
-      this.fileInitialValue.set(value ?? null);
-      this.fileCtrlValue.set(value ?? null);
-      this.fileCtrlValueSub = this.ctrl.valueChanges.subscribe(v => this.fileCtrlValue.set(v));
-    }
     if (this.field().field_type === 'currency') {
-      this.currencyCtrlValue.set(value ?? null);
-      this.currencyCtrlValueSub = this.ctrl.valueChanges.subscribe(v => this.currencyCtrlValue.set(v));
       const companion = this.moneyCompanion('_currency');
       if (companion) {
         const code = companion.value;
@@ -895,14 +626,7 @@ export class FieldInputComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.closeScan();
-    if (this.searchTimer) clearTimeout(this.searchTimer);
-    this.pipeline.cancel();
-    this.fileCtrlValueSub?.unsubscribe();
-    this.currencyCtrlValueSub?.unsubscribe();
     this.currencyCodeSub?.unsubscribe();
     this.formulaCtrlValueSub?.unsubscribe();
-    this.lookupSub?.unsubscribe();
   }
-
-  onEscape(): void { this.lookupOpen.set(false); }
 }

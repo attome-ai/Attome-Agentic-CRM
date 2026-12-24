@@ -67,7 +67,7 @@ describe('WorkflowTemplateGalleryComponent (M6-T4)', () => {
       args: { entity: 'invoice', approvers: ['u-1', 'u-2'] },
     });
     expect(workflows.createVersion).toHaveBeenCalledWith('f-1', { graph: { nodes: [], edges: [] } });
-    expect(navigate).toHaveBeenCalledWith(['/xrm/workflow/definitions', 'f-1', 'versions', 'v-1']);
+    expect(navigate).toHaveBeenCalledWith(['/xrm/admin/workflow/definitions', 'f-1', 'versions', 'v-1']);
   });
 
   it('searches names and descriptions and types arguments', () => {

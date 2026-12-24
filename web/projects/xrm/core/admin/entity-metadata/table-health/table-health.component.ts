@@ -1,6 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
 import type { ApiComponents } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
+import { humanise } from '@attome/xrm/core/admin/data';
+import { EntityNamePipe } from '@attome/xrm/core/shipped-names';
 import { Observable, catchError, forkJoin, map, of } from 'rxjs';
 
 export type TableHealth = ApiComponents['schemas']['TableHealth'];
@@ -34,6 +37,8 @@ export interface PartitionStatus {
 export interface LookupField {
   id: string;
   logicalname: string;
+  /** Its name to show. */
+  label?: string;
 }
 
 /** A lookup's key, as the tab shows it. */
@@ -62,142 +67,100 @@ export function copiedPercent(status: PartitionStatus | null): number | null {
 }
 
 /**
- * Y2-T15 — an entity table's health on the entity metadata screen: its size,
- * dead rows and vacuum, the lookups pointing at no record (orphans), each
- * lookup's database key (add it where the delete rule allows one), the
- * indexes slow queries ask for (apply one by making the field filterable),
- * and partitioning by created date (start it; the run's progress shows
- * here). Each part loads on its own, so one that fails does not hide the
- * rest. Logical CSS only, so it reads right to left in Arabic.
+ * Y2-T15: the state of a record type's table: how large it is, which lookups
+ * point at a record that is gone, which lookups the database itself guards,
+ * the indexes slow queries ask for, and splitting it by month. Each part is
+ * fetched by itself, so one that fails does not hide the others.
  */
 @Component({
   selector: 'xrm-table-health',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [EntityNamePipe, MessageComponent, TranslatePipe],
+  host: { class: 'page-stack' },
   template: `
-    <section class="th" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" data-testid="table-health">
-      <div class="th-block">
-        <h3>{{ 'tableHealth.table' | translate }}</h3>
-        @if (health(); as h) {
-          <dl class="th-facts">
-            <dt>{{ 'tableHealth.rows' | translate }}</dt><dd dir="ltr">{{ h.live_rows.toLocaleString() }}</dd>
-            <dt>{{ 'tableHealth.size' | translate }}</dt><dd dir="ltr">{{ megabytes(h.total_bytes) }} MB</dd>
-            <dt>{{ 'tableHealth.dead' | translate }}</dt><dd dir="ltr">{{ (h.dead_ratio * 100).toFixed(1) }}%</dd>
-            @if (h.growth_rows_7d !== null && h.growth_rows_7d !== undefined) {
-              <dt>{{ 'tableHealth.growth' | translate }}</dt><dd dir="ltr">{{ h.growth_rows_7d.toLocaleString() }}</dd>
-            }
-          </dl>
-          @if (h.lookups_without_index.length) {
-            <p class="th-warn">{{ 'tableHealth.unindexedLookups' | translate: { fields: h.lookups_without_index.join(', ') } }}</p>
-          }
-        } @else if (errors()['health']; as e) {
-          <p class="th-error" role="alert">{{ e }}</p>
-        }
-      </div>
+    <p class="muted">{{ 'tableHealth.hint' | translate }}</p>
+    @if (notice(); as key) { <p class="notice" data-tone="good" role="status" data-testid="table-notice"><i class="las la-check-circle" aria-hidden="true"></i>{{ key | translate }}</p> }
+    @if (actionError(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
 
-      <div class="th-block">
-        <h3>{{ 'tableHealth.orphans' | translate }}</h3>
-        @if (orphans(); as list) {
-          <ul class="th-list" data-orphans>
-            @for (o of list; track o.attribute) {
-              <li>
-                <span dir="ltr">{{ o.attribute }} → {{ o.target_entity }}</span>
-                <strong [class.th-bad]="o.orphans > 0" data-orphan-count>{{ o.orphans }}</strong>
-              </li>
-            } @empty {
-              <li class="th-muted">{{ 'tableHealth.noLookups' | translate }}</li>
-            }
-          </ul>
-        } @else if (errors()['orphans']; as e) {
-          <p class="th-muted">{{ e }}</p>
-        }
+    @if (health(); as h) {
+      <div class="figures">
+        <div class="figure"><span class="figure-name">{{ 'tableHealth.rows' | translate }}</span><span class="figure-value" data-testid="rows">{{ format.number(h.live_rows) }}</span>
+          @if (typeof h.growth_rows_7d === 'number') { <span class="figure-note">{{ 'tableHealth.growth' | translate: { n: format.number(h.growth_rows_7d) } }}</span> }</div>
+        <div class="figure"><span class="figure-name">{{ 'tableHealth.size' | translate }}</span><span class="figure-value">{{ format.bytes(h.total_bytes) }}</span></div>
+        <div class="figure"><span class="figure-name">{{ 'tableHealth.dead' | translate }}</span><span class="figure-value">{{ format.percent(h.dead_ratio, 1) }}</span>
+          <span class="figure-note">{{ 'tableHealth.deadHint' | translate }}</span></div>
       </div>
+      @if (h.lookups_without_index.length) {
+        <p class="notice" data-tone="warning"><i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'tableHealth.unindexedLookups' | translate: { fields: format.list(named(h.lookups_without_index)) } }}</p>
+      }
+    } @else if (errors()['health']; as message) {
+      <base-message kind="error" [text]="message" (retry)="load(entityId(), lookups())" />
+    } @else { <base-message kind="loading" [rows]="2" /> }
 
-      <div class="th-block">
-        <h3>{{ 'tableHealth.keys' | translate }}</h3>
-        <ul class="th-list">
-          @for (row of keys(); track row.field.id) {
-            <li>
-              <span dir="ltr">{{ row.field.logicalname }}</span>
-              <span>{{ (row.key ? 'tableHealth.keyState.' + row.key.state : 'tableHealth.keyUnknown') | translate }}</span>
-              @if (row.key && !row.key.keyed) { <span class="th-muted">{{ 'tableHealth.keyNotKept' | translate }}</span> }
-              @if (canKey(row.key)) {
-                <button type="button" [disabled]="busy()" (click)="addKey(row.field)" data-add-key>{{ 'tableHealth.addKey' | translate }}</button>
-              }
-            </li>
-          } @empty {
-            <li class="th-muted">{{ 'tableHealth.noLookups' | translate }}</li>
-          }
+    <div class="card-grid" data-testid="table-health">
+      <section class="card">
+        <h2>{{ 'tableHealth.orphans' | translate }}</h2>
+        <p class="muted">{{ 'tableHealth.orphansHint' | translate }}</p>
+        @if (errors()['orphans']; as message) { <p class="muted">{{ message }}</p> }
+        <ul class="row-list" data-orphans>
+          @for (o of orphans() ?? []; track o.attribute) {
+            <li><span class="row-text">{{ nameOf(o.attribute) }}<span class="row-note">{{ o.target_entity | entityName }}</span></span>
+              <span class="badge" [attr.data-tone]="o.orphans ? 'danger' : 'good'" data-orphan-count>{{ format.number(o.orphans) }}</span></li>
+          } @empty { @if (orphans()) { <li class="muted">{{ 'tableHealth.noLookups' | translate }}</li> } }
         </ul>
-      </div>
+      </section>
 
-      <div class="th-block">
-        <h3>{{ 'tableHealth.indexes' | translate }}</h3>
+      <section class="card">
+        <h2>{{ 'tableHealth.keys' | translate }}</h2>
+        <p class="muted">{{ 'tableHealth.keysHint' | translate }}</p>
+        <ul class="row-list">
+          @for (row of keys(); track row.field.id) {
+            <li><span class="row-text">{{ row.field.label || row.field.logicalname }}
+                <span class="row-note">{{ (row.key ? (row.key.keyed ? 'tableHealth.keyState.' + row.key.state : 'tableHealth.keyNotKept') : 'tableHealth.keyUnknown') | translate }}</span></span>
+              @if (canKey(row.key)) { <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="addKey(row.field)" data-add-key>{{ 'tableHealth.addKey' | translate }}</button> }</li>
+          } @empty { <li class="muted">{{ 'tableHealth.noLookups' | translate }}</li> }
+        </ul>
+      </section>
+
+      <section class="card">
+        <h2>{{ 'tableHealth.indexes' | translate }}</h2>
+        <p class="muted">{{ 'tableHealth.indexesHint' | translate }}</p>
+        @if (errors()['indexes']; as message) { <p class="muted">{{ message }}</p> }
         @if (advice(); as a) {
-          @if (!a.available) {
-            <p class="th-muted">{{ 'tableHealth.noStatistics' | translate }}</p>
-          }
-          <ul class="th-list">
+          <ul class="row-list">
             @for (p of a.proposals; track p.attribute) {
-              <li>
-                <span dir="ltr">{{ p.attribute }}</span>
-                <span class="th-muted">{{ 'tableHealth.slowCalls' | translate: { calls: p.calls, ms: p.worst_mean_ms.toFixed(0) } }}</span>
-                @if (p.field_id) {
-                  <button type="button" [disabled]="busy()" (click)="applyIndex(p.field_id)" data-apply-index>{{ 'tableHealth.applyIndex' | translate }}</button>
-                }
-              </li>
-            } @empty {
-              <li class="th-muted">{{ 'tableHealth.noProposals' | translate }}</li>
-            }
+              <li><span class="row-text">{{ nameOf(p.attribute) }}<span class="row-note">{{ 'tableHealth.slowCalls' | translate: { count: p.calls, n: format.number(p.calls), ms: format.number(p.worst_mean_ms) } }}</span></span>
+                @if (p.field_id) { <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="applyIndex(p.field_id)" data-apply-index>{{ 'tableHealth.applyIndex' | translate }}</button> }</li>
+            } @empty { <li class="muted">{{ (a.available ? 'tableHealth.noProposals' : 'tableHealth.noStatistics') | translate }}</li> }
           </ul>
-        } @else if (errors()['indexes']; as e) {
-          <p class="th-error" role="alert">{{ e }}</p>
         }
-      </div>
+      </section>
 
-      <div class="th-block">
-        <h3>{{ 'tableHealth.partition' | translate }}</h3>
+      <section class="card field-stack">
+        <h2>{{ 'tableHealth.partition' | translate }}</h2>
+        @if (errors()['partition']; as message) { <p class="muted">{{ message }}</p> }
         @if (partition(); as p) {
           <p>{{ 'tableHealth.mode.' + p.storage_mode | translate }}</p>
           @if (p.run; as run) {
-            <p data-partition-run>
-              {{ 'tableHealth.runStatus' | translate: { status: run.status } }}
-              @if (percent() !== null) { <span dir="ltr">({{ percent() }}%)</span> }
-            </p>
-            @if (run.error_message) { <p class="th-error">{{ run.error_message }}</p> }
+            <p data-partition-run>{{ 'fieldChange.run.state.' + run.status | translate }}</p>
+            @if (percent() !== null) { <progress max="100" [value]="percent()" [attr.aria-label]="'fieldChange.run.progress' | translate: { percent: percent() }"></progress> }
+            @if (run.error_message) { <p class="field-error" dir="auto">{{ run.error_message }}</p> }
           }
-          @if (p.old_table_kept) { <p class="th-muted">{{ 'tableHealth.oldKept' | translate: { table: p.entity + '__old' } }}</p> }
+          @if (p.old_table_kept) { <p class="muted">{{ 'tableHealth.oldKept' | translate: { table: p.entity + '__old' } }}</p> }
           @if (canPartition(p)) {
-            <button type="button" [disabled]="busy()" (click)="startPartition()" data-start-partition>{{ 'tableHealth.startPartition' | translate }}</button>
+            <p class="hint">{{ 'tableHealth.partitionHint' | translate }}</p>
+            <div><button type="button" class="btn" [disabled]="busy()" (click)="startPartition()" data-start-partition>{{ 'tableHealth.startPartition' | translate }}</button></div>
           }
-        } @else if (errors()['partition']; as e) {
-          <p class="th-error" role="alert">{{ e }}</p>
         }
-      </div>
-
-      @if (notice(); as n) { <p role="status" class="th-notice">{{ n | translate }}</p> }
-      @if (actionError(); as e) { <p role="alert" class="th-error">{{ e }}</p> }
-    </section>
+      </section>
+    </div>
   `,
-  styles: [`
-    .th { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); }
-    .th-block { border: 1px solid var(--color-border, #ddd); border-radius: 8px; padding: .75rem; }
-    .th-block h3 { margin: 0 0 .5rem; font-size: 1rem; }
-    .th-facts { display: grid; grid-template-columns: max-content 1fr; gap: .25rem .75rem; margin: 0; }
-    .th-facts dd { margin: 0; }
-    .th-list { margin: 0; padding: 0; list-style: none; display: grid; gap: .375rem; }
-    .th-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-    .th-muted { color: var(--color-text-secondary, #666); margin: 0; }
-    .th-warn { color: var(--color-warning, #b7791f); margin-block-start: .5rem; }
-    .th-bad { color: var(--color-danger, #c53030); }
-    .th-error { color: var(--color-danger, #c53030); margin: 0; }
-    .th-notice { grid-column: 1 / -1; margin: 0; }
-  `],
 })
 export class TableHealthComponent {
   private readonly sdk = inject(SdkService);
-  protected readonly lang = inject(LangService);
+  private readonly lang = inject(LangService);
+  protected readonly format = inject(LocalFormat);
 
   /** The entity's id. */
   readonly entityId = input.required<string>();
@@ -225,8 +188,12 @@ export class TableHealthComponent {
     });
   }
 
-  protected megabytes(bytes: number): string {
-    return (bytes / (1024 * 1024)).toFixed(1);
+  protected nameOf(field: string): string {
+    return this.lookups().find(one => one.logicalname === field)?.label ?? humanise(field);
+  }
+
+  protected named(fields: readonly string[]): string[] {
+    return fields.map(field => this.nameOf(field));
   }
 
   private base(id: string): string {

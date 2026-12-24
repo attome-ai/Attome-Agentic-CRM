@@ -6,6 +6,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { LangService, LocalDatePipe, LocalNumberPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, StatusComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import { FleetService } from '../data/fleet.service';
 import { fleetErrorText } from '../data/fleet-error-text';
@@ -36,8 +37,8 @@ const DECISION_KEYS: Record<ItemDecision, string> = {
   selector: 'attome-fleet-release-reports',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, NgTemplateOutlet, RouterLink, LocalDatePipe, LocalNumberPipe, TranslatePipe],
-  styleUrls: ['../../styles/admin-page.css', '../fleet.css', './fleet-release-reports.component.css'],
+  imports: [FormsModule, LocalDatePipe, LocalNumberPipe, MessageComponent, NgTemplateOutlet, RouterLink, StatusComponent, TranslatePipe],
+  styleUrls: ['../fleet.css', './fleet-release-reports.component.css'],
   templateUrl: './fleet-release-reports.component.html',
 })
 export class FleetReleaseReportsComponent implements OnInit {

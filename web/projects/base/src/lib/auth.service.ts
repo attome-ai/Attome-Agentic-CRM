@@ -383,6 +383,11 @@ export class AuthService {
     return this.sdk.post<Ack>('/api/v1/auth/reset-confirm', { body: req });
   }
 
+  /** A new confirmation link; the answer never says whether the address has an account. */
+  requestEmailVerification(req: ResetRequestBody): Observable<Ack> {
+    return this.sdk.post<Ack>('/api/v1/auth/verify-email/request', { body: req });
+  }
+
   confirmEmailVerification(req: VerifyEmailConfirmBody): Observable<Ack> {
     return this.sdk.post<Ack>('/api/v1/auth/verify-email/confirm', { body: req });
   }

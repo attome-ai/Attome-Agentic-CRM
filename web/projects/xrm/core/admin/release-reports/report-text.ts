@@ -1,81 +1,79 @@
-import type { LangService } from '@attome/base';
-import type { ReportItem } from '@attome/xrm/core/admin/data';
+import { Injectable, inject } from '@angular/core';
+import { LangService, LocalFormat } from '@attome/base';
+import { type ReportItem, definitionKind, humanise } from '@attome/xrm/core/admin/data';
+import { FieldNames } from '@attome/xrm/core/entity/data';
+import { EntityNames } from '@attome/xrm/core/shipped-names';
 
-type Translate = Pick<LangService, 'translate'>;
+/** What an item is about, without its record. */
+export type Described = Pick<ReportItem, 'kind' | 'entity_logicalname' | 'field_logicalname' | 'object_kind' | 'detail'>;
 
-function str(value: unknown): string | null {
-  if (typeof value === 'string' && value.length > 0) return value;
-  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
-  return null;
-}
+const BREAKING = ['renamed', 'removed', 'type'];
+const ADJUSTED = ['deactivated', 'renamed_reference'];
 
-/** The first count a kind's `detail` carries (`archived`, `nulled`, `records`, ...). */
-function detailCount(detail: Record<string, unknown>): string | null {
-  for (const key of ['archived', 'nulled', 'records', 'rows', 'count', 'empty']) {
-    const v = str(detail[key]);
-    if (v !== null) return v;
-  }
-  return null;
-}
-
-/**
- * One plain sentence that says what happened, built from the item's kind and
- * its `detail` (counts and names only — `detail` never carries record
- * values). A `detail` key the release did not write falls back to a neutral
- * word, never to a raw key.
- */
-export function describeItem(lang: Translate, item: Pick<ReportItem, 'kind' | 'entity_logicalname' | 'field_logicalname' | 'object_kind' | 'detail'>): string {
-  const d = (item.detail && typeof item.detail === 'object' ? item.detail : {}) as Record<string, unknown>;
-  const some = lang.translate('releaseReport.text.unknownCount');
-  const params: Record<string, unknown> = {
-    entity: item.entity_logicalname,
-    field:  item.field_logicalname ?? lang.translate('releaseReport.text.noField'),
-    from:   str(d['from']) ?? '?',
-    to:     str(d['to']) ?? '?',
-    count:  detailCount(d) ?? some,
-    value:  str(d['value']) ?? '?',
-    object: item.object_kind ?? '?',
-    name:   str(d['name']) ?? str(d['rule']) ?? '?',
-    change: str(d['change']) ?? '?',
+/** The changes a release is named after: `0.1.2: product/sales/0034-tax, …` holds a version and one address each. Pure. */
+export function changesOf(release: string): { version: string; changes: { scope: string; name: string }[] } {
+  const at = release.indexOf(': ');
+  const rest = at < 0 ? release : release.slice(at + 2);
+  return {
+    version: at < 0 ? '' : release.slice(0, at),
+    changes: rest.split(/,\s*/).filter(Boolean).map(ref => {
+      const parts = ref.split('/');
+      return { scope: parts.length > 1 ? parts[parts.length - 2] : '', name: humanise((parts.at(-1) ?? ref).replace(/^\d+-/, '')) };
+    }),
   };
-  // A business-rule conflict names no field (`detail.rule` names the rule).
-  if (item.kind === 'conflict' && !item.field_logicalname) {
-    return lang.translate('releaseReport.text.conflict_rule', params);
-  }
-  switch (item.kind) {
-    case 'conflict':
-    case 'conversion_nulled':
-    case 'field_deleted':
-    case 'customer_object_adjusted':
-    case 'customer_object_removed':
-    case 'choice_removed_in_use':
-    case 'required_empty':
-      return lang.translate(`releaseReport.text.${item.kind}`, params);
-    case 'customisation_affected':
-      return lang.translate(
-        str(d['change']) === 'renamed'
-          ? 'releaseReport.text.customisation_renamed'
-          : 'releaseReport.text.customisation_removed',
-        params,
-      );
-    case 'breaking_api_change': {
-      const change = str(d['change']);
-      const variant = change === 'renamed' || change === 'removed' || change === 'type' ? change : 'other';
-      return lang.translate(`releaseReport.text.breaking_${variant}`, params);
-    }
-    default:
-      return lang.translate('releaseReport.text.unknown', params);
-  }
 }
 
-/** A conflict value as text: empty → the catalog's "(empty)", a string as is, anything else as JSON. */
-export function formatValue(lang: Translate, value: unknown): string {
-  if (value === null || value === undefined || value === '') return lang.translate('releaseReport.item.empty');
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return String(value);
+/** Release reports in words. An item's `detail` holds counts and names, never what a record says. */
+@Injectable({ providedIn: 'root' })
+export class ReportWords {
+  private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
+  private readonly types = inject(EntityNames);
+  private readonly fields = inject(FieldNames);
+
+  /** `Fulfilment menu`, or `Sales pipelines and 3 more`. */
+  release(release: string): string {
+    const { changes } = changesOf(release);
+    const more = changes.length - 1;
+    const first = changes[0]?.name ?? release;
+    return more > 0 ? this.lang.translate('releaseReport.andMore', { name: first, count: more, n: this.format.number(more) }) : first;
+  }
+
+  /** One sentence that says what happened. */
+  sentence(item: Described): string {
+    const detail = item.detail ?? {};
+    const word = (key: string): string => {
+      const value = detail[key];
+      return typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+    };
+    const count = Number(['archived', 'nulled', 'records', 'rows', 'count', 'empty'].map(word).find(Boolean) ?? 0);
+    const field = item.field_logicalname ? this.fields.of(item.entity_logicalname, item.field_logicalname) : '';
+    const type = (code: string) => {
+      const name = this.lang.translate(`fieldTypes.${code}`);
+      return name.startsWith('fieldTypes.') ? humanise(code) : name;
+    };
+    const change = word('change');
+    const values = {
+      count, n: this.format.number(count), field, type: this.types.label(item.entity_logicalname), kind: item.object_kind ? definitionKind(this.lang, item.object_kind) : '',
+      name: word('name') || word('rule'), value: word('value'), from: type(word('from')), to: type(word('to')), new: word('to') && humanise(word('to')),
+    };
+    const say = (key: string) => this.lang.translate(`releaseReport.text.${key}`, values);
+    switch (item.kind) {
+      case 'conflict': return say(field ? 'conflict' : 'conflict_rule');
+      case 'customisation_affected': return say(change === 'renamed' ? 'customisation_renamed' : 'customisation_removed');
+      case 'breaking_api_change': return say(`breaking_${BREAKING.includes(change) ? change : 'other'}`);
+      case 'customer_object_adjusted': return `${say('customer_object')} ${say(ADJUSTED.includes(change) ? change : 'adjusted')}`;
+      case 'customer_object_removed': return `${say('customer_object')} ${say('taken_out')}`;
+      case 'conversion_nulled': case 'field_deleted': case 'choice_removed_in_use': case 'required_empty': return say(item.kind);
+      default: return say('unknown');
+    }
+  }
+
+  /** A value as text. */
+  value(value: unknown): string {
+    if (value === null || value === undefined || value === '') return this.lang.translate('releaseReport.empty');
+    if (typeof value === 'boolean') return this.lang.translate(value ? 'ui.yes' : 'ui.no');
+    if (typeof value === 'number') return this.format.number(value);
+    return typeof value === 'object' ? JSON.stringify(value) : String(value);
   }
 }

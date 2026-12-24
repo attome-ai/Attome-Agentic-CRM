@@ -12,8 +12,8 @@
       @if (isEdit()) { <xrm-owner-layer-badge [layer]="role()?.owner_layer" variant="full" /> }
     </div>
     <div class="xf-actions">
-      <button type="button" class="xf-btn xf-btn-secondary" (click)="back()">{{ 'xrmForm.back' | translate }}</button>
-      <button type="button" class="xf-btn xf-btn-primary" (click)="saveGeneral()" [disabled]="savingGeneral()">
+      <button type="button" class="btn" (click)="back()">{{ 'xrmForm.cancel' | translate }}</button>
+      <button type="button" class="btn-primary" (click)="saveGeneral()" [disabled]="savingGeneral()">
         {{ (savingGeneral() ? 'xrmForm.saving' : (isEdit() ? 'xrmForm.save' : 'roleForm.createRole')) | translate }}
       </button>
     </div>
@@ -109,7 +109,7 @@
           </span>
           <div class="btn-row" style="margin-top:0">
             @if (grantsSaveError()) { <span class="error-msg">{{ grantsSaveError() }}</span> }
-            <button type="button" class="btn-ghost" (click)="discardGrantChanges()" [disabled]="savingGrants()">
+            <button type="button" class="btn" (click)="discardGrantChanges()" [disabled]="savingGrants()">
               {{ 'roleForm.discard' | translate }}
             </button>
             <button type="button" class="btn-primary" (click)="saveGrantChanges()" [disabled]="savingGrants()">
@@ -254,7 +254,7 @@
                                         <span class="cell-mono">{{ c.field_logicalname }}</span>
                                         <span>{{ operatorLabel(c.operator) }}</span>
                                         <span class="cell-mono">{{ formatValue(c.value) }}</span>
-                                        <button type="button" class="btn-sm btn-sm-danger"
+                                        <button type="button" class="btn-sm btn-danger btn-sm"
                                                 (click)="deleteCondition(g, c)">
                                           <i class="las la-times"></i>
                                         </button>
@@ -360,7 +360,7 @@
             <button class="btn-primary" (click)="createAccess()" [disabled]="savingAccess()">
               {{ savingAccess() ? ('formPages.saving' | translate) : ('formPages.save' | translate) }}
             </button>
-            <button class="btn-ghost" (click)="toggleAccessCreate()">{{ 'formPages.cancel' | translate }}</button>
+            <button class="btn" (click)="toggleAccessCreate()">{{ 'formPages.cancel' | translate }}</button>
           </div>
         </div>
       }
@@ -387,7 +387,7 @@
                     }
                   </td>
                   <td class="actions">
-                    <button class="btn-sm btn-sm-danger" (click)="removeAccess(g)">
+                    <button class="btn-sm btn-danger btn-sm" (click)="removeAccess(g)">
                       <i class="las la-times"></i> {{ 'formPages.resetToGlobal' | translate }}
                     </button>
                   </td>
@@ -430,7 +430,7 @@
                   <td class="cell-muted">{{ u.email || '—' }}</td>
                   <td class="cell-muted">{{ u.granted_on ? (u.granted_on | date:'medium') : '—' }}</td>
                   <td class="actions">
-                    <button class="btn-sm btn-sm-danger" (click)="removeAssignment(u)">
+                    <button class="btn-sm btn-danger btn-sm" (click)="removeAssignment(u)">
                       <i class="las la-user-times"></i> {{ 'formPages.remove' | translate }}
                     </button>
                   </td>

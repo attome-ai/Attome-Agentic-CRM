@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
-import { ApiError, SdkService, TranslatePipe, type Page } from '@attome/base';
+import { ApiError, LangService, type Page, SdkService, TranslatePipe } from '@attome/base';
 
 /** `autonomy::AutonomyLevel`, lowest first. */
 export const AUTONOMY_LEVELS = ['suggest', 'ask_first', 'act_on_review', 'act_with_undo', 'act_and_report', 'automatic'] as const;
@@ -67,6 +67,7 @@ export function raisesConsequential(entry: AutonomyEntry, level: AutonomyLevel):
   styleUrls:       ['./autonomy.component.css'],
 })
 export class AiAgentAutonomyComponent {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
 
   readonly agentId = input.required<string>();
@@ -86,11 +87,11 @@ export class AiAgentAutonomyComponent {
     const base = `/api/v1/admin/ai/agents/${encodeURIComponent(agentId)}/autonomy`;
     this.sdk.get<Page<AutonomyEntry>>(base).subscribe({
       next: page => this.entries.set(page.items ?? []),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
     this.sdk.get<Page<AutonomyProposal>>(`${base}/proposals`).subscribe({
       next: page => this.proposals.set(page.items ?? []),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -103,7 +104,7 @@ export class AiAgentAutonomyComponent {
       { body: {} },
     ).subscribe({
       next: () => { this.busy.set(null); this.load(this.agentId()); },
-      error: (e: ApiError) => { this.busy.set(null); this.error.set(e.message); this.load(this.agentId()); },
+      error: (e: ApiError) => { this.busy.set(null); this.error.set(this.lang.errorText(e)); this.load(this.agentId()); },
     });
   }
 
@@ -132,7 +133,7 @@ export class AiAgentAutonomyComponent {
     } },
     ).subscribe({
       next: () => { this.busy.set(null); this.load(this.agentId()); },
-      error: (e: ApiError) => { this.busy.set(null); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(null); this.error.set(this.lang.errorText(e)); },
     });
   }
 
@@ -141,7 +142,7 @@ export class AiAgentAutonomyComponent {
     this.error.set(null);
     this.sdk.delete(this.url(entry.action_id)).subscribe({
       next: () => { this.busy.set(null); this.load(this.agentId()); },
-      error: (e: ApiError) => { this.busy.set(null); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(null); this.error.set(this.lang.errorText(e)); },
     });
   }
 

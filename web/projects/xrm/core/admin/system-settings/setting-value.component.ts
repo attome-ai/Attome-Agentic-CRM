@@ -14,28 +14,22 @@ export interface NamedValue { value: string; label: string }
   imports: [TranslatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
-    :host { display: block; }
-    .sv-rows, .sv-group { display: flex; flex-direction: column; gap: 0.5rem; }
-    .sv-group.sv-inline { flex-direction: row; flex-wrap: wrap; }
-    .sv-row { display: flex; gap: 0.5rem; align-items: flex-start; }
-    .sv-row > xrm-setting-value { flex: 1 1 0; min-width: 0; }
-    .sv-row.sv-card { padding: 0.75rem; border: 1px solid var(--color-border); border-radius: 0.5rem; }
-    .sv-field { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.8125rem; flex: 1 1 9rem; }
-    .sv-field > span { color: var(--color-text-secondary); }
-    .sv-checks { display: flex; flex-wrap: wrap; gap: 1rem; }
-    .sv-checks label { display: inline-flex; align-items: center; gap: 0.375rem; }
-    input:not([type=checkbox]), select { width: 100%; min-height: 2.25rem; padding: 0.375rem 0.625rem; box-sizing: border-box;
-      border: 1px solid var(--color-border); border-radius: 0.375rem; background: var(--color-bg); color: var(--color-text); font: inherit; }
-    button { min-height: 2.25rem; padding: 0.375rem 0.75rem; border: 1px solid var(--color-border); border-radius: 0.375rem;
-      background: transparent; color: var(--color-text); font: inherit; cursor: pointer; }
-    .sv-add { align-self: flex-start; }
-    .sv-none { margin: 0; color: var(--color-text-secondary); font-size: 0.8125rem; }
+    :host { display: block; min-inline-size: 0; }
+    .rows, .parts { display: flex; flex-direction: column; gap: .5rem; }
+    .parts.beside { flex-flow: row wrap; }
+    .parts > .field { flex: 1 1 9rem; }
+    .row { display: flex; gap: .5rem; align-items: flex-start; }
+    .row > xrm-setting-value { flex: 1 1 0; }
+    .row.boxed { padding: .75rem; border: 1px solid var(--color-border); border-radius: var(--radius); }
+    .checks { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+    .rows > button { align-self: flex-start; }
+    input:not([type='checkbox']), select { inline-size: 100%; }
   `,
   template: `
     @let s = shape();
     @switch (s.is) {
       @case ('switch') {
-        <input type="checkbox" [checked]="value() === true" [attr.aria-label]="label()" (change)="changed.emit($any($event.target).checked)" />
+        <input type="checkbox" role="switch" [checked]="value() === true" [attr.aria-label]="label()" (change)="changed.emit($any($event.target).checked)" />
       }
       @case ('number') {
         <input type="number" step="any" [value]="value() ?? ''" [attr.aria-label]="label()" (change)="number($any($event.target).value)" />
@@ -52,9 +46,9 @@ export interface NamedValue { value: string; label: string }
         </select>
       }
       @case ('group') {
-        <div class="sv-group" [class.sv-inline]="s.fields.length < 6">
+        <div class="parts" [class.beside]="s.fields.length < 6">
           @for (f of s.fields; track f.key) {
-            <div class="sv-field">
+            <div class="field">
               <span>{{ nameOf(f.key) }}</span>
               <xrm-setting-value [shape]="f.shape" [value]="part(f.key)" [label]="nameOf(f.key)" [entities]="entities()"
                                  (changed)="setField(f.key, $event)" />
@@ -64,37 +58,37 @@ export interface NamedValue { value: string; label: string }
       }
       @case ('list') {
         @if (checks(); as options) {
-          <div class="sv-checks">
+          <div class="checks">
             @for (o of options; track o.value) {
-              <label><input type="checkbox" [checked]="rows().includes(o.value)" (change)="toggle(o.value)" />{{ o.label }}</label>
+              <label class="checkbox-row"><input type="checkbox" [checked]="rows().includes(o.value)" (change)="toggle(o.value)" /><span>{{ o.label }}</span></label>
             }
           </div>
         } @else {
-          <div class="sv-rows">
+          <div class="rows">
             @for (row of rows(); track $index) {
-              <div class="sv-row" [class.sv-card]="s.item.is === 'group'">
+              <div class="row" [class.boxed]="s.item.is === 'group'">
                 <xrm-setting-value [shape]="s.item" [value]="row" [label]="label()" [entities]="entities()" (changed)="setRow($index, $event)" />
-                <button type="button" (click)="removeRow($index)">{{ 'systemSettings.remove' | translate }}</button>
+                <button type="button" class="icon-btn" [attr.aria-label]="'systemSettings.remove' | translate" (click)="removeRow($index)"><i class="las la-times" aria-hidden="true"></i></button>
               </div>
-            } @empty { <p class="sv-none">{{ 'systemSettings.nothingSet' | translate }}</p> }
-            <button type="button" class="sv-add" (click)="addRow(s.item)">+ {{ 'systemSettings.add' | translate }}</button>
+            } @empty { <p class="muted">{{ 'systemSettings.nothingSet' | translate }}</p> }
+            <button type="button" class="btn btn-sm" data-testid="value-add" (click)="addRow(s.item)"><i class="las la-plus" aria-hidden="true"></i>{{ 'systemSettings.add' | translate }}</button>
           </div>
         }
       }
       @case ('map') {
-        <div class="sv-rows">
+        <div class="rows">
           @for (row of pairs(); track $index) {
-            <div class="sv-row sv-card">
+            <div class="row boxed">
               @if (row[0] === '*') {
-                <strong class="sv-field">{{ 'systemSettings.everyOther' | translate }}</strong>
+                <strong>{{ 'systemSettings.everyOther' | translate }}</strong>
               } @else {
                 <xrm-setting-value [shape]="s.key" [value]="row[0]" [label]="label()" [entities]="entities()" (changed)="setRow($index, [$event, row[1]])" />
               }
               <xrm-setting-value [shape]="s.value" [value]="row[1]" [label]="label()" [entities]="entities()" (changed)="setRow($index, [row[0], $event])" />
-              <button type="button" (click)="removeRow($index)">{{ 'systemSettings.remove' | translate }}</button>
+              <button type="button" class="icon-btn" [attr.aria-label]="'systemSettings.remove' | translate" (click)="removeRow($index)"><i class="las la-times" aria-hidden="true"></i></button>
             </div>
-          } @empty { <p class="sv-none">{{ 'systemSettings.nothingSet' | translate }}</p> }
-          <button type="button" class="sv-add" (click)="addPair(s.value)">+ {{ 'systemSettings.add' | translate }}</button>
+          } @empty { <p class="muted">{{ 'systemSettings.nothingSet' | translate }}</p> }
+          <button type="button" class="btn btn-sm" data-testid="value-add" (click)="addPair(s.value)"><i class="las la-plus" aria-hidden="true"></i>{{ 'systemSettings.add' | translate }}</button>
         </div>
       }
       @default {

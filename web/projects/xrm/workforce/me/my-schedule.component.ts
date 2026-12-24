@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiError, LangService, LiveChannel, LocalDatePipe, TranslatePipe, UserPreferencesService } from '@attome/base';
+import { ApiError, LangService, LiveChannel, LocalDatePipe, MomentPipe, TranslatePipe, UserPreferencesService } from '@attome/base';
+import { MessageComponent, ModalComponent, PageHeaderComponent } from '@attome/base/ui';
+import { AppMissingComponent } from '@attome/xrm/core/generic/components';
 import { forkJoin } from 'rxjs';
 import { AssignmentView, OfferRow, PickOption, WorkforceApiService } from '../workforce-api.service';
 import { writeErrorKey } from '../workforce-page.component';
@@ -52,7 +54,7 @@ export function addDays(date: Date, days: number): string {
   selector: 'xrm-workforce-my-schedule',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, RouterLink, TranslatePipe],
+  imports: [AppMissingComponent, LocalDatePipe, MessageComponent, ModalComponent, MomentPipe, PageHeaderComponent, RouterLink, TranslatePipe],
   templateUrl: './my-schedule.component.html',
   styleUrl: './my-schedule.component.css',
 })
@@ -67,7 +69,11 @@ export class MyScheduleComponent implements OnInit {
   readonly offers = signal<OfferRow[]>([]);
   readonly colleagues = signal<PickOption[]>([]);
   readonly loading = signal(true);
+  /** The first load has arrived: a later failure keeps what is on screen. */
+  readonly loaded = signal(false);
   readonly error = signal<string | null>(null);
+  /** The app this page belongs to is not installed here. */
+  readonly missing = signal(false);
   readonly notice = signal<string | null>(null);
   readonly busy = signal(false);
   /** The shift being given away, and to whom. */
@@ -105,10 +111,12 @@ export class MyScheduleComponent implements OnInit {
         this.shifts.set(r.shifts);
         this.offers.set(r.offers);
         this.loading.set(false);
+        this.loaded.set(true);
       },
       error: (e: ApiError) => {
         this.loading.set(false);
-        this.error.set(e.status === 404 ? this.lang.translate('appNotInstalled') : this.lang.errorText(e));
+        if (e.status === 404) this.missing.set(true);
+        else this.error.set(this.lang.errorText(e));
       },
     });
   }
@@ -130,8 +138,9 @@ export class MyScheduleComponent implements OnInit {
     this.giveReason.set((event.target as HTMLInputElement).value);
   }
 
+  /** Opens the dialog for one shift; an empty id closes it. */
   startGiving(id: string): void {
-    this.giving.set(this.giving() === id ? null : id);
+    this.giving.set(id || null);
     this.giveTo.set('');
     this.giveReason.set('');
   }

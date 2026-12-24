@@ -372,6 +372,57 @@ async fn a_throttled_reset_request_is_identical_for_known_and_unknown_emails() {
     );
 }
 
+// ── /auth/verify-email/request ────────────────────────────────────────────────
+
+/// A person whose link expired can ask for another, and nobody can learn from
+/// the answer which addresses have an account or are already confirmed.
+// negative:
+#[tokio::test]
+async fn a_new_confirmation_link_goes_only_to_an_unconfirmed_account_and_the_answer_never_says_so()
+{
+    let (app, state) = skip_if_no_db!(test_app(email_enabled_config()).await);
+    let waiting = unique_email("verify-waiting");
+    let confirmed = unique_email("verify-confirmed");
+    let unknown = unique_email("verify-unknown");
+    let waiting_id = seed_user(&state, Some(&waiting), Some("verify-request-password-1")).await;
+    let confirmed_id = seed_user(&state, Some(&confirmed), Some("verify-request-password-2")).await;
+    for (id, done) in [(waiting_id, false), (confirmed_id, true)] {
+        sqlx::query("UPDATE user_account SET email_verified = $2 WHERE id = $1")
+            .bind(id)
+            .bind(done)
+            .execute(&state.db)
+            .await
+            .expect("set the confirmed flag");
+    }
+
+    let mut answers = Vec::new();
+    for (n, email) in [&waiting, &confirmed, &unknown].into_iter().enumerate() {
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/auth/verify-email/request")
+            .header("content-type", "application/json")
+            .body(Body::from(
+                serde_json::json!({ "email": email }).to_string(),
+            ))
+            .expect("build request");
+        let res = app
+            .clone()
+            .oneshot(from_peer(req, 40 + n as u8))
+            .await
+            .expect("request");
+        answers.push((res.status(), body_bytes(res).await));
+    }
+
+    assert_eq!(answers[0].0, StatusCode::OK);
+    assert!(
+        answers.iter().all(|a| *a == answers[0]),
+        "the three answers must be the same"
+    );
+    assert_eq!(queued_emails_to(&state, &waiting).await, 1);
+    assert_eq!(queued_emails_to(&state, &confirmed).await, 0);
+    assert_eq!(queued_emails_to(&state, &unknown).await, 0);
+}
+
 // ── /auth/login ──────────────────────────────────────────────────────────────
 
 #[tokio::test]

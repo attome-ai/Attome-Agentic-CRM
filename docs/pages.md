@@ -1,21 +1,29 @@
 # Pages
 
-A page (the `page` model kind) is a tree of components: an app home, a workspace, a custom page, a
-portal page or a record page. Each component is bound to the data it shows and runs under the
-signed-in person's own rights. The web app shows a published page at `/xrm/pages/{id}`, with
-`?entity=&record=` for a record page.
+A page (the `page` model kind) is a tree of parts: a custom page for a team, a page of a web portal, or
+the page of a record. Each part is bound to the data it shows and runs under the signed-in person's own
+rights. The web app shows a published page at `/xrm/pages/{id}`, with `?entity=&record=` for a record page.
+
+**Administration > Custom pages** (`/xrm/admin/pages`) lists them and starts a new one. The designer
+(`/xrm/admin/pages/{id}/design`) draws the page as people see it, with real records in it: parts come from
+the list at the side, move by pointer or by key (Alt with the arrows), and say what they show in the
+settings beside them. **Preview** shows it for one record or one language and starts nothing. A page an app
+ships opens read-only there; make a copy to change it.
 
 ## Bindings
 
 A component's `binding` names one source:
 
 - `view` or `query`: a view or stored query, by id.
-- `entity`: an entity's records, by logical name, as its default list shows them.
+- `entity`: a record type's records, by logical name, as its default list shows them.
 - `record`: `current` (the page's record) or a lookup attribute of it, by id.
 
 On a record page, a `view` or `entity` binding may add `related_by`, a lookup field of the listed
 records that must name the page's record. An `entity` binding may also add `where`, up to ten
-`{ "field", "op": "eq" | "in", "value" }` conditions:
+`{ "field", "op", "value" }` conditions with the operators of a list's own filters: `eq`, `neq`, `gt`,
+`gte`, `lt`, `lte`, `contains`, `starts_with`, `ends_with`, `under` and `above` with one value (also a word
+such as `@this_month` or `@me`), `in`, `contains_any` and `contains_all` with up to 50 texts, and `is_null`
+and `is_not_null` without one:
 
 ```json
 { "id": "deals", "type": "list",
@@ -23,12 +31,12 @@ records that must name the page's record. An `entity` binding may also add `wher
                "where": [{ "field": "stage", "op": "in", "value": ["proposal", "negotiation"] }] } }
 ```
 
-A `metric` bound to an entity shows how many records match. A component bound to an entity that is
-not installed on the deployment, or that the person may not read, hides itself.
+A `metric` bound to a record type shows how many records match. A part bound to a record type that is not
+installed on the deployment, or that the person may not read, hides itself.
 
 ## Record pages
 
-A record page with `"default": true` is its entity's record page. `GET
+A record page with `"default": true` is its record type's record page. `GET
 /api/v1/model/entities/{entity}/record-page` returns it: the customer's own first, then an
 installed app's. The customer 360 panel on a record's form links to it.
 
@@ -39,14 +47,19 @@ customer-service and finance packs are installed.
 
 ## Portal pages
 
-A page with `"audience": "portal"` (or `"public"`) is shown to a web portal's signed-in users at
+A page with `"audience": "portal"` is shown to a web portal's signed-in users at
 `/p/{keyword}/{page name}`, the page named `portal-home` at `/p/{keyword}`, and a record page at
-`/p/{keyword}/{page name}/{record id}`. The portal app reads them with
-`GET /{keyword}/api/v1/pages` and `GET /{keyword}/api/v1/pages/{name}`, and every component reads
-its data through that portal's record API under the portal user's own role plan: an `entity`
-binding with `related_by` and `eq` conditions becomes the record list's equality filters, a view or
-query binding shows nothing, and flows and actions are not offered. A navigate target names the
-portal as `-` (`/p/-/portal-case/{id}`). A record page whose root has
+`/p/{keyword}/{page name}/{record id}`. A page with `"audience": "public"` also opens for a guest who has
+not signed in, so publish as public only what anybody may see; for every other name a guest is asked to
+sign in and is led back afterwards, whether there is such a page or not. The portal app reads them with
+`GET /{keyword}/api/v1/pages` and `GET /{keyword}/api/v1/pages/{name}`. The first leaves out a page of which
+the person's role may use nothing, and names the portal's two places that are no pages of their own:
+`shop` for a member whose company may buy, and `community` for whoever may read the forum.
+
+Every part reads its data through that portal's record API under the portal user's own role plan: an
+`entity` binding with `related_by` and `eq` conditions becomes the record list's equality filters, a view
+or query binding shows nothing, and flows and actions are not offered. The page's editor says which parts a
+visitor will not see. A navigate target names the portal as `-` (`/p/-/portal-case/{id}`). A record page whose root has
 `props.reply = {"entity", "lookup", "body"}` gets a reply box: the reply is a record of that entity
 whose lookup names the page's record, written through the portal's plan like any portal write.
 A page whose root has `props.create = {"entity", "fields": [...]}` gets a create form (AC11-T2):
@@ -64,8 +77,12 @@ register the store's blocks (`store.*`, `docs/portal-shop.md`).
 The customer-service pack ships `portal-home`, `portal-cases`, `portal-case` (with replies as
 `case_message` records, pack changeset 0004), `portal-knowledge` and `portal-catalog`. What each
 shows depends on the portal role's grants on `service_ticket`, `case_message`,
-`knowledge_data_item` and `service_offering`. The portal also has its own sign-in, profile and
-consent pages.
+`knowledge_data_item` and `service_offering`.
+
+The portal has pages of its own as well: `login` (with the portal's sign-in providers), `two-step`,
+`forgot-password`, `reset-password`, `accept-invitation`, `verify-email`, `verify-signup`, `profile`,
+`consent`, `privacy`, `shop` and `community`. A page with one of these names would never open, so give it
+another. The emails the portal sends (new password, invitation, confirm the address) lead to them.
 
 The partner pack ships `portal-home` (leads offered, deal registrations, resources),
 `portal-deals` (a partner registers a deal through the create form), `portal-deal` (its status and
@@ -85,8 +102,7 @@ ACME on (see [edge.md](edge.md)), the certificate covers every portal domain fou
 restart after adding one. Behind a proxy that terminates TLS, add the domain to its certificate
 instead.
 
-The portal's own pages are sign-in, profile, consent and **My data** (`/p/{keyword}/privacy`, R1-T2):
-the person asks for a copy of their data, a portable file, a correction, a restriction, an
+On **My data** (`/p/{keyword}/privacy`, R1-T2) the person asks for a copy of their data, a portable file, a correction, a restriction, an
 objection or erasure, giving their password again to prove it is them
 (`POST /{keyword}/api/v1/me/privacy-requests`), and follows each request's status and deadline
 (`GET` there). A request is a data subject request about their verified email address, worked by

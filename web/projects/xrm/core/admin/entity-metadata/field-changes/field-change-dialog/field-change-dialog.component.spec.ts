@@ -3,6 +3,7 @@ import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LangService } from '@attome/base';
 import { ConfirmService } from '@attome/base/dialog';
+import { pageProviders } from '../../../../../testing/page-providers';
 import { FieldChangeService, type AttributeMeta, type FieldChangeResult } from '@attome/xrm/core/admin/data';
 import {
   FieldChangeDialogComponent, parseChoiceMap, splitList, type FieldChangeMode,
@@ -35,13 +36,14 @@ describe('FieldChangeDialogComponent', () => {
     await TestBed.configureTestingModule({
       imports: [FieldChangeDialogComponent],
       providers: [
+        ...pageProviders({}),
         { provide: FieldChangeService, useValue: svc },
         { provide: ConfirmService, useValue: { confirm: vi.fn().mockResolvedValue(true) } },
         {
           provide: LangService,
           useValue: {
             translate: (key: string) => (key.startsWith('structureErrors.') ? `T:${key}` : key),
-            errorText: () => 'errors.unknown', intlLocale: () => 'en-US', current: () => 'ar',
+            errorText: () => 'errors.unknown', intlLocale: () => 'en-US', current: () => 'ar', isRtl: () => false,
           },
         },
       ],
@@ -71,11 +73,9 @@ describe('FieldChangeDialogComponent', () => {
     };
   });
 
-  it('is a labelled modal dialog', async () => {
+  it('opens as a dialog that says which field it changes', async () => {
     await render('rename');
-    const dialog = el().querySelector('[role="dialog"]')!;
-    expect(dialog.getAttribute('aria-modal')).toBe('true');
-    expect(dialog.getAttribute('aria-labelledby')).toBe('fcd-title');
+    expect(el().querySelector('dialog[data-testid="field-change-dialog"] h2')?.textContent).toBe('fieldChange.dialog.titleRename');
   });
 
   it('refuses an invalid or unchanged name before calling the server', async () => {
@@ -134,7 +134,7 @@ describe('FieldChangeDialogComponent', () => {
     fixture.componentInstance.targetType.set('date');
     fixture.componentInstance.dateFormat.set('dd/mm/yyyy');
     fixture.detectChanges();
-    expect(el().querySelector('#fcd-format')).not.toBeNull();
+    expect(el().querySelector('[data-testid="date-format"]')).not.toBeNull();
     fixture.componentInstance.checkChangeType();
     expect(svc['changeType']).toHaveBeenCalledWith('e1', 'f1', 'date', { from_type: 'text', format: 'dd/mm/yyyy' }, true);
   });
@@ -170,9 +170,9 @@ describe('FieldChangeDialogComponent', () => {
 
   it('checks how many records keep a removed choice', async () => {
     await render('choices', attr({ field_type: 'choice', options: { choices: ['active', 'closed'] } }));
-    fixture.componentInstance.removeValue.set('closed');
-    fixture.componentInstance.checkRemoveChoice();
+    fixture.componentInstance.askRemove('closed');
     fixture.detectChanges();
+    expect(btn('remove-ask').textContent).toContain('fieldChange.choices.removeAsk');
     expect(svc['removeChoice']).toHaveBeenCalledWith('e1', 'f1', 'closed', true);
     expect(el().querySelector('[data-testid="records-with-value"]')).not.toBeNull();
   });

@@ -1,0 +1,50 @@
+@if (!entityName() || !recordId()) {
+  <p class="muted">{{ (many() ? 'recordTools.saveBeforeFiles' : 'recordTools.saveBeforeFile') | translate }}</p>
+} @else {
+  <div class="file-stack">
+    @for (key of keys(); track key) {
+      <div class="file-row" data-testid="file">
+        <i class="las la-file-alt" aria-hidden="true"></i>
+        <span class="file-name" [title]="nameOf(key)" dir="auto">{{ nameOf(key) }}</span>
+        @if (kept().includes(key)) {
+          <button type="button" class="btn btn-sm" data-testid="file-download" [disabled]="fetching() === key" (click)="download(key)">
+            {{ (fetching() === key ? 'formPages.preparing' : 'formPages.download') | translate }}
+          </button>
+        } @else {
+          <span class="hint">{{ 'formPages.saveToKeep' | translate }}</span>
+        }
+        <button type="button" class="icon-btn icon-btn-small" data-testid="file-remove" [disabled]="!!sending()"
+                [attr.aria-label]="'recordTools.removeFile' | translate: { name: nameOf(key) }" [title]="'recordTools.removeFile' | translate: { name: nameOf(key) }"
+                (click)="remove(key)"><i class="las la-times" aria-hidden="true"></i></button>
+      </div>
+    }
+
+    @if (sending(); as file) {
+      <div class="file-row" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-testid="file-sending" [attr.aria-label]="file.name"
+           [attr.aria-valuenow]="file.scanning ? null : file.percent">
+        <span class="file-done" [style.inline-size.%]="file.scanning ? 100 : file.percent"></span>
+        <i class="las la-circle-notch spin" aria-hidden="true"></i>
+        <span class="file-name" dir="auto">{{ (file.scanning ? 'formPages.scanningForMalware' : 'formPages.uploading') | translate: { uploadingName: file.name } }}</span>
+        @if (waiting()) { <span class="hint">{{ 'formPages.moreQueued' | translate: { queueRemaining: waiting() } }}</span> }
+        @if (!file.scanning) { <strong>{{ format.percent(file.percent / 100) }}</strong> }
+      </div>
+    } @else if (!full()) {
+      <!-- The box itself is out of sight and takes the keyboard; the row is its label. -->
+      <input #box type="file" class="visually-hidden" [id]="fieldName()" [multiple]="many()" [accept]="accept"
+             (change)="take(box.files); box.value = ''" />
+      <label class="file-drop" [for]="fieldName()" [attr.data-over]="over() || null"
+             (dragover)="dragOver($event)" (dragleave)="over.set(false)" (drop)="drop($event)">
+        <i class="las la-cloud-upload-alt" aria-hidden="true"></i>
+        <span>{{ (many() ? 'recordTools.dropFiles' : 'recordTools.dropFile') | translate }}</span>
+      </label>
+    } @else if (many()) {
+      <p class="hint">{{ 'formPages.maximumOfAttachmentsReached' | translate: { maxFiles: maxFiles() } }}</p>
+    }
+
+    @for (problem of problems(); track problem) { <p class="field-error" role="alert" dir="auto">{{ problem }}</p> }
+
+    @if (!many()) {
+      <xrm-file-versions [entityName]="entityName()!" [recordId]="recordId()!" [fieldName]="fieldName()" (restored)="versionRestored($event)" />
+    }
+  </div>
+}

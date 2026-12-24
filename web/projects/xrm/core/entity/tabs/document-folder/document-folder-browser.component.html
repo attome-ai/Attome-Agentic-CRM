@@ -1,285 +1,191 @@
-<div class="xdf">
-  @if (loading() && !loadedOnce()) {
-    <div class="xdf-browser xdf-skeleton" [attr.aria-label]="'documents.loading' | translate" aria-busy="true">
-      <aside class="xdf-sidebar">
-        <h3>{{ 'documents.locations' | translate }}</h3>
-        <div class="xdf-skeleton-line xdf-skeleton-location"></div>
-        <div class="xdf-skeleton-line xdf-skeleton-location xdf-skeleton-short"></div>
-      </aside>
-      <main class="xdf-main">
-        <ul class="xdf-list">
-          <li class="xdf-list-head">
-            <span>{{ 'documents.colName' | translate }}</span><span>{{ 'documents.colCreated' | translate }}</span><span>{{ 'documents.colModified' | translate }}</span><span>{{ 'documents.colSize' | translate }}</span>
-          </li>
-          @for (placeholder of [1, 2, 3, 4]; track placeholder) {
-            <li class="xdf-skeleton-row">
-              <span class="xdf-skeleton-line"></span>
-              <span class="xdf-skeleton-line"></span>
-              <span class="xdf-skeleton-line"></span>
-              <span class="xdf-skeleton-line xdf-skeleton-short"></span>
-            </li>
-          }
-        </ul>
-      </main>
-    </div>
-    <p class="xdf-status"><i class="las la-circle-notch" style="animation:xdf-spin .9s linear infinite"></i> {{ 'formPages.loading' | translate }}</p>
-  } @else {
-    @if (error()) {
-      <p class="xdf-status xdf-status-error">{{ error() }}</p>
-    }
-
-    @if (tiles().length === 0 && rows().length === 0 && !canUploadHere()) {
-      <p class="xdf-status">{{ 'formPages.nothingHereYet' | translate }}</p>
-    }
-
-    @if (uploadState() === 'error' || (uploadState() === 'idle' && uploadMessage())) {
-      <p class="xdf-status xdf-upload-status" [class.xdf-status-error]="uploadState() === 'error'">
-        {{ uploadMessage() }}
-        @if (uploadState() === 'idle' && uploadMessage()) {
-          <button type="button" class="xdf-upload-dismiss" (click)="uploadMessage.set(null)" [attr.aria-label]="'documents.dismiss' | translate">
-            <i class="las la-times"></i>
-          </button>
+<div class="docs" (paste)="onPaste($event)">
+  <div class="docs-bar">
+    <nav class="docs-path" [attr.aria-label]="'documents.path' | translate">
+      @for (crumb of crumbs(); track $index; let last = $last) {
+        @if (last) { <span aria-current="page" dir="auto">{{ crumb.label }}</span> } @else {
+          <button type="button" class="btn-link" dir="auto" (click)="goTo(crumb)">{{ crumb.label }}</button>
+          <i class="las la-angle-right flip-rtl" aria-hidden="true"></i>
         }
-      </p>
-    }
-
-    <!-- Background click only dismisses the open context menu; it has a
-         keyboard equivalent already (the global Escape handler below),
-         so this container doesn't need its own key handler or focus stop. -->
-    <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
-    <div class="xdf-browser" (click)="closeContextMenu()"
-         (contextmenu)="openBackgroundMenu($event)">
-    <aside class="xdf-sidebar" [attr.aria-label]="'documents.locations' | translate">
-      <h3>{{ 'documents.locations' | translate }}</h3>
-      <button type="button" class="xdf-location" [class.xdf-location-active]="!curFolderValue()"
-              (click)="goToRecordRoot(); $event.stopPropagation()"
-              (contextmenu)="openRootMenu($event)">
-        <i class="las la-folder"></i><span>{{ 'formPages.rootDirectory' | translate }}</span>
+      }
+    </nav>
+    <div class="btn-row-inline">
+      @if (inRecord()) {
+        <button type="button" class="btn" data-testid="docs-new-folder" [disabled]="busy()" (click)="addNewFolder()">
+          <i class="las la-folder-plus" aria-hidden="true"></i>{{ 'documents.newFolder' | translate }}
+        </button>
+      }
+      <button type="button" [class]="entityName() ? 'btn' : 'btn-primary'" data-testid="docs-upload" (click)="addFiles()">
+        <i class="las la-upload" aria-hidden="true"></i>{{ 'documents.upload' | translate }}
       </button>
-      @if (canShowFolderTree()) {
-        <ul class="xdf-tree" role="tree">
-          @for (node of childrenOf(null); track node.path) {
-            <ng-container *ngTemplateOutlet="folderNodeTpl; context: { $implicit: node }" />
-          }
-        </ul>
-      }
-    </aside>
-
-    <ng-template #folderNodeTpl let-node>
-      <li class="xdf-tree-item">
-        <div class="xdf-tree-row" role="treeitem" tabindex="0"
-             [attr.aria-expanded]="isExpanded(node.path)" [attr.aria-selected]="node.path === curFolderValue()"
-             [class.xdf-tree-active]="node.path === curFolderValue()"
-             [class.xdf-drop-target]="dragTarget() === node.path"
-             (click)="selectTreeFolder(node); $event.stopPropagation()"
-             (keydown.enter)="selectTreeFolder(node)"
-             (keydown.space)="selectTreeFolder(node); $event.preventDefault()"
-             (contextmenu)="openFolderMenu($event, treeTile(node))"
-             (dragover)="onFolderDragOver($event, node.path)"
-             (dragleave)="dragTarget.set(null)" (drop)="dropIntoFolder($event, treeTile(node))">
-          <button type="button" class="xdf-tree-caret-btn"
-                  [attr.aria-label]="isExpanded(node.path) ? 'Collapse ' + node.label : 'Expand ' + node.label"
-                  (click)="toggleExpand(node.path); $event.stopPropagation()">
-            <i class="las xdf-tree-caret" [class.la-caret-right]="!isExpanded(node.path)" [class.la-caret-down]="isExpanded(node.path)"></i>
-          </button>
-          <i class="las xdf-tile-icon" [class.la-folder]="!isExpanded(node.path)" [class.la-folder-open]="isExpanded(node.path)"></i>
-          <span class="xdf-tree-label" [title]="node.label">{{ node.label }}</span>
-          <span class="xdf-tile-count">{{ node.count }}</span>
-        </div>
-        @if (isExpanded(node.path)) {
-          <ul class="xdf-tree-children" role="group">
-            @for (child of childrenOf(node.path); track child.path) {
-              <ng-container *ngTemplateOutlet="folderNodeTpl; context: { $implicit: child }" />
-            }
-            @for (file of filesOf(node.path); track file.id) {
-              <li class="xdf-tree-item">
-                <div class="xdf-tree-row xdf-tree-file" role="treeitem" tabindex="-1"
-                     [attr.aria-selected]="false"
-                     [title]="file.name"
-                     (dblclick)="!isFailed(file) && download(file)">
-                  <i class="las xdf-tree-file-icon" [class]="fileIconClasses(file)"></i>
-                  <span class="xdf-tree-label">{{ file.name }}</span>
-                </div>
-              </li>
-            }
-          </ul>
-        }
-      </li>
-    </ng-template>
-
-    <main class="xdf-main" [class.xdf-refreshing]="loading()" [attr.aria-busy]="loading() || null"
-          (pointerdown)="startMarquee($event)">
-      <div class="xdf-list-head">
-        <button type="button" (click)="sortBy('name')">{{ 'documents.colName' | translate }} <i [class]="sortIcon('name')"></i></button>
-        <button type="button" (click)="sortBy('created_at')">{{ 'documents.colCreated' | translate }} <i [class]="sortIcon('created_at')"></i></button>
-        <button type="button" (click)="sortBy('modified_at')">{{ 'documents.colModified' | translate }} <i [class]="sortIcon('modified_at')"></i></button>
-        <button type="button" (click)="sortBy('size')">{{ 'documents.colSize' | translate }} <i [class]="sortIcon('size')"></i></button>
-      </div>
-      <!-- FE-6: the tree route returns every file in a folder (and every
-           record with documents, in entity mode) with no LIMIT, so only the
-           rows in view are in the DOM. Every row is `rowHeight` tall. -->
-      <cdk-virtual-scroll-viewport class="xdf-viewport" [itemSize]="rowHeight"
-          [minBufferPx]="rowHeight * 10" [maxBufferPx]="rowHeight * 20">
-      <ul class="xdf-list" role="listbox" aria-multiselectable="true" [attr.aria-label]="'documents.files' | translate">
-        <ng-container *cdkVirtualFor="let item of listItems(); trackBy: trackListItem">
-        @switch (item.kind) {
-        @case ('tile') {
-          @let tile = item.tile;
-          <li class="xdf-row xdf-row-folder" [class.xdf-drop-target]="dragTarget() === tile.key"
-              role="option" aria-selected="false" tabindex="0"
-              (click)="enter(tile); $event.stopPropagation()"
-              (keydown.enter)="enter(tile)"
-              (keydown.space)="enter(tile); $event.preventDefault()"
-              (contextmenu)="openFolderMenu($event, tile)"
-              (dragover)="onFolderDragOver($event, tile.key)"
-              (dragleave)="dragTarget.set(null)" (drop)="dropIntoFolder($event, tile)">
-            <i class="las la-folder xdf-icon"></i>
-            <span class="xdf-text xdf-name" [title]="tile.label">{{ tile.label }}</span>
-            <time class="xdf-created">--</time>
-            <time class="xdf-modified">--</time>
-            <span class="xdf-size">{{ 'formPages.item' | translate: { count: tile.count } }}</span>
-          </li>
-        }
-        @case ('busy') {
-          <li class="xdf-row xdf-row-busy" role="option" aria-selected="false" aria-disabled="true" aria-live="polite">
-            <i class="las xdf-icon" [class.la-circle-notch]="uploadState() === 'uploading'"
-               [class.la-shield-alt]="uploadState() === 'processing'"
-               [style.animation]="uploadState() === 'uploading' ? 'xdf-spin .9s linear infinite' : null"></i>
-            <span class="xdf-text xdf-name" [title]="uploadingName()">
-              @switch (uploadState()) {
-                @case ('processing') { {{ 'formPages.scanning2' | translate: { uploadingName: uploadingName() } }} }
-                @default { {{ uploadingName() }} }
-              }
-            </span>
-            <time class="xdf-created">--</time>
-            <time class="xdf-modified">--</time>
-            <span class="xdf-size">
-              @if (uploadState() === 'uploading') { {{ uploadProgress() }}% }
-            </span>
-          </li>
-        }
-        @case ('file') {
-          @let row = item.row;
-          @let index = item.index;
-          <li class="xdf-row" [class.xdf-row-failed]="isFailed(row)" [attr.data-document-id]="row.id"
-              [class.xdf-selected]="selectedIds().has(row.id)" draggable="true"
-              role="option" [attr.aria-selected]="selectedIds().has(row.id)" tabindex="0"
-              (click)="selectRow($event, row, index)" (dblclick)="!isFailed(row) && download(row)"
-              (keydown)="onRowKeydown($event, row, index)"
-              (contextmenu)="openRowMenu($event, row, index)"
-              (dragstart)="startRowDrag($event, row)">
-            <i class="las xdf-icon" [class]="fileIconClasses(row)"></i>
-            <span class="xdf-text xdf-name" [title]="isFailed(row) ? row.name + ' — upload never completed' : row.name">{{ row.name }}</span>
-            @if (row.source_field) {
-              <span class="xdf-badge" [title]="'Synced from the ' + row.source_field + ' field'">
-                {{ 'formPages.synced' | translate: { source_field: row.source_field } }}
-              </span>
-            } @else if (isFailed(row)) {
-              <span class="xdf-badge xdf-badge-failed" [title]="'documents.uploadFailedTitle' | translate">
-                {{ 'documents.uploadFailed' | translate }}
-              </span>
-            }
-            <time class="xdf-created">{{ formatDate(row.created_at) }}</time>
-            <time class="xdf-modified">{{ formatDate(row.modified_at ?? row.created_at) }}</time>
-            <span class="xdf-size">{{ formatSize(row.size_bytes) }}</span>
-            <button type="button" class="xdf-action" (click)="download(row)"
-                    [disabled]="isFailed(row) || downloadingId() === row.id">
-              {{ downloadingId() === row.id ? ('formPages.preparing' | translate) : ('formPages.download' | translate) }}
-            </button>
-            @if (!row.source_field) {
-              <button type="button" class="xdf-remove" [title]="'documents.remove' | translate" [attr.aria-label]="'documents.remove' | translate"
-                      (click)="remove(row)" [disabled]="busy()">
-                <i class="las la-times"></i>
-              </button>
-            }
-          </li>
-        }
-        }
-        </ng-container>
-      </ul>
-      </cdk-virtual-scroll-viewport>
-    @if (marquee(); as box) {
-      <div class="xdf-marquee" [style.left.px]="box.left" [style.top.px]="box.top"
-           [style.width.px]="box.width" [style.height.px]="box.height"></div>
-    }
-    </main>
     </div>
+  </div>
 
-    @if (contextMenu(); as menu) {
-      <!-- Not an interactive control — this click handler only stops
-           propagation so a click inside the menu doesn't trigger the
-           background's "close on outside click" listener. The actual
-           interactive elements are the buttons inside. -->
-      <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
-      <div class="xdf-menu" [style.left.px]="menu.x" [style.top.px]="menu.y"
-           (click)="$event.stopPropagation()">
-        <button type="button" (click)="addNewDocument()" [disabled]="!pasteTarget()">
-          <i class="las la-plus"></i> {{ 'formPages.newDocument' | translate }}
-        </button>
-        <button type="button" (click)="addNewFolder()" [disabled]="!canCreateFolder()">
-          <i class="las la-folder"></i> {{ 'formPages.newFolder' | translate }}
-        </button>
-        <div></div>
-        <button type="button" (click)="cutSelection()" [disabled]="!canChangeSelection()">
-          <i class="las la-cut"></i> {{ 'formPages.cut' | translate }}
-        </button>
-        <button type="button" (click)="copySelection()" [disabled]="!canChangeSelection()">
-          <i class="las la-copy"></i> {{ 'formPages.copy' | translate }}
-        </button>
-        <button type="button" (click)="pasteIntoMenuFolder()" [disabled]="!clipboardIds().size || !pasteTarget()">
-          <i class="las la-paste"></i> {{ 'formPages.paste' | translate }}
-        </button>
-        <div></div>
-        <button type="button" (click)="renameSelected()" [disabled]="!canRenameSelection()">
-          <i class="las la-edit"></i> {{ 'formPages.rename' | translate }}
-        </button>
-        <div></div>
-        <button type="button" class="xdf-danger" (click)="deleteSelection()" [disabled]="!canChangeSelection()">
-          <i class="las la-trash"></i> {{ 'formPages.delete' | translate }}
-        </button>
+  @if (uploadProblems().length) {
+    <div class="notice" data-tone="danger" role="alert">
+      <i class="las la-exclamation-circle" aria-hidden="true"></i>
+      <div>@for (problem of uploadProblems(); track problem) { <div dir="auto">{{ problem }}</div> }</div>
+      <button type="button" class="icon-btn" [attr.aria-label]="'ui.close' | translate" (click)="uploadProblems.set([])"><i class="las la-times" aria-hidden="true"></i></button>
+    </div>
+  }
+
+  @if (selectedRows().length) {
+    <div class="docs-bar docs-selection" role="toolbar" [attr.aria-label]="'ui.actions' | translate">
+      <strong>{{ 'documents.selected' | translate: { count: selectedRows().length } }}</strong>
+      <div class="btn-row-inline">
+        @if (selectedRows().length === 1 && !isFailed(selectedRows()[0])) {
+          <button type="button" class="btn btn-sm" (click)="download(selectedRows()[0])">{{ 'documents.download' | translate }}</button>
+        }
+        @if (canRenameSelection()) { <button type="button" class="btn btn-sm" (click)="renameSelected()">{{ 'documents.rename' | translate }}</button> }
+        @if (canChangeSelection()) {
+          <button type="button" class="btn btn-sm" (click)="cutSelection()">{{ 'documents.cut' | translate }}</button>
+          <button type="button" class="btn btn-sm" (click)="copySelection()">{{ 'documents.copy' | translate }}</button>
+          <button type="button" class="btn-sm btn-danger" (click)="deleteSelection()">{{ 'documents.delete' | translate }}</button>
+        }
+        <button type="button" class="icon-btn" [attr.aria-label]="'documents.unselect' | translate" (click)="clearSelection()"><i class="las la-times" aria-hidden="true"></i></button>
+      </div>
+    </div>
+  } @else if (clipboard().length && curFolderValue()) {
+    <div class="docs-bar docs-selection">
+      <strong>{{ (clipboardMode() === 'cut' ? 'documents.toMove' : 'documents.toCopy') | translate: { count: clipboard().length } }}</strong>
+      <button type="button" class="btn btn-sm" (click)="pasteIntoMenuFolder()">{{ 'documents.paste' | translate }}</button>
+    </div>
+  }
+
+  <!-- Right-click opens the same actions the bar above and each row's menu offer. -->
+  <div class="docs-panel" [class.docs-with-tree]="showTree()" [class.docs-dropping]="dragging()" (contextmenu)="openBackgroundMenu($event)"
+       (dragover)="onDragOver($event)" (dragleave)="dragging.set(false)" (drop)="onDrop($event)">
+    @if (error(); as message) {
+      <base-message kind="error" [text]="message" (retry)="load()" />
+    } @else if (loading() && !loadedOnce()) {
+      <base-message kind="loading" [rows]="5" />
+    } @else if (empty() && !showTree()) {
+      <base-message kind="empty" icon="las la-folder-open" [heading]="(inRecord() ? 'documents.emptyFolder' : 'documents.empty') | translate"
+                    [text]="(inRecord() ? 'documents.emptyFolderText' : 'documents.emptyText') | translate" data-testid="docs-empty">
+        <button type="button" class="btn" (click)="addFiles()"><i class="las la-upload" aria-hidden="true"></i>{{ 'documents.choose' | translate }}</button>
+      </base-message>
+    } @else {
+      @if (showTree()) {
+        <nav class="docs-tree" [attr.aria-label]="'documents.folders' | translate">
+          <ul role="tree">
+            @for (node of childrenOf(null); track node.path) { <ng-container *ngTemplateOutlet="folder; context: { $implicit: node }" /> }
+          </ul>
+        </nav>
+      }
+      <div class="docs-files" [attr.aria-busy]="loading() || null">
+        <div class="docs-row docs-head">
+          <button type="button" class="sort" (click)="sortBy('name')">{{ 'documents.colName' | translate }}<i [class]="sortIcon('name')" aria-hidden="true"></i></button>
+          <button type="button" class="sort docs-wide" (click)="sortBy('created_at')">{{ 'documents.colCreated' | translate }}<i [class]="sortIcon('created_at')" aria-hidden="true"></i></button>
+          <button type="button" class="sort docs-wide" (click)="sortBy('modified_at')">{{ 'documents.colModified' | translate }}<i [class]="sortIcon('modified_at')" aria-hidden="true"></i></button>
+          <button type="button" class="sort" (click)="sortBy('size')">{{ 'documents.colSize' | translate }}<i [class]="sortIcon('size')" aria-hidden="true"></i></button>
+          <span></span>
+        </div>
+        <!-- The server gives every file of a folder at once, so only the rows in view are drawn. -->
+        <cdk-virtual-scroll-viewport class="docs-viewport" [itemSize]="rowHeight" [minBufferPx]="rowHeight * 10" [maxBufferPx]="rowHeight * 20">
+          <ul role="listbox" aria-multiselectable="true" [attr.aria-label]="'documents.files' | translate">
+            <ng-container *cdkVirtualFor="let item of listItems(); trackBy: trackListItem">
+              @switch (item.kind) {
+                @case ('tile') {
+                  @let tile = item.tile;
+                  <li class="docs-row docs-open" role="option" aria-selected="false" tabindex="0" [class.docs-target]="dragTarget() === tile.key"
+                      (click)="enter(tile)" (keydown.enter)="enter(tile)" (keydown.space)="enter(tile); $event.preventDefault()" (contextmenu)="openFolderMenu($event, tile)"
+                      (dragover)="onFolderDragOver($event, tile.key)" (dragleave)="dragTarget.set(null)" (drop)="dropIntoFolder($event, tile)">
+                    <span class="docs-name"><i class="las la-folder" aria-hidden="true"></i><span [title]="tile.label" dir="auto">{{ tile.label }}</span></span>
+                    <span class="docs-wide">{{ tile.created_at | day }}</span>
+                    <span class="docs-wide"></span>
+                    <span class="docs-count">{{ 'documents.count' | translate: { count: tile.count } }}</span>
+                  </li>
+                }
+                @case ('busy') {
+                  <li class="docs-row" role="option" aria-selected="false" aria-disabled="true" aria-live="polite">
+                    <span class="docs-name"><i class="las la-circle-notch spin" aria-hidden="true"></i><span dir="auto">{{ uploadingName() }}</span></span>
+                    <span class="docs-progress">
+                      @if (uploadState() === 'processing') { {{ 'documents.scanning' | translate }} } @else {
+                        <progress max="100" [value]="uploadProgress()" [attr.aria-label]="uploadingName()"></progress>
+                      }
+                    </span>
+                  </li>
+                }
+                @case ('file') {
+                  @let row = item.row;
+                  <li class="docs-row" role="option" tabindex="0" draggable="true" [attr.data-document-id]="row.id" [attr.aria-selected]="selectedIds().has(row.id)"
+                      (click)="selectRow($event, row, item.index)" (dblclick)="!isFailed(row) && download(row)" (keydown)="onRowKeydown($event, row, item.index)"
+                      (contextmenu)="openRowMenu($event, row, item.index)" (dragstart)="startRowDrag($event, row)">
+                    <span class="docs-name">
+                      <i class="las" [class]="fileIconClasses(row)" aria-hidden="true"></i>
+                      <span [title]="row.name" dir="auto">{{ row.name }}</span>
+                      @if (isFailed(row)) { <span class="chip" data-tone="danger" [title]="'documents.uploadFailedTitle' | translate">{{ 'documents.uploadFailed' | translate }}</span> }
+                      @else if (row.source_field) { <span class="chip" [title]="'documents.fromFieldTitle' | translate">{{ 'documents.fromField' | translate }}</span> }
+                    </span>
+                    <span class="docs-wide">{{ row.created_at | day }}</span>
+                    <span class="docs-wide">{{ (row.modified_at ?? row.created_at) | day }}</span>
+                    <span>{{ row.size_bytes | bytes }}</span>
+                    <button type="button" class="icon-btn" [disabled]="isFailed(row) || downloadingId() === row.id" [attr.aria-label]="'documents.downloadThis' | translate: { name: row.name }"
+                            (click)="download(row); $event.stopPropagation()"><i class="las la-download" aria-hidden="true"></i></button>
+                  </li>
+                }
+              }
+            </ng-container>
+          </ul>
+        </cdk-virtual-scroll-viewport>
       </div>
     }
-
-    <input #newDocumentInput type="file" multiple class="xdf-native"
-           (change)="onNewDocumentsSelected($any($event.target).files); newDocumentInput.value = ''" />
-
-    @if (false) {
-      @switch (uploadState()) {
-        @case ('uploading') {
-          <div class="xdf-row xdf-row-busy" role="progressbar" aria-valuemin="0" aria-valuemax="100"
-               [attr.aria-valuenow]="uploadProgress()">
-            <div class="xdf-fill" [style.width.%]="uploadProgress()"></div>
-            <i class="las la-upload xdf-icon"></i>
-            <span class="xdf-text">{{ 'formPages.uploading' | translate: { uploadingName: uploadingName() } }}</span>
-            <span class="xdf-pct">{{ uploadProgress() }}%</span>
-          </div>
-        }
-        @case ('processing') {
-          <div class="xdf-row xdf-row-busy" aria-live="polite">
-            <div class="xdf-fill xdf-fill-pulse"></div>
-            <i class="las la-shield-alt xdf-icon"></i>
-            <span class="xdf-text">{{ 'formPages.scanningForMalware' | translate: { uploadingName: uploadingName() } }}</span>
-          </div>
-        }
-        @default {
-          <div class="xdf-row xdf-drop" role="button" tabindex="0"
-               [attr.aria-label]="'documents.dropzone' | translate"
-               [class.xdf-drop-active]="dragging()"
-               (dragover)="onDragOver($event)" (dragleave)="onDragLeave($event)"
-               (drop)="onDrop($event)" (paste)="onPaste($event)"
-               (click)="fileInput.click()"
-               (keydown.enter)="fileInput.click()"
-               (keydown.space)="fileInput.click(); $event.preventDefault()">
-            <i class="las la-file xdf-icon"></i>
-            <span class="xdf-text">{{ 'formPages.dragFilesHerePasteOrClick' | translate }}</span>
-          </div>
-          <input #fileInput type="file" multiple class="xdf-native"
-                 (change)="onFilesSelected($any($event.target).files); fileInput.value = ''" />
-        }
-      }
-      @if (uploadMessage()) {
-        <p class="xdf-status" [class.xdf-status-error]="uploadState() === 'error'">{{ uploadMessage() }}</p>
-      }
-    }
-  }
+  </div>
 </div>
+
+<ng-template #folder let-node>
+  <li>
+    <div class="docs-node" role="treeitem" tabindex="0" [attr.aria-expanded]="isExpanded(node.path)" [attr.aria-selected]="node.path === curFolderValue()"
+         [class.docs-target]="dragTarget() === node.path" (click)="selectTreeFolder(node)" (keydown.enter)="selectTreeFolder(node)"
+         (keydown.space)="selectTreeFolder(node); $event.preventDefault()" (contextmenu)="openFolderMenu($event, treeTile(node))"
+         (dragover)="onFolderDragOver($event, node.path)" (dragleave)="dragTarget.set(null)" (drop)="dropIntoFolder($event, treeTile(node))">
+      <button type="button" class="docs-caret" [attr.aria-label]="(isExpanded(node.path) ? 'documents.fold' : 'documents.unfold') | translate: { name: node.label }"
+              (click)="toggleExpand(node.path); $event.stopPropagation()"><i class="las" [class]="isExpanded(node.path) ? 'la-angle-down' : 'la-angle-right flip-rtl'" aria-hidden="true"></i></button>
+      <i class="las" [class]="isExpanded(node.path) ? 'la-folder-open' : 'la-folder'" aria-hidden="true"></i>
+      <span class="docs-label" [title]="node.label" dir="auto">{{ node.label }}</span>
+      <span class="row-note">{{ node.count }}</span>
+    </div>
+    @if (isExpanded(node.path) && childrenOf(node.path).length) {
+      <ul role="group">
+        @for (child of childrenOf(node.path); track child.path) { <ng-container *ngTemplateOutlet="folder; context: { $implicit: child }" /> }
+      </ul>
+    }
+  </li>
+</ng-template>
+
+@if (contextMenu(); as at) {
+  <div class="menu docs-menu" role="menu" [style.left.px]="at.x" [style.top.px]="at.y">
+    @if (at.row) {
+      <button type="button" role="menuitem" [disabled]="isFailed(at.row)" (click)="download(at.row)"><i class="las la-download" aria-hidden="true"></i>{{ 'documents.download' | translate }}</button>
+      <button type="button" role="menuitem" [disabled]="!canRenameSelection()" (click)="renameSelected()"><i class="las la-pen" aria-hidden="true"></i>{{ 'documents.rename' | translate }}</button>
+      <button type="button" role="menuitem" [disabled]="!canChangeSelection()" (click)="cutSelection()"><i class="las la-cut" aria-hidden="true"></i>{{ 'documents.cut' | translate }}</button>
+      <button type="button" role="menuitem" [disabled]="!canChangeSelection()" (click)="copySelection()"><i class="las la-copy" aria-hidden="true"></i>{{ 'documents.copy' | translate }}</button>
+      <div role="separator"></div>
+      <button type="button" role="menuitem" class="danger" [disabled]="!canChangeSelection()" (click)="deleteSelection()"><i class="las la-trash" aria-hidden="true"></i>{{ 'documents.delete' | translate }}</button>
+    } @else {
+      <button type="button" role="menuitem" (click)="addFiles()"><i class="las la-upload" aria-hidden="true"></i>{{ 'documents.upload' | translate }}</button>
+      <button type="button" role="menuitem" [disabled]="!inRecord()" (click)="addNewFolder()"><i class="las la-folder-plus" aria-hidden="true"></i>{{ 'documents.newFolder' | translate }}</button>
+      <button type="button" role="menuitem" [disabled]="!clipboard().length || !pasteTarget()" (click)="pasteIntoMenuFolder()"><i class="las la-paste" aria-hidden="true"></i>{{ 'documents.paste' | translate }}</button>
+    }
+  </div>
+}
+
+<input #newDocumentInput type="file" multiple hidden [attr.aria-label]="'documents.upload' | translate" (change)="onFilesSelected($any($event.target).files); newDocumentInput.value = ''" />
+
+<base-modal [open]="choosingRecord()" [heading]="'documents.whereHeading' | translate" [lead]="'documents.whereText' | translate" testId="docs-where" (closed)="choosingRecord.set(false)">
+  <div class="field-stack">
+    <div class="field">
+      <label for="docs-kind">{{ 'documents.kind' | translate }}</label>
+      <base-combo inputId="docs-kind" [options]="recordTypes()" [value]="newEntity()" (valueChange)="newEntity.set($event); newRecord.set(null)" required [placeholder]="'pickers.type' | translate" testId="docs-kind" />
+    </div>
+    @if (newEntity(); as entity) {
+      <div class="field">
+        <label for="docs-record">{{ 'documents.record' | translate }}</label>
+        <xrm-record-picker inputId="docs-record" [entity]="entity" [(value)]="newRecord" required testId="docs-record" />
+      </div>
+    }
+  </div>
+  <ng-container modalActions>
+    <button type="button" class="btn" (click)="choosingRecord.set(false)">{{ 'work.keep' | translate }}</button>
+    <button type="button" class="btn-primary" [disabled]="!newRecord()" (click)="addToRecord()">{{ 'documents.choose' | translate }}</button>
+  </ng-container>
+</base-modal>

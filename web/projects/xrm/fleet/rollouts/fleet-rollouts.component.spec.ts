@@ -1,8 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LangService } from '@attome/base';
+import { pageProviders } from '../../testing/page-providers';
 import { FleetService } from '../data/fleet.service';
 import { fixtureRollout } from '../data/fleet-fixtures';
 import { FleetRolloutsComponent, rolloutTone } from './fleet-rollouts.component';
@@ -10,15 +9,13 @@ import { FleetRolloutsComponent, rolloutTone } from './fleet-rollouts.component'
 describe('FleetRolloutsComponent', () => {
   let fixture: ComponentFixture<FleetRolloutsComponent>;
   let svc: Record<string, ReturnType<typeof vi.fn>>;
-  const translate = vi.fn((key: string) => key);
 
   async function render() {
     await TestBed.configureTestingModule({
       imports: [FleetRolloutsComponent],
       providers: [
-        provideRouter([]),
+        ...pageProviders({}),
         { provide: FleetService, useValue: svc },
-        { provide: LangService, useValue: { translate, errorText: () => 'errors.unknown', intlLocale: () => 'en-US' } },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(FleetRolloutsComponent);
@@ -29,7 +26,6 @@ describe('FleetRolloutsComponent', () => {
 
   beforeEach(() => {
     TestBed.resetTestingModule();
-    translate.mockClear();
     svc = {
       listRollouts: vi.fn().mockReturnValue(of({ items: [fixtureRollout().rollout], total: 30, page: 1, page_size: 25 })),
     };
@@ -47,8 +43,7 @@ describe('FleetRolloutsComponent', () => {
 
   it('names the current wave', async () => {
     await render();
-    fixture.componentInstance.waveText(fixtureRollout().rollout);
-    expect(translate).toHaveBeenCalledWith('fleet.rollouts.waveOf', { wave: 1, waves: 1, name: 'fleet.ring.canary' });
+    expect(fixture.componentInstance.waveText(fixtureRollout().rollout)).toBe('fleet.rollouts.waveOf 1 1 fleet.ring.canary');
   });
 
   it('colours finished and stopped rollouts apart (with the status word beside it)', () => {
@@ -60,6 +55,6 @@ describe('FleetRolloutsComponent', () => {
   it('shows a load failure', async () => {
     svc['listRollouts'].mockReturnValue(throwError(() => ({ kind: 'forbidden', status: 403, message: '' })));
     await render();
-    expect(el().querySelector('[role="alert"]')?.textContent).toContain('errors.unknown');
+    expect(el().querySelector('[role="alert"]')?.textContent).toContain('words for the error');
   });
 });

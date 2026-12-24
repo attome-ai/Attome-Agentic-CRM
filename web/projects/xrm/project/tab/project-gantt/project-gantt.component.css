@@ -1,0 +1,26 @@
+/* The shared board (.plan) with one row height, so that lines can run from row to row. */
+:host { display: block; }
+.plan { --row: 2.5rem; }
+.plan-row { grid-template-columns: 14rem minmax(var(--chart, 40rem), 1fr); min-block-size: var(--row); block-size: var(--row); }
+.plan-track { display: block; min-block-size: 0; }
+.plan-name { padding-block: 0; }
+.plan-name .cell-link { max-inline-size: 100%; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mark-name { position: absolute; inset-block-start: .625rem; padding-inline-start: .375rem; white-space: nowrap; }
+.rows { position: relative; border-block-start: 1px solid var(--color-line); }
+.over { position: absolute; inset-block: 0; inset-inline: 14rem 0; pointer-events: none; }
+.over svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
+.over path { fill: none; stroke: var(--color-text-secondary); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.over path[data-critical] { stroke: var(--color-danger); }
+.mark { position: absolute; inset-block: 0; inline-size: 1px; background: var(--color-line); }
+.bar { position: absolute; z-index: 1; inset-block-start: .75rem; block-size: .875rem; min-inline-size: .25rem; border-radius: .25rem; background: var(--color-accent); }
+.bar:hover, .bar:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.bar[data-critical] { background: var(--color-danger); }
+.bar[data-milestone] { inline-size: .875rem !important; margin-inline-start: -.4375rem; border-radius: 2px; transform: rotate(45deg) scale(.8); }
+.kept { position: absolute; inset-block-start: 1.875rem; block-size: 3px; min-inline-size: .25rem; border-radius: 2px; background: var(--color-text-secondary); }
+.legend i[data-kind='planned'] { border: 0; background: var(--color-accent); }
+.legend i[data-kind='critical'] { border: 0; background: var(--color-danger); }
+.legend i[data-kind='kept'] { align-self: center; block-size: 3px; border: 0; background: var(--color-text-secondary); }
+@media (max-width: 720px) {
+  .plan-row { grid-template-columns: 9rem minmax(var(--chart, 40rem), 1fr); }
+  .over { inset-inline-start: 9rem; }
+}

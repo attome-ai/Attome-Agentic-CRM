@@ -8,12 +8,12 @@
   padding-block: 3px;
   padding-inline: 10px 4px;
   border: 1px dashed var(--color-border);
-  border-radius: 8px;
+  border-radius: var(--radius);
   color: var(--color-text-secondary);
-  font-size: 12px;
+  font-size: var(--text-note);
   font-weight: 600;
 }
-.cs-indicator--active { border-style: solid; border-color: var(--color-primary, var(--color-border)); }
+.cs-indicator--active { border-style: solid; border-color: var(--color-primary); }
 .cs-icon { font-size: 15px; flex: none; }
 .cs-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -22,34 +22,15 @@
   max-width: 16rem;
   padding: 3px 6px;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--color-bg);
   color: var(--color-text-primary);
   font: inherit;
   text-overflow: ellipsis;
 }
-
-.cs-refresh {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  transition: background-color .15s;
-}
-.cs-refresh:hover { background: var(--color-bg); }
-.cs-refresh:focus-visible, .cs-select:focus-visible {
-  outline: 2px solid var(--color-primary, currentColor);
+.cs-select:focus-visible {
+  outline: 2px solid var(--color-primary);
   outline-offset: 1px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .cs-refresh { transition: none; }
 }
 
 .visually-hidden {

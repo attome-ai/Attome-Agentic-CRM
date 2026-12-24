@@ -2,7 +2,7 @@
 // alert guidance panel and the pre-send check panel (E6-T13), their own entry
 // point so only their route loads them.
 export {
-  DeliverabilityDashboardComponent, chartMax, linePoints, rateSeries,
+  DeliverabilityDashboardComponent, largestProviders, rateSeries,
 } from './deliverability-dashboard.component';
 export type { RateMetric, RateSeries } from './deliverability-dashboard.component';
 export { GuidancePanelComponent } from './guidance-panel.component';

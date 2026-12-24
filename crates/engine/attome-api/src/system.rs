@@ -344,6 +344,12 @@ impl EngineSystem {
                     attome_security::strict_authz::strict_authz,
                 )),
             )
+            .merge(
+                crate::record_names::routes().layer(middleware::from_fn_with_state(
+                    self.state.clone(),
+                    attome_security::strict_authz::strict_authz,
+                )),
+            )
             .merge(license_gate(
                 attome_records::entity_crud::routes(),
                 self.state.modules.clone(),

@@ -2,7 +2,7 @@
   <h2>{{ 'aiAutonomy.title' | translate }}</h2>
   <p class="au-muted">{{ 'aiAutonomy.intro' | translate }}</p>
   @if (error(); as message) {
-    <p class="au-error" role="alert">{{ message }}</p>
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
   }
   @if (proposals().length > 0) {
     <div class="au-review" data-proposals>
@@ -30,7 +30,7 @@
     </div>
   }
   @if (entries().length === 0) {
-    <p class="au-muted">{{ 'aiAutonomy.none' | translate }}</p>
+    <p class="muted">{{ 'aiAutonomy.none' | translate }}</p>
   } @else {
     <ul class="au-list">
       @for (entry of entries(); track entry.action_id) {

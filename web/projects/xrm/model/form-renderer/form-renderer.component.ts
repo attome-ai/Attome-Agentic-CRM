@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { ApiError, LangService, RulesEvaluatorService, SdkService, TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import type { EntitySchema } from '@attome/xrm';
 import {
   computeFieldPolicies, fieldKindResolver, ruleExpressions, rulesTypesOf,
@@ -51,7 +52,7 @@ export function controlFor(fieldType: number): FieldControl {
   selector:        'xrm-form-renderer',
   standalone:      true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:         [TranslatePipe],
+  imports: [MessageComponent, TranslatePipe],
   templateUrl:     './form-renderer.component.html',
   styleUrls:       ['./form-renderer.component.css'],
 })
@@ -288,10 +289,10 @@ export class FormRendererComponent {
             this.loading.set(false);
             void this.runHooks('load');
           },
-          error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+          error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
         });
       },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 
@@ -347,7 +348,7 @@ export class FormRendererComponent {
         this.saving.set(false);
         this.saved.set(true);
       },
-      error: (e: ApiError) => { this.error.set(e.message); this.saving.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.saving.set(false); },
     });
   }
 

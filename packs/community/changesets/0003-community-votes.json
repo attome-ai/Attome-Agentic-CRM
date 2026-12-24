@@ -1,0 +1,173 @@
+{
+  "author": "packs",
+  "checksum": "sha256:01cadca2e918dc28f8fd30107371c5a0810c05942af1094d1acd67851f2e0fdd",
+  "closed_at": "2026-12-24T00:00:00Z",
+  "description": "Votes and replies are counted: the votes on an idea and on a reply are the sum of its votes, and a discussion counts its replies.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a558-f400-7729-9cb2-35d9e4367cdd",
+  "layer": "product",
+  "name": "community-votes",
+  "opened_at": "2026-12-24T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "data_classification": "general",
+          "display_name": "Votes",
+          "field_type": "rollup",
+          "is_customized": true,
+          "is_filterable": true,
+          "is_required": false,
+          "is_sensitive": false,
+          "is_sortable": true,
+          "logicalname": "votes",
+          "lookup_entity": null,
+          "max_length": null,
+          "on_target_delete": "orphan",
+          "options": {
+            "attribute": "value",
+            "function": "sum",
+            "mode": "exact",
+            "path": [
+              {
+                "entity": "forum_vote",
+                "via": "idea_ref"
+              }
+            ],
+            "result_type": "number"
+          }
+        }
+      },
+      "op": "add_field",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "forum_idea",
+        "field": "votes"
+      }
+    },
+    {
+      "args": {
+        "display_name": "الأصوات"
+      },
+      "op": "set_label",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "locale": "ar",
+        "object_key": "forum_idea.votes",
+        "object_kind": "attribute"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "data_classification": "general",
+          "display_name": "Votes",
+          "field_type": "rollup",
+          "is_customized": true,
+          "is_filterable": true,
+          "is_required": false,
+          "is_sensitive": false,
+          "is_sortable": true,
+          "logicalname": "votes",
+          "lookup_entity": null,
+          "max_length": null,
+          "on_target_delete": "orphan",
+          "options": {
+            "attribute": "value",
+            "function": "sum",
+            "mode": "exact",
+            "path": [
+              {
+                "entity": "forum_vote",
+                "via": "post_ref"
+              }
+            ],
+            "result_type": "number"
+          }
+        }
+      },
+      "op": "add_field",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "entity": "forum_post",
+        "field": "votes"
+      }
+    },
+    {
+      "args": {
+        "display_name": "الأصوات"
+      },
+      "op": "set_label",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "locale": "ar",
+        "object_key": "forum_post.votes",
+        "object_kind": "attribute"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "data_classification": "general",
+          "display_name": "Replies",
+          "field_type": "rollup",
+          "is_customized": true,
+          "is_filterable": true,
+          "is_required": false,
+          "is_sensitive": false,
+          "is_sortable": true,
+          "logicalname": "replies",
+          "lookup_entity": null,
+          "max_length": null,
+          "on_target_delete": "orphan",
+          "options": {
+            "filter": "moderation_status != \"rejected\"",
+            "function": "count",
+            "mode": "fast",
+            "path": [
+              {
+                "entity": "forum_post",
+                "via": "thread_ref"
+              }
+            ],
+            "result_type": "number"
+          }
+        }
+      },
+      "op": "add_field",
+      "phase": "expand",
+      "seq": 5,
+      "target": {
+        "entity": "forum_thread",
+        "field": "replies"
+      }
+    },
+    {
+      "args": {
+        "display_name": "الردود"
+      },
+      "op": "set_label",
+      "phase": "expand",
+      "seq": 6,
+      "target": {
+        "locale": "ar",
+        "object_key": "forum_thread.replies",
+        "object_kind": "attribute"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "community",
+  "seq": 3,
+  "title": "Pack: votes and replies are counted"
+}

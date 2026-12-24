@@ -3,7 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ATTOME_CONFIG, LangService } from '@attome/base';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DashboardService, DashboardTree, PageWidgetTree, PublishedView } from './dashboard.service';
+import { DashboardService, DashboardTree, PublishedView } from './dashboard.service';
 
 /** The SDK sends after a promise turn (Y9-T3). */
 const tick = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0));
@@ -38,10 +38,6 @@ describe('DashboardService', () => {
       treeRecord('w-3', { section_id: 'sec-2', sequence: 0 }),
     ],
     pages_needing_root_section: [],
-  });
-
-  const pageRecord = (id: string, data: Record<string, unknown>) => ({
-    id, entity_id: '', data, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z', row_version: 0,
   });
 
   beforeEach(() => {
@@ -97,17 +93,6 @@ describe('DashboardService', () => {
       pageReq.flush({ page_id: 'p-1', widgets: [] });
       await tick();
     });
-
-    it('asks for unsupported widget types only when told to', async () => {
-      service.widgetTypes().subscribe();
-      await tick();
-      httpMock.expectOne(`${API}/api/v1/attome-dashboard/widget-types`).flush([]);
-      await tick();
-      service.widgetTypes(true).subscribe();
-      await tick();
-      httpMock.expectOne(`${API}/api/v1/attome-dashboard/widget-types?include_unsupported=true`).flush([]);
-      await tick();
-    });
   });
 
   describe('loadPublished', () => {
@@ -153,8 +138,8 @@ describe('DashboardService', () => {
       expect(tree.widgetsBySection.get('s2')![0].id).toBe('w2');
       expect(tree.dashboard.data['parameters']).toBeUndefined();
       expect(view!.parameters).toEqual([
-        { id: 'par1', page_id: null, name: 'stage', name_ar: null, parameter_type: 'choice', default_value: 'open' },
-        { id: 'par2', page_id: 'p1', name: 'odd', name_ar: null, parameter_type: 'text', default_value: null },
+        { id: 'par1', page_id: null, name: 'stage', name_ar: null, parameter_type: 'choice', default_value: 'open', lookup_entity: null },
+        { id: 'par2', page_id: 'p1', name: 'odd', name_ar: null, parameter_type: 'text', default_value: null, lookup_entity: null },
       ]);
     });
 
@@ -166,51 +151,6 @@ describe('DashboardService', () => {
       await tick();
       expect(view!.state).toBe('none');
       expect(view!.tree).toBeNull();
-    });
-  });
-
-  describe('loadPageWidgets', () => {
-    it("reads the page's own sections and widgets through its dashboard's tree", async () => {
-      let result: PageWidgetTree | undefined;
-      service.loadPageWidgets('page-1').subscribe(t => (result = t));
-      await tick();
-
-      httpMock.expectOne(`${API}/api/v1/dashboard_page/page-1`).flush(pageRecord('page-1', { dashboard_id: 'dash-1' }));
-      await tick();
-      httpMock.expectOne(`${API}/api/v1/attome-dashboard/dash-1/tree`).flush(draftTree());
-      await tick();
-
-      expect(result!.dashboardId).toBe('dash-1');
-      expect(result!.rootSectionId).toBe('sec-1');
-      expect(result!.needsRootSection).toBe(false);
-      expect(result!.widgets.map(w => w.id)).toEqual(['w-1', 'w-2']);
-    });
-
-    it('reports a page with no section instead of provisioning one', async () => {
-      let result: PageWidgetTree | undefined;
-      service.loadPageWidgets('page-3').subscribe(t => (result = t));
-      await tick();
-
-      httpMock.expectOne(`${API}/api/v1/dashboard_page/page-3`).flush(pageRecord('page-3', { dashboard_id: 'dash-1' }));
-      await tick();
-      httpMock.expectOne(`${API}/api/v1/attome-dashboard/dash-1/tree`).flush(draftTree());
-      await tick();
-
-      // `verify()` in afterEach proves no section create was issued.
-      expect(result!.rootSectionId).toBeNull();
-      expect(result!.needsRootSection).toBe(true);
-      expect(result!.widgets).toEqual([]);
-    });
-
-    it('returns no dashboard for a page nothing owns, without a tree call', async () => {
-      let result: PageWidgetTree | undefined;
-      service.loadPageWidgets('page-9').subscribe(t => (result = t));
-      await tick();
-
-      httpMock.expectOne(`${API}/api/v1/dashboard_page/page-9`).flush(pageRecord('page-9', {}));
-      await tick();
-
-      expect(result!.dashboardId).toBeNull();
     });
   });
 
@@ -293,24 +233,6 @@ describe('DashboardService', () => {
     const req = httpMock.expectOne(`${API}/api/v1/attome-dashboard/dash-1/health-check`);
     expect(req.request.method).toBe('GET');
     req.flush({ checked: 0, broken: [] });
-    await tick();
-  });
-
-  it('widgetTypes GETs the widget-types route', async () => {
-    service.widgetTypes().subscribe();
-    await tick();
-    const req = httpMock.expectOne(`${API}/api/v1/attome-dashboard/widget-types`);
-    expect(req.request.method).toBe('GET');
-    req.flush([]);
-    await tick();
-  });
-
-  it('duplicateWidget posts widget_id and an optional target_section_id', async () => {
-    service.duplicateWidget('w-1', 'sec-2').subscribe();
-    await tick();
-    const req = httpMock.expectOne(`${API}/api/v1/attome-dashboard/widget/duplicate`);
-    expect(req.request.body).toEqual({ widget_id: 'w-1', target_section_id: 'sec-2' });
-    req.flush({ id: 'w-2' });
     await tick();
   });
 });

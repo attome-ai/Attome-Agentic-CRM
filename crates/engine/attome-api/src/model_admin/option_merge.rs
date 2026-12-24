@@ -202,10 +202,29 @@ pub(crate) async fn merge_values(
 
 /// One choice field that takes its values from the set.
 #[derive(sqlx::FromRow)]
-struct SetField {
-    entity: String,
-    field: String,
+pub(super) struct SetField {
+    pub(super) entity: String,
+    pub(super) field: String,
     multi: bool,
+}
+
+/// The live choice fields that take their values from the set named `set`.
+pub(super) async fn fields_of(
+    db: &attome_db::DbPool,
+    set: &str,
+) -> Result<Vec<SetField>, AppError> {
+    sqlx::query_as(
+        "SELECT e.logicalname AS entity, a.logicalname AS field, \
+                COALESCE((a.options->>'multi')::boolean, false) AS multi \
+         FROM attribute_info a JOIN entity_info e ON e.id = a.entity_ref \
+         WHERE a.options->>'option_set' = $1 \
+           AND (a.is_active IS NULL OR a.is_active) AND (e.is_active IS NULL OR e.is_active) \
+         ORDER BY e.logicalname, a.logicalname",
+    )
+    .bind(set)
+    .fetch_all(db)
+    .await
+    .map_err(AppError::internal)
 }
 
 /// The job: rewrites `from` to `into` in every record of every choice field
@@ -216,20 +235,8 @@ pub async fn apply(state: &EngineState, payload: &MergePayload) -> Result<u64, A
     let ctx = state.base.security.resolve_strict(payload.user_id).await?;
     ctx.require_admin()?;
     let db = &state.base.db;
-    let fields: Vec<SetField> = sqlx::query_as(
-        "SELECT e.logicalname AS entity, a.logicalname AS field, \
-                COALESCE((a.options->>'multi')::boolean, false) AS multi \
-         FROM attribute_info a JOIN entity_info e ON e.id = a.entity_ref \
-         WHERE a.options->>'option_set' = $1 \
-           AND (a.is_active IS NULL OR a.is_active) AND (e.is_active IS NULL OR e.is_active) \
-         ORDER BY e.logicalname, a.logicalname",
-    )
-    .bind(&payload.set)
-    .fetch_all(db)
-    .await
-    .map_err(AppError::internal)?;
     let mut changed = 0u64;
-    for field in fields {
+    for field in fields_of(db, &payload.set).await? {
         ctx.require(&field.entity, "update")?;
         let column = quote_ident(&field.field);
         let holds = if field.multi {

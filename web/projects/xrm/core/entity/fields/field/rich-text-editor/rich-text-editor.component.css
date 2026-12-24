@@ -1,59 +1,9 @@
+/* One box: the tools on top, the text under them. */
 :host { display: block; }
-
-.rte { display: flex; flex-direction: column; gap: 6px; }
-
-.rte-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.rte-btn {
-  inline-size: 32px;
-  block-size: 32px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--xf-border, #d4d4d8);
-  border-radius: 6px;
-  background: var(--xf-surface, #fff);
-  color: inherit;
-  cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
-}
-
-.rte-btn:hover { background: var(--xf-hover, #f4f4f5); }
-
-.rte-btn:focus-visible {
-  outline: 2px solid var(--xf-accent, #6366f1);
-  outline-offset: 1px;
-}
-
-.rte-link {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.rte-link-label { font-size: 0.85em; }
-.rte-link-input { flex: 1 1 200px; }
-
-.rte-surface {
-  min-block-size: 120px;
-  max-block-size: 420px;
-  overflow-y: auto;
-  text-align: start;
-  white-space: normal;
-}
-
-.rte-surface:focus-visible {
-  outline: 2px solid var(--xf-accent, #6366f1);
-  outline-offset: 1px;
-}
-
-.rte-surface :is(ul, ol) { padding-inline-start: 1.5em; margin-block: 0.25em; }
-
-@media (prefers-reduced-motion: reduce) {
-  .rte-btn { transition: none; }
-}
+.rte { border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-bg-alt); }
+.rte:focus-within { border-color: var(--color-accent); box-shadow: var(--focus-ring); }
+.rte-toolbar { display: flex; flex-wrap: wrap; gap: .125rem; padding: .25rem; border-block-end: 1px solid var(--color-line); }
+.rte-link { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; padding: .75rem; border-block-end: 1px solid var(--color-line); }
+.rte-link .field { flex: 1 1 14rem; }
+.rte-surface { min-block-size: 7.5rem; max-block-size: 26rem; padding: .625rem .75rem; overflow-y: auto; }
+.rte-surface:focus-visible { outline: none; }

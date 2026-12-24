@@ -473,11 +473,7 @@ async fn invite_user(
             .ok_or(AppError::NotFound)?;
     // On a portal host (D-585), never the staff frontend: a staff host serves
     // no portal page, and the bearer must not travel to a staff origin (T-34).
-    let link = format!(
-        "{}/{keyword}/accept-invitation?token={}",
-        crate::router::portal_base_url(&state),
-        token.bearer
-    );
+    let link = crate::router::link(&state, &keyword, "accept-invitation", &token.bearer);
     let (subject, text_body, html_body) = crate::email::invitation(&portal_name, &link);
     let delivery_id = Uuid::now_v7();
     attome_email::delivery::record_queued_in_tx(

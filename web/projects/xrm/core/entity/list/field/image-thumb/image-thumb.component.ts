@@ -30,9 +30,9 @@ import { FileUploadService } from '@attome/xrm/core/entity/shared';
   styles: [`
     :host { display: inline-flex; align-items: center; }
     .xit-img, .xit-placeholder {
-      inline-size: 32px; block-size: 32px; border-radius: 6px;
+      inline-size: 32px; block-size: 32px; border-radius: var(--radius);
       object-fit: cover; display: inline-flex; align-items: center; justify-content: center;
-      background: var(--xf-hover, #f4f4f5);
+      background: var(--color-surface-muted);
     }
   `],
 })

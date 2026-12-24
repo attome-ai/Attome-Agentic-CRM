@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { concatMap, of } from 'rxjs';
-import { LangService, TranslatePipe } from '@attome/base';
+import { LangService, LocalFormat, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, StatusComponent } from '@attome/base/ui';
 import { EntityService } from '@attome/xrm/core/entity/data';
 import {
   DEFAULT_MEETING_MINUTES, MEETING_PROVIDERS, MeetingProvider, VideoMeetingService, canJoin, meetingFields,
@@ -61,7 +61,7 @@ export interface CallLog {
   notes: string;
   outcome: string;
   nextSubject: string;
-  /** A `datetime-local` value, or empty. */
+  /** The moment the next step is due, or empty. */
   nextDue: string;
 }
 
@@ -87,10 +87,7 @@ export function nextStepBody(log: CallLog, entity: string, record: string): Reco
   const body: Record<string, unknown> = {
     subject, activity_type: 'task', entity_name: entity, record_id: record,
   };
-  if (log.nextDue) {
-    const due = new Date(log.nextDue);
-    if (!Number.isNaN(due.getTime())) body['due_at'] = due.toISOString();
-  }
+  if (log.nextDue) body['due_at'] = log.nextDue;
   return body;
 }
 
@@ -115,7 +112,7 @@ export function isOverdue(row: ActivityRow, now: number = Date.now()): boolean {
   selector: 'xrm-activities-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, FormsModule, TranslatePipe],
+  imports: [FormsModule, MessageComponent, MomentPipe, StatusComponent, TranslatePipe],
   styleUrls: ['./activities-panel.component.css'],
   templateUrl: './activities-panel.component.html',
 })
@@ -126,6 +123,7 @@ export class ActivitiesPanelComponent {
   private readonly entityService = inject(EntityService);
   private readonly meetings = inject(VideoMeetingService);
   private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
 
   readonly loading = signal(true);
   readonly saving = signal(false);
@@ -193,7 +191,7 @@ export class ActivitiesPanelComponent {
       error: err => {
         this.rows.set([]);
         this.loading.set(false);
-        this.errorMessage.set(err?.message || this.lang.translate('activitiesPanel.loadFailed'));
+        this.errorMessage.set(this.lang.errorText(err));
       },
     });
   }
@@ -237,7 +235,7 @@ export class ActivitiesPanelComponent {
     };
     const entity = this.entityName();
     const record = this.recordId();
-    const next = nextStepBody(log, entity, record);
+    const next = nextStepBody({ ...log, nextDue: this.format.fromInput(log.nextDue) ?? '' }, entity, record);
     this.saving.set(true);
     this.errorMessage.set(null);
     this.entityService.create(ACTIVITY_ENTITY, callBody(log, entity, record)).pipe(
@@ -256,7 +254,7 @@ export class ActivitiesPanelComponent {
       },
       error: err => {
         this.saving.set(false);
-        this.errorMessage.set(err?.message || this.lang.translate('activitiesPanel.saveFailed'));
+        this.errorMessage.set(this.lang.errorText(err));
         this.load();
       },
     });
@@ -291,17 +289,15 @@ export class ActivitiesPanelComponent {
       entity_name: this.entityName(),
       record_id: this.recordId(),
     };
-    if (this.newDueAt) {
-      const due = new Date(this.newDueAt);
-      if (!Number.isNaN(due.getTime())) body['due_at'] = due.toISOString();
-    }
+    const due = this.format.fromInput(this.newDueAt);
+    if (due) body['due_at'] = due;
     if (this.newType === 'phone_call') body['direction'] = this.newDirection;
 
     let create = this.entityService.create(ACTIVITY_ENTITY, body);
     if (this.newType === 'meeting') {
       // J7-T2: the online meeting first, so the activity carries its link.
       const minutes = this.newMinutes && this.newMinutes > 0 ? this.newMinutes : DEFAULT_MEETING_MINUTES;
-      const request = meetingRequest(this.newProvider, subject, this.newDueAt, minutes);
+      const request = meetingRequest(this.newProvider, subject, due, minutes);
       if (!request) return;
       create = this.meetings.create(request).pipe(
         concatMap(meeting => this.entityService.create(ACTIVITY_ENTITY, { ...body, ...meetingFields(meeting, minutes) })),
@@ -319,7 +315,7 @@ export class ActivitiesPanelComponent {
       },
       error: err => {
         this.saving.set(false);
-        this.errorMessage.set(err?.message || this.lang.translate('activitiesPanel.saveFailed'));
+        this.errorMessage.set(this.lang.errorText(err));
       },
     });
   }
@@ -340,7 +336,7 @@ export class ActivitiesPanelComponent {
       },
       error: err => {
         this.busyId.set(null);
-        this.errorMessage.set(err?.message || this.lang.translate('activitiesPanel.saveFailed'));
+        this.errorMessage.set(this.lang.errorText(err));
       },
     });
   }

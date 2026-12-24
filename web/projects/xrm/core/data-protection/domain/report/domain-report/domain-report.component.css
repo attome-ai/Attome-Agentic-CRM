@@ -11,11 +11,11 @@
   align-items: flex-start;
   padding: 14px;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
 
 .classification-count {
-  font-size: 24px;
+  font-size: var(--text-title);
   font-weight: 700;
   color: var(--color-text-primary);
 }

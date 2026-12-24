@@ -1,8 +1,9 @@
 import { ChangeDetectionStrategy, Component, TemplateRef, Type, computed, inject, signal, viewChild } from '@angular/core';
 import { NgComponentOutlet } from '@angular/common';
 import { TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import type { DashboardEmbedComponent } from '@attome/xrm/dashboard/embed';
-import { AppContextService } from '../services/app-context.service';
+import { AppContextService } from '@attome/xrm/core/admin/data';
 import { HomeStartComponent } from './home-start/home-start.component';
 
 /**
@@ -17,9 +18,9 @@ import { HomeStartComponent } from './home-start/home-start.component';
   selector:   'attome-dashboard',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [NgComponentOutlet, TranslatePipe, HomeStartComponent],
-  styleUrls:  ['./dashboard.component.css'],
+  imports:    [HomeStartComponent, MessageComponent, NgComponentOutlet, TranslatePipe],
   templateUrl: './dashboard.component.html',
+  styles: ':host { display: block; }',
 })
 export class DashboardComponent {
   private readonly appContext = inject(AppContextService);

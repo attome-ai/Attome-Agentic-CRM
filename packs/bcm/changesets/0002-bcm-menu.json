@@ -1,0 +1,107 @@
+{
+  "author": "packs",
+  "checksum": "sha256:f8f76860b25be32f48410d1a7960ab2a25b51a138494bf0f434e3dae59d6f580",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: impact analyses, continuity plans and exercises are in Administration, Compliance.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-7938-7a00-937c-92cd7e053827",
+  "layer": "product",
+  "name": "bcm-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 10,
+          "entity": null,
+          "icon": "las la-chart-bar",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Administration",
+            "Compliance",
+            "Business continuity",
+            "Impact analyses"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/bia_process/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Administration/Compliance/Business continuity/Impact analyses"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 20,
+          "entity": null,
+          "icon": "las la-life-ring",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Administration",
+            "Compliance",
+            "Business continuity",
+            "Continuity plans"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/continuity_plan/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Administration/Compliance/Business continuity/Continuity plans"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 30,
+          "entity": null,
+          "icon": "las la-calendar-check",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Administration",
+            "Compliance",
+            "Business continuity",
+            "Continuity exercises"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/continuity_exercise/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "path": "Administration/Compliance/Business continuity/Continuity exercises"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "bcm",
+  "seq": 2,
+  "title": "Pack: its pages in the new menu"
+}

@@ -7,6 +7,7 @@ import { EntityRecord, EntitySchema } from '@attome/xrm';
 import { Announcer, LangService } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 import { EntityService, entityListRoute } from '@attome/xrm/core/entity/data';
+import { pageProviders } from '../../../testing/page-providers';
 import { RecordChangeNotifier } from '../fields/services/record-change-notifier.service';
 import { SAVED_CONFIRMATION_MS, EngineFormBase } from './xrm-form.base';
 
@@ -41,6 +42,9 @@ class TestFormComponent extends EngineFormBase {}
 /** B22-T3: what the form read out, per test. */
 const announcer = { announce: vi.fn(), clear: vi.fn() };
 const language = signal('en');
+const words = {
+  translate: (key: string) => key, current: language, intlLocale: () => 'en-GB', isRtl: () => false, errorText: (error: { message: string }) => error.message,
+};
 beforeEach(() => { announcer.announce.mockClear(); language.set('en'); });
 
 describe('EngineFormBase — submit button state', () => {
@@ -64,6 +68,7 @@ describe('EngineFormBase — submit button state', () => {
     TestBed.configureTestingModule({
       imports: [TestFormComponent],
       providers: [
+        ...pageProviders({}),
         { provide: EntityService, useValue: svc },
         {
           provide: Router,
@@ -75,7 +80,7 @@ describe('EngineFormBase — submit button state', () => {
             parseUrl: () => ({ queryParamMap: { get: () => null } }),
           },
         },
-        { provide: LangService, useValue: { translate: (key: string) => key, current: language } },
+        { provide: LangService, useValue: words },
         { provide: Announcer, useValue: announcer },
       ],
     });
@@ -89,6 +94,8 @@ describe('EngineFormBase — submit button state', () => {
     const fixture = TestBed.createComponent(TestFormComponent);
     fixture.componentRef.setInput('name', 'user_account');
     fixture.componentRef.setInput('id', 'rec-1');
+    fixture.detectChanges();
+    fixture.componentInstance.edit();
     fixture.detectChanges();
     return fixture;
   }
@@ -120,6 +127,30 @@ describe('EngineFormBase — submit button state', () => {
 
     expect(c.dirty()).toBe(true);
     expect(c.canSave()).toBe(true);
+  });
+
+  it('opens a record to be read, and lets it be changed after Edit', () => {
+    const fixture = TestBed.createComponent(TestFormComponent);
+    fixture.componentRef.setInput('name', 'user_account');
+    fixture.componentRef.setInput('id', 'rec-1');
+    fixture.detectChanges();
+    const c = fixture.componentInstance;
+    expect(c.reading()).toBe(true);
+    expect(c.form().get('user_name')!.disabled).toBe(true);
+
+    c.edit();
+    fixture.detectChanges();
+    expect(c.reading()).toBe(false);
+    expect(c.form().get('user_name')!.enabled).toBe(true);
+  });
+
+  it('says why the record type or the record could not be read, and tries again', () => {
+    svc.get.mockReturnValueOnce(throwError(() => ({ kind: 'internal', status: 500, message: 'x' })));
+    const c = editForm().componentInstance;
+    expect(c.loadFailure()?.status).toBe(500);
+    c.retry();
+    expect(c.loadFailure()).toBeNull();
+    expect(c.savedValues()['user_name']).toBe('before');
   });
 
   it('ignores a submit while the form is pristine', () => {
@@ -182,6 +213,8 @@ describe('EngineFormBase — submit button state', () => {
     c.save();
 
     fixture.destroy();
+    // What Angular itself planned for the next moment.
+    vi.advanceTimersByTime(50);
 
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -445,12 +478,13 @@ describe('EngineFormBase — business rules (D-789)', () => {
     TestBed.configureTestingModule({
       imports: [TestFormComponent],
       providers: [
+        ...pageProviders({}),
         { provide: EntityService, useValue: svc },
         {
           provide: Router,
           useValue: { navigate: vi.fn(), url: '/', parseUrl: () => ({ queryParamMap: { get: () => null } }) },
         },
-        { provide: LangService, useValue: { translate: (key: string) => key, current: language } },
+        { provide: LangService, useValue: words },
         { provide: Announcer, useValue: announcer },
       ],
     });
@@ -460,6 +494,8 @@ describe('EngineFormBase — business rules (D-789)', () => {
     const fixture = TestBed.createComponent(TestFormComponent);
     fixture.componentRef.setInput('name', 'deal');
     fixture.componentRef.setInput('id', 'deal-1');
+    fixture.detectChanges();
+    fixture.componentInstance.edit();
     fixture.detectChanges();
     return fixture;
   }
@@ -571,9 +607,10 @@ describe('EngineFormBase — delete (AC5-T5)', () => {
     TestBed.configureTestingModule({
       imports: [TestFormComponent],
       providers: [
+        ...pageProviders({}),
         { provide: EntityService, useValue: svc },
         { provide: Router, useValue: { navigate, url: '/', parseUrl: () => ({ queryParamMap: { get: () => null } }) } },
-        { provide: LangService, useValue: { translate: (key: string) => key, current: language } },
+        { provide: LangService, useValue: words },
         { provide: Announcer, useValue: announcer },
         { provide: DialogService, useValue: dialogs },
       ],

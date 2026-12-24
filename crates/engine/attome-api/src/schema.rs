@@ -1,5 +1,5 @@
 use attome_core::business_rules::{ConditionTree, PolicyDef, PolicyType, RuleAudience};
-use attome_core::{EngineState, FieldType};
+use attome_core::{EngineState, FieldType, ReaderNames};
 use attome_security::SecurityContextExt;
 use attome_server::authz::{AdminArea, Authorized, SelfService};
 use attome_server::security::SecurityContext;
@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
+
+use crate::field_access::FieldAccess;
 
 /// M05 Phase 1 (D-426) — `?locale=` on `GET /api/v1/schema/{logicalname}`.
 /// `get_schema` resolves every name through the chain: `locale` (when given
@@ -46,10 +48,23 @@ struct FieldSchemaDef {
     options: Value,
     sort_order: i32,
     is_required: bool,
+    /// The most characters a text may have; a form gives a long one a box of
+    /// several lines.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_length: Option<i32>,
     /// B17-T5: the attribute holds sensitive data (`is_sensitive`), so a
     /// phone hides the record from screenshots and the app switcher while
     /// it is shown. Additive.
     is_sensitive: bool,
+    /// The caller sees this field and cannot change it: they hold no write
+    /// grant for it, see it masked, or only the system sets it. A form shows
+    /// the value and offers no box.
+    is_read_only: bool,
+    /// Added on this deployment: a form that came with the product or an app
+    /// does not name it, and shows it after its own fields. Sent only when
+    /// true.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    is_custom: bool,
 }
 
 /// M01 Core P3 gap (D-455) — one `relationship_info` row touching
@@ -323,12 +338,11 @@ async fn build_schema(
     full: bool,
     requested_locale: Option<&str>,
 ) -> Result<EntitySchemaDef, AppError> {
-    // M05 Phase 1 (D-426) — resolved once per request, consulted below for
-    // the entity's own name, each attribute's name, and (for a `choice`
-    // field) its option labels. `labels`/`dep_locale` are cheap: an arc-swap
-    // load and one in-memory settings lookup, no extra query.
+    // The names of the type, its fields and their choices (D-426): an
+    // arc-swap load and one in-memory settings lookup, no extra query.
     let dep_locale = state.deployment_locale();
     let labels = state.labels.load();
+    let names = ReaderNames::new(&labels, requested_locale, &dep_locale);
     let (entity_id, facts) = schema_facts(state, logicalname).await?;
     let registry = state.entities.load();
 
@@ -362,6 +376,26 @@ async fn build_schema(
                 .collect()
         })
         .unwrap_or_default();
+    let read_only: std::collections::HashSet<String> = registry
+        .get(logicalname)
+        .map(|meta| {
+            let name = meta.primary_name_attribute.as_deref();
+            meta.attrs
+                .iter()
+                .filter(|a| FieldAccess::of(state, ctx, logicalname, a, name).read_only())
+                .map(|a| a.logicalname.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    let lengths: std::collections::HashMap<String, i32> = registry
+        .get(logicalname)
+        .map(|meta| {
+            meta.attrs
+                .iter()
+                .filter_map(|a| Some((a.logicalname.clone(), a.max_length?)))
+                .collect()
+        })
+        .unwrap_or_default();
     let fields: Vec<FieldSchemaDef> = facts
         .fields
         .into_iter()
@@ -371,22 +405,10 @@ async fn build_schema(
             let field_type = int_to_type(row.field_type_int.unwrap_or(3)).to_owned();
             let name = row.logicalname.clone().unwrap_or_default();
             let is_sensitive = sensitive.contains(&name);
-            let base_display_name = row.display_name.clone().unwrap_or_else(|| name.clone());
-            // D-426 fallback chain: requested locale -> deployment default ->
-            // this base column (never overwritten — see `label_store`'s
-            // module doc).
-            let display_name = labels
-                .resolve(
-                    "attribute",
-                    &format!("{logicalname}.{name}"),
-                    requested_locale,
-                    &dep_locale,
-                )
-                .map(|r| r.display_name.clone())
-                .or_else(|| {
-                    attome_core::common_labels::common_label(&base_display_name, requested_locale)
-                })
-                .unwrap_or(base_display_name);
+            let is_read_only = read_only.contains(&name);
+            let max_length = lengths.get(&name).copied();
+            let given = row.display_name.clone().unwrap_or_else(|| name.clone());
+            let display_name = names.field(logicalname, &name, given);
             // A lookup's options are synthesized from its target, not stored
             // (`lookup_entity_ref` is its own column); every other type
             // serves the stored `options`. The target's name and primary
@@ -411,28 +433,8 @@ async fn build_schema(
             // Only added when at least one choice actually resolved to a
             // label, so an entity with no translated options keeps the exact
             // options shape it always returned.
-            if field_type == "choice"
-                && let Some(choices) = options.get("choices").and_then(|c| c.as_array()).cloned()
-            {
-                let mut option_labels = serde_json::Map::new();
-                for choice in &choices {
-                    let Some(value) = choice.as_str() else {
-                        continue;
-                    };
-                    if let Some(r) = labels.resolve(
-                        "choice_option",
-                        &format!("{logicalname}.{name}.{value}"),
-                        requested_locale,
-                        &dep_locale,
-                    ) {
-                        option_labels
-                            .insert(value.to_owned(), Value::String(r.display_name.clone()));
-                    } else if let Some(shipped) =
-                        attome_core::common_labels::common_choice_label(value, requested_locale)
-                    {
-                        option_labels.insert(value.to_owned(), Value::String(shipped.to_owned()));
-                    }
-                }
+            if field_type == "choice" {
+                let option_labels = names.choices(logicalname, &name, &options);
                 if !option_labels.is_empty()
                     && let Some(obj) = options.as_object_mut()
                 {
@@ -448,7 +450,10 @@ async fn build_schema(
                 options,
                 sort_order: i as i32,
                 is_required: row.required.unwrap_or(false),
+                max_length,
                 is_sensitive,
+                is_read_only,
+                is_custom: row.is_custom.unwrap_or(false),
             }
         })
         .collect();
@@ -459,11 +464,7 @@ async fn build_schema(
     drop(registry);
 
     let base_display = facts.display_name.unwrap_or_default();
-    let display = labels
-        .resolve("entity", logicalname, requested_locale, &dep_locale)
-        .map(|r| r.display_name.clone())
-        .or_else(|| attome_core::common_labels::common_label(&base_display, requested_locale))
-        .unwrap_or(base_display);
+    let display = names.entity(logicalname, base_display);
 
     // M01 Core P3 gap (D-455) — an arc-swap registry read, no extra query.
     let relationships: Vec<RelationshipSchemaEntry> = state

@@ -78,43 +78,69 @@ export function parseWipLimits(text: string): Record<string, number> | null {
   return limits;
 }
 
-/** Builds the `view_metadata` body for a save, or names the missing input.
- * `existing` supplies the chart keys the editor does not edit. */
+/** What every kind of view may keep: its conditions, its order, what a swipe does. */
+const OF_EVERY_KIND = ['filters', 'sort', 'mobile'] as const;
+/** The settings of each kind that this page changes. */
+const CHANGED_HERE: Readonly<Record<ViewKind, readonly string[]>> = {
+  list: [], chart: [],
+  kanban: ['state_field', 'wip_limits'],
+  calendar: ['start_field', 'end_field', 'color_field'],
+  timeline: ['start_field', 'end_field', 'color_field'],
+  map: ['location_field', 'label_field', 'color_field'],
+};
+
+/** What stays as it was stored: everything this page does not change; of another kind only what suits every kind. */
+function kept(kind: ViewKind, storedKind: ViewKind, stored: Record<string, unknown>): Record<string, unknown> {
+  const stays = (key: string) => (kind === storedKind ? !CHANGED_HERE[kind].includes(key) : (OF_EVERY_KIND as readonly string[]).includes(key));
+  return Object.fromEntries(Object.entries(stored).filter(([key]) => stays(key)));
+}
+
+/**
+ * Builds the `view_metadata` body for a save, or names the missing input.
+ * `stored` is what the view has now, as a view of `storedKind`: whatever this
+ * page does not show (its conditions, a board's totals) is kept.
+ */
 export function buildViewMetadata(
-  kind: ViewKind, draft: ViewKindDraft, existing: Record<string, unknown> = {},
+  kind: ViewKind, draft: ViewKindDraft, stored: Record<string, unknown> = {}, storedKind: ViewKind = kind,
 ): ViewKindMetadataResult {
+  // The server takes no settings of a chart but its own.
+  if (kind === 'chart') return buildChartMetadata(draft.chart, storedKind === 'chart' ? stored : {});
+  const metadata = kept(kind, storedKind, stored);
+  const set = (key: string, value: string) => { if (value.trim()) metadata[key] = value.trim(); };
   switch (kind) {
     case 'list':
-      return { ok: true, metadata: {} };
-    case 'chart':
-      return buildChartMetadata(draft.chart, existing);
+      break;
     case 'kanban': {
-      const stateField = draft.stateField.trim();
-      if (!stateField) return { ok: false, errorKey: 'queryAdmin.viewKind.stateFieldRequired' };
-      const metadata: Record<string, unknown> = { state_field: stateField };
+      if (!draft.stateField.trim()) return { ok: false, errorKey: 'queryAdmin.viewKind.stateFieldRequired' };
+      set('state_field', draft.stateField);
       if (draft.wipLimits.trim()) {
         const limits = parseWipLimits(draft.wipLimits);
         if (!limits) return { ok: false, errorKey: 'queryAdmin.viewKind.wipLimitsInvalid' };
         metadata['wip_limits'] = limits;
       }
-      return { ok: true, metadata };
+      break;
     }
     case 'calendar':
-    case 'timeline': {
-      const startField = draft.startField.trim();
-      const endField = draft.endField.trim();
-      if (!startField || !endField) return { ok: false, errorKey: 'queryAdmin.viewKind.datesRequired' };
-      const metadata: Record<string, unknown> = { start_field: startField, end_field: endField };
-      if (draft.colorField.trim()) metadata['color_field'] = draft.colorField.trim();
-      return { ok: true, metadata };
-    }
-    case 'map': {
-      const locationField = draft.locationField.trim();
-      if (!locationField) return { ok: false, errorKey: 'queryAdmin.viewKind.locationRequired' };
-      const metadata: Record<string, unknown> = { location_field: locationField };
-      if (draft.labelField.trim()) metadata['label_field'] = draft.labelField.trim();
-      if (draft.colorField.trim()) metadata['color_field'] = draft.colorField.trim();
-      return { ok: true, metadata };
-    }
+    case 'timeline':
+      if (!draft.startField.trim() || !draft.endField.trim()) return { ok: false, errorKey: 'queryAdmin.viewKind.datesRequired' };
+      set('start_field', draft.startField);
+      set('end_field', draft.endField);
+      set('color_field', draft.colorField);
+      break;
+    case 'map':
+      if (!draft.locationField.trim()) return { ok: false, errorKey: 'queryAdmin.viewKind.locationRequired' };
+      set('location_field', draft.locationField);
+      set('label_field', draft.labelField);
+      set('color_field', draft.colorField);
+      break;
   }
+  return { ok: true, metadata };
+}
+
+/** `limits` with another number for `state` (none when it is empty), written the way the draft keeps it. */
+export function withLimit(limits: Readonly<Record<string, number>>, state: string, most: string): string {
+  const next = { ...limits };
+  if (/^\d+$/.test(most.trim())) next[state] = Number(most);
+  else delete next[state];
+  return Object.entries(next).map(([key, limit]) => `${key}=${limit}`).join(', ');
 }

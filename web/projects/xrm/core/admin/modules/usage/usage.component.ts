@@ -1,5 +1,7 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { ApiError, SdkService, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { LangService, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
+import { CopyComponent, MessageComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
+import { answerTo } from '@attome/xrm/core/query/data';
 
 /** `license_admin::UsageResponse`. */
 export interface Usage {
@@ -27,42 +29,39 @@ export interface BackupStatus {
 /** A backup older than this is reported as late. */
 export const BACKUP_LATE_HOURS = 36;
 
-/**
- * Usage (roadmap U11-T1): the modules this deployment runs, how many people
- * can sign in and have signed in lately, and the contract reference. There
- * are no seats or expiry dates (D-778): information, not enforcement. Also
- * the daily backup (U6-T1): where it goes, the newest one, and a warning
- * when it shares the database's disk or is late. Logical CSS only.
- */
+/** What needs somebody's attention, the gravest first; empty when all is well. */
+export function backupTrouble(backup: BackupStatus, now = Date.now()): ('off' | 'none' | 'late' | 'sameDisk')[] {
+  if (!backup.runs_here) return [];
+  if (!backup.enabled) return ['off'];
+  const taken = backup.latest?.taken_at ? Date.parse(backup.latest.taken_at) : NaN;
+  const late = !backup.latest ? 'none' as const : !(now - taken <= BACKUP_LATE_HOURS * 3_600_000) ? 'late' as const : null;
+  return [...(late ? [late] : []), ...(backup.same_disk ? ['sameDisk' as const] : [])];
+}
+
+/** U11-T1, U6-T1: how many people use this deployment, its backups and the modules it runs. */
 @Component({
-  selector:        'xrm-usage',
-  standalone:      true,
+  selector: 'xrm-usage',
+  standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:         [TranslatePipe],
-  templateUrl:     './usage.component.html',
-  styleUrls:       ['./usage.component.css'],
+  imports: [CopyComponent, MessageComponent, PageHeaderComponent, StatusComponent, TranslatePipe],
+  templateUrl: './usage.component.html',
 })
-export class UsageComponent implements OnInit {
+export class UsageComponent {
   private readonly sdk = inject(SdkService);
+  private readonly lang = inject(LangService);
+  protected readonly format = inject(LocalFormat);
 
-  readonly usage = signal<Usage | null>(null);
-  readonly error = signal<string | null>(null);
-  readonly backup = signal<BackupStatus | null>(null);
+  protected readonly turn = signal(1);
+  protected readonly usage = answerTo(() => this.turn(), () => this.sdk.get<Usage>('/api/v1/admin/usage'));
+  protected readonly backup = answerTo(() => this.turn(), () => this.sdk.get<BackupStatus>('/api/v1/admin/backup'));
+  protected readonly trouble = computed(() => {
+    const backup = this.backup.value();
+    return backup ? backupTrouble(backup) : [];
+  });
+  protected readonly modules = computed(() => (this.usage.value()?.modules_on ?? [])
+    .map(name => this.lang.translate(`moduleName.${name}`))
+    .sort((a, b) => a.localeCompare(b, this.lang.current())));
 
-  /** True when the newest backup is older than {@link BACKUP_LATE_HOURS}, or there is none. */
-  backupLate(b: BackupStatus, now = Date.now()): boolean {
-    const taken = b.latest?.taken_at ? Date.parse(b.latest.taken_at) : NaN;
-    return !Number.isFinite(taken) || now - taken > BACKUP_LATE_HOURS * 3_600_000;
-  }
-
-  ngOnInit(): void {
-    this.sdk.get<BackupStatus>('/api/v1/admin/backup').subscribe({
-      next: b => this.backup.set(b),
-      error: () => this.backup.set(null),
-    });
-    this.sdk.get<Usage>('/api/v1/admin/usage').subscribe({
-      next: u => this.usage.set(u),
-      error: (e: ApiError) => this.error.set(e.message),
-    });
-  }
+  /** The hour the server makes its backup at, by the server's own clock. */
+  protected hour(hour: number): string { return `${String(hour).padStart(2, '0')}:00`; }
 }

@@ -1,18 +1,26 @@
 import { DOCUMENT } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effect, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Router, RouterLink } from '@angular/router';
-import { Subject, catchError, map, of, switchMap } from 'rxjs';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
-import { EntityRecord } from '@attome/xrm';
-import { EntityRecordResponse, EntityService, entityFormRoute } from '@attome/xrm/core/entity';
+import { ActivatedRoute, ParamMap, Router, RouterLink } from '@angular/router';
+import { Observable, Subject, Subscription, catchError, forkJoin, map, of, switchMap } from 'rxjs';
+import { ApiError, LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
+import type { EntityRecord } from '@attome/xrm';
+import { EntityRecordResponse, EntityService, entityFormRoute, entityListRoute } from '@attome/xrm/core/entity/data';
+import { actionAllowed } from '@attome/xrm/core/entity/kit';
+import { RecordNames } from '@attome/xrm/core/shipped-names';
 import {
-  DashboardParameter, DashboardService, DashboardTree, DashboardVariableBusService, PageWidgetResult,
-  PublishedState, PublishedView, WidgetInputs,
+  DashboardParameter, DashboardService, DashboardTree, DashboardVariableBusService, PageDataResponse, PageWidgetResult, PublishedState, WidgetInputs,
+  declaredParameter,
 } from '@attome/xrm/dashboard/data';
 import { DashboardSectionViewComponent } from '../dashboard-section-view/dashboard-section-view.component';
+import { nameIn } from '../words/dashboard-words';
+import { DashboardFilterComponent } from './dashboard-filter.component';
+import { FilterValues, addressOf, isHalf, narrowedField, parametersOf, startingValue, valuesAt } from './filter-values';
 
-/** A page's `settings.refresh_interval_minutes`, or 0 (no auto-refresh). */
+const DASHBOARD = 'attome_dashboard';
+
+/** How often a page's numbers are asked for again, in minutes; 0 when never. */
 export function refreshIntervalMinutes(page: EntityRecord | undefined): number {
   const raw = page?.data['settings'];
   if (typeof raw !== 'string' || !raw.trim()) return 0;
@@ -27,188 +35,157 @@ export function refreshIntervalMinutes(page: EntityRecord | undefined): number {
 /** How often the "updated" text and the staleness check re-evaluate. */
 const CLOCK_TICK_MS = 30_000;
 
-const PARAMETER_TYPES = new Set(['date_range', 'choice', 'text', 'number', 'entity_lookup']);
-
-/** A draft `dashboard_parameter` row in the declaration shape. */
-function rowToParameter(row: EntityRecord): DashboardParameter {
-  const text = (value: unknown): string | null => typeof value === 'string' ? value : null;
-  const type = String(row.data['parameter_type'] ?? 'text');
-  return {
-    id: row.id,
-    name: String(row.data['name'] ?? ''),
-    name_ar: text(row.data['name_ar']),
-    page_id: text(row.data['page_id']),
-    parameter_type: (PARAMETER_TYPES.has(type) ? type : 'text') as DashboardParameter['parameter_type'],
-    default_value: text(row.data['default_value']),
-  };
-}
+interface Opened { state: PublishedState | null; tree: DashboardTree | null; parameters: DashboardParameter[] }
 
 /**
- * Read-only rendering of an `attome_dashboard` — `/xrm/dashboard/view?id=…`.
+ * A dashboard for reading: `/xrm/dashboard/view?id=…`, the home page, or
+ * inside another record's form (`embedded`).
  *
- * **What it renders (D-521, Dashboard 10/10 Phase 1.3).** By default the
- * dashboard's *published* snapshot (`GET .../published`): the immutable
- * version viewers see. A dashboard with nothing live shows a not-published
- * state. The working copy renders only in
- * the explicit draft preview (`?draft=1`), which reads the editor-only tree
- * route.
+ * **What it shows (D-521).** The published version, which never changes until
+ * the next one is published; its draft only on request (`?draft=1`), which
+ * takes the right to change the dashboard.
  *
- * **Where the numbers come from (Phase 2, D-522).** Nowhere in the browser:
- * each page loads its widgets' data in one `POST .../pages/{id}/data` request,
- * and the filter bar sends parameter *values* — typed by each parameter's
- * declared type — never filters. A newer page request cancels an older one.
+ * **Where the numbers come from (D-522).** From the server, one request for
+ * all widgets of a page. The filters send values, never conditions, and a
+ * newer request cancels an older one.
  *
- * **Cross-filtering.** The variable bus is provided here, per viewer, so one
- * dashboard's selections never leak into the next. A widget re-queries itself
- * when a variable it listens to changes; a page reload carries the bus's
- * current values so a parameter change keeps active cross-filters.
+ * **What the address keeps.** On its own page the address holds the page that
+ * is open and every filter that was changed, so a link, a bookmark and
+ * another dashboard's click lead to the same numbers.
  *
- * **Refresh (Phase 4.3).** A page whose settings set
- * `refresh_interval_minutes` reloads its data on that interval while the tab
- * is visible, and at once when a hidden tab becomes visible overdue. A
- * refresh keeps the current numbers on screen until the new ones arrive; a
- * failed refresh keeps them and says so. The header shows when the data was
- * loaded and marks it stale once two intervals pass without a successful
- * load. "Refresh" reloads on demand.
+ * **Choices in a widget.** A group chosen in one widget narrows those that
+ * follow it; the choices stand above the widgets and can be taken back. They
+ * live as long as this dashboard is open.
  *
- * This is **not** the anonymous public/embed surface — every request here is
- * an ordinary authenticated session.
+ * **Refresh.** A page may ask for its numbers again every few minutes while it
+ * can be seen, and at once when it comes back into view overdue. The numbers
+ * stay until newer ones arrive; when that fails twice in a row the page says
+ * so.
  */
 @Component({
   selector:   'attome-dashboard-viewer',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [RouterLink, DashboardSectionViewComponent, TranslatePipe],
+  imports:    [DashboardFilterComponent, DashboardSectionViewComponent, MessageComponent, PageHeaderComponent, RouterLink, TranslatePipe],
   providers:  [DashboardVariableBusService],
-  styleUrls:  ['../../../styles/xrm-form.css', './dashboard-viewer.component.css'],
   templateUrl: './dashboard-viewer.component.html',
+  styles: `
+    .fresh { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; margin: 0; color: var(--color-text-secondary); font-size: var(--text-label); }
+    .fresh[data-stale] { color: var(--color-warning); }
+    .fresh > button { margin-inline-start: auto; }
+  `,
 })
-export class DashboardViewerComponent implements OnInit {
-  private readonly svc          = inject(EntityService);
-  private readonly dashboardApi = inject(DashboardService);
-  private readonly router       = inject(Router);
-  private readonly lang         = inject(LangService);
-  private readonly bus          = inject(DashboardVariableBusService);
-  private readonly destroyRef   = inject(DestroyRef);
-  private readonly document     = inject(DOCUMENT);
+export class DashboardViewerComponent {
+  private readonly entities   = inject(EntityService);
+  private readonly dashboards = inject(DashboardService);
+  private readonly router     = inject(Router);
+  private readonly route      = inject(ActivatedRoute);
+  private readonly lang       = inject(LangService);
+  private readonly format     = inject(LocalFormat);
+  private readonly names      = inject(RecordNames);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly document   = inject(DOCUMENT);
+  protected readonly bus      = inject(DashboardVariableBusService);
 
   /** Bound from `?id=` via `withComponentInputBinding()`. */
   readonly id = input<string | null>(null);
-
   /** True when nested inside another record's form. */
   readonly embedded = input(false);
-
   /** `?draft=1` — the editor's "Preview draft". */
   readonly draft = input<string | boolean | null>(null);
-  readonly draftPreview = computed(() => {
-    const value = this.draft();
-    return value === true || value === '1' || value === 'true';
-  });
+  readonly draftPreview = computed(() => [true, '1', 'true'].includes(this.draft() ?? false));
 
   readonly loading   = signal(true);
   readonly error     = signal<string | null>(null);
   readonly dashboard = signal<EntityRecordResponse | null>(null);
-
-  /** `null` in draft preview; otherwise what `GET .../published` reported. */
+  /** `null` in draft preview; otherwise what the server says is published. */
   readonly publishedState = signal<PublishedState | null>(null);
-  readonly versionNumber  = signal<number | null>(null);
 
-  readonly pages          = signal<EntityRecord[]>([]);
-  readonly selectedPageId = signal<string | null>(null);
+  readonly pages            = signal<EntityRecord[]>([]);
+  readonly selectedPageId   = signal<string | null>(null);
+  private readonly sections = signal<EntityRecord[]>([]);
+  readonly widgetsBySection = signal<ReadonlyMap<string, EntityRecord[]>>(new Map());
 
-  private readonly allSections         = signal<EntityRecord[]>([]);
-  private readonly allWidgetsBySection = signal<ReadonlyMap<string, EntityRecord[]>>(new Map());
-
-  readonly sections = computed(() =>
-    this.allSections().filter(s => s.data['page_id'] === this.selectedPageId()));
-  readonly widgetsBySection = this.allWidgetsBySection;
-
-  // ── Filter bar ───────────────────────────────────────────────────────────
-  /** The declarations of the executed definition: the published snapshot's,
-   * or the draft's rows in preview. */
-  readonly parameters = signal<DashboardParameter[]>([]);
-  /** Keyed by parameter name; a `date_range` parameter uses two keys,
-   * `{name}__from`/`{name}__to`. */
-  readonly filterValues = signal<Record<string, string>>({});
-
-  readonly visibleParameters = computed(() =>
-    this.parameters().filter(p => p.page_id == null || p.page_id === this.selectedPageId()));
-
-  /** What reaches the server: one value per set parameter, typed by its
-   * declaration. An unset parameter is omitted, so its declared default
-   * applies on the server. A half-filled date range is omitted too. */
-  readonly parameterValues = computed<Record<string, unknown>>(() => {
-    const values = this.filterValues();
-    const out: Record<string, unknown> = {};
-    for (const p of this.visibleParameters()) {
-      if (p.parameter_type === 'date_range') {
-        const start = values[`${p.name}__from`];
-        const end   = values[`${p.name}__to`];
-        if (start && end) out[p.name] = { start, end };
-      } else {
-        const value = values[p.name];
-        if (value) out[p.name] = value;
-      }
-    }
-    return out;
+  /** Its name; one that is not published yet is named by its record. */
+  protected readonly name = computed(() => {
+    const id = this.id();
+    const shown = this.dashboard();
+    return (shown ? nameIn(shown.data, this.lang.current()) : id && this.names.record(DASHBOARD, id)) || this.lang.translate('dashboard.viewer.dashboardPickerLabel');
   });
+  protected readonly about = computed(() => {
+    const data = this.dashboard()?.data ?? {};
+    return String((this.lang.current() === 'ar' && data['description_ar']) || data['description'] || '');
+  });
+  protected readonly listRoute = entityListRoute(DASHBOARD);
+  protected readonly formRoute = entityFormRoute(DASHBOARD);
+  protected readonly mayEdit = signal(false);
 
-  /** Page-batch results for the selected page, by widget id; `null` while
-   * loading. */
+  /** One grid for the page; nested sections of older dashboards are flattened into it. */
+  readonly canvasSection = computed(() => {
+    const own = this.sections().filter(section => section.data['page_id'] === this.selectedPageId());
+    const root = own.find(section => section.data['parent_section_id'] == null) ?? own.at(0);
+    return root ? { ...root, data: { ...root.data, section_type: 'container', layout_mode: 'grid' } } : null;
+  });
+  private readonly pageWidgets = computed(() => this.widgetsBySection().get(this.canvasSection()?.id ?? '') ?? []);
+
+  // ── Filters ──────────────────────────────────────────────────────────────
+  /** The filters of what is shown: the published version's, or the draft's. */
+  readonly parameters = signal<readonly DashboardParameter[]>([]);
+  readonly filterValues = signal<FilterValues>({});
+  readonly visibleParameters = computed(() => this.parameters().filter(one => one.page_id == null || one.page_id === this.selectedPageId()));
+  protected readonly filters = computed(() => this.visibleParameters().map(parameter => ({
+    parameter, value: this.filterValues()[parameter.name] ?? '', narrows: narrowedField(parameter.name, this.pageWidgets()),
+  })));
+  readonly narrowed = computed(() => this.visibleParameters().some(one => (this.filterValues()[one.name] ?? '') !== startingValue(one)));
+  /** The filters' values the way the server takes them. */
+  readonly parameterValues = computed(() => parametersOf(this.visibleParameters(), this.filterValues()));
+
+  // ── Numbers ──────────────────────────────────────────────────────────────
+  /** What each widget of the page shows, by its id; `null` while it is asked for. */
   readonly results = signal<ReadonlyMap<string, PageWidgetResult> | null>(null);
   readonly dataError = signal<string | null>(null);
-  private readonly pageRequests = new Subject<{ dashboardId: string; pageId: string; inputs: WidgetInputs; background: boolean }>();
+  private readonly requests = new Subject<{ dashboardId: string; pageId: string; inputs: WidgetInputs; background: boolean }>();
 
-  // ── Refresh ──────────────────────────────────────────────────────────────
-  /** When the selected page's data last loaded successfully. */
+  /** When the page's numbers last arrived. */
   readonly loadedAt = signal<Date | null>(null);
   readonly refreshing = signal(false);
-  /** A background refresh failed; the previous numbers are still shown. */
+  /** Newer numbers could not be had; the last ones are still shown. */
   readonly refreshFailed = signal(false);
   /** P5-T2: the page reads more than the budget allows (the server says how many). */
   readonly overQueryBudget = signal<number | null>(null);
-  /** A coarse clock for the "updated" text and staleness. */
   readonly now = signal(Date.now());
 
-  readonly selectedPage = computed(() => this.pages().find(p => p.id === this.selectedPageId()));
-  readonly refreshMinutes = computed(() => refreshIntervalMinutes(this.selectedPage()));
-
-  /** Two refresh intervals without a successful load. */
+  readonly refreshMinutes = computed(() => refreshIntervalMinutes(this.pages().find(page => page.id === this.selectedPageId())));
+  /** Two refresh intervals without newer numbers. */
   readonly stale = computed(() => {
     const minutes = this.refreshMinutes();
     const loaded = this.loadedAt();
     return minutes > 0 && !!loaded && this.now() - loaded.getTime() > 2 * minutes * 60_000;
   });
+  protected readonly loadedAtText = computed(() => this.format.time(this.loadedAt()));
 
-  readonly loadedAtText = computed(() => {
-    const loaded = this.loadedAt();
-    return loaded ? loaded.toLocaleTimeString(this.lang.intlLocale(), { hour: '2-digit', minute: '2-digit' }) : '';
-  });
+  /** It has this address to itself, so the address says which page and filters are shown. */
+  protected readonly routed = this.route.component === DashboardViewerComponent;
 
   constructor() {
-    this.pageRequests.pipe(
-      switchMap(({ dashboardId, pageId, inputs, background }) =>
-        this.dashboardApi.pageData(dashboardId, pageId, inputs).pipe(
-          map(res => ({ ok: true as const, res, background })),
-          catchError((e: ApiError) => of({ ok: false as const, message: e.message, background })),
-        )),
-      takeUntilDestroyed(this.destroyRef),
-    ).subscribe(outcome => {
-      this.refreshing.set(false);
-      if (outcome.ok) {
-        this.dataError.set(null);
-        this.refreshFailed.set(false);
-        this.results.set(new Map(outcome.res.widgets.map(w => [w.widget_id, w])));
-        const budget = outcome.res as { reads?: number; over_query_budget?: boolean };
-        this.overQueryBudget.set(budget.over_query_budget ? budget.reads ?? null : null);
-        this.loadedAt.set(new Date());
-        this.now.set(Date.now());
-      } else if (outcome.background && this.results() !== null) {
-        this.refreshFailed.set(true);
-      } else {
-        this.dataError.set(outcome.message);
-        this.results.set(new Map());
-      }
+    this.requests.pipe(
+      switchMap(({ dashboardId, pageId, inputs, background }) => this.dashboards.pageData(dashboardId, pageId, inputs).pipe(
+        map(answer => ({ answer, message: '', background })),
+        catchError((e: ApiError) => of({ answer: null, message: this.lang.errorText(e), background })),
+      )),
+      takeUntilDestroyed(),
+    ).subscribe(({ answer, message, background }) => this.receive(answer, message, background));
+
+    effect(onCleanup => {
+      const id = this.id();
+      const draft = this.draftPreview();
+      const opening = untracked(() => this.open(id, draft));
+      onCleanup(() => opening.unsubscribe());
+    });
+    if (this.routed) this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe(address => this.follow(address));
+
+    this.entities.getSchema(DASHBOARD).pipe(takeUntilDestroyed()).subscribe({
+      next: schema => this.mayEdit.set(actionAllowed(schema.allowed_actions, 'update')), error: () => this.mayEdit.set(false),
     });
 
     // The page's refresh interval, re-armed when the page or its interval changes.
@@ -220,9 +197,7 @@ export class DashboardViewerComponent implements OnInit {
       }, minutes * 60_000);
       const onVisible = (): void => {
         const loaded = this.loadedAt();
-        if (this.document.visibilityState === 'visible' && loaded && Date.now() - loaded.getTime() >= minutes * 60_000) {
-          this.refresh();
-        }
+        if (this.document.visibilityState === 'visible' && loaded && Date.now() - loaded.getTime() >= minutes * 60_000) this.refresh();
       };
       this.document.addEventListener('visibilitychange', onVisible);
       onCleanup(() => {
@@ -235,75 +210,106 @@ export class DashboardViewerComponent implements OnInit {
     this.destroyRef.onDestroy(() => clearInterval(clock));
   }
 
-  /** Reloads the selected page's data, keeping the current numbers on screen. */
-  refresh(): void {
-    this.loadPageData(true);
+  /** Reads the dashboard and shows the page and the filters its address names. */
+  protected open(id = this.id(), draft = this.draftPreview()): Subscription {
+    this.error.set(null);
+    this.dashboard.set(null);
+    this.pages.set([]);
+    this.parameters.set([]);
+    this.selectedPageId.set(null);
+    for (const { variable } of this.bus.choices()) this.bus.clear(variable);
+    this.loading.set(!!id);
+    if (!id) {
+      if (this.routed) void this.router.navigate(this.listRoute, { replaceUrl: true });
+      return Subscription.EMPTY;
+    }
+    const asked: Observable<Opened> = draft
+      ? forkJoin([this.dashboards.loadTree(id), this.draftParameters(id)]).pipe(map(([tree, parameters]) => ({ state: null, tree, parameters })))
+      : this.dashboards.loadPublished(id);
+    return asked.subscribe({
+      next: opened => this.show(opened),
+      error: (e: ApiError) => {
+        this.error.set(this.lang.errorText(e));
+        this.loading.set(false);
+      },
+    });
   }
 
-  setFilterValue(key: string, value: string): void {
-    this.filterValues.update(v => ({ ...v, [key]: value }));
+  /** A draft whose filters cannot be read still shows its page, with every filter at its start. */
+  private draftParameters(id: string): Observable<DashboardParameter[]> {
+    return this.entities.list('dashboard_parameter', { filters: [{ field: 'dashboard_id', op: 'eq', value: id }], limit: 100 }).pipe(
+      map(found => found.data.map(row => declaredParameter(row.id, row.data))),
+      catchError(() => of([])),
+    );
+  }
+
+  private show({ state, tree, parameters }: Opened): void {
+    const address = this.routed ? this.route.snapshot.queryParamMap : null;
+    this.publishedState.set(state);
+    this.parameters.set(parameters);
+    this.filterValues.set(valuesAt(parameters, address));
+    this.dashboard.set(tree?.dashboard ?? null);
+    // One that is hidden is for the people who are still working on it.
+    this.pages.set((tree?.pages ?? []).filter(page => page.data['is_visible'] !== false));
+    this.sections.set(tree?.sections ?? []);
+    this.widgetsBySection.set(tree?.widgetsBySection ?? new Map());
+    this.loading.set(false);
+    const page = this.pageAt(address);
+    if (page) this.turnTo(page);
+  }
+
+  /** The page an address names, or the first one. */
+  private pageAt(address: ParamMap | null): string | undefined {
+    return (this.pages().find(page => page.id === address?.get('page')) ?? this.pages().at(0))?.id;
+  }
+
+  /** Another link to this same dashboard was opened: its page and filters are shown. */
+  private follow(address: ParamMap): void {
+    if (this.loading() || address.get('id') !== this.id()) return;
+    const values = valuesAt(this.parameters(), address);
+    const page = this.pageAt(address);
+    const now = this.filterValues();
+    if (!page || (page === this.selectedPageId() && this.parameters().every(({ name }) => values[name] === now[name]))) return;
+    this.filterValues.set(values);
+    this.turnTo(page);
+  }
+
+  private turnTo(pageId: string): void {
+    this.selectedPageId.set(pageId);
     this.loadPageData();
   }
 
-  parameterLabel(p: DashboardParameter): string {
-    return (this.lang.current() === 'ar' && p.name_ar) ? p.name_ar : p.name;
+  selectPage(pageId: string): void {
+    this.turnTo(pageId);
+    this.writeAddress();
   }
 
-  ngOnInit(): void {
-    const id = this.id();
-    if (!id) {
-      this.error.set(this.lang.translate('dashboard.viewer.noDashboardIdGiven'));
-      this.loading.set(false);
-      return;
-    }
-    if (this.draftPreview()) {
-      this.dashboardApi.loadTree(id).subscribe({
-        next: tree => {
-          this.showTree(tree);
-          this.loadDraftParameters(id);
-        },
-        error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
-      });
-      return;
-    }
-    this.dashboardApi.loadPublished(id).subscribe({
-      next: (published: PublishedView) => {
-        this.publishedState.set(published.state);
-        this.versionNumber.set(published.versionNumber);
-        this.parameters.set(published.parameters);
-        if (!published.tree) {
-          this.loading.set(false);
-          return;
-        }
-        this.showTree(published.tree);
-      },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+  setFilterValue(parameter: Pick<DashboardParameter, 'name' | 'parameter_type'>, value: string): void {
+    this.filterValues.update(values => ({ ...values, [parameter.name]: value }));
+    if (isHalf(parameter, value)) return;
+    this.loadPageData();
+    this.writeAddress();
+  }
+
+  /** Puts every filter of the page back to what it starts with. */
+  resetFilters(): void {
+    this.filterValues.update(values => ({ ...values, ...valuesAt(this.visibleParameters(), null) }));
+    this.loadPageData();
+    this.writeAddress();
+  }
+
+  private writeAddress(): void {
+    if (!this.routed) return;
+    const page = this.selectedPageId() === this.pages().at(0)?.id ? null : this.selectedPageId();
+    void this.router.navigate([], {
+      relativeTo: this.route, queryParams: { page, ...addressOf(this.parameters(), this.filterValues()) }, queryParamsHandling: 'merge', replaceUrl: true,
     });
   }
 
-  private showTree(tree: DashboardTree): void {
-    this.dashboard.set(tree.dashboard);
-    this.pages.set(tree.pages);
-    this.allSections.set(tree.sections);
-    this.allWidgetsBySection.set(tree.widgetsBySection);
-    this.loading.set(false);
-    if (tree.pages.length > 0) this.selectPage(tree.pages[0].id);
-  }
+  /** Asks for the page's numbers again and keeps the present ones until they arrive. */
+  refresh(): void { this.loadPageData(true); }
 
-  /** Draft preview only: the working copy's parameter rows (the published
-   * path reads the snapshot's declarations instead). */
-  private loadDraftParameters(id: string): void {
-    this.svc.list('dashboard_parameter', {
-      filters: [{ field: 'dashboard_id', op: 'eq', value: id }],
-      limit:   100,
-    }).subscribe({
-      next: res => this.parameters.set(res.data.map(rowToParameter)),
-      error: () => { /* Non-fatal: the page still renders with declared defaults. */ },
-    });
-  }
-
-  /** One request for every widget on the selected page. A background load
-   * keeps the current results until the new ones arrive. */
+  /** One request for every widget of the page. */
   private loadPageData(background = false): void {
     const dashboardId = this.id();
     const pageId = this.selectedPageId();
@@ -315,37 +321,31 @@ export class DashboardViewerComponent implements OnInit {
       this.results.set(null);
       this.loadedAt.set(null);
       this.refreshFailed.set(false);
+      this.dataError.set(null);
     }
-    const crossFilters: Record<string, unknown> = {};
-    for (const [name, value] of this.bus.values()) {
-      if (value !== undefined && value !== null) crossFilters[name] = String(value);
-    }
-    this.pageRequests.next({
-      dashboardId,
-      pageId,
-      inputs: { parameters: this.parameterValues(), cross_filters: crossFilters, preview: this.draftPreview() },
-      background: keep,
+    const chosen = [...this.bus.values()].filter(([, value]) => value !== undefined && value !== null).map(([name, value]) => [name, String(value)]);
+    this.requests.next({
+      dashboardId, pageId, background: keep,
+      inputs: { parameters: this.parameterValues(), cross_filters: Object.fromEntries(chosen), preview: this.draftPreview() },
     });
   }
 
-  editLink(): string[] {
-    return entityFormRoute('attome_dashboard');
+  private receive(answer: PageDataResponse | null, message: string, background: boolean): void {
+    this.refreshing.set(false);
+    if (answer) {
+      this.dataError.set(null);
+      this.refreshFailed.set(false);
+      this.results.set(new Map(answer.widgets.map(widget => [widget.widget_id, widget])));
+      this.overQueryBudget.set(answer.over_query_budget ? answer.reads : null);
+      this.loadedAt.set(new Date());
+      this.now.set(Date.now());
+    } else if (background && this.results() !== null) {
+      this.refreshFailed.set(true);
+    } else {
+      this.dataError.set(message);
+      this.results.set(new Map());
+    }
   }
 
-  /** Switches the tab client-side and loads that page's data. */
-  selectPage(pageId: string): void {
-    this.selectedPageId.set(pageId);
-    this.loadPageData();
-  }
-
-  /** One responsive page grid; nested legacy sections are flattened into it. */
-  readonly canvasSection = computed(() => {
-    const pageSections = this.sections();
-    const root = pageSections.find(s => s.data['parent_section_id'] == null) ?? pageSections[0];
-    return root ? { ...root, data: { ...root.data, section_type: 'container', layout_mode: 'grid' } } : null;
-  });
-
-  cancel(): void {
-    this.router.navigate(entityFormRoute('attome_dashboard'), { queryParams: { id: this.id() } });
-  }
+  protected pageName(page: EntityRecord): string { return nameIn(page.data, this.lang.current()); }
 }

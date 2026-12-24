@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { TranslatePipe, ApiError } from '@attome/base';
+import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { PageHeaderComponent } from '@attome/base/ui';
 import { ContentAdminService, ContentSpace, ContentTemplate, PageSummary } from '../../../services/content-admin.service';
 import { ContentPageTreeComponent } from '../../tree/content-page-tree/content-page-tree.component';
 
@@ -15,12 +16,13 @@ import { ContentPageTreeComponent } from '../../tree/content-page-tree/content-p
 @Component({
   selector: 'attome-content-page-list',
   standalone: true,
-  imports: [TranslatePipe, FormsModule, RouterLink, ContentPageTreeComponent],
+  imports: [ContentPageTreeComponent, FormsModule, PageHeaderComponent, RouterLink, TranslatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  styleUrls: ['../../../../styles/admin-page.css', './content-page-list.component.css'],
+  styleUrl: './content-page-list.component.css',
   templateUrl: './content-page-list.component.html',
 })
 export class ContentPageListComponent {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(ContentAdminService);
   private readonly router = inject(Router);
 
@@ -55,7 +57,7 @@ export class ContentPageListComponent {
       },
       error: (e: ApiError) => {
         this.spacesLoading.set(false);
-        this.spacesError.set(e.message);
+        this.spacesError.set(this.lang.errorText(e));
       },
     });
     this.svc.listTemplates().subscribe({ next: templates => this.allTemplates.set(templates) });
@@ -109,7 +111,7 @@ export class ContentPageListComponent {
       },
       error: (e: ApiError) => {
         this.creatingBusy.set(false);
-        this.formError.set(e.message);
+        this.formError.set(this.lang.errorText(e));
       },
     });
   }

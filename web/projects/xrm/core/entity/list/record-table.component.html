@@ -1,0 +1,106 @@
+@let entity = query().entity();
+@let rows = records();
+@if (answer.error(); as text) {
+  <div class="card"><base-message kind="error" [text]="text" (retry)="query().again()" /></div>
+} @else if (!rows) {
+  <div class="card"><base-message kind="loading" [rows]="8" /></div>
+} @else if (editing()) {
+  @defer (on immediate) {
+    <xrm-editable-grid [entityName]="entity" [columns]="query().shown()" [records]="rows" [schema]="query().schema()" [canAdd]="canAdd()"
+                       (saved)="saved($event)" (closed)="editing.set(false)" />
+  } @placeholder { <div class="card"><base-message kind="loading" [rows]="8" /></div> }
+} @else if (!rows.length) {
+  <div class="card">
+    <xrm-empty-state [reason]="query().narrowed() ? 'filtered' : 'none'" [canCreate]="canAdd()" (create)="add.emit()" (clearFilters)="query().clear()" />
+  </div>
+} @else if (phone()) {
+  <xrm-list-cards [class.waiting]="answer.slow()" [entity]="entity" [records]="rows" [columns]="query().shown()" [offered]="query().offered()"
+                  [options]="mobile()" (swiped)="swipe($event)" />
+} @else {
+  <div class="table-wrap" [class.waiting]="answer.slow()" [attr.aria-busy]="answer.loading()">
+    <table class="data-table" data-testid="record-table">
+      <thead>
+        <tr>
+          @if (selectable()) {
+            <th scope="col" class="tick">
+              <input type="checkbox" [checked]="wholePage()" [indeterminate]="somePage()" [attr.aria-label]="'recordList.chosen.page' | translate" (change)="tickPage()" />
+            </th>
+          }
+          @for (column of query().shown(); track column.name) {
+            <th scope="col" [attr.data-column]="column.name" [class.lead]="$first" [class.num]="column.figure" [attr.aria-sort]="sorted(column)">
+              @if (column.sortable) {
+                <button type="button" class="sort" (click)="query().sortBy(column.name)">
+                  <span dir="auto">{{ column.label }}</span>
+                  <i [class]="sorted(column) === 'ascending' ? 'las la-sort-up' : sorted(column) ? 'las la-sort-down' : 'las la-sort'" aria-hidden="true"></i>
+                </button>
+              } @else { <span dir="auto">{{ column.label }}</span> }
+            </th>
+          }
+          @if (selectable()) { <th><span class="visually-hidden">{{ 'ui.actions' | translate }}</span></th> }
+        </tr>
+      </thead>
+      <tbody>
+        @for (record of rows; track record.id || $index) {
+          <tr [attr.data-record-id]="record.id" [attr.aria-selected]="chosen().has(record.id) || null">
+            @if (selectable()) {
+              <td class="tick">
+                <input type="checkbox" [checked]="chosen().has(record.id)" [attr.aria-label]="'recordList.chosen.one' | translate: { name: named(record) }" (change)="tick(record)" />
+              </td>
+            }
+            @for (column of query().shown(); track column.name) {
+              <td [class.lead]="$first" [class.num]="column.figure">
+                @if (renderers()[column.name]; as renderer) {
+                  <ng-container *ngComponentOutlet="renderer; inputs: { row: record.data }" />
+                } @else {
+                  <xrm-list-cell [entity]="entity" [record]="record" [column]="column" [opens]="$first && selectable()" />
+                }
+              </td>
+            }
+            @if (selectable()) {
+              <td class="actions">
+                <base-menu icon="las la-ellipsis-h" iconOnly buttonClass="icon-btn" [label]="'recordList.row.actions' | translate: { name: named(record) }" testId="row-menu">
+                  <a role="menuitem" [routerLink]="form()" [queryParams]="{ id: record.id }"><i class="las la-file-alt" aria-hidden="true"></i>{{ 'recordList.row.open' | translate }}</a>
+                  @if (can('create')) {
+                    <button type="button" role="menuitem" data-testid="row-copy" (click)="copy(record)"><i class="las la-copy" aria-hidden="true"></i>{{ 'recordList.row.copy' | translate }}</button>
+                  }
+                  @if (removes()) {
+                    @if (isInactive(record)) {
+                      <button type="button" role="menuitem" data-testid="row-restore" (click)="restore(record)"><i class="las la-undo" aria-hidden="true"></i>{{ 'recordList.chosen.restore' | translate }}</button>
+                      <button type="button" role="menuitem" class="danger" data-testid="row-erase" (click)="erase(record)"><i class="las la-trash" aria-hidden="true"></i>{{ 'recordList.chosen.erase' | translate }}</button>
+                    } @else {
+                      <button type="button" role="menuitem" class="danger" data-testid="row-delete" (click)="remove(record)"><i class="las la-trash" aria-hidden="true"></i>{{ 'recordList.chosen.delete' | translate }}</button>
+                    }
+                  }
+                </base-menu>
+              </td>
+            }
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}
+
+<xrm-live-bar [query]="query()" [shown]="ids()" />
+@if (removal.offer(); as offer) {
+  <div class="notice" role="status" data-testid="undo-delete">
+    <i class="las la-trash" aria-hidden="true"></i><p>{{ deleted(offer.count) }}</p>
+    <button type="button" class="btn btn-sm" (click)="undo()">{{ 'recordList.delete.undo' | translate }}</button>
+    <button type="button" class="icon-btn" [attr.aria-label]="'ui.close' | translate" (click)="removal.dismiss()"><i class="las la-times" aria-hidden="true"></i></button>
+  </div>
+}
+@if (removal.done(); as text) {
+  <div class="notice" data-tone="good" role="status" data-testid="action-done">
+    <i class="las la-check-circle" aria-hidden="true"></i><p>{{ text }}</p>
+    <button type="button" class="icon-btn" [attr.aria-label]="'ui.close' | translate" (click)="removal.dismiss()"><i class="las la-times" aria-hidden="true"></i></button>
+  </div>
+}
+@defer (when chosen().size > 0) {
+  @if (chosen().size && !editing()) {
+    <xrm-selection-bar [query]="query()" [records]="chosenRecords()" [wholePage]="wholePage() && !taking()"
+                       (everything)="takeEverything()" (changed)="changed()" (cleared)="untick()" />
+  }
+}
+@if (rows?.length && (query().total() ?? 0) > pageSize()) {
+  <base-pager [page]="query().asked().page" [pageSize]="pageSize()" [total]="query().total() ?? 0" [about]="query().about()" (pageChange)="query().turnTo($event)" />
+}

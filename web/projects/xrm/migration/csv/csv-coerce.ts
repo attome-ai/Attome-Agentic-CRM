@@ -1,3 +1,4 @@
+import { asciiDigits } from '@attome/base';
 import type { ChoiceOptions, FieldSchema } from '@attome/xrm';
 import type { ParsedCsv } from './csv-parser';
 import type { ColumnMapping, LookupResolution } from './csv-mapping';
@@ -26,16 +27,6 @@ export type RowErrorCode = CellErrorCode | 'ragged' | 'empty';
 
 /** `undefined` value = empty cell, omitted from the record. */
 export type CellResult = { ok: true; value: unknown } | { ok: false; code: CellErrorCode };
-
-const ARABIC_INDIC = /[\u0660-\u0669\u06f0-\u06f9]/g;
-
-/** Arabic-Indic and Extended Arabic-Indic digits -> ASCII digits. */
-export function asciiDigits(s: string): string {
-  return s.replace(ARABIC_INDIC, ch => {
-    const code = ch.charCodeAt(0);
-    return String(code >= 0x06f0 ? code - 0x06f0 : code - 0x0660);
-  });
-}
 
 export function coerceCell(
   raw: string,

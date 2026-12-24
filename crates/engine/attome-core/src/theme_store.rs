@@ -147,16 +147,19 @@ pub async fn save_draft(
     .fetch_one(&mut *conn)
     .await
     .map_err(attome_db::classify)?;
-    // A new version keeps the previous version's logo, favicon and fonts
-    // until it is given new ones.
+    // A new version keeps the logo, favicon and fonts of the draft before it,
+    // else of the published version, until it is given new ones.
     let previous: Vec<(String, String, String, i64, String)> = sqlx::query_as(
         "SELECT a.kind, a.storage_key, a.content_type, a.byte_size, a.sha256 \
          FROM brand_asset a JOIN theme t ON t.id = a.theme_id \
-         WHERE t.scope_kind = $1 AND t.scope_ref = $2 AND t.version = $3",
+         WHERE t.id = (SELECT id FROM theme \
+                       WHERE scope_kind = $1 AND scope_ref = $2 AND version < $3 \
+                       ORDER BY (status = 'draft' AND version = $3 - 1) DESC, \
+                                (status = 'published') DESC, version DESC LIMIT 1)",
     )
     .bind(scope_kind)
     .bind(scope_ref)
-    .bind(row.version - 1)
+    .bind(row.version)
     .fetch_all(&mut *conn)
     .await
     .map_err(attome_db::classify)?;
@@ -567,9 +570,27 @@ pub async fn list_assets(
     .map_err(attome_db::classify)
 }
 
-/// A published asset a request sees: the most specific published theme
-/// that has one of that kind wins.
-#[derive(Debug, Clone)]
+/// Where one file of a theme version is stored; `None` when it has none of
+/// that kind.
+pub async fn stored_asset(
+    db: &attome_db::DbPool,
+    theme_id: Uuid,
+    kind: &str,
+) -> Result<Option<PublishedAsset>, AppError> {
+    sqlx::query_as(
+        "SELECT kind, storage_key, content_type, sha256 \
+         FROM brand_asset WHERE theme_id = $1 AND kind = $2",
+    )
+    .bind(theme_id)
+    .bind(kind)
+    .fetch_optional(db)
+    .await
+    .map_err(attome_db::classify)
+}
+
+/// Where the bytes of a theme's file are. For a request's own brand it is
+/// the one of the most specific published theme that has one of that kind.
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub struct PublishedAsset {
     pub kind: String,
     pub storage_key: String,

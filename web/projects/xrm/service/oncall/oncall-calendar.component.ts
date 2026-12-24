@@ -1,68 +1,97 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiError, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
-import { logicalToUrlPath } from '@attome/xrm/core/entity';
+import { ApiError, LangService, LocalFormat, TranslatePipe, addDays, weekStart } from '@attome/base';
+import { MessageComponent, PageHeaderComponent, PeriodBarComponent } from '@attome/base/ui';
+import { entityListRoute } from '@attome/xrm/core/entity/data';
+import { AppMissingComponent } from '@attome/xrm/core/generic/components';
+import { PERSON, RecordNameComponent } from '@attome/xrm/core/shipped-names';
+import { Subscription } from 'rxjs';
 
-import {
-  CalendarDay, OnCallStretch, OncallCalendarService, OncallScheduleRef, byDay, weekStart,
-} from './oncall-calendar.service';
+import { CalendarDay, OnCallStretch, OncallCalendarService, OncallScheduleRef, byDay } from './oncall-calendar.service';
 import { OncallPagesComponent } from './oncall-pages.component';
 
-const WEEK_DAYS = 7;
-const DAY_MS = 86_400_000;
+const WEEK = 7;
 
 /**
- * H7-T2: the on-call calendar (`service/oncall`). Pick a schedule and see
- * who is on call each day of a week, from the rotation or an override, with
- * links to the schedule's layers and overrides, which are managed through
- * their own forms.
+ * H7-T2: who is on call (`service/oncall`): one schedule, a week at a time,
+ * day by day in the reader's own time, from the rotation or from somebody who
+ * stands in. My own alerts stand above it. Where the ITSM app is not
+ * installed, the page says that and shows nothing else.
  */
 @Component({
   selector: 'xrm-oncall-calendar',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, RouterLink, TranslatePipe, OncallPagesComponent],
+  imports: [AppMissingComponent, MessageComponent, OncallPagesComponent, PageHeaderComponent, PeriodBarComponent, RecordNameComponent, RouterLink, TranslatePipe],
   templateUrl: './oncall-calendar.component.html',
   styleUrl: './oncall-calendar.component.css',
 })
-export class OncallCalendarComponent implements OnInit {
+export class OncallCalendarComponent {
   private readonly service = inject(OncallCalendarService);
   private readonly lang = inject(LangService);
+  protected readonly format = inject(LocalFormat);
 
-  /** H7-T2: the page a notification opened (`?page=<id>`). */
+  /** H7-T2: the alert a notification opened (`?page=<id>`). */
   readonly page = input<string | null>(null);
 
-  readonly schedules = signal<OncallScheduleRef[]>([]);
+  readonly missing = signal(false);
+  /** `null` until they were fetched. */
+  readonly schedules = signal<OncallScheduleRef[] | null>(null);
   readonly schedule = signal('');
-  readonly from = signal(weekStart(new Date()));
+  readonly from = signal(weekStart(this.format.today()));
   readonly stretches = signal<OnCallStretch[]>([]);
-  readonly error = signal<string | null>(null);
   readonly loading = signal(false);
-  readonly days = computed<CalendarDay[]>(() => byDay(this.stretches(), this.from(), WEEK_DAYS));
-  readonly to = computed(() => new Date(this.from().getTime() + WEEK_DAYS * DAY_MS));
-  readonly layersPath = `/${logicalToUrlPath('oncall_layer')}`;
-  readonly overridesPath = `/${logicalToUrlPath('oncall_override')}`;
+  readonly error = signal('');
+  private asked?: Subscription;
 
-  ngOnInit(): void {
+  protected readonly today = this.format.today();
+  protected readonly week = computed(() => Array.from({ length: WEEK }, (_, i) => addDays(this.from(), i)));
+  protected readonly thisWeek = computed(() => this.from() === weekStart(this.today));
+  readonly days = computed<CalendarDay[]>(() => byDay(this.stretches(), this.week(), day => this.format.at(day)));
+  protected readonly person = PERSON;
+  protected readonly layers = entityListRoute('oncall_layer');
+  protected readonly overrides = entityListRoute('oncall_override');
+  protected readonly plans = entityListRoute('oncall_schedule');
+
+  constructor() {
+    this.start();
+  }
+
+  start(): void {
+    this.error.set('');
     this.service.schedules().subscribe({
       next: schedules => {
         this.schedules.set(schedules);
-        if (!this.schedule() && schedules.length) {
-          this.schedule.set(schedules[0].id);
-          this.load();
-        }
+        if (schedules.length) this.choose(this.schedule() || schedules[0].id);
       },
-      error: (e: ApiError) => this.error.set(e.status === 404
-        ? this.lang.translate('appNotInstalled') : this.lang.errorText(e)),
+      error: (e: ApiError) => {
+        if (e.status === 404) this.missing.set(true);
+        else this.error.set(this.lang.errorText(e));
+      },
     });
   }
 
+  choose(schedule: string): void {
+    this.schedule.set(schedule);
+    this.load();
+  }
+
+  /** Moves the week by `weeks` (negative: earlier). */
+  shift(weeks: number): void {
+    this.from.update(day => addDays(day, weeks * WEEK));
+    this.load();
+  }
+
+  toThisWeek(): void {
+    this.from.set(weekStart(this.format.today()));
+    this.load();
+  }
+
   load(): void {
-    const schedule = this.schedule();
-    if (!schedule) return;
-    this.error.set(null);
+    this.asked?.unsubscribe();
+    this.error.set('');
     this.loading.set(true);
-    this.service.calendar(schedule, this.from(), this.to()).subscribe({
+    this.asked = this.service.calendar(this.schedule(), this.format.at(this.from()), this.format.at(addDays(this.from(), WEEK))).subscribe({
       next: stretches => {
         this.stretches.set(stretches);
         this.loading.set(false);
@@ -75,23 +104,9 @@ export class OncallCalendarComponent implements OnInit {
     });
   }
 
-  onSchedule(event: Event): void {
-    this.schedule.set((event.target as HTMLSelectElement).value);
-    this.load();
-  }
-
-  /** Moves the week by `weeks` (negative: earlier). */
-  shift(weeks: number): void {
-    this.from.set(new Date(this.from().getTime() + weeks * WEEK_DAYS * DAY_MS));
-    this.load();
-  }
-
-  thisWeek(): void {
-    this.from.set(weekStart(new Date()));
-    this.load();
-  }
-
-  who(s: OnCallStretch): string {
-    return s.user_name || s.user_id;
+  /** "08:00 – 20:00", or "All day" for a stretch that fills its day. */
+  hours(day: string, s: OnCallStretch): string {
+    const whole = Date.parse(s.start) === this.format.at(day).getTime() && Date.parse(s.end) === this.format.at(addDays(day, 1)).getTime();
+    return whole ? this.lang.translate('oncallCalendar.allDay') : `${this.format.time(s.start)} \u2013 ${this.format.time(s.end)}`;
   }
 }

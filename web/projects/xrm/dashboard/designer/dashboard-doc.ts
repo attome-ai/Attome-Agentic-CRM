@@ -1,234 +1,324 @@
+import { newId } from '@attome/base';
+import type { EntityRecord } from '@attome/xrm';
+import type { QueryFilter } from '@attome/xrm/core/query/data';
+import { variableNames, widgetConfig } from '@attome/xrm/dashboard';
+import type { DashboardParameter, DashboardTree, DateBucket, MeasureFn } from '@attome/xrm/dashboard/data';
+
+import { type GridShape, type Place, USUAL_GRID } from './layout';
+import { type WidgetKind, kindOf, lacking } from './widget-kinds';
+
+// ── What a widget says ───────────────────────────────────────────
+
+/** One number: how it is worked out, and from which field. */
+export interface Measure { aggregation: MeasureFn; field?: string; paired_field?: string; label?: string }
+
+/** What the numbers are grouped by; a day by a stretch of time, an amount in bands. */
+export interface Group { field: string; bucket?: DateBucket; bin_width?: number }
+
+export type SortOrder = 'value_desc' | 'value_asc' | 'key_asc' | 'key_desc';
+
+/** How the groups are laid out and what is worked out from them (`Presentation` on the server). */
+export interface Look {
+  sort?: SortOrder;
+  limit?: number;
+  other_bucket?: boolean;
+  cumulative?: boolean;
+  percent_of_total?: boolean;
+  moving_average_window?: number;
+  threshold?: number;
+}
+
+/** What a chart or a figure counts (`config.data`), without what narrows it. */
+export interface Numbers {
+  source: string;
+  measures: Measure[];
+  group?: Group;
+  series?: string;
+  filters?: QueryFilter[];
+  presentation?: Look;
+  cache?: { refresh?: 'on_change' | 'scheduled'; max_age_seconds: number };
+}
+
+/** One further field the groups can be taken apart by. */
+export interface Level { attribute: string; grain?: DateBucket }
+
+/** Where a click on a value leads (`DrillThrough` on the server). */
+export interface Leads { target_kind: 'dashboard' | 'route'; target_dashboard_id?: string; target_page_id?: string; route?: string; param_map?: Record<string, string> }
+
+/** A widget's settings as they are stored, without what narrows it. */
+export interface Settings extends Record<string, unknown> {
+  data?: Numbers;
+  content?: string;
+  content_ar?: string;
+  metric_ref?: string;
+  metric_refs?: string[];
+  aggregate_only?: boolean;
+  drill_levels?: Level[];
+  drill_through?: Leads;
+}
+
+export type BindingOp = 'eq' | 'gt' | 'gte' | 'lt' | 'lte' | 'contains' | 'in' | 'range';
+
 /**
- * P5-T1: a dashboard's draft (its `dashboard_page`, `dashboard_section` and
- * `dashboard_widget` records) as the one tree the shared canvas edits, and
- * the record writes that turn an edited tree back into the draft. All pure.
- *
- * Each node keeps its record id and row version; a node the designer added
- * has none and a temporary `ref` instead, so a widget added into a section
- * added in the same save is created after it, under its new id.
+ * What narrows a widget from outside: a filter of the dashboard, a click on
+ * another widget, or who is looking. While it is designed a filter and a
+ * widget go by their ids, so that both can be renamed; the names stand in
+ * what is stored.
  */
-import type { DashboardTree } from '@attome/xrm/dashboard/data';
+export interface Binding { source: 'parameter' | 'variable' | 'builtin'; name: string; field: string; op: BindingOp }
 
-export type DNodeType = 'dashboard' | 'page' | 'section' | 'widget';
+// ── The dashboard while it is designed ───────────────────────────
 
-/** One node of the canvas tree. */
-export interface DNode {
-  type: DNodeType;
-  /** The record, when it is stored. */
-  id?: string;
-  rowVersion?: number;
-  /** A node added in the designer, until its record is created. */
-  ref?: string;
-  props: Record<string, unknown>;
-  children?: DNode[];
+export interface WidgetProps extends Record<string, unknown> {
+  kind: string;
+  name: string;
+  name_ar: string;
+  at: Place;
+  config: Settings;
+  bindings: Binding[];
+  view: string | null;
+  query: string | null;
+  /** The name others know a click on it by, once there is one. */
+  variable: string | null;
 }
 
-/** The canvas document: the tree under `/root`. */
-export interface DDoc { root: DNode }
+export interface BoardWidget extends Record<string, unknown> { id: string; type: 'widget'; props: WidgetProps }
 
-/** What the designer edits of each record. */
-export const PAGE_KEYS = ['name', 'name_ar'] as const;
-export const SECTION_KEYS = ['name', 'section_type', 'layout_mode'] as const;
-export const WIDGET_KEYS = ['name', 'name_ar', 'widget_type', 'grid_col', 'grid_row', 'grid_col_span', 'grid_row_span'] as const;
-
-const ENTITY: Record<Exclude<DNodeType, 'dashboard'>, string> = {
-  page: 'dashboard_page', section: 'dashboard_section', widget: 'dashboard_widget',
-};
-
-function keysOf(type: DNodeType): readonly string[] {
-  return type === 'page' ? PAGE_KEYS : type === 'section' ? SECTION_KEYS : type === 'widget' ? WIDGET_KEYS : [];
+export interface PageProps extends Record<string, unknown> {
+  name: string;
+  name_ar: string;
+  is_visible: boolean;
+  settings: Record<string, unknown>;
+  grid: GridShape;
 }
 
-function pick(data: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const k of keys) if (data[k] !== undefined) out[k] = data[k];
-  return out;
+export interface BoardPage extends Record<string, unknown> { id: string; type: 'page'; props: PageProps; children: BoardWidget[] }
+
+/** A filter people can set at the top of a page. */
+export interface BoardFilter {
+  id: string;
+  name: string;
+  name_ar: string;
+  kind: DashboardParameter['parameter_type'];
+  /** What it holds before anyone touches it, as it is stored. */
+  start: string;
+  /** The record type one of whose records it asks for. */
+  of: string;
+  /** The one page it is for; null for every page. */
+  page: string | null;
 }
 
-function bySequence<T extends { data: Record<string, unknown> }>(a: T, b: T): number {
-  return Number(a.data['sequence'] ?? 0) - Number(b.data['sequence'] ?? 0);
+export interface Board extends Record<string, unknown> {
+  root: { id: string; type: 'dashboard'; children: BoardPage[] };
+  filters: BoardFilter[];
 }
 
-/** The canvas tree of a dashboard's draft. */
-export function toDesign(tree: DashboardTree): DDoc {
-  const sectionNode = (s: DashboardTree['sections'][number]): DNode => ({
-    type: 'section',
-    id: s.id,
-    rowVersion: s.row_version,
-    props: pick(s.data, SECTION_KEYS),
-    children: [
-      ...tree.sections.filter(c => c.data['parent_section_id'] === s.id).sort(bySequence).map(sectionNode),
-      ...[...(tree.widgetsBySection.get(s.id) ?? [])].sort(bySequence).map(w => ({
-        type: 'widget' as const, id: w.id, rowVersion: w.row_version, props: pick(w.data, WIDGET_KEYS),
-      })),
-    ],
+export const newWidget = (kind: WidgetKind, props: Partial<WidgetProps> = {}): BoardWidget => ({
+  id: newId(), type: 'widget',
+  props: {
+    kind: kind.type, name: '', name_ar: '', at: { col: 0, row: 0, w: kind.size[0], h: kind.size[1] },
+    config: {}, bindings: [], view: null, query: null, variable: null, ...props,
+  },
+});
+
+export const newPage = (name: Pick<PageProps, 'name' | 'name_ar'>): BoardPage => ({
+  id: newId(), type: 'page', props: { ...name, is_visible: true, settings: {}, grid: USUAL_GRID }, children: [],
+});
+
+/** The filters there are; one that was made for a page goes with the page. */
+export function allFilters(board: Board | null): BoardFilter[] {
+  const pages = new Set(board?.root.children.map(({ id }) => id));
+  return (board?.filters ?? []).filter(({ page }) => !page || pages.has(page));
+}
+
+/** The filters of one page: its own, and those of every page. */
+export function filtersOf(board: Board | null, page: BoardPage | null): BoardFilter[] {
+  return allFilters(board).filter(filter => !filter.page || filter.page === page?.id);
+}
+
+/** Widgets on one page can follow each other's clicks; who follows this one. */
+export function followersOf(page: BoardPage, id: string): BoardWidget[] {
+  return page.children.filter(widget => widget.props.bindings.some(binding => binding.source === 'variable' && binding.name === id));
+}
+
+/** A widget narrowed by something, through `field`; without a field no longer. */
+export function narrowed(bindings: readonly Binding[], by: Pick<Binding, 'source' | 'name'>, to: Pick<Binding, 'field' | 'op'> | null): Binding[] {
+  const others = bindings.filter(one => one.source !== by.source || one.name !== by.name);
+  if (!to?.field) return others;
+  const next: Binding = { source: by.source, name: by.name, field: to.field, op: to.op };
+  const at = bindings.findIndex(one => one.source === by.source && one.name === by.name);
+  return at < 0 ? [...others, next] : bindings.map((one, n) => (n === at ? next : one));
+}
+
+/** The same without some of its members. */
+export function without<T extends object>(from: T, ...keys: (keyof T)[]): T {
+  return Object.fromEntries(Object.entries(from).filter(([key]) => !keys.includes(key as keyof T))) as T;
+}
+
+// ── From what is stored ──────────────────────────────────────────
+
+function parsed(raw: unknown): Record<string, unknown> {
+  if (typeof raw !== 'string' || !raw.trim()) return {};
+  try {
+    const value = JSON.parse(raw) as unknown;
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+const whole = (value: unknown, usual: number): number => { const n = Number(value ?? usual); return Number.isFinite(n) ? Math.trunc(n) : usual; };
+
+/** The section whose widgets a page shows. */
+export function rootSection(tree: DashboardTree, page: string): EntityRecord | null {
+  const sections = tree.sections.filter(section => section.data['page_id'] === page);
+  return sections.find(section => !section.data['parent_section_id']) ?? sections.at(0) ?? null;
+}
+
+export function boardOf(tree: DashboardTree, parameters: readonly DashboardParameter[]): Board {
+  return {
+    root: { id: tree.dashboard.id, type: 'dashboard', children: tree.pages.map(page => pageOf(page, tree, parameters)) },
+    filters: parameters.map(one => ({
+      id: one.id, name: one.name, name_ar: one.name_ar ?? '', kind: one.parameter_type, start: one.default_value ?? '', of: one.lookup_entity ?? '', page: one.page_id,
+    })),
+  };
+}
+
+function pageOf(page: EntityRecord, tree: DashboardTree, parameters: readonly DashboardParameter[]): BoardPage {
+  const section = rootSection(tree, page.id);
+  const records = section ? tree.widgetsBySection.get(section.id) ?? [] : [];
+  const grid = parsed(section?.data['grid_config']);
+  // Who tells the others which value was clicked, by the name it goes by.
+  const told = new Map(records.flatMap(record => variableNames(record.data['emits']).slice(0, 1).map(name => [name, record.id] as const)));
+  const known = new Map(parameters.filter(one => !one.page_id || one.page_id === page.id).map(one => [one.name, one.id]));
+  return {
+    id: page.id, type: 'page',
+    props: {
+      name: text(page.data['name']), name_ar: text(page.data['name_ar']), is_visible: page.data['is_visible'] !== false, settings: parsed(page.data['settings']),
+      grid: {
+        columns: Math.max(1, whole(grid['columns'], USUAL_GRID.columns)), row_height: Math.max(20, whole(grid['row_height'], USUAL_GRID.row_height)),
+        gap: Math.max(0, whole(grid['gap'], USUAL_GRID.gap)),
+      },
+    },
+    children: records.map(record => widgetOf(record, { told, known })),
+  };
+}
+
+function widgetOf({ id, data }: EntityRecord, { told, known }: { told: ReadonlyMap<string, string>; known: ReadonlyMap<string, string> }): BoardWidget {
+  const { data: numbers, bindings, ...rest } = (widgetConfig(data['config']) ?? {}) as Record<string, unknown> & { data?: Numbers & { bindings?: Binding[] }; bindings?: Binding[] };
+  const narrowing = [...(numbers?.bindings ?? []), ...(Array.isArray(bindings) ? bindings : [])];
+  return {
+    id, type: 'widget',
+    props: {
+      kind: text(data['widget_type']), name: text(data['name']), name_ar: text(data['name_ar']),
+      at: { col: Math.max(0, whole(data['grid_col'], 0)), row: Math.max(0, whole(data['grid_row'], 0)), w: Math.max(1, whole(data['grid_col_span'], 1)), h: Math.max(1, whole(data['grid_row_span'], 1)) },
+      config: { ...rest, ...(numbers ? { data: without(numbers, 'bindings') } : {}) },
+      // One that names nothing that is there narrows nothing.
+      bindings: narrowing.flatMap((one): Binding[] => {
+        const name = one.source === 'builtin' ? one.name : (one.source === 'variable' ? told : known).get(one.name);
+        return name ? [{ ...one, name }] : [];
+      }),
+      view: text(data['view_id']) || null, query: text(data['query_id']) || null,
+      variable: variableNames(data['emits']).at(0) ?? null,
+    },
+  };
+}
+
+// ── To what is stored ────────────────────────────────────────────
+
+/** The name others know a click on a widget by. */
+const variableOf = ({ id, props }: BoardWidget): string => props.variable ?? `picked_${id.replace(/-/g, '').slice(-8)}`;
+
+/** A widget's settings and what it hears and tells, by the names the filters go by; one without a name is left out. */
+export function spoken(widget: BoardWidget, page: BoardPage, nameOf: (filter: string) => string | null): { config: Settings; emits: string[]; listens: string[] } {
+  const tellers = new Map(page.children.map(one => [one.id, one]));
+  const bindings = widget.props.bindings.flatMap((one): Binding[] => {
+    if (one.source === 'builtin') return [one];
+    const teller = tellers.get(one.name);
+    const name = one.source === 'variable' ? (teller ? variableOf(teller) : null) : nameOf(one.name);
+    return name ? [{ ...one, name }] : [];
   });
-  const pages = [...tree.pages].sort(bySequence).map(p => ({
-    type: 'page' as const,
-    id: p.id,
-    rowVersion: p.row_version,
-    props: pick(p.data, PAGE_KEYS),
-    children: tree.sections
-      .filter(s => s.data['page_id'] === p.id && !s.data['parent_section_id'])
-      .sort(bySequence)
-      .map(sectionNode),
-  }));
-  return { root: { type: 'dashboard', id: tree.dashboard.id, props: {}, children: pages } };
-}
-
-/** Where a new record's parent is: a stored id, or the ref of one created earlier in the save. */
-export interface ParentLink { id?: string; ref?: string }
-
-/** One record write of a save, in order. */
-export type SaveOp =
-  | { kind: 'create'; entity: string; ref: string; data: Record<string, unknown>; links: Record<string, ParentLink> }
-  | { kind: 'update'; entity: string; id: string; rowVersion: number; patch: Record<string, unknown>; links: Record<string, ParentLink> }
-  | { kind: 'delete'; entity: string; id: string };
-
-interface Placed { node: DNode; parent: DNode | null; index: number }
-
-function walk(doc: DDoc): Placed[] {
-  const out: Placed[] = [];
-  const visit = (node: DNode, parent: DNode | null, index: number) => {
-    out.push({ node, parent, index });
-    const counters: Record<string, number> = {};
-    for (const child of node.children ?? []) {
-      const i = counters[child.type] ?? 0;
-      counters[child.type] = i + 1;
-      visit(child, node, i);
-    }
+  const { data, ...rest } = widget.props.config;
+  const own = bindings.length ? { bindings } : {};
+  return {
+    config: data ? { ...rest, data: { ...data, ...own } } : { ...rest, ...(kindOf(widget.props.kind)?.shows === 'numbers' ? {} : own) },
+    emits: followersOf(page, widget.id).length ? [variableOf(widget)] : [],
+    listens: [...new Set(bindings.filter(one => one.source === 'variable').map(one => one.name))],
   };
-  visit(doc.root, null, 0);
-  return out;
 }
 
-function link(node: DNode | null): ParentLink {
-  return node?.id ? { id: node.id } : { ref: node?.ref ?? '' };
-}
+const list = (names: readonly string[]): string | null => (names.length ? JSON.stringify(names) : null);
 
-/** The parent links a node's record takes, by its place in the tree. */
-function linksOf(p: Placed, pageOf: Map<DNode, DNode>): Record<string, ParentLink> | null {
-  const { node, parent } = p;
-  if (!parent) return null;
-  if (node.type === 'page' && parent.type === 'dashboard') return { dashboard_id: link(parent) };
-  if (node.type === 'section' && parent.type === 'page') return { page_id: link(parent), parent_section_id: {} };
-  if (node.type === 'section' && parent.type === 'section') {
-    return { page_id: link(pageOf.get(parent) ?? null), parent_section_id: link(parent) };
-  }
-  if (node.type === 'widget' && parent.type === 'section') return { section_id: link(parent) };
-  return null;
-}
-
-/** A misplaced node (a widget outside a section, a page inside one): not saved. */
-export function misplaced(doc: DDoc): number {
-  const pageOf = pagesOf(doc);
-  return walk(doc).filter(p => p.parent && !linksOf(p, pageOf)).length;
-}
-
-function pagesOf(doc: DDoc): Map<DNode, DNode> {
-  const out = new Map<DNode, DNode>();
-  const visit = (node: DNode, page: DNode | null) => {
-    const here = node.type === 'page' ? node : page;
-    if (here && node.type === 'section') out.set(node, here);
-    for (const c of node.children ?? []) visit(c, here);
+/** The `dashboard_widget` record of a widget. */
+export function widgetData(widget: BoardWidget, page: BoardPage, section: string, nameOf: (filter: string) => string | null): Record<string, unknown> {
+  const { kind, name, name_ar, at, view, query } = widget.props;
+  const { config, emits, listens } = spoken(widget, page, nameOf);
+  return {
+    section_id: section, widget_type: kind, name: name || null, name_ar: name_ar || null,
+    grid_col: at.col, grid_row: at.row, grid_col_span: at.w, grid_row_span: at.h,
+    config: Object.keys(config).length ? JSON.stringify(config) : null, view_id: view, query_id: query, emits: list(emits), listens: list(listens),
   };
-  visit(doc.root, null);
-  return out;
 }
 
-/**
- * The record writes that make `before` (the tree as loaded or last saved)
- * into `after`: creates and updates in tree order, parents first, then the
- * deletes, deepest first. An update carries only the edited keys, the
- * sequence when the node moved among its siblings, and the parent links
- * when it moved to another parent.
- */
-export function planSave(before: DDoc, after: DDoc): { ops: SaveOp[]; misplaced: number } {
-  const old = new Map<string, Placed>();
-  const oldPages = pagesOf(before);
-  const oldLinks = new Map<string, Record<string, ParentLink>>();
-  for (const p of walk(before)) {
-    if (!p.node.id) continue;
-    old.set(p.node.id, p);
-    const l = linksOf(p, oldPages);
-    if (l) oldLinks.set(p.node.id, l);
-  }
-  const pages = pagesOf(after);
-  const ops: SaveOp[] = [];
-  let bad = 0;
-  const kept = new Set<string>();
-  for (const p of walk(after)) {
-    if (p.node.type === 'dashboard') continue;
-    const links = linksOf(p, pages);
-    if (!links) { bad++; continue; }
-    const entity = ENTITY[p.node.type];
-    const props = pick(p.node.props, keysOf(p.node.type));
-    if (!p.node.id) {
-      ops.push({ kind: 'create', entity, ref: p.node.ref ?? '', data: { ...props, sequence: p.index }, links });
-      continue;
-    }
-    kept.add(p.node.id);
-    const was = old.get(p.node.id);
-    const patch: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(props)) {
-      if (JSON.stringify(was?.node.props[k]) !== JSON.stringify(v)) patch[k] = v;
-    }
-    if (!was || was.index !== p.index) patch['sequence'] = p.index;
-    const before = oldLinks.get(p.node.id) ?? {};
-    const moved: Record<string, ParentLink> = {};
-    for (const [field, l] of Object.entries(links)) {
-      const same = !l.ref && (before[field]?.id ?? null) === (l.id ?? null);
-      if (!same) moved[field] = l;
-    }
-    if (Object.keys(patch).length || Object.keys(moved).length) {
-      ops.push({ kind: 'update', entity, id: p.node.id, rowVersion: p.node.rowVersion ?? 0, patch, links: moved });
-    }
-  }
-  const deletes = walk(before)
-    .filter(p => p.node.type !== 'dashboard' && p.node.id && !kept.has(p.node.id))
-    .reverse()
-    .map(p => ({ kind: 'delete' as const, entity: ENTITY[p.node.type as Exclude<DNodeType, 'dashboard'>], id: p.node.id ?? '' }));
-  return { ops: [...ops, ...deletes], misplaced: bad };
-}
-
-/** A save's data for one op, its parent links resolved through `created` (ref to id). */
-export function resolveLinks(links: Record<string, ParentLink>, created: ReadonlyMap<string, string>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [field, l] of Object.entries(links)) {
-    out[field] = l.id ?? (l.ref ? created.get(l.ref) ?? null : null);
-  }
-  return out;
-}
-
-/** One widget as the breakpoint preview lays it out. */
-export interface PreviewBox { name: string; type: string; col: number; span: number; rowSpan: number }
-
-/** Columns at each preview width. */
-export const PREVIEW_COLUMNS = { desktop: 12, tablet: 6, phone: 1 } as const;
-export type Breakpoint = keyof typeof PREVIEW_COLUMNS;
-
-/**
- * A page's widgets in reading order, laid out for `breakpoint`: on the
- * 12-column grid as stored, on a tablet each span halved (at least one), on
- * a phone one column. Pure.
- */
-export function previewBoxes(page: DNode | null, breakpoint: Breakpoint): PreviewBox[] {
-  const widgets: DNode[] = [];
-  const visit = (n: DNode) => {
-    if (n.type === 'widget') widgets.push(n);
-    (n.children ?? []).forEach(visit);
+/** The `dashboard_page` record of a page, but for its place among the others. */
+export function pageData({ props }: BoardPage): Record<string, unknown> {
+  return {
+    name: props.name, name_ar: props.name_ar || null, is_visible: props.is_visible,
+    settings: Object.keys(props.settings).length ? JSON.stringify(props.settings) : null,
   };
-  if (page) visit(page);
-  const columns = PREVIEW_COLUMNS[breakpoint];
-  return widgets.map(w => {
-    const span = Math.min(12, Math.max(1, Number(w.props['grid_col_span'] ?? 4) || 4));
-    const col = Math.max(1, Number(w.props['grid_col'] ?? 1) || 1);
-    return {
-      name: String(w.props['name'] ?? ''),
-      type: String(w.props['widget_type'] ?? ''),
-      col: breakpoint === 'desktop' ? Math.min(col, 12) : 1,
-      span: breakpoint === 'desktop' ? span : breakpoint === 'tablet' ? Math.min(columns, Math.ceil(span / 2)) : 1,
-      rowSpan: Math.max(1, Number(w.props['grid_row_span'] ?? 2) || 2),
-    };
-  });
+}
+
+/** The `dashboard_parameter` record of a filter; `page` is the record of the page it is for. */
+export function filterData(filter: BoardFilter, dashboard: string, page: string | null): Record<string, unknown> {
+  return {
+    dashboard_id: dashboard, page_id: page, name: filter.name, name_ar: filter.name_ar || null, parameter_type: filter.kind,
+    default_value: filter.start || null, lookup_entity_logicalname: filter.kind === 'entity_lookup' ? filter.of || null : null,
+  };
+}
+
+/** A number for each page that puts them in this order, changing as few of the stored ones as it takes. */
+export function sequences(stored: readonly (number | null)[]): number[] {
+  let last = 0;
+  return stored.map(one => (last = one !== null && one > last ? one : last + 10));
+}
+
+/** A filter as the control for it takes it. */
+export const asParameter = (filter: BoardFilter): DashboardParameter => ({
+  id: filter.id, name: filter.name, name_ar: filter.name_ar || null, parameter_type: filter.kind, default_value: filter.start || null, lookup_entity: filter.of || null, page_id: filter.page,
+});
+
+/** A name nothing else goes by: "Period", then "Period 2". */
+export function freeName(name: string, taken: readonly string[]): string {
+  let free = name;
+  for (let n = 2; taken.includes(free); n++) free = `${name} ${n}`;
+  return free;
+}
+
+// ── What is left to look at ──────────────────────────────────────
+
+/** What is missing in a dashboard, and where. An `error` is something the server would not store. */
+export interface BoardFault { key: string; level: 'error' | 'warning'; page?: BoardPage; widget?: BoardWidget; filter?: BoardFilter }
+
+export function faultsOf(board: Board): BoardFault[] {
+  const filters = allFilters(board);
+  const names = filters.map(({ name }) => name.trim());
+  return [
+    ...board.root.children.flatMap((page): BoardFault[] => [
+      ...(page.props.name.trim() ? [] : [{ key: 'pageName', level: 'error', page } as const]),
+      ...page.children.flatMap((widget): BoardFault[] => {
+        const key = lacking(widget.props);
+        return key ? [{ key, level: key === 'number' ? 'error' : 'warning', page, widget }] : [];
+      }),
+    ]),
+    ...filters.flatMap((filter): BoardFault[] => {
+      const name = filter.name.trim();
+      if (!name) return [{ key: 'filterName', level: 'error', filter }];
+      if (names.indexOf(name) !== names.lastIndexOf(name)) return [{ key: 'filterTwice', level: 'error', filter }];
+      if (filter.kind === 'entity_lookup' && !filter.of) return [{ key: 'filterType', level: 'warning', filter }];
+      const used = board.root.children.some(page => (!filter.page || filter.page === page.id)
+        && page.children.some(({ props }) => props.bindings.some(one => one.source === 'parameter' && one.name === filter.id)));
+      return used ? [] : [{ key: 'filterUnused', level: 'warning', filter }];
+    }),
+  ];
 }

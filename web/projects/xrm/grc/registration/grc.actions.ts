@@ -33,7 +33,6 @@ export function assessmentActions(): SelectionAction[] {
     {
       key: 'grc-assessment-start',
       labelKey: 'grc.assessment.start',
-      style: 'primary',
       isVisible: rows => rows.length === 1,
       isEnabled: rows => rows.length === 1 && rows[0]?.['status'] === 'planned',
       run: id =>
@@ -56,7 +55,6 @@ export function findingActions(): SelectionAction[] {
     {
       key: 'grc-finding-remediate',
       labelKey: 'grc.finding.remediate',
-      style: 'primary',
       isVisible: rows => rows.length === 1,
       isEnabled: rows =>
         rows.length === 1 &&

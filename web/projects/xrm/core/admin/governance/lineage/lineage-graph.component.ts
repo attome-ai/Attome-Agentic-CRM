@@ -23,7 +23,7 @@ let nextId = 0;
   styleUrl: './lineage.component.css',
   template: `
     @if (layout().nodes.length === 0) {
-      <p class="lg-empty" data-lineage-empty>{{ 'governance.lineage.empty' | translate }}</p>
+      <p class="muted" data-lineage-empty>{{ 'governance.lineage.empty' | translate }}</p>
     } @else {
       <div class="lg-canvas">
         <svg class="lg" data-lineage-svg [attr.viewBox]="viewBox()" [attr.width]="layout().width + 2 * pad"

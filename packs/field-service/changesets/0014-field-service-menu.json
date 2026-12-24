@@ -1,0 +1,185 @@
+{
+  "author": "packs",
+  "checksum": "sha256:9e64725a392bac49bf795e1c7da349b5f90def70c7116ca777e447a77bfca613",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: work orders, maintenance, returns, warranty claims, technicians and stock are in Service, Field service.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-5228-7f25-bdfd-e3b3d87d0bb0",
+  "layer": "product",
+  "name": "field-service-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 20,
+          "entity": null,
+          "icon": "las la-tools",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Service",
+            "Field service",
+            "Work orders"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/work_order/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Service/Field service/Work orders"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 30,
+          "entity": null,
+          "icon": "las la-calendar-check",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Service",
+            "Field service",
+            "Maintenance plans"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/maintenance_plan/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Service/Field service/Maintenance plans"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 40,
+          "entity": null,
+          "icon": "las la-undo",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Service",
+            "Field service",
+            "Returns"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/return_request/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "path": "Service/Field service/Returns"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 50,
+          "entity": null,
+          "icon": "las la-shield-alt",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Service",
+            "Field service",
+            "Warranty claims"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/warranty_claim/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "path": "Service/Field service/Warranty claims"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 60,
+          "entity": null,
+          "icon": "las la-id-badge",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Service",
+            "Field service",
+            "Technicians"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/technician_profile/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 5,
+      "target": {
+        "path": "Service/Field service/Technicians"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 70,
+          "entity": null,
+          "icon": "las la-boxes",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Service",
+            "Field service",
+            "Stock"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/stock_balance/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 6,
+      "target": {
+        "path": "Service/Field service/Stock"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "field-service",
+  "seq": 14,
+  "title": "Pack: its pages in the new menu"
+}

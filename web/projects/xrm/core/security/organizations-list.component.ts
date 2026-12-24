@@ -1,22 +1,21 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { TranslatePipe, ApiError } from '@attome/base';
+import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 
 import { OrganizationItem, OrganizationMemberItem, SecurityAdminService } from './security-admin.service';
 
 @Component({
-  imports: [TranslatePipe],
+  imports: [MessageComponent, PageHeaderComponent, TranslatePipe],
   selector: 'xrm-organizations-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  styleUrls: ['../../styles/admin-page.css'],
   template: `
-    <div class="page-header">
-      <div><h2>{{ 'pages.organizations' | translate }}</h2><p class="subtitle">{{ 'pages.businessUnitsAndTheirCurrentMembers' | translate }}</p></div>
-      <button class="btn-ghost" (click)="load()"><i class="las la-sync"></i> {{ 'pages.refresh' | translate }}</button>
-    </div>
-    @if (loading()) { <p class="state-msg">{{ 'pages.loadingOrganizations' | translate }}</p> }
-    @else if (error()) { <p class="error-msg">{{ error() }}</p> }
-    @else if (organizations().length === 0) { <div class="empty-state"><p>{{ 'pages.noOrganizationsFound' | translate }}</p></div> }
+    <base-page-header [heading]="'pages.organizations' | translate" [lead]="'pages.businessUnitsAndTheirCurrentMembers' | translate">
+      <button class="btn" (click)="load()"><i class="las la-sync"></i> {{ 'pages.refresh' | translate }}</button>
+    </base-page-header>
+    @if (loading()) { <base-message kind="loading" /> }
+    @else if (error()) { <base-message kind="error" [text]="error()" (retry)="load()" /> }
+    @else if (organizations().length === 0) { <base-message kind="empty" [heading]="'pages.noOrganizationsFound' | translate" /> }
     @else {
       <div class="table-wrap"><table>
         <thead><tr><th>{{ 'formPages.name' | translate }}</th><th>ID</th><th></th></tr></thead>
@@ -27,9 +26,9 @@ import { OrganizationItem, OrganizationMemberItem, SecurityAdminService } from '
             </button></td></tr>
           @if (selectedOrganization()?.id === organization.id) {
             <tr><td colspan="3"><div class="detail-panel">
-              <h4>{{ 'pages.members' | translate }} <span class="count">{{ members().length }}</span></h4>
-              @if (membersLoading()) { <p class="state-msg">{{ 'pages.loadingMembers' | translate }}</p> }
-              @else if (members().length === 0) { <p class="state-msg">{{ 'pages.noMembers' | translate }}</p> }
+              <h3>{{ 'pages.members' | translate }} <span class="count">{{ members().length }}</span></h3>
+              @if (membersLoading()) { <base-message kind="loading" [rows]="2" /> }
+              @else if (members().length === 0) { <p class="muted">{{ 'pages.noMembers' | translate }}</p> }
               @else { <table class="nested-table"><thead><tr><th>{{ 'formPages.email' | translate }}</th><th>{{ 'pages.userId2' | translate }}</th></tr></thead>
                 <tbody>@for (member of members(); track member.id) {
                   <tr><td>{{ member.user_email ?? '—' }}</td><td class="cell-mono">{{ member.user_id }}</td></tr>
@@ -42,6 +41,7 @@ import { OrganizationItem, OrganizationMemberItem, SecurityAdminService } from '
   `,
 })
 export class OrganizationsListComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(SecurityAdminService);
   readonly organizations = signal<OrganizationItem[]>([]);
   readonly selectedOrganization = signal<OrganizationItem | null>(null);
@@ -57,7 +57,7 @@ export class OrganizationsListComponent implements OnInit {
     this.error.set(null);
     this.svc.listOrganizations().subscribe({
       next: organizations => { this.organizations.set(organizations); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 
@@ -72,7 +72,7 @@ export class OrganizationsListComponent implements OnInit {
     this.membersLoading.set(true);
     this.svc.listOrganizationMembers(organization.id).subscribe({
       next: members => { this.members.set(members); this.membersLoading.set(false); },
-      error: (e: ApiError) => { this.error.set(e.message); this.membersLoading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.membersLoading.set(false); },
     });
   }
 }

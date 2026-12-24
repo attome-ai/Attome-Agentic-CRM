@@ -1,16 +1,12 @@
-<div class="page-header">
-  <div>
-    <h2>{{ 's2sClients.title' | translate }}</h2>
-    <p class="subtitle">{{ 's2sClients.count' | translate: { count: clients().length } }}</p>
-  </div>
+<base-page-header [heading]="'s2sClients.title' | translate" [lead]="'s2sClients.count' | translate: { count: clients().length }">
   <button class="btn-primary" (click)="toggleCreate()" data-new-client>
     <i class="las la-plus"></i> {{ 's2sClients.new' | translate }}
   </button>
-</div>
+</base-page-header>
 
 @if (issued(); as cred) {
   <section class="secret-once" role="alert" aria-live="assertive" data-secret-once>
-    <h3>{{ 's2sClients.secretTitle' | translate }}</h3>
+    <h2>{{ 's2sClients.secretTitle' | translate }}</h2>
     <p>{{ 's2sClients.secretOnce' | translate }}</p>
     <dl class="secret-grid">
       <dt>{{ 's2sClients.clientId' | translate }}</dt>
@@ -24,14 +20,14 @@
       <button class="btn-primary" (click)="copySecret()" data-copy>
         <i class="las la-copy"></i> {{ (copied() ? 's2sClients.copied' : 's2sClients.copy') | translate }}
       </button>
-      <button class="btn-ghost" (click)="dismissSecret()" data-dismiss>{{ 's2sClients.stored' | translate }}</button>
+      <button class="btn" (click)="dismissSecret()" data-dismiss>{{ 's2sClients.stored' | translate }}</button>
     </div>
   </section>
 }
 
 @if (showCreate()) {
   <div class="create-panel">
-    <h3>{{ 's2sClients.newTitle' | translate }}</h3>
+    <h2>{{ 's2sClients.newTitle' | translate }}</h2>
     <div class="form-row-2">
       <div class="field">
         <label for="s2s-new-client-id">{{ 's2sClients.clientId' | translate }}</label>
@@ -70,7 +66,7 @@
       <button class="btn-primary" (click)="create()" [disabled]="creating()" data-create>
         {{ (creating() ? 's2sClients.creating' : 's2sClients.create') | translate }}
       </button>
-      <button class="btn-ghost" (click)="toggleCreate()">{{ 's2sClients.cancel' | translate }}</button>
+      <button class="btn" (click)="toggleCreate()">{{ 's2sClients.cancel' | translate }}</button>
     </div>
   </div>
 }
@@ -87,11 +83,11 @@
 </div>
 
 @if (loading()) {
-  <p class="state-msg">{{ 's2sClients.loading' | translate }}</p>
+  <base-message kind="loading" />
 } @else if (error()) {
-  <p class="error-msg">{{ error() }}</p>
+  <base-message kind="error" [text]="error()" (retry)="load()" />
 } @else if (filtered().length === 0) {
-  <div class="empty-state"><p>{{ 's2sClients.none' | translate }}</p></div>
+  <base-message kind="empty" [heading]="'s2sClients.none' | translate" />
 } @else {
   <div class="table-wrap">
     <table>
@@ -114,7 +110,7 @@
               <div class="cell-muted cell-mono" dir="ltr">{{ c.client_id }}</div>
             </td>
             <td>
-              <span class="badge">{{ 's2sClients.statuses.' + c.status | translate }}</span>
+              <base-status [state]="c.status" />
               @if (c.environment) {
                 <div class="cell-muted">{{ 's2sClients.environments.' + c.environment | translate }}</div>
               }
@@ -128,8 +124,8 @@
                 <span class="cell-muted">{{ 's2sClients.methods.none' | translate }}</span>
               }
             </td>
-            <td class="cell-muted">{{ c.expires_at ? (c.expires_at | localDate: { dateStyle: 'medium' }) : ('s2sClients.never' | translate) }}</td>
-            <td class="cell-muted">{{ c.last_used_at ? (c.last_used_at | localDate: { dateStyle: 'medium', timeStyle: 'short' }) : ('s2sClients.neverUsed' | translate) }}</td>
+            <td class="cell-muted">{{ c.expires_at ? (c.expires_at | day) : ('s2sClients.never' | translate) }}</td>
+            <td class="cell-muted">{{ c.last_used_at ? (c.last_used_at | moment) : ('s2sClients.neverUsed' | translate) }}</td>
           </tr>
         }
       </tbody>

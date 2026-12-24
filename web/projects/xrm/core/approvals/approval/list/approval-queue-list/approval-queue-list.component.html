@@ -1,181 +1,78 @@
-<div class="page-header">
-  <div>
-    <h2>{{ 'pages.approvalQueue' | translate }}</h2>
-    <p class="subtitle">
-      {{ 'pages.pendingFourEyesDualControlRequests' | translate }}
-    </p>
-  </div>
-  <div class="header-actions">
-    <a class="btn-ghost" routerLink="/approvals/policies">
-      <i class="las la-sitemap"></i> {{ 'pages.approvalPolicies' | translate }}
-    </a>
-    <button class="btn-ghost" (click)="load()" [disabled]="loading()">
-      <i class="las la-sync"></i> {{ 'pages.refresh' | translate }}
-    </button>
-  </div>
+<div class="page-stack">
+  <base-page-header [heading]="'approvalQueue.title' | translate" [lead]="'approvalQueue.lead' | translate">
+    <a class="btn" routerLink="/xrm/admin/approvals/policies">{{ 'approvalPolicies.title' | translate }}</a>
+  </base-page-header>
+
+  @if (failed(); as message) {
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+  } @else if (notice(); as message) {
+    <p class="notice" data-tone="good" role="status"><i class="las la-check-circle" aria-hidden="true"></i>{{ message }}</p>
+  }
+
+  @if (picked().size) {
+    <div class="filter-bar" role="region" [attr.aria-label]="'work.together' | translate">
+      <strong>{{ 'work.picked' | translate: { count: picked().size } }}</strong>
+      <button type="button" class="btn-primary" data-testid="queue-approve-many" [disabled]="busy() !== null" (click)="decidePicked('approve')">{{ 'work.approve' | translate }}</button>
+      <button type="button" class="btn" data-testid="queue-decline-many" [disabled]="busy() !== null" (click)="askDecline(null)">{{ 'work.decline' | translate }}</button>
+      <button type="button" class="btn-link" (click)="clearPicked()">{{ 'work.unpick' | translate }}</button>
+    </div>
+  }
+
+  <base-data-table [columns]="columns()" [rows]="items()" [loading]="loading()" [error]="error()" [label]="'approvalQueue.title' | translate"
+                   [emptyHeading]="'approvalQueue.empty' | translate" [emptyText]="'approvalQueue.emptyText' | translate" (retry)="load()">
+    <ng-template [baseCell]="items()" column="pick" let-row>
+      @if (!isMine(row)) {
+        <input type="checkbox" [checked]="picked().has(row.id)" [disabled]="busy() !== null"
+               [attr.aria-label]="'work.pickThis' | translate: { title: what(row) }" (change)="pick(row, $any($event.target).checked)" />
+      }
+    </ng-template>
+    <ng-template [baseCell]="items()" column="what" let-row>
+      <a class="cell-link" [routerLink]="['/xrm/my-work/approvals', row.id]">{{ what(row) }}</a>
+      @if (problems()[row.id]; as problem) { <span class="error-msg" role="alert" [attr.data-batch-failure]="row.id">{{ problem }}</span> }
+    </ng-template>
+    <ng-template [baseCell]="items()" column="by" let-row><xrm-record-name [id]="row.requested_by" avatar /></ng-template>
+    <ng-template [baseCell]="items()" column="step" let-row>
+      {{ step(row) }}
+      @if (row.escalated_at) {
+        <span class="chip" data-tone="warning"><i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'approvalQueue.escalated' | translate }}</span>
+      }
+    </ng-template>
+    <ng-template [baseRowActions]="items()" let-row>
+      @if (isMine(row)) {
+        <button type="button" class="btn btn-sm" [disabled]="busy() !== null" (click)="cancel(row)">{{ 'approvalQueue.withdraw' | translate }}</button>
+      } @else {
+        <button type="button" class="btn btn-sm" [disabled]="busy() !== null" [attr.aria-label]="'work.declineThis' | translate: { title: what(row) }" (click)="askDecline(row)">{{ 'work.decline' | translate }}</button>
+        <button type="button" class="btn-primary btn-sm" [disabled]="busy() !== null" [attr.aria-label]="'work.approveThis' | translate: { title: what(row) }" (click)="approve(row)">{{ 'work.approve' | translate }}</button>
+        @if (row.plan) {
+          <base-menu [label]="'ui.actions' | translate" icon="las la-ellipsis-h" iconOnly buttonClass="icon-btn">
+            <button type="button" role="menuitem" (click)="handOver.set(row)"><i class="las la-share" aria-hidden="true"></i>{{ 'approvalQueue.handOver' | translate }}</button>
+          </base-menu>
+        }
+      }
+    </ng-template>
+  </base-data-table>
 </div>
 
-@if (loading()) {
-  <p class="state-msg">{{ 'pages.loadingPendingApprovals' | translate }}</p>
-} @else if (error()) {
-  <p class="error-msg">{{ error() }}</p>
-} @else if (items().length === 0) {
-  <div class="empty-state"><p>{{ 'pages.noPendingApprovalRequests' | translate }}</p></div>
-} @else {
-  <div class="batch-bar">
-    <span>{{ 'approvalBatch.picked' | translate }}: {{ picked().size }}</span>
-    <button class="btn-sm" type="button" [disabled]="picked().size === 0 || busyId() !== null"
-            (click)="decidePicked('approve')">{{ 'approvalBatch.approve' | translate }}</button>
-    <button class="btn-sm" type="button" [disabled]="picked().size === 0 || busyId() !== null"
-            (click)="decidePicked('reject')">{{ 'approvalBatch.reject' | translate }}</button>
-    @for (f of batchFailures(); track f.id) {
-      <span class="cell-muted" [attr.data-batch-failure]="f.id"><code>{{ f.id }}</code> {{ f.error }}</span>
-    }
-  </div>
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th><span class="visually-hidden">{{ 'approvalBatch.pick' | translate }}</span></th>
-          <th>{{ 'pages.action' | translate }}</th>
-          <th>{{ 'pages.step' | translate }}</th>
-          <th>{{ 'pages.requestedBy' | translate }}</th>
-          <th>{{ 'pages.requestedAt' | translate }}</th>
-          <th>{{ 'pages.expiresAt' | translate }}</th>
-          <th>{{ 'pages.payload' | translate }}</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (r of items(); track r.id) {
-          <tr>
-            <td>
-              @if (r.requested_by !== selfId()) {
-                <input #pick type="checkbox" [attr.aria-label]="'approvalBatch.pick' | translate"
-                       [checked]="picked().has(r.id)" (change)="togglePick(r, pick.checked)" />
-              }
-            </td>
-            <td class="mono-input">{{ r.action_type }}</td>
-            <td class="cell-muted">
-              @if (stepLabel(r); as label) {
-                <span class="badge" [title]="'on_timeout: ' + r.plan!.steps[r.step].on_timeout">
-                  {{ label }} ({{ r.plan!.steps[r.step].mode }})
-                </span>
-                @if (r.escalated_at) {
-                  <span class="badge badge-warn" [title]="'pages.thisStepAlreadyEscalatedOnce' | translate">{{ 'pages.escalated' | translate }}</span>
-                }
-              } @else {
-                <span class="cell-muted">—</span>
-              }
-            </td>
-            <td class="cell-muted">{{ r.requested_by }}</td>
-            <td class="cell-muted">{{ r.requested_at | date:'medium' }}</td>
-            <td class="cell-muted">{{ r.expires_at | date:'medium' }}</td>
-            <td class="cell-muted">
-              @if (agentChange(r); as change) {
-                <div class="agent-change" [attr.data-agent-change]="r.id">
-                  <strong><code>{{ change.action }}</code></strong>
-                  @if (change.entity) {
-                    <span> · {{ change.entity }} <code>{{ change.recordId }}</code></span>
-                  }
-                  @if (change.rows.length > 0) {
-                    <table class="agent-diff">
-                      <thead><tr>
-                        <th>{{ 'approvalCard.field' | translate }}</th>
-                        <th>{{ 'approvalCard.before' | translate }}</th>
-                        <th>{{ 'approvalCard.after' | translate }}</th>
-                      </tr></thead>
-                      <tbody>
-                        @for (row of change.rows; track row.field) {
-                          <tr><td><code>{{ row.field }}</code></td><td>{{ row.before }}</td><td>{{ row.after }}</td></tr>
-                        }
-                      </tbody>
-                    </table>
-                  }
-                  @if (change.rationale) {
-                    <blockquote class="agent-words">
-                      <span class="agent-words-label">{{ 'approvalCard.agentSaid' | translate }}</span>
-                      {{ change.rationale }}
-                    </blockquote>
-                  }
-                </div>
-              } @else {
-                <code>{{ payloadPreview(r) }}</code>
-              }
-            </td>
-            <td class="actions">
-              @if (r.requested_by === selfId()) {
-                <button
-                  class="btn-sm"
-                  (click)="cancel(r)"
-                  [disabled]="busyId() === r.id"
-                >
-                  <i class="las la-ban"></i>
-                  {{ busyId() === r.id ? ('pages.cancelling' | translate) : ('formPages.cancel' | translate) }}
-                </button>
-              } @else {
-                <input
-                  class="decision-comment"
-                  type="text"
-                  [attr.maxlength]="commentMax"
-                  [attr.aria-label]="'pages.decisionCommentOptional' | translate"
-                  [placeholder]="'pages.commentOptional' | translate"
-                  [value]="comments()[r.id] ?? ''"
-                  (input)="setComment(r.id, $any($event.target).value)"
-                  [disabled]="busyId() === r.id"
-                />
-                <button
-                  class="btn-sm"
-                  (click)="approve(r)"
-                  [disabled]="busyId() === r.id"
-                >
-                  <i class="las la-check"></i>
-                  {{ busyId() === r.id ? ('pages.approving' | translate) : ('pages.approve' | translate) }}
-                </button>
-                <button
-                  class="btn-sm btn-ghost"
-                  (click)="reject(r)"
-                  [disabled]="busyId() === r.id"
-                >
-                  <i class="las la-times"></i>
-                  {{ busyId() === r.id ? ('pages.rejecting' | translate) : ('pages.reject' | translate) }}
-                </button>
-                @if (r.plan) {
-                  <button
-                    class="btn-sm btn-ghost"
-                    (click)="toggleDelegate(r)"
-                    [disabled]="busyId() === r.id"
-                  >
-                    <i class="las la-share"></i> {{ 'pages.delegate' | translate }}
-                  </button>
-                }
-              }
-            </td>
-          </tr>
-          @if (delegatingId() === r.id) {
-            <tr class="delegate-row">
-              <td colspan="7">
-                <div class="delegate-form">
-                  <label>
-                    {{ 'pages.delegateMyStandingOnThisStep' | translate }}
-                    <input
-                      class="mono-input"
-                      type="text"
-                      [(ngModel)]="delegateTarget"
-                      name="delegateTarget"
-                      placeholder="00000000-0000-0000-0000-000000000000"
-                    />
-                  </label>
-                  <button class="btn-sm" (click)="submitDelegate(r)" [disabled]="busyId() === r.id">
-                    {{ busyId() === r.id ? ('pages.delegating' | translate) : ('pages.confirmDelegation' | translate) }}
-                  </button>
-                  <button class="btn-sm btn-ghost" (click)="toggleDelegate(r)">{{ 'formPages.cancel' | translate }}</button>
-                </div>
-              </td>
-            </tr>
-          }
-        }
-      </tbody>
-    </table>
-  </div>
-}
+<base-modal [open]="declining() !== null" [heading]="(declining()?.id ? 'work.declineHeading' : 'approvalQueue.declinePicked') | translate"
+            [lead]="declining()?.id ? what($any(declining())) : null" testId="queue-decline-dialog" (closed)="declining.set(null)">
+  <label class="field">
+    <span>{{ 'work.reason' | translate }}</span>
+    <textarea rows="3" [attr.maxlength]="commentMax" [value]="reason()" (input)="reason.set($any($event.target).value)"></textarea>
+    <span class="hint">{{ 'work.reasonHint' | translate }}</span>
+  </label>
+  <ng-container modalActions>
+    <button type="button" class="btn" (click)="declining.set(null)">{{ 'work.keep' | translate }}</button>
+    <button type="button" class="btn-danger-fill" data-testid="queue-decline-confirm" (click)="decline()">{{ 'work.decline' | translate }}</button>
+  </ng-container>
+</base-modal>
+
+<base-modal [open]="handOver() !== null" [heading]="'approvalQueue.handOver' | translate" [lead]="'approvalQueue.handOverText' | translate" (closed)="handOver.set(null)">
+  <label class="field">
+    <span>{{ 'approvalQueue.handOverTo' | translate }}</span>
+    <xrm-record-picker [(value)]="deputy" required />
+  </label>
+  <ng-container modalActions>
+    <button type="button" class="btn" (click)="handOver.set(null)">{{ 'work.keep' | translate }}</button>
+    <button type="button" class="btn-primary" [disabled]="!deputy() || busy() !== null" (click)="delegate()">{{ 'approvalQueue.handOverDo' | translate }}</button>
+  </ng-container>
+</base-modal>

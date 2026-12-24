@@ -1,0 +1,46 @@
+<div class="page-stack">
+  <base-page-header [heading]="'impersonationAccess.title' | translate" [lead]="'impersonationAccess.subtitle' | translate" />
+  @if (error(); as message) {
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+  }
+
+  <form class="card" (submit)="grant(); $event.preventDefault()">
+    <div class="section-header"><h2>{{ 'impersonationAccess.allowHeading' | translate }}</h2></div>
+    <div class="form-row-2">
+      <label class="field">
+        <span>{{ 'impersonationAccess.admin' | translate }}</span>
+        <xrm-record-picker [(value)]="person" required testId="ia-person" />
+        <span class="hint">{{ 'impersonationAccess.adminHint' | translate }}</span>
+      </label>
+      <label class="field">
+        <span>{{ 'impersonationAccess.hours' | translate }}</span>
+        <input type="number" min="1" max="72" data-testid="ia-hours" [value]="hours()" (input)="hours.set($any($event.target).valueAsNumber || 0)" />
+        <span class="hint">{{ 'impersonationAccess.hoursHint' | translate }}</span>
+      </label>
+    </div>
+    <div class="btn-row">
+      <button type="submit" class="btn-primary" data-testid="ia-allow" [disabled]="busy() || !canAllow()">{{ 'impersonationAccess.allow' | translate }}</button>
+    </div>
+  </form>
+
+  <section>
+    <div class="section-header"><h2>{{ 'impersonationAccess.consents' | translate }}</h2></div>
+    <base-data-table [columns]="consentColumns()" [rows]="consents()" [error]="consentsError()" [label]="'impersonationAccess.consents' | translate" testId="ia-consents" (retry)="loadConsents()"
+                     [emptyHeading]="'impersonationAccess.noConsents' | translate" [emptyText]="'impersonationAccess.noConsentsText' | translate">
+      <ng-template [baseCell]="consents()" column="actor_id" let-row><xrm-record-name [id]="row.actor_id" avatar /></ng-template>
+      <ng-template [baseRowActions]="consents()" let-row>
+        @if (stateOf(row) === 'active') {
+          <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="withdraw(row)">{{ 'impersonationAccess.withdraw' | translate }}</button>
+        }
+      </ng-template>
+    </base-data-table>
+  </section>
+
+  <section>
+    <div class="section-header"><h2>{{ 'impersonationAccess.sessions' | translate }}</h2></div>
+    <base-data-table [columns]="sessionColumns()" [rows]="sessions()" [error]="sessionsError()" [label]="'impersonationAccess.sessions' | translate" testId="ia-sessions" (retry)="loadSessions()"
+                     [emptyHeading]="'impersonationAccess.noSessions' | translate" [emptyText]="'impersonationAccess.noSessionsText' | translate">
+      <ng-template [baseCell]="sessions()" column="actor_id" let-row><xrm-record-name [id]="row.actor_id" avatar /></ng-template>
+    </base-data-table>
+  </section>
+</div>

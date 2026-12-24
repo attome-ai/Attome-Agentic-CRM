@@ -17908,6 +17908,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/verify-email/request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request a new confirmation link
+         * @description For someone whose link has expired. Always responds 200, whether or not the
+         *     address has an account that still needs confirming; only then is an email
+         *     sent. Bypass-listed, and held to the `password_reset` budget per IP and to
+         *     its own budget per address.
+         */
+        post: operations["verify_email_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/bases/{base}/records": {
         parameters: {
             query?: never;
@@ -22489,7 +22512,7 @@ export interface paths {
          *     The limits that apply to the caller.
          *
          *     Each rate class with the requests left in the current minute, the bulk
-         *     size and the query time limits.
+         *     size, the query time limits and the largest file an upload may hold.
          */
         get: operations["my_limits"];
         put?: never;
@@ -24981,7 +25004,9 @@ export interface paths {
          *     from one bounded query (a form holds at most 400 fields). A12-T2: with its
          *     kind, its tabs and each section's columns, for a caller who may read the
          *     entity's records; a field the caller may not read is left out, and one
-         *     it may not change, or sees only masked, is marked read-only.
+         *     it may not change, or sees only masked, is marked read-only. A section's
+         *     lists of related records name the lookup each one follows; a list of
+         *     records the caller may not read is left out.
          */
         get: operations["form_plan"];
         put?: never;
@@ -25102,6 +25127,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/my-work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Everything that waits for me
+         * @description The most pressing items of every provider in one list: by the time each is
+         *     due, or since when it waits when it has no due time; undated ones last. A
+         *     provider that shows another's items from its own side is left out, so
+         *     nothing stands in the list twice.
+         */
+        get: operations["overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/my-work/counts": {
         parameters: {
             query?: never;
@@ -25160,6 +25208,28 @@ export interface paths {
         get: operations["item_actions"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Names for ids
+         * @description Names a list of records by their ids, each under the caller's own read
+         *     access, and record types by their API names. A colleague's name is given to
+         *     every signed-in person.
+         */
+        post: operations["names"];
         delete?: never;
         options?: never;
         head?: never;
@@ -26600,6 +26670,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find a colleague
+         * @description The active accounts whose name or email holds the text, by name. Every
+         *     signed-in person may look a colleague up; the product's own accounts are
+         *     left out.
+         */
+        get: operations["find_people"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/portal-host": {
         parameters: {
             query?: never;
@@ -27138,8 +27230,8 @@ export interface paths {
         put?: never;
         /**
          * Submit a timesheet
-         * @description Moves the owner's timesheet from draft to submitted for review; no approval gate applies to one's
-         *     own submission. Audited.
+         * @description Moves the owner's timesheet to submitted for review, from draft or after it was sent back; no
+         *     approval gate applies to one's own submission. Audited.
          */
         post: operations["submit_timesheet"];
         delete?: never;
@@ -37296,6 +37388,8 @@ export interface components {
         };
         /** @description A presented link. */
         ApprovalEmailLinkBody: {
+            /** @description The reader's language, such as `ar-SA`. */
+            locale?: string | null;
             /** @description The token from the emailed link. */
             token: string;
         };
@@ -39761,10 +39855,10 @@ export interface components {
             /** Format: uuid */
             resource_id: string;
             /**
-             * @description `user_account.user_name` — `None` for a legacy row with no
-             *     username set, same optionality the column itself carries.
+             * @description What the person is called; their email address when the account has no
+             *     name.
              */
-            resource_name?: string | null;
+            resource_name: string;
             /**
              * Format: double
              * @description `allocated_hours / capacity_hours * 100`; `0.0` when `capacity_hours`
@@ -40406,10 +40500,18 @@ export interface components {
         /** @description M9-T4: one attribute a request would change. */
         ChangedAttribute: {
             attribute: string;
+            /** @description The field's type, such as `date` or `choice`. */
+            field_type?: string | null;
             /** @description The value when the request was opened. */
             from: unknown;
+            /** @description `from` in words, when it is stored as a code or an id. */
+            from_text?: string | null;
+            /** @description What the field is called, in the reader's language. */
+            label?: string | null;
             /** @description The value approval writes. */
             to: unknown;
+            /** @description `to` in words, when it is stored as a code or an id. */
+            to_text?: string | null;
         };
         /**
          * @description P7-T8: a record in both periods whose measured value changed between
@@ -41088,6 +41190,18 @@ export interface components {
              */
             version: number;
         };
+        /** @description A colleague, as a field that asks for a person offers them. */
+        Colleague: {
+            /** @description The email they sign in with. */
+            email: string;
+            /**
+             * Format: uuid
+             * @description The account's id.
+             */
+            id: string;
+            /** @description The person's name; the email when they have none. */
+            name: string;
+        };
         CollectTriggered: {
             enqueued: boolean;
             /** Format: uuid */
@@ -41186,7 +41300,11 @@ export interface components {
             base_hash: string;
             /** @description `add`, `remove`, `move` and `set` edits, applied in order. */
             commands: Record<string, never>[];
-            /** @description The object's name; required when it does not exist yet. */
+            /**
+             * @description The object's name; required when it does not exist yet. For one that
+             *     exists, another name than its own renames it, which only an object of
+             *     the deployment allows: packs and the platform find theirs by name.
+             */
             name?: string | null;
         };
         CommandsResponse: {
@@ -43342,6 +43460,7 @@ export interface components {
         /** @description The platform's canonical keyset-pagination envelope (guidelines §12), for an access pattern where an exact `total` would need an unbounded scan. `next_cursor` is opaque; `None` means there is no further page. `total`, when present, is the exact size of the whole window; routes that send it send it on the first page only. */
         CursorPage_MyWorkItem: {
             items: {
+                about?: null | components["schemas"]["MyWorkSubject"];
                 /**
                  * @description Resolved once, at list time, under this same visibility rule —
                  *     `actions()` re-resolves them fresh at click time, since eligibility
@@ -43349,8 +43468,17 @@ export interface components {
                  *     again at action time").
                  */
                 actions: components["schemas"]["MyWorkAction"][];
+                /** @description The name of the person who asks, for a request. */
+                asked_by?: string | null;
                 /** Format: date-time */
                 due_date?: string | null;
+                /**
+                 * @description What is asked for, as a stable code a client has its own words for: an
+                 *     approval's `action_type`, a project item's `timesheet` or
+                 *     `change_request`, an activity's type. Omitted when `source_entity`
+                 *     already says it.
+                 */
+                kind?: string | null;
                 /**
                  * @description Free-form, provider-defined (`"high"`/`"1"`/...) — Dashboard does not
                  *     interpret it beyond display.
@@ -43366,6 +43494,8 @@ export interface components {
                 provider: string;
                 /** Format: uuid */
                 record_id: string;
+                /** @description The item's own number, when it has one (a ticket's). */
+                reference?: string | null;
                 /**
                  * Format: int64
                  * @description The optimistic-concurrency version the item's `actions` routes expect
@@ -43376,12 +43506,18 @@ export interface components {
                  */
                 row_version?: number | null;
                 /**
+                 * Format: date-time
+                 * @description Since when it waits, for a request.
+                 */
+                since?: string | null;
+                /**
                  * @description The owning entity's logical name, for a client that wants to link to
                  *     the record or run its own further checks.
                  */
                 source_entity: string;
                 /** @description The record's own state/status label, for display only. */
                 state: string;
+                /** @description What the item is called, in words a person reads: never a code. */
                 title: string;
             }[];
             /**
@@ -46005,6 +46141,11 @@ export interface components {
             /** @description Solution 7 (D-785): the layer that owns this entity. */
             owner_layer: string;
             primary_name_attribute?: string | null;
+            /**
+             * @description The lookups that point at this entity, by the entity that has them:
+             *     the lists a form can show under a record. At most 500.
+             */
+            referenced_by: components["schemas"]["EntityReference"][];
             /** @description A1-T6: `standard` or `high_volume`. */
             storage_mode: string;
         };
@@ -46196,6 +46337,23 @@ export interface components {
             entity: string;
             /** Format: int64 */
             records: number;
+        };
+        /** @description A lookup of another entity (or its own) that points at this one. */
+        EntityReference: {
+            attribute: string;
+            /**
+             * Format: uuid
+             * @description The lookup.
+             */
+            attribute_id: string;
+            attribute_name: string;
+            entity: string;
+            /**
+             * Format: uuid
+             * @description The entity that has the lookup.
+             */
+            entity_id: string;
+            entity_name: string;
         };
         EntitySchemaDef: {
             /**
@@ -47649,6 +47807,18 @@ export interface components {
             field_type: string;
             /** Format: uuid */
             id: string;
+            /**
+             * @description Added on this deployment: a form that came with the product or an app
+             *     does not name it, and shows it after its own fields. Sent only when
+             *     true.
+             */
+            is_custom?: boolean;
+            /**
+             * @description The caller sees this field and cannot change it: they hold no write
+             *     grant for it, see it masked, or only the system sets it. A form shows
+             *     the value and offers no box.
+             */
+            is_read_only: boolean;
             is_required: boolean;
             /**
              * @description B17-T5: the attribute holds sensitive data (`is_sensitive`), so a
@@ -47656,6 +47826,12 @@ export interface components {
              *     it is shown. Additive.
              */
             is_sensitive: boolean;
+            /**
+             * Format: int32
+             * @description The most characters a text may have; a form gives a long one a box of
+             *     several lines.
+             */
+            max_length?: number | null;
             name: string;
             options: unknown;
             /** Format: int32 */
@@ -47966,6 +48142,17 @@ export interface components {
             read_only?: boolean;
             required: boolean;
         };
+        /** @description A list of the records that point at the one on the form. */
+        FormPlanRelated: {
+            /** @description The listed records' entity, by its logical name. */
+            entity: string;
+            /** @description What the list is called; absent when it is called what the entity is. */
+            label?: string | null;
+            /** @description What it is called in Arabic; absent when `label` serves both. */
+            label_ar?: string | null;
+            /** @description The lookup of that entity that holds the form's record. */
+            via: string;
+        };
         FormPlanSection: {
             /**
              * Format: int32
@@ -47974,6 +48161,10 @@ export interface components {
             columns: number;
             fields: components["schemas"]["FormPlanField"][];
             label: string;
+            /** @description What it is called in Arabic; absent when `label` serves both. */
+            label_ar?: string | null;
+            /** @description The lists of related records under its fields. */
+            related?: components["schemas"]["FormPlanRelated"][];
             /**
              * @description D24-T11: `any_filled` when the section is shown only while one of its
              *     fields has a value; absent when it is always shown.
@@ -47983,6 +48174,8 @@ export interface components {
         /** @description A12-T2: one tab of a form. */
         FormPlanTab: {
             label: string;
+            /** @description What it is called in Arabic; absent when `label` serves both. */
+            label_ar?: string | null;
             /** @description How many of the plan's sections, after the previous tabs', it holds. */
             sections: number;
         };
@@ -48975,6 +49168,11 @@ export interface components {
              */
             truncated: boolean;
         };
+        /** @description A choice field that takes its values from an option set. */
+        ImpactField: {
+            entity: string;
+            field: string;
+        };
         /** @description One group of records an action would touch. */
         ImpactGroup: {
             /** Format: int64 */
@@ -49940,6 +50138,11 @@ export interface components {
             /** @description The JSON Schema of the kind's documents. */
             json_schema: Record<string, never>;
             name: string;
+            /**
+             * Format: int64
+             * @description How many objects of the kind there are.
+             */
+            object_count: number;
             /** Format: int32 */
             schema_version: number;
         };
@@ -50610,6 +50813,8 @@ export interface components {
         };
         /** @description What a link's page shows. */
         LinkView: {
+            /** @description The name of the record the request is about. */
+            about?: string | null;
             action_type: string;
             changes: components["schemas"]["ChangedAttribute"][];
             /** @description `true`: decide on this page; `false`: open the request page and sign in. */
@@ -52330,6 +52535,7 @@ export interface components {
         };
         /** @description One actionable work item, from whichever provider owns it. */
         MyWorkItem: {
+            about?: null | components["schemas"]["MyWorkSubject"];
             /**
              * @description Resolved once, at list time, under this same visibility rule —
              *     `actions()` re-resolves them fresh at click time, since eligibility
@@ -52337,8 +52543,17 @@ export interface components {
              *     again at action time").
              */
             actions: components["schemas"]["MyWorkAction"][];
+            /** @description The name of the person who asks, for a request. */
+            asked_by?: string | null;
             /** Format: date-time */
             due_date?: string | null;
+            /**
+             * @description What is asked for, as a stable code a client has its own words for: an
+             *     approval's `action_type`, a project item's `timesheet` or
+             *     `change_request`, an activity's type. Omitted when `source_entity`
+             *     already says it.
+             */
+            kind?: string | null;
             /**
              * @description Free-form, provider-defined (`"high"`/`"1"`/...) — Dashboard does not
              *     interpret it beyond display.
@@ -52354,6 +52569,8 @@ export interface components {
             provider: string;
             /** Format: uuid */
             record_id: string;
+            /** @description The item's own number, when it has one (a ticket's). */
+            reference?: string | null;
             /**
              * Format: int64
              * @description The optimistic-concurrency version the item's `actions` routes expect
@@ -52364,19 +52581,70 @@ export interface components {
              */
             row_version?: number | null;
             /**
+             * Format: date-time
+             * @description Since when it waits, for a request.
+             */
+            since?: string | null;
+            /**
              * @description The owning entity's logical name, for a client that wants to link to
              *     the record or run its own further checks.
              */
             source_entity: string;
             /** @description The record's own state/status label, for display only. */
             state: string;
+            /** @description What the item is called, in words a person reads: never a code. */
             title: string;
+        };
+        /** @description Everything that waits for the caller, in one answer. */
+        MyWorkOverview: {
+            /** @description How many each provider has, by its name; the ones past `limit` included. */
+            counts: {
+                [key: string]: number;
+            };
+            /** @description The most pressing items of every provider, the first to deal with first. */
+            items: components["schemas"]["MyWorkItem"][];
         };
         /**
          * @description A page of [`MyWorkItem`]s in the platform's keyset envelope
          *     ([`CursorPage`]): `next_cursor` is omitted on the last page.
          */
         MyWorkPage: components["schemas"]["CursorPage_MyWorkItem"];
+        /** @description The record a [`MyWorkItem`] is about, under the name the caller may read. */
+        MyWorkSubject: {
+            /** @description Its record type's logical name. */
+            entity: string;
+            /** @description What the record is called; omitted when it has no name. */
+            name?: string | null;
+            /** Format: uuid */
+            record_id: string;
+        };
+        /** @description A record known by its id. */
+        NameRef: {
+            /** @description The record type. */
+            entity: string;
+            /**
+             * Format: uuid
+             * @description The record's id.
+             */
+            id: string;
+        };
+        NamesRequest: {
+            /** @description The records to name; at most 500. */
+            refs?: components["schemas"]["NameRef"][];
+            /** @description The record types to name, by their API names; at most 500. */
+            types?: string[];
+        };
+        NamesResponse: {
+            /**
+             * @description The records found, in no particular order. One the caller may not read,
+             *     or that no longer exists, is left out.
+             */
+            names: components["schemas"]["RecordName"][];
+            /** @description What each record type asked for is called, by its API name. */
+            types: {
+                [key: string]: components["schemas"]["TypeName"];
+            };
+        };
         /** @description A candidate action. */
         NbaAction: {
             action: Record<string, never>;
@@ -53026,16 +53294,27 @@ export interface components {
         };
         ObjectSummaryView: {
             app: string;
+            /**
+             * Format: date-time
+             * @description When its newest version was last saved.
+             */
+            changed_at: string;
             content_hash: string;
+            /** @description The entity it is about, by its logical name; absent for one about none. */
+            entity?: string | null;
             /** Format: uuid */
             id: string;
             name: string;
             owner_layer: string;
+            /** @description Whether a version of it is in use; the newest may be a draft over it. */
+            published: boolean;
             state: string;
             /** Format: int64 */
             version_no: number;
         };
         ObjectVersionView: {
+            /** @description The app it came with; `customer` for the deployment's own. */
+            app: string;
             content_hash: string;
             /** Format: date-time */
             created_at: string;
@@ -53046,6 +53325,7 @@ export interface components {
             /** Format: int32 */
             kind_schema_version: number;
             name: string;
+            owner_layer: string;
             state: string;
             /** Format: int64 */
             version_no: number;
@@ -55649,10 +55929,10 @@ export interface components {
                 /** Format: uuid */
                 resource_id: string;
                 /**
-                 * @description `user_account.user_name` — `None` for a legacy row with no
-                 *     username set, same optionality the column itself carries.
+                 * @description What the person is called; their email address when the account has no
+                 *     name.
                  */
-                resource_name?: string | null;
+                resource_name: string;
                 /**
                  * Format: double
                  * @description `allocated_hours / capacity_hours * 100`; `0.0` when `capacity_hours`
@@ -56136,6 +56416,31 @@ export interface components {
                  * @description 1 for the first mapping of this code, one more for every edit.
                  */
                 version: number;
+            }[];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            page_size: number;
+            /** Format: int64 */
+            total: number;
+            /**
+             * @description Z14-T6: what the caller should know though the list succeeded;
+             *     omitted when empty.
+             */
+            warnings?: components["schemas"]["Warning"][];
+        };
+        /** @description The platform's canonical list envelope (guidelines §12). `total` is the size of the whole set, not of `items`. `page` echoes the page served; every offset list is one-based (D-793): page 1 is the first page. `warnings` is sent only when there is one (Z14-T6). */
+        PaginatedResponse_Colleague: {
+            items: {
+                /** @description The email they sign in with. */
+                email: string;
+                /**
+                 * Format: uuid
+                 * @description The account's id.
+                 */
+                id: string;
+                /** @description The person's name; the email when they have none. */
+                name: string;
             }[];
             /** Format: int64 */
             page: number;
@@ -58902,6 +59207,11 @@ export interface components {
                 /** @description The JSON Schema of the kind's documents. */
                 json_schema: Record<string, never>;
                 name: string;
+                /**
+                 * Format: int64
+                 * @description How many objects of the kind there are.
+                 */
+                object_count: number;
                 /** Format: int32 */
                 schema_version: number;
             }[];
@@ -59977,11 +60287,20 @@ export interface components {
         PaginatedResponse_ObjectSummaryView: {
             items: {
                 app: string;
+                /**
+                 * Format: date-time
+                 * @description When its newest version was last saved.
+                 */
+                changed_at: string;
                 content_hash: string;
+                /** @description The entity it is about, by its logical name; absent for one about none. */
+                entity?: string | null;
                 /** Format: uuid */
                 id: string;
                 name: string;
                 owner_layer: string;
+                /** @description Whether a version of it is in use; the newest may be a draft over it. */
+                published: boolean;
                 state: string;
                 /** Format: int64 */
                 version_no: number;
@@ -66192,6 +66511,8 @@ export interface components {
              * @description How many objects read it.
              */
             dependents_total: number;
+            /** @description The choice fields that take their values from it, for an option set. */
+            fields: components["schemas"]["ImpactField"][];
             /** @description Whether a draft is open; without one a publish answers 404. */
             has_draft: boolean;
             /** Format: uuid */
@@ -67197,6 +67518,18 @@ export interface components {
             /** @description For a lookup: the referenced records' names at the time of the change. */
             old_lookup_name?: string | null;
             old_value?: string | null;
+        };
+        /** @description One record's name. */
+        RecordName: {
+            /** @description The record type. */
+            entity: string;
+            /**
+             * Format: uuid
+             * @description The record's id.
+             */
+            id: string;
+            /** @description What the record is called; absent when it has no name of its own. */
+            name?: string | null;
         };
         /** @description The page an entity's records open on (D1-T2). */
         RecordPageRef: {
@@ -70941,6 +71274,10 @@ export interface components {
              *     have no way to learn what the async scan job promoted the object to.
              */
             final_key?: string | null;
+            /**
+             * @description Why the file was refused: `incomplete`, `too_large`, `type_not_allowed`,
+             *     `type_mismatch`, `not_an_image` or `blocked` (the virus check).
+             */
             reject_reason?: string | null;
             status: string;
         };
@@ -71417,14 +71754,19 @@ export interface components {
         };
         SidebarItem: {
             /**
-             * @description The nav tree is one level deep in practice but the type is recursive,
-             *     so utoipa needs `no_recursion` to stop expanding it inline — without
-             *     it, building the document recurses until the stack overflows. The
-             *     emitted schema still carries the `$ref` back to `SidebarItem`, so a
-             *     generated client keeps the recursive type.
+             * @description The entries below. The type is recursive, so utoipa needs
+             *     `no_recursion` to stop expanding it inline — without it, building the
+             *     document recurses until the stack overflows. The emitted schema still
+             *     carries the `$ref` back to `SidebarItem`, so a generated client keeps
+             *     the recursive type.
              */
             child?: components["schemas"]["SidebarItem"][];
             color: string;
+            /**
+             * @description On a record list the caller may add to: what one record is called
+             *     ("Opportunity"). The app offers these under "Create".
+             */
+            creates?: string | null;
             icon: string;
             id: string;
             is_disabled?: boolean;
@@ -72997,8 +73339,16 @@ export interface components {
         };
         StructuredData: {
             buckets: components["schemas"]["StructuredBucket"][];
+            /**
+             * @description The currency of each measure's values, in definition order; `null` for
+             *     a value that is no amount, and when the amounts are in several
+             *     currencies.
+             */
+            currencies: (string | null)[];
             group?: null | components["schemas"]["Grouping"];
             measures: components["schemas"]["Measure"][];
+            /** @description Amounts in several currencies were counted as they stand. */
+            mixed_currencies: boolean;
             other?: null | components["schemas"]["StructuredBucket"];
             /**
              * @description The values before cumulative / percent / moving-average rewrote them,
@@ -73053,7 +73403,10 @@ export interface components {
              * @description Pass back as `after_id` for the next page; absent on the last page.
              */
             next_cursor?: string | null;
-            /** @description One JSON object per record, keyed by column name. */
+            /**
+             * @description One JSON object per record, keyed by column name. The currency of an
+             *     amount stands beside it, as `<name>_currency`.
+             */
             rows: Record<string, never>[];
             /**
              * Format: int64
@@ -74546,6 +74899,13 @@ export interface components {
              * @description `turn.started` events in the window.
              */
             started: number;
+        };
+        /** @description What a record type is called. */
+        TypeName: {
+            /** @description The name it was given when it was made. */
+            given_name: string;
+            /** @description Its name in the language asked for. */
+            name: string;
         };
         /** @description `PUT /api/v1/admin/i18n/overrides`. */
         UiTextOverride: {
@@ -125196,7 +125556,10 @@ export interface operations {
     };
     get_approval_request_detail: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The reader's language, such as `ar-SA`; the deployment's own without it. */
+                locale?: string;
+            };
             header?: never;
             path: {
                 /** @description The approval request */
@@ -129957,6 +130320,37 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["VerifyEmailConfirmBody"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request failed validation */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    verify_email_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetRequestBody"];
             };
         };
         responses: {
@@ -149203,6 +149597,38 @@ export interface operations {
             };
         };
     };
+    overview: {
+        parameters: {
+            query?: {
+                /** @description The most items to return. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyWorkOverview"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     counts: {
         parameters: {
             query?: never;
@@ -149314,6 +149740,51 @@ export interface operations {
             };
             /** @description No such provider */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    names: {
+        parameters: {
+            query?: {
+                /** @description The reader's language, such as `ar-SA`; the deployment's own without it. */
+                locale?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NamesRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NamesResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many ids */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -153210,6 +153681,44 @@ export interface operations {
             };
         };
     };
+    find_people: {
+        parameters: {
+            query?: {
+                /** @description Part of the name or the email; everybody without it. */
+                search?: string;
+                /** @description Only the person with this account id. */
+                id?: string;
+                /** @description One-based page. */
+                page?: number;
+                /** @description People per page. */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedResponse_Colleague"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     portal_host: {
         parameters: {
             query?: never;
@@ -154927,7 +155436,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Not in draft status */
+            /** @description Neither a draft nor sent back */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -157138,9 +157647,9 @@ export interface operations {
     resource_capacity: {
         parameters: {
             query: {
-                /** @description From this time (inclusive). */
+                /** @description The first day. */
                 from: string;
-                /** @description Up to this time (exclusive). */
+                /** @description The last day, itself included. */
                 to: string;
                 /**
                  * @description Restrict to resources on this `team.id` — also the

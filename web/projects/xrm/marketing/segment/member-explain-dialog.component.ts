@@ -44,11 +44,11 @@ import { MarketingListExplanation, SegmentInsightService } from './segment-insig
     </div>
   `,
   styles: [`
-    .me-backdrop { position: fixed; inset: 0; background: var(--color-backdrop, rgb(0 0 0 / .3)); }
+    .me-backdrop { position: fixed; inset: 0; background: var(--color-overlay); }
     .me {
       position: fixed; inset-block-start: 15%; inset-inline: 0; margin-inline: auto;
       inline-size: min(32rem, calc(100% - 2rem)); padding: 1rem;
-      background: var(--color-surface, #fff); border-radius: .5rem; display: grid; gap: .5rem;
+      background: var(--color-bg-alt); border-radius: var(--radius); display: grid; gap: .5rem;
     }
     .me-steps { margin: 0; padding-inline-start: 1.25rem; display: grid; gap: .25rem; }
     .me-steps li span + span { margin-inline-start: .5rem; }

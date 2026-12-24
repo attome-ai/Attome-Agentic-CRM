@@ -1,14 +1,12 @@
 import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { SdkService, LangService } from '@attome/base';
+import { LangService } from '@attome/base';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AgeingRow, AgeingTotals } from '../data/billing.service';
-import { formatAmount, minorUnits } from '../data/money';
-import { AgeingReportComponent } from './ageing-report.component';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
+import { AgeingReportComponent, invoicesBehind } from './ageing-report.component';
+import { pageProviders } from '../../../testing/page-providers';
 
 const ROWS: AgeingRow[] = [
   {
@@ -25,49 +23,63 @@ const TOTALS: AgeingTotals[] = [
 ];
 
 describe('AgeingReportComponent (F4-T16)', () => {
-  function create() {
+  function create(rows: AgeingRow[] = ROWS) {
     const get = vi.fn((url: string) =>
       of(url.includes('/totals')
-        ? { items: TOTALS, total: 1, page: 1, page_size: 1 }
-        : { items: ROWS, total: 2, page: 1, page_size: 50 }));
+        ? { items: rows.length ? TOTALS : [], total: 1, page: 1, page_size: 1 }
+        : { items: rows, total: rows.length, page: 1, page_size: 50 }));
     const current = signal('en');
     TestBed.configureTestingModule({
       imports: [AgeingReportComponent],
       providers: [
-        provideRouter([]),
-        { provide: SdkService, useValue: sdkFromApi({ get }) },
+        ...pageProviders({ get }),
         {
           provide: LangService,
-          useValue: {
-            translate: (k: string) => k,
-            current,
-            isRtl: computed(() => current() === 'ar'),
-            intlLocale: computed(() => 'en-GB'),
-          },
+          useValue: { translate: (k: string) => k, current, isRtl: computed(() => current() === 'ar'), intlLocale: () => 'en-GB' },
         },
       ],
     });
     const fixture = TestBed.createComponent(AgeingReportComponent);
+    fixture.componentInstance.asOf.set('2026-10-31');
     fixture.detectChanges();
-    return { fixture, get };
+    return { fixture, get, el: fixture.nativeElement as HTMLElement };
   }
 
-  it('formats KWD with three decimals', () => {
-    const { fixture } = create();
-    const kwd = (fixture.nativeElement as HTMLElement).querySelector('tr[data-account="a1"]');
-    const cells = Array.from(kwd?.querySelectorAll('td.num') ?? []).map(c => c.textContent?.trim());
-    expect(cells).toEqual(['10.500', '0.000', '2.125', '0.000', '0.000', '12.625']);
-    expect(minorUnits('kwd')).toBe(3);
-    expect(formatAmount('1234.5', 'SAR', 'en-GB')).toBe('1,234.50');
-    expect(formatAmount('7', 'JPY', 'en-GB')).toBe('7');
+  it('writes a KWD amount with three decimals and leaves out what is not owed', () => {
+    const { el } = create();
+    const cells = Array.from(el.querySelectorAll('tr[data-account="a1"] td.num')).map(c => c.textContent?.trim());
+    expect(cells).toEqual(['KWD\u00a010.500', '—', 'KWD\u00a02.125', '—', '—', 'KWD\u00a012.625']);
   });
 
   it('shows the totals per currency and links each account to its statement', () => {
-    const { fixture, get } = create();
-    expect(get.mock.calls.some(([url]) => url.startsWith('/api/v1/billing/ageing?as_of='))).toBe(true);
-    const el = fixture.nativeElement as HTMLElement;
+    const { el, get } = create();
+    expect(get.mock.calls.some(([url]) => url.startsWith('/api/v1/billing/ageing?as_of=2026-10-31'))).toBe(true);
     expect(el.querySelector('tr[data-totals="SAR"]')).not.toBeNull();
-    const link = el.querySelector('tr[data-account="a2"] a');
+    const link = el.querySelector('tr[data-account="a2"] th a');
     expect(link?.getAttribute('href')).toBe('/xrm/billing/accounts/a2/statement');
+  });
+
+  it('opens the invoices behind an amount', () => {
+    const { el } = create();
+    const link = el.querySelectorAll('tr[data-account="a2"] td.num')[1].querySelector('a');
+    const address = new URL(link!.getAttribute('href')!, 'http://x');
+    expect(address.pathname).toBe('/xrm/entity/invoice/list');
+    expect(JSON.parse(address.searchParams.get('filters')!)).toEqual([
+      { field: 'account_ref', operator: 'eq', value: 'a2' },
+      { field: 'due_date', operator: 'between', value: '2026-10-01', valueTo: '2026-10-30' },
+      { field: 'open_total', operator: 'gt', value: 0 },
+    ]);
+  });
+
+  it('puts every day past due into exactly one group', () => {
+    const due = (bucket: Parameters<typeof invoicesBehind>[2]) => JSON.parse(invoicesBehind('2026-10-31', null, bucket))[0];
+    expect(due('current')).toMatchObject({ operator: 'after', value: '2026-10-31' });
+    expect(due('days_31_60')).toMatchObject({ value: '2026-09-01', valueTo: '2026-09-30' });
+    expect(due('days_61_90')).toMatchObject({ value: '2026-08-02', valueTo: '2026-08-31' });
+    expect(due('over_90')).toMatchObject({ operator: 'before', value: '2026-08-01' });
+  });
+
+  it('says so when nothing is owed', () => {
+    expect(create([]).el.textContent).toContain('billingAgeing.empty');
   });
 });

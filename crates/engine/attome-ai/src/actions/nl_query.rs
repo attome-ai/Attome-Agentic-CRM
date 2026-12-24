@@ -295,17 +295,11 @@ fn ops_for(shape: Shape) -> &'static [&'static str] {
 }
 
 /// A13-T5: whether `value` is a dynamic date value (`@today`,
-/// `@this_month`, `@last_n_days(n)`), which a query expands when it runs.
+/// `@this_month`, `@last_n_days(n)`, `@next_n_days(n)`), which a query expands
+/// when it runs.
 fn is_dynamic_date(value: &str) -> bool {
     matches!(value, "@today" | "@this_month")
-        || value
-            .strip_prefix("@last_n_days(")
-            .and_then(|rest| rest.strip_suffix(')'))
-            .is_some_and(|n| {
-                n.trim()
-                    .parse::<u32>()
-                    .is_ok_and(|n| (1..=3660).contains(&n))
-            })
+        || attome_core::filter::dynamic_days(value).is_some_and(|(_, days)| days.is_some())
 }
 
 /// Whether `value` is a valid single value of a field shaped `shape`.

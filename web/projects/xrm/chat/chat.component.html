@@ -1,0 +1,161 @@
+<div class="page-stack">
+  <base-page-header [heading]="'chat.title' | translate">
+    <button type="button" class="btn-primary" data-testid="chat-new" (click)="askToStart()">
+      <i class="las la-plus" aria-hidden="true"></i>{{ 'chat.new' | translate }}
+    </button>
+  </base-page-header>
+
+  <div class="panes" [attr.data-open]="selected() ? '' : null">
+    <section [attr.aria-label]="'chat.conversations' | translate">
+      @if (listError(); as message) {
+        <base-message kind="error" [text]="message" data-testid="chat-list-error" (retry)="loadChannels()" />
+      } @else if (!loaded()) {
+        <base-message kind="loading" />
+      } @else if (channels().length) {
+        <ul class="pick-list pane-body">
+          @for (c of channels(); track c.id) {
+            <li>
+              <button type="button" data-testid="chat-channel" [attr.aria-current]="c.id === selectedId() ? 'true' : null" (click)="open(c)">
+                <span class="chat-line">
+                  <span dir="auto">{{ channelName(c) }}</span>
+                  @if (c.unread) { <span class="count" [attr.aria-label]="'chat.unread' | translate: { count: c.unread }">{{ c.unread }}</span> }
+                </span>
+                @if (c.last_message_at) { <span class="row-note">{{ c.last_message_at | ago }}</span> }
+              </button>
+            </li>
+          }
+        </ul>
+      } @else {
+        <base-message kind="empty" icon="las la-comments" [heading]="'chat.noChannels' | translate" [text]="'chat.noChannelsText' | translate" data-testid="chat-no-channels" />
+      }
+    </section>
+
+    <section [attr.aria-label]="'chat.messages' | translate">
+      @if (selected(); as channel) {
+        <header class="pane-head">
+          <button type="button" class="icon-btn chat-back" [attr.aria-label]="'chat.back' | translate" (click)="close()">
+            <i class="las la-arrow-left flip-rtl" aria-hidden="true"></i>
+          </button>
+          <h2 dir="auto">{{ channelName(channel) }}</h2>
+          <span class="btn-row-inline">
+            @if (channel.kind === 'record') {
+              <a class="btn btn-sm" [routerLink]="['/xrm/entity', channel.entity_name, 'form']" [queryParams]="{ id: channel.record_id }">{{ 'chat.openRecord' | translate }}</a>
+            }
+            @if (channel.kind !== 'direct') {
+              <button type="button" class="btn btn-sm" data-testid="chat-people" (click)="startError.set(null); showPeople.set(true)">
+                <i class="las la-user-friends" aria-hidden="true"></i>{{ 'chat.people' | translate: { count: channel.members.length } }}
+              </button>
+            }
+          </span>
+        </header>
+        <div #list class="pane-body" tabindex="0" role="log" [attr.aria-label]="channelName(channel)">
+          @if (messages(); as all) {
+            @if (all.length) {
+              <ol class="chat-messages" data-testid="chat-messages">
+                @for (m of all; track m.id) {
+                  <li data-testid="chat-message">
+                    <div class="chat-meta">
+                      <xrm-record-name [id]="m.author_id" avatar />
+                      <time class="row-note" [attr.datetime]="m.created_at">{{ m.created_at | moment }}</time>
+                    </div>
+                    @if (m.deleted) {
+                      <p class="chat-body muted">{{ 'chat.deleted' | translate }}</p>
+                    } @else {
+                      <p class="chat-body" dir="auto">@for (part of parts(m.body); track $index) {@if (typeof part === 'string') {<span>{{ part }}</span>} @else if (part.kind === 'record') {<span class="chip" data-testid="chat-record-card"><i class="las la-link" aria-hidden="true"></i><xrm-record-name [entity]="part.entity" [id]="part.id" link /></span>} @else {<strong><xrm-record-name [entity]="part.kind === 'team' ? 'team' : colleague" [id]="part.id" /></strong>}}</p>
+                      @if (m.file_id || channel.kind === 'record') {
+                        <p class="chat-more">
+                          @if (m.file_id) {
+                            <span class="chip" data-testid="chat-file"><i class="las la-paperclip" aria-hidden="true"></i><xrm-record-name entity="attome_document" [id]="m.file_id" link /></span>
+                          }
+                          @if (channel.kind === 'record') {
+                            <button type="button" class="btn-link" data-testid="chat-save" (click)="saveToRecord(channel, m)">{{ 'chat.saveToRecord' | translate }}</button>
+                          }
+                        </p>
+                      }
+                    }
+                  </li>
+                }
+              </ol>
+            } @else {
+              <base-message kind="empty" icon="las la-comment" [heading]="'chat.noMessages' | translate" [text]="'chat.noMessagesText' | translate" />
+            }
+          } @else {
+            <base-message kind="loading" />
+          }
+        </div>
+        <form class="pane-foot field-stack" (submit)="send($event)">
+          @if (error(); as message) {
+            <p class="notice" data-tone="danger" role="alert" data-testid="chat-error"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+          } @else if (notice(); as message) {
+            <p class="notice" data-tone="good" role="status" data-testid="chat-notice"><i class="las la-check-circle" aria-hidden="true"></i>{{ message }}</p>
+          }
+          <div class="chat-compose">
+            <textarea #box rows="2" data-testid="chat-draft" [maxLength]="maxBody" [value]="draft()" [placeholder]="'chat.composePlaceholder' | translate"
+                      [attr.aria-label]="'chat.compose' | translate" (input)="draft.set($any($event.target).value)" (keydown.enter)="onEnter($any($event), box)"></textarea>
+            <button type="submit" class="btn-primary" data-testid="chat-send" [disabled]="sending() || !draft().trim()">{{ 'chat.send' | translate }}</button>
+          </div>
+          <base-mention-picker [target]="box" [search]="search" [written]="written" />
+        </form>
+      } @else {
+        <base-message kind="empty" icon="las la-comments" [heading]="'chat.pick' | translate" [text]="'chat.pickText' | translate" />
+      }
+    </section>
+  </div>
+</div>
+
+<base-modal [open]="starting()" [heading]="'chat.new' | translate" testId="chat-start" (closed)="starting.set(false)">
+  <div class="field-stack">
+    <div class="seg" role="group" [attr.aria-label]="'chat.with' | translate">
+      <button type="button" [attr.aria-pressed]="!group()" (click)="group.set(false)">{{ 'chat.onePerson' | translate }}</button>
+      <button type="button" data-testid="chat-start-group" [attr.aria-pressed]="group()" (click)="group.set(true)">{{ 'chat.newGroup' | translate }}</button>
+    </div>
+    @if (startError(); as message) {
+      <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+    }
+    @if (group()) {
+      <label class="field">
+        <span>{{ 'chat.groupName' | translate }}</span>
+        <input type="text" data-testid="chat-new-name" [value]="newName()" (input)="newName.set($any($event.target).value)" />
+      </label>
+      <div class="field">
+        <span>{{ 'chat.members' | translate }}</span>
+        <xrm-people-picker [(ids)]="newMembers" [label]="'chat.members' | translate" />
+      </div>
+    } @else {
+      <label class="field">
+        <span>{{ 'chat.withWhom' | translate }}</span>
+        <xrm-record-picker [(value)]="person" required testId="chat-new-person" />
+      </label>
+    }
+  </div>
+  <ng-container modalActions>
+    <button type="button" class="btn" (click)="starting.set(false)">{{ 'work.keep' | translate }}</button>
+    <button type="button" class="btn-primary" data-testid="chat-start-confirm" [disabled]="!canStart()" (click)="start()">{{ 'chat.start' | translate }}</button>
+  </ng-container>
+</base-modal>
+
+@if (selected(); as channel) {
+  <base-modal [open]="showPeople()" [heading]="'chat.members' | translate" (closed)="showPeople.set(false)">
+    <div class="field-stack">
+      @if (startError(); as message) {
+        <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+      }
+      <ul class="row-list">
+        @for (id of channel.members; track id) {
+          <li>
+            <span class="row-text"><xrm-record-name [id]="id" avatar /></span>
+            @if (id === me) {
+              <button type="button" class="btn btn-sm" (click)="removeMember(channel, id)">{{ 'chat.leave' | translate }}</button>
+            } @else if (channel.role === 'owner') {
+              <button type="button" class="btn btn-sm" (click)="removeMember(channel, id)">{{ 'chat.takeOut' | translate }}</button>
+            }
+          </li>
+        }
+      </ul>
+      <div class="field">
+        <span>{{ 'chat.addPerson' | translate }}</span>
+        <xrm-record-picker [(value)]="adding" required [label]="'chat.addPerson' | translate" testId="chat-add-person" (chosen)="addMember(channel, $event?.value)" />
+      </div>
+    </div>
+  </base-modal>
+}

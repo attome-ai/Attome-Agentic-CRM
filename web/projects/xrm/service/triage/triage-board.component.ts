@@ -1,64 +1,67 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { ApiError, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { AgoPipe, ApiError, LangService, TranslatePipe } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
+import { MenuComponent, MessageComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
+import { entityFormRoute } from '@attome/xrm/core/entity/data';
+import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
+import { Observable } from 'rxjs';
 
 import {
-  ConversionMapOption,
-  ServiceAdminService,
-  TRIAGE_STATUSES,
-  TriageItem,
-  triageColumns,
+  ConversionMapOption, ConvertedRecord, ServiceAdminService, TRIAGE_STATUSES, TriageItem, triageColumns,
 } from '../services/service-admin.service';
 
 /**
- * G2-T4: the triage board. Work requests in columns by status (new,
- * triaged, converted, rejected); a new request can be accepted (moved to
- * triaged) or rejected, and a new or triaged one converted with a
- * conversion map (G2-T3). Status changes go through the generic record API
- * against the request's version, so a request someone else changed first
- * answers a conflict and the board reloads.
+ * G2-T4: triage. Requests stand in columns by status; a new one is accepted
+ * or rejected, and a new or accepted one is converted with a conversion map
+ * (G2-T3) into the record the work happens on. A status is written against
+ * the request's version, so one that somebody else changed first answers a
+ * conflict and the board loads again.
  */
 @Component({
   selector: 'attome-service-triage-board',
   standalone: true,
-  imports: [TranslatePipe],
+  imports: [AgoPipe, MenuComponent, MessageComponent, PageHeaderComponent, RouterLink, ShippedNamePipe, StatusComponent, TranslatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  styleUrls: ['../../styles/admin-page.css', './triage-board.component.css'],
   templateUrl: './triage-board.component.html',
 })
-export class TriageBoardComponent implements OnInit {
+export class TriageBoardComponent {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(ServiceAdminService);
+  private readonly dialog = inject(DialogService);
 
   readonly statuses = TRIAGE_STATUSES;
-  readonly items = signal<TriageItem[]>([]);
+  /** `null` until they were fetched once. */
+  readonly items = signal<TriageItem[] | null>(null);
   readonly maps = signal<ConversionMapOption[]>([]);
-  readonly loading = signal(true);
-  readonly error = signal<string | null>(null);
+  readonly loading = signal(false);
+  readonly error = signal('');
+  readonly refused = signal('');
+  /** What the last conversion made. */
+  readonly made = signal<ConvertedRecord[] | null>(null);
   /** The request an action is running for. */
   readonly busy = signal<string | null>(null);
-  /** The map chosen per request, for converting. */
-  readonly chosenMap = signal<Record<string, string>>({});
 
-  readonly columns = computed(() => triageColumns(this.items()));
+  readonly columns = computed(() => triageColumns(this.items() ?? []));
+  protected readonly request = entityFormRoute('service_work_request');
+  protected readonly formOf = entityFormRoute;
 
-  ngOnInit(): void {
+  constructor() {
     this.reload();
-    this.svc.listConversionMaps().subscribe({
-      next: maps => this.maps.set(maps),
-      // A deployment without conversion maps still triages.
-      error: () => this.maps.set([]),
-    });
+    // A deployment without conversion maps still triages.
+    this.svc.listConversionMaps().subscribe({ next: maps => this.maps.set(maps), error: () => this.maps.set([]) });
   }
 
   reload(): void {
     this.loading.set(true);
+    this.error.set('');
     this.svc.listWorkRequests().subscribe({
       next: items => {
         this.items.set(items);
         this.loading.set(false);
-        this.error.set(null);
       },
       error: (e: ApiError) => {
-        this.error.set(e.message);
+        this.error.set(this.lang.errorText(e));
         this.loading.set(false);
       },
     });
@@ -68,42 +71,43 @@ export class TriageBoardComponent implements OnInit {
     return item.status === 'new';
   }
 
-  canReject(item: TriageItem): boolean {
+  /** Whether the request still waits for a decision. */
+  waits(item: TriageItem): boolean {
     return item.status === 'new' || item.status === 'triaged';
-  }
-
-  canConvert(item: TriageItem): boolean {
-    return (item.status === 'new' || item.status === 'triaged') && this.maps().length > 0;
-  }
-
-  chooseMap(item: TriageItem, mapId: string): void {
-    this.chosenMap.update(chosen => ({ ...chosen, [item.id]: mapId }));
   }
 
   accept(item: TriageItem): void {
     this.run(item, this.svc.setWorkRequestStatus(item, 'triaged'));
   }
 
-  reject(item: TriageItem): void {
-    this.run(item, this.svc.setWorkRequestStatus(item, 'rejected'));
+  async reject(item: TriageItem): Promise<void> {
+    const sure = await this.dialog.confirm({
+      title: this.lang.translate('serviceTriage.rejectAsk', { title: item.title }),
+      message: this.lang.translate('serviceTriage.rejectText'),
+      confirmText: this.lang.translate('serviceTriage.reject'),
+      cancelText: this.lang.translate('work.keep'),
+      variant: 'danger',
+    });
+    if (sure) this.run(item, this.svc.setWorkRequestStatus(item, 'rejected'));
   }
 
-  convert(item: TriageItem): void {
-    const mapId = this.chosenMap()[item.id] ?? this.maps()[0]?.id;
-    if (!mapId) return;
-    this.run(item, this.svc.convertWorkRequest(item.id, mapId));
+  convert(item: TriageItem, map: ConversionMapOption): void {
+    this.run(item, this.svc.convertWorkRequest(item.id, map.id), made => this.made.set(made));
   }
 
-  private run(item: TriageItem, action: ReturnType<ServiceAdminService['convertWorkRequest']>): void {
+  private run<T>(item: TriageItem, action: Observable<T>, done?: (answer: T) => void): void {
     this.busy.set(item.id);
+    this.refused.set('');
+    this.made.set(null);
     action.subscribe({
-      next: () => {
+      next: answer => {
         this.busy.set(null);
+        done?.(answer);
         this.reload();
       },
       error: (e: ApiError) => {
         this.busy.set(null);
-        this.error.set(e.message);
+        this.refused.set(this.lang.errorText(e));
         this.reload();
       },
     });

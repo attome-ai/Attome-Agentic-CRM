@@ -529,6 +529,49 @@ async fn list_custodians(
     )))
 }
 
+/// A legal hold notice, as the person it was sent to reads it.
+#[derive(Serialize, sqlx::FromRow, ToSchema)]
+struct LegalHoldNotice {
+    matter_reference: String,
+    notified_at: DateTime<Utc>,
+    acknowledged_at: Option<DateTime<Utc>>,
+    released_at: Option<DateTime<Utc>>,
+}
+
+/// Read a legal hold notice
+///
+/// What the signed-in custodian must keep, when they were told and whether they acknowledged it. Only
+/// a custodian of the hold reads it.
+#[utoipa::path(
+    get,
+    path = "/api/v1/legal-holds/{id}",
+    tag = "compliance",
+    params(("id" = Uuid, Path, description = "The hold")),
+    responses(
+        (status = 200, description = "The notice", body = LegalHoldNotice),
+        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
+        (status = 404, description = "The caller is not a custodian of this hold", body = ErrorResponse),
+    ),
+    security(("session_cookie" = []), ("api_key" = [])),
+)]
+async fn read_notice(
+    State(state): State<EngineState>,
+    ctx: Authorized<SelfService>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<LegalHoldNotice>, AppError> {
+    let notice: Option<LegalHoldNotice> = sqlx::query_as(
+        "SELECT h.matter_reference, c.notified_at, c.acknowledged_at, h.released_at \
+           FROM legal_hold_custodian c JOIN legal_hold h ON h.id = c.hold_ref \
+          WHERE c.hold_ref = $1 AND c.user_ref = $2 AND h.is_deleted = false",
+    )
+    .bind(id)
+    .bind(ctx.user_id)
+    .fetch_optional(&state.base.db)
+    .await
+    .map_err(AppError::internal)?;
+    notice.map(Json).ok_or(AppError::NotFound)
+}
+
 /// Acknowledge a legal hold notice
 ///
 /// R4-T1: the signed-in custodian confirms they received the notice. Only a
@@ -600,6 +643,7 @@ pub fn routes() -> Router<EngineState> {
             "/api/v1/admin/legal-holds/{id}/custodians",
             get(list_custodians).post(add_custodians),
         )
+        .route("/api/v1/legal-holds/{id}", get(read_notice))
         .route(
             "/api/v1/legal-holds/{id}/acknowledge",
             post(acknowledge_hold),
@@ -617,6 +661,7 @@ pub fn routes() -> Router<EngineState> {
     release_hold,
     add_custodians,
     list_custodians,
+    read_notice,
     acknowledge_hold
 ))]
 struct ApiDocFragment;

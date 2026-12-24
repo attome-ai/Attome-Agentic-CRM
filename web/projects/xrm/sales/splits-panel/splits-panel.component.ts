@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import { forkJoin } from 'rxjs';
 import { SalesApiService } from '../sales-api.service';
 import { PickOption, SalesTeamApiService, SplitRow, SplitType, TeamMember } from '../team-api';
@@ -48,7 +49,7 @@ export function unbalancedTypes(rows: readonly SplitRow[], types: readonly Split
   selector: 'xrm-sales-splits-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [MessageComponent, TranslatePipe],
   templateUrl: './splits-panel.component.html',
   styleUrl: './splits-panel.component.css',
 })

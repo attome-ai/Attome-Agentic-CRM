@@ -1,5 +1,4 @@
 import { EntityRouteRegistry } from '@attome/xrm/core/entity';
-import { ProjectListComponent } from './list/project-list/project-list.component';
 import { ProjectWorkItemFormComponent } from './work-item/form/work-item-form/work-item-form.component';
 import { ProjectDeliverableFormComponent } from './deliverable/form/deliverable-form/deliverable-form.component';
 import { ProjectIssueFormComponent } from './issue/form/issue-form/issue-form.component';
@@ -19,25 +18,10 @@ import { ProjectMeetingFormComponent } from './forms/project-meeting-form/projec
 import { ProjectLessonFormComponent } from './forms/project-lesson-form/project-lesson-form.component';
 import { ProjectFormComponent } from './forms/project-form/project-form.component';
 
-// 'attome_project' -> a bespoke list: opening a row goes to the tabbed
-// Project detail page (`/xrm/admin/project/console/:id`, `@attome/xrm/project`)
-// — see ProjectListComponent's doc comment. It also has its own form
-// (SYSTEM-CHANGES.md Topic 14: every entity has one), a bundle scaffold to be
-// designed by hand (D-773). Every other Project Management entity below gets its own
-// dedicated form, including `project_team` (previously left on the
-// generic dispatcher as a thin project<->team join with "nothing bespoke to
-// show" — that reasoning is superseded by the platform-wide move to
-// hand-coded forms for every built-in xrm/base entity, so it's registered
-// below too). `project_communication` was retired in favor of the
-// platform-wide `communication` entity, owned by a different module.
-//
 // Called from `EntityRouteRegistry.ensureLoaded`'s lazy `import()`, not
 // eagerly — see that class's doc comment for why (260KB lazy-chunk cap).
 export function registerProjectEntityForms(registry: EntityRouteRegistry): void {
-  registry.register('attome_project', {
-    listComponent: ProjectListComponent,
-    formComponent: ProjectFormComponent,
-  });
+  registry.register('attome_project', { formComponent: ProjectFormComponent });
   registry.register('project_work_item', { formComponent: ProjectWorkItemFormComponent });
   registry.register('project_deliverable', { formComponent: ProjectDeliverableFormComponent });
   registry.register('project_issue', { formComponent: ProjectIssueFormComponent });

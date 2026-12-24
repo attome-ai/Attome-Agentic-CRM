@@ -1,32 +1,20 @@
-import {
-  ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked,
-} from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
-import { SdkService, LangService, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { ApiError, LangService, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
 import type { ApiComponents } from '@attome/base';
-import { entityFormRoute } from '@attome/xrm/core/entity/data';
+import { MessageComponent } from '@attome/base/ui';
+import type { RelationshipSchema } from '@attome/xrm';
+import { EntityService, FieldNamePipe } from '@attome/xrm/core/entity/data';
+import { actionAllowed } from '@attome/xrm/core/entity/kit';
+import { AnyRecordPickerComponent, RecordRef } from '@attome/xrm/core/entity/pickers';
+import { EntityNames, RecordNameComponent, RecordNames } from '@attome/xrm/core/shipped-names';
+import { RelatedLinksComponent } from './related-links.component';
 
 /** `POST /api/v1/graph/traverse`'s wire shapes, straight from the generated
  * contract — M38 Phase 1's bounded, permission-per-hop traversal. */
 export type TraverseRequest = ApiComponents['schemas']['TraverseRequest'];
 export type TraverseResponse = ApiComponents['schemas']['TraverseResponse'];
 export type GraphEdge = ApiComponents['schemas']['GraphEdge'];
-export type GraphDirection = ApiComponents['schemas']['Direction'];
-// `GraphNode` has no standalone `#/components/schemas/GraphNode` entry — it
-// is never used outside `PaginatedResponse<GraphNode>` on the Rust side, so
-// utoipa inlines its shape into the generated `PaginatedResponse_GraphNode`
-// rather than emitting a separate named schema. Derived structurally instead
-// of assumed, so a real schema drift breaks this at compile time.
-export type GraphNode = TraverseResponse['nodes']['items'][number];
-
-/** One edge, resolved for display: does the caller's own current record sit
- * on the `from` or `to` side, and where does the "explore this node" click
- * lead. */
-interface DisplayEdge extends GraphEdge {
-  key: string;
-}
 
 /** A7-T5: `POST /api/v1/graph/paths`'s answer. */
 export interface PathsResponse {
@@ -34,13 +22,49 @@ export interface PathsResponse {
   truncated: boolean;
 }
 
-/** One node of the diagram's ring around the record. */
-export interface RingNode {
+/** One record of the drawing's ring round this one. */
+export interface RingNode extends RecordRef {
   key: string;
-  node: { entity: string; id: string };
-  label: string;
   x: number;
   y: number;
+}
+
+/** One record connected to this one, and the fields that connect them. */
+export interface Connected {
+  id: string;
+  /** Each field with the record type it is on. */
+  through: { entity: string; field: string }[];
+}
+
+/** The connected records of one type. */
+export interface ConnectedGroup {
+  entity: string;
+  records: Connected[];
+}
+
+/** `"lookup:owner_id"`: where a connection comes from, and the field or relationship it is. */
+function edgeParts(type: string): { source: string; name: string } {
+  const at = type.indexOf(':');
+  return at === -1 ? { source: '', name: type } : { source: type.slice(0, at), name: type.slice(at + 1) };
+}
+
+/** The records directly connected to `start`, by type; the relationships in `apart` are shown by themselves. Pure. */
+export function connectedTo(edges: readonly GraphEdge[], start: RecordRef, apart: ReadonlySet<string> = new Set()): ConnectedGroup[] {
+  const groups = new Map<string, Map<string, Connected>>();
+  for (const edge of edges) {
+    const { source, name } = edgeParts(edge.edge_type);
+    if (source === 'relationship' && apart.has(name)) continue;
+    const from = edge.from_entity === start.entity && edge.from_id === start.id;
+    const to = edge.to_entity === start.entity && edge.to_id === start.id;
+    if (from === to) continue;
+    const other = from ? { entity: edge.to_entity, id: edge.to_id } : { entity: edge.from_entity, id: edge.from_id };
+    const group = groups.get(other.entity) ?? new Map<string, Connected>();
+    const record = group.get(other.id) ?? { id: other.id, through: [] };
+    record.through.push({ entity: edge.from_entity, field: name });
+    group.set(other.id, record);
+    groups.set(other.entity, group);
+  }
+  return [...groups].map(([entity, records]) => ({ entity, records: [...records.values()] }));
 }
 
 /** `n` points evenly round a circle of `radius` at (`cx`, `cy`), the first at the top. Pure. */
@@ -51,192 +75,139 @@ export function ringLayout(n: number, radius: number, cx: number, cy: number): {
   });
 }
 
-/** A path as the entities it passes and the field it crosses each time, from `start`. Pure. */
-export function pathSteps(path: GraphEdge[], start: { entity: string; id: string }): { entity: string; via: string | null }[] {
-  const steps: { entity: string; via: string | null }[] = [{ entity: start.entity, via: null }];
-  let here = start;
-  for (const e of path) {
-    const forward = e.from_entity === here.entity && e.from_id === here.id;
-    const next = forward ? { entity: e.to_entity, id: e.to_id } : { entity: e.from_entity, id: e.from_id };
-    const field = e.edge_type.includes(':') ? e.edge_type.slice(e.edge_type.indexOf(':') + 1) : e.edge_type;
-    steps[steps.length - 1].via = field;
-    steps.push({ entity: next.entity, via: null });
-    here = next;
+/** One record of a path, and the field that leads on to the next one. */
+export interface PathStep extends RecordRef {
+  via: { entity: string; field: string } | null;
+}
+
+/** A path as the records it passes and the field it crosses each time, from `start`. Pure. */
+export function pathSteps(path: readonly GraphEdge[], start: RecordRef): PathStep[] {
+  const steps: PathStep[] = [{ ...start, via: null }];
+  for (const edge of path) {
+    const here = steps[steps.length - 1];
+    const forward = edge.from_entity === here.entity && edge.from_id === here.id;
+    here.via = { entity: edge.from_entity, field: edgeParts(edge.edge_type).name };
+    steps.push(forward ? { entity: edge.to_entity, id: edge.to_id, via: null } : { entity: edge.from_entity, id: edge.from_id, via: null });
   }
   return steps;
 }
 
-/** The most records the diagram's ring shows. */
+/** The most records the drawing shows round this one. */
 export const RING_MAX = 12;
+/** The most connections one look brings. */
+const LIMIT = 200;
 
 /**
- * The relationship explorer panel (M38 Phase 1's Angular checklist item) —
- * an entity-form tab that calls the traversal endpoint and lists what it
- * found, letting a user jump to any connected record.
+ * What a record is connected to: its many-to-many links, which are changed
+ * here, and every record that points to it or that it points to, by type. The
+ * same as a drawing, and how it is connected to another record.
  *
- * **Nothing here re-decides visibility.** Every node and edge rendered here
- * already passed the backend's permission-per-hop check
- * (`attome_search::graph::walk`) — this component has no notion of "hidden" at
- * all, because a hidden node is never in the response to begin with. That is
- * the property the backend's hidden-intermediate-node test pins, and this
- * panel inherits it for free by never second-guessing what the API returned.
+ * Nothing here decides what may be seen: the server leaves out every record
+ * this person may not read (`attome_search::graph`).
  */
 @Component({
   selector: 'xrm-relationship-explorer',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, FormsModule, TranslatePipe],
-  styleUrls: ['./relationship-explorer.component.css'],
+  imports: [AnyRecordPickerComponent, FieldNamePipe, MessageComponent, RecordNameComponent, RelatedLinksComponent, RouterLink, TranslatePipe],
+  styleUrl: './relationship-explorer.component.css',
   templateUrl: './relationship-explorer.component.html',
 })
 export class RelationshipExplorerComponent {
+  private readonly sdk = inject(SdkService);
+  private readonly lang = inject(LangService);
+  private readonly entities = inject(EntityService);
+  private readonly names = inject(RecordNames);
+  protected readonly types = inject(EntityNames);
+  protected readonly format = inject(LocalFormat);
+
   readonly entityName = input.required<string>();
   readonly recordId = input.required<string>();
 
-  private readonly sdk = inject(SdkService);
-  private readonly router = inject(Router);
-  private readonly lang = inject(LangService);
+  /** The drawing's square and its middle. */
+  protected readonly size = 420;
+  protected readonly center = 210;
 
-  /** A7-T5: the diagram's square size and centre. */
-  readonly size = 360;
-  readonly center = 180;
-  /** A7-T5: the other record of the path search. */
-  readonly targetEntity = signal('');
-  readonly targetId = signal('');
+  readonly view = signal<'list' | 'drawing'>('list');
+  readonly found = signal<TraverseResponse | null>(null);
+  readonly error = signal('');
+  readonly relationships = signal<readonly RelationshipSchema[]>([]);
+  protected readonly editable = signal(false);
+
+  readonly target = signal<RecordRef | null>(null);
   readonly paths = signal<PathsResponse | null>(null);
-  readonly pathsLoading = signal(false);
+  readonly searching = signal(false);
+  readonly pathError = signal('');
 
-  readonly direction = signal<GraphDirection>('both');
-  readonly maxDepth = signal(2);
-
-  readonly loading = signal(false);
-  readonly errorMessage = signal<string | null>(null);
-  readonly response = signal<TraverseResponse | null>(null);
-
-  readonly nodeCount = computed(() => this.response()?.nodes.total ?? 0);
-  readonly truncated = computed(() => this.response()?.truncated ?? false);
-
-  /** Edges grouped under a stable key for `@for`'s `track`. */
-  readonly edges = computed<DisplayEdge[]>(() => {
-    const res = this.response();
-    if (!res) return [];
-    return res.edges.map((e, i) => ({ ...e, key: `${e.edge_type}:${e.from_id}:${e.to_id}:${i}` }));
+  private readonly start = computed((): RecordRef => ({ entity: this.entityName(), id: this.recordId() }));
+  readonly groups = computed(() => connectedTo(this.found()?.edges ?? [], this.start(), new Set(this.relationships().map(one => one.name))));
+  readonly ring = computed((): RingNode[] => {
+    const all = connectedTo(this.found()?.edges ?? [], this.start()).flatMap(group => group.records.map(({ id }) => ({ entity: group.entity, id })));
+    const points = ringLayout(Math.min(all.length, RING_MAX), 150, this.center, this.center);
+    return points.map((point, i) => ({ ...all[i], ...point, key: `${all[i].entity}:${all[i].id}` }));
   });
-
-  /** A7-T5: the records the record links to directly, round it. */
-  readonly ring = computed<RingNode[]>(() => {
-    const seen = new Map<string, { node: { entity: string; id: string }; label: string }>();
-    for (const e of this.edges()) {
-      const touches = (e.from_entity === this.entityName() && e.from_id === this.recordId())
-        || (e.to_entity === this.entityName() && e.to_id === this.recordId());
-      if (!touches) continue;
-      const node = this.otherNode(e);
-      const key = `${node.entity}:${node.id}`;
-      if (!seen.has(key)) seen.set(key, { node, label: this.edgeFieldLabel(e.edge_type) });
-    }
-    const list = [...seen.entries()].slice(0, RING_MAX);
-    const points = ringLayout(list.length, 130, this.center, this.center);
-    return list.map(([key, v], i) => ({ key, node: v.node, label: v.label, x: points[i].x, y: points[i].y }));
+  /** How many connected records the drawing leaves out. */
+  protected readonly left = computed(() => {
+    const all = connectedTo(this.found()?.edges ?? [], this.start()).reduce((sum, group) => sum + group.records.length, 0);
+    return Math.max(all - RING_MAX, 0);
   });
 
   constructor() {
     effect(() => {
-      const entity = this.entityName();
-      const id = this.recordId();
+      this.start();
       untracked(() => {
-        if (entity && id) this.explore();
+        this.found.set(null);
+        this.paths.set(null);
+        this.target.set(null);
+        this.load();
       });
     });
-  }
-
-  explore(): void {
-    const entity = this.entityName();
-    const id = this.recordId();
-    if (!entity || !id) return;
-
-    this.loading.set(true);
-    this.errorMessage.set(null);
-
-    const body: TraverseRequest = {
-      start: { entity, id },
-      direction: this.direction(),
-      max_depth: this.maxDepth(),
-      limit: 100,
-    };
-
-    this.sdk.post<TraverseResponse>('/api/v1/graph/traverse', { body: body }).subscribe({
-      next: (res) => {
-        this.response.set(res);
-        this.loading.set(false);
-      },
-      error: (err) => {
-        this.response.set(null);
-        this.loading.set(false);
-        this.errorMessage.set(err?.message || this.lang.translate('relationshipExplorer.failed'));
-      },
+    effect(onCleanup => {
+      const asked = this.entities.getSchema(this.entityName()).subscribe({
+        next: schema => {
+          this.relationships.set(schema.relationships ?? []);
+          this.editable.set(actionAllowed(schema.allowed_actions, 'update'));
+        },
+        error: () => this.relationships.set([]),
+      });
+      onCleanup(() => asked.unsubscribe());
     });
   }
 
-  /** Whether the current record is the `from` side of this edge (its `to`
-   * side is the "other" node to navigate to) — an edge can point either way
-   * relative to the record whose panel this is. */
-  isOutgoingFromCurrent(edge: GraphEdge): boolean {
-    return edge.from_entity === this.entityName() && edge.from_id === this.recordId();
-  }
-
-  otherNode(edge: GraphEdge): { entity: string; id: string } {
-    return this.isOutgoingFromCurrent(edge)
-      ? { entity: edge.to_entity, id: edge.to_id }
-      : { entity: edge.from_entity, id: edge.from_id };
-  }
-
-  openNode(node: { entity: string; id: string }): void {
-    this.router.navigate(entityFormRoute(node.entity), { queryParams: { id: node.id } });
-  }
-
-  /** `"lookup:owner_id"` → `"owner_id"`; `"relationship:reports_to"` →
-   * `"reports_to"`; `"hierarchy:parent_account_id"` → `"parent_account_id"`
-   * — the label a user reads, with the source kept as a separate badge. */
-  edgeFieldLabel(edgeType: string): string {
-    const i = edgeType.indexOf(':');
-    return i === -1 ? edgeType : edgeType.slice(i + 1);
-  }
-
-  value(event: Event): string {
-    return (event.target as HTMLInputElement).value;
-  }
-
-  /** A7-T5: how this record connects to the target record. */
-  findPaths(): void {
-    const entity = this.targetEntity().trim();
-    const id = this.targetId().trim();
-    if (!entity || !id) return;
-    this.pathsLoading.set(true);
-    this.sdk.post<PathsResponse>(
-      '/api/v1/graph/paths',
-      { body: {
-      from: { entity: this.entityName(), id: this.recordId() },
-      to: { entity, id },
-    } },
-    ).subscribe({
-      next: (res) => {
-        this.paths.set(res);
-        this.pathsLoading.set(false);
-      },
-      error: (err) => {
-        this.paths.set(null);
-        this.pathsLoading.set(false);
-        this.errorMessage.set(err?.message || this.lang.translate('relationshipExplorer.failed'));
-      },
+  load(): void {
+    this.error.set('');
+    const body: TraverseRequest = { start: this.start(), direction: 'both', max_depth: 1, limit: LIMIT };
+    this.sdk.post<TraverseResponse>('/api/v1/graph/traverse', { body }).subscribe({
+      next: found => this.found.set(found),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
-  pathSteps(path: GraphEdge[]): { entity: string; via: string | null }[] {
-    return pathSteps(path, { entity: this.entityName(), id: this.recordId() });
+  /** Two lines of a circle: what the record is called, and its type under it. */
+  protected nameOf(ref: RecordRef): string {
+    const name = this.names.record(ref.entity, ref.id);
+    const text = name === undefined ? '' : name || this.lang.translate(name === null ? 'names.record' : 'names.unnamed');
+    return text.length > 18 ? `${text.slice(0, 17)}\u2026` : text;
   }
 
-  edgeSourceLabel(edgeType: string): string {
-    const i = edgeType.indexOf(':');
-    return i === -1 ? edgeType : edgeType.slice(0, i);
+  protected fullName(ref: RecordRef): string {
+    return this.format.list([this.names.record(ref.entity, ref.id) || this.lang.translate('names.record'), this.types.label(ref.entity)]);
+  }
+
+  /** A7-T5: how this record is connected to the chosen one. */
+  findPaths(target: RecordRef | null): void {
+    this.target.set(target);
+    this.paths.set(null);
+    this.pathError.set('');
+    if (!target) return;
+    this.searching.set(true);
+    this.sdk.post<PathsResponse>('/api/v1/graph/paths', { body: { from: this.start(), to: target } }).subscribe({
+      next: found => { this.paths.set(found); this.searching.set(false); },
+      error: (e: ApiError) => { this.pathError.set(this.lang.errorText(e)); this.searching.set(false); },
+    });
+  }
+
+  protected steps(path: GraphEdge[]): PathStep[] {
+    return pathSteps(path, this.start());
   }
 }

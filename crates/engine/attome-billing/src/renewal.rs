@@ -283,7 +283,7 @@ async fn remind(
         body_text: Some(format!(
             "The trial of {name} ends on {trial_end}. Check with the customer before it converts."
         )),
-        route: Some(format!("/xrm/entity/subscription/form?id={subscription}")),
+        route: Some(attome_core::links::record("subscription", subscription)),
         variables: std::collections::HashMap::new(),
         priority: "normal".to_string(),
         escalate_after_minutes: None,

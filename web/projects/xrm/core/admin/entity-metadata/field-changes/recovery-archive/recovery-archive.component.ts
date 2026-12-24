@@ -1,137 +1,114 @@
-import {
-  ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, input, signal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
-import { LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
-import type { ApiError } from '@attome/base';
+import { type ApiError, LangService, TranslatePipe } from '@attome/base';
+import { CellDirective, ComboComponent, type DataColumn, DataTableComponent, RowActionsDirective } from '@attome/base/ui';
 import {
-  ARCHIVE_REASONS, FieldChangeService, structureErrorText,
-  type ArchiveReason, type ArchiveRow, type RestoreCounts,
+  ARCHIVE_REASONS, FieldChangeService, structureErrorText, type ArchiveReason, type ArchiveRow, type RestoreCounts,
 } from '@attome/xrm/core/admin/data';
+import { RecordNameComponent } from '@attome/xrm/core/shipped-names';
 
 /**
- * Solution 7 Phase 2 (design §8.5) — the 30-day recovery archive of one
- * entity: values of deleted fields and values a type change emptied. Lists
- * rows (never the values themselves), one-based; **Restore** puts one value
- * back, **Restore all** every unexpired value of the chosen field (repeat
- * while `remaining > 0`). Restore only fills empty fields and never
- * overwrites; a deleted field must be added again first
- * (`restore_target_missing`).
+ * What a record type's field changes put aside for 30 days: values of deleted
+ * fields and values a change of type emptied. It lists where they belong,
+ * never the values themselves. Restoring fills only empty fields; a deleted
+ * field has to be added again first.
  */
 @Component({
   selector: 'xrm-recovery-archive',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, LocalDatePipe, TranslatePipe],
-  styleUrls: ['../../../../../styles/admin-page.css', './recovery-archive.component.css'],
+  imports: [CellDirective, ComboComponent, DataTableComponent, RecordNameComponent, RowActionsDirective, TranslatePipe],
   templateUrl: './recovery-archive.component.html',
+  host: { class: 'page-stack' },
 })
 export class RecoveryArchiveComponent implements OnInit {
   private readonly svc = inject(FieldChangeService);
   private readonly lang = inject(LangService);
   private readonly destroyRef = inject(DestroyRef);
 
-  /** Entity logical name. */
+  /** The record type's API name. */
   readonly entity = input.required<string>();
-  /** Field names to offer in the filter (archived names of deleted fields may differ). */
-  readonly fieldNames = input<string[]>([]);
-  /** A field to start filtered on. */
-  readonly initialField = input<string>('');
+  /** Its fields now; a deleted field's name can be typed as well. */
+  readonly fields = input<readonly { name: string; label: string }[]>([]);
+  readonly initialField = input('');
 
   readonly reasons = ARCHIVE_REASONS;
-  readonly dateFmt: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' };
   readonly pageSize = 25;
 
-  readonly field = signal('');
+  readonly field = signal<string | null>(null);
   readonly reason = signal<ArchiveReason | ''>('');
   readonly includeRestored = signal(false);
 
-  readonly rows = signal<ArchiveRow[]>([]);
+  readonly rows = signal<ArchiveRow[] | null>(null);
   readonly total = signal(0);
   readonly page = signal(1);
-  readonly loading = signal(true);
   readonly error = signal<string | null>(null);
+  /** Why a restore was refused. */
+  readonly refused = signal<string | null>(null);
   readonly busyId = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
 
-  readonly pages = computed(() => Math.max(1, Math.ceil(this.total() / this.pageSize)));
-  readonly hasPrevious = computed(() => this.page() > 1);
-  readonly hasNext = computed(() => this.page() < this.pages());
-  /** The field "Restore all" acts on: the filter's, trimmed. */
-  readonly restoreAllField = computed(() => this.field().trim());
+  readonly choices = computed(() => this.fields().map(field => ({ value: field.name, label: field.label })));
+  readonly columns = computed<DataColumn<ArchiveRow>[]>(() => [
+    { key: 'record_id', label: this.lang.translate('fieldChange.archive.record') },
+    { key: 'field_logicalname', label: this.lang.translate('fieldChange.archive.field'), value: row => this.fields().find(field => field.name === row.field_logicalname)?.label ?? row.field_logicalname },
+    { key: 'reason', label: this.lang.translate('fieldChange.archive.reason'), value: row => this.lang.translate(`fieldChange.archive.reasons.${row.reason}`) },
+    { key: 'archived_at', label: this.lang.translate('fieldChange.archive.archivedAt'), kind: 'moment' },
+    { key: 'expires_at', label: this.lang.translate('fieldChange.archive.expiresAt'), kind: 'day' },
+  ]);
 
   ngOnInit(): void {
-    this.field.set(this.initialField());
+    this.field.set(this.initialField() || null);
     this.load();
   }
 
+  /** The filter changed: from the first page again. */
   apply(): void {
-    this.page.set(1);
-    this.load();
+    this.load(1);
   }
 
-  previous(): void {
-    if (!this.hasPrevious() || this.loading()) return;
-    this.page.update(p => p - 1);
-    this.load();
-  }
-
-  next(): void {
-    if (!this.hasNext() || this.loading()) return;
-    this.page.update(p => p + 1);
-    this.load();
-  }
-
-  reasonKey(reason: string): string { return `fieldChange.archive.reasons.${reason}`; }
-
-  restoreOne(row: ArchiveRow): void {
-    if (this.busyId()) return;
-    this.busyId.set(row.id);
-    this.notice.set(null);
-    this.error.set(null);
-    this.svc.restoreArchived(row.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: counts => { this.busyId.set(null); this.showCounts(counts, false); this.load(); },
-      error: (err: ApiError) => { this.busyId.set(null); this.error.set(structureErrorText(this.lang, err)); },
-    });
-  }
-
-  restoreAll(): void {
-    const field = this.restoreAllField();
-    if (!field || this.busyId()) return;
-    this.busyId.set('*');
-    this.notice.set(null);
-    this.error.set(null);
-    this.svc.restoreField(this.entity(), field).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: counts => { this.busyId.set(null); this.showCounts(counts, true); this.load(); },
-      error: (err: ApiError) => { this.busyId.set(null); this.error.set(structureErrorText(this.lang, err)); },
-    });
-  }
-
-  private showCounts(counts: RestoreCounts, perField: boolean): void {
-    const text = this.lang.translate('fieldChange.archive.result', {
-      restored: counts.restored,
-      filled: counts.skipped_filled,
-      notConvertible: counts.skipped_not_convertible,
-      missing: counts.missing_records,
-    });
-    const more = perField && counts.remaining > 0
-      ? ' ' + this.lang.translate('fieldChange.archive.remaining', { count: counts.remaining })
-      : '';
-    this.notice.set(text + more);
-  }
-
-  private load(): void {
-    this.loading.set(true);
+  load(page = this.page()): void {
     this.error.set(null);
     this.svc.listArchive({
       entity: this.entity(),
-      field: this.field().trim() || undefined,
+      field: this.field()?.trim() || undefined,
       reason: this.reason() || undefined,
       include_restored: this.includeRestored(),
-    }, this.page(), this.pageSize).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: res => { this.rows.set(res.items); this.total.set(res.total); this.loading.set(false); },
-      error: (err: ApiError) => { this.error.set(structureErrorText(this.lang, err)); this.loading.set(false); },
+    }, page, this.pageSize).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: answer => { this.rows.set(answer.items); this.total.set(answer.total); this.page.set(page); },
+      error: (e: ApiError) => this.error.set(structureErrorText(this.lang, e)),
     });
+  }
+
+  restoreOne(row: ArchiveRow): void {
+    this.restore(row.id, this.svc.restoreArchived(row.id), false);
+  }
+
+  /** Every value of the chosen field, a batch at a time. */
+  restoreAll(): void {
+    const field = this.field()?.trim();
+    if (field) this.restore('*', this.svc.restoreField(this.entity(), field), true);
+  }
+
+  private restore(id: string, call: ReturnType<FieldChangeService['restoreArchived']>, wholeField: boolean): void {
+    if (this.busyId()) return;
+    this.busyId.set(id);
+    this.notice.set(null);
+    this.refused.set(null);
+    call.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: counts => { this.busyId.set(null); this.notice.set(this.inWords(counts, wholeField)); this.load(); },
+      error: (e: ApiError) => { this.busyId.set(null); this.refused.set(structureErrorText(this.lang, e)); },
+    });
+  }
+
+  private inWords(counts: RestoreCounts, wholeField: boolean): string {
+    const t = (key: string, count: number) => this.lang.translate(`fieldChange.archive.${key}`, { count });
+    return [
+      t('restoredCount', counts.restored),
+      counts.skipped_filled ? t('filledCount', counts.skipped_filled) : '',
+      counts.skipped_not_convertible ? t('notConvertibleCount', counts.skipped_not_convertible) : '',
+      counts.missing_records ? t('missingCount', counts.missing_records) : '',
+      wholeField && counts.remaining ? t('remaining', counts.remaining) : '',
+    ].filter(Boolean).join(' ');
   }
 }

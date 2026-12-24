@@ -66,7 +66,7 @@ pub async fn expiry_tick(state: &EngineState) -> Result<u64, AppError> {
                     manager,
                     warning_subject(name.as_deref(), *days_left),
                     "Renew it, or record the new certification, before it lapses.".to_owned(),
-                    format!("/xrm/entity/partner_certification/{id}"),
+                    attome_core::links::record("partner_certification", id),
                 )
                 .await;
             }

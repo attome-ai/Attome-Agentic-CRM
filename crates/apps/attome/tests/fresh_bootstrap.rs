@@ -601,7 +601,7 @@ async fn assert_seeds_produced_a_usable_deployment(db: &PgPool) {
     // entity can be perfectly seeded and the feature still unreachable because
     // nothing links to it. `sidebar_seed.rs` owns every built-in row.
     let documents_nav: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM sidebar WHERE route = '/documents' \
+        "SELECT EXISTS(SELECT 1 FROM sidebar WHERE route = '/xrm/documents' \
            AND (is_active IS NULL OR is_active = true))",
     )
     .fetch_one(db)

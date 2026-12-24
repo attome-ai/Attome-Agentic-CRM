@@ -2,7 +2,7 @@
   {{ label() ?? value() }}
 } @else {
   <span class="xf-pill"
-        [style.--pill-fg]="style()?.color"
+        [style.--pill-mark]="style()?.color"
         [style.--pill-bg]="pillBg()"
         [style.--pill-border]="pillBorder()">
     @if (style()?.icon) {

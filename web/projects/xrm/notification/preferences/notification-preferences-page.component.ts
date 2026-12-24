@@ -1,9 +1,18 @@
 import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiError, SdkService, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
+import { humanise } from '@attome/xrm/core/admin/data';
 import {
   NotificationPreferences, NotificationPreferencesService, PREFERENCE_CHANNELS, PreferenceChannel,
 } from './notification-preferences.service';
+
+/** The kinds of one area, under one heading. */
+interface CategoryArea {
+  key: string;
+  label: string;
+  rows: CategoryRow[];
+}
 
 /** One category row of the toggle table. */
 interface CategoryRow {
@@ -23,10 +32,10 @@ export function quietHoursValue(start: string, end: string): { start: string; en
   return valid(start) && valid(end) && start !== end ? { start, end } : {};
 }
 
-/** Platform event categories that have a translated label. */
-const EVENT_LABELS: Record<string, string> = {
-  reminder: 'notificationPrefs.category.reminder',
-};
+/** The area of a kind of notification: `fulfilment.shipped` belongs to `fulfilment`, `reminder` to your own work. */
+export function areaOf(key: string): string {
+  return key.includes('.') ? key.slice(0, key.indexOf('.')) : 'own';
+}
 
 /**
  * "Notifications" (U5, D-602) — the signed-in user's per-category channel
@@ -41,8 +50,7 @@ const EVENT_LABELS: Record<string, string> = {
   selector: 'attome-notification-preferences-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe],
-  styleUrls: ['../../styles/admin-page.css', './notification-preferences-page.component.css'],
+  imports: [FormsModule, MessageComponent, PageHeaderComponent, TranslatePipe],
   templateUrl: './notification-preferences-page.component.html',
 })
 export class NotificationPreferencesPageComponent implements OnInit {
@@ -55,6 +63,7 @@ export class NotificationPreferencesPageComponent implements OnInit {
   digest: DigestMode = 'off';
   quietStart = '';
   quietEnd = '';
+  readonly loadError = signal<string | null>(null);
   readonly savingDelivery = signal(false);
 
   readonly channels = PREFERENCE_CHANNELS;
@@ -77,6 +86,12 @@ export class NotificationPreferencesPageComponent implements OnInit {
       }
       return { key, label: this.labelFor(key), channels };
     });
+  });
+  readonly areas = computed<CategoryArea[]>(() => {
+    const areas = new Map<string, CategoryRow[]>();
+    for (const row of this.rows()) areas.set(areaOf(row.key), [...(areas.get(areaOf(row.key)) ?? []), row]);
+    return [...areas].map(([key, rows]) => ({ key, label: this.words(`notificationPrefs.area.${key}`, key), rows }))
+      .sort((a, b) => Number(b.key === 'own') - Number(a.key === 'own') || a.label.localeCompare(b.label));
   });
 
   ngOnInit(): void { this.load(); this.loadDelivery(); }
@@ -120,10 +135,11 @@ export class NotificationPreferencesPageComponent implements OnInit {
   /** `keepError`: a reload after a conflict keeps the message that explains it. */
   load(keepError = false): void {
     this.loading.set(true);
+    this.loadError.set(null);
     if (!keepError) this.error.set(null);
     this.svc.load().subscribe({
       next: doc => { this.doc.set(doc); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(this.errorText(e)); this.loading.set(false); },
+      error: (e: ApiError) => { this.loadError.set(this.errorText(e)); this.loading.set(false); },
     });
   }
 
@@ -153,15 +169,20 @@ export class NotificationPreferencesPageComponent implements OnInit {
   }
 
   private labelFor(key: string): string {
-    const labelKey = EVENT_LABELS[key];
-    return labelKey ? this.lang.translate(labelKey) : key;
+    return this.words(`notificationPrefs.kind.${key.replace(/\./g, '_')}`, key.slice(key.indexOf('.') + 1));
+  }
+
+  /** The text of `textKey`; one a company added itself is written as its key reads. */
+  private words(textKey: string, key: string): string {
+    const text = this.lang.translate(textKey);
+    return text === textKey ? humanise(key) : text;
   }
 
   private errorText(e: ApiError): string {
     switch (e.kind) {
       case 'conflict':
       case 'version_conflict': return this.lang.translate('notificationPrefs.error.conflict');
-      default:                 return e.message || this.lang.translate('notificationPrefs.error.failed');
+      default:                 return this.lang.errorText(e);
     }
   }
 }

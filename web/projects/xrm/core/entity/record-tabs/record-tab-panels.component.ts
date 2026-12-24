@@ -1,60 +1,63 @@
-import { ChangeDetectionStrategy, Component, computed, effect, input, signal } from '@angular/core';
 import { NgComponentOutlet } from '@angular/common';
-import { TranslatePipe } from '@attome/base';
-import type { XrmFormTabDef } from '@attome/xrm/core/entity/data';
-// AA14-T6: the panels are core/entity/tabs, used only in @defer blocks, so a
-// form's first download carries only this component's tab wrappers.
-import {
-  ActivitiesPanelComponent, CommunicationsPanelComponent, ConsentPanelComponent, DocumentFolderBrowserComponent,
-  NotesPanelComponent, RelationshipExplorerComponent, TagsPanelComponent,
-} from '@attome/xrm/core/entity/tabs';
+import { ChangeDetectionStrategy, Component, Type, computed, effect, input, signal, untracked } from '@angular/core';
+import { MessageComponent } from '@attome/base/ui';
+import type { RecordTabId, XrmFormTabDef } from '@attome/xrm/core/entity/data';
+
+/** Where each tab's panel lives: its code is fetched when the tab is first opened. */
+const PANELS: Readonly<Record<RecordTabId, () => Promise<Type<unknown>>>> = {
+  activities:     () => import('@attome/xrm/core/entity/tabs').then(m => m.ActivitiesPanelComponent),
+  communications: () => import('@attome/xrm/core/entity/tabs').then(m => m.CommunicationsPanelComponent),
+  documents:      () => import('@attome/xrm/core/entity/tabs').then(m => m.DocumentFolderBrowserComponent),
+  notes:          () => import('@attome/xrm/core/entity/tabs').then(m => m.NotesPanelComponent),
+  relationships:  () => import('@attome/xrm/core/entity/tabs').then(m => m.RelationshipExplorerComponent),
+  consent:        () => import('@attome/xrm/core/entity/tabs').then(m => m.ConsentPanelComponent),
+  timeline:       () => import('@attome/xrm/core/entity/record-activity').then(m => m.RecordTimelinePanelComponent),
+  history:        () => import('@attome/xrm/core/entity/record-activity').then(m => m.RecordHistoryPanelComponent),
+  approvals:      () => import('@attome/xrm/core/approvals').then(m => m.ApprovalHistoryPanelComponent),
+  sharing:        () => import('@attome/xrm/core/entity/sharing-panel').then(m => m.SharingPanelComponent),
+  golden:         () => import('@attome/xrm/core/admin/governance/master-data').then(m => m.GoldenRecordPanelComponent),
+  fulfilment:     () => import('@attome/xrm/fulfilment').then(m => m.OrderFulfilmentPanelComponent),
+  lines:          () => import('@attome/xrm/sales').then(m => m.LineGridComponent),
+  team:           () => import('@attome/xrm/sales').then(m => m.TeamPanelComponent),
+  splits:         () => import('@attome/xrm/sales').then(m => m.SplitsPanelComponent),
+  convert:        () => import('@attome/xrm/sales').then(m => m.LeadConvertComponent),
+  whitespace:     () => import('@attome/xrm/sales').then(m => m.WhitespaceGridComponent),
+  segment:        () => import('@attome/xrm/marketing/segment').then(m => m.SegmentInsightPanelComponent),
+  nurture:        () => import('@attome/xrm/marketing/nurture').then(m => m.NurtureHistoryPanelComponent),
+};
+
+/** What only reads the record is asked for again each time, since the record may have changed; the rest keeps what was typed. */
+const READ_ANEW: ReadonlySet<string> = new Set(['timeline', 'history', 'approvals', 'sharing', 'fulfilment']);
 
 /**
- * The tab panels for the record tabs `recordTabDefs` declares. Drop it inside
- * a form's `.xf-body`, after the form's own panels, passing the form's whole
- * `tabs()` list: it renders a panel for each record tab present in that list
- * and nothing for the form's own tabs, so the tab strip and the panels can
- * never disagree about which record tabs exist.
+ * The panels of the record tabs `recordTabDefs` declares: a form gives its
+ * whole `tabs()` list, and a panel is drawn for each record tab that has been
+ * opened, so opening a record asks for nothing its reader has not looked at.
+ * A record that is not saved yet has none.
  *
- * `idPrefix` must match the prefix the form's tab buttons use for their
- * `id`/`aria-controls` (`'entity'` for the generic form, giving
- * `entity-tab-notes` / `entity-panel-notes`).
- *
- * The timeline and history panels (U3/U6, D-601) live in their own entry
- * point, `@attome/xrm/core/entity/record-activity`, loaded with a dynamic
- * `import()` the first time either tab is opened: this component's chunk is
- * shared by every entity form and sits at the lazy-chunk budget. Each panel is
- * created only while its tab is active (and destroyed when it is left), so
- * opening a form costs neither request, and returning to the tab shows fresh
- * data after an edit.
- *
- * The host is `display: contents`, so each panel lays out as a direct child
- * of `.xf-body` exactly as it did when the panels were inline in
- * `EntityFormComponent`'s template.
+ * `idPrefix` is the prefix of the tabs' own ids (`entity-tab-notes` and
+ * `entity-panel-notes`).
  */
-type RecordActivityModule = typeof import('@attome/xrm/core/entity/record-activity');
-type SharingModule = typeof import('@attome/xrm/core/entity/sharing-panel');
-type ApprovalsModule = typeof import('@attome/xrm/core/approvals');
-type MasterDataModule = typeof import('@attome/xrm/core/admin/governance/master-data');
-type FulfilmentModule = typeof import('@attome/xrm/fulfilment');
-type SalesModule = typeof import('@attome/xrm/sales');
-type SegmentModule = typeof import('@attome/xrm/marketing/segment');
-type NurtureModule = typeof import('@attome/xrm/marketing/nurture');
-
 @Component({
   selector: 'xrm-record-tab-panels',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    TranslatePipe, ActivitiesPanelComponent, CommunicationsPanelComponent, ConsentPanelComponent,
-    DocumentFolderBrowserComponent, NgComponentOutlet, NotesPanelComponent, RelationshipExplorerComponent,
-    TagsPanelComponent,
-  ],
-  // Only the two rules the panels need (see the css file) — not all of
-  // xrm-form.css, whose ~17 kB would otherwise be copied into the
-  // core/entity chunk a second time and push it over the lazy-chunk budget.
-  styleUrls: ['./record-tab-panels.component.css'],
-  templateUrl: './record-tab-panels.component.html',
+  imports: [MessageComponent, NgComponentOutlet],
+  template: `
+    @for (tab of drawn(); track tab) {
+      <div class="xf-tab-panel" role="tabpanel" [id]="idPrefix() + '-panel-' + tab" [attr.aria-labelledby]="idPrefix() + '-tab-' + tab"
+           [hidden]="activeTab() !== tab" [attr.data-testid]="tab + '-panel'">
+        @if (found().get(tab); as panel) {
+          <ng-container *ngComponentOutlet="panel; inputs: inputsOf(tab)" />
+        } @else if (failed().has(tab)) {
+          <base-message kind="error" (retry)="load(tab)" />
+        } @else {
+          <base-message kind="loading" [rows]="3" />
+        }
+      </div>
+    }
+  `,
+  styles: ':host { display: contents; }',
 })
 export class RecordTabPanelsComponent {
   readonly entityName = input.required<string>();
@@ -63,135 +66,39 @@ export class RecordTabPanelsComponent {
   readonly activeTab  = input.required<string>();
   readonly idPrefix   = input('entity');
 
-  private readonly present = computed(() => new Set(this.tabs().map(t => t.id)));
+  readonly found = signal<ReadonlyMap<string, Type<unknown>>>(new Map());
+  readonly failed = signal<ReadonlySet<string>>(new Set());
+  private readonly opened = signal<ReadonlySet<string>>(new Set());
 
-  /** The record-activity entry point, once a Timeline/History tab has asked for it. */
-  readonly activity = signal<RecordActivityModule | null>(null);
-  readonly activityLoadFailed = signal(false);
-  private activityRequested = false;
-
-  /** Inputs for whichever record-activity panel is showing. */
-  readonly activityInputs = computed(() => ({ entityName: this.entityName(), recordId: this.recordId() }));
-
-  /** Q14-T6: the sharing panel's entry point, once the Sharing tab has asked for it. */
-  readonly sharing = signal<SharingModule | null>(null);
-  readonly sharingLoadFailed = signal(false);
-  private sharingRequested = false;
-
-  /** M9-T4: the approvals entry point, once the Approvals tab has asked for it. */
-  readonly approvals = signal<ApprovalsModule | null>(null);
-  readonly approvalsLoadFailed = signal(false);
-  private approvalsRequested = false;
-
-  /** L1-T9: the master-data entry point, once the Golden record tab has asked for it. */
-  readonly masterData = signal<MasterDataModule | null>(null);
-  readonly masterDataLoadFailed = signal(false);
-  private masterDataRequested = false;
-
-  /** F6-T17: the fulfilment entry point, once an order's Fulfilment tab has asked for it. */
-  readonly fulfilment = signal<FulfilmentModule | null>(null);
-  readonly fulfilmentLoadFailed = signal(false);
-  private fulfilmentRequested = false;
-  /** D6-T10, D7-T7, D3-T3: the sales entry point, once an opportunity's Lines, Team or Splits tab, or a lead's Convert tab, has asked for it. */
-  readonly sales = signal<SalesModule | null>(null);
-  readonly salesLoadFailed = signal(false);
-  private salesRequested = false;
-  /** E7-T12: the segment entry point, once a marketing list's Segment tab has asked for it. */
-  readonly segment = signal<SegmentModule | null>(null);
-  readonly segmentLoadFailed = signal(false);
-  private segmentRequested = false;
-  /** E9-T11: the nurture entry point, once a lead's or contact's Nurture tab has asked for it. */
-  readonly nurture = signal<NurtureModule | null>(null);
-  readonly nurtureLoadFailed = signal(false);
-  private nurtureRequested = false;
+  protected readonly drawn = computed(() => {
+    const active = this.activeTab();
+    if (!this.recordId()) return [];
+    return this.tabs().map(tab => tab.id)
+      .filter(id => id in PANELS && this.opened().has(id) && (id === active || !READ_ANEW.has(id)));
+  });
 
   constructor() {
     effect(() => {
       const tab = this.activeTab();
-      if ((tab === 'timeline' || tab === 'history') && this.recordId() && !this.activityRequested) {
-        this.activityRequested = true;
-        import('@attome/xrm/core/entity/record-activity').then(
-          m => this.activity.set(m),
-          () => this.activityLoadFailed.set(true),
-        );
-      }
-    });
-    effect(() => {
-      if (this.activeTab() === 'sharing' && this.recordId() && !this.sharingRequested) {
-        this.sharingRequested = true;
-        import('@attome/xrm/core/entity/sharing-panel').then(
-          m => this.sharing.set(m),
-          () => this.sharingLoadFailed.set(true),
-        );
-      }
-    });
-    effect(() => {
-      if (this.activeTab() === 'approvals' && this.recordId() && !this.approvalsRequested) {
-        this.approvalsRequested = true;
-        import('@attome/xrm/core/approvals').then(
-          m => this.approvals.set(m),
-          () => this.approvalsLoadFailed.set(true),
-        );
-      }
-    });
-    effect(() => {
-      const tab = this.activeTab();
-      if ((tab === 'lines' || tab === 'team' || tab === 'splits' || tab === 'convert' || tab === 'whitespace')
-          && this.recordId() && !this.salesRequested) {
-        this.salesRequested = true;
-        import('@attome/xrm/sales').then(
-          m => this.sales.set(m),
-          () => this.salesLoadFailed.set(true),
-        );
-      }
-    });
-    effect(() => {
-      if (this.activeTab() === 'fulfilment' && this.recordId() && !this.fulfilmentRequested) {
-        this.fulfilmentRequested = true;
-        import('@attome/xrm/fulfilment').then(
-          m => this.fulfilment.set(m),
-          () => this.fulfilmentLoadFailed.set(true),
-        );
-      }
-    });
-    effect(() => {
-      if (this.activeTab() === 'segment' && this.recordId() && !this.segmentRequested) {
-        this.segmentRequested = true;
-        import('@attome/xrm/marketing/segment').then(
-          m => this.segment.set(m),
-          () => this.segmentLoadFailed.set(true),
-        );
-      }
-    });
-    effect(() => {
-      if (this.activeTab() === 'nurture' && this.recordId() && !this.nurtureRequested) {
-        this.nurtureRequested = true;
-        import('@attome/xrm/marketing/nurture').then(
-          m => this.nurture.set(m),
-          () => this.nurtureLoadFailed.set(true),
-        );
-      }
-    });
-    effect(() => {
-      if (this.activeTab() === 'golden' && this.recordId() && !this.masterDataRequested) {
-        this.masterDataRequested = true;
-        import('@attome/xrm/core/admin/governance/master-data').then(
-          m => this.masterData.set(m),
-          () => this.masterDataLoadFailed.set(true),
-        );
-      }
+      if (!this.recordId() || !(tab in PANELS)) return;
+      untracked(() => {
+        if (this.opened().has(tab)) return;
+        this.opened.update(all => new Set(all).add(tab));
+        this.load(tab);
+      });
     });
   }
 
-  has(tab: string): boolean {
-    return this.present().has(tab);
+  load(tab: string): void {
+    this.failed.update(all => new Set([...all].filter(one => one !== tab)));
+    PANELS[tab as RecordTabId]().then(
+      panel => this.found.update(all => new Map(all).set(tab, panel)),
+      () => this.failed.update(all => new Set(all).add(tab)),
+    );
   }
 
-  panelId(tab: string): string {
-    return `${this.idPrefix()}-panel-${tab}`;
-  }
-
-  tabId(tab: string): string {
-    return `${this.idPrefix()}-tab-${tab}`;
+  protected inputsOf(tab: string): Record<string, unknown> {
+    const record = { entityName: this.entityName(), recordId: this.recordId() };
+    return tab === 'documents' ? { ...record, folder: 'uploads' } : record;
   }
 }

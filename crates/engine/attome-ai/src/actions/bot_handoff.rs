@@ -430,7 +430,10 @@ async fn notify_handoff(
             subject: Some(subject.clone()),
             body_html: None,
             body_text: Some(body.clone()),
-            route: Some(format!("/work-requests/{work_request_id}")),
+            route: Some(attome_core::links::record(
+                "service_work_request",
+                work_request_id,
+            )),
             variables: std::collections::HashMap::new(),
             priority: "high".to_string(),
             escalate_after_minutes: None,

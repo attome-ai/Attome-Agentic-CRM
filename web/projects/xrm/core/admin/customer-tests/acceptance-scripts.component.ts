@@ -1,5 +1,7 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { ApiError, SdkService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
+import { DataColumn, DataTableComponent, PageHeaderComponent, RowActionsDirective } from '@attome/base/ui';
 
 /** One acceptance script as `GET /api/v1/acceptance-scripts` lists it. */
 export interface AcceptanceScript {
@@ -17,7 +19,7 @@ interface ChecklistRunResult { run_id: string; passed: boolean; failures: string
 
 /**
  * T7-T4 — acceptance scripts for business users: the checklists a builder
- * wrote as customer tests. Pick a script, mark each step passed or failed
+ * wrote as customer tests. `?id=` opens one; mark each step passed or failed
  * (with a note on a failure) and record the run; the builder sees it beside
  * the automatic runs. Any signed-in user. Logical CSS only.
  */
@@ -25,89 +27,38 @@ interface ChecklistRunResult { run_id: string; passed: boolean; failures: string
   selector: 'xrm-acceptance-scripts',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, TranslatePipe],
-  template: `
-    <section class="as">
-      <h3>{{ 'acceptanceScripts.title' | translate }}</h3>
-      <p class="as-muted">{{ 'acceptanceScripts.intro' | translate }}</p>
-      @if (error(); as message) { <p class="as-error" role="alert">{{ message }}</p> }
-
-      @if (active(); as script) {
-        <h4>{{ script.name }}</h4>
-        @if (script.description) { <p class="as-muted" dir="auto">{{ script.description }}</p> }
-        <ol class="as-steps" data-testid="as-steps">
-          @for (step of script.steps; track $index; let i = $index) {
-            <li>
-              <span dir="auto">{{ step }}</span>
-              <span class="as-marks" role="group" [attr.aria-label]="'acceptanceScripts.markStep' | translate: { n: i + 1 }">
-                <button type="button" [attr.aria-pressed]="marks()[i].passed === true" (click)="mark(i, true)">
-                  {{ 'acceptanceScripts.pass' | translate }}
-                </button>
-                <button type="button" [attr.aria-pressed]="marks()[i].passed === false" (click)="mark(i, false)">
-                  {{ 'acceptanceScripts.fail' | translate }}
-                </button>
-              </span>
-              @if (marks()[i].passed === false) {
-                <input dir="auto" [attr.aria-label]="'acceptanceScripts.note' | translate"
-                       [placeholder]="'acceptanceScripts.note' | translate"
-                       [value]="marks()[i].note" (input)="note(i, $any($event.target).value)" />
-              }
-            </li>
-          }
-        </ol>
-        <div class="as-toolbar">
-          <button type="button" data-testid="as-record" [disabled]="busy() || !complete()" (click)="record(script)">
-            {{ 'acceptanceScripts.record' | translate }}
-          </button>
-          <button type="button" (click)="close()">{{ 'acceptanceScripts.back' | translate }}</button>
-        </div>
-        @if (result(); as r) {
-          <p role="status" data-testid="as-result" [class.as-pass]="r.passed" [class.as-error]="!r.passed">
-            {{ (r.passed ? 'acceptanceScripts.passed' : 'acceptanceScripts.failed') | translate }}
-          </p>
-          @for (f of r.failures; track $index) { <div dir="auto">{{ f }}</div> }
-        }
-      } @else if (scripts().length === 0) {
-        <p class="as-muted">{{ 'acceptanceScripts.none' | translate }}</p>
-      } @else {
-        <ul class="as-list" data-testid="as-list">
-          @for (s of scripts(); track s.id) {
-            <li>
-              <button type="button" (click)="open(s)">{{ s.name }}</button>
-              <span class="as-muted">
-                {{ 'acceptanceScripts.stepCount' | translate: { n: s.steps.length } }}
-                @if (s.last_run_at) {
-                  · {{ (s.last_passed ? 'acceptanceScripts.passed' : 'acceptanceScripts.failed') | translate }}
-                  {{ s.last_run_at | localDate }}
-                }
-              </span>
-            </li>
-          }
-        </ul>
-      }
-    </section>
+  imports: [DataTableComponent, PageHeaderComponent, RouterLink, RowActionsDirective, TranslatePipe],
+  templateUrl: './acceptance-scripts.component.html',
+  styles: `
+    .script-steps { margin: 0; padding-inline-start: 1.25rem; }
+    .script-steps > li { padding-block: .75rem; }
+    .script-steps > li + li { border-block-start: 1px solid var(--color-line); }
+    .script-step { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
+    .script-note { margin-block-start: .5rem; }
   `,
-  styles: [`
-    :host { display: block; }
-    .as { display: flex; flex-direction: column; gap: 0.75rem; padding-inline: 1rem; }
-    .as-muted { color: var(--color-text-secondary); font-size: 0.8125rem; }
-    .as-error { color: var(--color-danger); }
-    .as-pass { color: var(--color-success); }
-    .as-steps { display: flex; flex-direction: column; gap: 0.5rem; padding-inline-start: 1.25rem; }
-    .as-steps li { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
-    .as-marks { display: inline-flex; gap: 0.25rem; }
-    .as-marks button[aria-pressed='true'] { font-weight: 600; }
-    .as-toolbar { display: flex; gap: 0.5rem; }
-    .as-list { display: flex; flex-direction: column; gap: 0.5rem; padding-inline-start: 0; list-style: none; }
-  `],
 })
 export class AcceptanceScriptsComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
+  private readonly router = inject(Router);
 
-  readonly scripts = signal<AcceptanceScript[]>([]);
-  readonly active = signal<AcceptanceScript | null>(null);
-  readonly marks = signal<StepState[]>([]);
-  readonly result = signal<ChecklistRunResult | null>(null);
+  /** The script that is open. */
+  readonly id = input<string>();
+
+  /** Null while they are fetched. */
+  readonly scripts = signal<AcceptanceScript[] | null>(null);
+  /** Why they could not be. */
+  readonly listError = signal<string | null>(null);
+  readonly columns = computed<DataColumn<AcceptanceScript>[]>(() => [
+    { key: 'name', label: this.lang.translate('acceptanceScripts.name'), note: s => s.description ?? '' },
+    { key: 'steps', label: this.lang.translate('acceptanceScripts.steps'), kind: 'number', value: s => s.steps.length },
+    { key: 'last_passed', label: this.lang.translate('acceptanceScripts.lastResult'), kind: 'status', value: s => s.last_run_at ? (s.last_passed ? 'passed' : 'failed') : 'never' },
+    { key: 'last_run_at', label: this.lang.translate('acceptanceScripts.lastRun'), kind: 'moment', wideOnly: true },
+  ]);
+  readonly active = computed(() => this.scripts()?.find(({ id }) => id === this.id()) ?? null);
+  /** One mark for each step; none of them made when a script opens. */
+  readonly marks = linkedSignal<StepState[]>(() => this.active()?.steps.map(() => ({ passed: null, note: '' })) ?? []);
+  readonly result = linkedSignal<ChecklistRunResult | null>(() => { this.id(); return null; });
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
   /** Every step is marked. */
@@ -115,21 +66,17 @@ export class AcceptanceScriptsComponent implements OnInit {
 
   ngOnInit(): void { this.load(); }
 
-  private load(): void {
+  load(): void {
+    this.listError.set(null);
     this.sdk.getAllPages<AcceptanceScript>('/api/v1/acceptance-scripts').subscribe({
       next: scripts => this.scripts.set(scripts),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.listError.set(this.lang.errorText(e)),
     });
   }
 
-  open(script: AcceptanceScript): void {
-    this.active.set(script);
-    this.result.set(null);
-    this.marks.set(script.steps.map(() => ({ passed: null, note: '' })));
-  }
-
+  /** Back to the list, with the result of the run in it. */
   close(): void {
-    this.active.set(null);
+    void this.router.navigate([], { queryParams: {} });
     this.load();
   }
 
@@ -147,7 +94,7 @@ export class AcceptanceScriptsComponent implements OnInit {
     const steps = this.marks().map(m => ({ passed: m.passed === true, note: m.note.trim() || null }));
     this.sdk.post<ChecklistRunResult>(`/api/v1/acceptance-scripts/${script.id}/runs`, { body: { steps } }).subscribe({
       next: r => { this.busy.set(false); this.result.set(r); },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 }

@@ -26,7 +26,8 @@
 //! convention.
 use attome_core::chart_view_metadata::DateBucket;
 use attome_core::data_definition::{
-    DataDefinition, MAX_GROUP_LIMIT, MeasureFn, SortOrder, date_trunc_unit, system_column_type,
+    DataDefinition, MAX_GROUP_LIMIT, Measure, MeasureFn, SortOrder, date_trunc_unit,
+    system_column_type,
 };
 use attome_core::filter::{FieldCastError, FilterSchema};
 use attome_core::{EngineState, Filter, parameter_cast, quote_ident, text_array_literal};
@@ -38,7 +39,7 @@ use chrono::{DateTime, Datelike, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::Row;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -119,6 +120,8 @@ struct Whitelist {
     /// the system columns every provisioned table carries are included.
     fields: HashMap<String, &'static str>,
     multi_choice: HashSet<String>,
+    /// Each money field with the field that holds its amounts' currency.
+    currencies: HashMap<String, String>,
 }
 
 /// C-15 (M01 §7): this endpoint's own [`attome_core::filter::FilterSchema`]
@@ -183,9 +186,22 @@ fn build_whitelist(meta: &attome_core::EntityMeta, ctx: &SecurityContext) -> Whi
                 .or_insert_with(|| data_type_of_storage(&field_type));
         }
     }
+    let currencies = meta
+        .attrs
+        .iter()
+        .filter(|attr| attr.storage_type() == attome_core::FieldType::Currency)
+        .map(|attr| {
+            (
+                attr.logicalname.clone(),
+                attome_core::money::companion(&attr.logicalname),
+            )
+        })
+        .filter(|(field, code)| fields.contains_key(field) && fields.get(code) == Some(&"text"))
+        .collect();
     Whitelist {
         fields,
         multi_choice,
+        currencies,
     }
 }
 
@@ -230,6 +246,8 @@ pub struct AggregateScope {
     whitelist: Whitelist,
     /// The fields stored as a calendar day, which no time zone moves.
     calendar_dates: HashSet<String>,
+    /// What `@me` and `@this_month` stand for when this caller asks now.
+    dynamic: attome_core::filter::DynamicValues,
     conds: Vec<String>,
     params: Vec<String>,
 }
@@ -283,6 +301,7 @@ impl AggregateScope {
             primary_name_attribute,
             whitelist,
             calendar_dates,
+            dynamic: attome_core::filter::DynamicValues::of(ctx),
             conds: Vec::new(),
             params: Vec::new(),
         };
@@ -327,11 +346,15 @@ impl AggregateScope {
     }
 
     /// Adds one more filter (a resolved dashboard binding, a drill predicate).
+    /// `@me`, `@this_month` and the like mean what they mean in a list, so a
+    /// chart counts the records the same list would show.
     pub fn push_filter(&mut self, filter: &Filter) -> Result<(), AppError> {
-        let (cond, binds) =
-            attome_core::filter::compile(filter, &self.whitelist, self.params.len() + 1)?;
-        self.conds.push(cond);
-        self.params.extend(binds);
+        for filter in attome_core::filter::expand_dynamic(filter, &self.dynamic)? {
+            let (cond, binds) =
+                attome_core::filter::compile(&filter, &self.whitelist, self.params.len() + 1)?;
+            self.conds.push(cond);
+            self.params.extend(binds);
+        }
         Ok(())
     }
 
@@ -343,6 +366,12 @@ impl AggregateScope {
 
     pub fn is_multi_choice(&self, field: &str) -> bool {
         self.whitelist.multi_choice.contains(field)
+    }
+
+    /// The field holding the currency of the amounts in `field`, when it is a
+    /// money field and the caller may read both.
+    pub fn currency_field(&self, field: &str) -> Option<&str> {
+        self.whitelist.currencies.get(field).map(String::as_str)
     }
 
     fn require_field(&self, field: &str, what: &str) -> Result<&'static str, AppError> {
@@ -455,6 +484,64 @@ pub struct StructuredAggregate {
     pub as_of: DateTime<Utc>,
     /// The IANA timezone time buckets were computed in.
     pub timezone: String,
+    /// The currency all amounts of a measure are in, one entry per measure.
+    /// `null` for a measure that is no amount, and for one whose amounts are
+    /// in several currencies.
+    pub currencies: Vec<Option<String>>,
+    /// A measure counts amounts in several currencies as they stand.
+    pub mixed_currencies: bool,
+}
+
+/// The currency codes found among each measure's amounts.
+struct FoundCurrencies(Vec<Option<BTreeSet<String>>>);
+
+impl FoundCurrencies {
+    fn new(scope: &AggregateScope, definition: &DataDefinition) -> Self {
+        Self(
+            definition
+                .measures
+                .iter()
+                .map(|measure| currency_of(scope, measure).map(|_| BTreeSet::new()))
+                .collect(),
+        )
+    }
+
+    /// Adds what one returned row says ([`measure_sql`]'s `lo`/`hi` columns).
+    fn read(&mut self, row: &sqlx::postgres::PgRow) -> Result<(), AppError> {
+        for (i, found) in self.0.iter_mut().enumerate() {
+            let Some(found) = found else { continue };
+            for column in [format!("lo{i}"), format!("hi{i}")] {
+                found.extend(
+                    row.try_get::<Option<String>, _>(column.as_str())
+                        .map_err(AppError::internal)?,
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// The one currency of each measure, and whether a measure has several. Pure.
+    fn told(self) -> (Vec<Option<String>>, bool) {
+        let mixed = self.0.iter().flatten().any(|found| found.len() > 1);
+        let one = |found: Option<BTreeSet<String>>| {
+            found
+                .filter(|codes| codes.len() == 1)
+                .and_then(|codes| codes.into_iter().next())
+        };
+        (self.0.into_iter().map(one).collect(), mixed)
+    }
+}
+
+/// The field holding the currency of what a measure counts, when that is an
+/// amount: a count and a correlation of amounts are plain numbers.
+fn currency_of<'a>(scope: &'a AggregateScope, measure: &Measure) -> Option<&'a str> {
+    if matches!(
+        measure.aggregation,
+        MeasureFn::Count | MeasureFn::CountDistinct | MeasureFn::Corr
+    ) {
+        return None;
+    }
+    scope.currency_field(measure.field.as_deref()?)
 }
 
 /// The complement of `top` over `field`: every row whose stored value is not
@@ -572,6 +659,15 @@ fn measure_sql(scope: &AggregateScope, definition: &DataDefinition) -> Result<St
             }
         };
         parts.push(format!("({expr})::float8 AS m{i}"));
+        // The same code at both ends means that every amount is in it.
+        if let (Some(code), Some(amount)) = (currency_of(scope, measure), &measure.field) {
+            let (code, amount) = (quote_ident(code), quote_ident(amount));
+            for (end, name) in [("MIN", "lo"), ("MAX", "hi")] {
+                parts.push(format!(
+                    "{end}(t.{code}) FILTER (WHERE t.{amount} IS NOT NULL) AS {name}{i}"
+                ));
+            }
+        }
     }
     Ok(parts.join(", "))
 }
@@ -818,8 +914,8 @@ pub async fn run_structured_aggregate(
         Some((policy, key)) => crate::aggregate_cache::get(state, key, policy).await,
         None => None,
     };
-    let (mut buckets, other, truncated, as_of) = if let Some(hit) = cached {
-        (hit.buckets, hit.other, hit.truncated, hit.as_of)
+    let computed = if let Some(hit) = cached {
+        hit
     } else {
         let mut tx = begin_bounded(db).await?;
         let as_of: DateTime<Utc> = sqlx::query_scalar("SELECT now()")
@@ -847,8 +943,10 @@ pub async fn run_structured_aggregate(
         };
 
         let (rows, truncated) = split_at_cap(rows, limit);
+        let mut found = FoundCurrencies::new(&scope, definition);
         let mut buckets = Vec::with_capacity(rows.len());
         for row in &rows {
+            found.read(row)?;
             let key = match (&definition.group, bucket) {
                 (None, _) => BucketKey::Total,
                 (Some(_), Some(_)) => {
@@ -932,6 +1030,7 @@ pub async fn run_structured_aggregate(
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(AppError::internal)?;
+            found.read(&row)?;
             other = Some(StructuredBucket {
                 key: BucketKey::Other,
                 series_key: None,
@@ -941,22 +1040,21 @@ pub async fn run_structured_aggregate(
             });
         }
         tx.commit().await.map_err(AppError::internal)?;
+        let (currencies, mixed_currencies) = found.told();
+        let computed = crate::aggregate_cache::CachedAggregate {
+            buckets,
+            other,
+            truncated,
+            as_of,
+            currencies,
+            mixed_currencies,
+        };
         if let Some((_, key)) = &cache_entry {
-            crate::aggregate_cache::put(
-                state,
-                key,
-                &scope.logicalname,
-                &crate::aggregate_cache::CachedAggregate {
-                    buckets: buckets.clone(),
-                    other: other.clone(),
-                    truncated,
-                    as_of,
-                },
-            )
-            .await;
+            crate::aggregate_cache::put(state, key, &scope.logicalname, &computed).await;
         }
-        (buckets, other, truncated, as_of)
+        computed
     };
+    let mut buckets = computed.buckets;
 
     if let Some(group) = definition.group.as_ref().filter(|g| g.bucket.is_none()) {
         let values = buckets.iter().filter_map(|b| match &b.key {
@@ -992,10 +1090,12 @@ pub async fn run_structured_aggregate(
     Ok(StructuredAggregate {
         entity_logical_name: scope.logicalname,
         buckets,
-        other,
-        truncated,
-        as_of,
+        other: computed.other,
+        truncated: computed.truncated,
+        as_of: computed.as_of,
         timezone: tz.name().to_owned(),
+        currencies: computed.currencies,
+        mixed_currencies: computed.mixed_currencies,
     })
 }
 
@@ -1017,7 +1117,7 @@ async fn lookup_display_names<'a>(
     let ids: Vec<String> = values
         .filter_map(|v| Uuid::parse_str(v).ok())
         .map(|id| id.to_string())
-        .collect::<std::collections::BTreeSet<_>>()
+        .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
     if ids.is_empty() {
@@ -1097,7 +1197,8 @@ pub struct RecordColumn {
 pub struct StructuredRecords {
     pub entity_logical_name: String,
     pub columns: Vec<RecordColumn>,
-    /// One JSON object per record, keyed by column name.
+    /// One JSON object per record, keyed by column name. The currency of an
+    /// amount stands beside it, as `<name>_currency`.
     #[schema(value_type = Vec<Object>)]
     pub rows: Vec<Value>,
     /// Exact: a count over the same scope and drill predicate as the rows,
@@ -1311,7 +1412,11 @@ pub async fn run_structured_records(
     }
     let projection = columns
         .iter()
-        .map(|c| format!("t.{}", quote_ident(&c.name)))
+        .map(|c| c.name.as_str())
+        .chain(columns.iter().filter_map(|c| scope.currency_field(&c.name)))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .map(|name| format!("t.{}", quote_ident(name)))
         .collect::<Vec<_>>()
         .join(", ");
     let rows_sql = format!(

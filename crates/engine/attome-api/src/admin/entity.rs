@@ -146,6 +146,22 @@ pub struct EntityDetail {
     /// A1-T6: `standard` or `high_volume`.
     storage_mode: String,
     attributes: Vec<AttributeMeta>,
+    /// The lookups that point at this entity, by the entity that has them:
+    /// the lists a form can show under a record. At most 500.
+    referenced_by: Vec<EntityReference>,
+}
+
+/// A lookup of another entity (or its own) that points at this one.
+#[derive(Serialize, ToSchema, sqlx::FromRow)]
+pub struct EntityReference {
+    /// The entity that has the lookup.
+    entity_id: Uuid,
+    entity: String,
+    entity_name: String,
+    /// The lookup.
+    attribute_id: Uuid,
+    attribute: String,
+    attribute_name: String,
 }
 
 impl std::fmt::Debug for EntityDetail {
@@ -597,6 +613,21 @@ pub(super) async fn get_entity(
     .await
     .map_err(AppError::internal)?;
     let attributes = fetch_attributes(&state.base.db_migrator, entity_id).await?;
+    let referenced_by: Vec<EntityReference> = sqlx::query_as(
+        "SELECT e.id AS entity_id, e.logicalname AS entity, \
+                COALESCE(e.name, e.logicalname) AS entity_name, \
+                a.id AS attribute_id, a.logicalname AS attribute, \
+                COALESCE(a.name, a.logicalname) AS attribute_name \
+           FROM attribute_info a JOIN entity_info e ON e.id = a.entity_ref \
+          WHERE a.lookup_entity_ref = $1 \
+            AND a.logicalname IS NOT NULL AND e.logicalname IS NOT NULL \
+            AND a.is_active IS NOT FALSE AND e.is_active IS NOT FALSE \
+          ORDER BY entity_name, attribute_name, a.id LIMIT 500",
+    )
+    .bind(entity_id)
+    .fetch_all(&state.base.db_migrator)
+    .await
+    .map_err(AppError::internal)?;
     let (business_key_index, index_state) = provision::business_key_index_status(
         &state.base.db_migrator,
         &logicalname,
@@ -624,6 +655,7 @@ pub(super) async fn get_entity(
         extends_entity_id,
         storage_mode,
         attributes,
+        referenced_by,
     }))
 }
 

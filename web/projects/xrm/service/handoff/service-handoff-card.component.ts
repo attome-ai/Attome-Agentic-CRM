@@ -1,146 +1,137 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, input, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { ApiError, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { ApiError, LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { ModalComponent, StatusComponent } from '@attome/base/ui';
+import { RecordNameComponent } from '@attome/xrm/core/shipped-names';
 
-import { ServiceHandoff, ServiceHandoffService, canHandBack, partyIcon } from './service-handoff.service';
+import { ServiceHandoff, ServiceHandoffService, canHandBack, partyEntity, partyIcon } from './service-handoff.service';
 
 /**
- * AI7-T6: a ticket's hand-off — the newest one's summary, reasoning, who
- * handed it to whom (an agent, a person or a queue, each with its own icon)
- * and its status — with Accept, and Hand back to agent for a hand-off an
- * agent made: hand back asks for a note (required) and sends the hand-off's
- * `row_version` as If-Match. The summary and reasoning follow their own
- * text's direction; logical CSS only.
+ * AI7-T6: who handed a ticket to whom (an agent, a person or a queue), what it
+ * is about and why, while that hand-off is waiting or being worked on. A
+ * waiting one is taken here, and one an agent made can go back to it with a
+ * note. Nothing for a ticket nobody handed over.
  */
 @Component({
   selector: 'xrm-service-handoff-card',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, LocalDatePipe, TranslatePipe],
+  imports: [ModalComponent, MomentPipe, RecordNameComponent, StatusComponent, TranslatePipe],
   template: `
-    @if (handoff(); as h) {
-      <section class="shc" [attr.data-handoff]="h.id">
-        <header class="shc-head">
-          <h3>{{ 'serviceHandoff.title' | translate }}</h3>
-          <small class="shc-status">{{ 'serviceHandoff.status.' + h.status | translate }}</small>
-        </header>
-        <p class="shc-route">
-          <span class="shc-party" data-from><i [class]="icon(h.from_kind)" aria-hidden="true"></i> {{ party(h.from_kind, h.from_ref) }}</span>
-          <span aria-hidden="true">→</span>
-          <span class="shc-party" data-to><i [class]="icon(h.to_kind)" aria-hidden="true"></i> {{ party(h.to_kind, h.to_ref) }}</span>
-          <small class="shc-muted">{{ h.created_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}</small>
-        </p>
-        <p class="shc-text" dir="auto"><strong>{{ 'serviceHandoff.summary' | translate }}</strong> {{ h.summary }}</p>
-        <p class="shc-text" dir="auto"><strong>{{ 'serviceHandoff.reasoning' | translate }}</strong> {{ h.reasoning }}</p>
-        @if (error(); as message) { <p class="shc-error" role="alert">{{ message }}</p> }
-        <div class="shc-actions">
-          @if (h.status === 'pending') {
-            <button type="button" (click)="accept(h)" [disabled]="busy()">{{ 'serviceHandoff.accept' | translate }}</button>
-          }
-          @if (backable(h) && !backOpen()) {
-            <button type="button" (click)="backOpen.set(true)" [disabled]="busy()">{{ 'serviceHandoff.handBack' | translate }}</button>
-          }
+    @if (error(); as message) {
+      <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+    }
+    @if (open(); as h) {
+      <section class="card" [attr.data-handoff]="h.id" aria-labelledby="handoff-title">
+        <div class="section-header">
+          <h2 id="handoff-title">{{ 'serviceHandoff.title' | translate }}</h2>
+          <base-status [state]="h.status" [label]="'serviceHandoff.status.' + h.status | translate" />
         </div>
-        @if (backOpen()) {
-          <form class="shc-back" (ngSubmit)="handBack(h)">
-            <label>
-              {{ 'serviceHandoff.note' | translate }}
-              <textarea name="note" rows="3" [(ngModel)]="note" required dir="auto"></textarea>
-            </label>
-            @if (noteMissing()) { <p class="shc-error" role="alert" data-note-required>{{ 'serviceHandoff.noteRequired' | translate }}</p> }
-            <span class="shc-actions">
-              <button type="submit" [disabled]="busy()">{{ 'serviceHandoff.send' | translate }}</button>
-              <button type="button" (click)="backOpen.set(false)">{{ 'serviceHandoff.cancel' | translate }}</button>
-            </span>
-          </form>
+        <dl class="facts">
+          <dt>{{ 'serviceHandoff.from' | translate }}</dt>
+          <dd data-from><i [class]="icon(h.from_kind)" aria-hidden="true"></i> <xrm-record-name [entity]="entity(h.from_kind)" [id]="h.from_ref" />, {{ h.created_at | moment }}</dd>
+          <dt>{{ 'serviceHandoff.to' | translate }}</dt>
+          <dd data-to><i [class]="icon(h.to_kind)" aria-hidden="true"></i> <xrm-record-name [entity]="entity(h.to_kind)" [id]="h.to_ref" /></dd>
+          <dt>{{ 'serviceHandoff.summary' | translate }}</dt><dd class="as-written" dir="auto">{{ h.summary }}</dd>
+          <dt>{{ 'serviceHandoff.reasoning' | translate }}</dt><dd class="as-written" dir="auto">{{ h.reasoning }}</dd>
+        </dl>
+        @if (h.status === 'pending' || backable(h)) {
+          <p class="btn-row">
+            @if (h.status === 'pending') {
+              <button type="button" class="btn-primary" data-testid="handoff-accept" [disabled]="busy()" (click)="accept(h)">{{ 'serviceHandoff.accept' | translate }}</button>
+            }
+            @if (backable(h)) {
+              <button type="button" class="btn" data-testid="handoff-back" [disabled]="busy()" (click)="handingBack.set(true)">{{ 'serviceHandoff.handBack' | translate }}</button>
+            }
+          </p>
         }
       </section>
+      <base-modal [open]="handingBack()" [heading]="'serviceHandoff.handBack' | translate" [lead]="'serviceHandoff.handBackLead' | translate"
+                  testId="handoff-note" (closed)="handingBack.set(false)">
+        <form id="handoff-note-form" class="field-stack" (submit)="$event.preventDefault(); handBack(h)">
+          <label class="field">
+            <span>{{ 'serviceHandoff.note' | translate }}</span>
+            <textarea rows="4" required dir="auto" [value]="note()" [attr.aria-invalid]="noteMissing() || null" (input)="note.set($any($event.target).value)"></textarea>
+            @if (noteMissing()) { <span class="field-error" role="alert" data-note-required>{{ 'serviceHandoff.noteRequired' | translate }}</span> }
+          </label>
+        </form>
+        <ng-container modalActions>
+          <button type="button" class="btn" (click)="handingBack.set(false)">{{ 'work.keep' | translate }}</button>
+          <button type="submit" form="handoff-note-form" class="btn-primary" [disabled]="busy()">{{ 'serviceHandoff.handBack' | translate }}</button>
+        </ng-container>
+      </base-modal>
     }
   `,
   styles: [`
-    :host { display: block; }
-    .shc { display: flex; flex-direction: column; gap: 0.375rem; padding-block: 0.75rem; padding-inline: 0.75rem;
-      border: 1px solid var(--color-border); border-radius: 0.5rem; }
-    .shc-head { display: flex; align-items: center; gap: 0.75rem; }
-    .shc-head h3 { margin-block: 0; font-size: 1rem; flex: 1 1 auto; }
-    .shc-route { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-block: 0; }
-    .shc-party { display: inline-flex; gap: 0.25rem; align-items: center; font-weight: 600; }
-    .shc-text { margin-block: 0; white-space: pre-wrap; text-align: start; }
-    .shc-actions { display: inline-flex; gap: 0.5rem; }
-    .shc-back { display: flex; flex-direction: column; gap: 0.375rem; }
-    .shc-back label { display: flex; flex-direction: column; gap: 0.25rem; }
-    .shc-status, .shc-muted { color: var(--color-text-secondary); font-size: 0.8125rem; }
-    .shc-error { color: var(--color-danger); margin-block: 0; }
+    :host { display: contents; }
+    .as-written { white-space: pre-wrap; }
+    .btn-row { margin: 1rem 0 0; }
   `],
 })
-export class ServiceHandoffCardComponent implements OnInit {
+export class ServiceHandoffCardComponent {
   private readonly handoffs = inject(ServiceHandoffService);
   private readonly lang = inject(LangService);
 
   /** The ticket's id. */
   readonly ticketId = input.required<string>();
+  /** The hand-off was taken or given back, which changes who the ticket is with. */
+  readonly changed = output<void>();
 
+  /** The ticket's latest hand-off. */
   readonly handoff = signal<ServiceHandoff | null>(null);
-  readonly names = signal<Record<string, string>>({});
+  protected readonly open = computed(() => {
+    const latest = this.handoff();
+    return latest?.status === 'pending' || latest?.status === 'accepted' ? latest : null;
+  });
   readonly error = signal<string | null>(null);
   readonly busy = signal(false);
-  readonly backOpen = signal(false);
+  readonly handingBack = signal(false);
+  readonly note = signal('');
   readonly noteMissing = signal(false);
-  note = '';
-  readonly icon = partyIcon;
-  readonly backable = canHandBack;
 
-  ngOnInit(): void {
-    this.load();
+  protected readonly icon = partyIcon;
+  protected readonly entity = partyEntity;
+  protected readonly backable = canHandBack;
+
+  constructor() {
+    effect(() => {
+      this.ticketId();
+      untracked(() => this.load());
+    });
   }
 
-  load(): void {
+  private load(): void {
     this.handoffs.forTicket(this.ticketId()).subscribe({
-      next: page => {
-        const latest = page.items[0] ?? null;
-        this.handoff.set(latest);
-        if (latest) {
-          const parties = [
-            { kind: latest.from_kind, id: latest.from_ref },
-            { kind: latest.to_kind, id: latest.to_ref },
-          ];
-          for (const p of parties) {
-            if (p.kind === 'user') {
-              this.handoffs.personName(p.id).subscribe(name => this.names.update(n => ({ ...n, [p.id]: name })));
-            }
-          }
-        }
-      },
-      // No hand-off service on this deployment: show nothing.
+      next: page => this.handoff.set(page.items[0] ?? null),
+      // A deployment without agents has no hand-offs: nothing to show.
       error: (e: ApiError) => this.error.set(e.status === 404 ? null : this.lang.errorText(e)),
     });
   }
 
-  party(kind: string, id: string): string {
-    if (kind === 'agent') return this.lang.translate('serviceHandoff.agent');
-    if (kind === 'queue') return this.lang.translate('serviceHandoff.queue');
-    return this.names()[id] ?? id;
-  }
-
   accept(h: ServiceHandoff): void {
     this.busy.set(true);
-    this.handoffs.accept(h).subscribe({
-      next: () => { this.busy.set(false); this.load(); },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
-    });
+    this.handoffs.accept(h).subscribe({ next: () => this.done(), error: (e: ApiError) => this.failed(e) });
   }
 
   handBack(h: ServiceHandoff): void {
-    const note = this.note.trim();
-    if (!note) {
-      this.noteMissing.set(true);
-      return;
-    }
-    this.noteMissing.set(false);
+    const note = this.note().trim();
+    this.noteMissing.set(!note);
+    if (!note) return;
     this.busy.set(true);
-    this.handoffs.handBack(h, note).subscribe({
-      next: () => { this.busy.set(false); this.backOpen.set(false); this.note = ''; this.load(); },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
-    });
+    this.handoffs.handBack(h, note).subscribe({ next: () => this.done(), error: (e: ApiError) => this.failed(e) });
+  }
+
+  private done(): void {
+    this.busy.set(false);
+    this.handingBack.set(false);
+    this.note.set('');
+    this.error.set(null);
+    this.load();
+    this.changed.emit();
+  }
+
+  private failed(e: ApiError): void {
+    this.busy.set(false);
+    this.handingBack.set(false);
+    this.error.set(this.lang.errorText(e));
   }
 }

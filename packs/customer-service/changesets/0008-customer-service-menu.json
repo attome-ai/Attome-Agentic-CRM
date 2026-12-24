@@ -1,0 +1,84 @@
+{
+  "author": "packs",
+  "checksum": "sha256:a749cfd017b62cb68cae5a3b4f3de3b0c52b0eb9a69a31bb97272522bcecfc45",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: customers and entitlements are in Service, beside the tickets.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-4a58-74ca-a569-69f90ba48bf0",
+  "layer": "product",
+  "name": "customer-service-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 20,
+          "entity": null,
+          "icon": "las la-address-card",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Service",
+            "Customers"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/customer/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Service/Customers"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 25,
+          "entity": null,
+          "icon": "las la-certificate",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Service",
+            "Entitlements"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/entitlement/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Service/Entitlements"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 3,
+      "target": {
+        "path": "Customer Service"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "customer-service",
+  "seq": 8,
+  "title": "Pack: its pages in the new menu"
+}

@@ -63,7 +63,7 @@
             {
               "do": "navigate",
               "on": "select",
-              "target": "/xrm/opportunity/{id}"
+              "target": "/xrm/entity/opportunity/form?id={id}"
             }
           ],
           "id": "at_risk",
@@ -93,7 +93,7 @@
             {
               "do": "navigate",
               "on": "select",
-              "target": "/xrm/opportunity/{id}"
+              "target": "/xrm/entity/opportunity/form?id={id}"
             }
           ],
           "id": "team_open",

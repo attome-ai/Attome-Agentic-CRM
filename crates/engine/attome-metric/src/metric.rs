@@ -84,7 +84,7 @@ use axum::{
     extract::{Path, Query, State},
     routing::{get, post},
 };
-use chrono::{DateTime, Datelike, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use utoipa::ToSchema;
@@ -1293,11 +1293,9 @@ impl std::fmt::Debug for ComputeOutcome {
 /// [`crate::principal::METRIC_PRINCIPAL_ID`]. It never widens or narrows the
 /// query's scope, which is always the principal's.
 ///
-/// `period_start` is `Option` (R-12): `None` resolves to the metric's own
-/// current period (`period_start_for(&metric.period, Utc::now())`) using the
-/// single `fetch_metric` call already made here — the on-demand `/compute`
-/// route used to make that same resolution itself with a second, redundant
-/// `fetch_metric` before ever calling this function.
+/// `period_start` is any day of the period, today when it is `None`: the
+/// value is always kept under the period's own first day, so one entered for
+/// 17 March is March's.
 pub async fn compute_and_record(
     state: &EngineState,
     metric_id: Uuid,
@@ -1308,10 +1306,8 @@ pub async fn compute_and_record(
 ) -> Result<ComputeOutcome, AppError> {
     let db = &state.base.db;
     let metric = fetch_metric(db, metric_id).await?;
-    let period_start = match period_start {
-        Some(p) => p,
-        None => current_period_start(db, &metric, Utc::now()).await?,
-    };
+    let day = period_start.map_or_else(Utc::now, |day| day.and_time(NaiveTime::MIN).and_utc());
+    let period_start = current_period_start(db, &metric, day).await?;
 
     if !force
         && let Some(existing) = latest_snapshot(db, metric_id, period_start).await?
@@ -1956,8 +1952,7 @@ async fn list_snapshots(
 
 #[derive(Deserialize, ToSchema, Default)]
 struct ComputeMetricBody {
-    /// Defaults to the metric's current period (today's day/week/month/
-    /// quarter/year boundary, UTC).
+    /// Any day of the period; the current period when left out.
     period_start: Option<NaiveDate>,
     /// Required when the metric is `source_kind = "manual"`; ignored for
     /// `"query"`.
@@ -2010,11 +2005,6 @@ async fn compute_metric(
     if body.actual.is_some() {
         attome_security::SecurityContextExt::require_key(&*ctx, crate::governance::ENTER_VALUE)?;
     }
-    // R-12: no leading `fetch_metric` here anymore — `compute_and_record`
-    // fetches the metric itself and resolves `period_start` from it when
-    // `None`, so this handler no longer makes a second, redundant lookup of
-    // the same row just to resolve the period.
-
     // D-786: the caller's privilege only decides whether a compute may be
     // triggered; the query itself runs under the metric service principal's
     // scope, never the caller's (D-522 Class B).

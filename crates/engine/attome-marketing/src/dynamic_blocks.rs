@@ -23,7 +23,9 @@ use serde_json::{Map, Value};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::email_render::{DynamicVariant, EmailBlock, EmailDesign};
+use crate::email_render::{
+    Direction, DynamicVariant, EmailBlock, EmailDesign, EmailRenderError, RenderedEmail,
+};
 
 /// What one recipient matches against.
 #[derive(Debug, Clone, Default)]
@@ -157,8 +159,31 @@ pub struct DynamicPreview {
     pub choices: BTreeMap<String, Option<String>>,
 }
 
-/// Resolves and renders `design` for `person` of `entity` as `ctx` may read
-/// them. `NotFound` for a person the caller cannot read.
+/// A rendered design with the person's own values in place of its
+/// `{{ }}` placeholders, filled in as a send fills them
+/// (`email_campaign::record_context`): a placeholder the record has no field
+/// for is refused here as it is there. The unsubscribe link leads nowhere.
+fn as_received(
+    rendered: &RenderedEmail,
+    record: &Map<String, Value>,
+    dir: Direction,
+) -> Result<RenderedEmail, EmailRenderError> {
+    let (schema, values) = crate::email_campaign::record_context(
+        record,
+        &[
+            ("unsubscribe_url", "#".into()),
+            ("tracking_token", String::new()),
+        ],
+    );
+    let locale = match dir {
+        Direction::Ltr => "en",
+        Direction::Rtl => "ar",
+    };
+    crate::email_render::personalise(rendered, &schema, values, locale)
+}
+
+/// Resolves, renders and personalises `design` for `person` of `entity` as
+/// `ctx` may read them. `NotFound` for a person the caller cannot read.
 pub async fn preview(
     state: &EngineState,
     ctx: &attome_server::security::SecurityContext,
@@ -199,12 +224,14 @@ pub async fn preview(
         .get(entity)
         .map(|m| m.attrs.clone())
         .unwrap_or_default();
-    let (resolved, choices) = resolve(design, &attrs, &Recipient { record, lists }, Utc::now());
-    let rendered =
-        crate::email_render::render(&resolved).map_err(|e| AppError::Validation(e.to_string()))?;
+    let recipient = Recipient { record, lists };
+    let (resolved, choices) = resolve(design, &attrs, &recipient, Utc::now());
+    let mail = crate::email_render::render(&resolved)
+        .and_then(|rendered| as_received(&rendered, &recipient.record, design.dir))
+        .map_err(|e| AppError::Validation(e.to_string()))?;
     Ok(DynamicPreview {
-        html: rendered.html,
-        text: rendered.text,
+        html: mail.html,
+        text: mail.text,
         choices: choices
             .into_iter()
             .map(|c| (c.block_id, c.variant_id))
@@ -244,8 +271,9 @@ pub struct PreviewBody {
 )]
 /// Preview an email as one contact or lead.
 ///
-/// Resolves each dynamic block for the person (their record and lists) and
-/// renders the design, naming the variant each block chose.
+/// Resolves each dynamic block for the person (their record and lists),
+/// renders the design with the person's values in it, and names the variant
+/// each block chose.
 async fn post_preview(
     axum::extract::State(state): axum::extract::State<EngineState>,
     ctx: attome_server::authz::Authorized<
@@ -346,6 +374,31 @@ mod tests {
         let (resolved, choices) = resolve(&d, &attrs, &other, now);
         assert_eq!(texts(&resolved), vec!["Standard offer"]);
         assert_eq!(choices[0].variant_id, None);
+    }
+
+    // regression: the preview showed `{{ full_name }}` instead of the name.
+    #[test]
+    fn a_preview_holds_the_persons_own_values() {
+        let design: EmailDesign = serde_json::from_value(json!({
+            "blocks": [
+                { "type": "text", "text": "Dear {{ full_name }}" },
+                { "type": "button", "label": "Stop", "href": "{{ unsubscribe_url }}", "plain": true }
+            ]
+        }))
+        .unwrap();
+        let rendered = crate::email_render::render(&design).unwrap();
+        let record = json!({ "full_name": "Sara <3", "city": null });
+        let mail = as_received(&rendered, record.as_object().unwrap(), design.dir).unwrap();
+        assert!(mail.html.contains("Dear Sara &lt;3"));
+        assert!(mail.html.contains("<a href=\"#\""));
+        assert!(mail.text.starts_with("Dear Sara <3"));
+
+        // What the record has no field for would fail at the send too.
+        let lead = json!({ "name": "Sara" });
+        assert!(matches!(
+            as_received(&rendered, lead.as_object().unwrap(), design.dir),
+            Err(EmailRenderError::Template(_))
+        ));
     }
 
     #[test]

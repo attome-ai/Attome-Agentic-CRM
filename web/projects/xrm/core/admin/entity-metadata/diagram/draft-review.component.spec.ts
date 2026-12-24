@@ -1,9 +1,9 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { LangService, SdkService } from '@attome/base';
+import { SdkService } from '@attome/base';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { pageProviders } from '../../../../testing/page-providers';
 import {
   DraftResult, DraftReviewComponent, acceptedCalls, attributeKey, entityKey, layoutDraft,
 } from './draft-review.component';
@@ -66,8 +66,8 @@ describe('DraftReviewComponent', () => {
     TestBed.configureTestingModule({
       imports: [DraftReviewComponent],
       providers: [
+        ...pageProviders({}),
         { provide: SdkService, useValue: { post } },
-        { provide: LangService, useValue: { translate: (key: string) => key, isRtl: signal(false) } },
       ],
     });
     const fixture = TestBed.createComponent(DraftReviewComponent);
@@ -78,24 +78,32 @@ describe('DraftReviewComponent', () => {
   it('drafts, shows each step, and makes only the accepted calls', () => {
     const { fixture, post } = setup();
     const component = fixture.componentInstance;
-    component.description.set('A property company with tenants and visits');
-    component.draft();
-    fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
+    const closed = vi.fn();
+    component.closed.subscribe(closed);
+    component.description.set('A property company with tenants and visits');
+    fixture.detectChanges();
+    root.querySelector('#draft-model')!.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
     expect(root.querySelectorAll('[data-testid="draft-step"]')).toHaveLength(4);
     expect(root.querySelectorAll('[data-testid="draft-node"][data-role="base"]')).toHaveLength(2);
 
-    component.toggle(entityKey('visit'));
+    // What it will be called shows, not its API name.
+    expect(root.querySelector('[data-entity="visit"]')?.textContent).toContain('Visit');
+    (root.querySelector('[data-entity="visit"] input') as HTMLInputElement).click();
     fixture.detectChanges();
     expect(component.accepted()).toHaveLength(3);
 
-    component.apply();
+    (root.querySelector('[data-testid="draft-apply"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
     const invoked = post.mock.calls.map(c => c[0]).filter(p => !p.includes('model.draft'));
     expect(invoked).toEqual([
       '/api/v1/actions/model.entity.create/invoke',
       '/api/v1/actions/model.attribute.create/invoke',
       '/api/v1/actions/model.attribute.create/invoke',
     ]);
-    expect(component.applied()).toBe(3);
+    expect(root.querySelector('[data-testid="draft-applied"]')?.textContent).toContain('dataModel.applied 3');
+    root.querySelector('dialog')!.dispatchEvent(new Event('close'));
+    expect(closed).toHaveBeenCalledWith(true);
   });
 });

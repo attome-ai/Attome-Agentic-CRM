@@ -1,6 +1,5 @@
-import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { ApiError, SdkService, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
+import { ApiError, LangService, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
 
 /** `recycle_bin::BinSetting`. */
 export interface BinSetting {
@@ -27,56 +26,46 @@ export const RETENTION_CHOICES: readonly (number | null)[] = [null, 7, 30, 365, 
   selector: 'xrm-bin-settings',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe],
+  imports: [TranslatePipe],
   template: `
-    <form class="bs" (ngSubmit)="save()" data-bin-settings>
-      <label class="bs-row">
+    <form class="card field-stack" (submit)="$event.preventDefault(); save()" data-bin-settings>
+      <p class="muted">{{ 'binSettings.hint' | translate }}</p>
+      <label class="field">
         <span>{{ 'binSettings.retention' | translate }}</span>
-        <select name="retention" [ngModel]="retention()" (ngModelChange)="retention.set($event)">
-          @for (days of choices; track days) {
-            <option [ngValue]="days">
-              {{ days === null ? ('binSettings.retentionDefault' | translate) : ('binSettings.retentionDays' | translate: { days }) }}
+        <select data-testid="bin-retention" (change)="retention.set($any($event.target).value ? +$any($event.target).value : null)">
+          @for (days of choices(); track days) {
+            <option [value]="days ?? ''" [selected]="days === retention()">
+              {{ days === null ? ('binSettings.retentionDefault' | translate) : ('binSettings.retentionDays' | translate: { days: format.number(days) }) }}
             </option>
           }
         </select>
       </label>
-      <label class="bs-check">
-        <input type="checkbox" name="requireReason" [ngModel]="requireReason()" (ngModelChange)="requireReason.set($event)" />
-        {{ 'binSettings.requireReason' | translate }}
-      </label>
-      <label class="bs-check">
-        <input type="checkbox" name="approval" [ngModel]="approval()" (ngModelChange)="approval.set($event)" />
-        {{ 'binSettings.hardDeleteApproval' | translate }}
-      </label>
-      <label class="bs-row">
+      <label class="field">
         <span>{{ 'binSettings.alertThreshold' | translate }}</span>
-        <input type="number" name="threshold" min="1" max="100000" dir="ltr"
-               [ngModel]="threshold()" (ngModelChange)="threshold.set($event)" />
+        <input type="number" min="1" max="100000" required data-testid="bin-threshold" [value]="threshold()" (input)="threshold.set(+$any($event.target).value)" />
+        <span class="hint">{{ 'binSettings.alertHint' | translate }}</span>
       </label>
-      <div class="bs-actions">
-        <button type="submit" class="btn btn-primary" [disabled]="busy()">{{ 'binSettings.save' | translate }}</button>
-        @if (saved()) { <span role="status">{{ 'binSettings.saved' | translate }}</span> }
-        @if (error(); as message) { <span class="bs-error" role="alert">{{ message }}</span> }
-      </div>
+      <label class="checkbox-row"><input type="checkbox" role="switch" data-testid="bin-reason" [checked]="requireReason()" (change)="requireReason.set($any($event.target).checked)" />{{ 'binSettings.requireReason' | translate }}</label>
+      <label class="checkbox-row"><input type="checkbox" role="switch" data-testid="bin-approval" [checked]="approval()" (change)="approval.set($any($event.target).checked)" />{{ 'binSettings.hardDeleteApproval' | translate }}</label>
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
+      @if (saved()) { <p class="notice" data-tone="good" role="status"><i class="las la-check-circle" aria-hidden="true"></i>{{ 'binSettings.saved' | translate }}</p> }
+      <div class="btn-row"><button type="submit" class="btn-primary" [disabled]="busy() || !(threshold() >= 1)">{{ 'binSettings.save' | translate }}</button></div>
     </form>
   `,
-  styles: [`
-    .bs { display: flex; flex-direction: column; gap: 0.625rem; max-inline-size: 32rem; }
-    .bs-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
-    .bs-row input { inline-size: 8rem; }
-    .bs-check { display: flex; align-items: center; gap: 0.5rem; }
-    .bs-actions { display: flex; align-items: center; gap: 0.75rem; }
-    .bs-error { color: var(--color-danger); }
-  `],
 })
 export class BinSettingsComponent {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
+  protected readonly format = inject(LocalFormat);
 
   /** Entity logical name. */
   readonly entity = input.required<string>();
 
-  choices: readonly (number | null)[] = RETENTION_CHOICES;
   readonly retention = signal<number | null>(null);
+  /** The days as the server has them. */
+  private readonly kept = signal<number | null>(null);
+  /** The usual periods, and one set through the API that is none of them. */
+  readonly choices = computed(() => (RETENTION_CHOICES.includes(this.kept()) ? RETENTION_CHOICES : [...RETENTION_CHOICES, this.kept()].sort(byDays)));
   readonly requireReason = signal(false);
   readonly approval = signal(false);
   readonly threshold = signal(100);
@@ -91,14 +80,13 @@ export class BinSettingsComponent {
   private load(entity: string): void {
     this.sdk.get<{ items: BinSetting[] }>('/api/v1/admin/bin-settings').subscribe({
       next: page => this.apply(page.items.find(s => s.entity === entity)),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
   private apply(setting: BinSetting | undefined): void {
     const retention = setting?.retention_days ?? null;
-    // A value set through the API that is not one of the choices still shows.
-    if (!this.choices.includes(retention)) this.choices = [...RETENTION_CHOICES, retention].sort(byDays);
+    this.kept.set(retention);
     this.retention.set(retention);
     this.requireReason.set(setting?.require_reason ?? false);
     this.approval.set(setting?.hard_delete_needs_approval ?? false);
@@ -119,7 +107,7 @@ export class BinSettingsComponent {
     } },
     ).subscribe({
       next: setting => { this.busy.set(false); this.saved.set(true); this.apply(setting); },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 }

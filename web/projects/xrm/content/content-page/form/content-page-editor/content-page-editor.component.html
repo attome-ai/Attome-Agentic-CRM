@@ -1,8 +1,8 @@
 <div class="cpe">
   @if (loading()) {
-    <p class="cpe-status">{{ 'formPages.loading' | translate }}</p>
+    <base-message kind="loading" />
   } @else if (loadError()) {
-    <p class="cpe-status cpe-error">{{ loadError() }}</p>
+    <base-message kind="error" [text]="loadError()" [canRetry]="false" />
   } @else if (page(); as p) {
     <header class="cpe-topbar">
       <div class="cpe-crumb">
@@ -12,16 +12,16 @@
       <div class="cpe-titlebar">
         <h2>{{ p.title }}</h2>
         <div class="cpe-actions">
-          <button type="button" class="btn-ghost" (click)="openLibrary('canvas')">
+          <button type="button" class="btn" (click)="openLibrary('canvas')">
             <i class="las la-plus"></i> {{ 'formPages.addBlock' | translate }}
           </button>
-          <button type="button" class="btn-ghost" (click)="openSettings()">
+          <button type="button" class="btn" (click)="openSettings()">
             <i class="las la-cog"></i> {{ 'formPages.pageSettings' | translate }}
           </button>
-          <button type="button" class="btn-ghost" (click)="previewMode.set(!previewMode())">
+          <button type="button" class="btn" (click)="previewMode.set(!previewMode())">
             {{ previewMode() ? ('formPages.edit' | translate) : ('formPages.preview' | translate) }}
           </button>
-          <button type="button" class="btn-ghost" (click)="saveDraft()" [disabled]="saving()">
+          <button type="button" class="btn" (click)="saveDraft()" [disabled]="saving()">
             {{ saving() ? ('formPages.saving' | translate) : ('formPages.saveDraft' | translate) }}
           </button>
           <button type="button" class="btn-primary" (click)="publish()" [disabled]="publishing()">
@@ -68,7 +68,7 @@
                 </div>
               }
               @if (!previewMode() && block.kind === 'columns') {
-                <button type="button" class="cpe-edit-columns" (click)="columnsEditorFor.set(block.id); $event.stopPropagation()">
+                <button type="button" class="btn btn-sm" (click)="columnsEditorFor.set(block.id); $event.stopPropagation()">
                   <i class="las la-edit"></i> {{ 'formPages.editColumns' | translate }}
                 </button>
               }
@@ -157,7 +157,7 @@
           }
 
           @if (inspectorTab() === 'appearance') {
-            <p class="cpe-hint">{{ 'formPages.noAppearanceOptionsForThisBlock' | translate }}</p>
+            <p class="muted">{{ 'formPages.noAppearanceOptionsForThisBlock' | translate }}</p>
           }
 
           @if (inspectorTab() === 'data') {
@@ -169,7 +169,7 @@
                 <input type="number" min="1" max="50" [ngModel]="numProp(block, 'page_size', 10)" (ngModelChange)="setProp(block.id, 'page_size', +$event)" />
               </label>
             } @else {
-              <p class="cpe-hint">{{ 'formPages.nothingToConfigureHere' | translate }}</p>
+              <p class="muted">{{ 'formPages.nothingToConfigureHere' | translate }}</p>
             }
           }
         } @else {
@@ -258,7 +258,7 @@
             <button type="button" class="btn-primary" (click)="saveSettings()" [disabled]="savingSettings()">
               {{ savingSettings() ? ('formPages.saving' | translate) : ('formPages.save' | translate) }}
             </button>
-            <button type="button" class="btn-ghost" (click)="showSettings.set(false)">{{ 'formPages.cancel' | translate }}</button>
+            <button type="button" class="btn" (click)="showSettings.set(false)">{{ 'formPages.cancel' | translate }}</button>
           </div>
 
           <div class="cpe-review-by">

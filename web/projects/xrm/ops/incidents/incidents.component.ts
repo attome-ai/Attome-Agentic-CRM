@@ -1,6 +1,10 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { ApiError, SdkService, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Router } from '@angular/router';
+import { type ApiError, LangService, LocalFormat, MomentPipe, SdkService, TranslatePipe } from '@attome/base';
+import { type DataColumn, DataTableComponent, MessageComponent, ModalComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
+import { AccessService } from '@attome/xrm/core/access/data';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { map } from 'rxjs';
 
 /** `attome_ops::incidents::Incident`. */
 export interface Incident {
@@ -29,14 +33,20 @@ export interface IncidentUpdate {
   published_at: string;
 }
 
-interface Page<T> { items: T[]; total: number; page: number; page_size: number }
-interface StatusComponent { key: string; name_en: string; name_ar: string }
+/** A part of the platform the status names (`ops_status_component`). */
+export interface ServicePart { key: string; name_en: string; name_ar: string }
 
 export const STAGES = ['investigating', 'identified', 'monitoring', 'resolved', 'note'] as const;
 export const IMPACTS = ['degraded', 'partial', 'major'] as const;
+const IMPACT_TONES = { degraded: 'warning', partial: 'warning', major: 'danger' } as const;
 
 /** An update to publish. */
 export interface UpdateDraft { stage: string; body_en: string; body_ar: string; corrects_update_id: string | null }
+
+/** What the form of a draft holds. */
+interface IncidentForm { title_en: string; title_ar: string; impact: string; audience: string; components: readonly string[] }
+
+const EMPTY: IncidentForm = { title_en: '', title_ar: '', impact: 'degraded', audience: 'internal', components: [] };
 
 /** Whether an update may be published: both languages written. Pure. */
 export function canPublish(draft: UpdateDraft): boolean {
@@ -44,246 +54,286 @@ export function canPublish(draft: UpdateDraft): boolean {
 }
 
 /** Open incidents, or every incident when `withResolved`. Pure. */
-export function visibleIncidents(items: Incident[], withResolved: boolean): Incident[] {
-  return withResolved ? items : items.filter(i => !i.resolved_at);
+export function visibleIncidents(items: readonly Incident[], withResolved: boolean): Incident[] {
+  return items.filter(incident => withResolved || !incident.resolved_at);
+}
+
+/** The step that usually comes next. Pure. */
+export function nextStage(state: string): string {
+  return STAGES[Math.min(STAGES.indexOf(state as (typeof STAGES)[number]) + 1, 3)];
+}
+
+/** The names of the parts an incident or a maintenance window touches. Pure. */
+export function partNames(keys: readonly string[], parts: readonly ServicePart[], arabic: boolean): string[] {
+  return keys.map(key => {
+    const part = parts.find(one => one.key === key);
+    return part ? (arabic ? part.name_ar : part.name_en) : key;
+  });
 }
 
 /**
- * AB11-T9 — the incidents console: the incidents (open ones, or all), a new
- * draft, and for the chosen incident its updates and the editor for the next
- * one, English and Arabic side by side and both required. A published update
- * is never edited: each has a correction action, which publishes a new
- * update naming it.
+ * AB11-T9: what is broken and what people are told about it. An incident
+ * starts as a draft only operations sees; the first update publishes it. A
+ * published update is never changed: a correction is a new update that names
+ * it. `?id=` opens one.
  */
 @Component({
   selector: 'attome-ops-incidents',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe, LocalDatePipe],
+  imports: [DataTableComponent, MessageComponent, ModalComponent, MomentPipe, PageHeaderComponent, StatusComponent, TranslatePipe],
   template: `
-    <section class="oi-page">
-      <h2>{{ 'ops.status.incidents' | translate }}</h2>
-      @if (error(); as message) { <p class="oi-error" role="alert">{{ message }}</p> }
+    <section class="page-stack">
+      <base-page-header [heading]="'ops.status.incidents' | translate" [lead]="'ops.status.incidentsLead' | translate">
+        <button type="button" class="btn btn-primary" data-testid="oi-new" (click)="begin(null)">{{ 'ops.status.newIncident' | translate }}</button>
+      </base-page-header>
+      <base-data-table testId="oi-list" sort="-started_at" [columns]="columns()" [rows]="shown()" [error]="incidents.error()"
+                       [label]="'ops.status.incidents' | translate" [emptyHeading]="'ops.status.noIncidents' | translate" [emptyText]="'ops.status.noIncidentsText' | translate" (retry)="reload()">
+        <label tableFilter class="checkbox-row"><input type="checkbox" data-testid="oi-resolved" [checked]="withResolved()" (change)="withResolved.set(!withResolved())" />{{ 'ops.status.showResolved' | translate }}</label>
+      </base-data-table>
 
-      <label class="oi-inline">
-        <input type="checkbox" [ngModel]="withResolved()" (ngModelChange)="withResolved.set($event)" name="resolved" data-testid="oi-resolved" />
-        {{ 'ops.status.showResolved' | translate }}
-      </label>
-      <ul class="oi-list" data-testid="oi-list">
-        @for (i of shown(); track i.id) {
-          <li>
-            <button type="button" class="oi-pick" [class.oi-current]="i.id === selected()?.id" (click)="open(i.id)" [attr.data-incident]="i.id">
-              <strong>{{ lang.current() === 'ar' && i.title_ar ? i.title_ar : i.title_en }}</strong>
-              <span class="oi-tag">{{ 'ops.status.state.' + i.state | translate }}</span>
-              <span class="oi-tag">{{ 'ops.status.impact.' + i.impact | translate }}</span>
-              @if (i.auto_created) { <span class="oi-tag">{{ 'ops.status.automatic' | translate }}</span> }
-            </button>
-          </li>
-        } @empty {
-          <li>{{ 'ops.status.noIncidents' | translate }}</li>
-        }
-      </ul>
-
-      <details class="oi-new">
-        <summary>{{ 'ops.status.newDraft' | translate }}</summary>
-        <div class="oi-pair">
-          <label>{{ 'ops.status.titleEn' | translate }}<input dir="ltr" [(ngModel)]="newTitleEn" name="title_en" data-testid="oi-title-en" /></label>
-          <label>{{ 'ops.status.titleAr' | translate }}<input dir="rtl" [(ngModel)]="newTitleAr" name="title_ar" /></label>
-        </div>
-        <label>{{ 'ops.status.impactLabel' | translate }}
-          <select [(ngModel)]="newImpact" name="impact">
-            @for (x of impacts; track x) { <option [value]="x">{{ 'ops.status.impact.' + x | translate }}</option> }
-          </select>
-        </label>
-        <fieldset>
-          <legend>{{ 'ops.status.components' | translate }}</legend>
-          @for (c of components(); track c.key) {
-            <label class="oi-inline">
-              <input type="checkbox" [checked]="newComponents().includes(c.key)" (change)="toggleComponent(c.key)" />
-              {{ lang.current() === 'ar' ? c.name_ar : c.name_en }}
-            </label>
-          }
-        </fieldset>
-        <button type="button" data-testid="oi-create" [disabled]="busy() || !newTitleEn.trim()" (click)="create()">{{ 'ops.status.createDraft' | translate }}</button>
-      </details>
-
-      @if (selected(); as inc) {
-        <article class="oi-detail" data-testid="oi-detail">
-          <h3>{{ inc.title_en }}</h3>
-          <ol class="oi-updates">
-            @for (u of updates(); track u.id) {
-              <li [class.oi-correction]="u.corrects_update_id" [attr.data-update]="u.id">
-                @if (u.corrects_update_id) { <span class="oi-tag">{{ 'ops.status.correction' | translate }}</span> }
-                <span class="oi-tag">{{ 'ops.status.state.' + u.stage | translate }}</span>
-                {{ u.published_at | localDate }}
-                <p dir="ltr">{{ u.body_en }}</p>
-                <p dir="rtl">{{ u.body_ar }}</p>
-                <button type="button" class="oi-link" (click)="correct(u)" [attr.data-correct]="u.id">{{ 'ops.status.correct' | translate }}</button>
-              </li>
+      <base-modal side wide testId="oi-detail" [open]="!!id()" [heading]="title()" (closed)="close()">
+        @if (detail.problem()) {
+          <base-message kind="error" [text]="detail.error()" (retry)="reload()" />
+        } @else if (detail.value(); as one) {
+          <div class="field-stack">
+            <dl class="facts">
+              <dt>{{ 'ops.status.stage' | translate }}</dt><dd><base-status [state]="one.state" /></dd>
+              <dt>{{ 'ops.status.impactLabel' | translate }}</dt><dd>{{ 'ops.status.impact.' + one.impact | translate }}</dd>
+              <dt>{{ 'ops.status.components' | translate }}</dt><dd>{{ affected(one) || ('ops.status.noParts' | translate) }}</dd>
+              <dt>{{ 'ops.status.audience' | translate }}</dt><dd>{{ 'ops.status.' + one.audience | translate }}</dd>
+              <dt>{{ 'ops.status.started' | translate }}</dt><dd>{{ one.started_at | moment }}</dd>
+              @if (one.resolved_at) { <dt>{{ 'ops.status.resolvedAt' | translate }}</dt><dd>{{ one.resolved_at | moment }}</dd> }
+            </dl>
+            @if (one.state === 'draft') {
+              <div class="notice"><i class="las la-info-circle" aria-hidden="true"></i><p>{{ 'ops.status.draftNote' | translate }}</p>
+                <button type="button" class="btn btn-sm" data-testid="oi-change" (click)="begin(one)">{{ 'ops.status.change' | translate }}</button></div>
             }
-          </ol>
+            @if (one.updates.length) {
+              <h3>{{ 'ops.status.updates' | translate }}</h3>
+              <ol class="timeline" data-testid="oi-updates">
+                @for (update of one.updates; track update.id) {
+                  <li [attr.data-update]="update.id"><strong>{{ (update.corrects_update_id ? 'ops.status.correction' : 'ops.status.state.' + update.stage) | translate }}</strong>
+                    <span class="row-note">{{ update.published_at | moment }}</span>
+                    <p dir="ltr">{{ update.body_en }}</p>
+                    <p dir="rtl">{{ update.body_ar }}</p>
+                    @if (mayPublish()) { <button type="button" class="btn-link" [attr.data-correct]="update.id" (click)="correct(update)">{{ 'ops.status.correct' | translate }}</button> }
+                  </li>
+                }
+              </ol>
+            }
+            @if (writes()) {
+              <form id="update-form" class="field-stack" data-testid="oi-editor" (submit)="$event.preventDefault(); publish(one.id)">
+                <h3>{{ (draft().corrects_update_id ? 'ops.status.correctOne' : 'ops.status.nextUpdate') | translate }}</h3>
+                @if (draft().corrects_update_id) {
+                  <div class="notice"><i class="las la-info-circle" aria-hidden="true"></i><p>{{ 'ops.status.correcting' | translate }}</p>
+                    <button type="button" class="btn btn-sm" (click)="clear(one.state)">{{ 'work.keep' | translate }}</button></div>
+                } @else {
+                  <label class="field"><span>{{ 'ops.status.stage' | translate }}</span>
+                    <select data-testid="oi-stage" (change)="write({ stage: $any($event.target).value })">
+                      @for (stage of stages; track stage) { <option [value]="stage" [selected]="stage === draft().stage">{{ 'ops.status.state.' + stage | translate }}</option> }
+                    </select></label>
+                }
+                <div class="form-row-2">
+                  <label class="field"><span>{{ 'ops.status.bodyEn' | translate }}</span>
+                    <textarea dir="ltr" rows="4" required maxlength="8000" data-testid="oi-body-en" [value]="draft().body_en" (input)="write({ body_en: $any($event.target).value })"></textarea></label>
+                  <label class="field"><span>{{ 'ops.status.bodyAr' | translate }}</span>
+                    <textarea dir="rtl" rows="4" required maxlength="8000" data-testid="oi-body-ar" [value]="draft().body_ar" (input)="write({ body_ar: $any($event.target).value })"></textarea></label>
+                </div>
+                <p class="hint">{{ (one.audience === 'public' ? 'ops.status.seenByAll' : 'ops.status.seenByOps') | translate }}</p>
+              </form>
+            }
+            @if (failed(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
+          </div>
+        } @else { <base-message kind="loading" /> }
+        <ng-container modalActions>
+          <button type="button" class="btn" (click)="close()">{{ 'ui.close' | translate }}</button>
+          @if (writes()) { <button type="submit" form="update-form" class="btn btn-primary" data-testid="oi-publish" [disabled]="busy()">{{ 'ops.status.publish' | translate }}</button> }
+        </ng-container>
+      </base-modal>
 
-          @if (!inc.resolved_at || draft().corrects_update_id) {
-            <div class="oi-editor" data-testid="oi-editor">
-              @if (draft().corrects_update_id) {
-                <p class="oi-note">{{ 'ops.status.correcting' | translate }}
-                  <button type="button" class="oi-link" (click)="resetDraft()">{{ 'ops.status.cancel' | translate }}</button>
-                </p>
+      <base-modal side testId="oi-form" [open]="form() !== null" [heading]="(changing() ? 'ops.status.changeDraft' : 'ops.status.newIncident') | translate" [lead]="'ops.status.draftLead' | translate" (closed)="form.set(null)">
+        @if (form(); as entered) {
+          <form id="incident-form" class="field-stack" (submit)="$event.preventDefault(); save(entered)">
+            <label class="field"><span>{{ 'ops.status.titleEn' | translate }}</span>
+              <input dir="ltr" required maxlength="200" data-testid="oi-title-en" [value]="entered.title_en" (input)="fill({ title_en: $any($event.target).value })" /></label>
+            <label class="field"><span>{{ 'ops.status.titleAr' | translate }}</span>
+              <input dir="rtl" maxlength="200" data-testid="oi-title-ar" [value]="entered.title_ar" (input)="fill({ title_ar: $any($event.target).value })" /></label>
+            <label class="field"><span>{{ 'ops.status.impactLabel' | translate }}</span>
+              <select data-testid="oi-impact" (change)="fill({ impact: $any($event.target).value })">
+                @for (impact of impacts; track impact) { <option [value]="impact" [selected]="impact === entered.impact">{{ 'ops.status.impact.' + impact | translate }}</option> }
+              </select></label>
+            <label class="field"><span>{{ 'ops.status.audience' | translate }}</span>
+              <select data-testid="oi-audience" (change)="fill({ audience: $any($event.target).value })">
+                <option value="internal" [selected]="entered.audience === 'internal'">{{ 'ops.status.internal' | translate }}</option>
+                <option value="public" [selected]="entered.audience === 'public'">{{ 'ops.status.public' | translate }}</option>
+              </select>
+              <span class="hint">{{ 'ops.status.audienceHint' | translate }}</span></label>
+            <fieldset>
+              <legend>{{ 'ops.status.components' | translate }}</legend>
+              @for (part of parts.value() ?? []; track part.key) {
+                <label class="checkbox-row"><input type="checkbox" [attr.data-part]="part.key" [checked]="entered.components.includes(part.key)" (change)="toggle(part.key)" />{{ arabic() ? part.name_ar : part.name_en }}</label>
               }
-              <label>{{ 'ops.status.stage' | translate }}
-                <select [ngModel]="draft().stage" (ngModelChange)="patchDraft({ stage: $event })" name="stage">
-                  @for (s of stages; track s) { <option [value]="s">{{ 'ops.status.state.' + s | translate }}</option> }
-                </select>
-              </label>
-              <div class="oi-pair">
-                <label>{{ 'ops.status.bodyEn' | translate }}
-                  <textarea dir="ltr" rows="4" [ngModel]="draft().body_en" (ngModelChange)="patchDraft({ body_en: $event })" name="body_en" data-testid="oi-body-en"></textarea>
-                </label>
-                <label>{{ 'ops.status.bodyAr' | translate }}
-                  <textarea dir="rtl" rows="4" [ngModel]="draft().body_ar" (ngModelChange)="patchDraft({ body_ar: $event })" name="body_ar" data-testid="oi-body-ar"></textarea>
-                </label>
-              </div>
-              @if (!publishable()) { <p class="oi-note" data-testid="oi-both">{{ 'ops.status.bothLanguages' | translate }}</p> }
-              <button type="button" data-testid="oi-publish" [disabled]="busy() || !publishable()" (click)="publish(inc.id)">{{ 'ops.status.publish' | translate }}</button>
-            </div>
-          }
-        </article>
-      }
+            </fieldset>
+            @if (failed(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
+          </form>
+        }
+        <ng-container modalActions>
+          <button type="button" class="btn" (click)="form.set(null)">{{ 'work.keep' | translate }}</button>
+          <button type="submit" form="incident-form" class="btn btn-primary" data-testid="oi-create" [disabled]="busy()">{{ 'ops.status.saveDraft' | translate }}</button>
+        </ng-container>
+      </base-modal>
     </section>
   `,
-  styles: [`
-    .oi-page { padding-inline: 1rem; max-inline-size: 64rem; display: flex; flex-direction: column; gap: 0.75rem; }
-    .oi-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.25rem; }
-    .oi-pick { inline-size: 100%; text-align: start; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding: 0.5rem; border: 1px solid var(--color-border); border-radius: 0.375rem; background: none; cursor: pointer; color: inherit; }
-    .oi-current { border-color: var(--color-accent); }
-    .oi-tag { font-size: 0.75rem; padding-inline: 0.375rem; border: 1px solid var(--color-border); border-radius: 0.25rem; }
-    .oi-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.75rem; }
-    .oi-pair label, .oi-editor label, .oi-new label { display: flex; flex-direction: column; gap: 0.25rem; }
-    .oi-page .oi-inline { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; }
-    .oi-updates { padding-inline-start: 1.25rem; display: flex; flex-direction: column; gap: 0.5rem; }
-    .oi-correction { margin-inline-start: 1rem; }
-    .oi-editor, .oi-new { display: flex; flex-direction: column; gap: 0.5rem; }
-    .oi-link { background: none; border: 0; padding: 0; color: var(--color-accent); cursor: pointer; }
-    .oi-note { margin: 0; font-size: 0.875rem; }
-    .oi-error { color: var(--color-danger); }
-  `],
+  styles: 'p { margin: 0; }',
 })
-export class IncidentsComponent implements OnInit {
+export class IncidentsComponent {
   private readonly sdk = inject(SdkService);
-  readonly lang = inject(LangService);
+  private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
+  private readonly router = inject(Router);
 
-  readonly stages = STAGES;
-  readonly impacts = IMPACTS;
+  protected readonly stages = STAGES;
+  protected readonly impacts = IMPACTS;
+  protected readonly arabic = computed(() => this.lang.current() === 'ar');
 
-  readonly items = signal<Incident[]>([]);
-  readonly withResolved = signal(false);
-  readonly components = signal<StatusComponent[]>([]);
-  readonly selected = signal<Incident | null>(null);
-  readonly updates = signal<IncidentUpdate[]>([]);
-  readonly draft = signal<UpdateDraft>({ stage: 'investigating', body_en: '', body_ar: '', corrects_update_id: null });
-  readonly busy = signal(false);
-  readonly error = signal<string | null>(null);
-  readonly newComponents = signal<string[]>([]);
-  newTitleEn = '';
-  newTitleAr = '';
-  newImpact = 'degraded';
+  /** The incident that is open, from the address. */
+  readonly id = input<string>();
+  private readonly turn = signal(0);
+  protected readonly incidents = answerTo(() => this.turn() + 1, () => this.sdk.getAllPages<Incident>('/api/v1/ops/incidents'));
+  protected readonly parts = answerTo(() => true, () => this.sdk.get<{ components: ServicePart[] }>('/api/v1/ops/status').pipe(map(status => status.components ?? [])));
+  protected readonly detail = answerTo(() => {
+    const id = this.id();
+    return id ? { id, turn: this.turn() } : null;
+  }, ({ id }) => this.sdk.get<Incident & { updates: IncidentUpdate[] }>(`/api/v1/ops/incidents/${encodeURIComponent(id)}`));
 
-  readonly shown = computed(() => visibleIncidents(this.items(), this.withResolved()));
-  readonly publishable = computed(() => canPublish(this.draft()));
+  protected readonly withResolved = signal(false);
+  protected readonly shown = computed(() => {
+    const all = this.incidents.value();
+    return all && visibleIncidents(all, this.withResolved());
+  });
+  protected readonly title = computed(() => {
+    const one = this.detail.value();
+    return one ? this.titleOf(one) : this.lang.translate('ops.status.incidents');
+  });
 
-  ngOnInit(): void {
-    this.load();
-    this.sdk.get<{ components: StatusComponent[] }>('/api/v1/ops/status').subscribe({
-      next: s => this.components.set(s?.components ?? []),
-      error: () => undefined,
+  protected readonly mayPublish = signal(false);
+  protected readonly draft = signal<UpdateDraft>({ stage: 'investigating', body_en: '', body_ar: '', corrects_update_id: null });
+  /** An update can be written: always a correction, and more until it is over. */
+  protected readonly writes = computed(() => {
+    const one = this.detail.value();
+    return this.mayPublish() && !!one && (!one.resolved_at || !!this.draft().corrects_update_id);
+  });
+  /** The form of a draft while it is open, and the draft it changes. */
+  protected readonly form = signal<IncidentForm | null>(null);
+  protected readonly changing = signal<Incident | null>(null);
+  protected readonly busy = signal(false);
+  protected readonly failed = signal<string | null>(null);
+
+  protected readonly columns = computed<DataColumn<Incident>[]>(() => {
+    const say = (key: string) => this.lang.translate(`ops.status.${key}`);
+    return [
+      { key: 'title', label: say('title'), value: one => this.titleOf(one), link: one => `/xrm/ops/incidents?id=${one.id}`, note: one => this.affected(one) },
+      { key: 'state', label: say('stage'), kind: 'status' },
+      { key: 'impact', label: say('impactLabel'), kind: 'status', value: one => say(`impact.${one.impact}`), tone: one => IMPACT_TONES[one.impact] },
+      { key: 'audience', label: say('audience'), value: one => say(one.audience) },
+      { key: 'started_at', label: say('started'), kind: 'moment', note: one => one.auto_created ? say('automatic') : null },
+    ];
+  });
+
+  constructor() {
+    const access = inject(AccessService);
+    access.ready().subscribe(() => this.mayPublish.set(access.hasPrivilege('ops.incident.publish')));
+    // The next step is proposed once an incident is read, and again after each update.
+    effect(() => {
+      const state = this.detail.value()?.state;
+      if (state) untracked(() => this.clear(state));
     });
   }
 
-  load(): void {
-    this.sdk.get<Page<Incident>>('/api/v1/ops/incidents', { query: { page_size: '100' } }).subscribe({
-      next: page => this.items.set(page.items),
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
-    });
+  protected reload(): void { this.turn.update(turn => turn + 1); }
+
+  protected close(): void { this.open(null); }
+
+  private open(id: string | null): void {
+    this.failed.set(null);
+    void this.router.navigate(['/xrm/ops/incidents'], { queryParams: id ? { id } : {} });
   }
 
-  open(id: string): void {
-    this.sdk.get<Incident & { updates: IncidentUpdate[] }>(`/api/v1/ops/incidents/${encodeURIComponent(id)}`).subscribe({
-      next: detail => {
-        const { updates, ...incident } = detail;
-        this.selected.set(incident);
-        this.updates.set(updates);
-        this.resetDraft();
-      },
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
-    });
+  protected affected(one: Incident): string {
+    return this.format.list(partNames(one.components, this.parts.value() ?? [], this.arabic()));
   }
 
-  toggleComponent(key: string): void {
-    this.newComponents.update(list => (list.includes(key) ? list.filter(k => k !== key) : [...list, key]));
+  private titleOf(one: Incident): string {
+    return this.arabic() && one.title_ar ? one.title_ar : one.title_en;
   }
 
-  create(): void {
+  protected begin(one: Incident | null): void {
+    this.failed.set(null);
+    this.changing.set(one);
+    this.form.set(one ? { ...one, title_ar: one.title_ar ?? '' } : EMPTY);
+  }
+
+  protected fill(change: Partial<IncidentForm>): void {
+    this.form.update(form => form && { ...form, ...change });
+  }
+
+  protected toggle(key: string): void {
+    const chosen = this.form()?.components ?? [];
+    this.fill({ components: chosen.includes(key) ? chosen.filter(one => one !== key) : [...chosen, key] });
+  }
+
+  protected save(entered: IncidentForm): void {
+    const changed = this.changing();
+    const { impact, audience, components } = entered;
+    const body = { title_en: entered.title_en.trim(), title_ar: entered.title_ar.trim() || null, impact, audience, components };
     this.busy.set(true);
-    this.sdk.post<Incident>(
-      '/api/v1/ops/incidents',
-      { body: {
-      title_en: this.newTitleEn.trim(),
-      title_ar: this.newTitleAr.trim() || null,
-      impact: this.newImpact,
-      components: this.newComponents(),
-    } },
+    this.failed.set(null);
+    (changed
+      ? this.sdk.patch<Incident>(`/api/v1/ops/incidents/${encodeURIComponent(changed.id)}`, { body, ifMatch: changed.row_version })
+      : this.sdk.post<Incident>('/api/v1/ops/incidents', { body })
     ).subscribe({
-      next: incident => {
+      next: saved => {
         this.busy.set(false);
-        this.newTitleEn = '';
-        this.newTitleAr = '';
-        this.newComponents.set([]);
-        this.items.update(list => [incident, ...list]);
-        this.open(incident.id);
+        this.form.set(null);
+        this.reload();
+        this.open(saved.id);
       },
-      error: (e: ApiError) => {
-        this.busy.set(false);
-        this.error.set(this.lang.errorText(e));
-      },
+      error: (e: ApiError) => this.refused(e),
     });
   }
 
-  patchDraft(change: Partial<UpdateDraft>): void {
-    this.draft.update(d => ({ ...d, ...change }));
+  protected write(change: Partial<UpdateDraft>): void {
+    this.draft.update(draft => ({ ...draft, ...change }));
   }
 
-  resetDraft(): void {
-    this.draft.set({ stage: 'investigating', body_en: '', body_ar: '', corrects_update_id: null });
+  protected clear(state: string): void {
+    this.draft.set({ stage: nextStage(state), body_en: '', body_ar: '', corrects_update_id: null });
   }
 
-  /** Starts a correction of `update`: a new update naming it, never an edit. */
-  correct(update: IncidentUpdate): void {
+  /** Starts a correction: a new update that names the one it corrects. */
+  protected correct(update: IncidentUpdate): void {
     this.draft.set({ stage: 'note', body_en: update.body_en, body_ar: update.body_ar ?? '', corrects_update_id: update.id });
   }
 
-  publish(incidentId: string): void {
+  protected publish(id: string): void {
     const draft = this.draft();
     if (!canPublish(draft)) return;
     this.busy.set(true);
-    this.error.set(null);
-    this.sdk.post<IncidentUpdate>(
-      `/api/v1/ops/incidents/${encodeURIComponent(incidentId)}/updates`,
-      { body: {
-      stage: draft.stage,
-      body_en: draft.body_en.trim(),
-      body_ar: draft.body_ar.trim(),
-      corrects_update_id: draft.corrects_update_id,
-    } },
-    ).subscribe({
+    this.failed.set(null);
+    const body = { ...draft, body_en: draft.body_en.trim(), body_ar: draft.body_ar.trim() };
+    this.sdk.post<IncidentUpdate>(`/api/v1/ops/incidents/${encodeURIComponent(id)}/updates`, { body }).subscribe({
       next: () => {
         this.busy.set(false);
-        this.load();
-        this.open(incidentId);
+        this.write({ body_en: '', body_ar: '', corrects_update_id: null });
+        this.reload();
       },
-      error: (e: ApiError) => {
-        this.busy.set(false);
-        this.error.set(this.lang.errorText(e));
-      },
+      error: (e: ApiError) => this.refused(e),
     });
+  }
+
+  private refused(e: ApiError): void {
+    this.busy.set(false);
+    this.failed.set(this.lang.errorText(e));
   }
 }

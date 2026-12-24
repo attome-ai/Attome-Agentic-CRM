@@ -1,128 +1,71 @@
-<div class="grid-bar">
-  <span class="grid-count" aria-live="polite">
-    {{ 'editableGrid.pending' | translate: { cells: changedCells(), rows: changedRows() } }}
-    @if (heldRows()) { {{ 'editableGrid.held' | translate: { count: heldRows() } }} }
-  </span>
-  <button type="button" class="btn-primary" data-testid="grid-save" [disabled]="!changedRows() || saving()" (click)="saveAll()">
-    {{ (saving() ? 'editableGrid.saving' : 'editableGrid.saveAll') | translate }}
-  </button>
-  <button type="button" class="btn-secondary" data-testid="grid-discard" [disabled]="!changedRows() || saving()" (click)="discardAll()">
-    {{ 'editableGrid.discardAll' | translate }}
-  </button>
-  <button type="button" class="btn-secondary" data-testid="grid-add-row" [disabled]="addingRow() || saving()" (click)="addRow()">
-    {{ 'editableGrid.addRow' | translate }}
-  </button>
-  <button type="button" class="btn-secondary" data-testid="grid-undo" [disabled]="!canUndo() || saving()" (click)="undo()">
-    {{ 'editableGrid.undo' | translate }}
-  </button>
-  <button type="button" class="btn-secondary" (click)="closed.emit()">{{ 'editableGrid.close' | translate }}</button>
-</div>
-
-@if (openConflict(); as c) {
-  <xrm-conflict-dialog [details]="c.details" [mine]="c.mine" [labelOf]="labelOf"
-                       (resolve)="resolveConflict($event)" (cancelled)="dismissConflict()" />
+@if (openConflict(); as conflict) {
+  <xrm-conflict-dialog [details]="conflict.details" [mine]="conflict.mine" [fields]="schema()?.fields ?? []"
+                       (resolve)="resolveConflict($event)" (cancelled)="conflictRow.set(null)" />
 }
 
-@if (pastePlan(); as plan) {
-  <section class="paste-preview" data-testid="paste-preview" [attr.aria-label]="'editableGrid.pasteTitle' | translate">
-    <h3>{{ 'editableGrid.pasteTitle' | translate }}</h3>
-    <p>
-      {{ (plan.byHeader ? 'editableGrid.pasteByHeader' : 'editableGrid.pasteByPosition') | translate }}
-      {{ 'editableGrid.pasteCounts' | translate: { valid: pasteValid(), errors: pasteErrors() } }}
-      @if (plan.overflowRows) { {{ 'editableGrid.pasteOverflow' | translate: { count: plan.overflowRows } }} }
-      @if (plan.unmatched.length) { {{ 'editableGrid.pasteUnmatched' | translate: { headers: plan.unmatched.join(', ') } }} }
-    </p>
-    <table class="grid">
+<base-modal wide testId="paste-preview" [open]="!!pastePlan()" [heading]="'recordList.grid.paste.heading' | translate" [lead]="pasteWords()" (closed)="pastePlan.set(null)">
+  <div class="table-wrap">
+    <table>
       <thead>
-        <tr>
-          @for (c of pasteColumns(); track c) { <th scope="col">{{ columns()[c].display_name }}</th> }
-        </tr>
+        <tr>@for (col of pasteColumns(); track col) { <th scope="col">{{ columns()[col].label }}</th> }</tr>
       </thead>
       <tbody>
         @for (line of pasteRows(); track line.row) {
           <tr>
             @for (cell of line.cells; track $index) {
-              <td [class.paste-error]="cell?.error" [attr.title]="cell && cell.error ? (pasteErrorKeys[cell.error] | translate) : null">
-                {{ cell?.raw ?? '' }}
-              </td>
+              <td dir="auto" [class.refused]="cell?.error" [attr.title]="cell?.error ? ('recordList.grid.paste.' + cell!.error | translate) : null">{{ cell?.raw ?? '' }}</td>
             }
           </tr>
         }
       </tbody>
     </table>
-    <div class="grid-bar">
-      <button type="button" class="btn-primary" data-testid="paste-apply" [disabled]="!pasteValid()" (click)="applyPaste()">
-        {{ 'editableGrid.pasteApply' | translate }}
-      </button>
-      <button type="button" class="btn-secondary" (click)="cancelPaste()">{{ 'editableGrid.pasteCancel' | translate }}</button>
-    </div>
-  </section>
-}
+  </div>
+  <ng-container modalActions>
+    <button type="button" class="btn" (click)="pastePlan.set(null)">{{ 'work.keep' | translate }}</button>
+    <button type="button" class="btn btn-primary" data-testid="paste-apply" [disabled]="!pasteValid()" (click)="applyPaste()">{{ 'recordList.grid.paste.apply' | translate }}</button>
+  </ng-container>
+</base-modal>
 
-<div class="grid-wrap">
-  <table class="grid" role="grid" tabindex="0" [attr.aria-label]="'editableGrid.label' | translate" (keydown)="onKey($event)" (paste)="onPaste($event)" (mouseup)="endFill()">
+<div class="table-wrap">
+  <table #table class="grid" role="grid" tabindex="0" [attr.aria-label]="'recordList.grid.label' | translate"
+         [attr.aria-activedescendant]="gridId + '-' + active().row + '-' + active().col" (keydown)="onKey($event)" (paste)="onPaste($event)">
     <thead>
-      <tr>
-        @for (col of columns(); track col.name) {
-          <th scope="col">{{ col.display_name }}</th>
-        }
-      </tr>
+      <tr>@for (column of columns(); track column.name) { <th scope="col" dir="auto" [class.num]="column.figure">{{ column.label }}</th> }</tr>
     </thead>
     <tbody>
       @for (row of rows(); track row.id; let r = $index) {
-        <tr [class.row-error]="errors()[row.id] || issues()[row.id]" [class.row-new]="isNew(row)">
-          @for (col of columns(); track col.name; let c = $index) {
-            <td role="gridcell"
-                [class.active]="active().row === r && active().col === c"
-                [class.pending]="isPending(row, col)"
-                [class.readonly]="!isEditable(col)"
-                [class.in-fill]="inFill(r, c)"
-                [class.cell-error]="cellIssue(row, col)"
-                [attr.title]="cellIssue(row, col)"
-                [attr.aria-invalid]="cellIssue(row, col) ? true : null"
-                [attr.aria-readonly]="!isEditable(col)"
-                [attr.data-cell]="r + ':' + c"
-                tabindex="-1"
-                (click)="select(r, c)"
-                (keyup.space)="select(r, c)"
-                (dblclick)="startEdit()"
-                (mouseenter)="extendFill(r)">
-              @if (editing() && active().row === r && active().col === c) {
-                @switch (col.type) {
-                  @case ('bool') {
-                    <label class="cell-check">
-                      <input type="checkbox" [checked]="draft() === 'true'" (change)="onDraft($event)" />
-                      <span class="sr-only">{{ col.display_name }}</span>
-                    </label>
-                  }
+        <tr [class.fresh]="isNew(row)" [class.wrong]="errors()[row.id] || issues()[row.id]">
+          @for (column of columns(); track column.name; let c = $index) {
+            @let here = active().row === r && active().col === c;
+            @let issue = cellIssue(row, column.name);
+            <td role="gridcell" tabindex="-1" [id]="gridId + '-' + r + '-' + c" [attr.data-cell]="r + ':' + c" [class.num]="column.figure"
+                [class.active]="here" [class.pending]="isPending(row, column.name)" [class.locked]="!takes(c)" [class.in-fill]="inFill(r, c)"
+                [class.issue]="issue" [attr.title]="issue" [attr.aria-invalid]="issue ? true : null" [attr.aria-readonly]="!takes(c)"
+                (click)="select(r, c)" (keyup.space)="select(r, c)" (dblclick)="startEdit()" (mouseenter)="extendFill(r)">
+              @if (here && editing()) {
+                @let cell = cells()[c];
+                @switch (cell.type) {
+                  @case ('bool') { <input #editor type="checkbox" [attr.aria-label]="column.label" [checked]="draft() === 'true'" (change)="onDraft($event)" /> }
                   @case ('choice') {
-                    <label class="cell-label">
-                      <span class="sr-only">{{ col.display_name }}</span>
-                      <select class="cell-input" [value]="draft()" (change)="onDraft($event)">
-                        <option value=""></option>
-                        @for (o of col.options ?? []; track o.value) {
-                          <option [value]="o.value" [selected]="o.value === draft()">{{ o.label }}</option>
-                        }
-                      </select>
-                    </label>
+                    <select #editor [attr.aria-label]="column.label" (change)="onDraft($event)">
+                      <option value=""></option>
+                      @for (choice of cell.choices ?? []; track choice.value) {
+                        <option [value]="choice.value" [selected]="choice.value === draft()">{{ choice.label }}</option>
+                      }
+                    </select>
                   }
+                  @case ('date') { <input #editor type="date" [attr.aria-label]="column.label" [value]="draft()" (input)="onDraft($event)" /> }
+                  @case ('date_time') { <input #editor type="datetime-local" [attr.aria-label]="column.label" [value]="draft()" (input)="onDraft($event)" /> }
                   @default {
-                    <label class="cell-label">
-                      <span class="sr-only">{{ col.display_name }}</span>
-                      <input class="cell-input" [class.invalid]="invalid()"
-                             [attr.aria-invalid]="invalid()"
-                             [type]="col.type === 'number' || col.type === 'currency' ? 'text' : col.type === 'date' ? 'date' : col.type === 'date_time' ? 'datetime-local' : 'text'"
-                             [attr.inputmode]="col.type === 'number' || col.type === 'currency' ? 'decimal' : null"
-                             [value]="draft()" (input)="onDraft($event)" />
-                    </label>
+                    <input #editor type="text" dir="auto" [attr.aria-label]="column.label" [attr.aria-invalid]="invalid() || null"
+                           [attr.inputmode]="column.figure ? 'decimal' : null" [value]="draft()" (input)="onDraft($event)" />
                   }
                 }
               } @else {
-                {{ display(row, col) }}
-                @if (active().row === r && active().col === c && isEditable(col)) {
-                  <button type="button" class="fill-handle" tabindex="-1" data-testid="fill-handle"
-                          [attr.aria-label]="'editableGrid.fillHandle' | translate"
-                          (mousedown)="startFill($event)"></button>
+                <span class="value" dir="auto">{{ display(row, column) }}</span>
+                @if (here && takes(c)) {
+                  <button type="button" class="fill" tabindex="-1" data-testid="fill-handle" [title]="'recordList.grid.fill' | translate"
+                          [attr.aria-label]="'recordList.grid.fill' | translate" (mousedown)="startFill($event)"></button>
                 }
               }
             </td>
@@ -131,12 +74,11 @@
         @if (errors()[row.id] || hiddenIssues(row).length) {
           <tr class="row-message">
             <td [attr.colspan]="columns().length" role="alert">
+              <i class="las la-exclamation-circle" aria-hidden="true"></i>
               {{ errors()[row.id] }}
-              @for (text of hiddenIssues(row); track text) { <span class="hidden-issue">{{ text }}</span> }
+              @for (text of hiddenIssues(row); track text) { <span>{{ text }}</span> }
               @if (conflicts()[row.id]) {
-                <button type="button" class="btn-secondary" data-testid="grid-resolve" (click)="openConflictFor(row.id)">
-                  {{ 'editableGrid.resolve' | translate }}
-                </button>
+                <button type="button" class="btn btn-sm" data-testid="grid-resolve" (click)="conflictRow.set(row.id)">{{ 'recordList.grid.resolve' | translate }}</button>
               }
             </td>
           </tr>
@@ -145,4 +87,20 @@
     </tbody>
   </table>
 </div>
-<p class="grid-hint">{{ 'editableGrid.hint' | translate }}</p>
+<p class="muted">{{ 'recordList.grid.hint' | translate }}</p>
+
+<div class="select-bar" role="group" [attr.aria-label]="'recordList.grid.label' | translate">
+  <span class="said"><strong role="status">{{ summary() }}</strong>@if (held(); as text) { <span class="held">{{ text }}</span> }</span>
+  @if (canAdd()) {
+    <button type="button" class="btn" data-testid="grid-add-row" [disabled]="addingRow() || saving()" (click)="addRow()">
+      <i class="las la-plus" aria-hidden="true"></i>{{ 'recordList.grid.addRow' | translate }}
+    </button>
+  }
+  <button type="button" class="btn" data-testid="grid-undo" [disabled]="!canUndo() || saving()" (click)="undo()">
+    <i class="las la-undo" aria-hidden="true"></i>{{ 'recordList.grid.undo' | translate }}
+  </button>
+  <button type="button" class="btn" data-testid="grid-close" [disabled]="saving()" (click)="close()">{{ 'recordList.grid.close' | translate }}</button>
+  <button type="button" class="btn btn-primary" data-testid="grid-save" [disabled]="!changedRows() || saving()" (click)="saveAll()">
+    @if (saving()) { <i class="las la-circle-notch spin" aria-hidden="true"></i> }{{ (saving() ? 'xrmForm.saving' : 'xrmForm.save') | translate }}
+  </button>
+</div>

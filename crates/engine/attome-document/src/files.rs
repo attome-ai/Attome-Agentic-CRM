@@ -97,12 +97,42 @@ pub const ALLOWED_CONTENT_TYPES: &[&str] = &[
     "application/vnd.ms-excel",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     // N22-T2/J6-T3: call recordings and voice notes, as the scan's sniff
-    // names them (MP3, WAV, Ogg, M4A).
+    // names them (MP3, WAV, Ogg, M4A), and WebM, which browsers record in.
     "audio/mpeg",
     "audio/x-wav",
     "audio/ogg",
     "audio/m4a",
+    "audio/webm",
 ];
+
+/// Why an upload was refused: the words `upload_session.reject_reason` holds.
+/// A client puts them into its reader's language; what exactly was found is in
+/// the audit event only.
+pub(crate) mod refused {
+    /// The file never arrived, changed on its way, or its check did not finish.
+    pub const INCOMPLETE: &str = "incomplete";
+    pub const TOO_LARGE: &str = "too_large";
+    pub const TYPE_NOT_ALLOWED: &str = "type_not_allowed";
+    /// The bytes are another kind of file than the one declared.
+    pub const TYPE_MISMATCH: &str = "type_mismatch";
+    pub const NOT_AN_IMAGE: &str = "not_an_image";
+    /// The virus check stopped it.
+    pub const BLOCKED: &str = "blocked";
+}
+
+/// Whether bytes sniffed as `sniffed` are the file declared as `declared`. A
+/// sound recording in a WebM or MP4 container sniffs as that container's video
+/// type, or as the container's other sound type.
+pub(crate) fn is_declared_type(declared: &str, sniffed: &str) -> bool {
+    let container = |kind: &str| match kind {
+        "audio/webm" | "video/webm" => Some("webm"),
+        "audio/m4a" | "audio/mp4" | "video/mp4" => Some("mp4"),
+        _ => None,
+    };
+    declared == sniffed
+        || (declared.starts_with("audio/")
+            && container(declared).is_some_and(|of| container(sniffed) == Some(of)))
+}
 
 /// Content types whose bytes carry no reliable magic signature, so the scan
 /// job's `infer` sniff legitimately finds nothing for them. Anything else in
@@ -1173,12 +1203,10 @@ pub async fn finalize_upload(
         Option<&'static str>,
         Option<i64>,
     ) = match head_result {
-        Err(_) => ("rejected", Some("upload never completed"), None),
-        Ok(meta) if meta.size > row.declared_max_size_bytes as u64 => (
-            "rejected",
-            Some("uploaded object exceeds declared size"),
-            Some(meta.size as i64),
-        ),
+        Err(_) => ("rejected", Some(refused::INCOMPLETE), None),
+        Ok(meta) if meta.size > row.declared_max_size_bytes as u64 => {
+            ("rejected", Some(refused::TOO_LARGE), Some(meta.size as i64))
+        }
         Ok(meta) => ("uploaded", None, Some(meta.size as i64)),
     };
 
@@ -1199,7 +1227,7 @@ pub async fn finalize_upload(
             .and_then(|bytes| infer::get(&bytes).map(|t| t.mime_type().to_owned()));
         if !sniffed.as_deref().is_some_and(is_allowed_image_type) {
             new_status = "rejected";
-            reject_reason = Some("uploaded object is not an allowed image type");
+            reject_reason = Some(refused::NOT_AN_IMAGE);
         }
     }
 
@@ -1259,6 +1287,8 @@ pub async fn finalize_upload(
 #[derive(Serialize, ToSchema)]
 pub struct SessionStatusResponse {
     pub status: String,
+    /// Why the file was refused: `incomplete`, `too_large`, `type_not_allowed`,
+    /// `type_mismatch`, `not_an_image` or `blocked` (the virus check).
     pub reject_reason: Option<String>,
     pub actual_size_bytes: Option<i64>,
     pub actual_content_type: Option<String>,
@@ -2142,6 +2172,19 @@ mod quota_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// regression: browsers record a voice note in WebM or MP4, whose bytes sniff
+    /// as that container's video type, so every voice note was refused.
+    #[test]
+    fn a_recorded_sound_is_the_type_it_was_declared_as() {
+        assert!(is_declared_type("audio/webm", "video/webm"));
+        assert!(is_declared_type("audio/m4a", "video/mp4"));
+        assert!(is_declared_type("application/pdf", "application/pdf"));
+        assert!(!is_declared_type("audio/webm", "video/mp4"));
+        assert!(!is_declared_type("audio/mpeg", "audio/ogg"));
+        assert!(!is_declared_type("application/pdf", "video/webm"));
+        assert!(!is_declared_type("text/plain", "text/html"));
+    }
 
     /// U9: the image allow-list — case/parameters ignored, SVG never.
     #[test]

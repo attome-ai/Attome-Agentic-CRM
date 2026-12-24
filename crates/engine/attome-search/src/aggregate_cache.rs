@@ -51,6 +51,8 @@ pub struct CachedAggregate {
     pub other: Option<StructuredBucket>,
     pub truncated: bool,
     pub as_of: DateTime<Utc>,
+    pub currencies: Vec<Option<String>>,
+    pub mixed_currencies: bool,
 }
 
 /// The cache key of one statement. Pure.
@@ -243,10 +245,13 @@ mod tests {
             other: None,
             truncated: true,
             as_of: Utc::now(),
+            currencies: vec![Some("SAR".to_owned()), None],
+            mixed_currencies: false,
         };
         let back: CachedAggregate =
             serde_json::from_value(serde_json::to_value(&cached).unwrap()).unwrap();
         assert!(back.truncated);
+        assert_eq!(back.currencies, cached.currencies);
         assert_eq!(back.as_of, cached.as_of);
     }
 }

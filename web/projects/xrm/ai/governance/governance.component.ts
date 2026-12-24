@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { ApiError, SdkService, LocalDatePipe, TranslatePipe, type Page } from '@attome/base';
+import { ApiError, LangService, LocalDatePipe, type Page, SdkService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 
 /** `write_policy::WritePolicy`. */
 export interface WritePolicy {
@@ -47,11 +48,12 @@ export function approvedShare(a: { decisions: number; approved: number }): numbe
   selector:        'xrm-ai-governance',
   standalone:      true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:         [LocalDatePipe, TranslatePipe],
+  imports: [LocalDatePipe, MessageComponent, PageHeaderComponent, TranslatePipe],
   templateUrl:     './governance.component.html',
   styleUrls:       ['./governance.component.css'],
 })
 export class AiGovernanceComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
 
   readonly policies = signal<WritePolicy[]>([]);
@@ -79,14 +81,14 @@ export class AiGovernanceComponent implements OnInit {
     });
     this.sdk.get<ApprovalMetrics>('/api/v1/admin/approvals/metrics').subscribe({
       next: m => this.metrics.set(m),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
   loadPolicies(): void {
     this.sdk.get<Page<WritePolicy>>('/api/v1/admin/ai/write-policies').subscribe({
       next: page => this.policies.set(page.items ?? []),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -107,7 +109,7 @@ export class AiGovernanceComponent implements OnInit {
         this.newAction.set(''); this.newEntity.set(''); this.newField.set(''); this.newAbove.set('');
         this.loadPolicies();
       },
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -129,7 +131,7 @@ export class AiGovernanceComponent implements OnInit {
           this.exportedRows.set(rows.length);
           saveJson(`attome-ai-evidence-${this.evidenceKind()}.json`, rows);
         },
-        error: (e: ApiError) => { this.exporting.set(false); this.error.set(e.message); },
+        error: (e: ApiError) => { this.exporting.set(false); this.error.set(this.lang.errorText(e)); },
       });
     };
     page(null);
@@ -138,7 +140,7 @@ export class AiGovernanceComponent implements OnInit {
   removePolicy(policy: WritePolicy): void {
     this.sdk.delete(`/api/v1/admin/ai/write-policies/${encodeURIComponent(policy.id)}`).subscribe({
       next: () => this.loadPolicies(),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 }

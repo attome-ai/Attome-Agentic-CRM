@@ -30,8 +30,8 @@
   margin-inline-start: 0.5rem;
   padding-block: 0.1rem;
   padding-inline: 0.5rem;
-  border-radius: 999px;
-  font-size: 0.75rem;
+  border-radius: var(--radius-round);
+  font-size: var(--text-note);
   border: 1px solid var(--color-primary);
   color: var(--color-primary);
 }

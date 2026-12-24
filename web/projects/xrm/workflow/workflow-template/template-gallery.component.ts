@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } 
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ApiError, SdkService, LangService, TranslatePipe } from '@attome/base';
+import { PageHeaderComponent } from '@attome/base/ui';
 import { switchMap } from 'rxjs';
 
 import { DefinitionListItem, WorkflowAdminService } from '../services/workflow-admin.service';
@@ -82,12 +83,11 @@ const MODEL = '/api/v1/admin/model/flow_template';
   selector: 'xrm-workflow-template-gallery',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe],
+  imports: [FormsModule, PageHeaderComponent, TranslatePipe],
   template: `
-    <section class="tg">
-      <h3>{{ 'flowTemplates.title' | translate }}</h3>
-      <p class="tg-muted">{{ 'flowTemplates.intro' | translate }}</p>
-      @if (error(); as message) { <p class="tg-error" role="alert">{{ message }}</p> }
+    <section class="page-stack tg">
+      <base-page-header [heading]="'flowTemplates.title' | translate" [lead]="'flowTemplates.intro' | translate" />
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
       <input type="search" [(ngModel)]="search" [attr.aria-label]="'flowTemplates.search' | translate"
              [placeholder]="'flowTemplates.search' | translate" (ngModelChange)="searchText.set($event)" />
       <div class="tg-grid">
@@ -98,13 +98,13 @@ const MODEL = '/api/v1/admin/model/flow_template';
             <span class="tg-muted">{{ describe(t.id) }}</span>
           </button>
         } @empty {
-          <p class="tg-muted">{{ 'flowTemplates.none' | translate }}</p>
+          <p class="muted">{{ 'flowTemplates.none' | translate }}</p>
         }
       </div>
 
       @if (selected(); as t) {
         <form class="tg-form" (ngSubmit)="start()" data-start>
-          <h4>{{ t.name }}</h4>
+          <h2>{{ t.name }}</h2>
           @for (p of parameters(); track p.name) {
             <label>{{ labelOf(p) }} <span class="tg-muted">({{ 'flowTemplates.types.' + p.type | translate }})</span>
               <input [name]="'arg-' + p.name" [(ngModel)]="args[p.name]" dir="auto" /></label>
@@ -119,7 +119,7 @@ const MODEL = '/api/v1/admin/model/flow_template';
       }
 
       <form class="tg-form" (ngSubmit)="saveAsTemplate()" data-save>
-        <h4>{{ 'flowTemplates.saveTitle' | translate }}</h4>
+        <h2>{{ 'flowTemplates.saveTitle' | translate }}</h2>
         <label>{{ 'flowTemplates.fromFlow' | translate }}
           <select name="from-flow" [(ngModel)]="fromFlowId">
             @for (d of flows(); track d.id) { <option [value]="d.id">{{ d.name }}</option> }
@@ -135,7 +135,7 @@ const MODEL = '/api/v1/admin/model/flow_template';
   styles: [`
     :host { display: block; }
     .tg { display: flex; flex-direction: column; gap: 0.5rem; }
-    .tg h3 { margin-block: 0; font-size: 1rem; }
+    .tg h3 { margin-block: 0; font-size: var(--text-section); }
     .tg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.5rem; }
     .tg-card { display: flex; flex-direction: column; gap: 0.25rem; text-align: start; padding: 0.5rem;
       border: 1px solid var(--color-border); background: none; cursor: pointer; }
@@ -143,7 +143,7 @@ const MODEL = '/api/v1/admin/model/flow_template';
     .tg-form { display: flex; flex-direction: column; gap: 0.375rem; padding-block-start: 0.5rem;
       border-block-start: 1px solid var(--color-border); }
     .tg-form label { display: flex; flex-direction: column; gap: 0.125rem; }
-    .tg-muted { color: var(--color-text-secondary); font-size: 0.8125rem; }
+    .tg-muted { color: var(--color-text-secondary); font-size: var(--text-label); }
     .tg-error { color: var(--color-danger); }
   `],
 })
@@ -182,7 +182,7 @@ export class WorkflowTemplateGalleryComponent implements OnInit {
         this.items.set(published);
         for (const t of published) this.loadDoc(t.id);
       },
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
     this.workflows.listDefinitions(true).subscribe({
       next: flows => this.flows.set(flows),
@@ -236,12 +236,12 @@ export class WorkflowTemplateGalleryComponent implements OnInit {
           .subscribe({
             next: version => {
               this.busy.set(false);
-              void this.router.navigate(['/xrm/workflow/definitions', version.definition_id, 'versions', version.id]);
+              void this.router.navigate(['/xrm/admin/workflow/definitions', version.definition_id, 'versions', version.id]);
             },
-            error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+            error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
           });
       },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 
@@ -273,7 +273,7 @@ export class WorkflowTemplateGalleryComponent implements OnInit {
         this.templateName = '';
         this.templateDescription = '';
       },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 }

@@ -113,14 +113,14 @@ pub async fn check(
                 format!("AI model drift: {} ({})", model.name, model.pinned_version),
                 format!(
                     "The eval suite for model '{}' version '{}' scored {:.0}%, below its baseline \
-                     of {:.0}% by more than {:.0} points. Review the run at /ai/status.",
+                     of {:.0}% by more than {:.0} points.",
                     model.name,
                     model.pinned_version,
                     score * 100.0,
                     baseline * 100.0,
                     tolerance * 100.0,
                 ),
-                "/ai/status",
+                "/xrm/ai/status",
             )
             .await;
         }

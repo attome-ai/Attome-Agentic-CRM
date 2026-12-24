@@ -2,9 +2,9 @@ import {
   ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, input, output, signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
 import { forkJoin } from 'rxjs';
-import { AuthService, LangService, LocalDatePipe, SdkService, TranslatePipe, type ApiComponents, type ApiError } from '@attome/base';
+import { AuthService, LangService, MomentPipe, SdkService, TranslatePipe, type ApiComponents, type ApiError } from '@attome/base';
+import { ComboComponent, MessageComponent, StatusComponent } from '@attome/base/ui';
 import { DialogService } from '@attome/base/dialog';
 
 type RoleItem               = ApiComponents['schemas']['RoleItem'];
@@ -39,8 +39,8 @@ const USERS = '/api/v1/admin/security/users';
   selector: 'xrm-user-security-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe, LocalDatePipe],
-  styleUrls: ['../../../../../../styles/xrm-form.css', './user-security-panel.component.css'],
+  imports: [ComboComponent, MessageComponent, MomentPipe, StatusComponent, TranslatePipe],
+  styleUrl: './user-security-panel.component.css',
   templateUrl: './user-security-panel.component.html',
 })
 export class UserSecurityPanelComponent implements OnInit {
@@ -72,7 +72,7 @@ export class UserSecurityPanelComponent implements OnInit {
   readonly preview   = signal<EffectiveAccessPreview | null>(null);
   readonly userRoles = signal<UserRoleItem[]>([]);
   readonly allRoles  = signal<RoleItem[]>([]);
-  selectedRoleId = '';
+  readonly selectedRoleId = signal('');
 
   /**
    * NULL is live on this table (every server predicate reads
@@ -89,12 +89,19 @@ export class UserSecurityPanelComponent implements OnInit {
       .sort((a, b) => a.name.localeCompare(b.name));
   });
 
+  readonly roleOptions = computed(() => this.assignableRoles().map(role => ({ value: role.id, label: role.name })));
+
   ngOnInit(): void {
     this.load();
   }
 
-  names(refs: { name: string }[]): string {
-    return refs.map(r => r.name).join(', ');
+  /** The person's teams, each with the roles it gives. */
+  teams(p: EffectiveAccessPreview): string {
+    return p.configured.teams.map(team => team.roles.length ? `${team.name} (${team.roles.map(role => role.name).join(', ')})` : team.name).join(', ');
+  }
+
+  units(p: EffectiveAccessPreview): string {
+    return p.configured.organizations.map(unit => unit.name || this.lang.translate('names.unnamed')).join(', ');
   }
 
   load(): void {
@@ -200,14 +207,14 @@ export class UserSecurityPanelComponent implements OnInit {
   }
 
   assignRole(): void {
-    const roleId = this.selectedRoleId;
+    const roleId = this.selectedRoleId();
     if (!roleId || this.busy()) return;
     this.begin('assign');
     this.sdk.post<AssignUserRoleResponse>(`${USERS}/${this.userId()}/roles`, { body: { role_id: roleId } })
       .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: r => {
           this.busy.set(null);
-          this.selectedRoleId = '';
+          this.selectedRoleId.set('');
           const name = r.role_name ?? this.allRoles().find(x => x.id === roleId)?.name ?? '';
           this.notice.set(this.lang.translate(
             r.approval_pending ? 'userForm.security.roleApprovalPending' : 'userForm.security.roleAssigned',

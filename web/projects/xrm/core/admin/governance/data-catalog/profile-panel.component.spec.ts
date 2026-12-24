@@ -1,9 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LangService } from '@attome/base';
 import { DataProfileService, fillRate, fillRates } from '@attome/xrm/core/admin/data';
 import type { DataProfileRow, FieldProfile } from '@attome/xrm/core/admin/data';
+import { pageProviders } from '../../../../testing/page-providers';
 import { ProfilePanelComponent, histogramBars } from './profile-panel.component';
 
 const field = (overrides: Partial<FieldProfile>): FieldProfile => ({
@@ -48,8 +48,8 @@ describe('ProfilePanelComponent (L6-T7)', () => {
     TestBed.configureTestingModule({
       imports: [ProfilePanelComponent],
       providers: [
+        ...pageProviders({}),
         { provide: DataProfileService, useValue: { latest } },
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
       ],
     });
   });

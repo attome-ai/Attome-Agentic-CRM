@@ -1,122 +1,148 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
-import { ApiError, AuthService, TranslatePipe } from '@attome/base';
+import { RouterLink } from '@angular/router';
+import { ApiError, AuthService, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent, StatusComponent, stateText } from '@attome/base/ui';
+import { entityFormRoute } from '@attome/xrm/core/entity/data';
+import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
 import { Subject, catchError, debounceTime, distinctUntilChanged, of, switchMap } from 'rxjs';
 
 import {
-  OfferingSummary, ServiceAdminService, CreateWorkRequestFromOfferingResponse, KnowledgeSuggestion,
+  CreateWorkRequestFromOfferingResponse, KnowledgeSuggestion, OfferingSummary, ServiceAdminService,
 } from '../../services/service-admin.service';
 
+/** What a request can be about (`service_work_request.request_type`). */
+export const REQUEST_KINDS = [
+  'it_request', 'access_request', 'hr_request', 'issue_report', 'change_request', 'project_request', 'custom',
+] as const;
+
+/** The kind a request for this service usually is. Pure. */
+export function kindFor(category: string | null | undefined): string {
+  const kind = `${category ?? ''}_request`;
+  return (REQUEST_KINDS as readonly string[]).includes(kind) ? kind : 'custom';
+}
+
+/** From this many services on, there is a box to find one with. */
+const FIND_FROM = 9;
+
 /**
- * The "New Request" picker — an authenticated user browses the active
- * `service_offering` catalog and files a work request against one,
- * inheriting that offering's priority/SLA/queue defaults
- * (`attome_service::offering::create_work_request_from_offering`). The offering
- * catalog itself (create/edit an offering) is admin work and renders through
- * the generic metadata-driven list/form pages at `/xrm/service/offering/…`,
- * the same way `service_work_request`/`service_ticket` already do (D-398) — this
- * component only covers the "start a request from the catalog" flow.
+ * "New request": somebody picks one of the services on offer and says what
+ * they need. Priority, time target and queue come from the service
+ * (`attome_service::offering::create_work_request_from_offering`). While the
+ * title is typed, articles that may already answer it show (G2-T4).
  */
 @Component({
   selector: 'attome-service-new-request-picker',
   standalone: true,
-  imports: [FormsModule, TranslatePipe],
+  imports: [MessageComponent, PageHeaderComponent, RouterLink, ShippedNamePipe, StatusComponent, TranslatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  styleUrls: ['../../../styles/admin-page.css', './new-request-picker.component.css'],
   templateUrl: './new-request-picker.component.html',
+  styles: `
+    .request-articles { display: grid; gap: .75rem; margin: .5rem 0 0; padding: 0; list-style: none; }
+    .request-articles > li { display: grid; gap: .125rem; padding-inline-start: .75rem; border-inline-start: 3px solid var(--color-accent-soft); }
+    .request-articles .row-note { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+  `,
 })
-export class NewRequestPickerComponent implements OnInit {
+export class NewRequestPickerComponent {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(ServiceAdminService);
   private readonly auth = inject(AuthService);
 
-  readonly offerings = signal<OfferingSummary[]>([]);
-  readonly loading = signal(true);
-  readonly error = signal<string | null>(null);
-
-  readonly selectedOfferingId = signal<string | null>(null);
+  /** `null` while they are being fetched. */
+  readonly offerings = signal<OfferingSummary[] | null>(null);
+  readonly error = signal('');
+  readonly find = signal('');
+  readonly chosen = signal<string | null>(null);
   readonly title = signal('');
   readonly description = signal('');
-  readonly requestType = signal('it_request');
-  readonly requestTypes = [
-    'project_request', 'change_request', 'issue_report',
-    'it_request', 'hr_request', 'access_request', 'custom',
-  ];
-
-  readonly submitting = signal(false);
-  readonly submitError = signal<string | null>(null);
-  readonly result = signal<CreateWorkRequestFromOfferingResponse | null>(null);
-
-  /** G2-T4: knowledge that may answer the request before it is filed. */
+  readonly kind = signal('custom');
   readonly suggestions = signal<KnowledgeSuggestion[]>([]);
+  readonly sending = signal(false);
+  readonly refused = signal('');
+  readonly sent = signal<CreateWorkRequestFromOfferingResponse | null>(null);
+  readonly copied = signal(false);
+
+  protected readonly kinds = REQUEST_KINDS;
+  protected readonly request = entityFormRoute('service_work_request');
+  protected readonly searchable = computed(() => (this.offerings()?.length ?? 0) >= FIND_FROM);
+  /** The services that match what was typed; the chosen one stays. */
+  protected readonly shown = computed(() => {
+    const text = this.find().trim().toLowerCase();
+    return (this.offerings() ?? []).filter(o =>
+      !text || o.id === this.chosen() || `${o.name} ${o.description ?? ''}`.toLowerCase().includes(text));
+  });
   private readonly typed = new Subject<string>();
-  private readonly destroyRef = inject(DestroyRef);
 
   constructor() {
-    this.typed
-      .pipe(
-        debounceTime(400),
-        distinctUntilChanged(),
-        switchMap(text => text.length < 3
-          ? of([] as KnowledgeSuggestion[])
-          : this.svc.suggestKnowledge(text).pipe(catchError(() => of([] as KnowledgeSuggestion[])))),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe(found => this.suggestions.set(found));
+    this.typed.pipe(
+      debounceTime(400),
+      distinctUntilChanged(),
+      switchMap(text => text.length < 3
+        ? of<KnowledgeSuggestion[]>([])
+        : this.svc.suggestKnowledge(text).pipe(catchError(() => of<KnowledgeSuggestion[]>([])))),
+      takeUntilDestroyed(),
+    ).subscribe(found => this.suggestions.set(found));
+    this.load();
   }
 
-  /** The title changed: looks for matching knowledge. */
+  load(): void {
+    this.error.set('');
+    this.offerings.set(null);
+    this.svc.listActiveOfferings().subscribe({
+      next: offerings => this.offerings.set(offerings),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
+    });
+  }
+
+  choose(offering: OfferingSummary): void {
+    this.chosen.set(offering.id);
+    this.kind.set(kindFor(offering.category));
+  }
+
+  /** The title changed: looks for articles that may answer it. */
   onTitle(value: string): void {
     this.title.set(value);
     this.typed.next(value.trim());
   }
 
-  ngOnInit(): void {
-    this.svc.listActiveOfferings().subscribe({
-      next: offerings => {
-        this.offerings.set(offerings);
-        this.loading.set(false);
-      },
-      error: (e: ApiError) => {
-        this.error.set(e.message);
-        this.loading.set(false);
-      },
-    });
+  priority(offering: OfferingSummary): string {
+    return this.lang.translate('newRequest.priority', { priority: stateText(this.lang, offering.default_priority) });
   }
 
-  select(offering: OfferingSummary): void {
-    this.selectedOfferingId.set(offering.id);
-  }
-
-  submit(): void {
-    const offeringId = this.selectedOfferingId();
-    const requesterId = this.auth.userId();
+  send(): void {
+    const offering = this.chosen();
+    const requester = this.auth.userId();
     const title = this.title().trim();
-    if (!offeringId || !requesterId || !title) return;
-
-    this.submitting.set(true);
-    this.submitError.set(null);
-    this.svc.createWorkRequestFromOffering(offeringId, {
+    if (!offering || !requester || !title || this.sending()) return;
+    this.sending.set(true);
+    this.refused.set('');
+    this.svc.createWorkRequestFromOffering(offering, {
       title,
       description: this.description().trim() || null,
-      request_type: this.requestType(),
-      requester_id: requesterId,
+      request_type: this.kind(),
+      requester_id: requester,
     }).subscribe({
       next: response => {
-        this.result.set(response);
-        this.submitting.set(false);
+        this.sending.set(false);
+        this.sent.set(response);
       },
       error: (e: ApiError) => {
-        this.submitError.set(e.message);
-        this.submitting.set(false);
+        this.sending.set(false);
+        this.refused.set(this.lang.errorText(e));
       },
     });
+  }
+
+  copy(code: string): void {
+    navigator.clipboard?.writeText(code).then(() => this.copied.set(true), () => this.copied.set(false));
   }
 
   startAnother(): void {
-    this.result.set(null);
-    this.selectedOfferingId.set(null);
-    this.title.set('');
+    this.sent.set(null);
+    this.copied.set(false);
+    this.chosen.set(null);
+    this.onTitle('');
     this.description.set('');
+    this.suggestions.set([]);
   }
 }

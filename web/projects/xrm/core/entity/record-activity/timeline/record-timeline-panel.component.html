@@ -1,6 +1,6 @@
 <section class="rt" data-testid="record-timeline">
   @if (summaryLoading()) {
-    <p class="rt-hint" data-testid="timeline-summary-loading">{{ 'recordTimeline.summaryLoading' | translate }}</p>
+    <base-message kind="loading" [rows]="2" />
   } @else if (summary(); as s) {
     <div class="rt-digest" role="note" [attr.aria-label]="'recordTimeline.summaryTitle' | translate"
          data-testid="timeline-summary">
@@ -11,7 +11,7 @@
             <button type="button" class="rt-cite" (click)="showEntry(c.source_id)"
                     [attr.data-testid]="'timeline-cite-' + c.source_id">
               {{ 'recordTimeline.kinds.' + c.kind | translate }} ·
-              {{ c.occurred_at | localDate: { dateStyle: 'medium' } }}
+              {{ c.occurred_at | day }}
             </button>
           }
         </div>
@@ -33,7 +33,7 @@
       <i class="las la-tasks" aria-hidden="true"></i> {{ 'recordTimeline.addTask' | translate }}
     </button>
     @if (fresh() > 0) {
-      <button type="button" class="rt-fresh" (click)="showFresh()" data-testid="timeline-fresh"
+      <button type="button" class="btn-link" (click)="showFresh()" data-testid="timeline-fresh"
               aria-live="polite">
         {{ 'recordTimeline.fresh' | translate: { count: fresh() } }}
       </button>
@@ -55,11 +55,11 @@
         </label>
       }
       <div class="rt-form-actions">
-        <button type="submit" class="rt-more" [disabled]="saving() || !formText().trim()"
+        <button type="submit" class="btn-link" [disabled]="saving() || !formText().trim()"
                 data-testid="timeline-form-save">
           {{ 'recordTimeline.save' | translate }}
         </button>
-        <button type="button" class="rt-more" (click)="openForm(null)">
+        <button type="button" class="btn-link" (click)="openForm(null)">
           {{ 'recordTimeline.cancel' | translate }}
         </button>
       </div>
@@ -84,7 +84,7 @@
               <div class="rt-meta">
                 <span class="rt-kind">{{ 'recordTimeline.kinds.' + entry.kind | translate }}</span>
                 <time [attr.datetime]="entry.occurred_at">
-                  {{ entry.occurred_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}
+                  {{ entry.occurred_at | moment }}
                 </time>
               </div>
             </div>
@@ -115,7 +115,7 @@
   }
 
   @if (entries().length === 0 && !loading() && !error()) {
-    <p class="rt-hint" data-testid="timeline-empty">{{ 'recordTimeline.empty' | translate }}</p>
+    <p class="muted" data-testid="timeline-empty">{{ 'recordTimeline.empty' | translate }}</p>
   }
 
   <ol class="rt-list">
@@ -133,18 +133,18 @@
           <div class="rt-meta">
             <span class="rt-kind">{{ 'recordTimeline.kinds.' + entry.kind | translate }}</span>
             <time [attr.datetime]="entry.occurred_at">
-              {{ entry.occurred_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}
+              {{ entry.occurred_at | moment }}
             </time>
           </div>
         </div>
         <div class="rt-item-actions">
           @if (entry.kind === 'communication') {
-            <button type="button" class="rt-icon-btn" (click)="reply.emit(entry)"
+            <button type="button" class="icon-btn" (click)="reply.emit(entry)"
                     [attr.aria-label]="'recordTimeline.reply' | translate" data-testid="timeline-reply">
               <i class="las la-paper-plane" aria-hidden="true"></i>
             </button>
           }
-          <button type="button" class="rt-icon-btn" [class.rt-icon-btn-on]="pinned(entry)"
+          <button type="button" class="icon-btn" [class.rt-icon-btn-on]="pinned(entry)"
                   [attr.aria-pressed]="pinned(entry)" [disabled]="pinning() === entry.kind + ':' + entry.source_id"
                   [attr.aria-label]="(pinned(entry) ? 'recordTimeline.unpin' : 'recordTimeline.pin') | translate"
                   (click)="togglePin(entry)" [attr.data-testid]="'timeline-pin-' + entry.source_id">
@@ -160,7 +160,7 @@
       <i class="las la-spinner" aria-hidden="true"></i> {{ 'recordTimeline.loading' | translate }}
     </p>
   } @else if (nextCursor()) {
-    <button type="button" class="rt-more" (click)="loadMore()" data-testid="timeline-load-more">
+    <button type="button" class="btn-link" (click)="loadMore()" data-testid="timeline-load-more">
       {{ 'recordTimeline.loadMore' | translate }}
     </button>
   }

@@ -487,6 +487,9 @@ struct AvailableApp {
     /// to when this app is selected. A pure UX filter — see this file's own
     /// doc comment; never re-checked as a grant.
     entities: Value,
+    /// The app was made in the app designer and brings its own menu
+    /// (`GET /api/v1/model/navigation/{id}`); `entities` is then empty.
+    has_menu: bool,
 }
 
 /// `roles` is empty (unrestricted, same convention `AvailableView.
@@ -515,7 +518,9 @@ fn visible_to(
 
 /// My apps
 ///
-/// My apps. Any signed-in user.
+/// The apps this person may use: the published menus made in the app
+/// designer, then the `app` records that narrow the whole menu. Any signed-in
+/// user.
 #[utoipa::path(
     get,
     path = "/api/v1/apps",
@@ -539,17 +544,34 @@ async fn list_available_apps(
     .await
     .map_err(AppError::internal)?;
 
+    let roles = ctx.role_ids.clone().unwrap_or_default();
+    let menus = crate::model_admin::menu_apps(&state, &roles, ctx.is_admin).await?;
+
     Ok(Json(
-        rows.into_iter()
-            .filter(|row| visible_to(ctx.is_admin, &ctx.privileges, &row.roles))
-            .map(|row| AvailableApp {
-                id: row.id,
-                name: row.name,
-                icon: row.icon,
-                sidebar_root_ref: row.sidebar_root_ref,
-                default_dashboard_ref: row.default_dashboard_ref,
-                entities: row.entities,
+        menus
+            .into_iter()
+            .map(|menu| AvailableApp {
+                id: menu.id,
+                name: menu.name,
+                icon: menu.icon.unwrap_or_else(|| "las la-th-large".into()),
+                sidebar_root_ref: None,
+                default_dashboard_ref: None,
+                entities: Value::Array(Vec::new()),
+                has_menu: true,
             })
+            .chain(
+                rows.into_iter()
+                    .filter(|row| visible_to(ctx.is_admin, &ctx.privileges, &row.roles))
+                    .map(|row| AvailableApp {
+                        id: row.id,
+                        name: row.name,
+                        icon: row.icon,
+                        sidebar_root_ref: row.sidebar_root_ref,
+                        default_dashboard_ref: row.default_dashboard_ref,
+                        entities: row.entities,
+                        has_menu: false,
+                    }),
+            )
             .collect(),
     ))
 }

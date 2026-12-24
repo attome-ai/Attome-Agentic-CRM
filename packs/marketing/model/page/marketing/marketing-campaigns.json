@@ -76,7 +76,7 @@
             {
               "do": "navigate",
               "on": "select",
-              "target": "/xrm/campaign/{id}"
+              "target": "/xrm/entity/campaign/form?id={id}"
             }
           ],
           "id": "active_list",

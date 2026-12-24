@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { TranslatePipe, ApiError } from '@attome/base';
+import { ApiError, LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
 
 import { DataProtectionAdminService, DomainReport } from '../../../services/data-protection-admin.service';
 
@@ -18,11 +18,12 @@ import { DataProtectionAdminService, DomainReport } from '../../../services/data
   selector: 'xrm-domain-report',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, DatePipe, RouterLink],
-  styleUrls: ['../../../../../styles/admin-page.css', './domain-report.component.css'],
+  imports: [MessageComponent, MomentPipe, PageHeaderComponent, RouterLink, StatusComponent, TranslatePipe],
+  styleUrl: './domain-report.component.css',
   templateUrl: './domain-report.component.html',
 })
 export class DomainReportComponent {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(DataProtectionAdminService);
 
   /** Bound from the route's `:id` path segment (`withComponentInputBinding()`,
@@ -40,7 +41,7 @@ export class DomainReportComponent {
     if (id) this.loadReport(id);
   });
 
-  private loadReport(id: string): void {
+  loadReport(id: string): void {
     this.loading.set(true);
     this.error.set(null);
     this.svc.getDomainReport(id).subscribe({
@@ -49,7 +50,7 @@ export class DomainReportComponent {
         this.loading.set(false);
       },
       error: (e: ApiError) => {
-        this.error.set(e.message);
+        this.error.set(this.lang.errorText(e));
         this.loading.set(false);
       },
     });

@@ -612,6 +612,76 @@ async fn structured_counts_every_live_row_and_never_an_inactive_one() {
     );
 }
 
+/// A money measure names the currency its amounts are in, or says that they are
+/// in several; a listed record brings the currency of its own amount.
+#[tokio::test]
+async fn a_money_measure_names_its_currency() {
+    let system = skip_if_no_db!(test_system(&[]).await);
+    let (admin_id, _) = seed_user(&system, true).await;
+    let db = system.state().base.db.clone();
+    let (deals, entity_id) = provision_deals(&system).await;
+    attome_metadata::provision::ensure_attribute(
+        &db, entity_id, "worth", "worth", "currency", false, false, true, true, None, None,
+    )
+    .await
+    .expect("provision money attribute");
+    sync_registry(&system).await;
+    let ctx = admin_ctx(&system, admin_id).await;
+    let pay = async |status: &str, worth: f64, code: &str| {
+        sqlx::query(&format!(
+            "INSERT INTO \"{deals}\" (id, status, worth, worth_currency) VALUES ($1, $2, $3::float8, $4)"
+        ))
+        .bind(Uuid::now_v7())
+        .bind(status)
+        .bind(worth)
+        .bind(code)
+        .execute(&db)
+        .await
+        .expect("insert amount");
+    };
+    let worth = definition(json!({
+        "source": deals,
+        "measures": [{ "aggregation": "count" }, { "aggregation": "sum", "field": "worth" }],
+        "group": { "field": "status" },
+    }));
+    let count = async || {
+        attome_search::run_structured_aggregate(system.state(), &ctx, &worth, &[], chrono_tz::UTC)
+            .await
+            .expect("aggregate amounts")
+    };
+
+    pay("open", 100.0, "SAR").await;
+    pay("won", 50.0, "SAR").await;
+    let one = count().await;
+    assert_eq!(one.currencies, vec![None, Some("SAR".to_owned())]);
+    assert!(!one.mixed_currencies);
+
+    pay("won", 7.0, "USD").await;
+    let several = count().await;
+    assert_eq!(several.currencies, vec![None, None]);
+    assert!(several.mixed_currencies);
+
+    let records = attome_search::run_structured_records(
+        system.state(),
+        &ctx,
+        &worth,
+        &[],
+        chrono_tz::UTC,
+        &attome_search::DrillTarget::default(),
+        None,
+        50,
+    )
+    .await
+    .expect("list the records behind the amounts");
+    assert!(records.columns.iter().all(|c| c.name != "worth_currency"));
+    let codes: Vec<&str> = records
+        .rows
+        .iter()
+        .filter_map(|row| row["worth_currency"].as_str())
+        .collect();
+    assert_eq!(codes, ["SAR", "SAR", "USD"]);
+}
+
 /// Month buckets are computed in the resolved zone: a row near midnight lands
 /// in a different month in Bahrain (UTC+3), London (BST from 2026-03-29) and
 /// UTC, and every bucket reports its half-open range as UTC instants.
@@ -1753,6 +1823,174 @@ async fn a_current_user_binding_yields_only_the_callers_rows() {
     let (status, _) =
         widget_data(&app, &viewer_cookie, &dashboard, json!({ "preview": true })).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+async fn preview_widget(
+    app: &axum::Router,
+    cookie: &str,
+    dashboard_id: Uuid,
+    body: Value,
+) -> (StatusCode, Value) {
+    let uri = format!("/api/v1/attome-dashboard/{dashboard_id}/widgets/preview");
+    let res = app
+        .clone()
+        .oneshot(req("POST", &uri, Some(cookie), Some(&body)))
+        .await
+        .unwrap();
+    let status = res.status();
+    let bytes = to_bytes(res.into_body(), 16 * 1024 * 1024).await.unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+/// Whoever designs a dashboard sees a widget's numbers before it is saved,
+/// also under a filter that is not saved yet, and only over their own records.
+#[tokio::test]
+async fn a_widget_shows_its_numbers_before_it_is_saved() {
+    let system = skip_if_no_db!(test_system(&[]).await);
+    let db = system.state().base.db.clone();
+    let security = system.state().base.security.clone();
+    let (admin_id, admin_cookie) = seed_user(&system, true).await;
+    let (reader_id, reader_cookie) = seed_user(&system, false).await;
+    let (deals, deals_entity) = provision_deals(&system).await;
+    seed_ground_truth(&db, &deals).await;
+    let (dashboard_id, _) = insert_dashboard(&db, admin_id, "Being designed").await;
+    let app = full_app(system);
+    let widget = |more: Value| {
+        let mut widget = json!({
+            "widget_type": "bar_chart",
+            "config": { "data": {
+                "source": deals,
+                "measures": [{ "aggregation": "count" }],
+                "group": { "field": "status" },
+                "bindings": [{ "source": "parameter", "name": "Stage", "field": "status", "op": "eq" }]
+            }},
+            "filters": [{ "name": "Stage", "parameter_type": "text" }],
+            "timezone": "Asia/Riyadh"
+        });
+        widget
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        widget
+    };
+
+    let (status, all) = preview_widget(&app, &admin_cookie, dashboard_id, widget(json!({}))).await;
+    assert_eq!(status, StatusCode::OK, "{all}");
+    assert_eq!(all["structured"]["buckets"].as_array().unwrap().len(), 3);
+    assert_eq!(all["definition_source"], "draft");
+    assert_eq!(all["timezone"], "Asia/Riyadh");
+    assert_eq!(all["timezone_source"], "page");
+
+    let won = widget(json!({ "parameters": { "Stage": "won" } }));
+    let (status, won) = preview_widget(&app, &admin_cookie, dashboard_id, won).await;
+    assert_eq!(status, StatusCode::OK, "{won}");
+    assert_eq!(won["structured"]["buckets"].as_array().unwrap().len(), 1);
+    assert_eq!(bucket_value(&won, "won"), bucket_value(&all, "won"));
+    let saved: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM dashboard_page WHERE dashboard_id = $1")
+            .bind(dashboard_id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(saved, 0, "a preview keeps nothing");
+
+    // negative: settings that could not be saved, and a value for no filter.
+    let broken = widget(json!({ "config": { "data": { "source": deals, "measures": [] } } }));
+    let (status, _) = preview_widget(&app, &admin_cookie, dashboard_id, broken).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let unknown = widget(json!({ "parameters": { "Region": "north" } }));
+    let (status, _) = preview_widget(&app, &admin_cookie, dashboard_id, unknown).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // negative: who may read the dashboard and the deals, but not change the dashboard.
+    let dashboard_entity = entity_id_for(&db, "attome_dashboard").await;
+    let role_id = create_role(&db).await;
+    grant_privileges(&db, role_id, "attome_dashboard", &["read"]).await;
+    grant_privileges(&db, role_id, &deals, &["read"]).await;
+    assign_role_to_user(&db, reader_id, role_id).await;
+    scope_role_for_entity(&db, &security, role_id, reader_id, dashboard_entity, 0).await;
+    scope_role_for_entity(&db, &security, role_id, reader_id, deals_entity, 3).await;
+    sqlx::query(
+        "INSERT INTO record_share (record_id, entity_ref, principal_type, principal_id, capability) \
+         VALUES ($1, $2, 0, $3, 0)",
+    )
+    .bind(dashboard_id)
+    .bind(dashboard_entity)
+    .bind(reader_id)
+    .execute(&db)
+    .await
+    .unwrap();
+    security.invalidate(reader_id).await;
+    let (status, _) = preview_widget(&app, &reader_cookie, dashboard_id, widget(json!({}))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// regression: a chart refused "is not" and "is filled", and looked for records
+/// whose date is the text "@this_month".
+#[tokio::test]
+async fn a_chart_counts_what_the_same_list_shows() {
+    let system = skip_if_no_db!(test_system(&[]).await);
+    let db = system.state().base.db.clone();
+    let (admin_id, _) = seed_user(&system, true).await;
+    let (other_id, _) = seed_user(&system, false).await;
+    let (deals, _) = provision_deals(&system).await;
+    let now = chrono::Utc::now().to_rfc3339();
+    for (status, closed, owner) in [
+        (Some("won"), now.as_str(), admin_id),
+        (Some("open"), now.as_str(), admin_id),
+        (Some("open"), now.as_str(), other_id),
+        (None, now.as_str(), other_id),
+        (Some("open"), "2020-01-15T10:00:00Z", admin_id),
+    ] {
+        insert_deal(&db, &deals, status, 1.0, closed, Some(owner), Some(true)).await;
+    }
+    let ctx = admin_ctx(&system, admin_id).await;
+    for (filters, expected) in [
+        (
+            json!([{ "field": "closed_on", "op": "eq", "value": "@this_month" }]),
+            4.0,
+        ),
+        (
+            json!([{ "field": "owner_ref", "op": "eq", "value": "@me" }]),
+            3.0,
+        ),
+        (
+            json!([{ "field": "owner_ref", "op": "neq", "value": "@me" }]),
+            2.0,
+        ),
+        (json!([{ "field": "status", "op": "is_not_null" }]), 4.0),
+        (
+            json!([{ "field": "status", "op": "starts_with", "value": "op" }]),
+            3.0,
+        ),
+        (
+            json!([
+                { "field": "closed_on", "op": "eq", "value": "@this_month" },
+                { "field": "owner_ref", "op": "eq", "value": "@me" },
+                { "field": "status", "op": "neq", "value": "won" }
+            ]),
+            1.0,
+        ),
+    ] {
+        let raw = json!({ "source": deals, "measures": [{ "aggregation": "count" }], "filters": filters });
+        let checked = {
+            let registry = system.state().entities.load();
+            DataDefinition::parse(&raw, registry.get(&deals).unwrap()).expect("can be saved")
+        };
+        let answer = attome_search::run_structured_aggregate(
+            system.state(),
+            &ctx,
+            &checked,
+            &[],
+            chrono_tz::UTC,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{raw}: {e}"));
+        assert_eq!(answer.buckets[0].values[0], Some(expected), "{raw}");
+    }
 }
 
 /// A dashboard the caller cannot see is a 404, and one with nothing published

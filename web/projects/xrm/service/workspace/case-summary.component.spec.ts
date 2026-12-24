@@ -54,6 +54,6 @@ describe('CaseSummaryComponent (G1-T3)', () => {
     api.post.mockReturnValue(throwError(() => new Error('404')));
     const fixture = render();
     const el: HTMLElement = fixture.nativeElement;
-    expect(el.querySelector('.case-summary')).toBeNull();
+    expect(el.querySelector('[data-testid="case-summary"]')).toBeNull();
   });
 });

@@ -3,6 +3,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { PageHeaderComponent } from '@attome/base/ui';
 import { entityFormRoute } from '@attome/xrm/core/entity';
 import { catchError, of } from 'rxjs';
 
@@ -71,11 +72,11 @@ export function influenceLines(layout: ChartLayout, links: readonly InfluenceLin
   selector: 'xrm-sales-committee-map',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslatePipe],
+  imports: [PageHeaderComponent, RouterLink, TranslatePipe],
   template: `
-    <section class="cm" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" aria-labelledby="cm-title" data-testid="cm">
-      <h2 id="cm-title">{{ 'salesCommittee.title' | translate }}</h2>
-      @if (error(); as message) { <p class="cm-error" role="alert">{{ message }}</p> }
+    <section class="page-stack cm" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" aria-labelledby="cm-title" data-testid="cm">
+      <base-page-header [heading]="'salesCommittee.title' | translate" />
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
       @if (linked()) { <p class="cm-note" role="status">{{ 'salesCommittee.linked' | translate }}</p> }
 
       <div class="cm-body">
@@ -116,9 +117,9 @@ export function influenceLines(layout: ChartLayout, links: readonly InfluenceLin
         </div>
 
         <aside class="cm-gaps" aria-labelledby="cm-gaps-title">
-          <h3 id="cm-gaps-title">{{ 'salesCommittee.gaps' | translate }}</h3>
+          <h2 id="cm-gaps-title">{{ 'salesCommittee.gaps' | translate }}</h2>
           @if (gaps().length === 0) {
-            <p data-testid="cm-no-gaps">{{ 'salesCommittee.noGaps' | translate }}</p>
+            <p class="muted" data-testid="cm-no-gaps">{{ 'salesCommittee.noGaps' | translate }}</p>
           } @else {
             <ul data-testid="cm-gap-list">
               @for (g of gaps(); track gapKey(g)) {
@@ -139,31 +140,31 @@ export function influenceLines(layout: ChartLayout, links: readonly InfluenceLin
     </section>
   `,
   styles: [`
-    .cm { display: grid; gap: var(--space-3, .75rem); }
-    .cm-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(14rem, 18rem); gap: var(--space-3, .75rem); }
+    .cm { display: grid; gap: .75rem; }
+    .cm-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(14rem, 18rem); gap: .75rem; }
     @media (max-width: 48rem) { .cm-body { grid-template-columns: minmax(0, 1fr); } }
-    .cm-canvas { overflow: auto; border: 1px solid var(--color-border, #ddd); border-radius: 6px; padding: var(--space-3, .75rem); }
+    .cm-canvas { overflow: auto; border: 1px solid var(--color-border); border-radius: var(--radius); padding: .75rem; }
     .cm-plane { position: relative; inline-size: var(--cm-w); block-size: var(--cm-h); }
     .cm-lines { position: absolute; inset-block-start: 0; inset-inline-start: 0; inline-size: var(--cm-w);
                 block-size: var(--cm-h); overflow: visible; }
     .cm-lines path { fill: none; stroke-width: 1.5; }
-    .cm-tree { stroke: var(--color-border, #bbb); }
-    .cm-influence { stroke: var(--color-primary, #2b6cb0); stroke-dasharray: 6 4; }
+    .cm-tree { stroke: var(--color-border); }
+    .cm-influence { stroke: var(--color-primary); stroke-dasharray: 6 4; }
     .cm-card { position: absolute; inset-block-start: var(--cm-y); inset-inline-start: var(--cm-x);
                inline-size: 180px; min-block-size: 72px; box-sizing: border-box; padding: .375rem .5rem;
-               padding-inline-end: 1.5rem; display: grid; gap: 2px; font-size: .8125rem; align-content: start;
-               background: var(--color-bg, #fff); border: 1px solid var(--color-border, #ccc); border-radius: 6px; }
-    .cm-card.cm-member { border-color: var(--color-primary, #2b6cb0); }
+               padding-inline-end: 1.5rem; display: grid; gap: 2px; font-size: var(--text-label); align-content: start;
+               background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius); }
+    .cm-card.cm-member { border-color: var(--color-primary); }
     .cm-card.cm-former { opacity: .55; }
     .cm-badges { display: flex; flex-wrap: wrap; gap: 2px; }
-    .cm-badge { font-size: .6875rem; padding: 0 .375rem; border-radius: 999px; background: var(--color-bg-alt, #f0f0f0); }
-    .cm-attitude-champion, .cm-attitude-supporter { background: var(--color-success-bg, #e6f4ea); }
-    .cm-attitude-sceptic, .cm-attitude-blocker { background: var(--color-danger-bg, #fde8e8); }
+    .cm-badge { font-size: var(--text-note); padding: 0 .375rem; border-radius: var(--radius-round); background: var(--color-bg-alt); }
+    .cm-attitude-champion, .cm-attitude-supporter { background: var(--color-success-soft); }
+    .cm-attitude-sceptic, .cm-attitude-blocker { background: var(--color-danger-soft); }
     .cm-handle { position: absolute; inset-block-start: .25rem; inset-inline-end: .25rem; cursor: grab;
                  border: none; background: none; padding: 0 .25rem; }
     .cm-gaps ul { margin: 0; padding-inline-start: 1rem; display: grid; gap: .5rem; }
     .cm-gaps li { display: grid; gap: 2px; }
-    .cm-error { color: var(--color-danger, #c53030); }
+    .cm-error { color: var(--color-danger); }
   `],
 })
 export class CommitteeMapComponent {

@@ -24,8 +24,10 @@
 //! (`attome-state::record_routes`). Each available transition becomes one
 //! `MyWorkAction` pointing at that same generic route.
 
+use std::collections::HashMap;
+
 use attome_core::{
-    EngineState, MyWorkAction, MyWorkFuture, MyWorkItem, MyWorkPage, MyWorkProvider,
+    EngineState, MyWorkAction, MyWorkFuture, MyWorkItem, MyWorkPage, MyWorkProvider, MyWorkSubject,
     available_transitions,
 };
 use attome_records::entity_crud::{require_record_access, resolve_entity};
@@ -35,10 +37,14 @@ use attome_types::AppError;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
+use crate::my_work_names as names;
+
 /// Same posture as `my_work_approvals::SCAN_LIMIT`: a read model over
 /// "what's open right now", not a paginated report.
 const SCAN_LIMIT: i64 = 500;
 const ENTITY: &str = "service_ticket";
+/// What a ticket's `customer_ref` points at.
+const CUSTOMER_ENTITY: &str = "customer";
 
 #[derive(Debug)]
 pub struct ServiceMyWorkProvider;
@@ -46,10 +52,13 @@ pub struct ServiceMyWorkProvider;
 #[derive(Debug, sqlx::FromRow)]
 struct TicketRow {
     id: Uuid,
+    ticket_number: Option<String>,
     title: String,
     status: String,
     resolution_due_at: Option<DateTime<Utc>>,
     priority: Option<String>,
+    /// The customer, where the customer service pack added the field.
+    customer: Option<Uuid>,
 }
 
 impl MyWorkProvider for ServiceMyWorkProvider {
@@ -75,11 +84,18 @@ impl MyWorkProvider for ServiceMyWorkProvider {
         Box::pin(async move {
             let tickets = eligible_open_tickets(state, ctx).await?;
             let offset: usize = cursor.and_then(|c| c.parse().ok()).unwrap_or(0);
-            let items = tickets
-                .iter()
-                .skip(offset)
-                .take(limit)
-                .map(|row| to_my_work_item(state, ctx, row))
+            let shown = tickets.iter().skip(offset).take(limit).collect::<Vec<_>>();
+            let customers = names::subjects(
+                state,
+                ctx,
+                shown
+                    .iter()
+                    .filter_map(|row| Some((CUSTOMER_ENTITY.to_string(), row.customer?))),
+            )
+            .await;
+            let items = shown
+                .into_iter()
+                .map(|row| to_my_work_item(state, ctx, row, &customers))
                 .collect::<Vec<_>>();
             let next_cursor =
                 (offset + items.len() < tickets.len()).then(|| (offset + items.len()).to_string());
@@ -111,8 +127,9 @@ async fn eligible_open_tickets(
     ctx: &SecurityContext,
 ) -> Result<Vec<TicketRow>, AppError> {
     let rows: Vec<TicketRow> = sqlx::query_as(
-        "SELECT id, title, status, resolution_due_at, priority \
-         FROM service_ticket \
+        "SELECT t.id, t.ticket_number, t.title, t.status, t.resolution_due_at, t.priority, \
+                NULLIF(to_jsonb(t) ->> 'customer_ref', '')::uuid AS customer \
+         FROM service_ticket t \
          WHERE is_active = true \
            AND status NOT IN ('resolved', 'closed') \
            AND ( \
@@ -155,8 +172,9 @@ async fn fetch_visible_ticket(
     record_id: Uuid,
 ) -> Result<Option<TicketRow>, AppError> {
     let Some(row): Option<TicketRow> = sqlx::query_as(
-        "SELECT id, title, status, resolution_due_at, priority \
-         FROM service_ticket \
+        "SELECT t.id, t.ticket_number, t.title, t.status, t.resolution_due_at, t.priority, \
+                NULLIF(to_jsonb(t) ->> 'customer_ref', '')::uuid AS customer \
+         FROM service_ticket t \
          WHERE id = $1 AND is_active = true AND status NOT IN ('resolved', 'closed') \
            AND ( \
              assignee_id = $2 \
@@ -209,12 +227,24 @@ fn transition_actions(
         .collect()
 }
 
-fn to_my_work_item(state: &EngineState, ctx: &SecurityContext, row: &TicketRow) -> MyWorkItem {
+fn to_my_work_item(
+    state: &EngineState,
+    ctx: &SecurityContext,
+    row: &TicketRow,
+    customers: &HashMap<(String, Uuid), MyWorkSubject>,
+) -> MyWorkItem {
     MyWorkItem {
         provider: "service".to_string(),
         source_entity: ENTITY.to_string(),
         record_id: row.id,
         title: row.title.clone(),
+        kind: None,
+        reference: row.ticket_number.clone(),
+        about: row
+            .customer
+            .and_then(|id| customers.get(&(CUSTOMER_ENTITY.to_string(), id)).cloned()),
+        asked_by: None,
+        since: None,
         due_date: row.resolution_due_at,
         priority: row.priority.clone(),
         state: row.status.clone(),

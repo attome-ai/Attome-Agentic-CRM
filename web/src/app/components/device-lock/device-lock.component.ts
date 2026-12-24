@@ -38,7 +38,7 @@ export const OFFLINE_SYNC_START = new InjectionToken<(deviceId: string) => Promi
       <div class="device-lock" role="alertdialog" aria-modal="true"
            aria-labelledby="device-lock-title" data-device-lock>
         <p id="device-lock-title">{{ 'deviceLock.title' | translate }}</p>
-        <button type="button" (click)="security.unlock()" data-device-unlock>
+        <button type="button" class="btn-primary" (click)="security.unlock()" data-device-unlock>
           {{ 'deviceLock.unlock' | translate }}
         </button>
       </div>
@@ -54,19 +54,9 @@ export const OFFLINE_SYNC_START = new InjectionToken<(deviceId: string) => Promi
       align-items: center;
       justify-content: center;
       gap: 16px;
-      background: var(--color-surface, #fff);
-      color: var(--color-text-primary, #111827);
-      font-size: 16px;
-    }
-    .device-lock button {
-      border: 0;
-      border-radius: 6px;
-      padding-block: 10px;
-      padding-inline: 20px;
-      background: var(--color-primary, #1d4ed8);
-      color: #fff;
-      font-size: 15px;
-      cursor: pointer;
+      background: var(--color-bg-alt);
+      color: var(--color-text-primary);
+      font-size: var(--text-section);
     }
   `,
 })

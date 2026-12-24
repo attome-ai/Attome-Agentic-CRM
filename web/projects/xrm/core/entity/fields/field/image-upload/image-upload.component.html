@@ -1,81 +1,26 @@
 @if (!entityName() || !recordId()) {
-  <div class="xiu xiu-gated">
-    <span class="xiu-ring"><i class="las la-user-lock xiu-icon"></i></span>
-    <p class="xiu-hint">{{ 'formPages.saveTheRecordFirst' | translate }}</p>
-  </div>
+  <div class="photo photo-closed"><span class="photo-note"><i class="las la-camera" aria-hidden="true"></i>{{ 'formPages.saveTheRecordFirst' | translate }}</span></div>
 } @else {
-  <div class="xiu" [class.xiu-filled]="previewUrl()">
-    <div class="xiu-drop"
-         role="button" tabindex="0"
-         [attr.aria-label]="(previewUrl() ? 'recordTools.changeNamed' : 'recordTools.uploadNamed') | translate: { name: shownLabel() }"
-         [attr.aria-busy]="busy()"
-         [title]="tooltip()"
-         [class.xiu-drop-active]="dragging()"
-         [class.xiu-drop-disabled]="busy()"
-         (dragover)="onDragOver($event)"
-         (dragleave)="onDragLeave($event)"
-         (drop)="onDrop($event)"
-         (click)="fileInput.click()"
-         (keydown.enter)="fileInput.click()"
-         (keydown.space)="fileInput.click(); $event.preventDefault()">
-
-      <!-- A chosen image fills the card; the copy below sits on a scrim
-           over it, revealed on hover unless something must be said now. -->
-      @if (previewUrl()) {
-        <img class="xiu-photo" [src]="previewUrl()" [alt]="shownLabel()" />
-      }
-
-      <!-- Square, a circle inside it, the glyph inside that. No copy in
-           the resting state — the instructions live in the tooltip; text
-           only appears when there is something to report. -->
-      <!-- Same condition, two jobs: it is exactly the states that put words
-           on the card, which is also exactly what must stay visible over a
-           photo without hovering. -->
-      <div class="xiu-overlay"
-           [class.xiu-overlay-pinned]="pinned()"
-           [class.xiu-overlay-msg]="pinned()">
-        <span class="xiu-ring">
-          @if (busy()) {
-            <i class="las la-circle-notch xiu-icon xiu-spin"></i>
-          } @else if (previewUrl()) {
-            <i class="las la-camera xiu-icon"></i>
-          } @else {
-            <i class="las la-cloud-upload-alt xiu-icon"></i>
-          }
-        </span>
-
-        @switch (state()) {
-          @case ('uploading') {
-            <p class="xiu-hint">{{ progress() }}%</p>
-            <div class="xiu-progress">
-              <div class="xiu-progress-bar" [style.width.%]="progress()"></div>
-            </div>
-          }
-          @case ('processing') { <p class="xiu-hint">{{ 'formPages.scanning' | translate }}</p> }
-          @case ('rejected')   { <p class="xiu-hint xiu-hint-error">{{ message() }}</p> }
-          @case ('error')      { <p class="xiu-hint xiu-hint-error">{{ message() }}</p> }
-          @default {
-            @if (pendingSave()) {
-              <p class="xiu-hint xiu-hint-ok">{{ 'formPages.saveToKeep' | translate }}</p>
-            }
-          }
-        }
-      </div>
-    </div>
-
-    <!-- A sibling of the drop zone, not a child: nested inside it, this
-         button's click would bubble up and reopen the file dialog. -->
-    @if (hasValue() && !busy()) {
-      <button type="button" class="xiu-remove"
-              [attr.aria-label]="'fieldInput.removeNamed' | translate: { label: shownLabel() }" [title]="'fieldInput.removeImage' | translate"
-              (click)="clear()">
-        <i class="las la-times"></i>
-      </button>
+  <!-- The box itself is out of sight and takes the keyboard; the square is its label. -->
+  <input #box type="file" class="visually-hidden" [id]="fieldName()" [accept]="accept" [disabled]="!!sending()" [attr.aria-label]="name()"
+         (change)="take(box.files); box.value = ''" />
+  <label class="photo" [for]="fieldName()" [class.photo-full]="preview()" [attr.data-over]="over() || null" [title]="'recordTools.pictureKinds' | translate"
+         (dragover)="dragOver($event)" (dragleave)="over.set(false)" (drop)="drop($event)">
+    @if (preview(); as address) { <img [src]="address" [alt]="name()" /> }
+    @if (sending(); as at) {
+      <span class="photo-note photo-now" role="status" data-testid="photo-sending">
+        <i class="las la-circle-notch spin" aria-hidden="true"></i>{{ at.scanning ? ('formPages.scanning' | translate) : format.percent(at.percent / 100) }}
+      </span>
+    } @else {
+      <span class="photo-note"><i class="las la-camera" aria-hidden="true"></i>{{ (preview() ? 'recordTools.changePicture' : 'recordTools.addPicture') | translate }}</span>
     }
-
-    <input #fileInput type="file" class="xiu-native"
-           [accept]="acceptAttr"
-           [disabled]="busy()"
-           (change)="onFileSelected($any($event.target).files); fileInput.value = ''" />
-  </div>
+  </label>
+  @if (value() && !sending()) {
+    <button type="button" class="btn icon-btn icon-btn-small photo-remove" data-testid="photo-remove" (click)="remove()"
+            [attr.aria-label]="'recordTools.removeFile' | translate: { name: name() }" [title]="'recordTools.removeFile' | translate: { name: name() }">
+      <i class="las la-times" aria-hidden="true"></i>
+    </button>
+  }
+  @if (unsaved()) { <p class="hint">{{ 'formPages.saveToKeep' | translate }}</p> }
+  @if (problem(); as text) { <p class="field-error" role="alert" dir="auto">{{ text }}</p> }
 }

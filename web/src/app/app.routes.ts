@@ -1,7 +1,7 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router, Routes } from '@angular/router';
 import { catchError, map, of } from 'rxjs';
-import { authGuard, AuthService, layerCatalogsReady, SdkService } from '@attome/base';
+import { allLayerCatalogsReady, AuthService, SdkService } from '@attome/base';
 import { provideXrmI18n } from '@attome/xrm/core/i18n';
 import { RECORD_LINK_ROUTE } from './record-link.route';
 import { loadXrmShellRoutes } from './xrm-shell.load';
@@ -28,13 +28,17 @@ const rootGuard: CanActivateFn = () => {
   );
 };
 
+// A page of @attome/xrm that opens without signing in: every text it may show
+// is loaded before it renders, or it would show their codes.
+const publicXrm = { providers: [provideXrmI18n()], canActivate: [allLayerCatalogsReady] };
+
 export const routes: Routes = [
   {
     // The guard always answers with a redirect, so nothing renders here.
     path: '',
     pathMatch: 'full',
     canActivate: [rootGuard],
-    loadComponent: () => import('@attome/xrm/portal/community').then(m => m.ForumComponent),
+    children: [],
   },
   {
     // The guard always answers with a redirect (dashboard or login), so
@@ -72,12 +76,10 @@ export const routes: Routes = [
     data: { backRoute: '/xrm/login', successRoute: '/xrm/login' },
   },
   {
-    // P-federation-linking-policy §4.3(a) — path is not a free choice, the
-    // backend hardcodes its post-linking redirect to exactly this route
-    // (`crates/server/src/auth.rs`'s `identity_link_oidc_callback`).
+    // Where the server sends the browser back to after linking a sign-in or
+    // stepping up through a provider; the page itself is inside the app.
     path: 'settings/security',
-    canActivate: [authGuard],
-    loadComponent: () => import('./pages/security-settings/security-settings.component').then(m => m.SecuritySettingsComponent),
+    redirectTo: ({ queryParams }) => inject(Router).createUrlTree(['/xrm/me/security'], { queryParams }),
   },
   {
     // Bundle-size follow-up: split into its own lazy-loaded routes file
@@ -110,19 +112,28 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/pay/pay-page.component').then(m => m.PayPageComponent),
   },
   {
+    // Where the payment gateway sends the payer once they are through.
+    path: 'pay/:token/return',
+    data: { returned: true },
+    loadComponent: () => import('./pages/pay/pay-page.component').then(m => m.PayPageComponent),
+  },
+  {
     // D9-T3: a quote's guest link. Public, no session; ahead of the Content
     // Management catch-all below.
     path: 'quote/:token',
+    ...publicXrm,
     loadComponent: () => import('@attome/xrm/portal/quote-accept').then(m => m.QuoteAcceptComponent),
   },
   {
     // D20-T2: a booking page and the reschedule/cancel page its email links
     // to. Public, no session; ahead of the Content Management catch-all below.
     path: 'book/manage/:token',
+    ...publicXrm,
     loadComponent: () => import('@attome/xrm/portal/booking').then(m => m.BookManageComponent),
   },
   {
     path: 'book/:slug',
+    ...publicXrm,
     loadComponent: () => import('@attome/xrm/portal/booking').then(m => m.BookPageComponent),
   },
   {
@@ -130,61 +141,46 @@ export const routes: Routes = [
     // fragment. Public, no session; ahead of the Content Management
     // catch-all below.
     path: 'approval-link',
-    providers: [provideXrmI18n()],
-    canActivate: [layerCatalogsReady],
+    ...publicXrm,
     loadComponent: () => import('@attome/xrm/core/approvals').then(m => m.ApprovalLinkPageComponent),
   },
   {
     // K4-T1: the signer's page an emailed signing link opens. Public, no
     // session; ahead of the Content Management catch-all below.
     path: 'esign/:token',
-    providers: [provideXrmI18n()],
-    canActivate: [layerCatalogsReady],
+    ...publicXrm,
     loadComponent: () => import('@attome/xrm/portal/esign').then(m => m.SignPageComponent),
+  },
+  {
+    // What the other side of a contract opens from their review link. Public, no session.
+    path: 'contract-review/:token',
+    ...publicXrm,
+    loadComponent: () => import('@attome/xrm/portal/contract-review').then(m => m.ContractReviewComponent),
   },
   // B16-T11: a record's QR link, `/r/{entity}/{id}`: sign in, then the record.
   RECORD_LINK_ROUTE,
   {
-    // G13-T2: a web portal's community (forum and ideas) for its signed-in
-    // portal users. Public route; the portal's own session authorizes every
-    // call. Ahead of the Content Management catch-all below.
-    path: 'community/:keyword',
-    providers: [provideXrmI18n()],
-    canActivate: [layerCatalogsReady],
-    loadComponent: () => import('@attome/xrm/portal/community').then(m => m.ForumComponent),
-  },
-  {
-    // F7-T2: a web portal's shop for its signed-in members. Public route;
-    // the portal's own session authorizes every call. Ahead of the Content
-    // Management catch-all below.
-    path: 'shop/:keyword',
-    providers: [provideXrmI18n()],
-    canActivate: [layerCatalogsReady],
-    loadComponent: () => import('@attome/xrm/portal/store').then(m => m.StoreComponent),
-  },
-  {
-    // G12-T1: a web portal for its signed-in users, `/p/:keyword/...`.
+    // G12-T1: a web portal, `/p/:keyword/...`, with its shop and community.
     // Public route; the portal's own session authorizes every call. Ahead
     // of the Content Management catch-all below.
     path: 'p',
-    providers: [provideXrmI18n()],
-    canActivate: [layerCatalogsReady],
+    ...publicXrm,
     loadChildren: () => import('@attome/xrm/portal/portal-shell').then(m => m.PORTAL_SITE_ROUTES),
   },
   {
     // E26-T2: the contact's preference page from a signed email link.
     // Public, no session; ahead of the Content Management catch-all below.
     path: 'preferences',
+    ...publicXrm,
     loadComponent: () => import('@attome/xrm/portal/preferences').then(m => m.PreferencesComponent),
   },
   {
-    // Work Intake self-service portal (M70, D-423) — public offering
-    // browsing + request-status-by-token lookup, no session/authGuard. Must
-    // sit ahead of the Content Management catch-all below, or a real deep
-    // link to `/portal` would instead resolve as an (almost certainly
-    // 404ing) published-page lookup.
+    // Work Intake self-service portal (M70, D-423): what is offered, asking
+    // for it, and how a request stands. No session. Ahead of the Content
+    // Management catch-all below.
     path: 'portal',
-    loadComponent: () => import('@attome/xrm/service/portal').then(m => m.PortalPageComponent),
+    ...publicXrm,
+    loadComponent: () => import('@attome/xrm/service/portal').then(m => m.ServicePortalComponent),
   },
   {
     // Content Management (D-NNN) — lowest-priority catch-all. A published
@@ -193,6 +189,7 @@ export const routes: Routes = [
     // component itself renders a real "Page not found" message when that
     // 404s, replacing the previous silent `redirectTo: ''`.
     path: '**',
+    ...publicXrm,
     loadComponent: () => import('@attome/xrm/content/view').then(m => m.ContentPageViewComponent),
   },
 ];

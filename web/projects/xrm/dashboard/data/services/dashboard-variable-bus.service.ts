@@ -1,4 +1,4 @@
-import { Injectable } from '@angular/core';
+import { Injectable, signal } from '@angular/core';
 import { Observable, Subject } from 'rxjs';
 
 // M26 (Dashboard) gap-fill — the Angular half of cross-filtering (plan §3
@@ -40,6 +40,16 @@ export interface VariableChangeEvent {
    * variable — excluded from re-query since it isn't reacting to its own
    * click. */
   sourceWidgetId: string;
+}
+
+/** What someone chose in a widget, in words, for as long as the others follow it. */
+export interface VariableChoice {
+  variable: string;
+  /** What it narrows, and to what: "Status", "Won". */
+  name: string;
+  text: string;
+  /** The widget it was chosen in. */
+  widgetId: string;
 }
 
 export interface ReQueryNotification {
@@ -106,46 +116,10 @@ export function resolveReQueryChain(
   return result;
 }
 
-/** Structural shape of a filter carrying a `@variable` placeholder. Kept for
- * callers outside the dashboard viewer; the viewer itself sends variable values
- * to the server as `cross_filters` (Phase 2.3). */
-export interface VariableBoundFilter {
-  field: string;
-  op:    string;
-  value?: string;
-}
-
-/**
- * Replaces a filter whose `value` is a `@variable` placeholder with that
- * variable's current value from {@link DashboardVariableBusService.values}.
- * This is what makes cross-filtering *actually filter*: a widget whose
- * `query_params` carries `{"field":"region","op":"eq","value":"@region"}`
- * genuinely narrows once another widget emits `region`. A filter whose value
- * is not a `@` placeholder, or names a variable nothing has set yet, is
- * returned unchanged — so a widget with no bound variables, or a dashboard
- * where no cross-filter has fired, behaves exactly as before.
- *
- * Both naming conventions resolve: `dashboard_widget.emits`/`.listens`
- * carry **bare** names (`region`), while the backend's built-in variables
- * (`context.rs`) are `@`-prefixed (`@current_user`). `@region` therefore tries
- * the key `@region` first, then falls back to `region`.
- */
-export function substituteVariableValues<T extends VariableBoundFilter>(
-  filters: readonly T[],
-  values: ReadonlyMap<string, unknown>,
-): T[] {
-  return filters.map(filter => {
-    if (typeof filter.value !== 'string' || !filter.value.startsWith('@')) return filter;
-    const resolved = values.get(filter.value) ?? values.get(filter.value.slice(1));
-    if (resolved === undefined || resolved === null) return filter;
-    return { ...filter, value: String(resolved) };
-  });
-}
-
 /**
  * The dashboard-scoped variable bus a widget renderer injects. Dashboard 10/10
- * Phase 2.4: provided per dashboard view (`DashboardViewerComponent`,
- * `PageEditorComponent`), never in root — a root instance kept every
+ * Phase 2.4: provided per dashboard view (`DashboardViewerComponent`),
+ * never in root — a root instance kept every
  * variable's last value for the whole session, so a cross-filter set on one
  * dashboard silently narrowed the next dashboard that happened to listen on a
  * variable of the same name.
@@ -153,11 +127,13 @@ export function substituteVariableValues<T extends VariableBoundFilter>(
 @Injectable()
 export class DashboardVariableBusService {
   private readonly bindings = new Map<string, WidgetCrossFilterBinding>();
-  /** Every variable's last-set value — what turns a widget's `@var` filter
-   * placeholder into a concrete value at fetch time (see
-   * {@link substituteVariableValues}). */
+  /** Every variable's last-set value; the server turns it into a condition. */
   private readonly currentValues = new Map<string, unknown>();
   private readonly changes = new Subject<ReQueryNotification>();
+  private readonly chosen = signal<readonly VariableChoice[]>([]);
+
+  /** What the dashboard is narrowed by at the moment, oldest first. */
+  readonly choices = this.chosen.asReadonly();
 
   register(binding: WidgetCrossFilterBinding): void {
     this.bindings.set(binding.widgetId, binding);
@@ -170,16 +146,27 @@ export class DashboardVariableBusService {
   /** A widget calls this when its own interaction should set a dashboard
    * variable (e.g. a bar-chart segment click). Records the value, computes
    * the bounded re-query chain, and publishes it on {@link changes$}. */
-  emit(variable: string, value: unknown, sourceWidgetId: string): void {
-    const event: VariableChangeEvent = { variable, value, sourceWidgetId };
+  emit(variable: string, value: unknown, sourceWidgetId: string, said: Pick<VariableChoice, 'name' | 'text'> = { name: variable, text: String(value) }): void {
     this.currentValues.set(variable, value);
-    const widgetIds = resolveReQueryChain(Array.from(this.bindings.values()), event);
-    this.changes.next({ event, widgetIds });
+    this.chosen.update(all => [...all.filter(one => one.variable !== variable), { ...said, variable, widgetId: sourceWidgetId }]);
+    this.publish({ variable, value, sourceWidgetId });
   }
 
-  /** The current value of every variable set since this bus was created.
-   * Never cleared — a variable keeps its last-set value, the same way a
-   * filter-bar selection persists until the operator changes it again. */
+  /** Takes a choice back: the widgets that followed it ask again without it. */
+  clear(variable: string): void {
+    const choice = this.chosen().find(one => one.variable === variable);
+    if (!choice) return;
+    this.currentValues.delete(variable);
+    this.chosen.update(all => all.filter(one => one !== choice));
+    this.publish({ variable, value: undefined, sourceWidgetId: choice.widgetId });
+  }
+
+  private publish(event: VariableChangeEvent): void {
+    this.changes.next({ event, widgetIds: resolveReQueryChain(Array.from(this.bindings.values()), event) });
+  }
+
+  /** The current value of every variable set since this bus was created; a
+   * variable keeps its last value until it is changed or taken back. */
   values(): ReadonlyMap<string, unknown> {
     return this.currentValues;
   }

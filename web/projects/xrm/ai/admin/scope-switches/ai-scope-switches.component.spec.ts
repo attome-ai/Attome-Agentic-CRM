@@ -1,8 +1,9 @@
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService } from '@attome/base';
+import { SdkService } from '@attome/base';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { pageProviders } from '../../../testing/page-providers';
 import { AiScopeSwitchesComponent } from './ai-scope-switches.component';
 import { sdkFromApi } from '../../../testing/sdk-from-api';
 
@@ -18,8 +19,8 @@ describe('AiScopeSwitchesComponent (N31-T2)', () => {
     TestBed.configureTestingModule({
       imports: [AiScopeSwitchesComponent],
       providers: [
+        ...pageProviders({}),
         { provide: SdkService, useValue: sdkFromApi(api) },
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
       ],
     });
     const fixture = TestBed.createComponent(AiScopeSwitchesComponent);

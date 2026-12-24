@@ -44,7 +44,7 @@ test('a contact is created, edited and deleted from its form', async ({ page }) 
   await page.goto(`/xrm/entity/${ENTITY}/form?id=${omar!.id}`);
   await expect(page.locator('#full_name')).toHaveValue('Omar Saleh');
   await page.locator('[data-testid="entity-delete"]').click();
-  await page.locator('.attome-dialog-btn-danger').click();
+  await page.locator('.attome-dialog-card .btn-danger-fill').click();
   await expect.poll(() => store.writes.at(-1)).toBe('delete Omar Saleh');
   await expect(page).toHaveURL(new RegExp(`/xrm/entity/${ENTITY}/list`));
   await expect(page.getByText('Amina Haddad')).toBeVisible();
@@ -60,7 +60,7 @@ test('selected contacts are deleted from the list', async ({ page, isMobile }) =
   const deleteSelected = page.locator('button.btn-danger');
   await expect(deleteSelected).toBeVisible();
   await deleteSelected.click();
-  await page.locator('.attome-dialog-btn-danger').click();
+  await page.locator('.attome-dialog-card .btn-danger-fill').click();
   await expect.poll(() => store.writes).toEqual(['purge Amina Haddad']);
   // The list reloads after the delete; under a full parallel run that can take a while.
   await expect(page.getByText('Amina Haddad')).toHaveCount(0, { timeout: 15_000 });

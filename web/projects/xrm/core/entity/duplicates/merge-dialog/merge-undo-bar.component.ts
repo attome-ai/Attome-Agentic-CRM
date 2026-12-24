@@ -13,36 +13,19 @@ import { DuplicatesService } from '@attome/xrm/core/admin/data';
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [TranslatePipe],
-  styleUrls: ['../../../../styles/inline-actions.css'],
   template: `
-    <div class="merge-undo" role="status" data-merge-undo>
-      <i class="las la-check" aria-hidden="true"></i>
-      <span>
-        @if (error()) {
-          {{ error() }}
-        } @else {
-          {{ 'mergeDialog.done' | translate }}
-        }
-      </span>
+    <div class="notice" data-merge-undo [attr.data-tone]="error() ? 'danger' : 'good'" [attr.role]="error() ? 'alert' : 'status'">
+      <i [class]="error() ? 'las la-exclamation-circle' : 'las la-check-circle'" aria-hidden="true"></i>
+      <p>{{ error() ?? ('mergeDialog.done' | translate) }}</p>
       @if (!error()) {
-        <button type="button" class="btn-sm btn-sm-accent" data-merge-undo-button [disabled]="busy()" (click)="undo()">
+        <button type="button" class="btn btn-sm" data-merge-undo-button [disabled]="busy()" (click)="undo()">
           {{ (busy() ? 'mergeDialog.undoing' : 'mergeDialog.undo') | translate }}
         </button>
       }
-      <button type="button" class="btn-sm btn-ghost" [attr.aria-label]="'duplicateBanner.close' | translate" (click)="closed.emit()">
-        <i class="las la-times" aria-hidden="true"></i>
-      </button>
+      <button type="button" class="icon-btn" [attr.aria-label]="'ui.close' | translate" (click)="closed.emit()"><i class="las la-times" aria-hidden="true"></i></button>
     </div>
   `,
-  styles: [`
-    :host { display: block; margin-block-end: 16px; }
-    .merge-undo {
-      display: flex; align-items: center; gap: 10px; padding-block: 8px; padding-inline: 12px;
-      border: 1px solid var(--color-border); border-inline-start: 3px solid var(--color-accent);
-      border-radius: 8px; background: var(--color-bg-alt); color: var(--color-text-primary);
-    }
-    .merge-undo > span { flex: 1; }
-  `],
+  styles: ':host { display: contents; }',
 })
 export class MergeUndoBarComponent {
   private readonly svc = inject(DuplicatesService);

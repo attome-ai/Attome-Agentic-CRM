@@ -3,14 +3,14 @@
 .rs {
   margin-block: 16px;
   padding: 14px 16px;
-  border: 1px solid var(--color-border, #d1d5db);
-  border-radius: 10px;
-  background: var(--color-bg-alt, #ffffff);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg-alt);
 }
 
 .rs__title {
   margin: 0;
-  font-size: 1rem;
+  font-size: var(--text-section);
   display: flex;
   gap: 8px;
   align-items: center;
@@ -18,35 +18,35 @@
 
 .rs__hint {
   margin: 4px 0 10px;
-  font-size: 0.85rem;
-  color: var(--color-text-secondary, #6b7280);
+  font-size: var(--text-body);
+  color: var(--color-text-secondary);
 }
 
 .rs__table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.88rem;
+  font-size: var(--text-body);
 }
 
 .rs__table th,
 .rs__table td {
   padding: 6px 8px;
   text-align: start;
-  border-block-end: 1px solid var(--color-border, #e5e7eb);
+  border-block-end: 1px solid var(--color-border);
 }
 
 .rs__table tr[data-effective='false'] th {
-  color: var(--color-text-secondary, #6b7280);
+  color: var(--color-text-secondary);
 }
 
 .rs__reason,
 .rs__when {
   margin-inline-start: 6px;
-  color: var(--color-text-secondary, #6b7280);
-  font-size: 0.8rem;
+  color: var(--color-text-secondary);
+  font-size: var(--text-label);
 }
 
-.rs__unknown { color: #b45309; }
+.rs__unknown { color: var(--color-warning); }
 
 .rs__confirm td {
   display: flex;
@@ -57,5 +57,5 @@
 
 .rs__error {
   margin: 8px 0 0;
-  color: #b91c1c;
+  color: var(--color-danger);
 }

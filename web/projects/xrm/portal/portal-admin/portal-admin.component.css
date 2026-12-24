@@ -9,12 +9,12 @@
 }
 
 .success-msg {
-  color: var(--color-success, var(--color-accent));
-  font-size: 13px;
+  color: var(--color-success);
+  font-size: var(--text-label);
   margin: 0 0 16px;
 }
 
-.portal-table { inline-size: 100%; border-collapse: collapse; font-size: 13px; }
+.portal-table { inline-size: 100%; border-collapse: collapse; font-size: var(--text-label); }
 .portal-table th,
 .portal-table td {
   text-align: start;
@@ -31,8 +31,8 @@
 .badge-public {
   margin-inline-start: 8px;
   padding-inline: 8px;
-  border-radius: 999px;
-  font-size: 11px;
+  border-radius: var(--radius-round);
+  font-size: var(--text-note);
   border: 1px solid var(--color-border);
   color: var(--color-text-secondary);
 }

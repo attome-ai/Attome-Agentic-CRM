@@ -1,109 +1,98 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, input, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { ApiError, SdkService, LangService, TranslatePipe } from '@attome/base';
-import { AccessService } from '@attome/xrm/core/access/data';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
+import { ModalComponent } from '@attome/base/ui';
+import type { Outcome } from '@attome/xrm/core/entity/kit';
 
-/** A template name: not blank, at most 100 characters. */
-export function templateNameOk(name: string): boolean {
-  const n = name.trim().length;
-  return n > 0 && n <= 100;
+/** Longest name a template may have. */
+const MOST = 100;
+
+/** The name a template is kept under, made from what people will read: "New store" is `new_store`. Pure. */
+export function templateName(label: string): string {
+  return label.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '').slice(0, MOST);
 }
 
 /**
- * B8-T3 — "Save as template" on a record's form, for administrators: the
- * record's settable values become a new draft record template
+ * B8-T3 — "Save as template" from a record's More menu, for administrators:
+ * the record's values become a new draft record template
  * (`POST /api/v1/record-templates/from-record`), published later like any
- * metadata. Renders nothing for anyone else.
+ * metadata. The server refuses anybody else.
  */
 @Component({
   selector: 'xrm-save-as-template',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe],
+  imports: [ModalComponent, TranslatePipe],
   template: `
-    @if (allowed()) {
-      <button type="button" class="xf-btn xf-btn-secondary" data-testid="sat-open" (click)="openDialog()">
-        {{ 'recordTemplates.saveAs' | translate }}
-      </button>
-      @if (open()) {
-        <div class="sat-dialog" role="dialog" aria-modal="true" [attr.aria-label]="'recordTemplates.saveAs' | translate" data-testid="sat-dialog">
-          <label>{{ 'recordTemplates.name' | translate }}
-            <input type="text" dir="ltr" name="name" [(ngModel)]="name" data-testid="sat-name" />
-          </label>
-          <label>{{ 'recordTemplates.labelEn' | translate }}
-            <input type="text" dir="ltr" name="labelEn" [(ngModel)]="labelEn" />
-          </label>
-          <label>{{ 'recordTemplates.labelAr' | translate }}
-            <input type="text" dir="rtl" name="labelAr" [(ngModel)]="labelAr" />
-          </label>
-          @if (message(); as text) {
-            <p role="status" data-testid="sat-message">{{ text }}</p>
-          }
-          <div class="sat-buttons">
-            <button type="button" class="xf-btn xf-btn-primary" data-testid="sat-save" [disabled]="busy()" (click)="save()">
-              {{ 'recordTemplates.save' | translate }}
-            </button>
-            <button type="button" class="xf-btn xf-btn-secondary" (click)="open.set(false)">{{ 'recordTemplates.cancel' | translate }}</button>
-          </div>
-        </div>
-      }
-    }
+    <base-modal [open]="open()" [heading]="'recordTemplates.saveAs' | translate" [lead]="'recordTemplates.saveAsLead' | translate"
+                testId="sat-dialog" (closed)="closed.emit(null)">
+      <form id="sat-form" class="field-stack" (submit)="$event.preventDefault(); $event.stopPropagation(); save()">
+        <label class="field">
+          <span>{{ 'recordTemplates.labelEn' | translate }}</span>
+          <input type="text" dir="ltr" data-testid="sat-name" autocomplete="off" required [maxLength]="most" [value]="labelEn()"
+                 (input)="labelEn.set($any($event.target).value)" />
+        </label>
+        <label class="field">
+          <span>{{ 'recordTemplates.labelAr' | translate }}</span>
+          <input type="text" dir="rtl" autocomplete="off" [maxLength]="most" [value]="labelAr()" (input)="labelAr.set($any($event.target).value)" />
+        </label>
+        @if (error(); as message) {
+          <p class="notice" data-tone="danger" role="alert" data-testid="sat-message"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+        }
+      </form>
+      <ng-container modalActions>
+        <button type="button" class="btn" (click)="closed.emit(null)">{{ 'recordTemplates.cancel' | translate }}</button>
+        <button type="submit" form="sat-form" class="btn-primary" data-testid="sat-save" [disabled]="busy() || !name()">
+          {{ 'recordTemplates.save' | translate }}
+        </button>
+      </ng-container>
+    </base-modal>
   `,
-  styles: [`
-    .sat-dialog { display: flex; flex-direction: column; gap: 0.75rem; margin-block: 0.75rem; padding: 1rem; border: 1px solid var(--color-border); border-radius: 0.5rem; max-inline-size: 28rem; background: var(--color-surface); }
-    .sat-dialog label { display: flex; flex-direction: column; gap: 0.25rem; }
-    .sat-buttons { display: flex; gap: 0.5rem; flex-wrap: wrap; }
-  `],
 })
-export class SaveAsTemplateComponent implements OnInit {
+export class SaveAsTemplateComponent {
   private readonly sdk = inject(SdkService);
-  private readonly access = inject(AccessService);
   private readonly lang = inject(LangService);
+  readonly most = MOST;
 
   readonly entity = input.required<string>();
   readonly recordId = input.required<string>();
+  readonly open = input(false);
+  /** What came of it, or null when nothing was saved. */
+  readonly closed = output<Outcome | null>();
 
-  readonly allowed = signal(false);
-  readonly open = signal(false);
+  readonly labelEn = signal('');
+  readonly labelAr = signal('');
   readonly busy = signal(false);
-  readonly message = signal<string | null>(null);
-  name = '';
-  labelEn = '';
-  labelAr = '';
+  readonly error = signal<string | null>(null);
+  readonly name = computed(() => templateName(this.labelEn()));
 
-  ngOnInit(): void {
-    this.access.ready().subscribe(() => this.allowed.set(this.access.hasPrivilege('system.admin')));
-  }
-
-  openDialog(): void {
-    this.name = '';
-    this.labelEn = '';
-    this.labelAr = '';
-    this.message.set(null);
-    this.open.set(true);
+  constructor() {
+    effect(() => {
+      if (!this.open()) return;
+      untracked(() => {
+        this.labelEn.set('');
+        this.labelAr.set('');
+        this.error.set(null);
+      });
+    });
   }
 
   save(): void {
-    if (!templateNameOk(this.name.trim()) || this.labelEn.trim() === '') {
-      this.message.set(this.lang.translate('recordTemplates.nameRule'));
-      return;
-    }
+    const name = this.name();
+    if (!name || this.busy()) return;
     this.busy.set(true);
-    const body = {
-      entity: this.entity(),
-      id: this.recordId(),
-      name: this.name.trim(),
-      label_en: this.labelEn.trim(),
-      ...(this.labelAr.trim() ? { label_ar: this.labelAr.trim() } : {}),
-    };
-    this.sdk.post<{ id: string; name: string; values: number }>('/api/v1/record-templates/from-record', { body: body }).subscribe({
-      next: saved => {
+    this.error.set(null);
+    const label = this.labelEn().trim();
+    const arabic = this.labelAr().trim();
+    this.sdk.post<{ values: number }>('/api/v1/record-templates/from-record', {
+      body: { entity: this.entity(), id: this.recordId(), name, label_en: label, ...(arabic && { label_ar: arabic }) },
+    }).subscribe({
+      next: ({ values }) => {
         this.busy.set(false);
-        this.message.set(this.lang.translate('recordTemplates.saved', { name: saved.name, values: saved.values }));
+        this.closed.emit({ tone: 'good', text: this.lang.translate('recordTemplates.saved', { name: label, count: values }) });
       },
       error: (e: ApiError) => {
         this.busy.set(false);
-        this.message.set(this.lang.errorText(e));
+        this.error.set(this.lang.errorText(e));
       },
     });
   }

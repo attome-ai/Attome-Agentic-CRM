@@ -1,94 +1,58 @@
-<section class="fcr" [class.fcr--blocked]="blocked()" aria-live="polite" data-testid="field-change-result">
-  <p class="fcr-headline">
-    @if (blocked()) {
-      <i class="las la-ban" aria-hidden="true"></i>
-    } @else {
-      <i class="las la-info-circle" aria-hidden="true"></i>
-    }
+<section class="notice" [attr.data-tone]="blocked() ? 'danger' : result().dry_run ? 'info' : 'good'" aria-live="polite" data-testid="field-change-result">
+  <i [class]="blocked() ? 'las la-exclamation-circle' : result().dry_run ? 'las la-info-circle' : 'las la-check-circle'" aria-hidden="true"></i>
+  <div class="field-stack">
     <strong>{{ headline() | translate }}</strong>
-  </p>
-  @if (blocked()) {
-    <p class="fcr-blocked" role="alert" data-testid="blocked-text">{{ blockedText() }}</p>
-  }
-
-  <ul class="fcr-counts">
+    @if (blocked()) { <span role="alert" data-testid="blocked-text">{{ blockedText() }}</span> }
     @if (isDelete() && result().dry_run && result().values_to_archive !== null) {
-      <li data-testid="values-to-archive">{{ 'fieldChange.result.valuesToArchive' | translate: { count: result().values_to_archive } }}</li>
+      <span data-testid="values-to-archive">{{ 'fieldChange.result.valuesToArchive' | translate: { count: result().values_to_archive } }}</span>
     }
-    @if (isDelete() && !result().dry_run && result().applied) {
-      <li>{{ 'fieldChange.result.archived' | translate: { count: result().archived } }}</li>
-    }
+    @if (isDelete() && !result().dry_run && result().applied) { <span>{{ 'fieldChange.result.archived' | translate: { count: result().archived } }}</span> }
     @if (isRetype() && result().not_convertible !== null) {
-      <li data-testid="not-convertible">{{ 'fieldChange.result.notConvertible' | translate: { count: result().not_convertible } }}</li>
+      <span data-testid="not-convertible">{{ 'fieldChange.result.notConvertible' | translate: { count: result().not_convertible } }}</span>
     }
-    @if (notConvertibleUnknown()) {
-      <li>{{ 'fieldChange.result.notConvertibleUnknown' | translate }}</li>
-    }
-    @if (isRetype() && !result().dry_run && result().applied && !result().run_id) {
-      <li>{{ 'fieldChange.result.nulled' | translate: { count: result().nulled } }}</li>
-    }
+    @if (notConvertibleUnknown()) { <span>{{ 'fieldChange.result.notConvertibleUnknown' | translate }}</span> }
+    @if (isRetype() && !result().dry_run && result().applied && !result().run_id) { <span>{{ 'fieldChange.result.nulled' | translate: { count: result().nulled } }}</span> }
     @if (result().records_with_value !== null) {
-      <li data-testid="records-with-value">{{ 'fieldChange.result.recordsWithValue' | translate: { count: result().records_with_value } }}</li>
+      <span data-testid="records-with-value">{{ 'fieldChange.result.recordsWithValue' | translate: { count: result().records_with_value } }}</span>
     }
-  </ul>
 
-  @if (result().sample_record_ids.length > 0) {
-    <div class="fcr-block">
-      <h5>{{ 'fieldChange.result.sample' | translate }}</h5>
-      <ul class="fcr-ids">
-        @for (id of result().sample_record_ids; track id) {
-          <li class="fcr-mono" dir="ltr">{{ id }}</li>
-        }
-      </ul>
-    </div>
-  }
-
-  @if (result().blockers.length > 0) {
-    <div class="fcr-block">
-      <h5>{{ 'fieldChange.result.blockers' | translate }}</h5>
-      <ul data-testid="blockers">
-        @for (b of result().blockers; track $index) {
-          <li><strong>{{ b.name }}</strong> <span class="fcr-muted">({{ b.object_kind }})</span> — {{ b.reason }}</li>
-        }
-      </ul>
-    </div>
-  }
-
-  <div class="fcr-block">
-    <h5>{{ 'fieldChange.result.references' | translate }}</h5>
-    @if (result().references.length === 0) {
-      <p class="fcr-muted">{{ 'fieldChange.result.noReferences' | translate }}</p>
+    @if (result().sample_record_ids.length) {
+      <div>
+        <strong>{{ 'fieldChange.result.sample' | translate }}</strong>
+        <ul data-testid="sample-records">@for (id of result().sample_record_ids; track id) { <li><xrm-record-name [entity]="result().entity" [id]="id" link /></li> }</ul>
+      </div>
+    }
+    @if (result().blockers.length) {
+      <div>
+        <strong>{{ 'fieldChange.result.blockers' | translate }}</strong>
+        <ul data-testid="blockers">
+          @for (blocker of result().blockers; track $index) { <li><span class="badge">{{ blocker.object_kind | definitionKind }}</span> {{ blocker.name }}: {{ blocker.reason }}</li> }
+        </ul>
+      </div>
+    }
+    @if (result().references.length) {
+      <div>
+        <strong>{{ 'fieldChange.result.references' | translate }}</strong>
+        <ul data-testid="references">
+          @for (one of result().references; track $index) {
+            <li><span class="badge">{{ one.object_kind | definitionKind }}</span> {{ one.name }} @if (one.owner === 'customer') { <span class="muted">{{ 'fieldChange.result.customer' | translate }}</span> }</li>
+          }
+        </ul>
+      </div>
     } @else {
-      <ul data-testid="references">
-        @for (r of result().references; track $index) {
-          <li>
-            {{ r.name }} <span class="fcr-muted">({{ r.object_kind }})</span>
-            <span class="fcr-owner">{{ ownerKey(r.owner) | translate }}</span>
-          </li>
-        }
-      </ul>
+      <span>{{ 'fieldChange.result.noReferences' | translate }}</span>
+    }
+    @if (result().report.length) {
+      <div>
+        <strong>{{ 'fieldChange.result.report' | translate }}</strong>
+        <ul>@for (item of result().report; track $index) { <li>{{ reportKindKey(item.kind) | translate }}</li> }</ul>
+      </div>
+    }
+    @if (result().labels.length) {
+      <div>
+        <strong>{{ 'fieldChange.result.notes' | translate }}</strong>
+        <ul>@for (note of result().labels; track $index) { <li>{{ note }}</li> }</ul>
+      </div>
     }
   </div>
-
-  @if (result().report.length > 0) {
-    <div class="fcr-block">
-      <h5>{{ 'fieldChange.result.report' | translate }}</h5>
-      <ul>
-        @for (d of result().report; track $index) {
-          <li>{{ reportKindKey(d.kind) | translate }}</li>
-        }
-      </ul>
-    </div>
-  }
-
-  @if (result().labels.length > 0) {
-    <div class="fcr-block">
-      <h5>{{ 'fieldChange.result.notes' | translate }}</h5>
-      <ul>
-        @for (l of result().labels; track $index) {
-          <li>{{ l }}</li>
-        }
-      </ul>
-    </div>
-  }
 </section>

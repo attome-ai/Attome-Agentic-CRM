@@ -66,5 +66,11 @@ fn limits_me_lists_bulk_cap() {
             .find(|l| l["key"] == "rate_limit.api")
             .expect("the api rate class is listed");
         assert!(api["remaining"].as_i64().is_some(), "{api}");
+        let upload = limits
+            .iter()
+            .find(|l| l["key"] == "storage.max_upload_size_bytes")
+            .expect("the largest upload is listed");
+        assert_eq!(upload["unit"], "bytes");
+        assert!(upload["value"].as_i64().unwrap() > 0, "{upload}");
     })
 }

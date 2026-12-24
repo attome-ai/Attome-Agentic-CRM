@@ -358,13 +358,17 @@ const FILTER_OPS: &[&str] = &[
     "contains",
     "contains_any",
     "contains_all",
+    "starts_with",
+    "ends_with",
     "eq",
+    "neq",
     "gt",
     "gte",
     "lt",
     "lte",
     "in",
     "is_null",
+    "is_not_null",
 ];
 
 fn is_numeric(field_type: &FieldType) -> bool {

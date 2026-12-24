@@ -3,15 +3,15 @@
  * the action would touch, with the record's current value beside the proposed
  * one where the action changes an existing record.
  *
- * Built from the proposal's stored `arguments` (display only — confirming sends
+ * Built from the proposal's stored `arguments` (display only: confirming sends
  * the hash, never these, I-13) and, optionally, the record as the user can
- * currently read it. Every value is rendered as plain text.
+ * currently read it.
  */
 export interface DiffRow {
   field: string;
   /** `undefined` when there is no current value to compare (a create, or the read was refused). */
-  current?: string;
-  proposed: string;
+  current?: unknown;
+  proposed: unknown;
   changed: boolean;
 }
 
@@ -20,13 +20,6 @@ export interface ProposalSummary {
   entity?: string;
   recordId?: string;
   rows: DiffRow[];
-}
-
-/** Plain text for any JSON value — never markup. */
-export function displayValue(value: unknown): string {
-  if (value === null || value === undefined) return '—';
-  if (typeof value === 'string') return value;
-  return JSON.stringify(value);
 }
 
 function asObject(value: unknown): Record<string, unknown> {
@@ -65,9 +58,9 @@ export function summarizeProposal(
     rows: Object.keys(fields)
       .sort()
       .map((field) => {
-        const proposed = displayValue(fields[field]);
-        const now = compare && field in current ? displayValue(current[field]) : undefined;
-        return { field, current: now, proposed, changed: now === undefined || now !== proposed };
+        const proposed = fields[field];
+        const now = compare && field in current ? current[field] ?? null : undefined;
+        return { field, current: now, proposed, changed: JSON.stringify(now) !== JSON.stringify(proposed ?? null) };
       }),
   };
 }

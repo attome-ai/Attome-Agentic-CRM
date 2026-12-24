@@ -226,3 +226,101 @@ fn perf_regression_check_alerts_once_on_a_slower_upgrade() {
         assert_eq!(s1_alert, 0);
     });
 }
+
+// feature: U4
+// regression: a counter's chart showed the average of ever growing totals.
+#[test]
+fn a_metric_reads_as_growth_average_or_total() {
+    use attome_server::metrics_catalogue::describe;
+    use attome_server::metrics_store::{NODE_UP, ensure_partitions, points};
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        let day = unique_day();
+        ensure_partitions(app.db(), day).await.unwrap();
+        let start: DateTime<Utc> = day.and_hms_opt(9, 0, 0).unwrap().and_utc();
+        let (one, two) = (format!("points-1-{day}"), format!("points-2-{day}"));
+        // Three readings a minute apart; the server restarts before the third.
+        for (name, outcome, node, readings) in [
+            (NODE_UP, "", &one, [Some(1.0), Some(1.0), Some(1.0)]),
+            (
+                "email_send_total",
+                "sent",
+                &one,
+                [Some(100.0), Some(104.0), Some(3.0)],
+            ),
+            (
+                "email_send_total",
+                "failed",
+                &one,
+                [None, Some(1.0), Some(1.0)],
+            ),
+            (
+                "email_send_duration_seconds_sum",
+                "",
+                &one,
+                [Some(50.0), Some(52.0), Some(52.0)],
+            ),
+            (
+                "email_send_duration_seconds_count",
+                "",
+                &one,
+                [Some(10.0), Some(14.0), Some(14.0)],
+            ),
+            (
+                "apalis_pending_jobs",
+                "fast",
+                &one,
+                [Some(4.0), Some(2.0), Some(0.0)],
+            ),
+            (
+                "apalis_pending_jobs",
+                "batch",
+                &one,
+                [Some(1.0), Some(1.0), Some(1.0)],
+            ),
+            (
+                "apalis_pending_jobs",
+                "fast",
+                &two,
+                [Some(3.0), Some(6.0), Some(1.0)],
+            ),
+        ] {
+            for (minute, value) in (0..).zip(readings) {
+                let Some(value) = value else { continue };
+                sqlx::query(
+                    "INSERT INTO ops_metric_sample (ts, name, labels, value) VALUES ($1, $2, $3, $4)",
+                )
+                .bind(start + Duration::minutes(minute))
+                .bind(name)
+                .bind(json!({ "node": node, "outcome": outcome, "run": day }))
+                .bind(value)
+                .execute(app.db())
+                .await
+                .unwrap();
+            }
+        }
+        let read = async |name: &str| -> Vec<(i64, f64)> {
+            let (to, labels) = (start + Duration::minutes(3), json!({ "run": day }));
+            points(app.db(), describe(name).unwrap(), start, to, 60, &labels)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|(at, value)| ((at - start).num_minutes(), value))
+                .collect()
+        };
+        // 4 sent and the first failure; then 3 sent since the restart.
+        assert_eq!(
+            read("email_send_total").await,
+            [(0, 0.0), (1, 5.0), (2, 3.0)]
+        );
+        // Four emails took two seconds; nothing was recorded in the last minute.
+        assert_eq!(read("email_send_duration_seconds").await, [(1, 0.5)]);
+        // Both lanes of a node together, and of two nodes the busier one.
+        assert_eq!(
+            read("apalis_pending_jobs").await,
+            [(0, 5.0), (1, 6.0), (2, 1.0)]
+        );
+    });
+}

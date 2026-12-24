@@ -1,11 +1,6 @@
 <xrm-governance-nav />
 
-<div class="page-header">
-  <div>
-    <h2>{{ 'governance.changes.title' | translate }}</h2>
-    <p class="subtitle">{{ 'governance.changes.subtitle' | translate }}</p>
-  </div>
-</div>
+<base-page-header [heading]="'governance.changes.title' | translate" [lead]="'governance.changes.subtitle' | translate" />
 
 <form class="gov-filters cf-filters" (ngSubmit)="apply()">
   <label for="cf-kind">{{ 'governance.changes.kind' | translate }}</label>
@@ -19,7 +14,7 @@
   <input id="cf-from" name="from" type="date" [ngModel]="from()" (ngModelChange)="from.set($event)" />
   <label for="cf-to">{{ 'governance.changes.to' | translate }}</label>
   <input id="cf-to" name="to" type="date" [ngModel]="to()" (ngModelChange)="to.set($event)" />
-  <button type="submit" class="btn-ghost" [disabled]="loading()">
+  <button type="submit" class="btn" [disabled]="loading()">
     <i class="las la-filter" aria-hidden="true"></i> {{ 'governance.changes.apply' | translate }}
   </button>
   <button type="button" class="btn-text" (click)="reset()" [disabled]="loading()">
@@ -29,16 +24,16 @@
 <p class="gov-muted cf-window">{{ 'governance.changes.windowHint' | translate }}</p>
 
 <section class="card" aria-labelledby="cf-title">
-  <h3 id="cf-title">
+  <h2 id="cf-title">
     {{ 'governance.changes.listTitle' | translate }}
     <span class="count">{{ total() | localNumber }}</span>
-  </h3>
+  </h2>
   @if (loading()) {
-    <p class="state-msg">{{ 'governance.common.loading' | translate }}</p>
+    <base-message kind="loading" />
   } @else if (error()) {
-    <p class="error-msg" role="alert">{{ error() }}</p>
+    <base-message kind="error" [text]="error()" (retry)="load()" />
   } @else if (items().length === 0) {
-    <div class="empty-state"><p>{{ 'governance.changes.empty' | translate }}</p></div>
+    <base-message kind="empty" [heading]="'governance.changes.empty' | translate" />
   } @else {
     <div class="table-wrap">
       <table>
@@ -54,7 +49,7 @@
         <tbody>
           @for (c of items(); track $index) {
             <tr>
-              <td class="cell-muted cf-when">{{ c.occurred_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}</td>
+              <td class="cell-muted cf-when">{{ c.occurred_at | moment }}</td>
               <td><span [class]="'badge cf-kind cf-kind--' + c.kind">{{ 'governance.changes.kinds.' + c.kind | translate }}</span></td>
               <td>{{ c.description }}</td>
               <td [class.cell-muted]="!c.actor">{{ c.actor || ('governance.changes.noActor' | translate) }}</td>
@@ -66,11 +61,11 @@
     </div>
     @if (hasPrevious() || hasNext()) {
       <nav class="gov-pager" [attr.aria-label]="'governance.common.pagination' | translate">
-        <button type="button" class="btn-ghost" (click)="previous()" [disabled]="!hasPrevious()">
+        <button type="button" class="btn" (click)="previous()" [disabled]="!hasPrevious()">
           {{ 'governance.common.previous' | translate }}
         </button>
         <span>{{ 'governance.common.pageOf' | translate: { page: page(), pages: pages() } }}</span>
-        <button type="button" class="btn-ghost" (click)="next()" [disabled]="!hasNext()">
+        <button type="button" class="btn" (click)="next()" [disabled]="!hasNext()">
           {{ 'governance.common.next' | translate }}
         </button>
       </nav>

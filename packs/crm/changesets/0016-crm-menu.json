@@ -1,0 +1,163 @@
+{
+  "author": "packs",
+  "checksum": "sha256:829a5193e71f7b13c3bec0a548a50e2c53b03926e70ba9261d82f983ee1ad209",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: leads, opportunities, accounts and contacts are in Sales; lead assignment is in Administration.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-2f00-781e-8ca0-1e94aaecf795",
+  "layer": "product",
+  "name": "crm-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 10,
+          "entity": null,
+          "icon": "las la-user-plus",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Sales",
+            "Leads"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/lead/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Sales/Leads"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 20,
+          "entity": null,
+          "icon": "las la-chart-line",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Sales",
+            "Opportunities"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/opportunity/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Sales/Opportunities"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 30,
+          "entity": null,
+          "icon": "las la-building",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Sales",
+            "Accounts"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/account/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "path": "Sales/Accounts"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 40,
+          "entity": null,
+          "icon": "las la-user",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Sales",
+            "Contacts"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/contact/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "path": "Sales/Contacts"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 90,
+          "entity": null,
+          "icon": "las la-user-check",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Administration",
+            "Automation",
+            "Lead assignment"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/lead_assignment_rule/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 5,
+      "target": {
+        "path": "Administration/Automation/Lead assignment"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 6,
+      "target": {
+        "path": "CRM"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "crm",
+  "seq": 16,
+  "title": "Pack: its pages in the new menu"
+}

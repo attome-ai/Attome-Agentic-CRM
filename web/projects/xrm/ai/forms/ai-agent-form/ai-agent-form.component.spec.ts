@@ -1,12 +1,12 @@
 import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import { Component, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
 import { EMPTY, of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SdkService, ATTOME_CONFIG, LangService } from '@attome/base';
+import { SdkService, ATTOME_CONFIG } from '@attome/base';
 import type { EntitySchema } from '@attome/xrm';
 import { EntityService, XrmBaseFormComponent, RecordTabPanelsComponent } from '@attome/xrm/core/entity';
+import { pageProviders } from '../../../testing/page-providers';
 import { AiAgentFormComponent } from './ai-agent-form.component';
 import { sdkFromApi } from '../../../testing/sdk-from-api';
 
@@ -65,6 +65,7 @@ describe('AiAgentFormComponent — knowledge retrieval mode', () => {
     TestBed.configureTestingModule({
       imports: [AiAgentFormComponent],
       providers: [
+        ...pageProviders({}),
         {
           provide: EntityService,
           useValue: {
@@ -74,9 +75,7 @@ describe('AiAgentFormComponent — knowledge retrieval mode', () => {
           },
         },
         { provide: SdkService, useValue: sdkFromApi({ get: vi.fn().mockReturnValue(EMPTY), post: vi.fn().mockReturnValue(EMPTY), put: vi.fn().mockReturnValue(EMPTY), patch: vi.fn().mockReturnValue(EMPTY), delete: vi.fn().mockReturnValue(EMPTY) }) },
-        { provide: Router, useValue: { navigate: vi.fn(), parseUrl: () => ({ queryParamMap: { get: () => null } }), url: '/' } },
         { provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } },
-        { provide: LangService, useValue: { current: () => 'en', translate: (key: string) => key, intlLocale: () => 'en' } },
       ],
     });
     stubRecordTabs();

@@ -160,7 +160,7 @@ async fn remind_reviews(state: &EngineState, today: NaiveDate) -> Result<u64, Ap
                 owner,
                 format!("{title} is due for review on {review_by}"),
                 format!("The policy {title} is due for review on {review_by}."),
-                format!("/xrm/entity/grc_policy/{id}"),
+                attome_core::links::record("grc_policy", id),
             )
             .await
             {
@@ -273,7 +273,7 @@ async fn request_attestations(state: &EngineState, today: NaiveDate) -> Result<u
                     "The attestation campaign {name} asks you to read and acknowledge the \
                      policy {title} by {due}."
                 ),
-                format!("/xrm/entity/grc_policy/{policy}"),
+                attome_core::links::record("grc_policy", policy),
             )
             .await
             {

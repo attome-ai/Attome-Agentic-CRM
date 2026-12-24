@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { LangService, TranslatePipe } from '@attome/base';
-import type { FieldChangeResult } from '@attome/xrm/core/admin/data';
+import { DefinitionKindPipe, type FieldChangeResult } from '@attome/xrm/core/admin/data';
+import { RecordNameComponent } from '@attome/xrm/core/shipped-names';
 
 /**
  * Renders what a field structure change did or (dry run, blocked) would do:
@@ -12,8 +13,7 @@ import type { FieldChangeResult } from '@attome/xrm/core/admin/data';
   selector: 'attome-field-change-result',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
-  styleUrls: ['./field-change-result.component.css'],
+  imports: [DefinitionKindPipe, RecordNameComponent, TranslatePipe],
   templateUrl: './field-change-result.component.html',
 })
 export class FieldChangeResultComponent {
@@ -43,10 +43,6 @@ export class FieldChangeResultComponent {
   /** A dry-run type change on a large table cannot count its failures up front. */
   readonly notConvertibleUnknown = computed(() =>
     this.isRetype() && this.result().dry_run && this.result().not_convertible === null);
-
-  ownerKey(owner: string): string {
-    return owner === 'customer' ? 'fieldChange.result.customer' : 'fieldChange.result.ours';
-  }
 
   reportKindKey(kind: string): string { return `releaseReport.kinds.${kind}`; }
 }

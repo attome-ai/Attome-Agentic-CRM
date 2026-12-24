@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { TranslatePipe, ApiError } from '@attome/base';
+import { ApiError, LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 
 import { DataProtectionAdminService, LegalHoldItem } from '../../../services/data-protection-admin.service';
 
@@ -16,11 +16,11 @@ import { DataProtectionAdminService, LegalHoldItem } from '../../../services/dat
   selector:   'xrm-legal-hold-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [TranslatePipe, FormsModule, DatePipe],
-  styleUrls:  ['../../../../../styles/admin-page.css', './legal-hold-list.component.css'],
+  imports: [FormsModule, MessageComponent, MomentPipe, PageHeaderComponent, TranslatePipe],
   templateUrl: './legal-hold-list.component.html',
 })
 export class LegalHoldListComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(DataProtectionAdminService);
 
   readonly holds        = signal<LegalHoldItem[]>([]);
@@ -45,7 +45,7 @@ export class LegalHoldListComponent implements OnInit {
     this.loading.set(true);
     this.svc.listLegalHolds(this.statusFilter(), this.entityFilter.trim() || undefined).subscribe({
       next:  page => { this.holds.set(page.items); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 
@@ -70,7 +70,7 @@ export class LegalHoldListComponent implements OnInit {
       record_id: this.newRecordId.trim() || undefined,
     }).subscribe({
       next:  () => { this.creating.set(false); this.showCreate.set(false); this.load(); },
-      error: (e: ApiError) => { this.creating.set(false); this.createError.set(e.message); },
+      error: (e: ApiError) => { this.creating.set(false); this.createError.set(this.lang.errorText(e)); },
     });
   }
 
@@ -78,7 +78,7 @@ export class LegalHoldListComponent implements OnInit {
     this.busyId.set(h.id);
     this.svc.releaseLegalHold(h.id).subscribe({
       next:  () => { this.busyId.set(null); this.load(); },
-      error: (e: ApiError) => { this.busyId.set(null); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busyId.set(null); this.error.set(this.lang.errorText(e)); },
     });
   }
 }

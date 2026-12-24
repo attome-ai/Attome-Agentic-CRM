@@ -32,7 +32,7 @@ import { SoftphoneConfig, SoftphoneService, popLink, recordFromUrl, telNumber } 
           @if (phone.state() === 'incoming' || phone.state() === 'in_call') {
             <p class="sp-caller"><bdi>{{ phone.caller() }}</bdi></p>
             @if (phone.pop(); as pop) {
-              <a class="sp-pop" [routerLink]="link(pop).path" [queryParams]="link(pop).query" data-testid="softphone-pop">
+              <a class="btn btn-sm" [routerLink]="link(pop).path" [queryParams]="link(pop).query" data-testid="softphone-pop">
                 {{ pop.name || ('softphone.openRecord' | translate) }}
               </a>
             }
@@ -40,23 +40,23 @@ import { SoftphoneConfig, SoftphoneService, popLink, recordFromUrl, telNumber } 
           <div class="sp-actions">
             @switch (phone.state()) {
               @case ('incoming') {
-                <button type="button" class="sp-btn sp-accept" (click)="phone.accept()" data-testid="softphone-accept">
+                <button type="button" class="btn btn-primary" (click)="phone.accept()" data-testid="softphone-accept">
                   {{ 'softphone.accept' | translate }}
                 </button>
-                <button type="button" class="sp-btn" (click)="phone.reject()">{{ 'softphone.reject' | translate }}</button>
+                <button type="button" class="btn" (click)="phone.reject()">{{ 'softphone.reject' | translate }}</button>
               }
               @case ('calling') {
-                <button type="button" class="sp-btn sp-end" (click)="phone.hangUp()">{{ 'softphone.hangUp' | translate }}</button>
+                <button type="button" class="btn btn-danger" (click)="phone.hangUp()">{{ 'softphone.hangUp' | translate }}</button>
               }
               @case ('in_call') {
-                <button type="button" class="sp-btn sp-end" (click)="phone.hangUp()">{{ 'softphone.hangUp' | translate }}</button>
+                <button type="button" class="btn btn-danger" (click)="phone.hangUp()">{{ 'softphone.hangUp' | translate }}</button>
               }
               @default {
                 <form class="sp-dial" (ngSubmit)="dial()">
                   <input name="number" type="tel" [(ngModel)]="number" dir="ltr"
                          [attr.aria-label]="'softphone.number' | translate" placeholder="+9665…"
                          data-testid="softphone-number" />
-                  <button type="submit" class="sp-btn sp-accept" [disabled]="!canDial()" data-testid="softphone-dial">
+                  <button type="submit" class="btn btn-primary" [disabled]="!canDial()" data-testid="softphone-dial">
                     {{ 'softphone.call' | translate }}
                   </button>
                 </form>
@@ -64,38 +64,30 @@ import { SoftphoneConfig, SoftphoneService, popLink, recordFromUrl, telNumber } 
               }
             }
           </div>
-          @if (phone.error(); as e) { <p class="sp-error" role="alert">{{ e }}</p> }
+          @if (phone.error(); as e) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ e }}</p> }
         </section>
       }
     </div>
   `,
   styles: [`
     .sp { position: relative; }
-    .sp-toggle { background: none; border: none; color: inherit; cursor: pointer; font-size: 1.25rem;
-      padding-block: 0.25rem; padding-inline: 0.375rem; border-radius: 0.375rem; }
-    .sp-ringing { color: var(--color-accent, #2563eb); animation: sp-pulse 1s infinite; }
+    .sp-toggle { background: none; border: none; color: inherit; cursor: pointer; font-size: var(--text-figure);
+      padding-block: 0.25rem; padding-inline: 0.375rem; border-radius: var(--radius); }
+    .sp-ringing { color: var(--color-accent); animation: sp-pulse 1s infinite; }
     @keyframes sp-pulse { 50% { opacity: 0.4; } }
     .sp-panel { position: absolute; inset-inline-end: 0; inset-block-start: calc(100% + 0.375rem); z-index: 30;
-      inline-size: 16rem; background: var(--color-surface, #fff); color: var(--color-text-primary, inherit);
-      border: 1px solid var(--color-border, #e3e5e8); border-radius: 0.5rem; padding-block: 0.75rem;
+      inline-size: 16rem; background: var(--color-bg-alt); color: var(--color-text-primary);
+      border: 1px solid var(--color-border); border-radius: var(--radius); padding-block: 0.75rem;
       padding-inline: 0.75rem; display: flex; flex-direction: column; gap: 0.5rem;
-      box-shadow: var(--color-card-shadow, 0 4px 16px rgb(0 0 0 / 0.12)); }
+      box-shadow: var(--color-card-shadow); }
     .sp-status { margin: 0; font-weight: 600; }
     .sp-caller { margin: 0; font-variant-numeric: tabular-nums; }
-    .sp-pop { color: var(--color-accent, #2563eb); }
     .sp-actions { display: flex; flex-wrap: wrap; gap: 0.375rem; }
     .sp-dial { display: flex; gap: 0.375rem; inline-size: 100%; }
     .sp-dial input { flex: 1; min-inline-size: 0; padding-block: 0.375rem; padding-inline: 0.5rem;
-      border: 1px solid var(--color-border, #e3e5e8); border-radius: 0.375rem; font: inherit; }
-    .sp-btn { padding-block: 0.375rem; padding-inline: 0.75rem; border: 1px solid var(--color-border, #e3e5e8);
-      border-radius: 0.375rem; background: var(--color-surface, #fff); color: inherit; cursor: pointer; }
-    .sp-accept { background: var(--color-accent, #2563eb); border-color: var(--color-accent, #2563eb);
-      color: var(--color-on-accent, #fff); }
-    .sp-end { background: var(--color-danger, #b42318); border-color: var(--color-danger, #b42318);
-      color: var(--color-on-accent, #fff); }
-    .sp-btn:disabled { opacity: 0.6; cursor: not-allowed; }
-    .sp-hint { margin: 0; color: var(--color-text-secondary, #5b616b); font-size: 0.8125rem; }
-    .sp-error { margin: 0; color: var(--color-danger, #b42318); font-size: 0.8125rem; }
+      border: 1px solid var(--color-border); border-radius: var(--radius); font: inherit; }
+    .sp-hint { margin: 0; color: var(--color-text-secondary); font-size: var(--text-label); }
+    .sp-error { margin: 0; color: var(--color-danger); font-size: var(--text-label); }
   `],
 })
 export class SoftphoneComponent implements OnInit {

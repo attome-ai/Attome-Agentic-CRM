@@ -2,7 +2,7 @@
 <section class="xf-section" data-testid="communications-grid">
   <div class="xf-section-body">
     <div class="xcp-actions">
-      <button type="button" class="btn-ghost" (click)="composing.set(!composing())"
+      <button type="button" class="btn" (click)="composing.set(!composing())"
               [attr.aria-expanded]="composing()" data-testid="communications-new-email">
         <i class="las la-envelope" aria-hidden="true"></i> {{ 'communications.newEmail' | translate }}
       </button>
@@ -50,11 +50,11 @@
             </span>
             <span class="xcp-col-to xcp-muted" role="cell" dir="auto" [title]="row.to">{{ row.to || '—' }}</span>
             <span class="xcp-col-status" role="cell">
-              @if (row.status) { <span class="xcp-status">{{ row.status }}</span> } @else { <span class="xcp-muted">—</span> }
+              @if (row.status) { <base-status [state]="row.status" /> } @else { <span class="xcp-muted">—</span> }
             </span>
             <span class="xcp-col-date xcp-muted" role="cell">
               @if (row.sentAt) {
-                <time [attr.datetime]="row.sentAt">{{ row.sentAt | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}</time>
+                <time [attr.datetime]="row.sentAt">{{ row.sentAt | moment }}</time>
               } @else { — }
             </span>
           </button>

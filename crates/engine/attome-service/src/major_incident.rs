@@ -348,7 +348,7 @@ async fn page(state: &EngineState, users: &[Uuid], ticket: Uuid, subject: &str) 
             )),
             route: Some(match page_id {
                 Some(id) => format!("/xrm/service/oncall?page={id}"),
-                None => format!("/xrm/entity/{TICKET}/{ticket}"),
+                None => attome_core::links::record(TICKET, ticket),
             }),
             variables: HashMap::new(),
             priority: "high".to_string(),

@@ -41,11 +41,11 @@
 
 .sd-node__label {
   fill: var(--color-text-primary);
-  font-size: 12px;
+  font-size: var(--text-note);
   font-family: ui-monospace, monospace;
 }
 
 .sd-empty {
   color: var(--color-text-secondary);
-  font-size: 13px;
+  font-size: var(--text-label);
 }

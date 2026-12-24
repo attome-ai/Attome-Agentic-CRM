@@ -1,0 +1,167 @@
+{
+  "author": "packs",
+  "checksum": "sha256:2ff7c1f46d43dc38810dc8dc0781d6ec76785e3c46daab928926b97eb4feca65",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: deal registrations, tiers and market development funds are in Sales, Partners. Partner accounts are accounts.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-3ea0-7a6a-8d92-3378f941e969",
+  "layer": "product",
+  "name": "partner-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 10,
+          "entity": null,
+          "icon": "las la-file-signature",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "partner",
+          "path": [
+            "Sales",
+            "Partners",
+            "Deal registrations"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/deal_registration/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Sales/Partners/Deal registrations"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 20,
+          "entity": null,
+          "icon": "las la-user-plus",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "partner",
+          "path": [
+            "Sales",
+            "Partners",
+            "Partner applications"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/partner_application/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Sales/Partners/Partner applications"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 30,
+          "entity": null,
+          "icon": "las la-layer-group",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "partner",
+          "path": [
+            "Sales",
+            "Partners",
+            "Tier proposals"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/tier_change_proposal/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "path": "Sales/Partners/Tier proposals"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 40,
+          "entity": null,
+          "icon": "las la-hand-holding-usd",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "partner",
+          "path": [
+            "Sales",
+            "Partners",
+            "Fund requests"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/mdf_request/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "path": "Sales/Partners/Fund requests"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 50,
+          "entity": null,
+          "icon": "las la-receipt",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "partner",
+          "path": [
+            "Sales",
+            "Partners",
+            "Fund claims"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/mdf_claim/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 5,
+      "target": {
+        "path": "Sales/Partners/Fund claims"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 6,
+      "target": {
+        "path": "Partners"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "partner",
+  "seq": 11,
+  "title": "Pack: its pages in the new menu"
+}

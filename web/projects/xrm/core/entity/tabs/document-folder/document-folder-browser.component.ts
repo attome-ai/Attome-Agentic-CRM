@@ -5,23 +5,18 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
 import { ScrollingModule } from '@angular/cdk/scrolling';
-import { ApiComponents, SdkService, LangService, TranslatePipe } from '@attome/base';
+import { ApiComponents, ApiError, BytesPipe, DayPipe, LangService, SdkService, TranslatePipe } from '@attome/base';
+import { ComboComponent, ComboOption, MessageComponent, ModalComponent } from '@attome/base/ui';
+import { MenuService, humanise } from '@attome/xrm/core/admin/data';
+import { RecordPickerComponent } from '@attome/xrm/core/entity/pickers';
+import { RecordNames } from '@attome/xrm/core/shipped-names';
 import { DialogService } from '@attome/base/dialog';
 import { EntityService, EntityRecordResponse } from '@attome/xrm/core/entity/data';
 import { FileUploadService } from '@attome/xrm/core/entity/kit';
 import { UploadPipeline } from '@attome/xrm/core/entity/fields';
 
-// P-api-contract (C-26): these used to be hand-written wire shapes of
-// `crates/engine/attome-api/src/documents_tree.rs::TreeResponse` and friends —
-// this component's own doc comment admitted they predated codegen for this
-// route and should be swapped once the backend's OpenAPI annotation landed.
-// It has: `documents_tree.rs`'s structs all carry `ToSchema` now, so these
-// are `ApiComponents['schemas'][...]` instead.
 type EntityGroup   = ApiComponents['schemas']['EntityGroup'];
 type RecordGroup   = ApiComponents['schemas']['RecordGroup'];
-// `FolderGroup` (`TreeResponse['folders']`'s element type) has no local alias:
-// every read of `data.folders` below infers its element type from `TreeResponse`
-// directly, so a same-named local type would be unused by name.
 type DocumentFile  = ApiComponents['schemas']['DocumentFile'];
 type TreeResponse  = ApiComponents['schemas']['TreeResponse'];
 /** A node in the sidebar's persistent folder tree — `path` is the full slash-joined path from the record's root.
@@ -31,6 +26,13 @@ interface FolderNode { path: string; label: string; count: number; created_at?: 
 type SortColumn = 'name' | 'created_at' | 'modified_at' | 'size';
 
 const DOCUMENT_ENTITY = 'attome_document';
+/** Where a file goes that is added to a record outside any folder. */
+const UPLOADS = 'uploads';
+
+/** A folder's name as a person reads it; one the product made (`uploads`, a file field's name) in words. */
+export function folderLabel(name: string): string {
+  return /^[a-z0-9_]+$/.test(name) ? humanise(name) : name;
+}
 
 /** One entry of the main list's top level — an entity, a record, or a folder to step into. */
 type BrowserTile =
@@ -51,11 +53,10 @@ type MainListItem =
   | { kind: 'file'; key: string; row: DocumentFile; index: number };
 
 /**
- * Every main-list row is exactly this tall (`.xdf-main .xdf-row`,
- * `.xdf-row-busy`) — the fixed `itemSize` the virtual scroll strategy needs.
+ * Every main-list row is exactly this tall (`.docs-row`) — the fixed `itemSize` the virtual scroll strategy needs.
  * Kept in one place so the CSS and the viewport cannot drift apart silently.
  */
-export const DOCUMENT_ROW_HEIGHT_PX = 40;
+export const DOCUMENT_ROW_HEIGHT_PX = 48;
 
 /**
  * File-row icon + accent color by extension — the generic `la-file-alt`
@@ -64,44 +65,44 @@ export const DOCUMENT_ROW_HEIGHT_PX = 40;
  * `la-file-alt` with no tint, same as before this table existed.
  */
 const EXTENSION_ICONS: Record<string, { icon: string; tint: string }> = {
-  pdf: { icon: 'la-file-pdf', tint: 'xdf-ext-pdf' },
-  doc: { icon: 'la-file-word', tint: 'xdf-ext-word' },
-  docx: { icon: 'la-file-word', tint: 'xdf-ext-word' },
-  rtf: { icon: 'la-file-word', tint: 'xdf-ext-word' },
-  xls: { icon: 'la-file-excel', tint: 'xdf-ext-excel' },
-  xlsx: { icon: 'la-file-excel', tint: 'xdf-ext-excel' },
-  csv: { icon: 'la-file-csv', tint: 'xdf-ext-excel' },
-  ppt: { icon: 'la-file-powerpoint', tint: 'xdf-ext-ppt' },
-  pptx: { icon: 'la-file-powerpoint', tint: 'xdf-ext-ppt' },
-  zip: { icon: 'la-file-archive', tint: 'xdf-ext-archive' },
-  rar: { icon: 'la-file-archive', tint: 'xdf-ext-archive' },
-  '7z': { icon: 'la-file-archive', tint: 'xdf-ext-archive' },
-  tar: { icon: 'la-file-archive', tint: 'xdf-ext-archive' },
-  gz: { icon: 'la-file-archive', tint: 'xdf-ext-archive' },
-  jpg: { icon: 'la-file-image', tint: 'xdf-ext-image' },
-  jpeg: { icon: 'la-file-image', tint: 'xdf-ext-image' },
-  png: { icon: 'la-file-image', tint: 'xdf-ext-image' },
-  gif: { icon: 'la-file-image', tint: 'xdf-ext-image' },
-  svg: { icon: 'la-file-image', tint: 'xdf-ext-image' },
-  webp: { icon: 'la-file-image', tint: 'xdf-ext-image' },
-  bmp: { icon: 'la-file-image', tint: 'xdf-ext-image' },
-  mp4: { icon: 'la-file-video', tint: 'xdf-ext-video' },
-  mov: { icon: 'la-file-video', tint: 'xdf-ext-video' },
-  avi: { icon: 'la-file-video', tint: 'xdf-ext-video' },
-  mkv: { icon: 'la-file-video', tint: 'xdf-ext-video' },
-  webm: { icon: 'la-file-video', tint: 'xdf-ext-video' },
-  mp3: { icon: 'la-file-audio', tint: 'xdf-ext-audio' },
-  wav: { icon: 'la-file-audio', tint: 'xdf-ext-audio' },
-  ogg: { icon: 'la-file-audio', tint: 'xdf-ext-audio' },
-  flac: { icon: 'la-file-audio', tint: 'xdf-ext-audio' },
-  json: { icon: 'la-file-code', tint: 'xdf-ext-code' },
-  xml: { icon: 'la-file-code', tint: 'xdf-ext-code' },
-  yml: { icon: 'la-file-code', tint: 'xdf-ext-code' },
-  yaml: { icon: 'la-file-code', tint: 'xdf-ext-code' },
-  html: { icon: 'la-file-code', tint: 'xdf-ext-code' },
-  css: { icon: 'la-file-code', tint: 'xdf-ext-code' },
-  js: { icon: 'la-file-code', tint: 'xdf-ext-code' },
-  ts: { icon: 'la-file-code', tint: 'xdf-ext-code' },
+  pdf: { icon: 'la-file-pdf', tint: 'docs-pdf' },
+  doc: { icon: 'la-file-word', tint: 'docs-word' },
+  docx: { icon: 'la-file-word', tint: 'docs-word' },
+  rtf: { icon: 'la-file-word', tint: 'docs-word' },
+  xls: { icon: 'la-file-excel', tint: 'docs-excel' },
+  xlsx: { icon: 'la-file-excel', tint: 'docs-excel' },
+  csv: { icon: 'la-file-csv', tint: 'docs-excel' },
+  ppt: { icon: 'la-file-powerpoint', tint: 'docs-ppt' },
+  pptx: { icon: 'la-file-powerpoint', tint: 'docs-ppt' },
+  zip: { icon: 'la-file-archive', tint: 'docs-archive' },
+  rar: { icon: 'la-file-archive', tint: 'docs-archive' },
+  '7z': { icon: 'la-file-archive', tint: 'docs-archive' },
+  tar: { icon: 'la-file-archive', tint: 'docs-archive' },
+  gz: { icon: 'la-file-archive', tint: 'docs-archive' },
+  jpg: { icon: 'la-file-image', tint: 'docs-image' },
+  jpeg: { icon: 'la-file-image', tint: 'docs-image' },
+  png: { icon: 'la-file-image', tint: 'docs-image' },
+  gif: { icon: 'la-file-image', tint: 'docs-image' },
+  svg: { icon: 'la-file-image', tint: 'docs-image' },
+  webp: { icon: 'la-file-image', tint: 'docs-image' },
+  bmp: { icon: 'la-file-image', tint: 'docs-image' },
+  mp4: { icon: 'la-file-video', tint: 'docs-video' },
+  mov: { icon: 'la-file-video', tint: 'docs-video' },
+  avi: { icon: 'la-file-video', tint: 'docs-video' },
+  mkv: { icon: 'la-file-video', tint: 'docs-video' },
+  webm: { icon: 'la-file-video', tint: 'docs-video' },
+  mp3: { icon: 'la-file-audio', tint: 'docs-audio' },
+  wav: { icon: 'la-file-audio', tint: 'docs-audio' },
+  ogg: { icon: 'la-file-audio', tint: 'docs-audio' },
+  flac: { icon: 'la-file-audio', tint: 'docs-audio' },
+  json: { icon: 'la-file-code', tint: 'docs-code' },
+  xml: { icon: 'la-file-code', tint: 'docs-code' },
+  yml: { icon: 'la-file-code', tint: 'docs-code' },
+  yaml: { icon: 'la-file-code', tint: 'docs-code' },
+  html: { icon: 'la-file-code', tint: 'docs-code' },
+  css: { icon: 'la-file-code', tint: 'docs-code' },
+  js: { icon: 'la-file-code', tint: 'docs-code' },
+  ts: { icon: 'la-file-code', tint: 'docs-code' },
   txt: { icon: 'la-file-alt', tint: '' },
   md: { icon: 'la-file-alt', tint: '' },
 };
@@ -145,7 +146,9 @@ interface Crumb {
 @Component({
   selector: 'attome-document-folder-browser',
   standalone: true,
-  imports: [NgTemplateOutlet, ScrollingModule, TranslatePipe],
+  imports: [
+    BytesPipe, ComboComponent, DayPipe, MessageComponent, ModalComponent, NgTemplateOutlet, RecordPickerComponent, ScrollingModule, TranslatePipe,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./document-folder-browser.component.css'],
   templateUrl: './document-folder-browser.component.html',
@@ -162,6 +165,8 @@ export class DocumentFolderBrowserComponent {
   private readonly fileSvc  = inject(FileUploadService);
   private readonly dialogSvc = inject(DialogService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly names = inject(RecordNames);
+  private readonly menu = inject(MenuService);
 
   // Local navigation state — seeded from inputs, then driven entirely by
   // drilling in/out inside this component. Keeping it local (rather than
@@ -183,19 +188,21 @@ export class DocumentFolderBrowserComponent {
   readonly downloadingId = signal<string | null>(null);
   readonly busy          = signal(false);
 
-  readonly uploadState    = signal<'idle' | 'uploading' | 'processing' | 'error'>('idle');
+  readonly uploadState    = signal<'idle' | 'uploading' | 'processing'>('idle');
+  /** The files that did not get through, each with the reason. */
+  readonly uploadProblems = signal<readonly string[]>([]);
   readonly uploadProgress = signal(0);
   readonly uploadingName  = signal('');
-  readonly uploadMessage  = signal<string | null>(null);
   readonly dragging       = signal(false);
   readonly sortColumn     = signal<SortColumn>('created_at');
   readonly sortDirection  = signal<'asc' | 'desc'>('desc');
   readonly selectedIds    = signal<Set<string>>(new Set());
-  readonly clipboardIds   = signal<Set<string>>(new Set());
+  /** The documents on their way to another folder; the folder open meanwhile lists others. */
+  readonly clipboard      = signal<readonly DocumentFile[]>([]);
+  private clipboardFolder: string | null = null;
   readonly clipboardMode  = signal<'cut' | 'copy' | null>(null);
   readonly dragTarget     = signal<string | null>(null);
   readonly contextMenu    = signal<{ x: number; y: number; row: DocumentFile | null; folder: string | null } | null>(null);
-  readonly marquee        = signal<{ left: number; top: number; width: number; height: number } | null>(null);
 
   // The sidebar's persistent folder tree — deliberately independent of
   // `curFolder`/`treeData`. Keyed by parent path ('' = the record's root);
@@ -213,11 +220,16 @@ export class DocumentFolderBrowserComponent {
   private readonly loadingFolderPaths = new Set<string>();
 
   private selectionAnchor = -1;
-  private marqueeOrigin: { x: number; y: number; host: HTMLElement; additive: boolean; initial: Set<string> } | null = null;
   private readonly pipeline = new UploadPipeline(this.fileSvc);
   private readonly newDocumentInput = viewChild<ElementRef<HTMLInputElement>>('newDocumentInput');
-  private uploadTargetFolder: string | null = null;
   private queue: File[] = [];
+
+  /** At the top a file has no record yet, so the page asks which one it belongs to. */
+  readonly choosingRecord = signal(false);
+  readonly newEntity = signal<string | null>(null);
+  readonly newRecord = signal<string | null>(null);
+  readonly recordTypes = computed<ComboOption[]>(() => this.menu.creatable().flatMap(area => area.kinds)
+    .map(kind => ({ value: kind.entity, label: kind.name })));
 
   constructor() {
     this.destroyRef.onDestroy(() => this.pipeline.cancel());
@@ -250,19 +262,22 @@ export class DocumentFolderBrowserComponent {
   readonly crumbs = computed(() => {
     const out: Crumb[] = [];
     if (this.entityName() === null) {
-      out.push({ label: this.lang.translate('recordTools.documents'), entity: null, recordId: null, recordName: null, folder: null });
+      out.push({ label: this.lang.translate('documents.all'), entity: null, recordId: null, recordName: null, folder: null });
     }
     const entity = this.curEntity();
-    if (entity) out.push({ label: entity, entity, recordId: null, recordName: null, folder: null });
+    if (entity) out.push({ label: this.names.type(entity)?.name ?? '', entity, recordId: null, recordName: null, folder: null });
     const recordId = this.curRecordId();
     const recordName = this.curRecordName();
-    if (recordId) out.push({ label: recordName ?? recordId, entity, recordId, recordName, folder: null });
+    if (recordId) {
+      const label = recordName ?? (this.names.record(entity, recordId) || this.lang.translate('names.unnamed'));
+      out.push({ label, entity, recordId, recordName, folder: null });
+    }
     const folder = this.curFolder();
     if (folder) {
       let acc = '';
       for (const seg of folder.split('/')) {
         acc = acc ? `${acc}/${seg}` : seg;
-        out.push({ label: seg, entity, recordId, recordName, folder: acc });
+        out.push({ label: folderLabel(seg), entity, recordId, recordName, folder: acc });
       }
     }
     return out;
@@ -273,7 +288,7 @@ export class DocumentFolderBrowserComponent {
     if (!data) return [];
     if (data.entities.length) {
       return data.entities.map(e => ({
-        key: e.entity_name, label: e.display_name, count: e.document_count, kind: 'entity' as const, raw: e,
+        key: e.entity_name, label: this.names.type(e.entity_name)?.name ?? '', count: e.document_count, kind: 'entity' as const, raw: e,
         created_at: null as string | null,
       }));
     }
@@ -284,7 +299,7 @@ export class DocumentFolderBrowserComponent {
       }));
     }
     const base = data.folders.map(f => ({
-      path: f.folder, label: f.folder.split('/').pop() ?? f.folder, count: f.document_count, created_at: f.created_at,
+      path: f.folder, label: folderLabel(f.folder.split('/').pop() ?? f.folder), count: f.document_count, created_at: f.created_at,
     }));
     return this.normalizeFolders(base).map(n => ({
       key: n.path, label: n.label, count: n.count, kind: 'folder' as const, created_at: n.created_at ?? null,
@@ -336,7 +351,8 @@ export class DocumentFolderBrowserComponent {
 
   // ── Sidebar folder tree ──────────────────────────────────────────────────
 
-  canShowFolderTree(): boolean { return !!(this.curEntity() && this.curRecordId()); }
+  /** The folders beside the list, once the record has any. */
+  readonly showTree = computed(() => !!this.curRecordId() && this.childrenOf(null).length > 0);
 
   /** Children already fetched for `parentPath` (`null` = the record's root). */
   childrenOf(parentPath: string | null): FolderNode[] {
@@ -384,7 +400,7 @@ export class DocumentFolderBrowserComponent {
     this.sdk.get<TreeResponse>('/api/v1/documents/tree', { query: params }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: data => {
         const nodes: FolderNode[] = data.folders.map(f => ({
-          path: f.folder, label: f.folder.split('/').pop() ?? f.folder, count: f.document_count,
+          path: f.folder, label: folderLabel(f.folder.split('/').pop() ?? f.folder), count: f.document_count,
         }));
         this.folderChildren.update(map => { const next = new Map(map); next.set(key, nodes); return next; });
         // Also cache the files at this level so the sidebar tree can show them.
@@ -468,8 +484,10 @@ export class DocumentFolderBrowserComponent {
     });
   });
 
-  /** Only once we're scoped to one record's own folder — the root/entity/record-list levels never accept an upload. */
-  readonly canUploadHere = computed(() => !!(this.curEntity() && this.curRecordId() && this.curFolder()));
+  /** Inside one record: the levels above it hold no files of their own. */
+  readonly inRecord = computed(() => !!(this.curEntity() && this.curRecordId()));
+  readonly empty = computed(() => !this.listItems().length);
+  readonly selectedRows = computed(() => this.rows().filter(row => this.selectedIds().has(row.id)));
 
   curFolderValue(): string | null { return this.curFolder(); }
 
@@ -477,11 +495,6 @@ export class DocumentFolderBrowserComponent {
     this.curFolder.set(null);
     this.clearSelection();
     this.load();
-  }
-
-  openRootMenu(event: MouseEvent): void {
-    event.preventDefault(); event.stopPropagation();
-    this.contextMenu.set({ x: event.clientX, y: event.clientY, row: null, folder: null });
   }
 
   sortBy(column: SortColumn): void {
@@ -504,25 +517,6 @@ export class DocumentFolderBrowserComponent {
     const ext = dot > 0 ? row.name.slice(dot + 1).toLowerCase() : '';
     const { icon, tint } = EXTENSION_ICONS[ext] ?? { icon: 'la-file-alt', tint: '' };
     return tint ? `${icon} ${tint}` : icon;
-  }
-
-  /** Icon glyph only, no extension tint. */
-  fileIconGlyph(row: DocumentFile): string {
-    return this.fileIconClasses(row).split(' ')[0];
-  }
-
-  formatDate(value: string | null | undefined): string {
-    if (!value) return '--';
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? '--' : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date);
-  }
-
-  formatSize(bytes: number | null | undefined): string {
-    if (bytes == null || isNaN(bytes)) return '--';
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-    return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
   }
 
   clearSelection(): void { this.selectedIds.set(new Set()); this.selectionAnchor = -1; }
@@ -575,7 +569,8 @@ export class DocumentFolderBrowserComponent {
   closeContextMenu(): void { this.contextMenu.set(null); }
 
   @HostListener('document:keydown.escape')
-  onEscape(): void { this.closeContextMenu(); this.clearSelection(); }
+  @HostListener('document:click')
+  onEscape(): void { this.closeContextMenu(); }
 
   startRowDrag(event: DragEvent, row: DocumentFile): void {
     if (!this.selectedIds().has(row.id)) this.selectedIds.set(new Set([row.id]));
@@ -593,7 +588,7 @@ export class DocumentFolderBrowserComponent {
     event.preventDefault(); event.stopPropagation(); this.dragTarget.set(null);
     if (tile.kind !== 'folder') return;
     const ids = new Set((event.dataTransfer?.getData('application/x-attome-documents') ?? '').split(',').filter(Boolean));
-    this.moveDocuments(ids, tile.key);
+    this.moveDocuments(this.rows().filter(row => ids.has(row.id) && !row.source_field), this.curFolder(), tile.key);
   }
 
   canChangeSelection(): boolean {
@@ -601,34 +596,45 @@ export class DocumentFolderBrowserComponent {
   }
 
   canRenameSelection(): boolean {
-    return this.rows().filter(row => this.selectedIds().has(row.id) && !row.source_field).length === 1;
-  }
-
-  canCreateFolder(): boolean {
-    return !!(this.curEntity() && this.curRecordId());
+    return this.selectedRows().filter(row => !row.source_field).length === 1;
   }
 
   pasteTarget(): string | null { return this.contextMenu()?.folder ?? this.curFolder(); }
 
-  addNewDocument(): void {
-    const target = this.pasteTarget();
-    if (!target) return;
-    this.uploadTargetFolder = target;
+  /** Picks files for the open folder; at the top, for a record that is asked for first. */
+  addFiles(): void {
     this.closeContextMenu();
+    if (!this.inRecord()) {
+      this.newEntity.set(this.curEntity());
+      this.newRecord.set(null);
+      this.choosingRecord.set(true);
+      return;
+    }
+    this.newDocumentInput()?.nativeElement.click();
+  }
+
+  /** Opens the chosen record's uploads and asks for the files. */
+  addToRecord(): void {
+    const entity = this.newEntity(), recordId = this.newRecord();
+    if (!entity || !recordId) return;
+    this.choosingRecord.set(false);
+    this.goTo({ entity, recordId, recordName: this.names.record(entity, recordId) || null, folder: UPLOADS });
+    this.resetFolderTree();
+    this.revealInTree(UPLOADS);
     this.newDocumentInput()?.nativeElement.click();
   }
 
   async addNewFolder(): Promise<void> {
-    if (!this.canCreateFolder()) return;
+    if (!this.inRecord()) return;
     const base = this.contextMenu()?.folder ?? this.curFolder() ?? '';
     this.closeContextMenu();
     const name = await this.dialogSvc.prompt({
-      title: this.lang.translate('recordTools.newFolder'),
-      placeholder: this.lang.translate('recordTools.folderName'),
-      confirmText: this.lang.translate('recordTools.createFolder'),
+      title: this.lang.translate('documents.newFolder'),
+      placeholder: this.lang.translate('documents.folderName'),
+      confirmText: this.lang.translate('documents.createFolder'),
       validator: (val: string) => {
-        if (!val.trim()) return this.lang.translate('recordTools.folderNameEmpty');
-        if (val.includes('/') || val.includes('\\')) return this.lang.translate('recordTools.folderNameSlash');
+        if (!val.trim()) return this.lang.translate('documents.folderNameEmpty');
+        if (val.includes('/') || val.includes('\\')) return this.lang.translate('documents.folderNameSlash');
         return null;
       },
     });
@@ -650,43 +656,37 @@ export class DocumentFolderBrowserComponent {
         this.refreshTreeLevel(targetFolder);
         this.load();
       },
-      error: (err: unknown) => {
+      error: (err: ApiError) => {
         this.busy.set(false);
-        const message = typeof err === 'object' && err !== null && 'message' in err
-          ? String((err as { message: unknown }).message)
-          : this.lang.translate('recordTools.folderSaveFailed');
-        this.dialogSvc.error({ title: this.lang.translate('recordTools.folderFailed'), message });
+        this.dialogSvc.error({ title: this.lang.translate('documents.folderFailed'), message: this.lang.errorText(err) });
       },
     });
   }
 
-  onNewDocumentsSelected(files: FileList | null): void {
-    if (!files?.length || !this.uploadTargetFolder) return;
-    this.curFolder.set(this.uploadTargetFolder);
-    this.uploadTargetFolder = null;
-    this.onFilesSelected(files);
-  }
+  cutSelection(): void { this.carry('cut'); }
 
-  cutSelection(): void {
-    if (!this.canChangeSelection()) return;
-    this.clipboardIds.set(new Set(this.selectedIds())); this.clipboardMode.set('cut'); this.closeContextMenu();
-  }
+  copySelection(): void { this.carry('copy'); }
 
-  copySelection(): void {
-    if (!this.canChangeSelection()) return;
-    this.clipboardIds.set(new Set(this.selectedIds())); this.clipboardMode.set('copy'); this.closeContextMenu();
-  }
-
-  pasteIntoMenuFolder(): void {
-    const target = this.contextMenu()?.folder ?? this.curFolder();
-    if (target && this.clipboardMode() === 'cut') this.moveDocuments(this.clipboardIds(), target);
-    else if (target && this.clipboardMode() === 'copy') this.copyDocuments(this.clipboardIds(), target);
+  /** Takes the selected documents along; a file of one of the record's fields stays with it. */
+  private carry(mode: 'cut' | 'copy'): void {
+    const rows = this.selectedRows().filter(row => !row.source_field);
+    if (!rows.length) return;
+    this.clipboard.set(rows);
+    this.clipboardFolder = this.curFolder();
+    this.clipboardMode.set(mode);
+    this.clearSelection();
     this.closeContextMenu();
   }
 
-  private copyDocuments(ids: Set<string>, folder: string): void {
+  pasteIntoMenuFolder(): void {
+    const target = this.pasteTarget();
+    if (target && this.clipboardMode() === 'cut') this.moveDocuments(this.clipboard(), this.clipboardFolder, target);
+    else if (target && this.clipboardMode() === 'copy') this.copyDocuments(this.clipboard(), target);
+    this.closeContextMenu();
+  }
+
+  private copyDocuments(rows: readonly DocumentFile[], folder: string): void {
     const entityName = this.curEntity(), recordId = this.curRecordId();
-    const rows = this.rows().filter(row => ids.has(row.id) && !row.source_field);
     if (!entityName || !recordId || !rows.length) return;
     this.busy.set(true);
     Promise.all(rows.map(row => new Promise<void>((resolve, reject) =>
@@ -694,12 +694,12 @@ export class DocumentFolderBrowserComponent {
         name: row.name, file: row.file, entity_name: entityName, record_id: recordId, folder,
       }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: () => resolve(), error: reject })
     ))).then(() => {
-      this.busy.set(false); this.clipboardIds.set(new Set()); this.clipboardMode.set(null); this.clearSelection();
+      this.busy.set(false); this.clipboard.set([]); this.clipboardMode.set(null); this.clearSelection();
       this.refreshTreeLevel(folder);
       this.load();
     }).catch(() => {
       this.busy.set(false);
-      this.dialogSvc.error({ title: this.lang.translate('recordTools.copyFailed'), message: this.lang.translate('recordTools.copySome') });
+      this.dialogSvc.error({ title: this.lang.translate('documents.copyFailed'), message: this.lang.translate('documents.copySome') });
       this.load();
     });
   }
@@ -709,13 +709,12 @@ export class DocumentFolderBrowserComponent {
     if (!row || row.source_field) return;
     this.closeContextMenu();
     const name = await this.dialogSvc.prompt({
-      title: this.lang.translate('recordTools.renameDocument'),
+      title: this.lang.translate('documents.rename'),
       value: row.name,
-      confirmText: this.lang.translate('recordTools.rename'),
+      confirmText: this.lang.translate('documents.rename'),
       selectStem: true,
       validator: (val: string) => {
-        if (!val.trim()) return this.lang.translate('recordTools.documentNameEmpty');
-        return null;
+        return val.trim() ? null : this.lang.translate('documents.nameEmpty');
       },
     });
     if (!name || name === row.name) return;
@@ -725,15 +724,9 @@ export class DocumentFolderBrowserComponent {
         this.busy.set(false);
         this.load();
       },
-      error: (err: unknown) => {
+      error: (err: ApiError) => {
         this.busy.set(false);
-        const message = typeof err === 'object' && err !== null && 'message' in err
-          ? String((err as { message: unknown }).message)
-          : this.lang.translate('recordTools.renameCould');
-        this.dialogSvc.error({
-          title: this.lang.translate('recordTools.renameFailed'),
-          message: message || this.lang.translate('recordTools.renameCould'),
-        });
+        this.dialogSvc.error({ title: this.lang.translate('documents.renameFailed'), message: this.lang.errorText(err) });
       },
     });
   }
@@ -743,10 +736,10 @@ export class DocumentFolderBrowserComponent {
     if (!rows.length) return;
     this.closeContextMenu();
     const confirmed = await this.dialogSvc.confirm({
-      title: this.lang.translate('recordTools.deleteDocuments'),
-      message: this.lang.translate('recordTools.deleteDocumentsAsk', { count: rows.length }),
+      title: this.lang.translate('documents.delete'),
+      message: this.lang.translate('documents.deleteAsk', { count: rows.length }),
       variant: 'danger',
-      confirmText: this.lang.translate('recordTools.delete'),
+      confirmText: this.lang.translate('documents.delete'),
     });
     if (!confirmed) return;
     this.busy.set(true);
@@ -760,23 +753,21 @@ export class DocumentFolderBrowserComponent {
     }).catch(() => {
       this.busy.set(false);
       this.dialogSvc.error({
-        title: this.lang.translate('recordTools.deleteFailed'),
-        message: this.lang.translate('recordTools.deleteSome'),
+        title: this.lang.translate('documents.deleteFailed'),
+        message: this.lang.translate('documents.deleteSome'),
       });
       this.load();
     });
   }
 
-  private moveDocuments(ids: Set<string>, folder: string): void {
-    const rows = this.rows().filter(row => ids.has(row.id) && !row.source_field);
-    if (!rows.length || folder === this.curFolder()) return;
-    const sourceFolder = this.curFolder();
+  private moveDocuments(rows: readonly DocumentFile[], sourceFolder: string | null, folder: string): void {
+    if (!rows.length || folder === sourceFolder) return;
     this.busy.set(true);
     Promise.all(rows.map(row => new Promise<void>((resolve, reject) =>
       this.entitySvc.update(DOCUMENT_ENTITY, row.id, { folder }, row.row_version ?? 0).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: () => resolve(), error: reject })
     ))).then(() => {
       this.busy.set(false);
-      this.clipboardIds.set(new Set());
+      this.clipboard.set([]);
       this.clipboardMode.set(null);
       this.clearSelection();
       this.refreshTreeLevel(sourceFolder);
@@ -785,47 +776,12 @@ export class DocumentFolderBrowserComponent {
     }).catch(() => {
       this.busy.set(false);
       this.dialogSvc.error({
-        title: this.lang.translate('recordTools.moveFailed'),
-        message: this.lang.translate('recordTools.moveSome'),
+        title: this.lang.translate('documents.moveFailed'),
+        message: this.lang.translate('documents.moveSome'),
       });
       this.load();
     });
   }
-
-  startMarquee(event: PointerEvent): void {
-    const target = event.target as HTMLElement;
-    if (event.button !== 0 || target.closest('.xdf-row, button, input')) return;
-    const host = event.currentTarget as HTMLElement;
-    const rect = host.getBoundingClientRect();
-    this.marqueeOrigin = {
-      x: event.clientX - rect.left, y: event.clientY - rect.top, host,
-      additive: event.shiftKey, initial: new Set(this.selectedIds()),
-    };
-    if (!event.shiftKey) this.selectedIds.set(new Set());
-    host.setPointerCapture(event.pointerId);
-  }
-
-  @HostListener('document:pointermove', ['$event'])
-  onMarqueeMove(event: PointerEvent): void {
-    const origin = this.marqueeOrigin;
-    if (!origin) return;
-    const hostRect = origin.host.getBoundingClientRect();
-    const x = event.clientX - hostRect.left, y = event.clientY - hostRect.top;
-    const box = { left: Math.min(origin.x, x), top: Math.min(origin.y, y), width: Math.abs(x - origin.x), height: Math.abs(y - origin.y) };
-    this.marquee.set(box);
-    const selected = origin.additive ? new Set(origin.initial) : new Set<string>();
-    for (const element of Array.from(origin.host.querySelectorAll<HTMLElement>('[data-document-id]'))) {
-      const rect = element.getBoundingClientRect();
-      const local = { left: rect.left - hostRect.left, top: rect.top - hostRect.top, right: rect.right - hostRect.left, bottom: rect.bottom - hostRect.top };
-      if (box.left <= local.right && box.left + box.width >= local.left && box.top <= local.bottom && box.top + box.height >= local.top) {
-        selected.add(element.dataset['documentId']!);
-      }
-    }
-    this.selectedIds.set(selected);
-  }
-
-  @HostListener('document:pointerup')
-  endMarquee(): void { this.marqueeOrigin = null; this.marquee.set(null); }
 
   // ── Navigation ────────────────────────────────────────────────────────────
 
@@ -850,12 +806,13 @@ export class DocumentFolderBrowserComponent {
     this.curRecordId.set(crumb.recordId);
     this.curRecordName.set(crumb.recordName);
     this.curFolder.set(crumb.folder);
+    this.clearSelection();
     this.load();
   }
 
   // ── Data load ─────────────────────────────────────────────────────────────
 
-  private load(): void {
+  load(): void {
     this.loading.set(true);
     this.error.set(null);
     const params: Record<string, string> = {};
@@ -872,8 +829,8 @@ export class DocumentFolderBrowserComponent {
         this.loadedOnce.set(true);
         this.loading.set(false);
       },
-      error: () => {
-        this.error.set(this.lang.translate('recordTools.documentsLoadFailed'));
+      error: (e: ApiError) => {
+        this.error.set(this.lang.errorText(e));
         this.loading.set(false);
       },
     });
@@ -888,31 +845,31 @@ export class DocumentFolderBrowserComponent {
         this.downloadingId.set(null);
         window.open(res.download_url, '_blank', 'noopener');
       },
-      error: () => { this.downloadingId.set(null); },
-    });
-  }
-
-  remove(row: DocumentFile): void {
-    this.busy.set(true);
-    this.entitySvc.delete(DOCUMENT_ENTITY, row.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => { this.busy.set(false); this.refreshTreeLevel(this.curFolder()); this.load(); },
-      error: () => { this.busy.set(false); },
+      error: (e: ApiError) => {
+        this.downloadingId.set(null);
+        this.dialogSvc.error({ title: this.lang.translate('documents.downloadFailed'), message: this.lang.errorText(e) });
+      },
     });
   }
 
   // ── Upload (drag/drop, paste, browse) ────────────────────────────────────
 
-  onDragOver(event: DragEvent): void { event.preventDefault(); this.dragging.set(true); }
-  onDragLeave(event: DragEvent): void { event.preventDefault(); this.dragging.set(false); }
+  /** Files from the computer; a document of this list on its way to a folder is not one. */
+  onDragOver(event: DragEvent): void {
+    if (!this.inRecord() || !event.dataTransfer?.types.includes('Files')) return;
+    event.preventDefault();
+    this.dragging.set(true);
+  }
 
   onDrop(event: DragEvent): void {
+    if (!this.dragging()) return;
     event.preventDefault();
     this.dragging.set(false);
     this.onFilesSelected(event.dataTransfer?.files ?? null);
   }
 
   onPaste(event: ClipboardEvent): void {
-    const files = event.clipboardData?.files;
+    const files = this.inRecord() ? event.clipboardData?.files : null;
     if (files?.length) {
       event.preventDefault();
       this.onFilesSelected(files);
@@ -922,21 +879,23 @@ export class DocumentFolderBrowserComponent {
   onFilesSelected(files: FileList | null): void {
     if (!files?.length) return;
     this.queue.push(...Array.from(files));
-    if (this.uploadState() === 'idle') void this.processQueue();
+    this.uploadProblems.set([]);
+    if (!['uploading', 'processing'].includes(this.uploadState())) void this.processQueue();
   }
 
   private async processQueue(): Promise<void> {
     const entityName = this.curEntity();
     const recordId   = this.curRecordId();
-    const folder      = this.curFolder();
-    if (!entityName || !recordId || !folder) { this.queue = []; return; }
+    const folder      = this.curFolder() || UPLOADS;
+    if (!entityName || !recordId) { this.queue = []; return; }
+    // At the record's own top level the file is shown where it goes.
+    if (this.curFolder() !== folder) this.curFolder.set(folder);
 
     while (this.queue.length) {
       const file = this.queue.shift()!;
       this.uploadingName.set(file.name);
       this.uploadState.set('uploading');
       this.uploadProgress.set(0);
-      this.uploadMessage.set(null);
 
       try {
         // Two-phase create — see the class doc comment for why an upload
@@ -966,16 +925,15 @@ export class DocumentFolderBrowserComponent {
           // the user rather than silently deleting it ourselves; surfacing
           // the failure is more honest than hiding a row the user did try
           // to create.
-          this.uploadMessage.set(`${file.name}: ${result.message}`);
+          this.uploadProblems.update(all => [...all, `${file.name}: ${result.message}`]);
         }
-      } catch {
-        this.uploadState.set('error');
-        this.uploadMessage.set(`${file.name}: upload failed.`);
+      } catch (e) {
+        this.uploadProblems.update(all => [...all, `${file.name}: ${this.lang.errorText(e as ApiError)}`]);
       }
     }
 
     this.queue = [];
-    if (this.uploadState() !== 'error') this.uploadState.set('idle');
+    this.uploadState.set('idle');
     this.refreshTreeLevel(this.curFolder());
     this.load();
   }

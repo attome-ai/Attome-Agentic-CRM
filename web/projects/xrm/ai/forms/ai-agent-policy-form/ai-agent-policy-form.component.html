@@ -110,16 +110,14 @@
             {{ 'formPages.resolutionHappensWhenASession' | translate }} <strong>{{ 'formPages.starts' | translate }}</strong>{{ 'formPages.editingOrDeletingAPackNever' | translate }}
           </p>
         </div>
-        <a class="xf-btn xf-btn-secondary xf-btn-sm xf-section-header-action"
-           [routerLink]="['/xrm/ai_capability_pack/form']">{{ 'formPages.newCapabilityPack' | translate }}</a>
+        <a class="btn btn-sm xf-section-header-action"
+           [routerLink]="['/xrm/entity/ai_capability_pack/form']">{{ 'formPages.newCapabilityPack' | translate }}</a>
       </div>
       <div class="xf-section-body">
         @if (!packsLoaded()) {
-          <p class="policy-hint" role="status">{{ 'formPages.loadingCapabilityPacks' | translate }}</p>
+          <base-message kind="loading" [rows]="2" />
         } @else if (packs().length === 0) {
-          <p class="xf-empty">
-            {{ 'formPages.noCapabilityPacksAreDefinedOn' | translate }}
-          </p>
+          <p class="muted">{{ 'formPages.noCapabilityPacksAreDefinedOn' | translate }}</p>
         } @else {
           <div class="xf-table-wrap">
             <table class="xf-table ref-table">
@@ -147,7 +145,7 @@
                     </td>
                     <td class="xf-cell-muted">{{ packActionCount(pack) }}</td>
                     <td class="xf-cell-actions">
-                      <a class="ref-link" [routerLink]="['/xrm/ai_capability_pack/form']"
+                      <a class="btn-link" [routerLink]="['/xrm/entity/ai_capability_pack/form']"
                          [queryParams]="{ id: pack.id }">{{ 'formPages.edit' | translate }}</a>
                     </td>
                   </tr>
@@ -193,9 +191,9 @@
           }
 
           @if (!sourcesLoaded()) {
-            <p class="policy-hint" role="status">{{ 'formPages.loadingKnowledgeSources' | translate }}</p>
+            <base-message kind="loading" [rows]="2" />
           } @else if (sources().length === 0) {
-            <p class="xf-empty">{{ 'formPages.noKnowledgeDataSourcesAreAvailable' | translate }}</p>
+            <p class="muted">{{ 'formPages.noKnowledgeDataSourcesAreAvailable' | translate }}</p>
           } @else {
             <div class="xf-table-wrap">
               <table class="xf-table ref-table">

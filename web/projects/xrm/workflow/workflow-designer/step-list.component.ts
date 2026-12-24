@@ -57,12 +57,12 @@ export function stepOrder(doc: GraphDoc): GraphDocNode[] {
   styles: [`
     .sl { margin: 0; padding-inline-start: 1.5rem; display: grid; gap: .375rem; }
     .sl-step { inline-size: 100%; min-block-size: 2.75rem; display: grid; gap: .125rem; text-align: start; padding: .5rem;
-               border: 1px solid var(--color-border, #ddd); border-radius: 8px; background: var(--color-bg, #fff); color: inherit; }
-    .sl-step--selected { border-color: var(--color-primary, #2b6cb0); box-shadow: 0 0 0 2px var(--color-primary-bg, #dbe8f7); }
+               border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-bg); color: inherit; }
+    .sl-step--selected { border-color: var(--color-primary); box-shadow: 0 0 0 2px var(--color-accent-soft); }
     .sl-name { font-weight: 600; }
-    .sl-id { font-family: ui-monospace, monospace; font-size: .7rem; color: var(--color-text-secondary, #777); }
-    .sl-next { font-size: .75rem; color: var(--color-text-secondary, #666); }
-    .sl-note { font-size: .75rem; color: var(--color-danger, #c53030); }
+    .sl-id { font-family: ui-monospace, monospace; font-size: var(--text-note); color: var(--color-text-secondary); }
+    .sl-next { font-size: var(--text-note); color: var(--color-text-secondary); }
+    .sl-note { font-size: var(--text-note); color: var(--color-danger); }
   `],
 })
 export class StepListComponent {

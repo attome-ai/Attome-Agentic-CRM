@@ -463,7 +463,7 @@ async fn escalate(
     .await
     .map_err(AppError::internal)?;
     let route = match (&offer.record_entity, &offer.record_id) {
-        (Some(entity), Some(id)) => Some(format!("/{entity}/{id}")),
+        (Some(entity), Some(id)) => Some(attome_core::links::record(entity, id)),
         _ => None,
     };
     attome_notification::dispatch::create_dispatch_in_tx(

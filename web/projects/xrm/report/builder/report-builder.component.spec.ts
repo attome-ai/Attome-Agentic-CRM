@@ -148,15 +148,15 @@ describe('ReportBuilderComponent (P1-T1)', () => {
   });
 
   it('draws grouped results as chart series (P1-T3)', () => {
-    const lines = summaryChart([{ key: 'won', value: 3 }, { key: 'lost', value: null }], 'Count', '#000000');
+    const lines = summaryChart([{ key: 'won', value: 3 }, { key: 'lost', value: null }], 'Count');
     expect(lines.categories.map(c => c.label)).toEqual(['won', 'lost']);
     expect(lines.series[0].points[0]?.value).toBe(3);
     expect(lines.series[0].points[1]).toBeNull();
     const m = matrixChart(pivot([
       { keys: { r: 'x', c: 'a' }, values: { value: 1 } }, { keys: { r: 'x', c: 'b' }, values: { value: 2 } },
-    ], 'r', 'c'), ['#111111', '#222222']);
+    ], 'r', 'c'));
     expect(m.series.map(se => se.name)).toEqual(['a', 'b']);
-    expect(m.series[1].color).toBe('#222222');
+    expect(m.series[1].color).toBe('var(--chart-2)');
     expect(promptValues([{ field: 'amount', op: 'gt', name: 'min', type: 'number', value: '10' }])).toEqual({ min: 10 });
     expect(parameterDecls([{ field: 'x', op: 'eq', name: 'Bad Name', type: 'text', value: '' }])).toEqual([]);
   });

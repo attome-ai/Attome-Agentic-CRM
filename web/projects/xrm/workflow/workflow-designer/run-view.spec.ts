@@ -1,10 +1,9 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
 import { Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LangService } from '@attome/base';
 import { GraphCanvasComponent, edgeKey, type GraphDoc, type GraphDocNode } from '@attome/xrm/canvas';
 
+import { pageProviders } from '../../testing/page-providers';
 import { type InstanceDetail, type NodeRunSummary, WorkflowAdminService } from '../services/workflow-admin.service';
 import { replayOrder, runDuration, runMarks, runPath, runsAt, WorkflowRunViewComponent } from './run-view.component';
 
@@ -47,9 +46,8 @@ function setup(getInstance: () => unknown = () => of(instance('completed')), get
   TestBed.configureTestingModule({
     imports: [WorkflowRunViewComponent],
     providers: [
-      provideRouter([]),
+      ...pageProviders({}),
       { provide: WorkflowAdminService, useValue: svc },
-      { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
     ],
   });
   const fixture = TestBed.createComponent(WorkflowRunViewComponent);
@@ -230,6 +228,6 @@ describe('WorkflowRunViewComponent', () => {
 
   it('shows the server\'s message when the run cannot be read', () => {
     const { el } = setup(() => throwError(() => ({ message: 'no access' })));
-    expect(el.querySelector('[data-testid="rv-error"]')?.textContent).toContain('no access');
+    expect(el.querySelector('[data-testid="rv-error"]')?.textContent).toContain('words for the error');
   });
 });

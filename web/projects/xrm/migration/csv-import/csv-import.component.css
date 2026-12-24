@@ -9,8 +9,8 @@
 }
 
 .ci-step {
-  border: 1px solid var(--border-color, #d0d5dd);
-  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
   padding: 1rem;
   min-inline-size: 0;
 }
@@ -45,7 +45,7 @@
 .ci-hint,
 .ci-summary {
   margin: 0 0 0.5rem;
-  color: var(--text-muted, #5f6b7a);
+  color: var(--color-text-secondary);
 }
 
 .ci-notice:empty {
@@ -60,7 +60,7 @@
 
 .ci-table {
   border-collapse: collapse;
-  font-size: 0.875rem;
+  font-size: var(--text-body);
 }
 
 .ci-table caption {
@@ -71,7 +71,7 @@
 
 .ci-table th,
 .ci-table td {
-  border: 1px solid var(--border-color, #d0d5dd);
+  border: 1px solid var(--color-border);
   padding: 0.25rem 0.5rem;
   text-align: start;
   vertical-align: top;
@@ -118,23 +118,23 @@
   display: inline-block;
   padding-block: 0.125rem;
   padding-inline: 0.5rem;
-  border-radius: 999px;
-  font-size: 0.75rem;
+  border-radius: var(--radius-round);
+  font-size: var(--text-note);
   font-weight: 600;
-  border: 1px solid var(--border-color, #d0d5dd);
+  border: 1px solid var(--color-border);
 }
 
 .ci-badge-high {
-  background: var(--success-bg, transparent);
-  color: var(--success-color, inherit);
+  background: transparent;
+  color: inherit;
 }
 
 .ci-badge-medium {
-  background: var(--warning-bg, transparent);
-  color: var(--warning-color, inherit);
+  background: transparent;
+  color: inherit;
 }
 
 .ci-badge-low {
-  background: var(--danger-bg, transparent);
-  color: var(--danger-color, inherit);
+  background: transparent;
+  color: inherit;
 }

@@ -1,6 +1,7 @@
 //! AK6-T1: a fresh deployment's navigation. A capability not set up yet
 //! (the AI assistant without a model endpoint) keeps its working screens out
-//! of the sidebar and shows an administrator a "Set up" entry instead; once
+//! of the sidebar and shows an administrator a "Set up" entry in
+//! Administration instead; once
 //! configured, the entry goes and nothing of it is hidden.
 
 #![recursion_limit = "512"]
@@ -13,6 +14,15 @@
 use attome_testapp::TestApp;
 use axum::http::{Method, StatusCode};
 use serde_json::Value;
+
+/// The entry with `id`, wherever it stands.
+fn entry<'a>(items: &'a Value, id: &str) -> Option<&'a Value> {
+    items.as_array()?.iter().find_map(|item| {
+        (item["id"] == id)
+            .then_some(item)
+            .or_else(|| entry(&item["child"], id))
+    })
+}
 
 /// Every route in the sidebar answer, children included.
 fn routes(items: &Value, out: &mut Vec<String>) {
@@ -43,12 +53,7 @@ fn a_capability_not_set_up_shows_only_in_set_up() {
         for hidden in attome_api::setup::CAPABILITIES[0].routes {
             assert!(!all.iter().any(|r| r == hidden), "{hidden} shows: {items}");
         }
-        let setup = items
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|i| i["id"] == "setup")
-            .unwrap_or_else(|| panic!("no Set up entry: {items}"));
+        let setup = entry(&items, "setup").unwrap_or_else(|| panic!("no Set up entry: {items}"));
         assert_eq!(setup["child"][0]["route"], "/xrm/ai/status");
 
         let Some(configured) = TestApp::start_with(|config| {
@@ -59,9 +64,6 @@ fn a_capability_not_set_up_shows_only_in_set_up() {
             return;
         };
         let (items, _) = sidebar(&configured).await;
-        assert!(
-            !items.as_array().unwrap().iter().any(|i| i["id"] == "setup"),
-            "{items}"
-        );
+        assert!(entry(&items, "setup").is_none(), "{items}");
     });
 }

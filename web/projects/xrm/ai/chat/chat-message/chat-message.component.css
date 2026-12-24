@@ -3,26 +3,26 @@
 .msg {
   max-width: 88%;
   padding: 10px 12px;
-  border-radius: 12px;
-  font-size: 0.92rem;
+  border-radius: var(--radius-card);
+  font-size: var(--text-body);
   line-height: 1.45;
 }
 
 .msg--user {
   margin-inline-start: auto;
-  background: color-mix(in srgb, var(--color-accent, #5d5cde) 14%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
 }
 
 .msg--assistant {
   margin-inline-end: auto;
-  background: var(--color-bg-alt, #ffffff);
-  border: 1px solid var(--color-border, #d1d5db);
+  background: var(--color-bg-alt);
+  border: 1px solid var(--color-border);
 }
 
 .msg--tool {
   margin-inline-end: auto;
-  font-size: 0.8rem;
-  color: var(--color-text-secondary, #6b7280);
+  font-size: var(--text-label);
+  color: var(--color-text-secondary);
 }
 
 .msg__text {
@@ -42,33 +42,33 @@
 .msg__notice {
   margin: 8px 0 0;
   padding: 6px 8px;
-  border-radius: 8px;
-  font-size: 0.82rem;
-  background: color-mix(in srgb, #d97706 14%, transparent);
+  border-radius: var(--radius);
+  font-size: var(--text-label);
+  background: color-mix(in srgb, var(--color-warning) 14%, transparent);
 }
 
 .msg__grounding {
   margin: 8px 0 4px;
-  font-size: 0.8rem;
+  font-size: var(--text-label);
   display: flex;
   gap: 6px;
   align-items: center;
 }
 
-.msg__grounding--ungrounded { color: #b45309; }
-.msg__grounding--sourced { color: var(--color-text-secondary, #6b7280); }
+.msg__grounding--ungrounded { color: var(--color-warning); }
+.msg__grounding--sourced { color: var(--color-text-secondary); }
 
 .msg__citations {
   margin: 0;
   padding-inline-start: 20px;
-  font-size: 0.82rem;
+  font-size: var(--text-label);
 }
 
 .msg__citation { margin: 2px 0; }
 .msg__heading,
 .msg__flag {
   margin-inline-start: 6px;
-  color: var(--color-text-secondary, #6b7280);
+  color: var(--color-text-secondary);
 }
 
 .msg__meta {
@@ -76,22 +76,13 @@
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  font-size: 0.72rem;
-  color: var(--color-text-secondary, #6b7280);
-}
-
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
+  font-size: var(--text-note);
+  color: var(--color-text-secondary);
 }
 
 /* C11 B4 — a stopped turn is the user's own doing, not a warning. */
 .msg__notice--quiet {
-  background: color-mix(in srgb, var(--color-text-secondary, #6b7280) 12%, transparent);
+  background: color-mix(in srgb, var(--color-text-secondary) 12%, transparent);
 }
 
 /* C10-B thumbs. The pressed vote is the one recorded. */
@@ -102,5 +93,5 @@
 }
 
 .msg__feedback .icon-btn[aria-pressed='true'] {
-  color: var(--color-accent, #5d5cde);
+  color: var(--color-accent);
 }

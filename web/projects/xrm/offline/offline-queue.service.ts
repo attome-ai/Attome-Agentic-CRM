@@ -1,5 +1,6 @@
 import { EnvironmentInjector, Injectable, InjectionToken, inject, signal } from '@angular/core';
-import { IndexedDbBackend, MemoryBackend, OfflineStore, uuidv7 } from './offline-store';
+import { newId } from '@attome/base';
+import { IndexedDbBackend, MemoryBackend, OfflineStore } from './offline-store';
 
 /** The device's store; IndexedDB when the browser has it. */
 export const OFFLINE_STORE = new InjectionToken<OfflineStore>('ATTOME_OFFLINE_STORE', {
@@ -116,13 +117,13 @@ export class OfflineQueueService {
 
   /** A new record's id, chosen on the device. */
   newRecordId(): string {
-    return uuidv7();
+    return newId();
   }
 
   async enqueue(op: NewOp): Promise<QueuedOp> {
     const seq = ((await this.store.get<number>('meta', NEXT_SEQ)) ?? 0) + 1;
     await this.store.put('meta', NEXT_SEQ, seq);
-    const queued: QueuedOp = { ...op, seq, client_op_id: uuidv7() };
+    const queued: QueuedOp = { ...op, seq, client_op_id: newId() };
     await this.store.put('queue', seqKey(seq), queued);
     await this.recount();
     return queued;
@@ -156,7 +157,7 @@ export class OfflineQueueService {
 
   /** B18-T10: keeps a file captured offline on the device; its key. */
   async storeFile(file: Blob, name: string): Promise<string> {
-    const key = uuidv7();
+    const key = newId();
     const stored: StoredFile = {
       name, type: file.type || 'application/octet-stream', data: toBase64(await readBytes(file)),
     };

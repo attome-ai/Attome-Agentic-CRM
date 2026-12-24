@@ -1,179 +1,143 @@
-@if (open()) {
-<div class="bulk-edit-backdrop" role="presentation" (click)="close()">
-  <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events -->
-  <section class="bulk-edit-dialog" role="dialog" aria-modal="true"
-    [attr.aria-label]="'entityList.bulkEditTitle' | translate: { count: selectionCount() }"
-    (click)="$event.stopPropagation()">
-    <header>
-      <h3>{{ 'entityList.bulkEditTitle' | translate: { count: selectionCount() } }}</h3>
-      <button type="button" class="close-button" [attr.aria-label]="'entityList.close' | translate"
-        [disabled]="applying()" (click)="close()">×</button>
-    </header>
-
-    @if (loading()) {
-    <p class="bulk-edit-status">{{ 'entityList.loadingRecords' | translate }}</p>
-    } @else if (!fields().length) {
-    <p class="bulk-edit-status">{{ 'entityList.bulkEditNoFields' | translate }}</p>
-    } @else if (step() === 'edit') {
-    <fieldset class="bulk-edit-mode">
-      <legend>{{ 'entityList.bulkEditWhich' | translate }}</legend>
-      <label class="bulk-edit-clear">
-        <input type="radio" name="bulk-edit-mode" value="selection" data-testid="mode-selection"
-          [checked]="mode() === 'selection'" [disabled]="!recordIds().length || applying()"
-          (change)="setMode('selection')" />
-        <span>{{ 'entityList.bulkEditModeSelection' | translate: { count: recordIds().length } }}</span>
-      </label>
-      <label class="bulk-edit-clear">
-        <input type="radio" name="bulk-edit-mode" value="filters" data-testid="mode-filters"
-          [checked]="mode() === 'filters'" [disabled]="!filters().length || applying()"
-          (change)="setMode('filters')" />
-        <span>{{ 'entityList.bulkEditModeFilters' | translate }}</span>
-      </label>
-    </fieldset>
-
-    @if (saved().length) {
-    <div class="bulk-edit-saved" data-testid="saved-actions">
-      <span>{{ 'entityList.bulkEditSavedTitle' | translate }}</span>
-      @for (a of saved(); track a.name) {
-      <button type="button" class="btn btn-text" [disabled]="applying()" (click)="useSaved(a)">{{ a.name }}</button>
-      }
-    </div>
-    }
-
-    <form class="bulk-edit-form" [formGroup]="form" (ngSubmit)="runPreview()">
-      @for (d of drafts(); track d.attribute) {
-      <div class="bulk-edit-op" [attr.data-op]="d.attribute">
-        <div class="bulk-edit-op-head">
-          <strong>{{ fieldLabel(d.attribute) }}</strong>
-          <select [ngModel]="d.op" [ngModelOptions]="{ standalone: true }" [disabled]="applying()"
-            [attr.aria-label]="'entityList.bulkEditOperation' | translate"
-            (ngModelChange)="setOp(d.attribute, $event)">
-            @for (o of opsOf(d.attribute); track o) {
-            <option [value]="o">{{ 'entityList.bulkEditOp.' + o | translate }}</option>
+<base-modal wide testId="bulk-edit-dialog" [open]="open()" [heading]="title()" (closed)="close()">
+  @if (error(); as text) {
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p>
+  }
+  @if (loading()) {
+    <base-message kind="loading" [rows]="3" />
+  } @else {
+    @switch (step()) {
+      @case ('edit') {
+        <div class="field-stack">
+          @if (saved().length) {
+            <div class="field" data-testid="saved-actions">
+              <span>{{ 'recordList.edit.saved' | translate }}</span>
+              <ul class="chip-list">
+                @for (action of saved(); track action.name) {
+                  <li><button type="button" class="btn btn-sm" dir="auto" [disabled]="busy()" (click)="useSaved(action)">{{ action.name }}</button></li>
+                }
+              </ul>
+            </div>
+          }
+          <form id="bulk-edit" class="field-stack" [formGroup]="form" (submit)="$event.preventDefault(); $event.stopPropagation(); runPreview()">
+            @for (draft of drafts(); track draft.attribute) {
+              <div class="change" [attr.data-op]="draft.attribute">
+                <label class="field">
+                  <span>{{ 'recordList.edit.change' | translate }}</span>
+                  <select [disabled]="busy() || opsOf(draft.attribute).length === 1" (change)="setOp(draft.attribute, $any($event.target).value)">
+                    @for (op of opsOf(draft.attribute); track op) {
+                      <option [value]="op" [selected]="op === draft.op">{{ 'recordList.edit.op.' + op | translate }}</option>
+                    }
+                  </select>
+                </label>
+                @if (draft.op !== 'clear' && fieldOf(draft.attribute); as field) {
+                  <attome-field-input [field]="field" [entityName]="entityName()" />
+                } @else {
+                  <div class="field"><span>{{ labelOf(draft.attribute) }}</span><span class="muted">{{ 'recordList.edit.emptied' | translate }}</span></div>
+                }
+                <button type="button" class="icon-btn" [attr.aria-label]="'recordList.edit.leaveOut' | translate: { field: labelOf(draft.attribute) }"
+                        [disabled]="busy()" (click)="removeOperation(draft.attribute)"><i class="las la-times" aria-hidden="true"></i></button>
+              </div>
             }
-          </select>
-          <button type="button" class="btn btn-text" [disabled]="applying()"
-            (click)="removeOperation(d.attribute)">{{ 'entityList.bulkEditRemoveOp' | translate }}</button>
+          </form>
+          @if (addable().length) {
+            <div class="field">
+              <label for="bulk-add-field">{{ (drafts().length ? 'recordList.edit.addAnother' : 'recordList.edit.add') | translate }}</label>
+              <base-combo adds inputId="bulk-add-field" testId="add-field" [options]="addable()" [placeholder]="'pickers.field' | translate" [disabled]="busy()"
+                          [label]="'recordList.edit.add' | translate" (chosen)="$event && addOperation($event.value)" />
+            </div>
+          } @else if (!drafts().length && !error()) {
+            <base-message kind="empty" [heading]="'recordList.edit.noFields' | translate" />
+          }
+          @if (drafts().length) {
+            <label class="checkbox-row" data-advanced>
+              <input type="checkbox" data-testid="quiet" [checked]="quiet()" [disabled]="busy()" (change)="quiet.set($any($event.target).checked)" />
+              {{ 'recordList.edit.quiet' | translate }}
+            </label>
+            <label class="field">
+              <span>{{ 'recordList.edit.keepAs' | translate }}</span>
+              <span class="with-buttons">
+                <input type="text" dir="auto" maxlength="100" data-testid="save-name" [value]="saveName()" (input)="saveName.set($any($event.target).value)" />
+                <button type="button" class="btn" data-testid="save-action" [disabled]="busy() || !saveName().trim()" (click)="saveAction()">
+                  {{ 'recordList.edit.keep' | translate }}
+                </button>
+              </span>
+              @if (kept()) { <span class="hint" role="status">{{ 'recordList.edit.kept' | translate }}</span> }
+            </label>
+          }
         </div>
-        @if (d.op !== 'clear') {
-        @if (fieldOf(d.attribute); as f) {
-        <attome-field-input [field]="f" [entityName]="entityName()" />
-        }
-        }
-      </div>
       }
-    </form>
-
-    @if (addable().length) {
-    <label class="bulk-edit-field">
-      <span>{{ 'entityList.bulkEditAddField' | translate }}</span>
-      <select data-testid="add-field" [disabled]="applying()" (change)="onAddField($event)">
-        <option value="">—</option>
-        @for (f of addable(); track f.name) {
-        <option [value]="f.name">{{ f.display_name || f.name }}</option>
+      @case ('preview') {
+        <p data-testid="preview-summary">{{ summary() }}</p>
+        @if (preview()?.samples; as samples) {
+          @if (samples.length) {
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">{{ 'recordList.edit.record' | translate }}</th>
+                    <th scope="col">{{ 'recordList.edit.field' | translate }}</th>
+                    <th scope="col">{{ 'recordList.edit.before' | translate }}</th>
+                    <th scope="col">{{ 'recordList.edit.after' | translate }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (sample of samples; track sample.id) {
+                    @for (name of changedNames(sample); track name) {
+                      <tr>
+                        <td>@if ($first) { <xrm-record-name [entity]="entityName()" [id]="sample.id" /> }</td>
+                        <td>{{ labelOf(name) }}</td>
+                        <td class="cell-muted" dir="auto">{{ shown(name, sample.before) }}</td>
+                        <td dir="auto">{{ shown(name, sample.after) }}</td>
+                      </tr>
+                    }
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
         }
-      </select>
-    </label>
-    }
-
-    <label class="bulk-edit-clear">
-      <input type="checkbox" data-testid="quiet" [ngModel]="quiet()" (ngModelChange)="quiet.set($event)"
-        [disabled]="applying()" />
-      <span>{{ 'entityList.bulkEditQuiet' | translate }}</span>
-    </label>
-
-    <div class="bulk-edit-save">
-      <input type="text" class="bulk-edit-name" maxlength="100" [ngModel]="saveName()"
-        [attr.aria-label]="'entityList.bulkEditSaveName' | translate"
-        [placeholder]="'entityList.bulkEditSaveName' | translate"
-        (ngModelChange)="saveName.set($event)" />
-      <button type="button" class="btn btn-text" data-testid="save-action"
-        [disabled]="applying() || !saveName().trim() || !drafts().length"
-        (click)="saveAction()">{{ 'entityList.bulkEditSave' | translate }}</button>
-    </div>
-    } @else if (step() === 'preview') {
-    @if (preview(); as p) {
-    <p class="bulk-edit-status" data-testid="preview-summary">
-      {{ 'entityList.bulkEditPreviewSummary' | translate: { change: p.to_change, matched: p.matched, unchanged: p.unchanged } }}
-    </p>
-    @if (p.samples.length) {
-    <table class="bulk-edit-samples">
-      <thead>
-        <tr>
-          <th scope="col">{{ 'entityList.bulkEditRecord' | translate }}</th>
-          <th scope="col">{{ 'entityList.bulkEditBefore' | translate }}</th>
-          <th scope="col">{{ 'entityList.bulkEditAfter' | translate }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (s of p.samples; track s.id) {
-        @for (name of changedNames(s); track name) {
-        <tr>
-          <td><a [routerLink]="['/xrm', entityName(), s.id]">{{ fieldLabel(name) }}</a></td>
-          <td>{{ shown(s.before[name]) }}</td>
-          <td>{{ shown(s.after[name]) }}</td>
-        </tr>
-        }
-        }
-      </tbody>
-    </table>
-    }
-    }
-    } @else {
-    @if (submitted(); as r) {
-    @if (r.approval_request_id) {
-    <p class="bulk-edit-status" role="status" data-testid="awaiting-approval">{{ 'entityList.bulkEditAwaitingApproval' | translate }}</p>
-    } @else if (!r.id) {
-    <p class="bulk-edit-status" role="status">{{ 'entityList.bulkEditNothing' | translate }}</p>
-    } @else if (stillRunning()) {
-    <p class="bulk-edit-status" role="status">{{ 'entityList.bulkEditStillRunning' | translate }}</p>
-    } @else if (status(); as st) {
-    <p class="bulk-edit-status" role="status" data-testid="result-summary">
-      {{ (undone() ? 'entityList.bulkEditUndone' : 'entityList.bulkEditDone') | translate: { done: st.succeeded, total: st.total } }}
-    </p>
-    }
-    @if (failures().length) {
-    <h4>{{ 'entityList.bulkEditFailures' | translate }}</h4>
-    <ul class="bulk-edit-failures" data-testid="failures">
-      @for (f of failures(); track f.index) {
-      <li>
-        @if (f.recordId) {
-        <a [routerLink]="['/xrm', entityName(), f.recordId]" dir="ltr">{{ f.recordId }}</a> ·
-        }
-        @if (f.reason === 'conflict') {
-        {{ 'entityList.bulkEditConflict' | translate }}
-        } @else {
-        {{ 'entityList.bulkEditFailed' | translate: { message: f.message } }}
-        }
-      </li>
       }
-    </ul>
-    }
-    }
-    }
-
-    <footer>
-      @if (step() === 'edit') {
-      <button type="button" class="btn btn-text" [disabled]="applying()"
-        (click)="close()">{{ 'entityList.cancel' | translate }}</button>
-      <button type="button" class="btn btn-primary" data-testid="preview"
-        [disabled]="applying() || loading() || !drafts().length"
-        (click)="runPreview()">{{ 'entityList.bulkEditPreview' | translate }}</button>
-      } @else if (step() === 'preview') {
-      <button type="button" class="btn btn-text" [disabled]="applying()"
-        (click)="back()">{{ 'entityList.bulkEditBack' | translate }}</button>
-      <button type="button" class="btn btn-primary" data-testid="apply"
-        [disabled]="applying() || !preview()?.to_change"
-        (click)="apply()">{{ 'entityList.bulkEditApply' | translate }}</button>
-      } @else {
-      @if (submitted()?.undo?.length && !undone()) {
-      <button type="button" class="btn btn-text" data-testid="undo" [disabled]="applying() || stillRunning()"
-        (click)="undo()">{{ 'entityList.bulkEditUndo' | translate }}</button>
+      @case ('result') {
+        @let result = outcome();
+        <p class="notice" role="status" data-testid="result-summary" [attr.data-tone]="result.tone">
+          <i [class]="result.tone === 'good' ? 'las la-check-circle' : 'las la-info-circle'" aria-hidden="true"></i>{{ result.text }}
+        </p>
+        @if (failures().length) {
+          <div class="section-header"><h3>{{ 'recordList.edit.unchanged' | translate }}</h3></div>
+          <ul class="row-list" data-testid="failures">
+            @for (failure of failures(); track failure.index) {
+              <li>
+                <span class="row-text">
+                  @if (failure.recordId; as id) { <xrm-record-name link [entity]="entityName()" [id]="id" /> }
+                  <span class="row-note">{{ (failure.reason === 'conflict' ? 'recordList.edit.changedSince' : 'recordList.edit.refused') | translate: { message: failure.message } }}</span>
+                </span>
+              </li>
+            }
+          </ul>
+        }
       }
-      <button type="button" class="btn btn-primary" [disabled]="applying()"
-        (click)="close()">{{ 'entityList.close' | translate }}</button>
+    }
+  }
+  <ng-container modalActions>
+    @switch (step()) {
+      @case ('edit') {
+        <button type="button" class="btn" [disabled]="busy()" (click)="close()">{{ 'work.keep' | translate }}</button>
+        <button type="submit" form="bulk-edit" class="btn btn-primary" data-testid="preview" [disabled]="busy() || loading() || !drafts().length">
+          {{ 'recordList.edit.preview' | translate }}
+        </button>
       }
-    </footer>
-  </section>
-</div>
-}
+      @case ('preview') {
+        <button type="button" class="btn" [disabled]="busy()" (click)="back()">{{ 'recordList.edit.back' | translate }}</button>
+        <button type="button" class="btn btn-primary" data-testid="apply" [disabled]="busy() || !preview()?.to_change" (click)="apply()">
+          @if (busy()) { <i class="las la-circle-notch spin" aria-hidden="true"></i> }{{ (busy() ? 'recordList.edit.applying' : 'recordList.edit.apply') | translate }}
+        </button>
+      }
+      @case ('result') {
+        @if (canUndo()) {
+          <button type="button" class="btn" data-testid="undo" [disabled]="busy()" (click)="undo()">{{ 'recordList.edit.undo' | translate }}</button>
+        }
+        <button type="button" class="btn btn-primary" data-testid="edit-done" [disabled]="busy()" (click)="close()">{{ 'ui.close' | translate }}</button>
+      }
+    }
+  </ng-container>
+</base-modal>

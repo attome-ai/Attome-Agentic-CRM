@@ -30,23 +30,27 @@ export { DashboardViewerComponent } from './viewer/dashboard-viewer/dashboard-vi
 export { DashboardSectionViewComponent } from './viewer/dashboard-section-view/dashboard-section-view.component';
 export { DashboardWidgetViewComponent } from './viewer/dashboard-widget-view/dashboard-widget-view.component';
 export type { ChartBucket } from './viewer/dashboard-widget-view/dashboard-widget-view.component';
+// The words and the filters of a dashboard, for its designer.
+export { DashboardWords, nameIn } from './viewer/words/dashboard-words';
+export { type DashboardProblem, problemsOf } from './viewer/words/dashboard-problems';
+export { DashboardFilterComponent } from './viewer/dashboard-viewer/dashboard-filter.component';
+export { daysOf, parametersOf, startingValue } from './viewer/dashboard-viewer/filter-values';
+export type { NarrowedField } from './viewer/dashboard-viewer/filter-values';
+export { variableNames, widgetConfig } from './viewer/dashboard-widget-view/widget-config';
 
 // The dashboard embed (by id or tag, in a form or the home page) is the
 // entry point `@attome/xrm/dashboard/embed` (AA14-T6).
 
-// P9-T15: the scorecard view, metric catalogue and target spread dialog.
-export { MetricScorecardComponent } from './viewer/metric-scorecard/metric-scorecard.component';
-export { MetricCatalogueComponent } from './viewer/metric-catalogue/metric-catalogue.component';
-export { TargetSpreadDialogComponent } from './viewer/target-spread-dialog/target-spread-dialog.component';
+// The metrics: the catalogue, the scorecards and the values of one metric.
+export { MetricCatalogueComponent } from './metrics/metric-catalogue.component';
+export { MetricValuesComponent } from './metrics/metric-values.component';
+export { ScorecardComponent } from './metrics/scorecard.component';
+export { ScorecardsComponent } from './metrics/scorecards.component';
 
 // M26 (Dashboard) gap-fill — the template gallery (moved from
 // `@attome/xrm/report`, R-10 step 1: new-module UI belongs in the module
 // that owns it, not the legacy report entry point).
 export { DashboardTemplateGalleryComponent } from './gallery/dashboard-template-gallery/dashboard-template-gallery.component';
 
-// M26 Phase 2 backlog, completed — the visual drag-and-drop Page Editor
-// (`/xrm/dashboard/page/editor?pageId=&dashboardId=`), replacing the old
-// `<select>`-driven Sections/Widgets drill-down in `DashboardEditorComponent`.
-// Moved under `@attome/xrm/dashboard/registration` (R-10 step 3): it *is* the
-// `dashboard_page` form override, so registration is its rightful home —
-// no longer exported from this entry point.
+// The designer (`/xrm/dashboard/{id}/design`) is an entry point of its own,
+// `@attome/xrm/dashboard/designer`, so that only its route loads it.

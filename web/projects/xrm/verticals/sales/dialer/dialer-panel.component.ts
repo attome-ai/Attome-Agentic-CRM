@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked,
 } from '@angular/core';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { PageHeaderComponent } from '@attome/base/ui';
 import { NativeService } from '@attome/base/native';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { EntityService } from '@attome/xrm/core/entity';
@@ -52,17 +53,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   selector: 'xrm-sales-dialer-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [PageHeaderComponent, TranslatePipe],
   template: `
-    <section class="dp" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" aria-labelledby="dp-title" data-testid="dp">
-      <header class="dp-head">
-        <h2 id="dp-title">{{ 'salesDialer.title' | translate }} <span class="dp-list">{{ listName() }}</span></h2>
-        @if (phase() === 'idle') {
+    <section class="page-stack dp" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" aria-labelledby="dp-title" data-testid="dp">
+      <base-page-header [heading]="'salesDialer.title' | translate">
+        <ng-container titleNote><span class="dp-list">{{ listName() }}</span></ng-container>
+@if (phase() === 'idle') {
           <button type="button" class="btn btn-primary" data-testid="dp-start" (click)="next()">
             {{ 'salesDialer.start' | translate }}</button>
         }
-      </header>
-      @if (error(); as message) { <p class="dp-error" role="alert">{{ message }}</p> }
+      </base-page-header>
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
 
       @if (phase() === 'done') {
         <p class="dp-muted" data-testid="dp-done">{{ 'salesDialer.done' | translate }}</p>
@@ -70,7 +71,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
       @if (member(); as m) {
         <article class="dp-card" data-testid="dp-member">
-          <h3>{{ preview().name }}</h3>
+          <h2>{{ preview().name }}</h2>
           @if (preview().detail; as d) { <p class="dp-muted">{{ d }}</p> }
           @if (m.phone) { <p><span dir="ltr" class="dp-phone">{{ m.phone }}</span></p> }
 
@@ -114,7 +115,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
       @if (script().length) {
         <aside class="dp-script" [attr.aria-label]="'salesDialer.script' | translate">
-          <h3>{{ 'salesDialer.script' | translate }}</h3>
+          <h2>{{ 'salesDialer.script' | translate }}</h2>
           <ol>
             @for (s of script(); track $index) {
               <li><strong>{{ s.title }}</strong> @if (s.guidance) { <span class="dp-muted">{{ s.guidance }}</span> }</li>
@@ -125,13 +126,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     </section>
   `,
   styles: [`
-    .dp { display: flex; flex-direction: column; gap: var(--space-3, 12px); }
-    .dp-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2, 8px); }
-    .dp-card { border: 1px solid var(--color-border); padding: var(--space-3, 12px); display: flex; flex-direction: column; gap: var(--space-2, 8px); }
+    .dp { display: flex; flex-direction: column; gap: 12px; }
+    .dp-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    .dp-card { border: 1px solid var(--color-border); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
     .dp-card h3 { margin: 0; }
-    .dp-outcomes, .dp-actions, .dp-vm { display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); align-items: end; }
-    .dp-count { font-size: 1.25rem; margin: 0; }
-    .dp-script ol { margin: 0; padding-inline-start: var(--space-4, 16px); }
+    .dp-outcomes, .dp-actions, .dp-vm { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+    .dp-count { font-size: var(--text-figure); margin: 0; }
+    .dp-script ol { margin: 0; padding-inline-start: 16px; }
     .dp-muted { color: var(--color-text-secondary); margin: 0; }
     .dp-error { color: var(--color-danger); margin: 0; }
     .dp-ask { font-weight: 600; margin: 0; }

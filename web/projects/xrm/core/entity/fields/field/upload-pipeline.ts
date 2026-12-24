@@ -1,9 +1,8 @@
-import { inject } from '@angular/core';
-import { LangService } from '@attome/base';
 import { HttpEventType } from '@angular/common/http';
+import { inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import type { ApiError } from '@attome/base';
 
+import { type ApiError, LangService, LocalFormat } from '@attome/base';
 import { FileUploadService } from '@attome/xrm/core/entity/shared';
 
 /**
@@ -12,13 +11,38 @@ import { FileUploadService } from '@attome/xrm/core/entity/shared';
  * (`files_scan.rs`) promotes the object to `clean` and hands back its
  * `final_key`.
  *
- * Extracted from `field-input.component.ts` when a second consumer appeared
- * (`image-upload.component.ts`): the two render completely different UI —
- * a file row versus an avatar drop zone — but the sequence between them is
- * security-sensitive and must stay identical, so it lives in one place rather
- * than being copied. UI state stays in the components; this class only reports
- * phase/progress through `UploadHandlers`.
+ * The sequence is security-sensitive, so every place that takes a file (a file
+ * field, a picture, a note, a document) runs this one. What is shown meanwhile
+ * is theirs; this only tells the phase and the progress.
  */
+
+/** The pictures an `image` field takes, by file name ending. */
+const PICTURES: Record<string, string> = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
+};
+/**
+ * The files the server takes (`files.rs::ALLOWED_CONTENT_TYPES`), by name
+ * ending. The name decides and not the browser's word for it: that comes from
+ * the computer's own settings, where Excel claims `.csv` as its own.
+ */
+const FILES: Record<string, string> = {
+  ...PICTURES, pdf: 'application/pdf', txt: 'text/plain', csv: 'text/csv',
+  doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  mp3: 'audio/mpeg', wav: 'audio/x-wav', ogg: 'audio/ogg', m4a: 'audio/m4a', webm: 'audio/webm',
+};
+const endings = (types: Record<string, string>): string => Object.keys(types).map(name => `.${name}`).join(',');
+
+/** What a file box offers to choose from (its `accept`). */
+export const ACCEPTED_FILES = endings(FILES);
+export const ACCEPTED_PICTURES = endings(PICTURES);
+
+/** The type a file goes up as, or `null` when the server would not take it. */
+export function uploadType(file: { name: string; type: string }, pictures = false): string | null {
+  const known = pictures ? PICTURES : FILES;
+  const byName = known[file.name.slice(file.name.lastIndexOf('.') + 1).toLowerCase()];
+  return byName ?? (Object.values(known).includes(file.type) ? file.type : null);
+}
 
 export interface UploadTarget {
   entityName: string;
@@ -31,6 +55,8 @@ export interface UploadHandlers {
   onPhase?(phase: 'uploading' | 'processing'): void;
   /** 0–100, only during the 'uploading' phase. */
   onProgress?(percent: number): void;
+  /** Only a picture will do. */
+  pictures?: boolean;
 }
 
 export type UploadResult =
@@ -54,6 +80,7 @@ export class UploadPipeline {
   private cancelled = false;
   /** Made as a field of a component, so it can ask for the reader's language. */
   private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
 
   constructor(private readonly svc: FileUploadService) {}
 
@@ -66,13 +93,19 @@ export class UploadPipeline {
     const { entityName, recordId, fieldName } = target;
 
     try {
+      // Said before a byte moves: a file the server will not take.
+      const type = uploadType(file, handlers.pictures);
+      if (!type) return this.refused(handlers.pictures ? 'not_an_image' : 'type_not_allowed');
+      const limit = await firstValueFrom(this.svc.maxBytes());
+      if (limit !== null && file.size > limit) return this.refused('too_large', this.format.bytes(limit));
+
       handlers.onPhase?.('uploading');
       handlers.onProgress?.(0);
 
       const checksum = await this.sha256Hex(file);
       const request = {
         filename:            file.name,
-        content_type:        file.type || 'application/octet-stream',
+        content_type:        type,
         declared_size_bytes: file.size,
         checksum_sha256:     checksum,
       };
@@ -87,21 +120,23 @@ export class UploadPipeline {
         sessionId = session.session_id;
       }
 
-      const finalized = await firstValueFrom(
-        this.svc.finalize(entityName, recordId, fieldName, sessionId),
-      );
-      if (finalized.status === 'rejected') {
-        return {
-          kind: 'rejected',
-          message: this.lang.translate('recordTools.uploadMismatch'),
-        };
-      }
-
+      // A file refused here already says why when its state is asked next.
+      await firstValueFrom(this.svc.finalize(entityName, recordId, fieldName, sessionId));
       handlers.onPhase?.('processing');
       return await this.pollUntilSettled(target, sessionId);
     } catch (err) {
-      return { kind: 'error', message: (err as ApiError)?.message ?? this.lang.translate('recordTools.uploadFailed') };
+      // An `Error` is this class's own, in the reader's words already.
+      return { kind: 'error', message: err instanceof Error ? err.message : this.lang.errorText(err as ApiError) };
     }
+  }
+
+  /** The server's reason (`files.rs::refused`) in the reader's words. */
+  private refused(reason: string | null, limit?: string): UploadResult {
+    const text = ({
+      incomplete: 'uploadIncomplete', type_not_allowed: 'fileType', type_mismatch: 'fileMismatch',
+      not_an_image: 'notImage', blocked: 'fileBlocked', too_large: limit ? 'fileTooLarge' : undefined,
+    } as Record<string, string | undefined>)[reason ?? ''];
+    return { kind: 'rejected', message: this.lang.translate(`recordTools.${text ?? 'fileRejected'}`, { limit }) };
   }
 
   /** Stops an in-flight poll loop — call from the host component's ngOnDestroy. */
@@ -197,7 +232,7 @@ export class UploadPipeline {
         return { kind: 'clean', finalKey: status.final_key };
       }
       if (status.status === 'rejected') {
-        return { kind: 'rejected', message: status.reject_reason ?? this.lang.translate('recordTools.fileRejected') };
+        return this.refused(status.reject_reason);
       }
 
       await this.delay(POLL_INTERVAL_MS);

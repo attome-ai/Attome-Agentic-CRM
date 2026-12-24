@@ -1265,8 +1265,6 @@ mod tests {
             extends: None,
             business_key: None,
             is_reference_data: None,
-            business_key: None,
-            is_reference_data: None,
             logicalname: name.to_owned(),
             display_name: name.to_uppercase(),
             primary_name_attribute: None,

@@ -59,7 +59,7 @@ describe('RpaEditorComponent (M16-T3)', () => {
     });
     expect(c.session()).toBe('0190a0b0-0000-7000-8000-000000000001');
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.rpa-view img')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('img')).not.toBeNull();
 
     c.clickFrame({
       detail: 1, clientX: 50, clientY: 40,

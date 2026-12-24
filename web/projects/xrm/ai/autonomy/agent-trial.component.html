@@ -2,7 +2,7 @@
   <h2>{{ 'aiTrial.title' | translate }}</h2>
   <p class="au-muted">{{ 'aiTrial.intro' | translate }}</p>
   @if (error(); as message) {
-    <p class="au-error" role="alert">{{ message }}</p>
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
   }
   @if (wentLive()) {
     <p role="status">{{ 'aiTrial.live' | translate }}</p>

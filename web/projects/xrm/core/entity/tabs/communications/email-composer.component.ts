@@ -2,7 +2,7 @@ import {
   ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal, untracked,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ApiError, SdkService, LangService, TranslatePipe } from '@attome/base';
+import { ApiError, SdkService, LangService, LocalFormat, TranslatePipe } from '@attome/base';
 
 import { EntityService } from '@attome/xrm/core/entity/data';
 
@@ -35,20 +35,12 @@ export function splitAddresses(text: string): string[] {
   return text.split(/[\s,;]+/).map(a => a.trim()).filter(Boolean);
 }
 
-/** A `datetime-local` value as an instant, or null when empty or invalid. Pure. */
-export function sendAtInstant(local: string): string | null {
-  if (!local) return null;
-  const at = new Date(local);
-  return Number.isNaN(at.getTime()) ? null : at.toISOString();
-}
-
 /** The request a composed email makes. Pure. */
 export function composeBody(
-  to: string, subject: string, body: string, sendAt: string, files: readonly string[],
+  to: string, subject: string, body: string, sendAt: string | null, files: readonly string[],
 ): ComposeBody {
   const request: ComposeBody = { channel: 'email', to: splitAddresses(to), subject: subject.trim(), body };
-  const at = sendAtInstant(sendAt);
-  if (at) request.send_at = at;
+  if (sendAt) request.send_at = sendAt;
   if (files.length) request.attachments = [...files];
   return request;
 }
@@ -118,17 +110,18 @@ export function composeBody(
     .ec { display: grid; gap: 0.6rem; }
     .ec-field { display: grid; gap: 0.25rem; }
     .ec-field input, .ec-field textarea, .ec-field select { inline-size: 100%; font: inherit; }
-    .ec-files { display: grid; gap: 0.3rem; border: 1px solid var(--color-border); border-radius: 6px; padding-block: 0.5rem; padding-inline: 0.75rem; }
+    .ec-files { display: grid; gap: 0.3rem; border: 1px solid var(--color-border); border-radius: var(--radius); padding-block: 0.5rem; padding-inline: 0.75rem; }
     .ec-file { display: flex; gap: 0.4rem; align-items: center; }
     .ec-later { max-inline-size: 18rem; }
     .ec-row { display: flex; justify-content: flex-end; align-items: center; gap: 0.75rem; }
-    .ec-notice { font-size: 12px; color: var(--color-text-secondary); }
+    .ec-notice { font-size: var(--text-note); color: var(--color-text-secondary); }
   `],
 })
 export class EmailComposerComponent {
   private readonly sdk = inject(SdkService);
   private readonly entities = inject(EntityService);
   private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly entity = input.required<string>();
@@ -211,8 +204,8 @@ export class EmailComposerComponent {
     if (!this.canSend()) return;
     this.sending.set(true);
     this.notice.set(null);
-    const later = !!sendAtInstant(this.sendAt());
-    const request = composeBody(this.to(), this.subject(), this.body(), this.sendAt(), this.chosen());
+    const later = this.format.fromInput(this.sendAt());
+    const request = composeBody(this.to(), this.subject(), this.body(), later, this.chosen());
     this.sdk.post<unknown>(`/api/v1/${this.entity()}/${this.recordId()}/communications`, { body: request }).subscribe({
       next: () => {
         this.sending.set(false);
@@ -225,7 +218,7 @@ export class EmailComposerComponent {
       },
       error: (e: ApiError) => {
         this.sending.set(false);
-        this.notice.set(e.message || this.lang.translate('emailComposer.failed'));
+        this.notice.set(this.lang.errorText(e));
       },
     });
   }

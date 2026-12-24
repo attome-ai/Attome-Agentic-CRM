@@ -1,8 +1,7 @@
-<section class="mc">
-  <h2>{{ 'aiMcp.title' | translate }}</h2>
-  <p class="mc-muted">{{ 'aiMcp.intro' | translate }}</p>
+<section class="page-stack mc">
+  <base-page-header [heading]="'aiMcp.title' | translate" [lead]="'aiMcp.intro' | translate" />
   @if (error(); as message) {
-    <p class="mc-error" role="alert">{{ message }}</p>
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
   }
 
   <form class="mc-form" (submit)="$event.preventDefault(); register()">
@@ -20,7 +19,7 @@
   </form>
 
   @if (servers().length === 0) {
-    <p class="mc-muted">{{ 'aiMcp.none' | translate }}</p>
+    <base-message kind="empty" [heading]="'aiMcp.none' | translate" />
   }
   @for (server of servers(); track server.id) {
     <article class="mc-server" [attr.data-server]="server.id">

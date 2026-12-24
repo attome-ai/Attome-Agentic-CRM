@@ -3,6 +3,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { LangService, LocalNumberPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import { DataCatalogService, type PersonalDataItem } from '@attome/xrm/core/admin/data';
 
@@ -15,7 +16,7 @@ import { DataCatalogService, type PersonalDataItem } from '@attome/xrm/core/admi
   selector: 'xrm-catalog-personal-data-map',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalNumberPipe, TranslatePipe],
+  imports: [LocalNumberPipe, MessageComponent, TranslatePipe],
   styleUrls: ['./catalog-assets.css'],
   template: `
     <section class="card" aria-labelledby="pdm-title" data-testid="personal-data-map">
@@ -25,9 +26,9 @@ import { DataCatalogService, type PersonalDataItem } from '@attome/xrm/core/admi
       </h3>
       <p class="gov-muted">{{ 'governance.catalog.assets.personalMapHint' | translate }}</p>
       @if (loading()) {
-        <p class="state-msg">{{ 'governance.common.loading' | translate }}</p>
+        <base-message kind="loading" [rows]="2" />
       } @else if (error()) {
-        <p class="error-msg" role="alert">{{ error() }}</p>
+        <base-message kind="error" [text]="error()" (retry)="load()" />
       } @else if (items().length === 0) {
         <div class="empty-state"><p>{{ 'governance.catalog.assets.personalNone' | translate }}</p></div>
       } @else {
@@ -66,11 +67,11 @@ import { DataCatalogService, type PersonalDataItem } from '@attome/xrm/core/admi
         </div>
         @if (pages() > 1) {
           <nav class="gov-pager" [attr.aria-label]="'governance.common.pagination' | translate">
-            <button type="button" class="btn-ghost" (click)="goToPage(page() - 1)" [disabled]="page() <= 1">
+            <button type="button" class="btn" (click)="goToPage(page() - 1)" [disabled]="page() <= 1">
               {{ 'governance.common.previous' | translate }}
             </button>
             <span>{{ 'governance.common.pageOf' | translate: { page: page(), pages: pages() } }}</span>
-            <button type="button" class="btn-ghost" (click)="goToPage(page() + 1)" [disabled]="page() >= pages()">
+            <button type="button" class="btn" (click)="goToPage(page() + 1)" [disabled]="page() >= pages()">
               {{ 'governance.common.next' | translate }}
             </button>
           </nav>
@@ -102,7 +103,7 @@ export class PersonalDataMapComponent implements OnInit {
     this.load();
   }
 
-  private load(): void {
+  load(): void {
     this.loading.set(true);
     this.error.set(null);
     this.svc.personalDataMap(this.page(), this.pageSize).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({

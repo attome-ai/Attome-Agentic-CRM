@@ -2,6 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { LangService } from '@attome/base';
 import type { FieldChangeResult } from '@attome/xrm/core/admin/data';
+import { pageProviders } from '../../../../../testing/page-providers';
 import { FieldChangeResultComponent } from './field-change-result.component';
 
 function result(over: Partial<FieldChangeResult> = {}): FieldChangeResult {
@@ -20,7 +21,8 @@ describe('FieldChangeResultComponent', () => {
     await TestBed.configureTestingModule({
       imports: [FieldChangeResultComponent],
       providers: [
-        { provide: LangService, useValue: { translate: (key: string) => (key.startsWith('structureErrors.') ? `T:${key}` : key), intlLocale: () => 'en-US' } },
+        ...pageProviders({}),
+        { provide: LangService, useValue: { translate: (key: string) => (key.startsWith('structureErrors.') ? `T:${key}` : key), intlLocale: () => 'en-US', current: () => 'en', isRtl: () => false } },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(FieldChangeResultComponent);
@@ -58,7 +60,7 @@ describe('FieldChangeResultComponent', () => {
   it('shows the not-convertible count of a type change dry run', async () => {
     await render(result({ op: 'change_field_type', values_to_archive: null, not_convertible: 3, sample_record_ids: ['a', 'b'] }));
     expect(el().querySelector('[data-testid="not-convertible"]')).not.toBeNull();
-    expect(el().querySelectorAll('.fcr-ids li').length).toBe(2);
+    expect(el().querySelectorAll('[data-testid="sample-records"] li').length).toBe(2);
   });
 
   it('says the count is unknown for a large table', async () => {

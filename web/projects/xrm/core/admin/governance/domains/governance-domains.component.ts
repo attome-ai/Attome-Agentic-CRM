@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { ApiError, SdkService, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
+import { PageHeaderComponent } from '@attome/base/ui';
 import { GovernanceNavComponent } from '../nav/governance-nav.component';
 
 /** One row of `GET /api/v1/admin/governance/domains`. */
@@ -75,30 +76,25 @@ export function domainTree(domains: GovernanceDomain[]): TreeRow[] {
   selector: 'xrm-governance-domains',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, GovernanceNavComponent],
-  styleUrls: ['../../../../styles/admin-page.css', '../governance.css'],
+  imports: [GovernanceNavComponent, PageHeaderComponent, TranslatePipe],
+  styleUrl: '../governance.css',
   styles: [`
     .gd-layout { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
     .gd-tree { list-style: none; padding-inline-start: 0; margin: 0; }
     .gd-tree button { text-align: start; }
     .gd-active { font-weight: 600; }
-    .gd-muted { color: var(--color-text-secondary); font-size: 0.8125rem; }
+    .gd-muted { color: var(--color-text-secondary); font-size: var(--text-label); }
     .gd-enforced { color: var(--color-success); }
     .gd-unenforced { color: var(--color-danger); }
     .gd-names { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; }
   `],
   template: `
     <xrm-governance-nav />
-    <div class="page-header">
-      <div>
-        <h2>{{ 'governance.domains.title' | translate }}</h2>
-        <p class="subtitle">{{ 'governance.domains.subtitle' | translate }}</p>
-      </div>
-    </div>
-    @if (error(); as message) { <p class="error-msg" role="alert">{{ message }}</p> }
+    <base-page-header [heading]="'governance.domains.title' | translate" [lead]="'governance.domains.subtitle' | translate" />
+    @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
     <div class="gd-layout">
       <section [attr.aria-label]="'governance.domains.tree' | translate">
-        @if (tree().length === 0) { <p class="gd-muted">{{ 'governance.domains.none' | translate }}</p> }
+        @if (tree().length === 0) { <p class="muted">{{ 'governance.domains.none' | translate }}</p> }
         <ul class="gd-tree" data-testid="gd-tree">
           @for (row of tree(); track row.domain.id) {
             <li [style.padding-inline-start.rem]="row.depth * 1.25">
@@ -111,16 +107,16 @@ export function domainTree(domains: GovernanceDomain[]): TreeRow[] {
       </section>
       @if (selected(); as d) {
         <section data-testid="gd-roles" [attr.aria-label]="'governance.domains.roles' | translate">
-          <h3 dir="auto">{{ d.name }}</h3>
-          <h4>{{ 'governance.domains.roles' | translate }}</h4>
-          @if (roles().length === 0) { <p class="gd-muted">{{ 'governance.domains.noRoles' | translate }}</p> }
+          <h2 dir="auto">{{ d.name }}</h2>
+          <h3>{{ 'governance.domains.roles' | translate }}</h3>
+          @if (roles().length === 0) { <p class="muted">{{ 'governance.domains.noRoles' | translate }}</p> }
           <ul>
             @for (r of roles(); track r.role + r.user_id) {
               <li>{{ ('governance.domains.roleNames.' + r.role) | translate }} — <span dir="ltr">{{ r.user_id }}</span></li>
             }
           </ul>
-          <h4>{{ 'governance.domains.policies' | translate }}</h4>
-          @if (policies().length === 0) { <p class="gd-muted">{{ 'governance.domains.noPolicies' | translate }}</p> }
+          <h3>{{ 'governance.domains.policies' | translate }}</h3>
+          @if (policies().length === 0) { <p class="muted">{{ 'governance.domains.noPolicies' | translate }}</p> }
           <ul data-testid="gd-policies">
             @for (p of policies(); track p.id) {
               <li>
@@ -142,6 +138,7 @@ export function domainTree(domains: GovernanceDomain[]): TreeRow[] {
   `,
 })
 export class GovernanceDomainsComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
 
   readonly domains = signal<GovernanceDomain[]>([]);
@@ -154,7 +151,7 @@ export class GovernanceDomainsComponent implements OnInit {
   ngOnInit(): void {
     this.sdk.getAllPages<GovernanceDomain>('/api/v1/admin/governance/domains').subscribe({
       next: d => this.domains.set(d),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -165,11 +162,11 @@ export class GovernanceDomainsComponent implements OnInit {
     const id = encodeURIComponent(domain.id);
     this.sdk.getAllPages<GovernanceRole>(`/api/v1/admin/governance/domains/${id}/roles`).subscribe({
       next: r => this.roles.set(r),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
     this.sdk.getAllPages<GovernancePolicy>('/api/v1/admin/governance/policies', { domain: domain.id }).subscribe({
       next: p => this.policies.set(p),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 }

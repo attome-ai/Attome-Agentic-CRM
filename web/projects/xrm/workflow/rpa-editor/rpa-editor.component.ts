@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
-import { ApiError, SdkService, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
 
 /** One step of an `integration.rpa` node, as the browser service runs it. */
 export interface RpaStep {
@@ -70,7 +70,7 @@ export function framePoint(
     <section class="rpa" data-testid="rpa-editor">
       <h5>{{ 'rpaEditor.title' | translate }}</h5>
       @if (steps().length === 0) {
-        <p class="rpa-hint">{{ 'rpaEditor.none' | translate }}</p>
+        <p class="muted">{{ 'rpaEditor.none' | translate }}</p>
       } @else {
         <ol class="rpa-steps">
           @for (s of steps(); track $index; let i = $index; let last = $last) {
@@ -91,7 +91,7 @@ export function framePoint(
       @if (!readonly()) {
         <h6>{{ 'rpaEditor.record' | translate }}</h6>
         @if (!system()) {
-          <p class="rpa-hint">{{ 'rpaEditor.noSystem' | translate }}</p>
+          <p class="muted">{{ 'rpaEditor.noSystem' | translate }}</p>
         } @else if (!session()) {
           <form class="rpa-row" (submit)="$event.preventDefault(); start(url.value)">
             <input #url type="url" dir="ltr" [attr.aria-label]="'rpaEditor.url' | translate"
@@ -100,7 +100,7 @@ export function framePoint(
           </form>
         } @else {
           @if (frame(); as src) {
-            <button type="button" class="rpa-view" [attr.aria-label]="'rpaEditor.view' | translate"
+            <button type="button" class="btn-link" [attr.aria-label]="'rpaEditor.view' | translate"
                     [disabled]="busy()" (click)="clickFrame($event)">
               <img [src]="src" alt="" width="1280" height="800" />
             </button>
@@ -137,7 +137,7 @@ export function framePoint(
             </span>
           </div>
         }
-        @if (error(); as e) { <p class="error-msg" role="alert">{{ e }}</p> }
+        @if (error(); as e) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ e }}</p> }
       }
     </section>
   `,
@@ -147,14 +147,13 @@ export function framePoint(
     .rpa-steps li { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
     .rpa-step-actions { display: inline-flex; gap: 0.25rem; }
     .rpa-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
-    .rpa-view { padding: 0; border: 1px solid var(--color-border); background: none; cursor: crosshair; inline-size: 100%; }
-    .rpa-view img { display: block; inline-size: 100%; block-size: auto; }
     .rpa-hint { margin: 0; color: var(--color-text-secondary); }
     .rpa-row textarea { flex: 1 1 16rem; }
     .rpa-proposal { display: grid; gap: 0.25rem; padding: 0.5rem; border: 1px dashed var(--color-border); }
   `],
 })
 export class RpaEditorComponent {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
 
   /** The integration system of the node's browser service. */
@@ -194,7 +193,7 @@ export class RpaEditorComponent {
     this.sdk.post<RecordFrame>(this.base(), { body: { url: url.trim(), allowed_hosts: this.allowedHosts() } })
       .subscribe({
         next: f => { this.busy.set(false); this.session.set(f.session); this.show(f); },
-        error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+        error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
       });
   }
 
@@ -226,7 +225,7 @@ export class RpaEditorComponent {
     this.password.set(false);
     if (!session) return;
     this.sdk.delete(`${this.base()}/${session}`).subscribe({
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -260,7 +259,7 @@ export class RpaEditorComponent {
         if (outcome.status === 'completed' && outcome.result) this.proposal.set(outcome.result);
         else this.error.set(outcome.status);
       },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 
@@ -279,7 +278,7 @@ export class RpaEditorComponent {
     this.error.set(null);
     this.sdk.post<RecordFrame>(`${this.base()}/${session}`, { body }).subscribe({
       next: f => { this.busy.set(false); this.show(f); },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 }

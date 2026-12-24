@@ -1,23 +1,39 @@
-//! The Fleet menu group (design §7.2), added to `GET /api/v1/sidebar/get` at
-//! serve time through `attome_api::sidebar::SidebarContributor`. Nothing is
-//! ever written to `sidebar`, so no customer database carries the rows;
-//! the gated boot path layers [`contributions`] onto the app only when the
-//! gate is open. Admins only: every console route is `Authorized<Admin>`.
+//! The Fleet group of Administration (design §7.2), added to
+//! `GET /api/v1/sidebar/get` at serve time through
+//! `attome_api::sidebar::SidebarContributor`. Nothing is ever written to
+//! `sidebar`, so no customer database carries the rows; the gated boot path
+//! layers [`contributions`] onto the app only when the gate is open. Admins only: every console route is `Authorized<Admin>`.
 
 use std::sync::Arc;
 
 use attome_api::sidebar::{SidebarContributions, SidebarContributor, SidebarItem};
 
-/// The Angular routes lane FC-C builds under `/xrm/fleet/**`.
-const ITEMS: [(&str, &str, &str); 4] = [
-    ("fleet-deployments", "Deployments", "/xrm/fleet/deployments"),
+/// The pages under `/xrm/fleet/**`: id, name, icon, page.
+const ITEMS: [(&str, &str, &str, &str); 4] = [
+    (
+        "fleet-deployments",
+        "Deployments",
+        "las la-server",
+        "/xrm/fleet/deployments",
+    ),
     (
         "fleet-release-reports",
         "Release reports",
+        "las la-file-alt",
         "/xrm/fleet/release-reports",
     ),
-    ("fleet-publish", "Publish", "/xrm/fleet/publish"),
-    ("fleet-rollouts", "Rollouts", "/xrm/fleet/rollouts"),
+    (
+        "fleet-publish",
+        "Publish",
+        "las la-upload",
+        "/xrm/fleet/publish",
+    ),
+    (
+        "fleet-rollouts",
+        "Rollouts",
+        "las la-stream",
+        "/xrm/fleet/rollouts",
+    ),
 ];
 
 #[derive(Debug)]
@@ -31,22 +47,18 @@ impl SidebarContributor for FleetSidebar {
         vec![SidebarItem {
             id: "fleet".to_owned(),
             name: "Fleet".to_owned(),
-            icon: "la-network-wired".to_owned(),
-            color: String::new(),
-            route: String::new(),
-            is_disabled: false,
+            icon: "las la-network-wired".to_owned(),
             child: ITEMS
                 .iter()
-                .map(|(id, name, route)| SidebarItem {
+                .map(|(id, name, icon, route)| SidebarItem {
                     id: (*id).to_owned(),
                     name: (*name).to_owned(),
-                    icon: String::new(),
-                    color: String::new(),
+                    icon: (*icon).to_owned(),
                     route: (*route).to_owned(),
-                    is_disabled: false,
-                    child: Vec::new(),
+                    ..SidebarItem::default()
                 })
                 .collect(),
+            ..SidebarItem::default()
         }]
     }
 }

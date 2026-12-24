@@ -1,9 +1,4 @@
-<div class="page-header">
-  <div>
-    <h2>{{ 'pages.workflowInstances' | translate }}</h2>
-    <p class="subtitle">{{ 'pages.instances2' | translate: { instances: instances().length } }}</p>
-  </div>
-</div>
+<base-page-header [heading]="'pages.workflowInstances' | translate" [lead]="'pages.instances2' | translate: { instances: instances().length }" />
 
 <div class="filter-bar">
   <div class="prefix-tabs">
@@ -15,11 +10,11 @@
 </div>
 
 @if (loading()) {
-  <p class="state-msg">{{ 'pages.loadingInstances' | translate }}</p>
+  <base-message kind="loading" />
 } @else if (error()) {
-  <p class="error-msg">{{ error() }}</p>
+  <base-message kind="error" [text]="error()" (retry)="load()" />
 } @else if (instances().length === 0) {
-  <div class="empty-state"><p>{{ 'pages.noInstancesMatch' | translate }}</p></div>
+  <base-message kind="empty" [heading]="'pages.noInstancesMatch' | translate" />
 } @else {
   <div class="table-wrap">
     <table>
@@ -37,10 +32,10 @@
         @for (i of instances(); track i.id) {
           <tr>
             <td class="mono-input">{{ i.id }}</td>
-            <td><span class="badge">{{ i.status }}</span></td>
+            <td><base-status [state]="i.status" /></td>
             <td class="cell-muted mono-input">{{ i.correlation_entity_id ?? '—' }}</td>
-            <td class="cell-muted">{{ i.started_at | date:'medium' }}</td>
-            <td class="cell-muted">{{ i.completed_at ? (i.completed_at | date:'medium') : '—' }}</td>
+            <td class="cell-muted">{{ i.started_at | moment }}</td>
+            <td class="cell-muted">{{ i.completed_at ? (i.completed_at | moment) : '—' }}</td>
             <td class="actions">
               <a [routerLink]="['/xrm/admin/workflow/instances', i.id]" class="btn-sm">
                 <i class="las la-eye"></i> {{ 'pages.view' | translate }}

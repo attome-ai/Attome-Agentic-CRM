@@ -1,7 +1,7 @@
-import { HttpErrorResponse, HttpInterceptorFn, HttpRequest } from '@angular/common/http';
+import { HttpErrorResponse, HttpHandlerFn, HttpInterceptorFn, HttpRequest } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Router } from '@angular/router';
-import { Observable, catchError, finalize, shareReplay, switchMap, throwError } from 'rxjs';
+import { Observable, catchError, defer, finalize, last, lastValueFrom, shareReplay, switchMap, throwError } from 'rxjs';
 import { ATTOME_CONFIG } from './config';
 import { AuthService, isTransient } from './auth.service';
 import type { ApiError } from './types';
@@ -100,15 +100,31 @@ function isSessionBootstrapEndpoint(url: string): boolean {
 }
 
 /**
- * G13-T2: a web portal's own API, `/{keyword}/api/v1/...` (the portal
- * session, not the staff one). Its 401 means the portal user is signed out of
- * that portal; refreshing the staff session cannot help, and navigating to the
- * staff login would take a portal visitor somewhere they cannot sign in. The
- * page handles it.
+ * G13-T2: the web portal whose own API a request goes to,
+ * `/{keyword}/api/v1/...` (the portal session, not the staff one); `null` for
+ * every other request.
  */
-function isPortalRequest(url: string): boolean {
+function portalOf(url: string): string | null {
   const path = pathnameOf(url);
-  return path !== null && !path.startsWith('/api/') && /^\/[^/]+\/api\/v1\//.test(path);
+  if (path === null || path.startsWith('/api/')) return null;
+  return /^\/([^/]+)\/api\/v1\//.exec(path)?.[1] ?? null;
+}
+
+/** Where a portal's 401 is itself the answer, as it is for `CREDENTIAL_ENDPOINTS`. */
+const PORTAL_CREDENTIALS = /\/api\/v1\/auth\/(?:login|logout|refresh)$/;
+
+/**
+ * A portal session is renewed by the portal's own route. A refused renewal
+ * means signed out of that portal: the page gets the first answer and sends
+ * its visitor to the portal's sign-in, never to the staff one.
+ */
+function renewPortalSession(portal: string, url: string, next: HttpHandlerFn): Observable<unknown> {
+  const address = `${url.slice(0, url.indexOf('/api/v1/'))}/api/v1/auth/refresh`;
+  // The answer, without the note before it that the request is on its way.
+  const send = next(new HttpRequest('POST', address, {}, { withCredentials: true })).pipe(last());
+  // Two tabs that renew at once would end the session, as in `refreshSession()`.
+  const locks = globalThis.navigator?.locks;
+  return locks ? defer(() => locks.request(`attome-portal-refresh:${portal}`, () => lastValueFrom(send))) : send;
 }
 
 /**
@@ -155,20 +171,23 @@ function isAppRequest(reqUrl: string, apiUrl: string): boolean {
  */
 @Injectable({ providedIn: 'root' })
 export class RefreshCoordinator {
-  private inFlight: Observable<unknown> | null = null;
+  private readonly inFlight = new Map<string, Observable<unknown>>();
 
   /**
-   * Returns the in-flight refresh, starting one through `refresh` when none is
-   * running. Reset to `null` in `finalize` so a later 401 (after this one
-   * resolves, success or failure) starts a fresh refresh rather than replaying
-   * a stale result.
+   * Returns the in-flight refresh of `session` (the staff one, or a portal's
+   * by its keyword), starting one through `refresh` when none is running.
+   * Forgotten in `finalize` so a later 401 (after this one resolves, success
+   * or failure) starts a fresh refresh rather than replaying a stale result.
    */
-  run(refresh: () => Observable<unknown>): Observable<unknown> {
-    this.inFlight ??= refresh().pipe(
-      finalize(() => { this.inFlight = null; }),
+  run(refresh: () => Observable<unknown>, session = ''): Observable<unknown> {
+    const running = this.inFlight.get(session);
+    if (running) return running;
+    const started = refresh().pipe(
+      finalize(() => this.inFlight.delete(session)),
       shareReplay(1),
     );
-    return this.inFlight;
+    this.inFlight.set(session, started);
+    return started;
   }
 }
 
@@ -195,9 +214,17 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
         || err.status !== 401
         || isCredentialEndpoint(req.url)
         || isReauthRequired(err)
-        || isPortalRequest(req.url)
       ) {
         return throwError(() => err);
+      }
+
+      const portal = portalOf(req.url);
+      if (portal) {
+        if (PORTAL_CREDENTIALS.test(pathnameOf(req.url) ?? '')) return throwError(() => err);
+        return coordinator.run(() => renewPortalSession(portal, req.url, next), portal).pipe(
+          catchError((refused: ApiError) => throwError(() => (isTransient(refused) ? refused : err))),
+          switchMap(() => (isRetryable(withCreds) ? next(withCreds) : throwError(() => err))),
+        );
       }
 
       return coordinator.run(() => auth.refreshSession().pipe(

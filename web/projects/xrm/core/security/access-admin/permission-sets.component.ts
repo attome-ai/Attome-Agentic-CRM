@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiError, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import { DialogService } from '@attome/base/dialog';
 
 import { AdminService, EntityMeta, FeatureFlagsService } from '@attome/xrm/core/admin/data';
@@ -50,20 +51,15 @@ export function defaultSetAccess(entity: string): SetEntityAccessItem {
   selector: 'xrm-permission-sets',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, LocalDatePipe, TranslatePipe],
-  styleUrls: ['../../../styles/admin-page.css'],
+  imports: [FormsModule, LocalDatePipe, MessageComponent, PageHeaderComponent, TranslatePipe],
   template: `
-    <div class="page-header">
-      <div>
-        <h2>{{ 'permissionSets.title' | translate }}</h2>
-        <p class="subtitle">{{ 'permissionSets.subtitle' | translate }}</p>
-      </div>
+    <base-page-header [heading]="'permissionSets.title' | translate" [lead]="'permissionSets.subtitle' | translate">
       @if (enabled()) {
         <button class="btn-primary" (click)="toggleCreate()">
           <i class="las la-plus"></i> {{ 'permissionSets.new' | translate }}
         </button>
       }
-    </div>
+    </base-page-header>
 
     @if (!enabled()) {
       <p class="state-msg">{{ 'permissionSets.off' | translate }}</p>
@@ -86,17 +82,17 @@ export function defaultSetAccess(entity: string): SetEntityAccessItem {
           </div>
           <div class="btn-row">
             <button class="btn-primary" (click)="create()" [disabled]="busy()">{{ 'permissionSets.save' | translate }}</button>
-            <button class="btn-ghost" (click)="toggleCreate()">{{ 'permissionSets.cancel' | translate }}</button>
+            <button class="btn" (click)="toggleCreate()">{{ 'permissionSets.cancel' | translate }}</button>
           </div>
         </div>
       }
 
-      @if (error()) { <p class="error-msg" role="alert">{{ error() }}</p> }
+      @if (error()) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ error() }}</p> }
 
       @if (loading()) {
-        <p class="state-msg">{{ 'permissionSets.loading' | translate }}</p>
+        <base-message kind="loading" />
       } @else if (sets().length === 0) {
-        <div class="empty-state"><p>{{ 'permissionSets.empty' | translate }}</p></div>
+        <base-message kind="empty" [heading]="'permissionSets.empty' | translate" />
       } @else {
         <div class="table-wrap">
           <table>
@@ -115,7 +111,7 @@ export function defaultSetAccess(entity: string): SetEntityAccessItem {
                   <td class="cell-muted">{{ s.description ?? '' }}</td>
                   <td class="cell-mono">{{ s.owner_layer }}</td>
                   <td class="actions">
-                    <button class="btn-sm btn-sm-danger" (click)="remove(s)">{{ 'permissionSets.delete' | translate }}</button>
+                    <button class="btn-sm btn-danger btn-sm" (click)="remove(s)">{{ 'permissionSets.delete' | translate }}</button>
                   </td>
                 </tr>
               }
@@ -126,11 +122,11 @@ export function defaultSetAccess(entity: string): SetEntityAccessItem {
 
       @if (selected(); as d) {
         <div class="card">
-          <h3>{{ setName(d) }}</h3>
+          <h2>{{ setName(d) }}</h2>
 
-          <h4>{{ 'permissionSets.privileges' | translate }} <span class="count">{{ d.privileges.length }}</span></h4>
+          <h3>{{ 'permissionSets.privileges' | translate }} <span class="count">{{ d.privileges.length }}</span></h3>
           @if (d.privileges.length === 0) {
-            <p class="state-msg">{{ 'permissionSets.noPrivileges' | translate }}</p>
+            <base-message kind="empty" [heading]="'permissionSets.noPrivileges' | translate" />
           } @else {
             <table class="nested-table">
               <tbody>
@@ -138,7 +134,7 @@ export function defaultSetAccess(entity: string): SetEntityAccessItem {
                   <tr>
                     <td class="cell-mono">{{ key }}</td>
                     <td class="actions">
-                      <button class="btn-sm btn-sm-danger" (click)="removePrivilege(key)">{{ 'permissionSets.remove' | translate }}</button>
+                      <button class="btn-sm btn-danger btn-sm" (click)="removePrivilege(key)">{{ 'permissionSets.remove' | translate }}</button>
                     </td>
                   </tr>
                 }
@@ -160,7 +156,7 @@ export function defaultSetAccess(entity: string): SetEntityAccessItem {
             </div>
           </div>
 
-          <h4>{{ 'permissionSets.entityAccess' | translate }} <span class="count">{{ d.entity_access.length }}</span></h4>
+          <h3>{{ 'permissionSets.entityAccess' | translate }} <span class="count">{{ d.entity_access.length }}</span></h3>
           @if (d.entity_access.length > 0) {
             <table class="nested-table">
               <thead>
@@ -185,7 +181,7 @@ export function defaultSetAccess(entity: string): SetEntityAccessItem {
                     <td>{{ levelLabel(a.bulk_access_level) }}</td>
                     <td class="actions">
                       <button class="btn-sm" (click)="editAccess(a)">{{ 'permissionSets.edit' | translate }}</button>
-                      <button class="btn-sm btn-sm-danger" (click)="clearAccess(a.entity)">{{ 'permissionSets.remove' | translate }}</button>
+                      <button class="btn-sm btn-danger btn-sm" (click)="clearAccess(a.entity)">{{ 'permissionSets.remove' | translate }}</button>
                     </td>
                   </tr>
                 }
@@ -229,9 +225,9 @@ export function defaultSetAccess(entity: string): SetEntityAccessItem {
             </div>
           </div>
 
-          <h4>{{ 'permissionSets.assignments' | translate }} <span class="count">{{ assignments().length }}</span></h4>
+          <h3>{{ 'permissionSets.assignments' | translate }} <span class="count">{{ assignments().length }}</span></h3>
           @if (assignments().length === 0) {
-            <p class="state-msg">{{ 'permissionSets.noAssignments' | translate }}</p>
+            <base-message kind="empty" [heading]="'permissionSets.noAssignments' | translate" />
           } @else {
             <table class="nested-table">
               <thead>
@@ -253,7 +249,7 @@ export function defaultSetAccess(entity: string): SetEntityAccessItem {
                       <td class="cell-muted">{{ a.reason ?? '' }}</td>
                     }
                     <td class="actions">
-                      <button class="btn-sm btn-sm-danger" (click)="removeAssignment(a)">{{ 'permissionSets.remove' | translate }}</button>
+                      <button class="btn-sm btn-danger btn-sm" (click)="removeAssignment(a)">{{ 'permissionSets.remove' | translate }}</button>
                     </td>
                   </tr>
                 }
@@ -375,13 +371,13 @@ export class PermissionSetsComponent implements OnInit {
     this.loading.set(true);
     this.svc.listPermissionSets().subscribe({
       next:  sets => { this.sets.set(sets); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 
   private fail(e: ApiError): void {
     this.busy.set(false);
-    this.error.set(e.message);
+    this.error.set(this.lang.errorText(e));
   }
 
   setName(s: { name: string; name_ar?: string | null }): string {
@@ -436,11 +432,11 @@ export class PermissionSetsComponent implements OnInit {
     this.access.set(defaultSetAccess(''));
     this.svc.getPermissionSet(s.id).subscribe({
       next:  d => this.selected.set(d),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
     this.svc.listPermissionSetAssignments(s.id).subscribe({
       next:  as => this.assignments.set(as),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -461,7 +457,7 @@ export class PermissionSetsComponent implements OnInit {
         this.sets.update(list => list.filter(x => x.id !== s.id));
         if (this.selected()?.id === s.id) this.selected.set(null);
       },
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -480,7 +476,7 @@ export class PermissionSetsComponent implements OnInit {
     if (!d) return;
     this.svc.removePermissionSetPrivilege(d.id, key).subscribe({
       next:  () => this.reload(),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -516,7 +512,7 @@ export class PermissionSetsComponent implements OnInit {
     if (!d) return;
     this.svc.clearPermissionSetEntityAccess(d.id, entity).subscribe({
       next:  () => this.reload(),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -549,7 +545,7 @@ export class PermissionSetsComponent implements OnInit {
     if (!d) return;
     this.svc.removePermissionSetAssignment(d.id, a.id).subscribe({
       next:  () => this.assignments.update(list => list.filter(x => x.id !== a.id)),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 }

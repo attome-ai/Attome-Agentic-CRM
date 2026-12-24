@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { SdkService, LangService, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
+import { PageHeaderComponent } from '@attome/base/ui';
 import { AiActionsService } from '../services/ai-actions.service';
 
 interface AgentOption {
@@ -40,7 +41,7 @@ interface Turn {
 @Component({
   selector: 'attome-ai-playground',
   standalone: true,
-  imports: [FormsModule, TranslatePipe],
+  imports: [FormsModule, PageHeaderComponent, TranslatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./ai-playground.component.css'],
   templateUrl: './ai-playground.component.html',
@@ -157,8 +158,6 @@ export class AiPlaygroundComponent implements OnInit {
   }
 
   private describe(err: unknown): string {
-    const e = err as { status?: number; error?: { message?: string }; message?: string };
-    const status = e?.status ? `${e.status} ` : '';
-    return `${status}${e?.error?.message ?? e?.message ?? 'request failed'}`;
+    return this.lang.errorText(err as ApiError);
   }
 }

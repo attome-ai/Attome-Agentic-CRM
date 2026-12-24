@@ -1,8 +1,9 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ATTOME_CONFIG, LangService } from '@attome/base';
+import { ATTOME_CONFIG, SdkService } from '@attome/base';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { pageProviders } from '../../../testing/page-providers';
 import { MySessionsComponent, type MySession } from './my-sessions.component';
 
 /** The SDK sends after a promise turn (Y9-T3). */
@@ -33,10 +34,11 @@ describe('MySessionsComponent', () => {
     await TestBed.configureTestingModule({
       imports: [MySessionsComponent],
       providers: [
+        ...pageProviders({}),
+        SdkService,
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: ATTOME_CONFIG, useValue: { apiUrl: API } },
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
       ],
     }).compileComponents();
     http = TestBed.inject(HttpTestingController);

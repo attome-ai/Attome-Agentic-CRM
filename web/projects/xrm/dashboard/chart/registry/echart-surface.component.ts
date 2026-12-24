@@ -2,7 +2,8 @@ import {
   ChangeDetectionStrategy, Component, DestroyRef, ElementRef, InjectionToken, afterNextRender, effect, inject, input, output,
   signal, viewChild,
 } from '@angular/core';
-import { TranslatePipe } from '@attome/base';
+import { ThemeService, TranslatePipe } from '@attome/base';
+import { withColors } from '../dashboard-chart/chart-colors';
 import type { ChartBucket } from '../dashboard-chart/dashboard-chart.component';
 import type { ChartOption } from './chart-registry';
 
@@ -22,7 +23,8 @@ export const ECHART_LOADER = new InjectionToken<() => Promise<EChartInit>>('ECHA
 });
 
 /**
- * Hosts one ECharts instance. A failed load (an offline chunk) says so; the
+ * Hosts one ECharts instance, drawn in the colours of the page and drawn anew
+ * when the page changes between light and dark. A failed load (an offline chunk) says so; the
  * chart's table does not depend on the library and stays available.
  */
 @Component({
@@ -32,19 +34,20 @@ export const ECHART_LOADER = new InjectionToken<() => Promise<EChartInit>>('ECHA
   imports: [TranslatePipe],
   template: `
     @if (failed()) {
-      <p class="xch-echart-status" role="status">{{ 'dashboard.chart.loadFailed' | translate }}</p>
+      <p class="muted" role="status">{{ 'dashboard.chart.loadFailed' | translate }}</p>
     } @else {
-      <div #host class="xch-echart" role="img" [attr.aria-label]="summary()"></div>
+      <div #host role="img" [attr.aria-label]="summary()"></div>
     }
   `,
   styles: [`
-    :host { display: flex; flex: 1; min-height: 80px; min-width: 0; }
-    .xch-echart { flex: 1; min-width: 0; }
-    .xch-echart-status { margin: auto; font-size: 13px; opacity: 0.7; }
+    :host { display: flex; flex: 1; min-block-size: 5rem; min-inline-size: 0; }
+    div { flex: 1; min-inline-size: 0; color: var(--color-text-secondary); }
+    p { margin: auto; }
   `],
 })
 export class EChartSurfaceComponent {
   private readonly load = inject(ECHART_LOADER);
+  private readonly theme = inject(ThemeService);
 
   readonly option      = input.required<ChartOption>();
   readonly summary     = input('');
@@ -79,8 +82,13 @@ export class EChartSurfaceComponent {
     });
 
     effect(() => {
+      const chart = this.chart();
+      const element = this.host()?.nativeElement;
+      this.theme.isDark();
+      if (!chart || !element) return;
+      const look = getComputedStyle(element);
       // `notMerge`: a series dropped from one option must not survive into the next.
-      this.chart()?.setOption(this.option(), { notMerge: true });
+      chart.setOption(withColors(this.option(), token => look.getPropertyValue(token).trim()), { notMerge: true });
     });
 
     inject(DestroyRef).onDestroy(() => {

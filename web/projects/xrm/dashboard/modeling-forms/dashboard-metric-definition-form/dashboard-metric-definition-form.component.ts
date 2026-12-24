@@ -1,13 +1,12 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
-import { LangService, SdkService, TranslatePipe } from '@attome/base';
+import { SdkService, TranslatePipe } from '@attome/base';
 import { AccessService } from '@attome/xrm/core/access/data';
 import {
   FieldInputComponent, XrmBaseFormComponent, EngineFormBase, XrmTabDirective, recordTabDefs,
 } from '@attome/xrm/core/entity';
 import type { XrmFormTabDef } from '@attome/xrm/core/entity';
-import type { FieldSchema } from '@attome/xrm';
 
 /** P9-T11: the privilege certification needs. */
 export const CERTIFY_PRIVILEGE = 'attome_metric.certify';
@@ -20,6 +19,8 @@ interface MetricCertification {
 }
 
 /**
+ * The form of a `dashboard_metric_definition` record.
+ *
  * Hand-coded form for `dashboard_metric_definition`, on the shared base form
  * (D-773). P9-T14: the definition's own fields, the builder's parts (P9-T3)
  * and its governance. `certified` and `certified_at` are engine-managed: the
@@ -31,11 +32,10 @@ interface MetricCertification {
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ReactiveFormsModule, TranslatePipe, XrmBaseFormComponent, XrmTabDirective, FieldInputComponent],
-  styleUrls:  ['../../../styles/xrm-form.css', './dashboard-metric-definition-form.component.css'],
+  styleUrl: './dashboard-metric-definition-form.component.css',
   templateUrl: './dashboard-metric-definition-form.component.html',
 })
 export class DashboardMetricDefinitionFormComponent extends EngineFormBase {
-  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
   private readonly access = inject(AccessService);
   private readonly destroyed = inject(DestroyRef);
@@ -56,12 +56,6 @@ export class DashboardMetricDefinitionFormComponent extends EngineFormBase {
       // D-773: the platform record tabs, rendered by <xrm-base-form>.
       ...recordTabDefs(this.name(), key => this.lang.translate(key)),
     ];
-  }
-
-  /** Looks up loaded schema fields by logicalname, in this form's fixed layout order. */
-  protected fieldsIn(names: string[]): FieldSchema[] {
-    const all = this.schema()?.fields ?? [];
-    return names.map(n => all.find(f => f.name === n)).filter((f): f is FieldSchema => !!f);
   }
 
   /** Certifies the metric, or withdraws it, then reloads the record. */

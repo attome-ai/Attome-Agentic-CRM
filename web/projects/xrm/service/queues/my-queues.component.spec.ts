@@ -1,18 +1,14 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { SdkService, LangService } from '@attome/base';
-import { EntityService } from '@attome/xrm/core/entity';
+import { EntityService } from '@attome/xrm/core/entity/data';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { pageProviders } from '../../testing/page-providers';
 import { MyQueuesComponent } from './my-queues.component';
 import { MyQueuesService, groupByQueue, missingStarters, type QueueItemRow } from './my-queues.service';
-import { sdkFromApi } from '../../testing/sdk-from-api';
 
-const item = (id: string, queue: string, priority: string, entered: string, status = 'waiting'): QueueItemRow => ({
-  id, queue_ref: queue, record_entity: 'service_ticket', record_id: `t-${id}`, priority, status,
-  assigned_ref: null, entered_at: entered,
+const item = (id: string, queue: string, priority: string, entered: string): QueueItemRow => ({
+  id, queue_ref: queue, record_entity: 'service_ticket', record_id: `t-${id}`, priority, status: 'waiting', assigned_ref: null, entered_at: entered,
 });
 
 describe('my queues (G4-T3)', () => {
@@ -36,57 +32,62 @@ describe('my queues (G4-T3)', () => {
     expect(missingStarters('it', []).length).toBe(4);
   });
 
-  it('counts each bulk move, a refusal as failed', async () => {
-    TestBed.configureTestingModule({
-      providers: [
-        { provide: SdkService, useValue: sdkFromApi({}) },
-        { provide: EntityService, useValue: {} },
-      ],
-    });
-    const service = TestBed.inject(MyQueuesService);
-    const act = vi.fn((id: string) => (id === 'bad' ? throwError(() => new Error('409')) : of({})));
-    const outcome = await new Promise(resolve => service.bulk(['a', 'bad', 'b'], act).subscribe(resolve));
-    expect(outcome).toEqual({ done: 2, failed: 1 });
-    expect(act).toHaveBeenCalledTimes(3);
-  });
+  const queue = (id: string, name: string) => ({ id, data: { name } });
+  const row = (id: string, queue_ref: string) => ({ id, data: {
+    queue_ref, record_entity: 'service_ticket', record_id: `t-${id}`, priority: 'high', status: 'waiting', entered_at: '2026-10-27T08:00:00Z',
+  } });
 
-  function create() {
-    const list = vi.fn((entity: string) => of(entity === 'queue'
-      ? { data: [{ id: 'q1', data: { name: 'Service Desk' } }], meta: { total: 1 } }
-      : { data: [{ id: 'i1', data: { queue_ref: 'q1', record_entity: 'service_ticket', record_id: 't1',
-          priority: 'high', status: 'waiting', entered_at: '2026-10-27T08:00:00Z' } }], meta: { total: 1 } }));
-    const createRecord = vi.fn(() => of({}));
-    const post = vi.fn(() => of({ id: 'i1', queue_id: 'q1', status: 'picked', assigned_ref: 'u1' }));
+  function create({ queues = [queue('q1', 'Service Desk'), queue('q2', 'Billing')], allowed = ['read', 'create'], only }: { queues?: unknown[]; allowed?: string[]; only?: string } = {}) {
+    const entities = {
+      list: vi.fn((entity: string, ..._: unknown[]) => of({ data: entity === 'queue' ? queues : [row('i1', 'q1'), row('i2', 'q1'), row('i3', 'q2')] })),
+      getSchema: vi.fn(() => of({ allowed_actions: allowed })),
+      create: vi.fn((..._: unknown[]) => of({})),
+    };
+    const post = vi.fn((path: string, ..._: unknown[]) => (path.includes('i2') ? throwError(() => ({ status: 409 })) : of({})));
     TestBed.configureTestingModule({
       imports: [MyQueuesComponent],
-      providers: [
-        provideRouter([]),
-        { provide: SdkService, useValue: sdkFromApi({ post }) },
-        { provide: EntityService, useValue: { list, create: createRecord } },
-        {
-          provide: LangService,
-          useValue: { translate: (k: string) => k, current: signal('ar'), errorText: () => 'error', intlLocale: () => 'ar-SA' },
-        },
-      ],
+      providers: [...pageProviders({ post }), { provide: EntityService, useValue: entities }],
     });
     const fixture = TestBed.createComponent(MyQueuesComponent);
+    if (only) fixture.componentRef.setInput('queue', only);
     fixture.detectChanges();
-    return { fixture, cmp: fixture.componentInstance, el: fixture.nativeElement as HTMLElement, list, createRecord, post };
+    const el = fixture.nativeElement as HTMLElement;
+    return { fixture, page: fixture.componentInstance, el, post, entities, find: (id: string) => el.querySelector<HTMLElement>(`[data-testid="${id}"]`) };
   }
 
-  it('lists the items, picks the selected ones and creates a starter set in the reader\'s language', () => {
-    const { fixture, cmp, el, post, createRecord: created } = create();
-    expect(el.querySelector('[data-queue="q1"]')).not.toBeNull();
-    expect(el.querySelector('[data-item="i1"]')).not.toBeNull();
-    cmp.toggleGroup(cmp.groups()[0].items);
+  it('counts each bulk move, a refusal as failed', () => {
+    create();
+    const outcomes: unknown[] = [];
+    TestBed.inject(MyQueuesService).bulk(['a', 'bad', 'b'], id => (id === 'bad' ? throwError(() => new Error('409')) : of({}))).subscribe(o => outcomes.push(o));
+    expect(outcomes).toEqual([{ done: 2, failed: 1 }]);
+  });
+
+  // regression: what can be done with items showed, switched off, with nothing chosen.
+  it('offers what can be done only once something is chosen', () => {
+    const { fixture, el, post, find } = create();
+    expect(find('mq-pick')).toBeNull();
+    el.querySelector<HTMLInputElement>('[data-queue="q1"] .section-header input')!.click();
     fixture.detectChanges();
-    expect(cmp.selectedCount()).toBe(1);
-    cmp.pickSelected();
-    expect(post).toHaveBeenCalledWith('/api/v1/queue-items/i1/pick', {});
-    expect(cmp.outcome()).toEqual({ done: 1, failed: 0 });
-    cmp.addStarters('it');
-    // "Service Desk" exists already: three more, named in Arabic.
-    expect(created).toHaveBeenCalledTimes(3);
-    expect(created).toHaveBeenCalledWith('queue', { name: 'طلبات الصلاحيات' });
+    expect(find('mq-pick')).not.toBeNull();
+    expect(find('mq-transfer')).toBeNull();
+    find('mq-pick')!.click();
+    fixture.detectChanges();
+    expect(post.mock.calls.map(c => c[0])).toEqual(['/api/v1/queue-items/i1/pick', '/api/v1/queue-items/i2/pick']);
+    expect(find('mq-outcome')?.textContent).toContain('myQueues.partly');
+    expect(find('mq-pick')).toBeNull();
+  });
+
+  it('names the work and shows one queue alone when the address asks for it', () => {
+    const { el } = create({ only: 'q2' });
+    expect([...el.querySelectorAll('[data-queue]')].map(e => e.getAttribute('data-queue'))).toEqual(['q2']);
+    expect(el.querySelector('[data-item="i3"] a')?.textContent).toContain('name of t-i3');
+  });
+
+  it('starts with ready-made queues, for those who may add one', () => {
+    const { el, entities } = create({ queues: [] });
+    el.querySelector<HTMLButtonElement>('[data-starter="it"]')!.click();
+    expect(entities.create).toHaveBeenCalledTimes(4);
+    TestBed.resetTestingModule();
+    expect(create({ queues: [], allowed: ['read'] }).el.querySelector('[data-starter]')).toBeNull();
   });
 });

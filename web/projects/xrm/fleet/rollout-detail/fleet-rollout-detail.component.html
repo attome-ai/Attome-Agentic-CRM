@@ -3,10 +3,10 @@
 </nav>
 
 @if (loading() && !detail()) {
-  <p class="state-msg" role="status">{{ 'fleet.common.loading' | translate }}</p>
+  <base-message kind="loading" [rows]="2" />
 }
 @if (error()) {
-  <p class="error-msg" role="alert">{{ error() }}</p>
+  <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ error() }}</p>
 }
 @if (notice()) {
   <p class="fleet-status" role="status">{{ notice() }}</p>
@@ -21,15 +21,15 @@
       </p>
     </div>
     <div class="fleet-header-actions">
-      <button type="button" class="btn-ghost" (click)="reload()" [disabled]="loading()">
+      <button type="button" class="btn" (click)="reload()" [disabled]="loading()">
         <i class="las la-sync" aria-hidden="true"></i> {{ 'fleet.rollout.reload' | translate }}
       </button>
-      <button type="button" class="btn-ghost" (click)="refreshSteps()" [disabled]="busy()"
+      <button type="button" class="btn" (click)="refreshSteps()" [disabled]="busy()"
               aria-describedby="fleet-refresh-hint">
         <i class="las la-redo" aria-hidden="true"></i> {{ 'fleet.rollout.refreshSteps' | translate }}
       </button>
       @if (canHalt()) {
-        <button type="button" class="btn-ghost" (click)="halt()" [disabled]="busy()">
+        <button type="button" class="btn" (click)="halt()" [disabled]="busy()">
           <i class="las la-ban" aria-hidden="true"></i> {{ 'fleet.rollout.halt' | translate }}
         </button>
       }
@@ -39,7 +39,7 @@
         </button>
       }
       @if (canCancel()) {
-        <button type="button" class="btn-danger-outline" (click)="cancel()" [disabled]="busy()">
+        <button type="button" class="btn-danger" (click)="cancel()" [disabled]="busy()">
           <i class="las la-times" aria-hidden="true"></i> {{ 'fleet.rollout.cancel' | translate }}
         </button>
       }
@@ -65,13 +65,13 @@
     <section class="card" [attr.aria-labelledby]="'fleet-wave-' + g.index">
       <h3 [id]="'fleet-wave-' + g.index">
         {{ 'fleet.rollout.waveTitle' | translate: { number: g.index + 1, name: text('ring', g.wave.name) } }}
-        <span class="fleet-pill">{{ text('wave', g.wave.state) }}</span>
+        <base-status [state]="g.wave.state" [label]="text('wave', g.wave.state)" />
         @if (g.current) {
           <span class="fleet-pill fleet-pill--warn">{{ 'fleet.rollout.currentWave' | translate }}</span>
         }
       </h3>
       @if (g.targets.length === 0) {
-        <p class="fleet-muted">{{ 'fleet.rollout.noTargets' | translate }}</p>
+        <p class="muted">{{ 'fleet.rollout.noTargets' | translate }}</p>
       } @else {
         <div class="table-wrap">
           <table>
@@ -94,7 +94,7 @@
                     }
                   </td>
                   <td>
-                    <span class="fleet-pill">{{ text('target', t.status) }}</span>
+                    <base-status [state]="t.status" [label]="text('target', t.status)" />
                     @if (t.error_code) {
                       <div><span class="fleet-pill fleet-pill--bad fleet-code">{{ t.error_code }}</span></div>
                     }
@@ -147,7 +147,7 @@
                     }
                     <div class="fleet-target-actions">
                       @if (canApply(t)) {
-                        <button type="button" class="btn-sm btn-sm-accent" (click)="apply(t)"
+                        <button type="button" class="btn btn-sm" (click)="apply(t)"
                                 [disabled]="busyTarget() !== null || !applyReady(t)">
                           <i class="las la-check" aria-hidden="true"></i> {{ 'fleet.rollout.apply' | translate }}
                         </button>

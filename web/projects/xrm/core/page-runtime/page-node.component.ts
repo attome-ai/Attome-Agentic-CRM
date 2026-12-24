@@ -1,302 +1,186 @@
 import { NgComponentOutlet } from '@angular/common';
 import {
-  ChangeDetectionStrategy, Component, DestroyRef, Type, computed, effect, inject, input, signal, untracked,
+  ChangeDetectionStrategy, Component, Type, booleanAttribute, computed, effect, inject, input, signal, untracked,
 } from '@angular/core';
-import { Router } from '@angular/router';
 import { LangService, TranslatePipe } from '@attome/base';
-import type { ApiError } from '@attome/base';
-import { DashboardChartComponent, SLICE_COLORS } from '@attome/xrm/dashboard/chart';
-import type { ChartCategory, ChartSeries } from '@attome/xrm/dashboard/chart';
-import { Observable } from 'rxjs';
+import { MessageComponent } from '@attome/base/ui';
 
 import { CustomComponentHostComponent } from './custom-component-host.component';
+import { PageBoardComponent } from './page-board.component';
 import { PAGE_BLOCKS, findBlock } from './page-blocks';
 import { PageContext } from './page-context';
-import { PageDataService, PageRows } from './page-data.service';
-import { PageEvent, PageNode, fillTarget, isVisible, seriesOf, textProp } from './page-model';
+import { PageDataService } from './page-data.service';
+import { OUTCOME_ICONS, PageEvents } from './page-events';
+import { PageFactsComponent } from './page-facts.component';
+import { PageNode, textProp } from './page-model';
+import { PageRowsComponent } from './page-rows.component';
 
 /** A component object's id: a page's `@component:` reference becomes one at install (T3-T2). */
 const COMPONENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Components that read rows from a view or stored query. */
-const ROW_TYPES = new Set(['list', 'chart', 'metric', 'kanban', 'map', 'timeline']);
-
 /**
- * T2-T2: one component of a page, and its children. It shows only when its
- * visibility holds. A component that reads data loads it itself and, if
- * that fails, says so in its own box: one broken component never takes the
- * page down. Kanban, map and timeline show their rows as a list until
- * their own renderers exist. A custom component renders the block kind
- * registered under its name (`providePageBlocks`, F8-T10), loaded when the
- * page shows it, and shows its id when none is.
+ * T2-T2: one part of a page, and the parts in it. It takes no room when it is
+ * not there for this person, on this screen or for this record.
+ *
+ * A custom part draws the block another entry point registered under its name
+ * (`providePageBlocks`, F8-T10), or a published component of the deployment
+ * (T3-T2), each loaded when the page shows it.
  */
 @Component({
   selector: 'xrm-page-node',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, DashboardChartComponent, NgComponentOutlet, CustomComponentHostComponent],
+  imports: [
+    CustomComponentHostComponent, MessageComponent, NgComponentOutlet, PageBoardComponent, PageFactsComponent, PageRowsComponent,
+    TranslatePipe,
+  ],
+  providers: [PageEvents],
+  host: { '[hidden]': '!shows()', '[attr.data-node]': 'node().id' },
   template: `
-    @if (visible()) {
+    @if (shows()) {
       @switch (node().type) {
         @case ('container') {
-          <div class="pn-container" [attr.data-node]="node().id">
-            @for (child of children(); track child.id) { <xrm-page-node [node]="child" /> }
-          </div>
+          <section class="page-stack">
+            @if (heading() && !bare()) { <h2 dir="auto">{{ heading() }}</h2> }
+            <div [class]="arrangement()">
+              @for (child of children(); track child.id) { <xrm-page-node [node]="child" /> }
+            </div>
+          </section>
         }
         @case ('tabs') {
-          <div class="pn-tabs" [attr.data-node]="node().id">
-            <div role="tablist" class="pn-tablist">
-              @for (child of children(); track child.id; let i = $index) {
-                <button type="button" role="tab" [attr.aria-selected]="tab() === i" (click)="tab.set(i)">
-                  {{ titleOf(child) || child.id }}
-                </button>
+          <section class="page-stack">
+            @if (heading() && !bare()) { <h2 dir="auto">{{ heading() }}</h2> }
+            <div role="tablist" [attr.aria-label]="heading() || ('pageRuntime.tabs' | translate)">
+              @for (child of tabs(); track child.id) {
+                <button type="button" role="tab" [attr.aria-selected]="child.id === open()?.id" (click)="chosen.set(child.id)">{{ nameOf(child, $index) }}</button>
               }
             </div>
-            @if (children()[tab()]; as current) { <div role="tabpanel"><xrm-page-node [node]="current" /></div> }
-          </div>
-        }
-        @case ('text') {
-          <p class="pn-text" [attr.data-node]="node().id" dir="auto">{{ text('text') }}</p>
-        }
-        @case ('button') {
-          <button type="button" class="pn-button" [attr.data-node]="node().id" [disabled]="busy()" (click)="fire('click')">
-            {{ text('label') || ('pageRuntime.run' | translate) }}
-          </button>
-          @if (error()) { <p class="pn-error" role="alert">{{ 'pageRuntime.actionFailed' | translate }}</p> }
-        }
-        @case ('form') {
-          <section class="pn-box" [attr.data-node]="node().id">
-            @if (title(); as t) { <h3>{{ t }}</h3> }
-            @if (ctx.record(); as values) {
-              <dl class="pn-fields">
-                @for (f of formFields(); track f.name) {
-                  <dt>{{ f.label }}</dt><dd dir="auto">{{ show(values[f.name]) }}</dd>
-                }
-              </dl>
-            } @else {
-              <p class="pn-muted">{{ 'pageRuntime.noRecord' | translate }}</p>
+            @if (open(); as child) {
+              <div role="tabpanel" class="page-stack" [attr.aria-label]="nameOf(child, tabs().indexOf(child))"><xrm-page-node bare [node]="child" /></div>
             }
           </section>
         }
+        @case ('text') {
+          <div class="said">
+            @if (heading() && !bare()) { <h2 dir="auto">{{ heading() }}</h2> }
+            <p dir="auto">{{ written('text') }}</p>
+          </div>
+        }
+        @case ('button') {
+          <div class="press">
+            <button type="button" [class]="node().props?.primary ? 'btn btn-primary' : 'btn'" [disabled]="events.busy()" (click)="events.fire(node(), 'click')">
+              {{ written('label') || ('pageRuntime.run' | translate) }}
+            </button>
+            @if (events.outcome(); as came) {
+              <p class="notice" [attr.data-tone]="came.tone" [attr.role]="came.tone === 'danger' ? 'alert' : 'status'"><i [class]="outcomeIcon[came.tone]" aria-hidden="true"></i>{{ came.text }}</p>
+            }
+          </div>
+        }
+        @case ('form') { <xrm-page-facts [node]="node()" [bare]="bare()" /> }
         @case ('custom') {
           @if (block(); as type) {
-            <div class="pn-block" [attr.data-node]="node().id">
+            <div class="page-stack">
+              @if (heading() && !bare()) { <h2 dir="auto">{{ heading() }}</h2> }
               <ng-container *ngComponentOutlet="type; inputs: { node: node() }" />
             </div>
           } @else if (blockFailed()) {
-            <section class="pn-box" [attr.data-node]="node().id">
-              <p class="pn-error" role="alert" data-node-error>{{ 'pageRuntime.failed' | translate }}</p>
-            </section>
+            <p class="notice" data-tone="danger" role="alert" data-node-error><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ 'pageRuntime.componentFailed' | translate }}</p>
           } @else if (componentId(); as id) {
-            <!-- T3-T2: a published custom component, in its own shadow root. -->
-            <section class="pn-box" [attr.data-node]="node().id">
+            <section class="card">
+              @if (heading() && !bare()) { <h2 dir="auto">{{ heading() }}</h2> }
               <xrm-custom-component-host [componentId]="id" [props]="node().props ?? {}" />
             </section>
-          } @else {
-            <section class="pn-box pn-custom" [attr.data-node]="node().id">
-              <p class="pn-muted">{{ 'pageRuntime.custom' | translate: { id: node().component || '' } }}</p>
-            </section>
+          } @else if (!found()) {
+            <p class="muted" data-missing-block>{{ (ctx.designing() ? 'pageRuntime.componentMissing' : 'pageRuntime.notHere') | translate: { name: node().component ?? '' } }}</p>
           }
         }
         @default {
-          <section class="pn-box" [attr.data-node]="node().id">
-            @if (title(); as t) { <h3>{{ t }}</h3> }
-            @if (error()) {
-              <p class="pn-error" role="alert" data-node-error>{{ 'pageRuntime.failed' | translate }}</p>
-            } @else if (rows() === null) {
-              <p class="pn-muted">{{ 'pageRuntime.loading' | translate }}</p>
-            } @else if (node().type === 'metric') {
-              <p class="pn-metric" data-metric>{{ metric() }}</p>
-            } @else if (node().type === 'chart' && categories().length) {
-              <attome-dashboard-chart kind="bar" [title]="title()" [categories]="categories()" [series]="series()" />
-            } @else {
-              @if (node().type !== 'list' && node().type !== 'chart') {
-                <p class="pn-muted">{{ 'pageRuntime.asList' | translate }}</p>
-              }
-              @if (columns().length) {
-                <div class="pn-table-wrap">
-                  <table class="pn-table">
-                    <thead><tr>@for (c of columns(); track c) { <th scope="col">{{ c }}</th> }</tr></thead>
-                    <tbody>
-                      @for (r of rows()!.records; track $index) {
-                        <tr [class.pn-clickable]="selectable()" (click)="select(r)" (keydown.enter)="select(r)" [attr.tabindex]="selectable() ? 0 : null">
-                          @for (c of columns(); track c) { <td dir="auto">{{ show(r[c]) }}</td> }
-                        </tr>
-                      }
-                    </tbody>
-                  </table>
-                </div>
-              } @else {
-                <p class="pn-muted">{{ 'pageRuntime.empty' | translate }}</p>
-              }
-            }
-          </section>
+          @if (isBoard()) {
+            <!-- A board, a map and a time board load when a page shows one. -->
+            @defer (on immediate) { <xrm-page-board [node]="node()" [bare]="bare()" /> }
+            @placeholder { <div class="card"><base-message kind="loading" [rows]="5" /></div> }
+            @error { <p class="notice" data-tone="danger" role="alert" data-node-error><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ 'pageRuntime.componentFailed' | translate }}</p> }
+          } @else { <xrm-page-rows [node]="node()" [bare]="bare()" /> }
         }
       }
     }
   `,
-  styles: [`
-    :host { display: block; }
-    .pn-container { display: grid; gap: var(--space-3, .75rem); }
-    .pn-tablist { display: flex; flex-wrap: wrap; gap: .25rem; border-block-end: 1px solid var(--color-border, #ddd); margin-block-end: .5rem; }
-    .pn-tablist [aria-selected='true'] { font-weight: 700; }
-    .pn-box { border: 1px solid var(--color-border, #ddd); border-radius: 8px; padding: .75rem; min-inline-size: 0; }
-    .pn-box h3 { margin: 0 0 .5rem; font-size: 1rem; }
-    .pn-muted { color: var(--color-text-secondary, #666); margin: 0; }
-    .pn-error { color: var(--color-danger, #c53030); margin: 0; }
-    .pn-metric { font-size: 2rem; font-weight: 700; margin: 0; }
-    .pn-table-wrap { overflow-x: auto; }
-    .pn-table { inline-size: 100%; border-collapse: collapse; font-size: .875rem; }
-    .pn-table th, .pn-table td { text-align: start; padding: .25rem .5rem; border-block-end: 1px solid var(--color-border, #eee); }
-    .pn-clickable { cursor: pointer; }
-    .pn-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .25rem .75rem; margin: 0; }
-    .pn-fields dt { color: var(--color-text-secondary, #666); }
-    .pn-fields dd { margin: 0; }
-  `],
+  styles: `
+    :host { display: contents; }
+    .side { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); align-items: start; gap: 1rem; }
+    .said { display: grid; gap: .25rem; }
+    .said h2 { margin: 0; font-size: var(--text-section); }
+    .said p { max-inline-size: 72ch; margin: 0; white-space: pre-line; }
+    .press { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+    .press .notice { margin: 0; }
+  `,
 })
 export class PageNodeComponent {
   protected readonly ctx = inject(PageContext);
+  protected readonly events = inject(PageEvents);
+  protected readonly outcomeIcon = OUTCOME_ICONS;
   private readonly data = inject(PageDataService);
-  private readonly router = inject(Router);
   private readonly lang = inject(LangService);
-  private readonly destroyRef = inject(DestroyRef);
   private readonly blocks = inject(PAGE_BLOCKS, { optional: true });
 
   readonly node = input.required<PageNode>();
+  /** Its title stands above it already: on its tab. */
+  readonly bare = input(false, { transform: booleanAttribute });
 
-  /** F8-T10: a custom node's registered block, once loaded. */
+  /** F8-T10: a custom part's registered block, once loaded. */
   protected readonly block = signal<Type<unknown> | null>(null);
   protected readonly blockFailed = signal(false);
 
-  protected readonly tab = signal(0);
-  protected readonly rows = signal<PageRows | null>(null);
-  protected readonly error = signal<string | null>(null);
-  protected readonly busy = signal(false);
-  /** D1-T2: an entity binding whose entity is not installed, or not the caller's to read. */
-  protected readonly unavailable = signal(false);
-
-  protected readonly visible = computed(() => {
-    try {
-      return !this.unavailable() && isVisible(this.node(), this.ctx.visibility());
-    } catch {
-      return false;
-    }
-  });
+  protected readonly shows = computed(() => this.ctx.shows(this.node()));
   protected readonly children = computed(() => this.node().children ?? []);
-  /** T3-T2: a custom node naming a component object (its id) rather than a registered block. */
+  protected readonly heading = computed(() => this.written('title'));
+
+  /** Figures always stand side by side; other parts when their section says so. */
+  protected readonly arrangement = computed(() => {
+    const children = this.children();
+    if (children.length > 1 && children.every(child => child.type === 'metric')) return 'figures';
+    return this.node().props?.layout === 'row' ? 'side' : 'page-stack';
+  });
+
+  /** The tab somebody opened; the first one until then. */
+  protected readonly chosen = signal<string | null>(null);
+  protected readonly tabs = computed(() => this.children().filter(child => this.ctx.shows(child)));
+  protected readonly open = computed(() => this.tabs().find(child => child.id === this.chosen()) ?? this.tabs().at(0) ?? null);
+
+  /** T3-T2: a custom part that names a component object (its id) rather than a registered block. */
+  protected readonly found = computed(() => findBlock(this.blocks, this.node().component));
   protected readonly componentId = computed(() => {
     const name = this.node().component ?? '';
-    return COMPONENT_ID.test(name) && !findBlock(this.blocks, name) ? name : null;
+    return COMPONENT_ID.test(name) && !this.found() ? name : null;
   });
-  protected readonly title = computed(() => this.titleOf(this.node()));
-  protected readonly columns = computed(() => {
-    const first = this.rows()?.records[0];
-    return first ? Object.keys(first).filter(k => k !== 'id' && !k.endsWith('_ref')).slice(0, 8) : [];
-  });
-  protected readonly selectable = computed(() => (this.node().events ?? []).some(e => e.on === 'select'));
-  protected readonly metric = computed(() => {
-    // D1-T2: an entity binding counts its records.
-    if (this.node().binding?.entity) return (this.rows()?.total ?? 0).toLocaleString(this.lang.intlLocale());
-    const first = seriesOf(this.rows()?.records ?? [])[0];
-    if (first) return first.value.toLocaleString(this.lang.intlLocale());
-    return String(this.rows()?.total ?? 0);
-  });
-  protected readonly categories = computed<ChartCategory[]>(() =>
-    seriesOf(this.rows()?.records ?? []).map((p, i) => ({ trackKey: `${i}`, label: p.label })));
-  protected readonly series = computed<ChartSeries[]>(() => [{
-    trackKey: 'value', name: this.title(), color: SLICE_COLORS[0],
-    points: seriesOf(this.rows()?.records ?? []).map((p, i) => ({ trackKey: `${i}`, label: p.label, value: p.value, key: null })),
-  }]);
-  protected readonly formFields = computed(() => {
-    const wanted = this.node().props?.['fields'];
-    const fields = this.ctx.schema()?.fields ?? [];
-    const names = Array.isArray(wanted) ? wanted.map(String) : fields.slice(0, 12).map(f => f.name);
-    return names.map(name => ({ name, label: fields.find(f => f.name === name)?.display_name ?? name }));
+
+  /** Drawn like the view it shows; what happened around a record stands in one column. */
+  protected readonly isBoard = computed(() => {
+    const { type, binding } = this.node();
+    if (!this.data.inApp || !binding || binding.query) return false;
+    return type === 'kanban' || type === 'map' || (type === 'timeline' && !!binding.view);
   });
 
   constructor() {
     effect(() => {
-      const node = this.node();
-      const visible = this.visible();
+      const found = this.shows() && this.node().type === 'custom' ? this.found() : null;
       untracked(() => {
-        if (visible && node.type === 'custom') this.loadBlock(node.component);
+        this.block.set(null);
+        this.blockFailed.set(false);
+        if (found) void found.load().then(type => { if (this.found() === found) this.block.set(type); }, () => this.blockFailed.set(true));
       });
     });
     effect(() => {
       const node = this.node();
-      const visible = this.visible();
-      // D1-T2: a binding related to the page's record reloads with it.
-      const recordId = node.binding?.related_by ? this.ctx.recordId() : null;
-      untracked(() => {
-        if (visible && ROW_TYPES.has(node.type) && node.binding) this.load(node, recordId);
-        if (visible) for (const e of node.events ?? []) if (e.on === 'load') this.run(e, this.ctx.recordId());
-      });
+      if (this.shows()) untracked(() => this.events.fire(node, 'load'));
     });
   }
 
-  protected titleOf(node: PageNode): string {
-    return textProp(node.props, 'title', this.ctx.arabic());
-  }
-
-  protected text(key: string): string {
+  protected written(key: string): string {
     return textProp(this.node().props, key, this.ctx.arabic());
   }
 
-  protected show(value: unknown): string {
-    if (value === null || value === undefined) return '';
-    return typeof value === 'object' ? JSON.stringify(value) : String(value);
-  }
-
-  protected fire(on: PageEvent['on']): void {
-    for (const e of this.node().events ?? []) if (e.on === on) this.run(e, this.ctx.recordId());
-  }
-
-  protected select(row: Record<string, unknown>): void {
-    const id = row['id'] === undefined || row['id'] === null ? null : String(row['id']);
-    for (const e of this.node().events ?? []) if (e.on === 'select') this.run(e, id);
-  }
-
-  private run(event: PageEvent, id: string | null): void {
-    if (event.do === 'navigate') {
-      const url = fillTarget(event.target, id);
-      if (url) void this.router.navigateByUrl(url);
-      return;
-    }
-    const entity = this.ctx.entity();
-    const call: Observable<unknown> = event.do === 'start_flow'
-      ? this.data.startFlow(event.target, entity, id)
-      : this.data.runAction(event.target, entity, id);
-    this.busy.set(true);
-    call.subscribe({
-      next: () => this.busy.set(false),
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
-    });
-  }
-
-  private loadBlock(name: string | undefined): void {
-    const found = findBlock(this.blocks, name);
-    this.block.set(null);
-    this.blockFailed.set(false);
-    if (!found) return;
-    void found.load().then(
-      type => {
-        if (this.node().component === name) this.block.set(type);
-      },
-      () => this.blockFailed.set(true),
-    );
-  }
-
-  private load(node: PageNode, recordId: string | null): void {
-    this.rows.set(null);
-    this.error.set(null);
-    const sub = this.data.rows(node.binding!, recordId).subscribe({
-      next: rows => this.rows.set(rows),
-      error: (e: ApiError) => {
-        // Not installed here, or not the caller's to read: the component hides.
-        if (node.binding?.entity && e.status >= 400 && e.status < 500) this.unavailable.set(true);
-        else this.error.set(this.lang.errorText(e));
-      },
-    });
-    this.destroyRef.onDestroy(() => sub.unsubscribe());
+  protected nameOf(child: PageNode, at: number): string {
+    return textProp(child.props, 'title', this.ctx.arabic()) || this.lang.translate('pageRuntime.tab', { n: at + 1 });
   }
 }

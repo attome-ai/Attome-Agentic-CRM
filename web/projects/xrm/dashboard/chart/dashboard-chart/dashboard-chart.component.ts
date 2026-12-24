@@ -1,12 +1,14 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, output, signal, viewChild,
 } from '@angular/core';
-import { LangService, TranslatePipe } from '@attome/base';
+import { LangService, LocalFormat, TranslatePipe } from '@attome/base';
 import { BucketKey } from '@attome/xrm/dashboard/data';
 import { CHART_REGISTRY, ChartOption, EChartKind, isEChartKind } from '../registry/chart-registry';
 import { EChartSurfaceComponent } from '../registry/echart-surface.component';
+import { REST_COLOR, chartColor } from './chart-colors';
 import {
-  BarRect, PlotArea, ValueAxis, areaAttr, bandCenter, barRects, donutPaths, plotArea, pointsAttr, scale, valueAxis,
+  PlotArea, ValueAxis, areaAttr, bandCenter, barPath, barRects, donutPaths, plotArea, pointsAttr, scale, valueAxis,
 } from './chart-geometry';
 
 /** One drawable value. `trackKey` is the bucket's typed key (plus its series),
@@ -22,14 +24,22 @@ export interface ChartBucket {
   seriesKey?: BucketKey | null;
   /** The series' display name, for a drill's heading. */
   seriesLabel?: string;
+  /** The currency of an amount. */
+  currency?: string | null;
 }
 
 /** A category on the x axis (or a slice, or a funnel stage). */
 export interface ChartCategory {
   trackKey: string;
   label: string;
+  /** Its name on an axis, where that is shorter. */
+  short?: string;
   /** The category's local date (`YYYY-MM-DD`) when it is one, for a calendar. */
   date?: string;
+  /** It stands on a scale (a month, a band of amounts), so a crowded axis may leave its name out. */
+  scale?: boolean;
+  /** What the other categories leave over: grey, like nothing that has a name. */
+  rest?: boolean;
 }
 
 /** One series: a value (or `null` for no value) per category, in category order. */
@@ -45,28 +55,33 @@ export interface ChartSeries {
 export type SvgChartKind = 'bar' | 'line' | 'area' | 'donut' | 'funnel';
 export type ChartKind = SvgChartKind | EChartKind;
 
-interface Hover { bucket: ChartBucket; series: string; x: number; y: number }
-
-export const SLICE_COLORS = ['#8b5cf6', '#22d3ee', '#f59e0b', '#34d399', '#f472b6', '#60a5fa', '#f87171', '#a3e635'];
-
 const DEFAULT_WIDTH = 320;
 const DEFAULT_HEIGHT = 180;
-const LABEL_CHARS = 14;
+/** About how wide one letter of an axis is. */
+const LETTER = 6.4;
+/** As long as there are no more bars than this, each one carries its value. */
+const LABELLED_BARS = 12;
+/** A line of more points shows its dot only at the pointer. */
+const DOTS_UP_TO = 24;
+/** From here on an axis writes its numbers in few letters: 20K. */
+const LARGE = 10_000;
 
 /**
- * The dashboard's one chart primitive (Dashboard 10/10 Phase 4.1, R-28):
- * hand-drawn SVG with value axes, gridlines, category labels, tooltips on
- * hover and keyboard focus, and a table alternative behind a toggle.
+ * The product's one chart: bars, lines, areas, rings and funnels drawn as
+ * SVG, with an axis, the values at the pointer, and the same values as a
+ * table behind a button.
  *
  * It draws numbers the server computed and nothing else (D-522) — see
- * `chart-geometry.ts` for the placement rules.
+ * `chart-geometry.ts` for the placement rules and `chart-colors.ts` for the
+ * colours. Bars whose names do not fit side by side get a row each, so a name
+ * is never cut in half or left out.
  *
  * **Accessibility.** A non-interactive chart is one `role="img"` whose label
  * summarises the data; its marks are hidden from assistive technology. An
  * interactive chart (its values drill or cross-filter) is a `role="group"`
- * whose marks are buttons with their own labels, operable with Enter and
- * Space. Either way the table toggle gives the same values as text, and in
- * an interactive chart the table's values are buttons too.
+ * with a button over each value, larger than the mark, operable with Enter
+ * and Space. Either way the table gives the same values as text, and in an
+ * interactive chart the table's values are buttons too.
  *
  * **Size.** The SVG is drawn in pixels at the size of its container
  * (a `ResizeObserver`), so axis text is never stretched; without one it
@@ -76,24 +91,27 @@ const LABEL_CHARS = 14;
  * `registry/chart-registry.ts`, loaded on first use, so a dashboard of these
  * five kinds never downloads it. Their marks are not focusable: the chart is
  * one image, a table beside it gives screen readers the values, and the table
- * toggle offers the same values as buttons when the chart is interactive.
+ * button offers the same values as buttons when the chart is interactive.
  */
 @Component({
   selector:   'attome-dashboard-chart',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [EChartSurfaceComponent, TranslatePipe],
+  imports:    [EChartSurfaceComponent, NgTemplateOutlet, TranslatePipe],
   styleUrls:  ['./dashboard-chart.component.css'],
   templateUrl: './dashboard-chart.component.html',
 })
 export class DashboardChartComponent {
   private readonly lang = inject(LangService);
+  private readonly local = inject(LocalFormat);
 
   readonly kind        = input.required<ChartKind>();
   readonly title       = input('');
   readonly categories  = input.required<ChartCategory[]>();
   readonly series      = input.required<ChartSeries[]>();
   readonly threshold   = input<number | null>(null);
+  /** What its values are measured in, by the name `Intl` has for it: `percent` (0 to 100), `second`. */
+  readonly unit        = input<string | null>(null);
   /** Whether a value responds to click and keyboard (drill or cross-filter). */
   readonly interactive = input(false);
 
@@ -101,14 +119,15 @@ export class DashboardChartComponent {
   readonly selected = output<ChartBucket>();
 
   readonly showTable = signal(false);
-  readonly hover = signal<Hover | null>(null);
+  /** The category (or the part of a ring) the pointer or the keyboard is on. */
+  readonly at = signal<number | null>(null);
   readonly width  = signal(DEFAULT_WIDTH);
   readonly height = signal(DEFAULT_HEIGHT);
 
   private readonly surface = viewChild<ElementRef<HTMLElement>>('surface');
 
   constructor() {
-    // Re-attached whenever the surface is recreated (the table toggle removes it).
+    // Re-attached whenever the surface is recreated (the table button removes it).
     effect(onCleanup => {
       const element = this.surface()?.nativeElement;
       if (!element || typeof ResizeObserver === 'undefined') return;
@@ -129,68 +148,114 @@ export class DashboardChartComponent {
   private readonly allBuckets = computed(() =>
     this.series().flatMap(s => s.points.filter((p): p is ChartBucket => p !== null)));
 
-  readonly empty = computed(() => this.allBuckets().length === 0);
-
   readonly axis = computed<ValueAxis>(() => {
     const values = this.allBuckets().map(b => b.value);
     const threshold = this.threshold();
     return valueAxis(threshold === null ? values : [...values, threshold]);
   });
 
-  readonly tickLabels = computed(() => this.axis().ticks.map(t => ({ value: t, label: this.compact(t) })));
+  private readonly large = computed(() => Math.max(-this.axis().min, this.axis().max) >= LARGE);
+
+  private readonly tickLabels = computed(() => this.axis().ticks.map(t => ({ value: t, label: this.short(t) })));
+
+  /** One bar per name, few enough for each to carry its value. */
+  private readonly labelled = computed(() =>
+    this.kind() === 'bar' && this.series().length === 1 && this.categories().length <= LABELLED_BARS);
 
   readonly area = computed<PlotArea>(() => {
     const widest = Math.max(...this.tickLabels().map(t => t.label.length), 1);
-    return plotArea(this.width(), this.height(), widest * 6.5, this.rtl());
+    return plotArea(this.width(), this.height(), widest * LETTER, this.rtl(), this.labelled() ? 20 : 10);
   });
+
+  /** The room of one category. */
+  private readonly band = computed(() => this.area().width / Math.max(1, this.categories().length));
 
   /** The y of each tick and its label's anchor side. */
   readonly ticks = computed(() => {
     const area = this.area();
     const axis = this.axis();
-    const rtl = this.rtl();
     return this.tickLabels().map(t => ({
       ...t,
       y: scale(t.value, axis, area.top + area.height, area.top),
-      labelX: rtl ? area.left + area.width + 6 : area.left - 6,
+      labelX: this.rtl() ? area.left + area.width + 6 : area.left - 6,
     }));
   });
 
   readonly labelAnchor = computed(() => this.rtl() ? 'start' : 'end');
-  readonly gridX2 = computed(() => this.area().left + this.area().width);
+  readonly right = computed(() => this.area().left + this.area().width);
+  readonly bottom = computed(() => this.area().top + this.area().height);
 
-  /** Category labels under the plot, thinned to what fits. */
+  /** The names under the plot: as many as fit, each as long as its room. */
   readonly categoryLabels = computed(() => {
     const categories = this.categories();
-    const area = this.area();
-    const fit = Math.max(1, Math.floor(area.width / 64));
-    const every = Math.max(1, Math.ceil(categories.length / fit));
+    const names = categories.map(c => c.short ?? c.label);
+    const longest = Math.max(0, ...names.map(n => n.length)) * LETTER + 10;
+    const every = Math.max(1, Math.ceil(Math.min(Math.max(longest, 36), 96) / this.band()));
+    const letters = Math.max(3, Math.floor((this.band() * every - 8) / LETTER));
     return categories
       .map((c, i) => ({
         trackKey: c.trackKey,
         full: c.label,
-        text: c.label.length > LABEL_CHARS ? c.label.slice(0, LABEL_CHARS - 1) + '…' : c.label,
-        x: bandCenter(i, categories.length, area, this.rtl()),
+        text: names[i].length > letters ? `${names[i].slice(0, letters - 1).trimEnd()}…` : names[i],
+        x: bandCenter(i, categories.length, this.area(), this.rtl()),
         index: i,
       }))
       .filter(l => l.index % every === 0);
   });
 
-  readonly labelY = computed(() => this.area().top + this.area().height + 15);
-
-  readonly zeroY = computed(() => scale(0, this.axis(), this.area().top + this.area().height, this.area().top));
-
-  readonly thresholdY = computed(() => {
-    const threshold = this.threshold();
-    return threshold === null ? null : scale(threshold, this.axis(), this.area().top + this.area().height, this.area().top);
+  /** The limit a value is held against, with its name and number at the end of the line. */
+  readonly limit = computed(() => {
+    const value = this.threshold();
+    if (value === null) return null;
+    return {
+      y: scale(value, this.axis(), this.bottom(), this.area().top),
+      share: (value / this.most()) * 100,
+      text: this.lang.translate('dashboard.chart.limit', { value: this.format(value, this.allBuckets()[0]?.currency) }),
+    };
   });
 
-  readonly bars = computed<(BarRect & { bucket: ChartBucket; color: string; seriesName: string })[]>(() => {
+  /** The largest amount a row can show, which its bar is measured against. */
+  private readonly most = computed(() =>
+    Math.max(...this.allBuckets().map(b => Math.abs(b.value)), Math.abs(this.threshold() ?? 0)) || 1);
+
+  /** A row per bar: always for a funnel, and for bars whose names do not fit side by side. */
+  readonly asRows = computed(() => {
+    const categories = this.categories();
+    if (this.kind() === 'funnel') return true;
+    if (this.kind() !== 'bar' || this.series().length !== 1 || categories.some(c => c.scale)) return false;
+    const longest = Math.max(0, ...categories.map(c => c.label.length));
+    return longest * LETTER + 8 > this.band() && this.allBuckets().every(b => b.value >= 0);
+  });
+
+  readonly rows = computed(() => {
+    const first = this.series().at(0);
+    return (first?.points ?? []).flatMap((bucket, index) => bucket && first ? [{
+      bucket, percent: (Math.abs(bucket.value) / this.most()) * 100, color: this.partColor(first, index),
+    }] : []);
+  });
+
+  readonly bars = computed(() => {
     const series = this.series();
     const values = series.map(s => s.points.map(p => p?.value ?? 0));
-    return barRects(values, this.axis(), this.area(), this.rtl())
-      .map(r => ({ ...r, bucket: series[r.series].points[r.category], color: series[r.series].color, seriesName: series[r.series].name }))
-      .filter((r): r is BarRect & { bucket: ChartBucket; color: string; seriesName: string } => r.bucket !== null);
+    return barRects(values, this.axis(), this.area(), this.rtl()).flatMap(bar => {
+      const bucket = series[bar.series].points[bar.category];
+      if (!bucket) return [];
+      const below = bucket.value < 0;
+      const text = this.labelled() ? this.short(bucket.value) : '';
+      return [{
+        bucket,
+        index: bar.category,
+        trackKey: `${bucket.trackKey}|${bar.series}`,
+        name: series[bar.series].name,
+        color: series.length > 1 ? series[bar.series].color : this.partColor(series[0], bar.category),
+        path: barPath(bar, below),
+        x: bar.x - 1,
+        width: bar.width + 2,
+        text: text.length * LETTER <= this.band() ? text : '',
+        textX: bar.x + bar.width / 2,
+        textY: below ? bar.y + bar.height + 13 : bar.y - 6,
+      }];
+    });
   });
 
   readonly lines = computed(() => {
@@ -198,49 +263,71 @@ export class DashboardChartComponent {
     const axis = this.axis();
     const area = this.area();
     return this.series().map(s => {
-      const present = s.points
-        .map((bucket, index) => ({ bucket, index }))
-        .filter((p): p is { bucket: ChartBucket; index: number } => p.bucket !== null);
-      const placed = present.map(p => ({
-        x: bandCenter(p.index, categories, area, this.rtl()),
-        y: scale(p.bucket.value, axis, area.top + area.height, area.top),
-        bucket: p.bucket,
-      }));
-      return {
-        trackKey: s.trackKey,
-        name: s.name,
-        color: s.color,
-        points: pointsAttr(placed),
-        area: areaAttr(placed, axis, area),
-        marks: placed,
-      };
+      const dots = s.points.flatMap((bucket, index) => bucket ? [{
+        bucket, index,
+        x: bandCenter(index, categories, area, this.rtl()),
+        y: scale(bucket.value, axis, area.top + area.height, area.top),
+      }] : []);
+      return { trackKey: s.trackKey, name: s.name, color: s.color, points: pointsAttr(dots), area: areaAttr(dots, axis, area), dots };
     });
   });
 
-  readonly donutSize = computed(() => Math.max(60, Math.min(this.height(), this.width() / 2) - 8));
+  /** Whether a line shows all its dots, or only the ones at the pointer. */
+  readonly everyDot = computed(() => this.categories().length <= DOTS_UP_TO);
 
-  readonly slices = computed(() => {
-    const first = this.series()[0];
-    if (!first) return [];
-    const size = this.donutSize();
-    const values = first.points.map(p => p?.value ?? 0);
-    const paths = donutPaths(values, size / 2, size / 2, size / 2, size / 2 * 0.6);
-    const total = values.reduce((sum, v) => sum + (v > 0 ? v : 0), 0);
-    return first.points.map((bucket, i) => ({
-      bucket,
-      path: paths[i],
-      color: SLICE_COLORS[i % SLICE_COLORS.length],
-      share: total > 0 && bucket && bucket.value > 0 ? bucket.value / total : 0,
-    })).filter((s): s is { bucket: ChartBucket; path: string | null; color: string; share: number } => s.bucket !== null);
+  /** The value a single line ends on. */
+  readonly ending = computed(() => {
+    const lines = this.lines();
+    const last = lines.length === 1 && lines[0].dots.length > 1 ? lines[0].dots.at(-1) : undefined;
+    return last ? { x: last.x, y: last.y - 10, text: this.short(last.bucket.value) } : null;
   });
 
-  /** Funnel stages: the first series, widths relative to the largest stage. */
-  readonly stages = computed(() => {
-    const first = this.series()[0];
+  /** The place the pointer is on, with every value that stands there. */
+  readonly pointed = computed(() => {
+    const index = this.at();
+    const category = index === null ? undefined : this.categories().at(index);
+    if (index === null || !category) return null;
+    const x = bandCenter(index, this.categories().length, this.area(), this.rtl());
+    return {
+      index, x,
+      label: category.label,
+      band: { x: x - this.band() / 2, width: this.band() },
+      before: x > this.width() / 2,
+      values: this.series().flatMap(s => {
+        const bucket = s.points[index];
+        return bucket ? [{ trackKey: s.trackKey, name: s.name, color: s.color, text: this.format(bucket.value, bucket.currency) }] : [];
+      }),
+    };
+  });
+
+  /** Whether the names of a ring's parts stand beside it rather than below. */
+  readonly beside = computed(() => this.width() >= 280);
+
+  readonly donutSize = computed(() => this.beside()
+    ? Math.max(64, Math.min(this.height(), this.width() * 0.45))
+    : Math.max(64, Math.min(this.height() * 0.55, this.width() * 0.7)));
+
+  readonly slices = computed(() => {
+    const first = this.series().at(0);
     if (!first) return [];
-    const buckets = first.points.filter((p): p is ChartBucket => p !== null);
-    const max = Math.max(1, ...buckets.map(b => Math.abs(b.value)));
-    return buckets.map(b => ({ bucket: b, percent: (Math.abs(b.value) / max) * 100 }));
+    const middle = this.donutSize() / 2;
+    const values = first.points.map(p => p?.value ?? 0);
+    const paths = donutPaths(values, middle, middle, middle, middle * 0.64);
+    const total = values.reduce((sum, v) => sum + Math.max(0, v), 0);
+    return first.points.flatMap((bucket, index) => bucket ? [{
+      bucket, index,
+      path: paths[index],
+      color: this.categories().at(index)?.rest ? REST_COLOR : chartColor(index),
+      share: total > 0 && bucket.value > 0 ? this.part(bucket.value / total) : '',
+    }] : []);
+  });
+
+  /** What the ring says in its middle: the part at the pointer, else the whole. */
+  readonly middle = computed(() => {
+    const part = this.slices().find(s => s.index === this.at());
+    if (part) return { value: part.share, name: part.bucket.label };
+    const total = this.slices().reduce((sum, s) => sum + Math.max(0, s.bucket.value), 0);
+    return { value: this.short(total), name: this.lang.translate('dashboard.chart.total') };
   });
 
   /** The text alternative's one-line summary (also the image's label). */
@@ -252,17 +339,20 @@ export class DashboardChartComponent {
     return this.lang.translate('dashboard.chart.summary', {
       title: this.title(),
       count: buckets.length,
+      n: this.local.number(buckets.length),
       maxLabel: max.label || this.title(),
-      maxValue: this.format(max.value),
+      maxValue: this.format(max.value, max.currency),
       minLabel: min.label || this.title(),
-      minValue: this.format(min.value),
+      minValue: this.format(min.value, min.currency),
     });
   });
 
   /** The table alternative: one row per category, one column per series. */
   readonly tableRows = computed(() => {
     const series = this.series();
-    return this.categories().map((c, i) => ({ category: c, cells: series.map(s => ({ trackKey: s.trackKey, bucket: s.points[i] ?? null })) }));
+    return this.categories().map((c, i) => ({
+      category: c, cells: series.map(s => ({ trackKey: s.trackKey, name: s.name, bucket: s.points[i] ?? null })),
+    }));
   });
 
   readonly legend = computed(() => {
@@ -274,21 +364,16 @@ export class DashboardChartComponent {
   /** Whether ECharts draws this kind. */
   readonly drawnByLibrary = computed(() => isEChartKind(this.kind()));
 
-  /** The series this kind needs and does not have, when that is the problem. */
-  readonly missingSeries = computed(() => {
-    const kind = this.kind();
-    return isEChartKind(kind) ? Math.max(0, CHART_REGISTRY[kind].minSeries - this.series().length) : 0;
-  });
-
   readonly option = computed<ChartOption | null>(() => {
     const kind = this.kind();
-    if (!isEChartKind(kind) || this.missingSeries() > 0) return null;
+    // A kind that needs more series than there are says so instead of drawing half.
+    if (!isEChartKind(kind) || CHART_REGISTRY[kind].minSeries > this.series().length) return null;
     return CHART_REGISTRY[kind].option({
       categories: this.categories(),
       series: this.series(),
       threshold: this.threshold(),
       rtl: this.rtl(),
-      // The SVG inherits the theme's text colour, so a theme switch needs no redraw.
+      // The SVG inherits the text colour of the page.
       textColor: 'currentColor',
       locale: this.lang.intlLocale(),
       labels: {
@@ -296,15 +381,25 @@ export class DashboardChartComponent {
         mean: this.lang.translate('dashboard.chart.mean'),
         upperLimit: this.lang.translate('dashboard.chart.upperLimit'),
         lowerLimit: this.lang.translate('dashboard.chart.lowerLimit'),
+        limit: this.limit()?.text ?? '',
       },
-      format: value => this.format(value),
-      compact: value => this.compact(value),
+      format: (value, currency) => this.format(value, currency),
+      compact: value => this.short(value),
     });
   });
 
   toggleTable(): void {
     this.showTable.update(v => !v);
-    this.hover.set(null);
+    this.at.set(null);
+  }
+
+  /** The category nearest to the pointer. */
+  point(event: PointerEvent): void {
+    const count = this.categories().length;
+    if (!count) return;
+    const x = event.clientX - (event.currentTarget as Element).getBoundingClientRect().left;
+    const slot = Math.min(count - 1, Math.max(0, Math.floor((x - this.area().left) / this.band())));
+    this.at.set(this.rtl() ? count - 1 - slot : slot);
   }
 
   activate(bucket: ChartBucket, event?: Event): void {
@@ -312,29 +407,35 @@ export class DashboardChartComponent {
     if (this.interactive()) this.selected.emit(bucket);
   }
 
-  showHover(bucket: ChartBucket, series: string, x: number, y: number): void {
-    this.hover.set({ bucket, series, x, y });
-  }
-
-  clearHover(): void {
-    this.hover.set(null);
-  }
-
   markLabel(bucket: ChartBucket, seriesName: string): string {
     const name = [bucket.label, seriesName].filter(Boolean).join(' · ');
-    return `${name}: ${this.format(bucket.value)}`;
+    return `${name}: ${this.format(bucket.value, bucket.currency)}`;
   }
 
-  percent(share: number): string {
-    return share.toLocaleString(this.lang.intlLocale(), { style: 'percent', maximumFractionDigits: 1 });
-  }
-
-  format(value: number | null | undefined): string {
+  /** A value in full, with its currency when it is an amount. */
+  format(value: number | null | undefined, currency?: string | null): string {
     if (value === null || value === undefined) return '—';
-    return value.toLocaleString(this.lang.intlLocale(), { maximumFractionDigits: 2 });
+    if (this.unit()) return this.measured(value);
+    return currency ? this.local.money(value, currency) : this.local.number(value);
   }
 
-  private compact(value: number): string {
-    return value.toLocaleString(this.lang.intlLocale(), { notation: 'compact', maximumFractionDigits: 1 });
+  /** A value on an axis or a bar: 1,284, and 12.9K once the chart goes that far. */
+  private short(value: number): string {
+    if (this.unit()) return this.measured(value);
+    return this.large() ? this.local.compact(value) : this.local.number(value);
+  }
+
+  private measured(value: number): string {
+    return this.local.number(value, { style: 'unit', unit: this.unit() ?? undefined, unitDisplay: 'short', maximumFractionDigits: 1 });
+  }
+
+  /** How much of the whole a part is. */
+  private part(share: number): string {
+    return this.local.percent(share, share < 0.01 ? 1 : 0);
+  }
+
+  /** The bars of one series share its colour; what is left over is grey. */
+  private partColor(series: ChartSeries, index: number): string {
+    return this.categories().at(index)?.rest ? REST_COLOR : series.color;
   }
 }

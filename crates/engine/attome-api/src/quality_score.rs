@@ -754,7 +754,7 @@ async fn dispatch_score_alert(
     );
     let body = format!(
         "The {} dimension for entity '{}' scored {:.0}% ({} failing of {} sampled), at or below \
-         the {:.0}% alert threshold. Review at /admin/data/quality.",
+         the {:.0}% alert threshold.",
         alert.dimension,
         entity_name,
         alert.score,
@@ -774,7 +774,7 @@ async fn dispatch_score_alert(
             subject: Some(subject.clone()),
             body_html: None,
             body_text: Some(body.clone()),
-            route: Some("/admin/data/quality".to_string()),
+            route: Some("/xrm/admin/data/quality".to_string()),
             variables: HashMap::new(),
             priority: "high".to_string(),
             escalate_after_minutes: None,

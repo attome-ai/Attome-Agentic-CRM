@@ -1,136 +1,74 @@
-<div class="xrm-layout">
+<div class="frame">
+  @if (!screen.phone()) { <xrm-shell-sidebar /> }
 
-  <xrm-shell-sidebar
-    [items]="filteredSidebarItems()"
-    [loading]="sidebarLoading()"
-    [error]="sidebarError()" />
-
-  <div class="xrm-body">
-
-    <!-- Header matching attome-root layout -->
-    <header class="xrm-header">
-      <div class="xrm-nav">
-
-        <!-- Left: record search (U13 — brand is in the sidebar) -->
-        <div class="header-left">
-          <xrm-omni-search class="header-search"
-            [placeholder]="'shell.searchRecords' | translate"
-            [label]="'shell.searchRecordsLabel' | translate"
-            (selected)="openSearchHit($event)" />
-        </div>
-
-        <!-- Right: search · notifications · profile -->
-        <div class="header-right">
-
-          <!-- Quick search trigger -->
-          <button class="qs-trigger" (click)="toggleQuickSearch()"
-                  [title]="'shell.quickSearch' | translate" [attr.aria-label]="'shell.quickSearch' | translate">
-            <i class="las la-search"></i>
-            <span>{{ 'shell.search' | translate }}</span>
-            <kbd>⇧⇧</kbd>
-          </button>
-
-          <!-- AA14-T6: the header's tools load once the first screen is up; the
-               placeholder keeps their room so nothing moves when they arrive.
-               The copilot launcher stays eager: the shell queries it by class. -->
+  <div class="body">
+    <header class="xrm-nav">
+      @if (screen.phone()) {
+        <strong class="place">{{ place() }}</strong>
+        <button type="button" class="icon-btn" data-testid="search-open" [attr.aria-label]="'shell.search' | translate" (click)="search.openPalette()">
+          <i class="las la-search" aria-hidden="true"></i>
+        </button>
+      } @else {
+        <button type="button" class="search-open" data-testid="search-open" [attr.aria-keyshortcuts]="'Control+K'" (click)="search.openPalette()">
+          <i class="las la-search" aria-hidden="true"></i><span>{{ 'shell.searchHint' | translate }}</span><kbd dir="ltr">{{ searchKeys }}</kbd>
+        </button>
+        <span class="space"></span>
+        <!-- B18-T10: a device that works offline says how its sync stands. -->
+        @defer (when toolsReady()) { <xrm-sync-status /> }
+        @if (menu.inAdministration()) {
+          <!-- Solution 7 (D-785) and T5-T7: what a builder's changes go into. -->
           @defer (when toolsReady()) {
-          <!-- Solution 7 (D-785): dev-only, admin-only open-changeset picker -->
-          <xrm-changeset-indicator data-advanced />
-          <!-- T5-T7: admin-only Develop workspace picker -->
-          <xrm-workspace-picker data-advanced />
+            <xrm-changeset-indicator data-advanced />
+            <xrm-workspace-picker data-advanced />
           }
-          @defer (when toolsReady()) { <xrm-sync-status /> }
-          @defer (when toolsReady()) { <xrm-app-switcher (appChanged)="onAppChanged($event)" /> }
-          <xrm-copilot-launcher />
-          @defer (when toolsReady()) {
+        }
+        <xrm-create-menu />
+      }
+      <!-- The copilot stays in one place at every width, so its conversation survives a turned screen. -->
+      <xrm-copilot-launcher />
+      @defer (when toolsReady()) {
+        @if (!screen.phone()) {
           <xrm-softphone-launcher />
-          <xrm-favourites />
           <attome-notification-bell />
-          <xrm-profile-menu />
-          } @placeholder {
-          <span class="header-tools-placeholder" aria-hidden="true"></span>
-          }
-
-        </div>
-      </div>
+          <xrm-help-menu (shortcuts)="shortcutsOpen.set(true)" />
+        }
+        <xrm-profile-menu />
+      } @placeholder {
+        <span class="tools-room" aria-hidden="true"></span>
+      }
     </header>
 
     <!-- B22-T1: the page scrolls here, so a keyboard user must be able to focus it. -->
     <main class="xrm-main" tabindex="0">
-      <!-- AB5-T9: what is down or slow, and read-only mode. -->
-      <xrm-impersonation-banner />
-      <!-- T5-T7: while inside a Develop workspace. -->
-      <xrm-workspace-banner />
-      <xrm-status-banner />
-      <!-- B18-T14: an offline change the sync could not apply. -->
-      @defer (when toolsReady()) { <xrm-offline-problems /> }
-      <!-- X12-T3: until the deployment has a country, a way to the first-run wizard. -->
-      @defer (when toolsReady()) { <xrm-first-run-prompt /> }
+      <div class="banners">
+        <xrm-impersonation-banner />
+        <!-- T5-T7: while inside a Develop workspace. -->
+        <xrm-workspace-banner />
+        <!-- AB5-T9: what is down or slow, and read-only mode. -->
+        <xrm-status-banner />
+        @defer (when toolsReady()) {
+          <!-- B18-T14: an offline change the sync could not apply. -->
+          <xrm-offline-problems />
+          <!-- X12-T3: until the deployment has a country, a way to the first-run wizard. -->
+          <xrm-first-run-prompt />
+        }
+      </div>
       <!-- B14-T1: the running guided tour. -->
       @defer (when toolsReady()) { <xrm-tour-overlay /> }
       <!-- Q8-T9: a minute's warning before an idle sign-out. -->
       <base-idle-warning />
       <router-outlet />
     </main>
+
+    @if (screen.phone()) { <xrm-bottom-bar /> }
   </div>
-
-  <!-- ── Quick search overlay ─────────────────────────────────── -->
-  @if (quickSearchOpen()) {
-    <div class="qs-overlay" tabindex="-1"
-         (click)="closeQuickSearch()" (keydown)="onQuickSearchBackdropKeydown($event)">
-      <div class="qs-container" tabindex="-1"
-           (click)="$event.stopPropagation()" (keydown)="onQuickSearchKeydown($event)">
-        <div class="qs-input-wrap">
-          <i class="las la-search qs-icon"></i>
-          <input class="qs-input" type="text" [placeholder]="'shell.palettePlaceholder' | translate"
-                 [ngModel]="qsQuery()"
-                 (ngModelChange)="qsQuery.set($event); qsActive.set(0)" />
-          @defer (on immediate) { <xrm-scan-find (done)="closeQuickSearch()" /> }
-          <button type="button" class="qs-esc" (click)="closeQuickSearch()">{{ 'shellPages.esc' | translate }}</button>
-        </div>
-        <ul class="qs-results" role="listbox">
-          @for (item of qsResults(); track item.id; let i = $index) {
-            <li class="qs-item" role="option" tabindex="0" [class.qs-active]="qsActive() === i"
-                [attr.aria-selected]="qsActive() === i"
-                (mouseenter)="qsActive.set(i)"
-                (focus)="qsActive.set(i)"
-                (click)="navigateTo(item)"
-                (keydown.space)="navigateTo(item); $event.preventDefault(); $event.stopPropagation()">
-              <i [class]="item.icon + ' qs-item-icon'"></i>
-              <div class="qs-item-body">
-                <span class="qs-item-name">{{ item.name }}</span>
-                <span class="qs-item-logical">{{ item.sub }}</span>
-              </div>
-              <i class="las la-arrow-right qs-arrow"></i>
-            </li>
-          }
-          @if (qsQuery().trim() && qsResults().length === 0) {
-            <li class="qs-empty">{{ 'shell.paletteEmpty' | translate }}</li>
-          }
-          @if (!qsQuery().trim() && qsResults().length === 0) {
-            <li class="qs-empty">{{ 'shell.paletteHint' | translate }}</li>
-          }
-        </ul>
-      </div>
-    </div>
-  }
-
-  @if (shortcutsOpen()) {
-    <div class="sc-overlay" tabindex="-1"
-         (click)="shortcutsOpen.set(false)" (keydown.escape)="shortcutsOpen.set(false)">
-      <div class="sc-panel" role="dialog" aria-modal="true" tabindex="-1" [attr.aria-label]="'shell.shortcutsTitle' | translate"
-           (click)="$event.stopPropagation()" (keydown)="$event.stopPropagation()" data-shortcuts>
-        <h2>{{ 'shell.shortcutsTitle' | translate }}</h2>
-        <dl>
-          @for (s of shortcutRegistry.shortcuts(); track s.keys + s.labelKey) {
-            <div class="sc-row">
-              <dt><kbd dir="ltr">{{ s.keys }}</kbd></dt>
-              <dd>{{ s.labelKey | translate }}</dd>
-            </div>
-          }
-        </dl>
-      </div>
-    </div>
-  }
-
 </div>
+
+<xrm-command-palette (asked)="ask($event)" />
+<base-modal [open]="shortcutsOpen()" [heading]="'shell.shortcutsTitle' | translate" testId="shortcuts" (closed)="shortcutsOpen.set(false)">
+  <dl class="keys">
+    @for (shortcut of shortcutRegistry.shortcuts(); track shortcut.keys + shortcut.labelKey) {
+      <div><dt><kbd dir="ltr">{{ shortcut.keys }}</kbd></dt><dd>{{ shortcut.labelKey | translate }}</dd></div>
+    }
+  </dl>
+</base-modal>

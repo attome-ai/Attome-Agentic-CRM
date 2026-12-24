@@ -1,5 +1,5 @@
 .consent-error {
-  color: var(--xf-danger, #d32f2f);
+  color: var(--color-danger);
   margin: 0 0 0.75rem;
 }
 
@@ -13,7 +13,7 @@
 .consent-status-table td {
   text-align: start;
   padding: 0.5rem 0.75rem;
-  border-bottom: 1px solid var(--xf-border, #e0e0e0);
+  border-bottom: 1px solid var(--color-border);
   vertical-align: middle;
 }
 
@@ -24,38 +24,38 @@
 .consent-desc {
   display: block;
   font-size: 0.85em;
-  color: var(--xf-muted, #666);
+  color: var(--color-text-secondary);
 }
 
 .consent-badge {
   display: inline-block;
   padding: 0.15rem 0.55rem;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   font-size: 0.8em;
   font-weight: 600;
   text-transform: capitalize;
-  background: var(--xf-badge-bg, #eee);
-  color: var(--xf-badge-fg, #333);
+  background: var(--color-line);
+  color: var(--color-text-primary);
 }
 
 .consent-badge-granted {
-  background: #e3f6e6;
-  color: #1e7d34;
+  background: var(--color-success-soft);
+  color: var(--color-success);
 }
 
 .consent-badge-withdrawn {
-  background: #fdecea;
-  color: #b3261e;
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
 }
 
 .consent-badge-expired {
-  background: #fff4e0;
-  color: #8a5b00;
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
 }
 
 .consent-badge-none {
-  background: #eee;
-  color: #666;
+  background: var(--color-line);
+  color: var(--color-text-secondary);
 }
 
 .consent-actions {

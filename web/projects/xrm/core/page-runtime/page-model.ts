@@ -1,16 +1,35 @@
 import type { ConditionTree } from '@attome/xrm';
+import type { QueryFilter } from '@attome/xrm/core/query/data';
+
+export type PageType = 'app_home' | 'workspace' | 'custom' | 'record' | 'portal';
+
+/** The page a web portal opens with. */
+export const PORTAL_HOME = 'portal-home';
+/** The places a web portal has of its own, by their address, and what each is called. */
+export const PORTAL_PLACES: Readonly<Record<string, string>> = { shop: 'shop.title', community: 'portalCommunity.title' };
+/** Addresses in a web portal that no page can take. */
+export const PORTAL_PATHS: ReadonlySet<string> = new Set([
+  'login', 'forgot-password', 'reset-password', 'accept-invitation', 'verify-signup', 'verify-email', 'two-step',
+  'profile', 'consent', 'privacy', ...Object.keys(PORTAL_PLACES),
+]);
 
 /** The page kind's document (`attome_model::kinds::page`, T2-T1). */
 export interface PageDoc {
   id?: string;
   name?: string;
-  page_type: 'app_home' | 'workspace' | 'custom' | 'record' | 'portal';
-  /** D1-T2: this record page is its entity's record page. */
+  page_type: PageType;
+  /** D1-T2: this record page is its record type's own. */
   default?: boolean;
+  /** The record type of a record page, by id. */
   entity?: string;
+  /** Who it is for: a web portal's visitors, its signed-in users, or staff. */
+  audience?: 'public' | 'portal' | 'internal';
   title_en?: string;
   title_ar?: string;
   description_en?: string;
+  description_ar?: string;
+  seo_title?: string;
+  seo_description?: string;
   root: PageNode;
 }
 
@@ -18,24 +37,24 @@ export type PageNodeType =
   | 'container' | 'tabs' | 'text' | 'list' | 'form' | 'chart' | 'kanban' | 'map' | 'timeline'
   | 'metric' | 'button' | 'custom';
 
-/** D1-T2: a condition an entity binding's rows meet. */
+/** A condition the records of a part meet, with the operators of a list's own filters. */
 export interface PageCondition {
   field: string;
-  op: 'eq' | 'in';
-  value: string | number | boolean | string[];
+  op: string;
+  value?: string | number | boolean | string[];
 }
 
-/** A binding is one of a view, a stored query, an entity, or a record. */
+/** What a part shows: a view, a stored query, the records of a type, or one record. */
 export interface PageBinding {
   view?: string;
   query?: string;
-  /** D1-T2: an entity's records, by logical name. */
+  /** D1-T2: the records of a type, by its name in the API. */
   entity?: string;
-  /** D1-T2: a lookup field of the listed rows that must name the page's record. */
+  /** D1-T2: a lookup field of the listed records that must name the page's record. */
   related_by?: string;
-  /** D1-T2: conditions on an entity binding's rows. */
+  /** D1-T2: conditions on the records of a type. */
   where?: PageCondition[];
-  /** `current` (the page's record), or the lookup attribute of it to follow. */
+  /** `current` (the page's record), or the lookup field of it to follow, by id. */
   record?: string;
 }
 
@@ -45,7 +64,7 @@ export interface PageEvent {
   target: string;
 }
 
-/** T2-T2: when a component shows. Every part given must hold. */
+/** T2-T2: when a part shows. Everything given must hold. */
 export interface PageVisibility {
   /** Shown only to holders of one of these roles (by name). */
   roles?: string[];
@@ -55,10 +74,26 @@ export interface PageVisibility {
   when?: ConditionTree;
 }
 
+/** What the parts of a page can be told besides their data. A custom part takes what its component asks for. */
+export interface PageProps extends Record<string, unknown> {
+  visible?: PageVisibility;
+  /** A section's parts stand side by side. */
+  layout?: 'row' | 'column';
+  /** The columns of a list, the fields of a record's details, or the figures of a chart; the usual ones when absent. */
+  fields?: string[];
+  /** How many rows a list shows at once. */
+  rows?: number;
+  chart?: 'bar' | 'line' | 'area' | 'donut';
+  /** The date a timeline goes by. */
+  date?: string;
+  /** A button that is the page's main one. */
+  primary?: boolean;
+}
+
 export interface PageNode {
   id: string;
   type: PageNodeType;
-  props?: Record<string, unknown> & { visible?: PageVisibility };
+  props?: PageProps;
   binding?: PageBinding;
   events?: PageEvent[];
   children?: PageNode[];
@@ -69,9 +104,8 @@ export type Device = 'phone' | 'tablet' | 'desktop';
 
 /** The screen size class for a viewport width in CSS pixels. Pure. */
 export function deviceOf(width: number): Device {
-  if (width < 640) return 'phone';
-  if (width < 1024) return 'tablet';
-  return 'desktop';
+  if (width <= 720) return 'phone';
+  return width < 1024 ? 'tablet' : 'desktop';
 }
 
 /** What visibility is decided against. */
@@ -86,7 +120,7 @@ export interface VisibilityContext {
  * Whether `node` shows. A role list needs one of the caller's roles; a
  * device list needs the current size; a condition needs to hold on the
  * record, and a condition that cannot be decided (no record yet) hides the
- * node rather than showing something it should not. Pure.
+ * part rather than showing something it should not. Pure.
  */
 export function isVisible(node: PageNode, ctx: VisibilityContext): boolean {
   const v = node.props?.visible;
@@ -101,23 +135,26 @@ export function isVisible(node: PageNode, ctx: VisibilityContext): boolean {
 export function textProp(props: Record<string, unknown> | undefined, key: string, arabic: boolean): string {
   const en = props?.[`${key}_en`];
   const ar = props?.[`${key}_ar`];
-  const pick = arabic ? (ar ?? en) : (en ?? ar);
+  const pick = arabic ? (ar || en) : (en || ar);
   return typeof pick === 'string' ? pick : '';
 }
 
-/** A navigate target with `{id}` filled from the selected row or the page's record. Pure. */
+/** A navigate target with `{id}` filled from the selected row or the page's record; `null` for one that leads outside. Pure. */
 export function fillTarget(target: string, id: string | null): string | null {
-  if (!target.startsWith('/') || target.startsWith('//') || target.includes(':')) return null;
+  if (!staysInside(target)) return null;
   if (target.includes('{id}')) return id ? target.replace(/\{id\}/g, encodeURIComponent(id)) : null;
   return target;
 }
 
-/** Label and value pairs for a chart or metric from tabular rows: the first text column and the first numeric one. Pure. */
-export function seriesOf(rows: readonly Record<string, unknown>[]): { label: string; value: number }[] {
-  if (rows.length === 0) return [];
-  const keys = Object.keys(rows[0]).filter(k => k !== 'id');
-  const numeric = keys.find(k => rows.every(r => r[k] === null || r[k] === undefined || typeof r[k] === 'number' || (typeof r[k] === 'string' && r[k] !== '' && !isNaN(Number(r[k])))));
-  const label = keys.find(k => k !== numeric) ?? numeric;
-  if (!numeric || !label) return [];
-  return rows.map(r => ({ label: String(r[label] ?? ''), value: Number(r[numeric] ?? 0) }));
+/** Whether an address leads to a page of this app. Pure. */
+export function staysInside(target: string): boolean {
+  return target.startsWith('/') && !target.startsWith('//') && !target.includes(':') && !target.includes('\\');
+}
+
+/** D1-T2: what narrows the records a part shows. The server takes every value as text, a yes or no too. Pure. */
+export function bindingFilters(binding: PageBinding, recordId: string | null): QueryFilter[] {
+  const related = binding.related_by && recordId ? [{ field: binding.related_by, op: 'eq', value: recordId }] : [];
+  const own = (binding.where ?? []).map(({ field, op, value }) =>
+    value === undefined ? { field, op } : { field, op, value: Array.isArray(value) ? value : String(value) });
+  return [...related, ...own];
 }

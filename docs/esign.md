@@ -2,9 +2,10 @@
 
 An envelope carries up to ten documents and up to twenty signers, each with a
 role and a signing order. The owner sends it (`POST /api/v1/esign/envelopes`,
-then `…/{id}/send`); each signer gets a personal link, reads the envelope,
+then `…/{id}/send`); each signer gets a personal link, reads the documents,
 asks for a six-digit code by email and signs with the code and their typed
-name, or declines. Every step is an event chained by hash, so a changed or
+name, or declines. The page behind the link downloads each document as it was
+sent; its links last 15 minutes and are made anew each time the page opens. Every step is an event chained by hash, so a changed or
 removed event shows. When the last signer signs, the envelope is completed and
 keeps its completion certificate: the documents with their SHA-256 as sent,
 each signer with when, from which address and how they were checked, the

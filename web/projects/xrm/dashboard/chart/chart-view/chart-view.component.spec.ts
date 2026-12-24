@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LangService } from '@attome/base';
 import { AvailableView, QueryService } from '@attome/xrm/core/query/data';
+import { pageProviders } from '../../../testing/page-providers';
 import { CHART_VIEW_MAX_ROWS, CHART_VIEW_PAGE_SIZE, ChartViewComponent } from './chart-view.component';
 import { ECHART_LOADER, type EChartInit } from '../registry/echart-surface.component';
 
@@ -44,12 +44,9 @@ describe('ChartViewComponent', () => {
     TestBed.configureTestingModule({
       imports: [ChartViewComponent],
       providers: [
+        ...pageProviders({}),
         { provide: QueryService, useValue: { execute } },
         { provide: ECHART_LOADER, useValue: () => Promise.resolve(fakeEcharts) },
-        {
-          provide: LangService,
-          useValue: { translate: (key: string) => key, intlLocale: () => 'en-US', isRtl: () => false },
-        },
       ],
     });
   });
@@ -100,7 +97,7 @@ describe('ChartViewComponent', () => {
     execute.mockReturnValue(throwError(() => ({ message: 'nope' })));
     const fixture = render(view(CONFIGURED));
 
-    expect(fixture.componentInstance.error()).toBe('nope');
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('nope');
+    expect(fixture.componentInstance.error()).toBe('words for the error');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('words for the error');
   });
 });

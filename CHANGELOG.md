@@ -8,6 +8,26 @@ that makes it; the release gate's contract step refuses a release that breaks th
 ## [Unreleased]
 
 ### Breaking
+- Pages people work on no longer stand under Administration, and the old addresses are gone. The same
+  address without `admin/` now opens `/xrm/service/…` (new request, dispatch, workspace, catalogue, triage,
+  queues, on call, handoffs), `/xrm/project/…` (booking, timesheets), `/xrm/resources/capacity`,
+  `/xrm/calls/:id`, `/xrm/sales/{org-chart,committee-map,dialer}/:id`, `/xrm/contract/compare/:id`,
+  `/xrm/revrec/changes/:id` and `/xrm/device`. Also moved: an approval request to
+  `/xrm/my-work/approvals/:id`, a person's own access to `/xrm/me/access`, their two-step sign-in to
+  `/xrm/me/security`, a custom page to `/xrm/pages/:id`, a role's form to `/xrm/entity/role/form`. A
+  portal's shop and community are places in the portal: `/p/{portal}/shop` and `/p/{portal}/community` (were
+  `/shop/{portal}` and `/community/{portal}`). The project console is part of the project's own page.
+- `/xrm/dashboard/page/editor` and `PageEditorComponent` are gone: a dashboard has one designer,
+  `/xrm/dashboard/{id}/design` (`?page=` opens a page).
+- `@attome/xrm` exports that are gone because nothing stood behind them any more or one shared part took
+  their place: `ListBase` with the entry `core/generic/base`, `RelationshipGridComponent` with its entry,
+  `PolymorphicLookupComponent`, `BulkTagComponent`, `RecordTypePickerComponent`,
+  `RecordAccessActionsComponent`, `TagsPanelComponent`, `MyApprovalsPageComponent` (now
+  `@attome/xrm/shell/my-work`), `MetricListComponent`, `MetricScorecardComponent`,
+  `TargetSpreadDialogComponent`, `ProjectDetailPageComponent`, `ProjectListComponent`,
+  `WorkflowDefinitionListComponent`, `LeadBulkComponent`, `OmniSearchComponent`, `AppMenuComponent`,
+  `ModelTestsPreviewComponent`, `PortalPageComponent` and `SidebarPreferencesService`. The mention parts
+  moved from `@attome/base` to the new entry `@attome/base/ui`.
 - Configuration has one way in, the changeset engine; the bundle apply path is gone. Removed: `POST /api/v1/admin/metadata/import`, `/api/v1/admin/metadata/bundles*` (ledger, rollback) and the Bundles screen, `attome config diff|rollback`, and `attome promote`'s two-step bundle and draft import. Use `POST /api/v1/admin/metadata/changesets/from-configuration`, `/changesets/apply` and `/changesets/undo`, or `attome promote`, `attome promote undo` and `attome config push`. Packages install through `POST /api/v1/admin/packages/install`; `packages/{id}/uninstall` takes a `backup_ref`. `ChangeKind` `bundle` is now `changeset`.
 - On the production profile a changeset apply names a backup the server knows (`POST /api/v1/admin/metadata/backups`): `backup_ref` is its id, and it is checked, not only present. Blocking customer tests always run there, and a plan is refused once the configuration changed after it.
 - `platform-bundles/` is gone: `changesets/platform/*.json` is the one place the platform's own metadata is written.
@@ -39,6 +59,33 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `attome_metric.certify`.
 
 ### Added
+- Shared parts for every page in the new entry `@attome/base/ui`: page header, message for loading, empty,
+  failed and denied, data table, pager, menu, dialog, side panel, choice box with search, month, status. One
+  stylesheet carries the look; a page no longer brings its own buttons, tables and colours. Everything works
+  in light and dark, in Arabic from right to left, and on a phone.
+- The dashboard designer sets up every kind of widget, with the real numbers in it while it is designed:
+  `POST /api/v1/attome-dashboard/{id}/widgets/preview` runs a widget that is not saved yet, for whoever may
+  change the dashboard. See `docs/dashboard-designer.md`.
+- A chart's conditions take `neq`, `starts_with`, `ends_with` and `is_not_null`, and `@me`, `@my_team`,
+  `@my_unit`, `@today`, `@this_month`, `@last_n_days(n)` and `@next_n_days(n)`, as a list's do.
+- People sign in to a web portal with the portal's own sign-in providers, and the emails it sends (new
+  password, invitation, confirm the address) lead to pages of the portal.
+- A page published as `public` opens without signing in, also in a portal, and its editor says which parts a
+  visitor will not see.
+- Pages for links we send: an external review of a contract (`/contract-review/:token`), a legal hold notice
+  to the person it is addressed to (`/xrm/legal-holds/:id`, `GET /api/v1/legal-holds/{id}`), and the page
+  people come back to after paying (`/pay/:token/return`).
+- `GET /api/v1/booking/manage/{token}/times` lists the free times of the person a meeting is with, so
+  "choose another time" no longer offers the times of the whole team.
+- Lists of the forms and of the custom pages (`/xrm/admin/forms`, `/xrm/admin/pages`), and what stands in
+  the way of publishing on the page of every definition.
+- The votes on an idea and on a reply are added up, and a discussion counts its replies (community pack
+  1.3.0). A portal role needs to read the new fields `forum_idea.votes`, `forum_post.votes` and
+  `forum_thread.replies` to show them.
+- Emails for campaigns and journeys have a list (**Marketing > Email designs**) that says which could be sent
+  as they are, five ready designs to start from, and a designer that draws the email as its reader gets it,
+  puts in the reader's values by name and lists what is left to do before it can be sent. A button block takes
+  `"plain": true`: an underlined link, for example the one to unsubscribe. See `docs/marketing-journeys.md`.
 - Arabic for what the product ships with: lists, queries, rules, state models, limits, menu entries and about 600 choice values (`GET /api/v1/schema/{entity}?locale=ar-SA` now returns `options.option_labels` for them). A name or label someone wrote always wins.
 - An applied changeset can be undone: `attome promote undo`, `POST /api/v1/admin/metadata/changesets/undo` and `GET .../changesets/undo/{changeset_id}`. Every apply keeps what it replaced (migration 0420); the undo is a changeset of its own that returns each object member by member, puts back record values that data steps, type changes and field deletes replaced where nobody edited them since, and names what was changed again, what holds data and what stays. Plans show `undo_leaves` for the operations that cannot be taken back whole.
 - A promotion carries forms, pages, flows, workflows, case definitions, data domains, permission sets and role bulk fields, backs up a production target first, and checks the target after the apply (ready, nothing left to change, changed entities readable, customer tests). `docs/promotion.md`.
@@ -1000,6 +1047,23 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- Names instead of ids, code names and technical messages on every page that was rewritten: people, records,
+  record types, fields, choices, states and what the server answers.
+- Dashboards: a hidden page was shown to everybody; most page settings had no effect; a dashboard changed
+  after it was published still said "published"; an approved one could not be changed any more
+  (`start-revision` now takes it back to a draft too); a text had one language only.
+- The guest store of a portal opened for nobody; an order named no product; the fee for paying on delivery
+  was not said before ordering; there was no place for a discount code; a basket changed after the code was
+  sent ordered the old basket.
+- Web portals signed people out after ten minutes, showed the oldest entries first, and did not lead back to
+  the page someone wanted to open.
+- Emailed links: coming back after paying said that the link no longer works; somebody asked to sign could
+  not open the document; a failed sign-in with a provider led to a blank page; the link to one's preferences
+  showed only a code.
+- Bookings: emails gave the time in UTC and in English only; only the first 200 times could be booked; times
+  began at odd minutes.
+- A page that could not be loaded because the server did not answer said "Page not found". Customers with an
+  Arabic browser saw English first.
 - `attome init --pack` also installs the packs that pack needs, in the right order, and names them;
   before, the first start stopped at the first missing one. The sales and field-service packs install
   again, and a command that stops on an internal error prints the reason.

@@ -1,5 +1,8 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, input, signal } from '@angular/core';
-import { ApiError, LocalDatePipe, SdkService, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { AgoPipe, ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
+import { StatusComponent } from '@attome/base/ui';
+import { entityFormRoute } from '@attome/xrm/core/entity/data';
 
 /** `attome_service::oncall::pages::OnCallPage`. */
 export interface OnCallPage {
@@ -11,77 +14,77 @@ export interface OnCallPage {
 }
 
 /**
- * H7-T2: the caller's own pages, newest first; an open page has an
- * Acknowledge button. A page link from a notification
- * (`/xrm/service/oncall?page=<id>`) is highlighted. Logical CSS only.
+ * H7-T2: the alerts that called me, the newest first; one nobody answered yet
+ * has a button to say "I'm on it". The one a notification opened
+ * (`/xrm/service/oncall?page=<id>`) is marked. Without an alert there is
+ * nothing here.
  */
 @Component({
   selector: 'xrm-oncall-pages',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, TranslatePipe],
-  styles: [`
-    :host { display: block; }
-    .op-list { display: flex; flex-direction: column; gap: 0.5rem; padding-inline-start: 0; list-style: none; }
-    .op-item { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline;
-               padding: 0.5rem 0.75rem; border: 1px solid var(--color-border); border-radius: 0.5rem; }
-    .op-focus { border-color: var(--color-primary); }
-    .op-open { color: var(--color-danger); font-weight: 600; }
-    .op-muted { color: var(--color-text-secondary); font-size: 0.8125rem; }
-  `],
+  imports: [AgoPipe, RouterLink, StatusComponent, TranslatePipe],
   template: `
-    <section [attr.aria-label]="'oncallCalendar.pages.title' | translate">
-      <h3>{{ 'oncallCalendar.pages.title' | translate }}</h3>
-      @if (error(); as message) { <p class="op-open" role="alert">{{ message }}</p> }
-      @if (pages().length === 0) {
-        <p class="op-muted">{{ 'oncallCalendar.pages.none' | translate }}</p>
-      } @else {
-        <ul class="op-list" data-testid="op-list">
+    @if (error(); as message) {
+      <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+    }
+    @if (pages().length) {
+      <section class="card" aria-labelledby="oncall-pages">
+        <h2 id="oncall-pages">{{ 'oncallCalendar.pages.title' | translate }} @if (open(); as count) { <span class="count">{{ count }}</span> }</h2>
+        <ul class="row-list" data-testid="op-list">
           @for (p of pages(); track p.id) {
-            <li class="op-item" [class.op-focus]="p.id === focus()">
-              <span dir="auto">{{ p.subject }}</span>
-              <span class="op-muted">{{ p.paged_at | localDate }}</span>
+            <li [attr.data-page]="p.id" [attr.aria-current]="p.id === focus() ? 'true' : null" [class.oncall-opened]="p.id === focus()">
+              <div class="row-text">
+                <a class="cell-link" dir="auto" [routerLink]="ticket" [queryParams]="{ id: p.ticket_id }">{{ p.subject }}</a>
+                <span class="row-note">{{ p.paged_at | ago }}</span>
+              </div>
               @if (p.acknowledged_at) {
-                <span class="op-muted">{{ 'oncallCalendar.pages.acknowledged' | translate }}</span>
+                <base-status tone="good" [label]="'oncallCalendar.pages.acknowledged' | translate" />
               } @else {
-                <span class="op-open">{{ 'oncallCalendar.pages.open' | translate }}</span>
-                <button type="button" [disabled]="busy()" (click)="acknowledge(p)">
-                  {{ 'oncallCalendar.pages.acknowledge' | translate }}
-                </button>
+                <base-status tone="danger" [label]="'oncallCalendar.pages.open' | translate" />
+                <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="acknowledge(p)">{{ 'oncallCalendar.pages.acknowledge' | translate }}</button>
               }
             </li>
           }
         </ul>
-      }
-    </section>
+      </section>
+    }
+  `,
+  styles: `
+    :host { display: contents; }
+    .row-list { margin: 0 -1rem -1rem; }
+    .oncall-opened { background: var(--color-accent-soft); }
   `,
 })
-export class OncallPagesComponent implements OnInit {
+export class OncallPagesComponent {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
 
-  /** The page a notification opened, if any. */
+  /** The alert a notification opened, if any. */
   readonly focus = input<string | null>(null);
 
   readonly pages = signal<OnCallPage[]>([]);
   readonly busy = signal(false);
-  readonly error = signal<string | null>(null);
+  readonly error = signal('');
+  readonly open = computed(() => this.pages().filter(p => !p.acknowledged_at).length);
+  protected readonly ticket = entityFormRoute('service_ticket');
 
-  ngOnInit(): void {
+  constructor() {
     this.sdk.get<{ items: OnCallPage[] }>('/api/v1/service/oncall/pages', { query: { page_size: '20' } }).subscribe({
       next: r => this.pages.set(r.items ?? []),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => { if (e.status !== 404) this.error.set(this.lang.errorText(e)); },
     });
   }
 
   acknowledge(page: OnCallPage): void {
     this.busy.set(true);
-    this.error.set(null);
+    this.error.set('');
     this.sdk.post<OnCallPage>(`/api/v1/service/oncall/pages/${encodeURIComponent(page.id)}/acknowledge`, { body: {} }).subscribe({
       next: done => {
         this.busy.set(false);
         this.pages.update(ps => ps.map(p => (p.id === done.id ? done : p)));
       },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 }

@@ -2,7 +2,8 @@ import {
   ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { LocalDatePipe, LocalNumberPipe, TranslatePipe } from '@attome/base';
+import { LangService, LocalNumberPipe, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import {
   DataProfileService, fillRate, profileFields,
@@ -39,16 +40,16 @@ export function histogramBars(field: FieldProfile): HistogramBar[] {
   selector: 'xrm-profile-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, LocalNumberPipe, TranslatePipe],
+  imports: [LocalNumberPipe, MessageComponent, MomentPipe, TranslatePipe],
   styleUrls: ['../governance.css', './profile-panel.component.css'],
   template: `
     <h4>{{ 'governance.catalog.profile.title' | translate }}</h4>
     @if (loading()) {
-      <p class="state-msg">{{ 'governance.common.loading' | translate }}</p>
+      <base-message kind="loading" [rows]="2" />
     } @else if (error(); as message) {
-      <p class="error-msg" role="alert">{{ message }}</p>
+      <base-message kind="error" [text]="message" (retry)="load(entity())" />
     } @else if (!profile()) {
-      <p class="gov-muted" data-profile-none>{{ 'governance.catalog.profile.none' | translate }}</p>
+      <p class="muted" data-profile-none>{{ 'governance.catalog.profile.none' | translate }}</p>
     } @else if (profile(); as p) {
       <p class="gov-muted" data-profile-note>
         @if (p.full_scan || !p.sample_size || p.sample_size === p.row_count) {
@@ -57,7 +58,7 @@ export function histogramBars(field: FieldProfile): HistogramBar[] {
           {{ 'governance.catalog.profile.sampled' | translate: { sample: (p.sample_size | localNumber), rows: (p.row_count ?? 0 | localNumber) } }}
         }
         @if (p.completed_at) {
-          · {{ p.completed_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}
+          · {{ p.completed_at | moment }}
         }
       </p>
       <div class="table-wrap">
@@ -157,6 +158,7 @@ export function histogramBars(field: FieldProfile): HistogramBar[] {
   `,
 })
 export class ProfilePanelComponent {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(DataProfileService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -192,13 +194,13 @@ export class ProfilePanelComponent {
     this.openField.update(open => (open === field ? null : field));
   }
 
-  private load(entity: string): void {
+  load(entity: string): void {
     this.loading.set(true);
     this.error.set(null);
     this.openField.set(null);
     this.svc.latest(entity).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: p => { this.profile.set(p); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 }

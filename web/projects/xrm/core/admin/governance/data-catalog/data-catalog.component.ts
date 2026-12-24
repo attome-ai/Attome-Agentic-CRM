@@ -4,7 +4,8 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { LocalDatePipe, LocalNumberPipe, TranslatePipe } from '@attome/base';
+import { DayPipe, LangService, LocalNumberPipe, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import {
   DataCatalogService, type CatalogEntityDetail, type CatalogEntitySummary,
@@ -36,13 +37,13 @@ export const DATA_CLASSIFICATIONS = ['general', 'personal', 'sensitive_special_c
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    FormsModule, LocalDatePipe, LocalNumberPipe, TranslatePipe, GovernanceNavComponent, ProfilePanelComponent,
-    CatalogSearchComponent, PersonalDataMapComponent, RequestAccessButtonComponent,
+    CatalogSearchComponent, DayPipe, FormsModule, GovernanceNavComponent, LocalNumberPipe, MessageComponent, MomentPipe, PageHeaderComponent, PersonalDataMapComponent, ProfilePanelComponent, RequestAccessButtonComponent, StatusComponent, TranslatePipe,
   ],
-  styleUrls: ['../../../../styles/admin-page.css', '../governance.css', './data-catalog.component.css'],
+  styleUrls: ['../governance.css', './data-catalog.component.css'],
   templateUrl: './data-catalog.component.html',
 })
 export class DataCatalogComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(DataCatalogService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
@@ -96,7 +97,7 @@ export class DataCatalogComponent implements OnInit {
       this.page(), this.pageSize,
     ).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: res => { this.items.set(res.items); this.total.set(res.total); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 
@@ -122,7 +123,7 @@ export class DataCatalogComponent implements OnInit {
     }
     this.svc.getEntity(logicalname).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: d => { this.detail.set(d); this.detailLoading.set(false); },
-      error: (e: ApiError) => { this.detailError.set(e.message); this.detailLoading.set(false); },
+      error: (e: ApiError) => { this.detailError.set(this.lang.errorText(e)); this.detailLoading.set(false); },
     });
   }
 

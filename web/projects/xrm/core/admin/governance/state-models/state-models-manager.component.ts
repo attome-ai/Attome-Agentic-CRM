@@ -5,6 +5,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ExpressionEditorComponent } from '@attome/xrm/core/admin/expression-editor';
 import { LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import { ConfirmService } from '@attome/base/dialog';
 import type { ApiError } from '@attome/base';
 import {
@@ -96,8 +97,10 @@ function choicesOf(attr: AttributeMeta | undefined): string[] {
   selector: 'attome-state-models-manager',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ShippedNamePipe, OwnerLayerBadgeComponent, FormsModule, TranslatePipe, GovernanceNavComponent, StateDiagramComponent, StateModelCanvasComponent, ExpressionEditorComponent],
-  styleUrls: ['../../../../styles/admin-page.css', '../governance.css', './state-models-manager.component.css'],
+  imports: [
+    ExpressionEditorComponent, FormsModule, GovernanceNavComponent, MessageComponent, OwnerLayerBadgeComponent, PageHeaderComponent, ShippedNamePipe, StateDiagramComponent, StateModelCanvasComponent, TranslatePipe,
+  ],
+  styleUrls: ['../governance.css', './state-models-manager.component.css'],
   templateUrl: './state-models-manager.component.html',
 })
 export class StateModelsManagerComponent implements OnInit {
@@ -162,7 +165,7 @@ export class StateModelsManagerComponent implements OnInit {
         const d = this.detail();
         if (d && this.choiceFields().length === 0) this.loadChoiceFields(d.entity_logicalname);
       },
-      error: (e: ApiError) => this.actionError.set(e.message),
+      error: (e: ApiError) => this.actionError.set(this.lang.errorText(e)),
     });
     const initial = this.id();
     if (initial) this.open(initial);
@@ -173,7 +176,7 @@ export class StateModelsManagerComponent implements OnInit {
     this.error.set(null);
     this.svc.listModels().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: items => { this.models.set(items); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 
@@ -497,7 +500,7 @@ export class StateModelsManagerComponent implements OnInit {
         this.fieldsLoading.set(false);
         this.choiceFields.set(detail.attributes.filter(a => a.field_type === 'choice'));
       },
-      error: (e: ApiError) => { this.fieldsLoading.set(false); this.actionError.set(e.message); },
+      error: (e: ApiError) => { this.fieldsLoading.set(false); this.actionError.set(this.lang.errorText(e)); },
     });
   }
 
@@ -515,6 +518,6 @@ export class StateModelsManagerComponent implements OnInit {
   private fail(e: ApiError): void {
     this.busy.set(false);
     if (e.kind === 'version_conflict') this.conflict.set(true);
-    else this.actionError.set(e.message);
+    else this.actionError.set(this.lang.errorText(e));
   }
 }

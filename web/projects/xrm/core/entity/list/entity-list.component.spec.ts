@@ -1,35 +1,45 @@
-import { describe, expect, it } from 'vitest';
-import { formatDateCell } from './entity-list.component';
+import { TestBed } from '@angular/core/testing';
+import { describe, expect, it, vi } from 'vitest';
+import { TestList, listProviders, testView } from '../../../testing/list';
+import { EntityListComponent } from './entity-list.component';
 
-describe('entity-list date cells', () => {
-  it('renders a timestamp as dd-mm-yyyy hh:mm in the viewer local zone', () => {
-    // Fixed instant, asserted through the same local-time conversion the
-    // formatter performs, so the expectation holds in any CI timezone.
-    const raw = '2026-08-07T17:34:59.339617+00:00';
-    const local = new Date(raw);
-    const pad = (n: number) => String(n).padStart(2, '0');
-    expect(formatDateCell(raw)).toBe(
-      `${pad(local.getDate())}-${pad(local.getMonth() + 1)}-${local.getFullYear()} `
-      + `${pad(local.getHours())}:${pad(local.getMinutes())}`,
-    );
+describe('EntityListComponent, a list inside a record', () => {
+  function create(list: TestList, inputs: Record<string, unknown> = {}) {
+    const { asked, providers } = listProviders(list);
+    TestBed.configureTestingModule({ imports: [EntityListComponent], providers });
+    const fixture = TestBed.createComponent(EntityListComponent);
+    for (const [name, value] of Object.entries({ entityName: 'deal', fixedFilters: [{ field: 'account_ref', op: 'eq', value: 'a1' }], ...inputs })) {
+      fixture.componentRef.setInput(name, value);
+    }
+    fixture.detectChanges();
+    fixture.detectChanges();
+    return { fixture, asked, el: fixture.nativeElement as HTMLElement };
+  }
+
+  // regression: it first read every record of the type, then those of the record it stands in.
+  it('asks only for the records of the one it stands in', () => {
+    const { asked } = create({ views: [testView({ id: 'all' }), testView({ id: 'in', name: 'Deals (Related)', is_default: false })], rows: [{ id: 'r1', name: 'A' }] });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(asked.mock.calls[0][0]).toMatchObject({ entity: 'deal', view: 'in', filters: [{ field: 'account_ref', op: 'eq', value: 'a1' }] });
   });
 
-  it('renders a date-only value as dd-mm-yyyy without a timezone shift', () => {
-    expect(formatDateCell('2026-08-07')).toBe('07-08-2026');
-    expect(formatDateCell('2026-01-01')).toBe('01-01-2026');
+  it('has a search only when there is more than it shows', () => {
+    expect(create({ rows: [{ id: 'r1', name: 'A' }] }).el.querySelector('[data-testid="list-search"]')).toBeNull();
+    TestBed.resetTestingModule();
+    expect(create({ rows: [{ id: 'r1', name: 'A' }], total: 80 }).el.querySelector('[data-testid="list-search"]')).not.toBeNull();
   });
 
-  it('accepts the ISO variants PostgreSQL emits', () => {
-    expect(formatDateCell('2026-08-07T05:06:07Z')).toMatch(/^\d{2}-\d{2}-2026 \d{2}:\d{2}$/);
-    expect(formatDateCell('2026-08-07 05:06:07')).toBe('07-08-2026 05:06');
-    expect(formatDateCell('2026-08-07T05:06')).toBe('07-08-2026 05:06');
+  it('offers "Add" to those who may add', () => {
+    const { fixture, el } = create({}, { allowCreate: true });
+    const added = vi.fn();
+    fixture.componentInstance.newClick.subscribe(added);
+    el.querySelector<HTMLElement>('[data-testid="list-add"]')!.click();
+    expect(added).toHaveBeenCalledTimes(1);
+    TestBed.resetTestingModule();
+    expect(create({ allowed: ['read'] }, { allowCreate: true }).el.querySelector('[data-testid="list-add"]')).toBeNull();
   });
 
-  it('leaves anything that is not an ISO date alone', () => {
-    expect(formatDateCell('greg')).toBeNull();
-    expect(formatDateCell('2')).toBeNull();
-    expect(formatDateCell('')).toBeNull();
-    expect(formatDateCell('0198c2a1-1f3e-7c8a-9b2d-4e5f60718293')).toBeNull();
-    expect(formatDateCell('2026-08-07T17:34:59.339617+00:00 extra')).toBeNull();
+  it('says why it could not be read', () => {
+    expect(create({ views: [] }).el.textContent).toContain('recordList.noViews');
   });
 });

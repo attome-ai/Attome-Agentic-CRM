@@ -1,235 +1,138 @@
-<div class="fcd-backdrop" aria-hidden="true"></div>
-<div class="fcd-dialog" role="dialog" aria-modal="true" aria-labelledby="fcd-title" data-testid="field-change-dialog">
-  <header class="fcd-head">
-    <h3 id="fcd-title">{{ titleKey() | translate: { field: field().name } }}</h3>
-    <button type="button" class="fcd-close" (click)="close()" [attr.aria-label]="'fieldChange.dialog.close' | translate">
-      <i class="las la-times" aria-hidden="true"></i>
-    </button>
-  </header>
-
-  <div class="fcd-body">
+<base-modal wide [open]="true" [heading]="titleKey() | translate: { field: field().name }" testId="field-change-dialog" (closed)="close()">
+  <form id="field-change" class="field-stack" (submit)="$event.preventDefault(); apply()">
     @switch (mode()) {
       @case ('rename') {
-        <div class="field">
-          <span class="field-caption">{{ 'fieldChange.rename.current' | translate }}</span>
-          <p class="mono-input fcd-readonly" dir="ltr">{{ field().logicalname }}</p>
-        </div>
-        <div class="field">
-          <label class="field-caption" for="fcd-new-name">{{ 'fieldChange.rename.newName' | translate }}</label>
-          <input id="fcd-new-name" type="text" class="mono-input" dir="ltr" autocomplete="off" data-autofocus
-                 maxlength="63" aria-describedby="fcd-new-name-hint fcd-new-name-issue"
-                 [attr.aria-invalid]="renameIssue() ? 'true' : null"
-                 [ngModel]="newName()" (ngModelChange)="newName.set($event)" />
-          <p id="fcd-new-name-hint" class="hint">{{ 'fieldChange.rename.hint' | translate }}</p>
-          <p id="fcd-new-name-issue" class="fcd-issue">
-            @if (renameIssue(); as issue) { {{ issue | translate }} }
-          </p>
-        </div>
-        <p class="warn-msg" role="note">
-          <i class="las la-exclamation-triangle" aria-hidden="true"></i>
-          {{ 'fieldChange.rename.warning' | translate }}
-        </p>
-        <div class="btn-row">
-          <button type="button" class="btn-ghost" data-testid="check"
-                  [disabled]="renameIssue() !== null || busy() !== null" (click)="checkRename()">
-            {{ (busy() === 'check' ? 'fieldChange.dialog.checking' : 'fieldChange.dialog.check') | translate }}
-          </button>
-          <button type="button" class="btn-primary" data-testid="apply"
-                  [disabled]="renameIssue() !== null || busy() !== null" (click)="applyRename()">
-            {{ (busy() === 'apply' ? 'fieldChange.dialog.working' : 'fieldChange.rename.submit') | translate }}
-          </button>
-        </div>
+        <p class="notice" data-tone="warning" role="note"><i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'fieldChange.rename.warning' | translate }}</p>
+        <label class="field">
+          <span>{{ 'fieldChange.rename.newName' | translate }}</span>
+          <input type="text" class="mono-input" dir="ltr" autocomplete="off" spellcheck="false" maxlength="63" required data-testid="new-name"
+                 [attr.aria-invalid]="renameIssue() ? 'true' : null" [value]="newName()" (input)="newName.set($any($event.target).value)" />
+          <span class="hint">{{ (newName() === field().logicalname ? 'fieldChange.rename.hint' : renameIssue() ?? 'fieldChange.rename.hint') | translate }}</span>
+        </label>
       }
 
       @case ('delete') {
-        <p class="warn-msg" role="note">
-          <i class="las la-exclamation-triangle" aria-hidden="true"></i>
-          {{ 'fieldChange.delete.warning' | translate }}
-        </p>
-        <label class="checkbox-row fcd-confirm">
-          <input type="checkbox" data-testid="confirm-delete"
-                 [disabled]="!deleteReady()"
-                 [ngModel]="deleteConfirmed()" (ngModelChange)="deleteConfirmed.set($event)" />
-          {{ 'fieldChange.delete.confirm' | translate }}
-        </label>
-        <div class="btn-row">
-          <button type="button" class="btn-ghost" data-testid="check"
-                  [disabled]="busy() !== null" (click)="checkDelete()">
-            {{ (busy() === 'check' ? 'fieldChange.dialog.checking' : 'fieldChange.dialog.check') | translate }}
-          </button>
-          <button type="button" class="btn-danger-outline" data-testid="apply"
-                  [disabled]="!deleteReady() || !deleteConfirmed() || busy() !== null" (click)="applyDelete()">
-            {{ (busy() === 'apply' ? 'fieldChange.dialog.working' : 'fieldChange.delete.submit') | translate }}
-          </button>
-        </div>
+        <p class="notice" data-tone="warning" role="note"><i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'fieldChange.delete.warning' | translate }}</p>
       }
 
       @case ('changeType') {
-        <div class="field">
-          <span class="field-caption">{{ 'fieldChange.changeType.from' | translate }}</span>
-          <p class="fcd-readonly">{{ typeKey(field().field_type) | translate }}</p>
-        </div>
         @if (targets().length === 0) {
-          <p class="hint" data-testid="no-targets">{{ 'fieldChange.changeType.none' | translate }}</p>
+          <p class="notice" data-testid="no-targets"><i class="las la-info-circle" aria-hidden="true"></i>{{ 'fieldChange.changeType.none' | translate }}</p>
         } @else {
-          <div class="field">
-            <label class="field-caption" for="fcd-to">{{ 'fieldChange.changeType.to' | translate }}</label>
-            <select id="fcd-to" data-autofocus [ngModel]="targetType()" (ngModelChange)="targetType.set($event)">
-              <option value="" disabled>{{ 'fieldChange.changeType.choose' | translate }}</option>
-              @for (t of targets(); track t) {
-                <option [value]="t">{{ typeKey(t) | translate }}</option>
-              }
+          <p class="notice" data-tone="warning" role="note"><i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'fieldChange.changeType.warning' | translate }}</p>
+          <label class="field">
+            <span>{{ 'fieldChange.changeType.to' | translate }}</span>
+            <select required data-testid="new-type" (change)="targetType.set($any($event.target).value)">
+              <option value="" disabled [selected]="!targetType()">{{ 'fieldChange.changeType.choose' | translate }}</option>
+              @for (type of targets(); track type) { <option [value]="type" [selected]="type === targetType()">{{ 'fieldTypes.' + type | translate }}</option> }
             </select>
-          </div>
+            <span class="hint">{{ 'fieldChange.changeType.now' | translate: { type: 'fieldTypes.' + field().field_type | translate } }}</span>
+          </label>
           @if (needsFormat()) {
-            <div class="field">
-              <label class="field-caption" for="fcd-format">{{ 'fieldChange.changeType.format' | translate }}</label>
-              <select id="fcd-format" dir="ltr" [ngModel]="dateFormat()" (ngModelChange)="dateFormat.set($event)">
-                @for (fmt of dateFormats; track fmt) {
-                  <option [value]="fmt">{{ fmt }}</option>
-                }
+            <label class="field">
+              <span>{{ 'fieldChange.changeType.format' | translate }}</span>
+              <select dir="ltr" data-testid="date-format" (change)="dateFormat.set($any($event.target).value)">
+                @for (format of dateFormats; track format) { <option [value]="format" [selected]="format === dateFormat()">{{ format === 'iso8601' ? 'yyyy-mm-dd' : format }}</option> }
               </select>
-            </div>
+            </label>
           }
           @if (needsBoolValues()) {
-            <div class="form-row-2">
-              <div class="field">
-                <label class="field-caption" for="fcd-true">{{ 'fieldChange.changeType.trueValues' | translate }}</label>
-                <input id="fcd-true" type="text" [ngModel]="trueValues()" (ngModelChange)="trueValues.set($event)" />
-              </div>
-              <div class="field">
-                <label class="field-caption" for="fcd-false">{{ 'fieldChange.changeType.falseValues' | translate }}</label>
-                <input id="fcd-false" type="text" [ngModel]="falseValues()" (ngModelChange)="falseValues.set($event)" />
-              </div>
-            </div>
+            <label class="field">
+              <span>{{ 'fieldChange.changeType.trueValues' | translate }}</span>
+              <input type="text" autocomplete="off" dir="auto" [value]="trueValues()" (input)="trueValues.set($any($event.target).value)" />
+            </label>
+            <label class="field">
+              <span>{{ 'fieldChange.changeType.falseValues' | translate }}</span>
+              <input type="text" autocomplete="off" dir="auto" [value]="falseValues()" (input)="falseValues.set($any($event.target).value)" />
+            </label>
           }
           @if (needsMap()) {
-            <div class="field">
-              <label class="field-caption" for="fcd-map">{{ 'fieldChange.changeType.map' | translate }}</label>
-              <textarea id="fcd-map" rows="5" dir="auto" aria-describedby="fcd-conv-issue"
-                        [ngModel]="mapText()" (ngModelChange)="mapText.set($event)"></textarea>
-            </div>
+            <label class="field">
+              <span>{{ 'fieldChange.changeType.map' | translate }}</span>
+              <textarea rows="5" dir="auto" [value]="mapText()" (input)="mapText.set($any($event.target).value)"></textarea>
+              @if (mapText() && conversionIssue(); as issue) { <span class="field-error">{{ issue | translate }}</span> }
+            </label>
           }
-          <p id="fcd-conv-issue" class="fcd-issue">
-            @if (conversionIssue(); as issue) { {{ issue | translate }} }
-          </p>
-          <p class="warn-msg" role="note">
-            <i class="las la-exclamation-triangle" aria-hidden="true"></i>
-            {{ 'fieldChange.changeType.warning' | translate }}
-          </p>
-          <div class="btn-row">
-            <button type="button" class="btn-ghost" data-testid="check"
-                    [disabled]="conversionIssue() !== null || busy() !== null" (click)="checkChangeType()">
-              {{ (busy() === 'check' ? 'fieldChange.dialog.checking' : 'fieldChange.dialog.check') | translate }}
-            </button>
-            <button type="button" class="btn-primary" data-testid="apply"
-                    [disabled]="conversionIssue() !== null || busy() !== null" (click)="applyChangeType()">
-              {{ (busy() === 'apply' ? 'fieldChange.dialog.working' : 'fieldChange.changeType.submit') | translate }}
-            </button>
-          </div>
         }
       }
 
       @case ('choices') {
-        <section class="fcd-section" aria-labelledby="fcd-current">
-          <h4 id="fcd-current">{{ 'fieldChange.choices.current' | translate }}</h4>
-          @if (choices().length === 0) {
-            <p class="hint">{{ 'fieldChange.choices.noChoices' | translate }}</p>
-          } @else {
-            <ul class="fcd-choices" data-testid="choices">
-              @for (c of choices(); track c) {
-                <li class="mono-input" dir="ltr">{{ c }}</li>
-              }
-            </ul>
-          }
-        </section>
-
-        <section class="fcd-section" aria-labelledby="fcd-add">
-          <h4 id="fcd-add">{{ 'fieldChange.choices.addTitle' | translate }}</h4>
-          <div class="form-row-3">
-            <div class="field">
-              <label class="field-caption" for="fcd-choice-value">{{ 'fieldChange.choices.value' | translate }}</label>
-              <input id="fcd-choice-value" type="text" dir="ltr" maxlength="100" data-autofocus
-                     [ngModel]="newChoiceValue()" (ngModelChange)="newChoiceValue.set($event)" />
-            </div>
-            <div class="field">
-              <label class="field-caption" for="fcd-choice-label">{{ 'fieldChange.choices.label' | translate }}</label>
-              <input id="fcd-choice-label" type="text" maxlength="200"
-                     [ngModel]="newChoiceLabel()" (ngModelChange)="newChoiceLabel.set($event)" />
-            </div>
-            <div class="field">
-              <label class="field-caption" for="fcd-choice-after">{{ 'fieldChange.choices.after' | translate }}</label>
-              <select id="fcd-choice-after" [ngModel]="newChoiceAfter()" (ngModelChange)="newChoiceAfter.set($event)">
-                <option value="">{{ 'fieldChange.choices.atEnd' | translate }}</option>
-                @for (c of choices(); track c) {
-                  <option [value]="c">{{ c }}</option>
-                }
-              </select>
-            </div>
-          </div>
-          <div class="btn-row">
-            <button type="button" class="btn-primary" data-testid="add-choice"
-                    [disabled]="addChoiceIssue() !== null || busy() !== null" (click)="addChoice()">
-              {{ (busy() === 'apply' ? 'fieldChange.dialog.working' : 'fieldChange.choices.add') | translate }}
-            </button>
-          </div>
-        </section>
-
-        @if (choices().length > 0) {
-          <section class="fcd-section" aria-labelledby="fcd-remove">
-            <h4 id="fcd-remove">{{ 'fieldChange.choices.removeTitle' | translate }}</h4>
-            <div class="field">
-              <label class="field-caption" for="fcd-remove-value">{{ 'fieldChange.choices.removeValue' | translate }}</label>
-              <select id="fcd-remove-value" dir="ltr" [ngModel]="removeValue()" (ngModelChange)="removeValue.set($event)">
-                @for (c of choices(); track c) {
-                  <option [value]="c">{{ c }}</option>
-                }
-              </select>
-            </div>
-            <p class="hint">{{ 'fieldChange.choices.removeHint' | translate }}</p>
-            <div class="btn-row">
-              <button type="button" class="btn-ghost" data-testid="check"
-                      [disabled]="!removeValue() || busy() !== null" (click)="checkRemoveChoice()">
-                {{ (busy() === 'check' ? 'fieldChange.dialog.checking' : 'fieldChange.dialog.check') | translate }}
-              </button>
-              <button type="button" class="btn-danger-outline" data-testid="remove-choice"
-                      [disabled]="!removeValue() || busy() !== null" (click)="removeChoice()">
-                {{ 'fieldChange.choices.remove' | translate }}
-              </button>
-            </div>
-          </section>
+        @if (choices().length) {
+          <ul class="row-list" data-testid="choices">
+            @for (choice of choices(); track choice) {
+              <li>
+                <span class="row-text" dir="auto">{{ choice }}</span>
+                <button type="button" class="icon-btn" [disabled]="busy() !== null" [attr.aria-label]="'fieldChange.choices.removeNamed' | translate: { name: choice }" (click)="askRemove(choice)">
+                  <i class="las la-trash" aria-hidden="true"></i>
+                </button>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="muted">{{ 'fieldChange.choices.noChoices' | translate }}</p>
         }
+        @if (removeValue()) {
+          <div class="notice" data-tone="warning" role="alertdialog" [attr.aria-label]="'fieldChange.choices.removeAsk' | translate: { name: removeValue() }" data-testid="remove-ask">
+            <i class="las la-exclamation-triangle" aria-hidden="true"></i>
+            <p><strong>{{ 'fieldChange.choices.removeAsk' | translate: { name: removeValue() } }}</strong><br />{{ 'fieldChange.choices.removeHint' | translate }}</p>
+            <button type="button" class="btn btn-sm" (click)="removeValue.set('')">{{ 'work.keep' | translate }}</button>
+            <button type="button" class="btn btn-danger btn-sm" data-testid="remove-choice" [disabled]="busy() !== null" (click)="removeChoice()">{{ 'fieldChange.choices.remove' | translate }}</button>
+          </div>
+        }
+        <fieldset>
+          <legend>{{ 'fieldChange.choices.addTitle' | translate }}</legend>
+          <div class="form-row-3">
+            <label class="field">
+              <span>{{ 'fieldChange.choices.label' | translate }}</span>
+              <input type="text" maxlength="200" autocomplete="off" dir="auto" data-testid="choice-label" [value]="newChoiceLabel()" (input)="newChoiceLabel.set($any($event.target).value)" />
+            </label>
+            <label class="field">
+              <span>{{ 'fieldChange.choices.value' | translate }}</span>
+              <input type="text" class="mono-input" dir="ltr" maxlength="100" autocomplete="off" spellcheck="false" data-testid="choice-value" [value]="newChoiceValue()" (input)="newChoiceValue.set($any($event.target).value)" />
+            </label>
+            <label class="field">
+              <span>{{ 'fieldChange.choices.after' | translate }}</span>
+              <select (change)="newChoiceAfter.set($any($event.target).value)">
+                <option value="" [selected]="!newChoiceAfter()">{{ 'fieldChange.choices.atEnd' | translate }}</option>
+                @for (choice of choices(); track choice) { <option [value]="choice" [selected]="choice === newChoiceAfter()">{{ choice }}</option> }
+              </select>
+            </label>
+          </div>
+        </fieldset>
       }
     }
 
-    @if (busy() === 'check' && mode() === 'delete' && !result()) {
-      <p class="state-msg" role="status">{{ 'fieldChange.dialog.checking' | translate }}</p>
+    @if (error(); as message) {
+      <p class="notice" data-tone="danger" role="alert" data-testid="dialog-error"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
     }
     @if (approvalId(); as id) {
-      <p class="fcd-approval" role="status" data-testid="approval">
-        {{ 'fieldChange.result.approval' | translate }}
-        <span class="fcd-mono" dir="ltr">{{ 'fieldChange.result.approvalId' | translate: { id: id } }}</span>
+      <p class="notice" data-tone="info" role="status" data-testid="approval">
+        <i class="las la-clipboard-check" aria-hidden="true"></i><span>{{ 'fieldChange.result.approval' | translate }} <code dir="ltr">{{ id }}</code></span>
       </p>
     }
-    @if (error()) {
-      <p class="error-msg" role="alert" data-testid="dialog-error">{{ error() }}</p>
-    }
-    @if (result(); as r) {
-      <attome-field-change-result [result]="r" />
-    }
+    @if (busy() === 'check' && !result()) { <base-message kind="loading" [rows]="2" /> }
+    @if (result(); as r) { <attome-field-change-result [result]="r" /> }
     @if (runId(); as run) {
-      <attome-field-run-status [entityId]="entityId()" [fieldId]="field().id" [runId]="run"
-                            (abandoned)="onRunAbandoned()" />
+      <attome-field-run-status [entityId]="entityId()" [fieldId]="field().id" [runId]="run" (abandoned)="onRunAbandoned()" />
     }
-    @if (impactChange(); as change) {
-      <xrm-lineage-impact [entity]="entityName()" [attribute]="field().logicalname" [change]="change" />
+    @if (impactChange(); as change) { <xrm-lineage-impact [entity]="entityName()" [attribute]="field().logicalname" [change]="change" /> }
+    @if (mode() === 'delete') {
+      <label class="checkbox-row">
+        <input type="checkbox" data-testid="confirm-delete" [disabled]="!deleteReady()" [checked]="deleteConfirmed()" (change)="deleteConfirmed.set($any($event.target).checked)" />
+        {{ 'fieldChange.delete.confirm' | translate }}
+      </label>
     }
-  </div>
+  </form>
 
-  <footer class="fcd-foot">
-    <button type="button" class="btn-ghost" data-testid="close"
-            [attr.data-autofocus]="mode() === 'delete' ? '' : null" (click)="close()">
-      {{ 'fieldChange.dialog.close' | translate }}
-    </button>
-  </footer>
-</div>
+  <ng-container modalActions>
+    <button type="button" class="btn" data-testid="close" (click)="close()">{{ (changed() ? 'fieldChange.dialog.close' : 'fieldChange.dialog.cancel') | translate }}</button>
+    @if (mode() === 'rename' || (mode() === 'changeType' && targets().length)) {
+      <button type="button" class="btn" data-testid="check" [disabled]="!ready()" (click)="check()">{{ (busy() === 'check' ? 'fieldChange.dialog.checking' : 'fieldChange.dialog.check') | translate }}</button>
+    }
+    @if (mode() !== 'changeType' || targets().length) {
+      <button type="submit" form="field-change" [class]="mode() === 'delete' ? 'btn-danger-fill' : 'btn-primary'" data-testid="apply" [disabled]="!ready()">
+        {{ (busy() === 'apply' ? 'fieldChange.dialog.working' : submitKey()) | translate }}
+      </button>
+    }
+  </ng-container>
+</base-modal>

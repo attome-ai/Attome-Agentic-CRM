@@ -1,164 +1,212 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { ApiError, SdkService, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ATTOME_LANGUAGES, type ApiError, BASE_LANGUAGE, LangService, LocalFormat, SdkService, TranslatePipe, UnsavedWork, saveFile } from '@attome/base';
+import {
+  CellDirective, type DataColumn, DataTableComponent, FileDropComponent, MenuComponent, ModalComponent, PageHeaderComponent, RowActionsDirective, type Tone,
+} from '@attome/base/ui';
+import { ChangesetContextService } from '@attome/xrm/core/admin/data';
+import { EntityService } from '@attome/xrm/core/entity/data';
+import { isLockedLayer } from '@attome/xrm/core/generic/components';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { firstValueFrom } from 'rxjs';
 
-/** `metadata_label_admin::WorkbenchRow`. */
-export interface WorkbenchRow {
-  key: string;
-  source: string;
-  target: string | null;
-  status: 'untranslated' | 'stale' | 'draft' | 'reviewed';
-}
+import { type WorkbenchRow, misplaced, placeOf, xliffOf } from './labels';
 
-export const WORKBENCH_STATUSES = ['untranslated', 'stale', 'draft', 'reviewed'] as const;
-
-function xmlEscape(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
-/** One label's translation as the XLIFF 2.0 document the import route reads. */
-export function oneUnitXliff(locale: string, row: WorkbenchRow, target: string): string {
-  return '<?xml version="1.0" encoding="UTF-8"?>\n'
-    + `<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="en" trgLang="${xmlEscape(locale)}">`
-    + `<file id="attome-labels"><unit id="${xmlEscape(row.key)}"><segment>`
-    + `<source>${xmlEscape(row.source)}</source><target>${xmlEscape(target)}</target>`
-    + '</segment></unit></file></xliff>';
-}
+const LABELS = '/api/v1/admin/entities/labels';
+const TONES: Record<WorkbenchRow['status'], Tone> = { untranslated: 'warning', stale: 'warning', draft: 'info', reviewed: 'good', built_in: 'neutral' };
 
 /**
- * A20-T3: every entity, attribute and choice label with its translation in
- * one language and where it stands (untranslated, stale, draft, reviewed).
- * A translation is edited in place and saved through the XLIFF import, so it
- * gets the same checks (its placeholders, its length) and audit.
+ * Translations (A20-T3): the names of record types, fields and choices in
+ * another language, written straight into the list and saved together. A
+ * translation goes through the XLIFF import, so a page and a translator's
+ * file pass the same checks. Names an app brought along are changed in that
+ * app and are only shown here.
  */
 @Component({
   selector: 'xrm-label-workbench',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe],
+  imports: [CellDirective, DataTableComponent, FileDropComponent, MenuComponent, ModalComponent, PageHeaderComponent, RowActionsDirective, TranslatePipe],
   template: `
-    <section class="lw">
-      <header class="lw-head">
-        <h2>{{ 'labelWorkbench.title' | translate }}</h2>
-        <label>
-          <span>{{ 'labelWorkbench.language' | translate }}</span>
-          <input dir="ltr" class="lw-locale" [ngModel]="locale()" (ngModelChange)="locale.set($event)" (change)="load()" />
-        </label>
-        <label>
-          <span>{{ 'labelWorkbench.show' | translate }}</span>
-          <select [ngModel]="status()" (ngModelChange)="status.set($event); load()">
-            <option value="">{{ 'labelWorkbench.all' | translate }}</option>
-            @for (s of statuses; track s) {
-              <option [value]="s">{{ 'labelWorkbench.status.' + s | translate }}</option>
-            }
+    <section class="page-stack">
+      <base-page-header [heading]="'labelWorkbench.title' | translate" [lead]="'labelWorkbench.lead' | translate">
+        <base-menu iconOnly icon="las la-ellipsis-h" buttonClass="icon-btn" testId="file-menu" [label]="'ui.moreActions' | translate">
+          <button type="button" role="menuitem" data-testid="download" (click)="download()"><i class="las la-download" aria-hidden="true"></i>{{ 'labelWorkbench.download' | translate }}</button>
+          <button type="button" role="menuitem" data-testid="upload" [disabled]="changes().length > 0" (click)="reading.set(true)"><i class="las la-upload" aria-hidden="true"></i>{{ 'labelWorkbench.upload' | translate }}</button>
+        </base-menu>
+      </base-page-header>
+      @if (done(); as text) { <p class="notice" data-tone="good" role="status"><i class="las la-check-circle" aria-hidden="true"></i>{{ text }}</p> }
+      @if (failed(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
+
+      @if (changes().length) {
+        <div class="select-bar" role="group" data-testid="changes" [attr.aria-label]="counted()">
+          <strong>{{ counted() }}</strong>
+          <button type="button" class="btn" [disabled]="busy()" (click)="edits.set({})">{{ 'labelWorkbench.discard' | translate }}</button>
+          <button type="button" class="btn btn-primary" data-testid="save" [disabled]="busy() || faulty()" (click)="save()">{{ 'labelWorkbench.save' | translate }}</button>
+        </div>
+      }
+
+      <base-data-table rowKey="key" testId="translations" sort="type" [columns]="columns()" [rows]="rows()" [error]="answer.error()" [label]="'labelWorkbench.title' | translate"
+                       [searchLabel]="'labelWorkbench.search' | translate" (retry)="reload()">
+        @if (languages.length > 1) {
+          <select tableFilter data-testid="language" [attr.aria-label]="'labelWorkbench.language' | translate" [disabled]="changes().length > 0" (change)="locale.set($any($event.target).value)">
+            @for (one of languages; track one.code) { <option [value]="one.code" [selected]="one.code === locale()">{{ nameOf(one.code) }}</option> }
           </select>
-        </label>
-        <span class="lw-muted">{{ 'labelWorkbench.count' | translate: { count: rows().length } }}</span>
-      </header>
-      @if (error(); as message) { <p class="lw-error" role="alert">{{ message }}</p> }
-      <table class="lw-table">
-        <thead>
-          <tr>
-            <th scope="col">{{ 'labelWorkbench.source' | translate }}</th>
-            <th scope="col">{{ 'labelWorkbench.translation' | translate }}</th>
-            <th scope="col">{{ 'labelWorkbench.statusHeader' | translate }}</th>
-            <th scope="col"><span class="lw-sr">{{ 'labelWorkbench.save' | translate }}</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (row of rows(); track row.key) {
-            <tr [attr.data-key]="row.key">
-              <td>
-                <span dir="auto">{{ row.source }}</span>
-                <span class="lw-muted lw-key" dir="ltr">{{ row.key }}</span>
-              </td>
-              <td>
-                <input dir="auto" class="lw-input" [ngModel]="draft(row)" (ngModelChange)="edit(row, $event)"
-                       [attr.aria-label]="'labelWorkbench.translation' | translate" />
-              </td>
-              <td><span class="lw-badge" [attr.data-status]="row.status">{{ 'labelWorkbench.status.' + row.status | translate }}</span></td>
-              <td>
-                <button type="button" class="btn btn-text" [disabled]="!isDirty(row) || busy()" (click)="save(row)">
-                  {{ 'labelWorkbench.save' | translate }}
-                </button>
-              </td>
-            </tr>
+        }
+        <ng-template [baseCell]="rows()" column="target" let-row>
+          @if (isLocked(row)) {
+            <span class="cell-body"><span dir="auto">{{ row.target }}</span><span class="cell-muted">{{ 'labelWorkbench.locked' | translate }}</span></span>
+          } @else {
+            <input type="text" dir="auto" maxlength="200" [value]="textOf(row)" [attr.data-key]="row.key" [attr.aria-invalid]="faultOf(row) ? true : null"
+                   [attr.aria-label]="'labelWorkbench.in' | translate: { name: row.source, language: nameOf(locale()) }" (input)="write(row, $any($event.target).value)" (blur)="tidy(row)" />
+            @if (faultOf(row); as fault) { <span class="field-error">{{ fault }}</span> } @else if (isChanged(row)) { <span class="cell-muted">{{ 'labelWorkbench.unsaved' | translate }}</span> }
           }
-        </tbody>
-      </table>
+        </ng-template>
+        <ng-template [baseRowActions]="rows()" let-row>
+          @if ((row.status === 'draft' || row.status === 'stale') && !isLocked(row) && !isChanged(row)) {
+            <button type="button" class="btn btn-sm" [attr.data-accept]="row.key" (click)="accept(row)">{{ 'labelWorkbench.accept' | translate }}</button>
+          }
+        </ng-template>
+      </base-data-table>
+
+      <base-modal testId="read-file" [open]="reading()" [heading]="'labelWorkbench.upload' | translate" [lead]="'labelWorkbench.uploadLead' | translate" (closed)="reading.set(false)">
+        <base-file-drop accept=".xlf,.xliff,.xml,application/xliff+xml" testId="translated-file" [disabled]="busy()" [label]="'labelWorkbench.uploadFile' | translate" [hint]="'labelWorkbench.uploadHint' | translate"
+                        (files)="read($event[0])" />
+      </base-modal>
     </section>
   `,
-  styles: [`
-    :host { display: block; }
-    .lw { display: flex; flex-direction: column; gap: 0.75rem; }
-    .lw-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
-    .lw-head h2 { margin-block: 0; font-size: 1.25rem; margin-inline-end: auto; }
-    .lw-head label { display: flex; align-items: center; gap: 0.5rem; }
-    .lw-locale { inline-size: 7rem; }
-    .lw-table { border-collapse: collapse; font-size: 0.875rem; inline-size: 100%; }
-    .lw-table th, .lw-table td { padding-block: 0.25rem; padding-inline: 0.5rem; text-align: start;
-      border-block-end: 1px solid var(--color-border); vertical-align: top; }
-    .lw-input { inline-size: 100%; }
-    .lw-key { display: block; font-size: 0.75rem; }
-    .lw-muted { color: var(--color-text-secondary); font-size: 0.8125rem; }
-    .lw-error { color: var(--color-danger); }
-    .lw-badge { font-size: 0.75rem; padding-inline: 0.375rem; border-radius: 999px; border: 1px solid var(--color-border); }
-    .lw-badge[data-status="stale"], .lw-badge[data-status="untranslated"] { color: var(--color-danger); }
-    .lw-sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  `],
+  styles: 'td input { inline-size: 100%; min-inline-size: 14rem; }',
 })
-export class LabelWorkbenchComponent implements OnInit {
+export class LabelWorkbenchComponent {
   private readonly sdk = inject(SdkService);
+  private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
+  private readonly changesets = inject(ChangesetContextService);
+  private readonly records = inject(EntityService);
 
-  readonly statuses = WORKBENCH_STATUSES;
-  readonly locale = signal('ar-SA');
-  readonly status = signal('');
-  readonly rows = signal<WorkbenchRow[]>([]);
-  readonly error = signal<string | null>(null);
-  readonly busy = signal(false);
-  private readonly edits = signal<Record<string, string>>({});
-  readonly dirtyCount = computed(() => Object.keys(this.edits()).length);
+  /** The languages the app speaks, besides the one the names are written in. */
+  protected readonly languages = inject(ATTOME_LANGUAGES).filter(one => one.code !== BASE_LANGUAGE);
+  protected readonly locale = signal(this.languages.at(0)?.code ?? 'ar');
 
-  ngOnInit(): void {
-    this.load();
+  private readonly turn = signal(0);
+  protected readonly answer = answerTo(
+    () => ({ locale: this.locale(), turn: this.turn() }),
+    ({ locale }) => this.sdk.get<{ items: WorkbenchRow[] }>(`${LABELS}/workbench`, { query: { locale } }),
+  );
+  protected readonly rows = computed(() => this.answer.value()?.items);
+  /** Record types and fields as the reader knows them, from the list itself. */
+  private readonly names = computed(() => {
+    const own = this.lang.current() === this.locale();
+    return new Map((this.rows() ?? []).filter(row => !row.key.startsWith('choice_option:')).map(row => [row.key, (own && row.target) || row.source]));
+  });
+
+  protected readonly columns = computed<DataColumn<WorkbenchRow>[]>(() => {
+    const say = (key: string, values?: Record<string, unknown>): string => this.lang.translate(`labelWorkbench.${key}`, values);
+    const names = this.names();
+    return [
+      { key: 'type', label: say('type'), choose: say('allTypes'), wideOnly: true, value: row => names.get(`entity:${placeOf(row.key).entity}`) ?? '' },
+      { key: 'source', label: say('source'), note: row => {
+        const { kind, entity, field } = placeOf(row.key);
+        return say(`kind.${kind}`, { field: names.get(`attribute:${entity}.${field}`) ?? field });
+      } },
+      { key: 'target', label: this.nameOf(this.locale()) },
+      { key: 'state', label: say('state'), kind: 'status', choose: say('allStates'), value: row => say(`status.${row.status}`), tone: row => TONES[row.status] },
+    ];
+  });
+
+  /** What was typed and is not saved, by key. */
+  protected readonly edits = signal<Readonly<Record<string, string>>>({});
+  protected readonly changes = computed(() => (this.rows() ?? []).filter(row => this.isChanged(row))
+    .map(row => ({ key: row.key, source: row.source, target: this.edits()[row.key].trim() })));
+  protected readonly faulty = computed(() => this.changes().some(one => misplaced(one.source, one.target).length > 0));
+  protected readonly counted = computed(() => this.count('changed', this.changes().length));
+
+  protected readonly reading = signal(false);
+  protected readonly busy = signal(false);
+  protected readonly done = signal<string | null>(null);
+  protected readonly failed = signal<string | null>(null);
+
+  constructor() { inject(UnsavedWork).watch(() => this.changes().length > 0); }
+
+  protected reload(): void { this.turn.update(turn => turn + 1); }
+
+  protected nameOf(code: string): string {
+    const key = `labelWorkbench.names.${code}`;
+    const name = this.lang.translate(key);
+    return name === key ? this.languages.find(one => one.code === code)?.label ?? code : name;
   }
 
-  load(): void {
-    const params: Record<string, string> = { locale: this.locale().trim() };
-    if (this.status()) params['status'] = this.status();
-    this.sdk.get<{ items: WorkbenchRow[] }>('/api/v1/admin/entities/labels/workbench', { query: params }).subscribe({
-      next: page => { this.error.set(null); this.rows.set(page.items); this.edits.set({}); },
-      error: (e: ApiError) => this.error.set(e.message),
-    });
+  protected isLocked(row: WorkbenchRow): boolean { return isLockedLayer(this.changesets, row.owner_layer); }
+  protected isChanged(row: WorkbenchRow): boolean { return !!this.edits()[row.key]?.trim(); }
+  protected textOf(row: WorkbenchRow): string { return this.edits()[row.key] ?? row.target ?? ''; }
+
+  protected faultOf(row: WorkbenchRow): string | null {
+    const names = this.isChanged(row) ? misplaced(row.source, this.edits()[row.key]) : [];
+    return names.length ? this.lang.translate('labelWorkbench.keep', { names: this.format.list(names) }) : null;
   }
 
-  draft(row: WorkbenchRow): string {
-    return this.edits()[row.key] ?? row.target ?? '';
+  protected write(row: WorkbenchRow, text: string): void {
+    this.done.set(null);
+    if (text === (row.target ?? '')) this.forget(row);
+    else this.edits.update(edits => ({ ...edits, [row.key]: text }));
   }
 
-  edit(row: WorkbenchRow, value: string): void {
-    this.edits.update(e => ({ ...e, [row.key]: value }));
+  /** A translation cannot be taken away here: an emptied field shows it again. */
+  protected tidy(row: WorkbenchRow): void { if (!this.isChanged(row)) this.forget(row); }
+
+  private forget(row: WorkbenchRow): void {
+    this.edits.update(({ [row.key]: _was, ...others }) => others);
   }
 
-  isDirty(row: WorkbenchRow): boolean {
-    const edited = this.edits()[row.key];
-    return edited !== undefined && edited.trim() !== '' && edited !== (row.target ?? '');
+  /** Saved as it is, the text counts as checked by a person. */
+  protected accept(row: WorkbenchRow): void {
+    this.done.set(null);
+    this.edits.update(edits => ({ ...edits, [row.key]: row.target ?? '' }));
   }
 
-  save(row: WorkbenchRow): void {
-    const target = (this.edits()[row.key] ?? '').trim();
-    if (!target) return;
+  protected async save(): Promise<void> {
+    await this.send(xliffOf(this.locale(), this.changes()));
+  }
+
+  protected async read(file: File): Promise<void> {
+    this.reading.set(false);
+    await this.send(await file.text());
+  }
+
+  protected async download(): Promise<void> {
+    this.failed.set(null);
+    try {
+      const locale = this.locale();
+      saveFile(`translations-${locale}.xlf`, await firstValueFrom(this.sdk.get<string>(`${LABELS}/xliff`, { query: { locale } })), 'application/xliff+xml');
+    } catch (error) {
+      this.failed.set(this.lang.errorText(error as ApiError));
+    }
+  }
+
+  /** All of it is saved, or nothing. */
+  private async send(document: string): Promise<void> {
     this.busy.set(true);
-    this.sdk.post<{ imported: number; errors: string[] }>(
-      '/api/v1/admin/entities/labels/xliff',
-      { body: oneUnitXliff(this.locale().trim(), row, target) },
-    ).subscribe({
-      next: result => {
-        this.busy.set(false);
-        if (result.errors.length) { this.error.set(result.errors.join('; ')); return; }
-        this.load();
-      },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
-    });
+    this.done.set(null);
+    this.failed.set(null);
+    try {
+      const { imported, errors } = await firstValueFrom(this.sdk.post<{ imported: number; errors: string[] }>(`${LABELS}/xliff`, { body: document }));
+      if (errors.length) {
+        const all = new Map((this.rows() ?? []).map(row => [row.key, row.source]));
+        const names = errors.slice(0, 5).map(error => { const key = error.slice(0, error.lastIndexOf(': ')); return all.get(key) ?? key; });
+        this.failed.set(this.lang.translate('labelWorkbench.refused', { names: this.format.list(names) }));
+        return;
+      }
+      this.edits.set({});
+      this.records.invalidateSchema();
+      this.reload();
+      this.done.set(this.count('saved', imported));
+    } catch (error) {
+      this.failed.set(this.lang.errorText(error as ApiError));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  private count(key: string, count: number): string {
+    return this.lang.translate(`labelWorkbench.${key}`, { count, n: this.format.number(count) });
   }
 }

@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it, vi } from 'vitest';
-import { LangService } from '@attome/base';
+import { pageProviders } from '../../../testing/page-providers';
 import type { ChartBucket } from '../dashboard-chart/dashboard-chart.component';
 import { ECHART_LOADER, EChartInstance, EChartSurfaceComponent } from './echart-surface.component';
 
@@ -18,10 +18,7 @@ function stubChart() {
 async function render(load: () => Promise<unknown>, interactive = true) {
   TestBed.configureTestingModule({
     imports: [EChartSurfaceComponent],
-    providers: [
-      { provide: ECHART_LOADER, useValue: load },
-      { provide: LangService, useValue: { translate: (key: string) => key } },
-    ],
+    providers: [...pageProviders({}), { provide: ECHART_LOADER, useValue: load }],
   });
   const fixture = TestBed.createComponent(EChartSurfaceComponent);
   fixture.componentRef.setInput('option', { series: [] });

@@ -1,0 +1,148 @@
+@let test = draft();
+<section class="page-stack">
+  <base-page-header [heading]="existing()?.name || ('customerTestsPage.newOne' | translate)" [crumb]="'customerTestsPage.title' | translate" crumbLink="/xrm/admin/customer-tests">
+    @if (existing(); as kept) {
+      <base-menu testId="test-menu" iconOnly icon="las la-ellipsis-h" [label]="'customerTestsPage.more' | translate" align="end">
+        <button type="button" role="menuitem" data-testid="test-turn" (click)="turn(kept)">{{ (kept.is_active ? 'customerTestsPage.turnOff' : 'customerTestsPage.turnOn') | translate }}</button>
+        <button type="button" role="menuitem" class="danger" data-testid="test-delete" (click)="remove(kept)">{{ 'customerTestsPage.delete' | translate }}</button>
+      </base-menu>
+    }
+    @if (!test.byHand) { <button type="button" class="btn" data-testid="test-save-run" [disabled]="busy()" (click)="save(true)">{{ 'customerTestsPage.saveRun' | translate }}</button> }
+    <button type="submit" form="customer-test" class="btn-primary" data-testid="test-save" [disabled]="busy()">{{ 'customerTestsPage.save' | translate }}</button>
+  </base-page-header>
+
+  @if (fault(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
+  @else if (result(); as run) { <xrm-test-result [result]="run" /> }
+  @else if (kept()) { <p class="notice" data-tone="good" role="status"><i class="las la-check-circle" aria-hidden="true"></i>{{ 'customerTestsPage.saved' | translate }}</p> }
+  @if (existing()?.is_active === false) { <p class="notice"><i class="las la-info-circle" aria-hidden="true"></i>{{ 'customerTestsPage.isOff' | translate }}</p> }
+
+  <form id="customer-test" class="page-stack" (submit)="$event.preventDefault(); save()">
+    <div class="card field-stack">
+      <label class="field"><span>{{ 'customerTestsPage.name' | translate }}</span>
+        <input required maxlength="200" data-part="name" [value]="test.name" (input)="set({ name: $any($event.target).value })" /></label>
+      <label class="field"><span>{{ 'customerTestsPage.description' | translate }}</span>
+        <input data-part="description" [value]="test.description" (input)="set({ description: $any($event.target).value })" /></label>
+      <fieldset class="choice-cards">
+        <legend class="visually-hidden">{{ 'customerTestsPage.who' | translate }}</legend>
+        <label><input type="radio" name="who" value="attome" [checked]="!test.byHand" (change)="set({ byHand: false })" /><span>{{ 'customerTestsPage.byAttome' | translate }}</span><span class="hint">{{ 'customerTestsPage.byAttomeHint' | translate }}</span></label>
+        <label><input type="radio" name="who" value="person" [checked]="test.byHand" (change)="set({ byHand: true })" /><span>{{ 'customerTestsPage.byPerson' | translate }}</span><span class="hint">{{ 'customerTestsPage.byPersonHint' | translate }}</span></label>
+      </fieldset>
+      @if (test.byHand) {
+        <label class="field"><span>{{ 'customerTestsPage.todo' | translate }}</span>
+          <textarea rows="6" dir="auto" data-part="todo" [value]="test.todo" (input)="set({ todo: $any($event.target).value })"></textarea>
+          <span class="hint">{{ 'customerTestsPage.todoHint' | translate }}</span></label>
+      } @else {
+        <div class="field"><label [attr.for]="'test-role'">{{ 'customerTestsPage.asRole' | translate }}</label>
+          <base-combo free inputId="test-role" testId="test-role" [options]="roles()" [text]="test.role" [value]="test.role || null" [placeholder]="'customerTestsPage.asMe' | translate" (valueChange)="set({ role: $event ?? '' })" />
+        </div>
+        <label class="checkbox-row"><input type="checkbox" data-part="blocking" [checked]="test.blocking" (change)="set({ blocking: $any($event.target).checked })" />{{ 'customerTestsPage.blocking' | translate }}</label>
+        <label class="checkbox-row"><input type="checkbox" data-part="nightly" [checked]="test.nightly" (change)="set({ nightly: $any($event.target).checked })" />{{ 'customerTestsPage.nightly' | translate }}</label>
+      }
+    </div>
+
+    @if (!test.byHand) {
+      <section class="card">
+        <h2>{{ 'customerTestsPage.start' | translate }}</h2>
+        <p class="hint">{{ 'customerTestsPage.startHint' | translate }}</p>
+        @for (row of test.start; track $index; let at = $index) {
+          <div class="step" data-row="start">
+            <div class="line">
+              <xrm-type-picker required [label]="'customerTestsPage.type' | translate" [value]="row.entity || null" (chosen)="$event && begin(at, $event)" />
+              <label class="inline-field"><span>{{ 'customerTestsPage.called' | translate }}</span><input dir="auto" data-part="called" [value]="row.name" (change)="rename('start', at, $any($event.target).value)" /></label>
+              <button type="button" class="icon-btn icon-btn-small" [attr.aria-label]="'customerTestsPage.takeOut' | translate" (click)="take('start', at)"><i class="las la-times" aria-hidden="true"></i></button>
+            </div>
+            <ng-container *ngTemplateOutlet="values; context: { $implicit: row, list: 'start', at, records: before(0) }" />
+          </div>
+        }
+        <button type="button" class="btn btn-sm" data-add="start" (click)="add('start')"><i class="las la-plus" aria-hidden="true"></i>{{ 'customerTestsPage.addStart' | translate }}</button>
+      </section>
+
+      <section class="card">
+        <h2>{{ 'customerTestsPage.do' | translate }}</h2>
+        @for (row of test.steps; track $index; let at = $index) {
+          <div class="step" data-row="steps">
+            <div class="line">
+              <select data-part="op" [attr.aria-label]="'customerTestsPage.op' | translate" (change)="put('steps', at, { op: $any($event.target).value, entity: '', name: '', values: [] })">
+                @for (op of ops; track op) { <option [value]="op" [selected]="op === row.op">{{ 'customerTestsPage.ops.' + op | translate }}</option> }
+              </select>
+              @if (row.op === 'create') {
+                <xrm-type-picker required [label]="'customerTestsPage.type' | translate" [value]="row.entity || null" (chosen)="$event && begin(at, $event, 'steps')" />
+                <label class="inline-field"><span>{{ 'customerTestsPage.called' | translate }}</span><input dir="auto" data-part="called" [value]="row.name" (change)="rename('steps', at, $any($event.target).value)" /></label>
+              } @else {
+                <ng-container *ngTemplateOutlet="which; context: { $implicit: row, list: 'steps', at, records: before(at) }" />
+              }
+              <button type="button" class="icon-btn icon-btn-small" [attr.aria-label]="'customerTestsPage.takeOut' | translate" (click)="take('steps', at)"><i class="las la-times" aria-hidden="true"></i></button>
+            </div>
+            @if (row.op !== 'delete') { <ng-container *ngTemplateOutlet="values; context: { $implicit: row, list: 'steps', at, records: before(at) }" /> }
+          </div>
+        }
+        <button type="button" class="btn btn-sm" data-add="steps" (click)="add('steps')"><i class="las la-plus" aria-hidden="true"></i>{{ 'customerTestsPage.addStep' | translate }}</button>
+      </section>
+
+      <section class="card">
+        <h2>{{ 'customerTestsPage.check' | translate }}</h2>
+        @for (row of test.checks; track $index; let at = $index) {
+          <div class="step" data-row="checks">
+            <div class="line">
+              <select data-part="kind" [attr.aria-label]="'customerTestsPage.kind' | translate" (change)="ask(at, $any($event.target).value)">
+                @for (kind of kinds; track kind) { <option [value]="kind" [selected]="kind === row.kind">{{ 'customerTestsPage.kinds.' + kind | translate }}</option> }
+              </select>
+              @switch (row.kind) {
+                @case ('error') {
+                  <select data-part="error" [attr.aria-label]="'customerTestsPage.kinds.error' | translate" (change)="put('checks', at, { error: $any($event.target).value })">
+                    @for (one of errors; track one) { <option [value]="one" [selected]="one === row.error">{{ 'customerTestsPage.errors.' + one | translate }}</option> }
+                  </select>
+                }
+                @case ('access') {
+                  <select data-part="allowed" [attr.aria-label]="'customerTestsPage.allowed' | translate" (change)="put('checks', at, { allowed: $any($event.target).value === 'yes' })">
+                    <option value="yes" [selected]="row.allowed">{{ 'customerTestsPage.may' | translate }}</option>
+                    <option value="no" [selected]="!row.allowed">{{ 'customerTestsPage.mayNot' | translate }}</option>
+                  </select>
+                  <select data-part="action" [attr.aria-label]="'customerTestsPage.action' | translate" (change)="put('checks', at, { action: $any($event.target).value })">
+                    @for (one of actions; track one) { <option [value]="one" [selected]="one === row.action">{{ 'customerTestsPage.actions.' + one | translate }}</option> }
+                  </select>
+                  <xrm-type-picker required [label]="'customerTestsPage.type' | translate" [value]="row.entity || null" (chosen)="$event && put('checks', at, { entity: $event.value })" />
+                }
+                @case ('flow') {
+                  <base-combo required testId="test-flow" [options]="flows()" [text]="row.flow" [value]="row.flow || null" [label]="'customerTestsPage.flow' | translate" [placeholder]="'customerTestsPage.flow' | translate" (valueChange)="put('checks', at, { flow: $event ?? '' })" />
+                  <ng-container *ngTemplateOutlet="which; context: { $implicit: row, list: 'checks', at, records: before() }" />
+                  <select data-part="ends" [attr.aria-label]="'customerTestsPage.endsAs' | translate" (change)="put('checks', at, { ends: $any($event.target).value })">
+                    @for (one of ends; track one) { <option [value]="one" [selected]="one === row.ends">{{ 'customerTestsPage.ends.' + (one || 'any') | translate }}</option> }
+                  </select>
+                }
+                @default {
+                  <ng-container *ngTemplateOutlet="which; context: { $implicit: row, list: 'checks', at, records: before() }" />
+                  <xrm-test-value [entity]="row.entity" [held]="row" (heldChange)="put('checks', at, $event)" />
+                }
+              }
+              <button type="button" class="icon-btn icon-btn-small" [attr.aria-label]="'customerTestsPage.takeOut' | translate" (click)="take('checks', at)"><i class="las la-times" aria-hidden="true"></i></button>
+            </div>
+            @if (row.kind === 'flow') {
+              <label class="field"><span>{{ 'customerTestsPage.reaches' | translate }}</span>
+                <input dir="ltr" data-part="reaches" [value]="row.reaches.join(', ')" (change)="reach(at, $any($event.target).value)" /><span class="hint">{{ 'customerTestsPage.reachesHint' | translate }}</span></label>
+            }
+          </div>
+        }
+        <button type="button" class="btn btn-sm" data-add="checks" (click)="add('checks')"><i class="las la-plus" aria-hidden="true"></i>{{ 'customerTestsPage.addCheck' | translate }}</button>
+      </section>
+    }
+  </form>
+</section>
+
+<ng-template #which let-row let-list="list" let-at="at" let-records="records">
+  <select data-part="which" [attr.aria-label]="'customerTestsPage.which' | translate" (change)="point(list, at, $any($event.target).value, records)">
+    <option value="" [selected]="!row.name">{{ 'customerTestsPage.pickRecord' | translate }}</option>
+    @for (one of records; track one.name) { <option [value]="one.name" [selected]="one.name === row.name">{{ one.name }}</option> }
+    @if (row.name && !holds(records, row.name)) { <option [value]="row.name" selected>{{ row.name }}</option> }
+  </select>
+</ng-template>
+
+<ng-template #values let-row let-list="list" let-at="at" let-records="records">
+  @for (held of row.values; track $index; let which = $index) {
+    <div class="line held">
+      <xrm-test-value [entity]="row.entity" [held]="held" [records]="records" (heldChange)="hold(list, at, which, $event)" />
+      <button type="button" class="icon-btn icon-btn-small" [attr.aria-label]="'customerTestsPage.takeOut' | translate" (click)="hold(list, at, which, null)"><i class="las la-times" aria-hidden="true"></i></button>
+    </div>
+  }
+  @if (row.entity) { <button type="button" class="btn-text held" data-add="value" (click)="hold(list, at, row.values.length, { field: '', value: null })">{{ 'customerTestsPage.addValue' | translate }}</button> }
+</ng-template>

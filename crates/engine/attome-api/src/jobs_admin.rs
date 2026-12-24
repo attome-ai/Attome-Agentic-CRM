@@ -51,8 +51,8 @@ fn parse_queue(queue: Option<&str>) -> Result<bool, AppError> {
 #[derive(Serialize, ToSchema)]
 struct DeadLetterJobSummary {
     id: String,
-    /// The externally-tagged `EngineJob` variant name (e.g.
-    /// `"BulkEntityOperation"`) — never the payload itself.
+    /// The job's name (`"BulkEntityOperation"`, `"calendar_sync"`), never
+    /// the payload itself.
     variant: String,
     attempts: i32,
     max_attempts: i32,
@@ -110,7 +110,7 @@ async fn list_dead_letter(
             id: row.id,
             attempts: row.attempts,
             max_attempts: row.max_attempts,
-            last_error: row.last_error,
+            last_error: row.last_error.as_deref().map(attome_jobs::job_failure_text),
             run_at: row.run_at,
             done_at: row.done_at,
         })
@@ -350,7 +350,10 @@ impl JobDeadLetters {
             self.name(),
             row.id.clone(),
             attome_jobs::job_variant_tag(&row.job).map(str::to_string),
-            row.last_error.as_deref(),
+            row.last_error
+                .as_deref()
+                .map(attome_jobs::job_failure_text)
+                .as_deref(),
             row.done_at.unwrap_or(row.run_at),
             row.attempts,
             None,

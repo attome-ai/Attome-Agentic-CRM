@@ -21,7 +21,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use uuid::Uuid;
 
-use crate::files::FileOwner;
+use crate::files::{FileOwner, refused};
 
 /// Same reclaim window as `automation_bulk_operation_item.claimed_at`
 /// (`bulk.rs::STALE_CLAIM_AFTER_SECS`) — a crashed worker's claim is
@@ -194,7 +194,7 @@ enum ScanOutcome {
 /// way, the caller just picks which check fired.
 fn too_large_outcome(max_bytes: u64) -> ScanOutcome {
     ScanOutcome::Rejected {
-        client_reason: "uploaded object exceeds the configured size limit",
+        client_reason: refused::TOO_LARGE,
         audit_detail: format!("object exceeds storage.max_upload_size_bytes ({max_bytes} bytes)"),
         keep_quarantine_object: false,
     }
@@ -231,14 +231,14 @@ async fn run_scan(
         && !declared.eq_ignore_ascii_case(&computed_checksum)
     {
         return Ok(ScanOutcome::Rejected {
-            client_reason: "declared checksum does not match uploaded bytes",
+            client_reason: refused::INCOMPLETE,
             audit_detail: "checksum mismatch".to_string(),
             keep_quarantine_object: false,
         });
     }
 
     // Sniff actual magic bytes from the buffered leading prefix when available.
-    let sniffed = infer::get(&sniff_prefix).map(|t| t.mime_type().to_string());
+    let mut sniffed = infer::get(&sniff_prefix).map(|t| t.mime_type().to_string());
 
     let is_image = crate::files::is_image_field(
         state,
@@ -255,7 +255,7 @@ async fn run_scan(
             .is_some_and(crate::files::is_allowed_image_type)
     {
         return Ok(ScanOutcome::Rejected {
-            client_reason: "uploaded object is not an allowed image type",
+            client_reason: refused::NOT_AN_IMAGE,
             audit_detail: format!(
                 "image field received a non-image upload (sniffed: {})",
                 sniffed.as_deref().unwrap_or("unknown")
@@ -277,16 +277,22 @@ async fn run_scan(
         let declared = crate::files::content_type_essence(&claimed.declared_content_type);
         if !crate::files::is_allowed_content_type(&declared) {
             return Ok(ScanOutcome::Rejected {
-                client_reason: "uploaded object is not an allowed file type",
+                client_reason: refused::TYPE_NOT_ALLOWED,
                 audit_detail: format!("declared content type is not allowed: {declared}"),
                 keep_quarantine_object: false,
             });
         }
         let sniff_free = crate::files::SNIFF_FREE_CONTENT_TYPES.contains(&declared.as_str());
+        if sniffed
+            .as_deref()
+            .is_some_and(|kind| crate::files::is_declared_type(&declared, kind))
+        {
+            sniffed = Some(declared.clone());
+        }
         match sniffed.as_deref() {
             Some(sniffed_type) if !crate::files::is_allowed_content_type(sniffed_type) => {
                 return Ok(ScanOutcome::Rejected {
-                    client_reason: "uploaded object is not an allowed file type",
+                    client_reason: refused::TYPE_NOT_ALLOWED,
                     audit_detail: format!(
                         "sniffed content type is not allowed: {sniffed_type} (declared {declared})"
                     ),
@@ -295,14 +301,14 @@ async fn run_scan(
             }
             Some(sniffed_type) if !sniff_free && sniffed_type != declared => {
                 return Ok(ScanOutcome::Rejected {
-                    client_reason: "uploaded object does not match its declared file type",
+                    client_reason: refused::TYPE_MISMATCH,
                     audit_detail: format!("declared {declared} but the bytes are {sniffed_type}"),
                     keep_quarantine_object: false,
                 });
             }
             None if !sniff_free => {
                 return Ok(ScanOutcome::Rejected {
-                    client_reason: "uploaded object's file type could not be verified",
+                    client_reason: refused::TYPE_NOT_ALLOWED,
                     audit_detail: format!("no magic-byte signature found for declared {declared}"),
                     keep_quarantine_object: false,
                 });
@@ -344,7 +350,7 @@ async fn run_scan(
         Ok(result) => result,
         Err(object_store::Error::Precondition { .. }) => {
             return Ok(ScanOutcome::Rejected {
-                client_reason: "uploaded object changed while it was being scanned",
+                client_reason: refused::INCOMPLETE,
                 audit_detail: "source ETag changed between the scan pass and the clamd pass"
                     .to_string(),
                 keep_quarantine_object: true,
@@ -713,7 +719,7 @@ pub async fn process(state: &EngineState, session_id: Uuid) -> Result<(), AppErr
     let mut source_etag: Option<String> = None;
     let outcome = match get_result {
         Err(e) => ScanOutcome::Rejected {
-            client_reason: "upload never completed",
+            client_reason: refused::INCOMPLETE,
             audit_detail: format!("quarantine object missing at scan time: {e}"),
             keep_quarantine_object: false,
         },
@@ -736,7 +742,7 @@ pub async fn process(state: &EngineState, session_id: Uuid) -> Result<(), AppErr
                     run_scan(state, &claimed, &quarantine_path, object_stream, &etag).await?
                 }
                 None => ScanOutcome::Rejected {
-                    client_reason: "uploaded object could not be identified for scanning",
+                    client_reason: refused::INCOMPLETE,
                     audit_detail: "the store returned no ETag for the quarantine object"
                         .to_string(),
                     keep_quarantine_object: true,
@@ -780,7 +786,7 @@ pub async fn process(state: &EngineState, session_id: Uuid) -> Result<(), AppErr
                         session_id,
                         &claimed,
                         &quarantine_path,
-                        "uploaded object changed before it could be promoted",
+                        refused::INCOMPLETE,
                         "source ETag changed between the scan pass and the promote",
                         true,
                     )
@@ -863,7 +869,7 @@ pub async fn process(state: &EngineState, session_id: Uuid) -> Result<(), AppErr
                 session_id,
                 &claimed,
                 &quarantine_path,
-                "rejected",
+                refused::BLOCKED,
                 &format!("malware signature: {signature}"),
                 true,
             )
@@ -888,7 +894,7 @@ pub async fn process(state: &EngineState, session_id: Uuid) -> Result<(), AppErr
 /// 1. `pending` past the session TTL — the client never finalized it.
 ///    Expired, object deleted.
 /// 2. `uploaded`/`scanning` past `SCAN_DEADLINE_SECS` — the scan never
-///    completed. Rejected with `"scan did not complete"`, one `FileScanned`
+///    completed. Rejected as `incomplete`, one `FileScanned`
 ///    audit event, and the object **kept**: unknown content is treated like a
 ///    malware positive, and the quarantine bucket's lifecycle rule ages it
 ///    out (`deploy/storage/quarantine-lifecycle-setup.sh`).
@@ -1024,7 +1030,7 @@ async fn reject_scan_deadline_sessions(state: &EngineState) -> Result<(), AppErr
             session_id,
             &claimed,
             &quarantine_path,
-            "scan did not complete",
+            refused::INCOMPLETE,
             "no scanner verdict within the 24 h scan deadline",
             true,
         )
@@ -1166,12 +1172,13 @@ pub async fn rescan_recent(state: &EngineState) -> Result<RescanStats, AppError>
                 let mut tx = attome_db::tx::begin(&state.base.db).await?;
                 sqlx::query(
                     "UPDATE upload_session
-                        SET status = 'rejected', reject_reason = 'rejected',
+                        SET status = 'rejected', reject_reason = $2,
                             rescanned_at = NOW(), updated_at = NOW(),
                             row_version = row_version + 1
                       WHERE id = $1",
                 )
                 .bind(session_id)
+                .bind(refused::BLOCKED)
                 .execute(&mut *tx)
                 .await
                 .map_err(AppError::internal)?;

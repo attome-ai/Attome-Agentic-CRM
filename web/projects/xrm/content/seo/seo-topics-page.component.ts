@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ApiError, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 
 import { SeoTopic, SeoService } from './seo.service';
 import { RobotsEditorComponent } from './robots-editor.component';
@@ -14,11 +15,11 @@ import { RobotsEditorComponent } from './robots-editor.component';
   selector: 'attome-seo-topics-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe, RobotsEditorComponent],
+  imports: [FormsModule, MessageComponent, PageHeaderComponent, RobotsEditorComponent, TranslatePipe],
   template: `
-    <section class="st" data-testid="seo-topics">
-      <h2>{{ 'e13.topicsTitle' | translate }}</h2>
-      @if (error(); as message) { <p class="st-error" role="alert">{{ message }}</p> }
+    <section class="page-stack st" data-testid="seo-topics">
+      <base-page-header [heading]="'e13.topicsTitle' | translate" />
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
       <form class="st-add" (ngSubmit)="add()">
         <label>
           <span>{{ 'e13.topicName' | translate }}</span>
@@ -36,7 +37,7 @@ import { RobotsEditorComponent } from './robots-editor.component';
         </button>
       </form>
       @if (topics().length === 0) {
-        <p class="st-muted">{{ 'e13.noTopics' | translate }}</p>
+        <base-message kind="empty" [heading]="'e13.noTopics' | translate" />
       } @else {
         <ul class="st-list">
           @for (t of topics(); track t.id) {
@@ -44,7 +45,7 @@ import { RobotsEditorComponent } from './robots-editor.component';
               <span class="st-name">{{ t.name }}</span>
               <span class="st-muted">{{ t.language }}</span>
               @if (t.pillar_page_ref) { <span class="st-muted">{{ 'e13.hasPillar' | translate }}</span> }
-              <button type="button" class="btn-ghost" (click)="remove(t)">
+              <button type="button" class="btn" (click)="remove(t)">
                 {{ (deleting() === t.id ? 'e13.confirmDelete' : 'e13.deleteTopic') | translate }}
               </button>
             </li>
@@ -62,10 +63,11 @@ import { RobotsEditorComponent } from './robots-editor.component';
     .st-list li { display: flex; gap: 0.6rem; align-items: center; }
     .st-name { font-weight: 600; }
     .st-muted { color: var(--color-text-secondary); }
-    .st-error { color: var(--danger, #b91c1c); }
+    .st-error { color: var(--color-danger); }
   `],
 })
 export class SeoTopicsPageComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly seo = inject(SeoService);
 
   name = '';
@@ -82,7 +84,7 @@ export class SeoTopicsPageComponent implements OnInit {
   load(): void {
     this.seo.topics().subscribe({
       next: page => this.topics.set(page.items),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -98,7 +100,7 @@ export class SeoTopicsPageComponent implements OnInit {
       },
       error: (e: ApiError) => {
         this.busy.set(false);
-        this.error.set(e.message);
+        this.error.set(this.lang.errorText(e));
       },
     });
   }
@@ -114,7 +116,7 @@ export class SeoTopicsPageComponent implements OnInit {
         this.topics.update(list => list.filter(t => t.id !== topic.id));
         this.deleting.set(null);
       },
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 }

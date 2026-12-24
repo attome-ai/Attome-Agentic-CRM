@@ -16,12 +16,10 @@ export { SPLITS_FLAG, SplitsPanelComponent, typeTotals, unbalancedTypes } from '
 // D27-T2: an account plan's Whitespace tab.
 export { WHITESPACE_STATUSES, WhitespaceGridComponent, cellKey, pivot } from './whitespace-grid/whitespace-grid.component';
 export type { WhitespaceCell, WhitespaceGrid, WhitespaceStatus } from './whitespace-grid/whitespace-grid.component';
-// D3-T3: a lead's Convert tab, and bulk convert or disqualify from the lead list.
+// D3-T3: a lead's Convert tab, and the calls that convert a lead or turn it down.
 export { DISQUALIFY_REASONS, LeadConvertApiService } from './lead-convert-api';
 export type {
   ConvertMode, DisqualifyReason, LeadConversionUndone, LeadConvertBody, LeadConverted, LeadConvertPreview, LeadHead,
 } from './lead-convert-api';
 export { LeadConvertComponent, convertBody, valueLines } from './lead-convert/lead-convert.component';
 export type { MatchRow, TargetChoice } from './lead-convert/lead-convert.component';
-export { LEAD_BULK_MAX, LeadBulkComponent, REASON_KEYS } from './lead-bulk/lead-bulk.component';
-export type { LeadBulkResult } from './lead-bulk/lead-bulk.component';

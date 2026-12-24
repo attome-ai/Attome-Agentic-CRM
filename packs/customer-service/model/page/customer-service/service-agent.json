@@ -70,7 +70,7 @@
             {
               "do": "navigate",
               "on": "select",
-              "target": "/xrm/service_ticket/{id}"
+              "target": "/xrm/entity/service_ticket/form?id={id}"
             }
           ],
           "id": "breached_list",
@@ -100,7 +100,7 @@
             {
               "do": "navigate",
               "on": "select",
-              "target": "/xrm/service_ticket/{id}"
+              "target": "/xrm/entity/service_ticket/form?id={id}"
             }
           ],
           "id": "open_list",

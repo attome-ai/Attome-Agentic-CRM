@@ -1,18 +1,12 @@
-<div class="page-header">
-  <div>
-    <h2>{{ 'pages.dataDomains' | translate }}</h2>
-    <p class="subtitle">
-      {{ 'pages.theAccountabilityRegisterWhoOwnsEach' | translate }}
-    </p>
-  </div>
+<base-page-header [heading]="'pages.dataDomains' | translate" [lead]="'pages.theAccountabilityRegisterWhoOwnsEach' | translate">
   <button class="btn-primary" (click)="toggleCreate()">
     <i class="las la-plus"></i> {{ 'pages.newDomain' | translate }}
   </button>
-</div>
+</base-page-header>
 
 @if (showCreate()) {
   <div class="create-panel">
-    <h3>{{ 'pages.newDataDomain' | translate }}</h3>
+    <h2>{{ 'pages.newDataDomain' | translate }}</h2>
     <div class="form-row-2">
       <div class="field">
         <label for="dom-new-name">{{ 'formPages.name' | translate }}</label>
@@ -38,17 +32,17 @@
       <button class="btn-primary" (click)="create()" [disabled]="creating()">
         {{ creating() ? ('pages.creating' | translate) : ('pages.createDomain' | translate) }}
       </button>
-      <button class="btn-ghost" (click)="toggleCreate()">{{ 'formPages.cancel' | translate }}</button>
+      <button class="btn" (click)="toggleCreate()">{{ 'formPages.cancel' | translate }}</button>
     </div>
   </div>
 }
 
 @if (loading()) {
-  <p class="state-msg">{{ 'pages.loadingDataDomains' | translate }}</p>
+  <base-message kind="loading" />
 } @else if (error()) {
-  <p class="error-msg">{{ error() }}</p>
+  <base-message kind="error" [text]="error()" (retry)="load()" />
 } @else if (domains().length === 0) {
-  <div class="empty-state"><p>{{ 'pages.noDataDomainsYetCreateOne' | translate }}</p></div>
+  <base-message kind="empty" [heading]="'pages.noDataDomainsYetCreateOne' | translate" />
 } @else {
   <div class="table-wrap">
     <table>
@@ -69,10 +63,10 @@
             <td class="cell-muted">{{ d.description || '—' }}</td>
             <td class="cell-mono">{{ d.steward_ref || '—' }}</td>
             <td class="cell-mono">{{ d.deputy_ref || '—' }}</td>
-            <td class="cell-muted">{{ d.updated_at | date:'medium' }}</td>
+            <td class="cell-muted">{{ d.updated_at | moment }}</td>
             <td class="actions">
               <button class="btn-sm" (click)="startAssign(d)">{{ 'pages.assignEntities' | translate }}</button>
-              <button class="btn-sm btn-sm-accent" (click)="viewReport(d)">{{ 'pages.report' | translate }}</button>
+              <button class="btn btn-sm" (click)="viewReport(d)">{{ 'pages.report' | translate }}</button>
             </td>
           </tr>
           @if (assigningId() === d.id) {
@@ -93,7 +87,7 @@
                     <button class="btn-primary" (click)="submitAssign(d)" [disabled]="assigning()">
                       {{ assigning() ? ('formPages.assigning' | translate) : ('formPages.assign' | translate) }}
                     </button>
-                    <button class="btn-ghost" (click)="cancelAssign()">{{ 'formPages.cancel' | translate }}</button>
+                    <button class="btn" (click)="cancelAssign()">{{ 'formPages.cancel' | translate }}</button>
                   </div>
                 </div>
               </td>

@@ -58,9 +58,9 @@ export interface PlotArea {
 }
 
 /** Leaves room for value labels on the y axis (the reading-start side, so
- * the right in RTL) and category labels below. */
-export function plotArea(width: number, height: number, yLabelWidth: number, rtl = false): PlotArea {
-  const top = 8;
+ * the right in RTL), category labels below and, with `top`, a value above the
+ * highest bar. */
+export function plotArea(width: number, height: number, yLabelWidth: number, rtl = false, top = 8): PlotArea {
   const bottom = 22;
   const left = rtl ? 8 : yLabelWidth + 8;
   const right = rtl ? yLabelWidth + 8 : 8;
@@ -71,6 +71,13 @@ export function plotArea(width: number, height: number, yLabelWidth: number, rtl
     height: Math.max(10, height - top - bottom),
   };
 }
+
+/** No bar is wider; what is left of its place stays empty. */
+const BAR_WIDTH = 24;
+/** What lies between two bars that stand together. */
+const BAR_GAP = 2;
+/** How round the far end of a bar is. */
+const BAR_CORNER = 4;
 
 /** One bar of a (possibly grouped) column chart. */
 export interface BarRect {
@@ -84,30 +91,43 @@ export interface BarRect {
 
 /**
  * Grouped columns: `values[series][category]`. A negative value hangs below
- * the zero line. `rtl` mirrors category order so the first category starts
- * on the reading side.
+ * the zero line. `rtl` mirrors the order of the categories and of the bars
+ * in each, so the first one starts on the reading side.
  */
 export function barRects(values: readonly (readonly number[])[], axis: ValueAxis, area: PlotArea, rtl = false): BarRect[] {
   const categories = Math.max(0, ...values.map(s => s.length));
   if (categories === 0) return [];
   const band = area.width / categories;
-  const groupWidth = band * 0.7;
-  const barWidth = groupWidth / Math.max(1, values.length);
+  const count = values.length;
+  const width = Math.min(BAR_WIDTH, Math.max(1, (band * 0.7 - BAR_GAP * (count - 1)) / count));
+  const group = width * count + BAR_GAP * (count - 1);
   const zeroY = scale(0, axis, area.top + area.height, area.top);
   const rects: BarRect[] = [];
   values.forEach((series, s) => series.forEach((value, c) => {
     const slot = rtl ? categories - 1 - c : c;
+    const place = rtl ? count - 1 - s : s;
     const y = scale(value, axis, area.top + area.height, area.top);
     rects.push({
       category: c,
       series: s,
-      x: area.left + slot * band + (band - groupWidth) / 2 + s * barWidth,
+      x: area.left + slot * band + (band - group) / 2 + place * (width + BAR_GAP),
       y: Math.min(y, zeroY),
-      width: Math.max(1, barWidth - 1),
+      width,
       height: Math.max(1, Math.abs(zeroY - y)),
     });
   }));
   return rects;
+}
+
+/** A bar with its far end rounded and its foot square on the zero line. */
+export function barPath(bar: Pick<BarRect, 'x' | 'y' | 'width' | 'height'>, below: boolean): string {
+  const corner = Math.min(BAR_CORNER, bar.width / 2, bar.height);
+  const foot = round(below ? bar.y : bar.y + bar.height);
+  const end = round(below ? bar.y + bar.height : bar.y);
+  const turn = round(below ? end - corner : end + corner);
+  const left = round(bar.x);
+  const right = round(bar.x + bar.width);
+  return `M${left},${foot} V${turn} Q${left},${end} ${round(left + corner)},${end} H${round(right - corner)} Q${right},${end} ${right},${turn} V${foot} Z`;
 }
 
 /** The x centre of a category band. */

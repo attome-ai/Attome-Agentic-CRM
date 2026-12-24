@@ -7,9 +7,7 @@
   <!-- The expected answer on a deployment that has not licensed AI, has the
        kill switch off, or where the caller holds no action privileges. It is
        not an error, and the picker must not invent rows to fill the space. -->
-  <p class="cp__empty">
-    {{ 'pages.noActionsAreAvailableToGrant' | translate }}
-  </p>
+  <p class="muted">{{ 'pages.noActionsAreAvailableToGrant' | translate }}</p>
 } @else {
   @if (dimmed()) {
     <p class="cp__dimmed-note">

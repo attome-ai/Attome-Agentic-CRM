@@ -2413,6 +2413,63 @@ fn check_subject_type(subject_type: &str) -> Result<(), AppError> {
     }
 }
 
+/// Whose assignments to list.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct AssignmentsQuery {
+    /// The calendar.
+    calendar_id: Uuid,
+}
+
+/// Who works to a calendar
+///
+/// The people (`user`) and teams this calendar is assigned to. Everybody
+/// without an assignment of their own or of their team works to the default
+/// calendar. Administrators only.
+#[utoipa::path(
+    get,
+    path = "/api/v1/calendar-assignments",
+    operation_id = "list_calendar_assignments",
+    tag = "admin",
+    params(AssignmentsQuery, OnePageQuery),
+    responses(
+        (status = 200, description = "One page of the calendar's people and teams", body = PaginatedResponse<AssignmentRow>),
+        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
+        (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
+        (status = 422, description = "A malformed page or page size", body = ErrorResponse),
+    ),
+    security(("session_cookie" = []), ("api_key" = [])),
+)]
+async fn list_assignments(
+    State(state): State<EngineState>,
+    _ctx: Authorized<Privilege<area::Automation>>,
+    Query(of): Query<AssignmentsQuery>,
+    Query(page): Query<OnePageQuery>,
+) -> Result<Json<PaginatedResponse<AssignmentRow>>, AppError> {
+    let PageWindow {
+        page,
+        page_size,
+        offset,
+    } = page.window();
+    let total: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM calendar_assignment WHERE calendar_id = $1")
+            .bind(of.calendar_id)
+            .fetch_one(&state.base.db)
+            .await
+            .map_err(AppError::internal)?;
+    let rows = sqlx::query_as(
+        "SELECT subject_type, subject_id, calendar_id, row_version FROM calendar_assignment \
+          WHERE calendar_id = $1 ORDER BY subject_type, created_at, id LIMIT $2 OFFSET $3",
+    )
+    .bind(of.calendar_id)
+    .bind(page_size)
+    .bind(offset)
+    .fetch_all(&state.base.db)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(Json(PaginatedResponse::new(rows, total, page, page_size)))
+}
+
 /// A calendar assignment
 ///
 /// The calendar a person (`user`) or a team works to. Administrators only.
@@ -3318,6 +3375,7 @@ pub fn routes() -> Router<EngineState> {
             "/api/v1/calendar-sightings",
             get(list_sightings).post(confirm_sighting),
         )
+        .route("/api/v1/calendar-assignments", get(list_assignments))
         .route(
             "/api/v1/calendar-assignments/{subject_type}/{subject_id}",
             get(get_assignment)
@@ -3590,6 +3648,7 @@ async fn correct_hijri_month(
     delete_season,
     confirm_sighting,
     list_sightings,
+    list_assignments,
     get_assignment,
     put_assignment,
     delete_assignment

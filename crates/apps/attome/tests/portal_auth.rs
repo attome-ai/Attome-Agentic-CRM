@@ -1666,7 +1666,8 @@ async fn emailed_token(fx: &Fx, email: &str, page: &str) -> Option<String> {
          ORDER BY run_at DESC",
     )
     .bind(format!("%{email}%"))
-    .bind(format!("%/{page}?token=%"))
+    // regression: the links named `/{keyword}/…`, an address no page answers.
+    .bind(format!("%/p/%/{page}?token=%"))
     .fetch_all(&fx.base.db)
     .await
     .unwrap();
@@ -1984,6 +1985,29 @@ async fn users_manage_their_own_sessions_and_request_erasure() {
         serde_json::from_str::<Value>(&first).unwrap()["request_id"],
         serde_json::from_str::<Value>(&second).unwrap()["request_id"],
         "one open request, not two"
+    );
+}
+
+/// The sign-in page learns which providers it can offer; a portal that has
+/// none answers an empty list, and an unknown portal nothing at all.
+#[tokio::test]
+async fn the_sign_in_page_reads_its_portals_providers() {
+    let fx = skip_if_no_db!(fixture().await);
+    let p = portal(&fx, PortalType::Authenticated, MfaPolicy::Optional).await;
+    let ask = |keyword: &str| {
+        portal_req(
+            "GET",
+            &format!("/{keyword}/api/v1/auth/oidc/providers"),
+            &[],
+            None,
+        )
+    };
+    let (status, _, text) = send(&fx, ask(&p.keyword)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), json!([]));
+    assert_eq!(
+        send(&fx, ask("no-such-portal")).await.0,
+        StatusCode::NOT_FOUND
     );
 }
 

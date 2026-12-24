@@ -67,8 +67,8 @@
         <ul class="copilot__steps" [attr.aria-label]="'aiChat.steps.label' | translate">
           @for (call of calls; track call.tool_call_id) {
             <li class="step" [attr.data-status]="call.status">
-              <code>{{ call.action_id }}</code>
-              <span class="step__status">{{ call.status }}</span>
+              {{ actionWords(call.action_id) }}
+              <span class="step__status">{{ 'aiChat.step.' + call.status | translate }}</span>
             </li>
           }
         </ul>
@@ -79,9 +79,9 @@
     }
 
     @for (call of awaitingApproval(); track call.tool_call_id) {
-      <p class="copilot__approval" role="status">
+      <p class="notice" role="status">
         <i class="las la-user-check" aria-hidden="true"></i>
-        {{ 'aiChat.approval.pending' | translate }} — <code>{{ call.action_id }}</code>
+        {{ 'aiChat.approval.pending' | translate }} {{ actionWords(call.action_id) }}
       </p>
     }
 
@@ -94,8 +94,8 @@
       <ul class="copilot__steps copilot__steps--live" [attr.aria-label]="'aiChat.steps.label' | translate">
         @for (call of runningCalls(); track call.tool_call_id) {
           <li class="step" [attr.data-status]="call.status">
-            <code>{{ call.action_id }}</code>
-            <span class="step__status">{{ call.status }}</span>
+            {{ actionWords(call.action_id) }}
+            <span class="step__status">{{ 'aiChat.step.' + call.status | translate }}</span>
           </li>
         }
       </ul>
@@ -119,13 +119,13 @@
   </div>
 
   @if (notice(); as key) {
-    <p class="copilot__notice" role="status">{{ key | translate }}</p>
+    <p class="notice copilot__notice" role="status">{{ key | translate }}</p>
   }
   @if (errorKey(); as key) {
-    <p class="copilot__error" role="alert">{{ key | translate }}</p>
+    <p class="notice copilot__notice" data-tone="danger" role="alert">{{ key | translate }}</p>
   }
   @if (errorText(); as text) {
-    <p class="copilot__error" role="alert">{{ text }}</p>
+    <p class="notice copilot__notice" data-tone="danger" role="alert">{{ text }}</p>
   }
 
   <footer class="copilot__composer">
@@ -133,13 +133,18 @@
       <label class="copilot__context">
         <input type="checkbox" [ngModel]="shareContext()" (ngModelChange)="shareContext.set($event)" />
         <span>{{ 'aiChat.context.share' | translate }}</span>
-        <code>{{ ctx.entity }}</code>
       </label>
     }
     <label class="visually-hidden" for="copilot-composer">{{ 'aiChat.panel.message' | translate }}</label>
     <textarea #composer id="copilot-composer" rows="2" [ngModel]="draft()" (ngModelChange)="draft.set($event)"
               (keydown)="onComposerKeydown($event)" [placeholder]="'aiChat.panel.placeholder' | translate"
               [disabled]="busy()"></textarea>
+    @if (canSpeak) {
+      <button type="button" class="icon-btn" data-testid="copilot-speak" [class.on]="listening()" [disabled]="busy()" (click)="speak()"
+              [attr.aria-label]="'aiChat.launcher.speak' | translate" [title]="'aiChat.launcher.speak' | translate">
+        <i class="las la-microphone" aria-hidden="true"></i>
+      </button>
+    }
     @if (busy()) {
       <button type="button" class="btn" (click)="stop()" [disabled]="!runningTurnId()"
               [attr.aria-disabled]="stopping() ? 'true' : null">
@@ -147,7 +152,7 @@
         {{ (stopping() ? 'aiChat.panel.stopping' : 'aiChat.panel.stop') | translate }}
       </button>
     } @else {
-      <button type="button" class="btn btn--primary" (click)="send()" [disabled]="!canSend()">
+      <button type="button" class="btn-primary" (click)="send()" [disabled]="!canSend()">
         <i class="las la-paper-plane" aria-hidden="true"></i>
         {{ 'aiChat.panel.send' | translate }}
       </button>

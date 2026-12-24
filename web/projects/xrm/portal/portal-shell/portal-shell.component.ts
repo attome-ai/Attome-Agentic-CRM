@@ -1,141 +1,185 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
-import { ActivatedRoute, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { ApiError, BrandService, LangService, TranslatePipe, initialsOf } from '@attome/base';
+import { MenuComponent, MessageComponent } from '@attome/base/ui';
+import { PORTAL_HOME, PORTAL_PATHS, PORTAL_PLACES } from '@attome/xrm/core/page-runtime';
 
 import { PortalMe, PortalPageSummary, PortalSiteService } from './portal-site.service';
 
-/** The portal's own pages, shown at fixed paths before any named page. */
-export const RESERVED_PATHS = new Set(['login', 'profile', 'consent', 'privacy']);
-
-/** The navigation entries for `pages`: every page but record pages, home first. Pure. */
+/** The navigation entries for `pages`: every page but record pages, home first, the portal's own places last. Pure. */
 export function navigation(pages: readonly PortalPageSummary[]): PortalPageSummary[] {
-  const shown = pages.filter(p => p.page_type !== 'record' && !RESERVED_PATHS.has(p.name));
-  return [...shown].sort((a, b) => (a.name === 'portal-home' ? -1 : b.name === 'portal-home' ? 1 : 0));
+  const shown = pages.filter(p => p.page_type in PORTAL_PLACES || (p.page_type !== 'record' && !PORTAL_PATHS.has(p.name)));
+  return [...shown].sort((a, b) => (a.name === PORTAL_HOME ? -1 : b.name === PORTAL_HOME ? 1 : 0));
 }
 
 /**
  * G12-T1 — a web portal for its signed-in users, at `/p/:keyword`: the
  * portal's pages (T2 page definitions with a portal audience, shipped by
  * packs such as customer-service's home, my cases, case, knowledge and
- * services pages), the person's profile and consent, in Arabic or English.
- * Signing in and every call go through the portal's own API, never the staff
- * one. A visit without a session lands on the sign-in page; one whose
- * consent to the portal's current terms is missing, on the consent page.
+ * services pages), its shop and community, the person's profile, terms and
+ * data, in Arabic or English. Every call goes through the portal's own API,
+ * never the staff one. Without a session the pages for everybody (audience
+ * `public`) are open, and any other asks to sign in first; an account that
+ * still needs a second step sets it up first, and one whose consent to the
+ * portal's current terms is missing gives it first.
  */
 @Component({
   selector: 'xrm-portal-shell',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, TranslatePipe],
+  imports: [MenuComponent, MessageComponent, RouterLink, RouterLinkActive, RouterOutlet, TranslatePipe],
+  host: { 'data-testid': 'portal-shell' },
   template: `
-    <div class="ps" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" data-testid="portal-shell">
-      <header class="ps-head">
-        <a class="ps-brand" [routerLink]="['/p', keyword()]">{{ 'portalSite.title' | translate }}</a>
+    <header>
+      <div class="bar">
+        <a class="public-brand" [routerLink]="['/p', keyword()]" [attr.aria-label]="'portalSite.title' | translate">
+          @if (brand.logo(); as src) { <img class="public-logo" [src]="src" alt="" /> }
+          @else { <span class="public-mark" aria-hidden="true">{{ initials() }}</span> }
+          <span class="public-name">{{ brand.name() }}</span>
+        </a>
+        <button type="button" class="btn btn-sm" [attr.lang]="other().code" (click)="lang.set(other().code)" data-lang>{{ other().name }}</button>
         @if (me(); as person) {
-          <nav class="ps-nav" [attr.aria-label]="'portalSite.navigation' | translate">
-            @for (p of nav(); track p.name) {
-              <a [routerLink]="p.name === 'portal-home' ? ['/p', keyword()] : ['/p', keyword(), p.name]"
-                 routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" [attr.data-page]="p.name">
-                {{ titleOf(p) }}
-              </a>
-            }
-            <a [routerLink]="['/p', keyword(), 'profile']" routerLinkActive="active">{{ 'portalSite.profile' | translate }}</a>
-            <a [routerLink]="['/p', keyword(), 'privacy']" routerLinkActive="active">{{ 'portalSite.privacy' | translate }}</a>
-          </nav>
-          <span class="ps-user" dir="auto">{{ person.name }}</span>
-          <button type="button" (click)="signOut()" data-sign-out>{{ 'portalSite.signOut' | translate }}</button>
+          <base-menu icon="las la-user-circle" buttonClass="btn btn-sm" testId="portal-person" [label]="person.name">
+            <a role="menuitem" [routerLink]="['/p', keyword(), 'profile']"><i class="las la-user" aria-hidden="true"></i>{{ 'portalSite.profile' | translate }}</a>
+            <a role="menuitem" [routerLink]="['/p', keyword(), 'privacy']"><i class="las la-user-lock" aria-hidden="true"></i>{{ 'portalSite.privacy' | translate }}</a>
+            <button type="button" role="menuitem" (click)="signOut()" data-sign-out><i class="las la-power-off" aria-hidden="true"></i>{{ 'portalSite.signOut' | translate }}</button>
+          </base-menu>
+        } @else if (site.guest() && known()) {
+          <button type="button" class="btn btn-sm" (click)="site.first('login')" data-to-sign-in><i class="las la-user-circle" aria-hidden="true"></i>{{ 'portalSite.signIn' | translate }}</button>
         }
-        <button type="button" (click)="lang.toggle()" data-lang>{{ 'portalSite.language' | translate }}</button>
-      </header>
-      @if (error(); as message) { <p class="ps-error" role="alert">{{ message }}</p> }
-      <main class="ps-main"><router-outlet /></main>
-    </div>
+      </div>
+      @if (nav().length) {
+        <nav [attr.aria-label]="'portalSite.navigation' | translate">
+          @for (p of nav(); track p.name) {
+            <a [routerLink]="p.name === home ? ['/p', keyword()] : ['/p', keyword(), p.name]" routerLinkActive="here" ariaCurrentWhenActive="page"
+               [routerLinkActiveOptions]="{ exact: p.name === home }" [attr.data-page]="p.name">{{ titleOf(p) }}</a>
+          }
+        </nav>
+      }
+    </header>
+    <main>
+      @if (missing()) {
+        <div class="card" data-testid="portal-missing"><base-message kind="empty" icon="las la-globe" [heading]="'portalSite.noPortal' | translate" [text]="'portalSite.noPortalText' | translate" /></div>
+      } @else if (error(); as message) {
+        <div class="card"><base-message kind="error" [text]="message" (retry)="refresh(keyword())" /></div>
+      } @else if (known()) {
+        <router-outlet />
+      } @else {
+        <div class="card"><base-message kind="loading" [rows]="4" /></div>
+      }
+    </main>
   `,
-  styles: [`
-    :host { display: block; }
-    .ps-head { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding-block: .75rem; padding-inline: 1rem;
-               border-block-end: 1px solid var(--color-border, #ddd); }
-    .ps-brand { font-weight: 700; text-decoration: none; color: inherit; }
-    .ps-nav { display: flex; flex-wrap: wrap; gap: .75rem; flex: 1; }
-    .ps-nav a { text-decoration: none; color: inherit; }
-    .ps-nav a.active { font-weight: 700; text-decoration: underline; }
-    .ps-main { padding-block: 1rem; padding-inline: 1rem; max-inline-size: 72rem; margin-inline: auto; }
-    .ps-error { color: var(--color-danger, #c53030); margin-inline: 1rem; }
-  `],
+  styles: `
+    :host { display: block; min-block-size: 100vh; background: var(--color-bg); color: var(--color-text-primary); --control-height: 2.75rem; --control-height-small: 2.5rem; }
+    header { background: var(--color-bg-alt); border-block-end: 1px solid var(--color-border); }
+    .bar, nav, main { max-inline-size: 72rem; margin-inline: auto; padding-inline: 1.5rem; }
+    .bar { display: flex; align-items: center; gap: .5rem; padding-block: .75rem; }
+    .public-brand { margin-inline-end: auto; color: inherit; text-decoration: none; }
+    nav { display: flex; gap: 1.5rem; overflow-x: auto; }
+    nav a { padding-block: .75rem; border-block-end: 2px solid transparent; color: var(--color-text-secondary); text-decoration: none; white-space: nowrap; }
+    nav a:hover { color: var(--color-text-primary); }
+    nav a.here { border-color: var(--color-accent); color: var(--color-text-primary); font-weight: 600; }
+    main { padding-block: 1.5rem 3rem; }
+    @media (max-width: 720px) {
+      .bar, nav, main { padding-inline: 1rem; }
+      .public-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    }
+  `,
 })
-export class PortalShellComponent implements OnInit {
+export class PortalShellComponent {
   protected readonly lang = inject(LangService);
-  private readonly site = inject(PortalSiteService);
-  private readonly route = inject(ActivatedRoute);
+  protected readonly brand = inject(BrandService);
+  protected readonly site = inject(PortalSiteService);
   private readonly router = inject(Router);
-  private readonly destroyRef = inject(DestroyRef);
 
-  readonly keyword = computed(() => this.site.keyword() ?? '');
-  readonly me = signal<PortalMe | null>(null);
-  readonly pages = signal<PortalPageSummary[]>([]);
-  readonly nav = computed(() => navigation(this.pages()));
-  readonly error = signal<string | null>(null);
+  /** The portal's keyword (route parameter). */
+  readonly keyword = input.required<string>();
+
+  protected readonly home = PORTAL_HOME;
+  protected readonly me = signal<PortalMe | null>(null);
+  private readonly pages = signal<PortalPageSummary[]>([]);
+  protected readonly nav = computed(() => navigation(this.pages()));
+  /** Who it is, if anybody, and what they accepted is known, so a page may ask for its data. */
+  protected readonly known = signal(false);
+  protected readonly missing = signal(false);
+  protected readonly error = signal<string | null>(null);
+  protected readonly initials = computed(() => initialsOf(this.brand.name()));
+  /** The language the portal is not shown in. */
+  protected readonly other = computed(() => this.lang.current() === 'ar' ? { code: 'en', name: 'English' } : { code: 'ar', name: 'العربية' });
 
   constructor() {
-    // A new portal, a sign-in or an accepted consent: read the session again.
+    // A new portal, or an accepted consent: read the session again.
     effect(() => {
-      this.site.keyword();
+      const keyword = this.keyword();
       this.site.changed();
-      untracked(() => this.refresh());
+      untracked(() => {
+        if (this.site.keyword() !== keyword) this.known.set(false);
+        this.site.keyword.set(keyword);
+        this.refresh(keyword);
+      });
     });
   }
 
-  ngOnInit(): void {
-    const sub = this.route.paramMap.subscribe(params => {
-      const keyword = params.get('keyword');
-      if (keyword) this.site.keyword.set(keyword);
-    });
-    this.destroyRef.onDestroy(() => sub.unsubscribe());
-  }
-
-  /** Reads the session; signed out goes to sign-in, unconsented to consent. */
-  refresh(): void {
-    const keyword = this.keyword();
-    if (!keyword) return;
-    this.site.me(keyword).subscribe({
+  /** Reads the session; whoever still has something to do first is sent there. */
+  protected refresh(keyword: string): void {
+    this.missing.set(false);
+    this.error.set(null);
+    this.site.session(keyword).subscribe({
       next: person => {
         this.me.set(person);
+        this.site.guest.set(false);
         this.site.consent(keyword).subscribe({
           next: consent => {
-            if (!consent.accepted) void this.router.navigate(['/p', keyword, 'consent']);
-            else this.loadPages(keyword);
+            if (consent.accepted) {
+              this.known.set(true);
+              this.loadPages(keyword);
+            } else void this.site.first('consent').then(() => this.known.set(true));
           },
-          error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
+          error: (e: ApiError) => this.failed(e),
         });
       },
       error: (e: ApiError) => {
         this.me.set(null);
-        if (e.status === 401 || e.status === 403) void this.router.navigate(['/p', keyword, 'login']);
-        else this.error.set(this.lang.errorText(e));
+        // The session holds, and only a second step is missing.
+        if (e.status === 403) void this.site.first('two-step');
+        else if (e.status === 401) this.loadPages(keyword, true);
+        else if (e.status === 404) this.missing.set(true);
+        else this.failed(e);
       },
     });
   }
 
-  private loadPages(keyword: string): void {
+  /** The pages for the navigation. A guest stays when there is one for everybody, and signs in otherwise. */
+  private loadPages(keyword: string, guest = false): void {
     this.site.pages(keyword).subscribe({
-      next: pages => this.pages.set(pages),
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
+      next: pages => {
+        this.pages.set(pages);
+        if (!guest) return;
+        this.site.guest.set(true);
+        if (pages.length) this.known.set(true);
+        else void this.site.first('login');
+      },
+      error: (e: ApiError) => this.failed(e),
     });
   }
 
-  titleOf(page: PortalPageSummary): string {
+  protected titleOf(page: PortalPageSummary): string {
+    if (page.page_type in PORTAL_PLACES) return this.lang.translate(PORTAL_PLACES[page.page_type]);
     return (this.lang.isRtl() ? page.title_ar ?? page.title_en : page.title_en ?? page.title_ar) ?? page.name;
   }
 
-  signOut(): void {
-    const keyword = this.keyword();
-    this.site.logout(keyword).subscribe({
+  protected signOut(): void {
+    this.site.logout(this.keyword()).subscribe({
       next: () => {
         this.me.set(null);
         this.pages.set([]);
-        void this.router.navigate(['/p', keyword, 'login']);
+        void this.router.navigate(['/p', this.keyword(), 'login']);
       },
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
+      error: (e: ApiError) => this.failed(e),
     });
+  }
+
+  private failed(e: ApiError): void {
+    this.error.set(this.lang.errorText(e));
   }
 }

@@ -44,6 +44,10 @@ pub enum EmailBlock {
     Button {
         label: String,
         href: String,
+        /// Underlined words instead of a filled button: a link under a
+        /// story, or the one to unsubscribe.
+        #[serde(default)]
+        plain: bool,
     },
     Divider,
     Spacer {
@@ -286,17 +290,24 @@ impl Writer<'_> {
                 self.row(&inner);
                 let _ = write!(self.text, "[{}]\n\n", alt.trim());
             }
-            EmailBlock::Button { label, href } => {
+            EmailBlock::Button { label, href, plain } => {
                 check_link(href)?;
                 let colour = &self.design.primary_colour;
-                let inner = format!(
-                    "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>\
-                     <td bgcolor=\"{colour}\" style=\"border-radius:6px;\">\
-                     <a href=\"{}\" target=\"_blank\" style=\"display:inline-block;padding:12px 24px;{font}font-size:15px;\
-                     color:#ffffff;text-decoration:none;font-weight:bold;\">{}</a></td></tr></table>",
-                    escape_outside_tags(href),
-                    escape_outside_tags(label)
-                );
+                let link = escape_outside_tags(href);
+                let words = escape_outside_tags(label);
+                let inner = if *plain {
+                    format!(
+                        "<a href=\"{link}\" target=\"_blank\" style=\"{font}font-size:14px;line-height:1.6;\
+                         color:{colour};text-decoration:underline;\">{words}</a>"
+                    )
+                } else {
+                    format!(
+                        "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>\
+                         <td bgcolor=\"{colour}\" style=\"border-radius:6px;\">\
+                         <a href=\"{link}\" target=\"_blank\" style=\"display:inline-block;padding:12px 24px;{font}font-size:15px;\
+                         color:#ffffff;text-decoration:none;font-weight:bold;\">{words}</a></td></tr></table>"
+                    )
+                };
                 self.row(&inner);
                 let _ = write!(self.text, "{}: {}\n\n", label.trim(), href.trim());
             }
@@ -475,12 +486,32 @@ mod tests {
         d.blocks = vec![EmailBlock::Button {
             label: "Go".into(),
             href: "javascript:alert(1)".into(),
+            plain: true,
         }];
         assert!(matches!(render(&d), Err(EmailRenderError::BadLink(_))));
         d.blocks = vec![EmailBlock::Columns {
             columns: vec![vec![EmailBlock::Columns { columns: vec![] }]],
         }];
         assert_eq!(render(&d), Err(EmailRenderError::NestedColumns));
+    }
+
+    #[test]
+    fn a_plain_button_is_an_underlined_link_in_the_brand_colour() {
+        let design: EmailDesign = serde_json::from_value(serde_json::json!({
+            "primary_colour": "#0f766e",
+            "blocks": [
+                { "type": "button", "label": "Stop these emails", "href": "{{ unsubscribe_url }}", "plain": true }
+            ]
+        }))
+        .unwrap();
+        let out = render(&design).unwrap();
+        assert!(out.html.contains("<a href=\"{{ unsubscribe_url }}\""));
+        assert!(
+            out.html
+                .contains("color:#0f766e;text-decoration:underline;\">Stop these emails</a>")
+        );
+        assert!(!out.html.contains("bgcolor=\"#0f766e\""));
+        assert_eq!(out.text, "Stop these emails: {{ unsubscribe_url }}");
     }
 
     #[test]

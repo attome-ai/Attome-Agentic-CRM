@@ -1,87 +1,91 @@
-<div class="page-header">
-  <div>
-    <h2>{{ 'pages.newRequest' | translate }}</h2>
-    <p class="subtitle">{{ 'pages.pickAServiceAndTellUs' | translate }}</p>
-  </div>
-</div>
+<div class="page-stack">
+  <base-page-header [heading]="'newRequest.title' | translate" [lead]="'newRequest.lead' | translate" />
 
-@if (result(); as r) {
-  <div class="card">
-    <h3>{{ 'pages.requestSubmitted' | translate }}</h3>
-    <p>{{ 'pages.yourRequestIs' | translate }} <strong>{{ r.status }}</strong>{{ 'pages.keepThisTrackingTokenToCheck' | translate }}</p>
-    <p class="mono-input" style="padding: 8px; border: 1px solid var(--color-border); border-radius: 6px;">{{ r.portal_token }}</p>
-    <div class="btn-row">
-      <button class="btn-primary" (click)="startAnother()">{{ 'pages.startAnotherRequest' | translate }}</button>
-    </div>
-  </div>
-} @else {
-  @if (loading()) {
-    <p class="state-msg">{{ 'pages.loadingServices' | translate }}</p>
-  } @else if (error()) {
-    <p class="error-msg">{{ error() }}</p>
-  } @else if (offerings().length === 0) {
-    <div class="empty-state">
-      <h3>{{ 'pages.noServicesAvailable' | translate }}</h3>
-      <p>{{ 'pages.noActiveServiceOfferingsAreConfigured' | translate }}</p>
-    </div>
-  } @else {
-    <div class="card">
-      <h3>{{ 'pages.n1ChooseAService' | translate }}</h3>
-      <div class="form-row-2">
-        @for (offering of offerings(); track offering.id) {
-          <label class="field" style="cursor: pointer; border: 1px solid var(--color-border); border-radius: 8px; padding: 10px;"
-                 [style.borderColor]="selectedOfferingId() === offering.id ? 'var(--color-accent)' : 'var(--color-border)'">
-            <span class="field-caption">
-              <input type="radio" name="offering" [checked]="selectedOfferingId() === offering.id" (change)="select(offering)" />
-              <strong>{{ offering.name }}</strong>
-            </span>
-            @if (offering.description) { <span class="hint">{{ offering.description }}</span> }
-            <span class="badge badge-other">{{ 'pages.priority' | translate: { default_priority: offering.default_priority } }}</span>
-          </label>
-        }
-      </div>
-    </div>
-
-    @if (selectedOfferingId()) {
-      <div class="card">
-        <h3>{{ 'pages.n2DescribeYourRequest' | translate }}</h3>
-        <div class="form-row-1">
-          <div class="field">
-            <label for="req-title">{{ 'pages.title2' | translate }}</label>
-            <input id="req-title" type="text" [ngModel]="title()" (ngModelChange)="onTitle($event)" />
-          </div>
-        </div>
-        @if (suggestions().length > 0) {
-          <div class="form-row-1" data-testid="knowledge-suggestions">
-            <p class="hint">{{ 'serviceTriage.suggestions' | translate }}</p>
-            <ul>
-              @for (s of suggestions(); track s.item_id) {
-                <li><strong>{{ s.title }}</strong> — <span class="hint">{{ s.passage }}</span></li>
-              }
-            </ul>
-          </div>
-        }
-        <div class="form-row-1">
-          <div class="field">
-            <label for="req-description">{{ 'formPages.description' | translate }}</label>
-            <textarea id="req-description" rows="4" [ngModel]="description()" (ngModelChange)="description.set($event)"></textarea>
-          </div>
-        </div>
-        <div class="form-row-1">
-          <div class="field">
-            <label for="req-type">{{ 'pages.type' | translate }}</label>
-            <select id="req-type" [ngModel]="requestType()" (ngModelChange)="requestType.set($event)">
-              @for (t of requestTypes; track t) { <option [value]="t">{{ t }}</option> }
-            </select>
-          </div>
-        </div>
-        @if (submitError()) { <p class="error-msg">{{ submitError() }}</p> }
-        <div class="btn-row">
-          <button class="btn-primary" (click)="submit()" [disabled]="submitting() || !title().trim()">
-            {{ submitting() ? ('pages.submitting' | translate) : ('pages.submitRequest' | translate) }}
+  @if (sent(); as r) {
+    <section class="card field-stack" data-testid="request-sent" aria-labelledby="request-sent">
+      <h2 id="request-sent">{{ (r.reference ? 'newRequest.sentAs' : 'newRequest.sent') | translate: { reference: r.reference ?? '' } }}</h2>
+      <p>{{ 'newRequest.sentText' | translate }}</p>
+      <div class="field">
+        <label for="tracking-code">{{ 'newRequest.code' | translate }}</label>
+        <div class="with-buttons">
+          <input id="tracking-code" type="text" class="mono-input" readonly dir="ltr" data-testid="tracking-code" [value]="r.portal_token" />
+          <button type="button" class="btn" (click)="copy(r.portal_token)">
+            <i class="las la-copy" aria-hidden="true"></i>{{ (copied() ? 'newRequest.copied' : 'newRequest.copy') | translate }}
           </button>
         </div>
+        <span class="hint">{{ 'newRequest.codeHint' | translate }}</span>
       </div>
+      <div class="btn-row">
+        <a class="btn btn-primary" data-testid="open-request" [routerLink]="request" [queryParams]="{ id: r.work_request_id }">{{ 'newRequest.open' | translate }}</a>
+        <button type="button" class="btn" (click)="startAnother()">{{ 'newRequest.another' | translate }}</button>
+      </div>
+    </section>
+  } @else if (error()) {
+    <base-message kind="error" [text]="error()" (retry)="load()" />
+  } @else if (offerings(); as all) {
+    @if (!all.length) {
+      <base-message kind="empty" icon="las la-concierge-bell" [heading]="'newRequest.none' | translate" [text]="'newRequest.noneText' | translate" />
+    } @else {
+      <section class="field-stack" aria-labelledby="request-service">
+        <div class="section-header">
+          <h2 id="request-service">{{ 'newRequest.choose' | translate }}</h2>
+          @if (searchable()) {
+            <input type="search" class="search" [attr.aria-label]="'newRequest.find' | translate" [placeholder]="'newRequest.find' | translate"
+                   [value]="find()" (input)="find.set($any($event.target).value)" />
+          }
+        </div>
+        <div class="choice-cards" role="radiogroup" aria-labelledby="request-service">
+          @for (offering of shown(); track offering.id) {
+            <label data-testid="request-service">
+              <input type="radio" name="offering" [checked]="chosen() === offering.id" (change)="choose(offering)" />
+              <strong>{{ offering.name | shippedName }}</strong>
+              @if (offering.description) { <span class="row-note">{{ offering.description | shippedName }}</span> }
+              <base-status [state]="offering.default_priority" [label]="priority(offering)" />
+            </label>
+          } @empty { <p class="muted">{{ 'ui.nothingFound' | translate }}</p> }
+        </div>
+      </section>
+
+      @if (chosen()) {
+        <form class="card field-stack" (submit)="$event.preventDefault(); send()">
+          <h2>{{ 'newRequest.describe' | translate }}</h2>
+          <label class="field">
+            <span>{{ 'newRequest.what' | translate }}</span>
+            <input type="text" required maxlength="200" data-testid="request-title" [value]="title()" (input)="onTitle($any($event.target).value)" />
+            <span class="hint">{{ 'newRequest.whatHint' | translate }}</span>
+          </label>
+          @if (suggestions().length) {
+            <section data-testid="knowledge-suggestions" aria-labelledby="request-articles">
+              <p id="request-articles" class="field-label">{{ 'newRequest.articles' | translate }}</p>
+              <ul class="request-articles">
+                @for (s of suggestions(); track s.item_id) {
+                  <li><strong dir="auto">{{ s.title }}</strong><span class="row-note" dir="auto">{{ s.passage }}</span></li>
+                }
+              </ul>
+            </section>
+          }
+          <label class="field">
+            <span>{{ 'newRequest.details' | translate }}</span>
+            <textarea rows="4" data-testid="request-details" [value]="description()" (input)="description.set($any($event.target).value)"></textarea>
+          </label>
+          <label class="field">
+            <span>{{ 'newRequest.kindOf' | translate }}</span>
+            <select data-testid="request-kind" (change)="kind.set($any($event.target).value)">
+              @for (k of kinds; track k) { <option [value]="k" [selected]="k === kind()">{{ ('newRequest.kind.' + k) | translate }}</option> }
+            </select>
+          </label>
+          @if (refused(); as message) {
+            <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+          }
+          <div class="btn-row">
+            <button type="submit" class="btn btn-primary" data-testid="send-request" [disabled]="sending()">
+              {{ (sending() ? 'newRequest.sending' : 'newRequest.send') | translate }}
+            </button>
+          </div>
+        </form>
+      }
     }
+  } @else {
+    <base-message kind="loading" />
   }
-}
+</div>

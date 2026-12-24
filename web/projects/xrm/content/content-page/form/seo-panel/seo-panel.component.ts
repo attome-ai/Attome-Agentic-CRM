@@ -2,7 +2,7 @@ import {
   ChangeDetectionStrategy, Component, OnInit, inject, input, output, signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ApiError, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, TranslatePipe } from '@attome/base';
 
 import { PageSeo, SeoService } from '../../../seo/seo.service';
 import {
@@ -24,7 +24,7 @@ import { SeoFindingsComponent } from '../../../seo/seo-findings.component';
   template: `
     <section class="seo" [attr.dir]="rtl() ? 'rtl' : 'ltr'" data-testid="seo-panel">
       <h4>{{ 'e13.panelTitle' | translate }}</h4>
-      @if (error(); as message) { <p class="seo-error" role="alert">{{ message }}</p> }
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
 
       <label class="seo-field">
         <span>{{ 'e13.title' | translate }}</span>
@@ -77,7 +77,7 @@ import { SeoFindingsComponent } from '../../../seo/seo-findings.component';
         <button type="button" class="btn-primary" (click)="save()" [disabled]="saving() || rowVersion() === null">
           {{ (saving() ? 'e13.saving' : 'e13.save') | translate }}
         </button>
-        <button type="button" class="btn-ghost" (click)="runAudit()" [disabled]="auditing()">
+        <button type="button" class="btn" (click)="runAudit()" [disabled]="auditing()">
           {{ 'e13.runAudit' | translate }}
         </button>
         @if (saved()) { <span role="status">{{ 'e13.saved' | translate }}</span> }
@@ -93,19 +93,20 @@ import { SeoFindingsComponent } from '../../../seo/seo-findings.component';
     .seo { display: grid; gap: 0.6rem; }
     .seo-field { display: grid; gap: 0.25rem; }
     .seo-check { display: flex; gap: 0.5rem; align-items: center; }
-    .seo-count { font-size: 0.8rem; color: var(--text-muted, #6b7280); }
-    .seo-count[data-state='ok'] { color: var(--success, #15803d); }
-    .seo-count[data-state='short'], .seo-count[data-state='long'] { color: var(--warning, #b45309); }
-    .seo-serp, .seo-card { border: 1px solid var(--border, #e5e7eb); border-radius: 6px; padding-block: 0.6rem; padding-inline: 0.8rem; }
-    .seo-serp-title { color: var(--link, #1a0dab); font-size: 1.05rem; }
-    .seo-serp-url { color: var(--success, #15803d); font-size: 0.85rem; text-align: start; }
-    .seo-serp-desc, .seo-card-desc { color: var(--text-muted, #4b5563); font-size: 0.9rem; }
+    .seo-count { font-size: var(--text-label); color: var(--color-text-secondary); }
+    .seo-count[data-state='ok'] { color: var(--color-success); }
+    .seo-count[data-state='short'], .seo-count[data-state='long'] { color: var(--color-warning); }
+    .seo-serp, .seo-card { border: 1px solid var(--color-border); border-radius: var(--radius); padding-block: 0.6rem; padding-inline: 0.8rem; }
+    .seo-serp-title { color: var(--color-accent-hover); font-size: var(--text-section); }
+    .seo-serp-url { color: var(--color-success); font-size: var(--text-body); text-align: start; }
+    .seo-serp-desc, .seo-card-desc { color: var(--color-text-primary); font-size: var(--text-body); }
     .seo-card-title { font-weight: 600; }
     .seo-actions { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
-    .seo-error { color: var(--danger, #b91c1c); }
+    .seo-error { color: var(--color-danger); }
   `],
 })
 export class SeoPanelComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly seo = inject(SeoService);
 
   readonly pageId = input.required<string>();
@@ -147,7 +148,7 @@ export class SeoPanelComponent implements OnInit {
         this.apply(view.settings);
         this.rowVersion.set(view.row_version);
       },
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -203,7 +204,7 @@ export class SeoPanelComponent implements OnInit {
       },
       error: (e: ApiError) => {
         this.saving.set(false);
-        this.error.set(e.message);
+        this.error.set(this.lang.errorText(e));
       },
     });
   }
@@ -218,7 +219,7 @@ export class SeoPanelComponent implements OnInit {
       },
       error: (e: ApiError) => {
         this.auditing.set(false);
-        this.error.set(e.message);
+        this.error.set(this.lang.errorText(e));
       },
     });
   }

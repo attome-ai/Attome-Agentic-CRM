@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import { forkJoin, Observable } from 'rxjs';
 import { SalesApiService } from '../sales-api.service';
 import { PickOption, SalesTeamApiService, TeamAccess, TeamMember } from '../team-api';
@@ -17,7 +18,7 @@ export const TEAM_FLAG = 'sales.deal_teams';
   selector: 'xrm-sales-team-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [MessageComponent, TranslatePipe],
   templateUrl: './team-panel.component.html',
   styleUrl: './team-panel.component.css',
 })

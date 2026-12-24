@@ -1,8 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, ModalComponent } from '@attome/base/ui';
+import type { FieldSchema } from '@attome/xrm';
 import { DuplicatesService, MergePicks, MergePreview, MergeResponse } from '@attome/xrm/core/admin/data';
+import { EntityRecordResponse, EntityService, FieldText, fieldShape } from '@attome/xrm/core/entity/data';
+import { RecordNameComponent, RecordNames } from '@attome/xrm/core/shipped-names';
 import { forkJoin } from 'rxjs';
-import { EntityRecordResponse, EntityService } from '@attome/xrm/core/entity/data';
 
 /** One field row of the side-by-side view. */
 export interface MergeFieldRow {
@@ -15,15 +18,6 @@ export interface MergeFieldRow {
 }
 
 type Side = 'survivor' | 'merged';
-
-/** How a record value reads in the dialog. */
-function display(record: EntityRecordResponse, field: string): string {
-  const lookup = (record as { lookups?: Record<string, { name?: string | null } | undefined> }).lookups?.[field];
-  if (lookup?.name) return lookup.name;
-  const value = (record.data as Record<string, unknown>)[field];
-  if (value === null || value === undefined || value === '') return '';
-  return typeof value === 'object' ? JSON.stringify(value) : String(value);
-}
 
 function same(a: unknown, b: unknown): boolean {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -46,14 +40,16 @@ function same(a: unknown, b: unknown): boolean {
   selector: 'xrm-merge-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
-  styleUrls: ['../../../../styles/inline-actions.css', './merge-dialog.component.css'],
+  imports: [MessageComponent, ModalComponent, RecordNameComponent, TranslatePipe],
+  styles: '.merge-effects { margin: 1rem 0; padding-inline-start: 1.125rem; }',
   templateUrl: './merge-dialog.component.html',
 })
 export class MergeDialogComponent {
   private readonly entities = inject(EntityService);
   private readonly duplicates = inject(DuplicatesService);
   private readonly lang = inject(LangService);
+  private readonly words = inject(FieldText);
+  private readonly names = inject(RecordNames);
 
   readonly entity = input.required<string>();
   readonly survivorId = input.required<string>();
@@ -68,7 +64,7 @@ export class MergeDialogComponent {
   readonly survivor = signal<string>('');
   readonly other = signal<string>('');
   readonly records = signal<{ survivor: EntityRecordResponse; merged: EntityRecordResponse } | null>(null);
-  readonly labels = signal<Record<string, string>>({});
+  readonly fields = signal<FieldSchema[]>([]);
   readonly picks = signal<Record<string, Side>>({});
   readonly preview = signal<MergePreview | null>(null);
   readonly loading = signal(true);
@@ -79,18 +75,17 @@ export class MergeDialogComponent {
   readonly rows = computed<MergeFieldRow[]>(() => {
     const recs = this.records();
     if (!recs) return [];
-    const labels = this.labels();
     const a = recs.survivor.data as Record<string, unknown>;
     const b = recs.merged.data as Record<string, unknown>;
-    return Object.keys(labels)
-      .filter(name => display(recs.survivor, name) !== '' || display(recs.merged, name) !== '')
-      .map(name => ({
-        name,
-        label: labels[name],
-        survivor: display(recs.survivor, name),
-        merged: display(recs.merged, name),
-        same: same(a[name], b[name]),
-      }));
+    return this.fields()
+      .map(field => ({
+        name: field.name,
+        label: this.label(field.name),
+        survivor: this.read(recs.survivor, field),
+        merged: this.read(recs.merged, field),
+        same: same(a[field.name], b[field.name]),
+      }))
+      .filter(row => row.survivor !== '' || row.merged !== '');
   });
 
   /** What the survivor will hold, per field, after the merge. */
@@ -105,6 +100,17 @@ export class MergeDialogComponent {
   });
 
   readonly movedTotal = computed(() => (this.preview()?.moved ?? []).reduce((n, m) => n + m.count, 0));
+  /** How many of each record type move; the server names the lookup (`note.regarding`). */
+  readonly moved = computed(() => {
+    const counts = new Map<string, number>();
+    for (const { relationship, count } of this.preview()?.moved ?? []) {
+      const entity = relationship.split('.')[0];
+      if (count) counts.set(entity, (counts.get(entity) ?? 0) + count);
+    }
+    return [...counts].map(([entity, count]) => `${this.names.type(entity)?.name ?? entity} (${count})`).join(', ');
+  });
+  /** The fields nobody chose a value for yet. */
+  readonly undecided = computed(() => (this.preview()?.conflicts ?? []).map(name => this.label(name)).join(', '));
 
   constructor() {
     effect(() => {
@@ -116,6 +122,17 @@ export class MergeDialogComponent {
         this.load();
       });
     });
+  }
+
+  private label(name: string): string {
+    return this.fields().find(field => field.name === name)?.display_name || name;
+  }
+
+  /** A value of one of the two records, the way a person reads it. */
+  private read(record: EntityRecordResponse, field: FieldSchema): string {
+    const lookup = (record as { lookups?: Record<string, { name?: string | null } | undefined> }).lookups?.[field.name];
+    const values = record.data as Record<string, unknown>;
+    return lookup?.name || this.words.of(values[field.name], fieldShape(field), values);
   }
 
   swap(): void {
@@ -142,17 +159,14 @@ export class MergeDialogComponent {
       preview: this.duplicates.mergePreview(entity, this.survivor(), this.other()),
     }).subscribe({
       next: ({ schema, survivor, merged, preview }) => {
-        const labels: Record<string, string> = {};
-        for (const f of [...schema.fields].sort((x, y) => x.sort_order - y.sort_order)) {
-          labels[f.name] = f.display_name || f.name;
-        }
-        this.labels.set(labels);
+        const fields = [...schema.fields].sort((x, y) => x.sort_order - y.sort_order);
+        this.fields.set(fields);
         this.records.set({ survivor, merged });
         // Defaults: what the survivorship rules keep.
         const picks: Record<string, Side> = {};
         const mergedData = merged.data as Record<string, unknown>;
         const survivorData = survivor.data as Record<string, unknown>;
-        for (const name of Object.keys(labels)) {
+        for (const { name } of fields) {
           if (same(survivorData[name], mergedData[name])) continue;
           picks[name] = name in preview.result && same(preview.result[name], mergedData[name]) ? 'merged' : 'survivor';
         }

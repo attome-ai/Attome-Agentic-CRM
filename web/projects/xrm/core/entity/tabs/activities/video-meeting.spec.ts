@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
-import { LangService } from '@attome/base';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EntityService } from '@attome/xrm/core/entity/data';
+import { pageProviders } from '../../../../testing/page-providers';
 import { ActivitiesPanelComponent } from './activities-panel.component';
 import { VideoMeetingService, canJoin, meetingFields, meetingRequest, safeJoinUrl } from './video-meeting';
 
@@ -11,14 +11,9 @@ const at = (iso: string) => Date.parse(iso);
 
 describe('video meeting helpers (J7-T2)', () => {
   it('builds the meeting from the start time and length', () => {
-    const req = meetingRequest('zoom', 'Kick-off', '2026-11-02T09:00', 45);
-    expect(req?.provider).toBe('zoom');
-    expect(req?.subject).toBe('Kick-off');
-    expect(Date.parse(req!.end) - Date.parse(req!.start)).toBe(45 * 60_000);
-    expect(meetingRequest('teams', 'x', '2026-11-02T09:00')!.end)
-      .toBe(new Date(Date.parse(meetingRequest('teams', 'x', '2026-11-02T09:00')!.start) + 30 * 60_000).toISOString());
-    expect(meetingRequest('meet', 'x', '')).toBeNull();
-    expect(meetingRequest('meet', 'x', 'not a date')).toBeNull();
+    expect(meetingRequest('zoom', 'Kick-off', START, 45)).toEqual({ provider: 'zoom', subject: 'Kick-off', start: START, end: '2026-11-02T09:45:00.000Z' });
+    expect(meetingRequest('teams', 'x', START)?.end).toBe('2026-11-02T09:30:00.000Z');
+    expect(meetingRequest('meet', 'x', null)).toBeNull();
   });
 
   it('keeps the created meeting on the activity', () => {
@@ -66,9 +61,9 @@ describe('ActivitiesPanelComponent video meetings (J7-T2)', () => {
     TestBed.configureTestingModule({
       imports: [ActivitiesPanelComponent],
       providers: [
+        ...pageProviders({}),
         { provide: EntityService, useValue: svc },
         { provide: VideoMeetingService, useValue: meetings },
-        { provide: LangService, useValue: { translate: (key: string) => key } },
       ],
     });
   });

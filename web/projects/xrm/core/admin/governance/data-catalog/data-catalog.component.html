@@ -1,15 +1,10 @@
 <xrm-governance-nav />
 
-<div class="page-header">
-  <div>
-    <h2>{{ 'governance.catalog.title' | translate }}</h2>
-    <p class="subtitle">{{ 'governance.catalog.subtitle' | translate }}</p>
-  </div>
-</div>
+<base-page-header [heading]="'governance.catalog.title' | translate" [lead]="'governance.catalog.subtitle' | translate" />
 
 <nav class="gov-tabs" role="tablist" [attr.aria-label]="'governance.catalog.assets.viewsLabel' | translate">
   @for (v of views; track v) {
-    <button type="button" role="tab" class="btn-ghost" [class.active]="tab() === v"
+    <button type="button" role="tab" class="btn" [class.active]="tab() === v"
             [attr.aria-selected]="tab() === v" [attr.data-view]="v" (click)="setTab(v)">
       {{ 'governance.catalog.assets.views.' + v | translate }}
     </button>
@@ -33,23 +28,23 @@
       <option [value]="c">{{ 'governance.catalog.classifications.' + c | translate }}</option>
     }
   </select>
-  <button type="submit" class="btn-ghost" [disabled]="loading()">
+  <button type="submit" class="btn" [disabled]="loading()">
     <i class="las la-search" aria-hidden="true"></i> {{ 'governance.catalog.searchButton' | translate }}
   </button>
 </form>
 
 <div class="dc-layout">
   <section class="card dc-list" aria-labelledby="dc-list-title">
-    <h3 id="dc-list-title">
+    <h2 id="dc-list-title">
       {{ 'governance.catalog.entities' | translate }}
       <span class="count">{{ total() | localNumber }}</span>
-    </h3>
+    </h2>
     @if (loading()) {
-      <p class="state-msg">{{ 'governance.common.loading' | translate }}</p>
+      <base-message kind="loading" [rows]="2" />
     } @else if (error()) {
-      <p class="error-msg" role="alert">{{ error() }}</p>
+      <base-message kind="error" [text]="error()" (retry)="load()" />
     } @else if (items().length === 0) {
-      <div class="empty-state"><p>{{ 'governance.catalog.noEntities' | translate }}</p></div>
+      <base-message kind="empty" [heading]="'governance.catalog.noEntities' | translate" />
     } @else {
       <ul class="dc-entities">
         @for (e of items(); track e.id) {
@@ -66,11 +61,11 @@
       </ul>
       @if (pages() > 1) {
         <nav class="gov-pager" [attr.aria-label]="'governance.common.pagination' | translate">
-          <button type="button" class="btn-ghost" (click)="goToPage(page() - 1)" [disabled]="page() <= 1">
+          <button type="button" class="btn" (click)="goToPage(page() - 1)" [disabled]="page() <= 1">
             {{ 'governance.common.previous' | translate }}
           </button>
           <span>{{ 'governance.common.pageOf' | translate: { page: page(), pages: pages() } }}</span>
-          <button type="button" class="btn-ghost" (click)="goToPage(page() + 1)" [disabled]="page() >= pages()">
+          <button type="button" class="btn" (click)="goToPage(page() + 1)" [disabled]="page() >= pages()">
             {{ 'governance.common.next' | translate }}
           </button>
         </nav>
@@ -80,17 +75,17 @@
 
   <section class="card dc-detail" aria-live="polite" aria-labelledby="dc-detail-title">
     @if (!selected()) {
-      <h3 id="dc-detail-title">{{ 'governance.catalog.detailTitle' | translate }}</h3>
+      <h2 id="dc-detail-title">{{ 'governance.catalog.detailTitle' | translate }}</h2>
       <p class="gov-muted">{{ 'governance.catalog.pickEntity' | translate }}</p>
     } @else if (detailLoading()) {
-      <h3 id="dc-detail-title">{{ selected() }}</h3>
-      <p class="state-msg">{{ 'governance.common.loading' | translate }}</p>
+      <h2 id="dc-detail-title">{{ selected() }}</h2>
+      <base-message kind="loading" [rows]="2" />
     } @else if (detailError()) {
-      <h3 id="dc-detail-title">{{ selected() }}</h3>
+      <h2 id="dc-detail-title">{{ selected() }}</h2>
       <p class="error-msg" role="alert">{{ detailError() }}</p>
     } @else if (detail(); as d) {
       <div class="section-header">
-        <h3 id="dc-detail-title">{{ d.name || d.logicalname }}</h3>
+        <h2 id="dc-detail-title">{{ d.name || d.logicalname }}</h2>
         <button type="button" class="btn-text" (click)="closeDetail()">
           <i class="las la-times" aria-hidden="true"></i> {{ 'governance.common.close' | translate }}
         </button>
@@ -102,7 +97,7 @@
         <dd>{{ d.category || ('governance.common.none' | translate) }}</dd>
       </dl>
 
-      <h4>{{ 'governance.catalog.usage' | translate }}</h4>
+      <h3>{{ 'governance.catalog.usage' | translate }}</h3>
       @if (d.usage; as u) {
         <dl class="dc-facts">
           <dt>{{ 'governance.catalog.recordCount' | translate }}</dt>
@@ -110,7 +105,7 @@
           <dt>{{ 'governance.catalog.lastWrite' | translate }}</dt>
           <dd>
             @if (u.last_write_at) {
-              {{ u.last_write_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}
+              {{ u.last_write_at | moment }}
             } @else {
               {{ 'governance.common.none' | translate }}
             }
@@ -118,13 +113,13 @@
           <dt>{{ 'governance.catalog.impressions' | translate }}</dt>
           <dd>{{ u.search_impressions_30d | localNumber }}</dd>
           <dt>{{ 'governance.catalog.usageComputed' | translate }}</dt>
-          <dd>{{ u.computed_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}</dd>
+          <dd>{{ u.computed_at | moment }}</dd>
         </dl>
       } @else {
-        <p class="gov-muted">{{ 'governance.catalog.noUsage' | translate }}</p>
+        <base-message kind="empty" [heading]="'governance.catalog.noUsage' | translate" />
       }
 
-      <h4>{{ 'governance.catalog.fields' | translate }} <span class="count">{{ d.fields.length }}</span></h4>
+      <h3>{{ 'governance.catalog.fields' | translate }} <span class="count">{{ d.fields.length }}</span></h3>
       <div class="table-wrap">
         <table>
           <thead>
@@ -158,9 +153,9 @@
 
       <xrm-profile-panel [entity]="d.logicalname" />
 
-      <h4>{{ 'governance.catalog.lineage' | translate }} <span class="count">{{ d.lineage.length }}</span></h4>
+      <h3>{{ 'governance.catalog.lineage' | translate }} <span class="count">{{ d.lineage.length }}</span></h3>
       @if (d.lineage.length === 0) {
-        <p class="gov-muted">{{ 'governance.catalog.noLineage' | translate }}</p>
+        <base-message kind="empty" [heading]="'governance.catalog.noLineage' | translate" />
       } @else {
         <div class="table-wrap">
           <table>
@@ -178,7 +173,7 @@
                   <td><span class="badge">{{ 'governance.catalog.lineageKinds.' + l.from_kind | translate }}</span></td>
                   <td>{{ l.from_label }} <span class="hint cell-mono">{{ l.from_ref }}</span></td>
                   <td class="cell-mono">{{ l.to_attribute || ('governance.catalog.wholeEntity' | translate) }}</td>
-                  <td class="cell-muted">{{ l.created_at | localDate: { dateStyle: 'medium' } }}</td>
+                  <td class="cell-muted">{{ l.created_at | day }}</td>
                 </tr>
               }
             </tbody>
@@ -186,13 +181,13 @@
         </div>
       }
 
-      <h4>{{ 'governance.catalog.glossary' | translate }} <span class="count">{{ d.glossary_terms.length }}</span></h4>
+      <h3>{{ 'governance.catalog.glossary' | translate }} <span class="count">{{ d.glossary_terms.length }}</span></h3>
       @if (d.glossary_terms.length === 0) {
-        <p class="gov-muted">{{ 'governance.catalog.noGlossary' | translate }}</p>
+        <base-message kind="empty" [heading]="'governance.catalog.noGlossary' | translate" />
       } @else {
         <dl class="dc-glossary">
           @for (g of d.glossary_terms; track g.id) {
-            <dt>{{ g.term }} <span class="badge">{{ g.status }}</span></dt>
+            <dt>{{ g.term }} <base-status [state]="g.status" /></dt>
             <dd>{{ g.definition }}</dd>
           }
         </dl>

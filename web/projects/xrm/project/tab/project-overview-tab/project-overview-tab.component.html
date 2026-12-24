@@ -1,129 +1,95 @@
-@if (loading()) {
-  <p class="pm-state-msg">{{ 'pages.loadingControlCenter' | translate }}</p>
-} @else if (error()) {
-  <p class="pm-state-msg pm-state-error">{{ error() }}</p>
+@if (error()) {
+  <base-message kind="error" [text]="error()" (retry)="load()" />
 } @else if (summary(); as s) {
-  <section class="pm-panel">
-    <header class="pm-panel-header">
-      <i class="las la-th-large"></i>
-      <h3>{{ 'pages.projectControlCenter' | translate }}</h3>
-    </header>
-    <div class="pm-stat-grid">
-      <div class="pm-tile">
-        <span class="pm-tile-label">{{ 'pages.health' | translate }}</span>
-        <span class="pm-tile-value">
-          @if (s.health) {
-            <span class="pm-health-dot" [class]="'pm-health-' + s.health"></span>
-            {{ s.health | titlecase }}
-          } @else {
-            <span class="pm-tile-caption">{{ 'pages.notSet' | translate }}</span>
-          }
-        </span>
-        <span class="pm-tile-caption">{{ healthCaption(s.health) }}</span>
-      </div>
-      <div class="pm-tile">
-        <span class="pm-tile-label">{{ 'pages.weightedProgress' | translate }}</span>
-        <span class="pm-tile-value">{{ s.weighted_progress_pct }}%</span>
-        <span class="pm-tile-caption">{{ 'pages.pointBasedCompletion' | translate }}</span>
-      </div>
-      <div class="pm-tile">
-        <span class="pm-tile-label">{{ 'pages.budgetConsumed' | translate }}</span>
-        <span class="pm-tile-value">{{ s.budget_consumed_pct ?? '—' }}{{ s.budget_consumed_pct !== null ? '%' : '' }}</span>
-        <span class="pm-tile-caption">{{ budgetCaption(s) }}</span>
-      </div>
-      <div class="pm-tile">
-        <span class="pm-tile-label">{{ 'pages.openRisks' | translate }}</span>
-        <span class="pm-tile-value">{{ s.open_risks_total }}</span>
-        <span class="pm-tile-caption">{{ 'pages.critical' | translate: { open_risks_critical: s.open_risks_critical } }}</span>
-      </div>
-      <div class="pm-tile">
-        <span class="pm-tile-label">{{ 'pages.pendingApprovals' | translate }}</span>
-        <span class="pm-tile-value">{{ s.pending_change_requests_total }}</span>
-        <span class="pm-tile-caption">{{ 'pages.customerFacing2' | translate: { pending_change_requests_customer_facing: s.pending_change_requests_customer_facing } }}</span>
-      </div>
+  <div class="figures" data-testid="project-figures">
+    <div class="figure">
+      <span class="figure-name">{{ 'projectOverview.progress' | translate }}</span>
+      <span class="figure-value">{{ format.percent(s.weighted_progress_pct / 100) }}</span>
+      <progress max="100" [value]="s.weighted_progress_pct" [attr.aria-label]="'projectOverview.progress' | translate"></progress>
+      <span class="figure-note">{{ words('itemsDone', s.work_items_actionable, { done: format.number(s.work_items_done) }) }}</span>
     </div>
-  </section>
+    <div class="figure">
+      <span class="figure-name">{{ 'projectOverview.finish' | translate }}</span>
+      <span class="figure-value">{{ s.forecast_date ? format.day(s.forecast_date.slice(0, 10)) : '—' }}</span>
+      <span class="figure-note">{{ s.forecast_date ? ahead(s.forecast_buffer_days, 'target') : ('projectOverview.noFinish' | translate) }}</span>
+    </div>
+    <div class="figure">
+      <span class="figure-name">{{ 'projectOverview.budget' | translate }}</span>
+      <span class="figure-value">{{ s.budget_consumed_pct === null || s.budget_consumed_pct === undefined ? '—' : format.percent(s.budget_consumed_pct / 100) }}</span>
+      <span class="figure-note">
+        {{ s.budget_amount ? ('projectOverview.ofBudget' | translate: { used: format.money(s.budget_consumed ?? 0), budget: format.money(s.budget_amount) }) : ('projectOverview.noBudget' | translate) }}
+      </span>
+    </div>
+    <div class="figure">
+      <span class="figure-name">{{ 'projectOverview.risks' | translate }}</span>
+      <span class="figure-value">{{ format.number(s.open_risks_total) }}</span>
+      <span class="figure-note">{{ words('critical', s.open_risks_critical) }}</span>
+    </div>
+    <div class="figure">
+      <span class="figure-name">{{ 'projectOverview.changes' | translate }}</span>
+      <span class="figure-value">{{ format.number(s.pending_change_requests_total) }}</span>
+      <span class="figure-note">{{ words('customer', s.pending_change_requests_customer_facing) }}</span>
+    </div>
+  </div>
 
-  <section class="pm-panel pm-panel-spaced">
-    <header class="pm-panel-header pm-panel-header-actions">
-      <div class="pm-panel-header-title">
-        <i class="las la-history"></i>
-        <h3>{{ 'pages.baselineEarnedValue' | translate }}</h3>
-      </div>
-      @if (!showCaptureForm()) {
-        <button type="button" class="pm-btn" (click)="openCaptureForm()">
-          <i class="las la-camera"></i> {{ 'pages.captureBaseline' | translate }}
-        </button>
-      }
-    </header>
-
-    @if (showCaptureForm()) {
-      <div class="pm-capture-form">
-        <div class="pm-capture-row">
-          <label>
-            {{ 'pages.label' | translate }}
-            <input type="text" [placeholder]="'pages.eGSprint3Baseline' | translate" [ngModel]="captureLabel()" (ngModelChange)="captureLabel.set($event)" />
-          </label>
-          <label>
-            {{ 'pages.trigger' | translate }}
-            <select [ngModel]="captureTrigger()" (ngModelChange)="captureTrigger.set($event)">
-              @for (t of triggerOptions; track t) { <option [value]="t">{{ t }}</option> }
-            </select>
-          </label>
-        </div>
-        @if (captureError()) { <p class="pm-state-msg pm-state-error">{{ captureError() }}</p> }
-        @if (captureResult(); as r) {
-          <p class="pm-state-msg pm-capture-ok">
-            {{ 'pages.capturedWorkItemSSnapshotted' | translate: { label: r.label, item_count: r.item_count } }}
-          </p>
-        }
-        <div class="pm-capture-actions">
-          <button type="button" class="pm-btn pm-btn-primary" [disabled]="capturing()" (click)="submitCapture()">
-            {{ capturing() ? ('pages.capturing' | translate) : ('pages.capture' | translate) }}
-          </button>
-          <button type="button" class="pm-btn" (click)="closeCaptureForm()">{{ 'pages.close' | translate }}</button>
-        </div>
-      </div>
+  <section class="card" data-testid="project-baseline">
+    <div class="section-header with-aside">
+      <h2>{{ 'projectOverview.baseline' | translate }}</h2>
+      <button type="button" class="btn btn-sm" data-testid="baseline-keep" (click)="ask()">{{ 'projectOverview.keepPlan' | translate }}</button>
+    </div>
+    @if (kept(); as text) {
+      <p class="notice" data-tone="good" role="status"><i class="las la-check-circle" aria-hidden="true"></i>{{ text }}</p>
     }
-
     @if (!s.baseline_id) {
-      <p class="pm-state-msg pm-panel-padded">{{ 'pages.noBaselineCapturedYetVarianceAnd' | translate }}</p>
+      <p class="muted">{{ 'projectOverview.noBaseline' | translate }}</p>
     } @else {
-      <p class="pm-baseline-strip pm-panel-padded">
-        {{ 'pages.comparedAgainst' | translate }} <strong>{{ s.baseline_label }}</strong>{{ 'pages.captured' | translate: { baseline_captured_at: formatDate(s.baseline_captured_at), scope_item_count_variance: scopeVarianceCaption(s.scope_item_count_variance) } }}
-      </p>
-      <div class="pm-stat-grid">
-        <div class="pm-tile">
-          <span class="pm-tile-label">{{ 'pages.scheduleVariance' | translate }}</span>
-          <span class="pm-tile-value">{{ s.schedule_variance_days ?? '—' }}{{ s.schedule_variance_days !== null ? 'd' : '' }}</span>
-          <span class="pm-tile-caption">{{ scheduleVarianceCaption(s.schedule_variance_days) }}</span>
-        </div>
-        <div class="pm-tile">
-          <span class="pm-tile-label">{{ 'pages.plannedEarnedValue' | translate }}</span>
-          <span class="pm-tile-value">{{ formatMoney(s.earned_value) }}</span>
-          <span class="pm-tile-caption">{{ 'pages.pvBac' | translate: { planned_value: formatMoney(s.planned_value), budget_at_completion: formatMoney(s.budget_at_completion) } }}</span>
-        </div>
-        <div class="pm-tile">
-          <span class="pm-tile-label">{{ 'pages.costPerformanceCpi' | translate }}</span>
-          <span class="pm-tile-value">{{ formatIndex(s.cost_performance_index) }}</span>
-          <span class="pm-tile-caption">{{ 'pages.actualCost' | translate: { actual_cost: formatMoney(s.actual_cost) } }}</span>
-        </div>
-        <div class="pm-tile">
-          <span class="pm-tile-label">{{ 'pages.schedulePerformanceSpi' | translate }}</span>
-          <span class="pm-tile-value">{{ formatIndex(s.schedule_performance_index) }}</span>
-          <span class="pm-tile-caption">{{ 'pages.n1AheadOfPlan1Behind' | translate }}</span>
-        </div>
-        <div class="pm-tile">
-          <span class="pm-tile-label">{{ 'pages.estimateAtCompletion' | translate }}</span>
-          <span class="pm-tile-value">{{ formatMoney(s.estimate_at_completion) }}</span>
-          <span class="pm-tile-caption">{{ 'pages.etc' | translate: { estimate_to_complete: formatMoney(s.estimate_to_complete) } }}</span>
-        </div>
-        <div class="pm-tile">
-          <span class="pm-tile-label">{{ 'pages.varianceAtCompletion' | translate }}</span>
-          <span class="pm-tile-value">{{ formatMoney(s.variance_at_completion) }}</span>
-          <span class="pm-tile-caption">{{ 'pages.bacEac' | translate }}</span>
-        </div>
-      </div>
+      <dl class="facts">
+        <dt>{{ 'projectOverview.comparedWith' | translate }}</dt>
+        <dd>{{ s.baseline_label }} <span class="muted">{{ format.day(s.baseline_captured_at) }}</span></dd>
+        @if (ahead(s.schedule_variance_days, 'planned'); as text) { <dt>{{ 'projectOverview.finish' | translate }}</dt><dd>{{ text }}</dd> }
+        <dt>{{ 'projectOverview.scope' | translate }}</dt><dd>{{ scope(s.scope_item_count_variance) }}</dd>
+        @if (s.earned_value !== null && s.earned_value !== undefined) {
+          <dt>{{ 'projectOverview.earned' | translate }}</dt>
+          <dd>{{ 'projectOverview.earnedOf' | translate: { earned: format.money(s.earned_value), planned: format.money(s.planned_value ?? 0) } }}</dd>
+        }
+        @if (s.actual_cost !== null && s.actual_cost !== undefined) {
+          <dt>{{ 'projectOverview.cost' | translate }}</dt><dd>{{ format.money(s.actual_cost) }}</dd>
+        }
+        @if (index(s.cost_performance_index, 'cost'); as text) { <dt>{{ 'projectOverview.costIndex' | translate }}</dt><dd>{{ text }}</dd> }
+        @if (index(s.schedule_performance_index, 'time'); as text) { <dt>{{ 'projectOverview.timeIndex' | translate }}</dt><dd>{{ text }}</dd> }
+        @if (s.estimate_at_completion !== null && s.estimate_at_completion !== undefined) {
+          <dt>{{ 'projectOverview.expectedTotal' | translate }}</dt>
+          <dd>
+            {{ format.money(s.estimate_at_completion) }}
+            @if (s.variance_at_completion) {
+              <span class="muted">{{ (s.variance_at_completion < 0 ? 'projectOverview.overBudget' : 'projectOverview.underBudget') | translate: { amount: format.money(s.variance_at_completion < 0 ? -s.variance_at_completion : s.variance_at_completion) } }}</span>
+            }
+          </dd>
+        }
+      </dl>
     }
   </section>
+} @else {
+  <base-message kind="loading" [rows]="2" />
 }
+
+<base-modal [open]="asking()" [heading]="'projectOverview.keepPlan' | translate" [lead]="'projectOverview.keepText' | translate" testId="baseline-dialog" (closed)="asking.set(false)">
+  <!-- Inside a record's page: what is entered here is not part of the record. -->
+  <div class="field-stack">
+    <label class="field">
+      <span>{{ 'projectOverview.name' | translate }}</span>
+      <input #label type="text" required [placeholder]="'projectOverview.nameExample' | translate" (keydown.enter)="$event.preventDefault(); keep(label.value, reason.value)">
+    </label>
+    <label class="field">
+      <span>{{ 'projectOverview.reason' | translate }}</span>
+      <select #reason>
+        @for (one of reasons; track one) { <option [value]="one" [selected]="one === 'manual'">{{ 'projectOverview.reasons.' + one | translate }}</option> }
+      </select>
+    </label>
+    @if (refused(); as why) { <p class="field-error" role="alert">{{ why }}</p> }
+  </div>
+  <ng-container modalActions>
+    <button type="button" class="btn" (click)="asking.set(false)">{{ 'work.keep' | translate }}</button>
+    <button type="button" class="btn-primary" data-testid="baseline-save" [disabled]="keeping()" (click)="keep(label.value, reason.value)">{{ 'projectOverview.save' | translate }}</button>
+  </ng-container>
+</base-modal>

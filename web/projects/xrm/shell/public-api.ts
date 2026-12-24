@@ -3,6 +3,9 @@ export { DashboardComponent }         from './dashboard/dashboard.component';
 export { MyJobsComponent }            from './my-jobs/my-jobs.component';
 export type { MyJob }                 from './my-jobs/my-jobs.component';
 export { WebPushService }             from './services/web-push.service';
+// What somebody keeps at hand; the page over it is `@attome/xrm/shell/favourites-page`.
+export { FavouritesService, MAX_PINNED } from './favourites/favourites.service';
+export type { FavouriteItem, FavouriteList, RecentItem } from './favourites/favourites.service';
 export { ModuleComingSoonComponent }  from './module-coming-soon/module-coming-soon.component';
 // B11-T2 — the signed-in person's own settings, applied live.
 // Q13-T2: who has seen or acted as me, and who may.

@@ -11,6 +11,7 @@
 //! an anonymous caller.
 use attome_db::DbPool;
 use attome_types::AppError;
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -24,19 +25,27 @@ pub struct PublicOffering {
     pub category: Option<String>,
     pub description: Option<String>,
     pub fulfilment: String,
+    /// Somebody without an account may ask for it
+    /// (`POST /api/v1/service-portal/offerings/{id}/requests`).
+    pub takes_requests: bool,
 }
 
 /// Public, is_public=true, active offerings only — deliberately a narrower
 /// projection than `offering::OfferingSummary` (no `default_priority`,
 /// nothing about SLA/queue/approval internals): this is what an anonymous
 /// requester browses, not the internal catalog admin view.
-pub async fn list_public_offerings(db: &DbPool) -> Result<Vec<PublicOffering>, AppError> {
+/// `taking_requests` are those [`intake_offerings`] names.
+pub async fn list_public_offerings(
+    db: &DbPool,
+    taking_requests: &[Uuid],
+) -> Result<Vec<PublicOffering>, AppError> {
     sqlx::query_as::<_, PublicOffering>(
-        "SELECT id, name, category, description, fulfilment \
+        "SELECT id, name, category, description, fulfilment, id = ANY($1) AS takes_requests \
          FROM service_offering \
          WHERE is_public = true AND (is_active IS NULL OR is_active = true) \
          ORDER BY name",
     )
+    .bind(taking_requests)
     .fetch_all(db)
     .await
     .map_err(AppError::internal)
@@ -90,6 +99,11 @@ fn intake_settings(state: &attome_core::EngineState) -> Option<(Vec<Uuid>, Uuid)
         .filter_map(|v| v.as_str().and_then(|s| Uuid::parse_str(s).ok()))
         .collect();
     (!offerings.is_empty()).then_some((offerings, user))
+}
+
+/// The offerings somebody without an account may ask for.
+pub fn intake_offerings(state: &attome_core::EngineState) -> Vec<Uuid> {
+    intake_settings(state).map_or_else(Vec::new, |(offerings, _)| offerings)
 }
 
 /// The request's description with the submitter's contact, as the work
@@ -214,6 +228,9 @@ pub async fn submit_anonymous(
 pub struct PortalStatus {
     pub title: String,
     pub status: String,
+    /// The request's reference, to quote when asking about it.
+    pub reference: Option<String>,
+    pub created_at: Option<DateTime<Utc>>,
     /// Set once the work request is converted (`convert.rs`) — `ticket |
     /// project_work_item | project`, mirroring `resolved_entity_name`.
     /// Deliberately NOT `resolved_record_id`: an anonymous caller holding
@@ -242,8 +259,17 @@ pub async fn lookup_status(
         return Ok(None);
     };
 
-    let row: Option<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT title, status, resolved_entity_name, portal_secret_hash \
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        title: String,
+        status: String,
+        reference: Option<String>,
+        created_at: Option<DateTime<Utc>>,
+        resolved_entity_name: Option<String>,
+        portal_secret_hash: Option<String>,
+    }
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT title, status, reference, created_at, resolved_entity_name, portal_secret_hash \
          FROM service_work_request \
          WHERE portal_public_id = $1 AND (is_active IS NULL OR is_active = true)",
     )
@@ -252,26 +278,21 @@ pub async fn lookup_status(
     .await
     .map_err(AppError::internal)?;
 
-    match row {
-        Some((title, status, resolved_entity_name, Some(secret_hash))) => {
-            if !token::verify(secret, Some(&secret_hash), ring).await? {
-                return Ok(None);
-            }
-            Ok(Some(PortalStatus {
-                title,
-                status,
-                resolved_entity_name,
-            }))
-        }
-        // A row exists (matching public_id) but carries no secret hash — a
-        // work request created without a portal token at all (plain generic
-        // CRUD). No secret could ever verify against it; take the same
-        // timing-equalized dummy-hash branch as "no such public_id".
-        Some((_, _, _, None)) | None => {
-            token::verify(secret, None, ring).await?;
-            Ok(None)
-        }
+    // A row may carry no secret hash: a work request created without a portal
+    // token at all (plain generic CRUD). No secret could ever verify against
+    // it, so it takes the same timing-equalized dummy-hash branch as "no such
+    // public_id".
+    let hash = row.as_ref().and_then(|r| r.portal_secret_hash.as_deref());
+    if !token::verify(secret, hash, ring).await? {
+        return Ok(None);
     }
+    Ok(row.map(|r| PortalStatus {
+        title: r.title,
+        status: r.status,
+        reference: r.reference,
+        created_at: r.created_at,
+        resolved_entity_name: r.resolved_entity_name,
+    }))
 }
 
 #[cfg(test)]

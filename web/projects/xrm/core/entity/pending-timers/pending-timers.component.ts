@@ -1,6 +1,9 @@
-import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
-import { LangService, SdkService, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
+import { AgoPipe, ApiError, LangService, MomentPipe, SdkService, TranslatePipe } from '@attome/base';
 import type { Page } from '@attome/base';
+import { CellDirective, DataColumn, DataTableComponent, PageHeaderComponent } from '@attome/base/ui';
+import { choiceText } from '@attome/xrm';
+import { EntityNamePipe, RecordNameComponent } from '@attome/xrm/core/shipped-names';
 
 /** M10-T4: one pending timer (`attome_core::timer::PendingTimer`). */
 export interface PendingTimer {
@@ -13,46 +16,30 @@ export interface PendingTimer {
   created_at: string;
 }
 
-/**
- * M10-T4 — what the platform is waiting to do, and when. On a record form
- * (`entity` and `recordId` set) it lists that record's pending timers and
- * renders nothing when there are none; without a record it is the
- * administrators' list of every pending timer.
- */
+/** What a timer will do; a kind without a name of its own is written in words. */
+function timerName(kind: string, lang: LangService): string {
+  const key = `pendingTimers.kinds.${kind}`;
+  const text = lang.translate(key);
+  return text === key ? choiceText(kind.split('.').pop() ?? kind, null, lang.current()) : text;
+}
+
+/** M10-T4: what the platform is waiting to do with one record, and when. Draws nothing when there is nothing. */
 @Component({
   selector: 'xrm-pending-timers',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
-  styles: `
-    :host { display: block; }
-    .timers { margin-block: 8px; padding-block: 10px; padding-inline: 12px;
-              border: 1px solid var(--color-border, #e5e7eb); border-radius: 8px; }
-    h3 { margin-block: 0 6px; font-size: 14px; }
-    ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-    li { display: flex; gap: 8px; font-size: 13px; }
-    .when { font-weight: 600; min-inline-size: 140px; }
-    .record { opacity: 0.75; }
-  `,
+  imports: [AgoPipe, MomentPipe, TranslatePipe],
+  styles: ':host { display: contents; }',
   template: `
-    @if (timers().length || !recordId()) {
-      <section class="timers" data-pending-timers>
-        <h3>{{ (recordId() ? 'pendingTimers.recordTitle' : 'pendingTimers.allTitle') | translate }}</h3>
-        @if (!timers().length) {
-          <p data-pending-timers-empty>{{ 'pendingTimers.empty' | translate }}</p>
-        } @else {
-          <ul>
-            @for (timer of timers(); track timer.id) {
-              <li [attr.data-pending-timer]="timer.id">
-                <span class="when">{{ time(timer.due_at) }}</span>
-                <span>{{ kindLabel(timer.kind) }}</span>
-                @if (!recordId() && timer.target_entity) {
-                  <span class="record">{{ timer.target_entity }} {{ timer.target_id }}</span>
-                }
-              </li>
-            }
-          </ul>
-        }
+    @if (timers().length) {
+      <section class="card" data-pending-timers>
+        <div class="section-header"><h2>{{ 'pendingTimers.recordTitle' | translate }}</h2></div>
+        <dl class="facts">
+          @for (timer of timers(); track timer.id) {
+            <dt [attr.data-pending-timer]="timer.id">{{ nameOf(timer) }}</dt>
+            <dd>{{ timer.due_at | moment }} <span class="muted">({{ timer.due_at | ago }})</span></dd>
+          }
+        </dl>
       </section>
     }
   `,
@@ -61,39 +48,70 @@ export class PendingTimersComponent {
   private readonly sdk = inject(SdkService);
   private readonly lang = inject(LangService);
 
-  /** The record's entity; with `recordId`, the record's own timers. */
-  readonly entity = input<string | null>(null);
-  readonly recordId = input<string | null>(null);
-
+  readonly entity = input.required<string>();
+  readonly recordId = input.required<string>();
   readonly timers = signal<PendingTimer[]>([]);
 
   constructor() {
     effect(onCleanup => {
-      const entity = this.entity();
-      const id = this.recordId();
+      const url = `/api/v1/${this.entity()}/${this.recordId()}/timers`;
       this.timers.set([]);
-      const url = entity && id ? `/api/v1/${entity}/${id}/timers` : '/api/v1/admin/timers';
-      if ((entity && !id) || (!entity && id)) return;
-      const sub = this.sdk.get<Page<PendingTimer>>(url, { query: entity ? undefined : { page_size: '200' } }).subscribe({
+      const request = this.sdk.get<Page<PendingTimer>>(url).subscribe({
         next: page => this.timers.set(page.items),
-        // Nothing to show (or not allowed to see it): the form shows nothing.
+        // Nothing to show (or not allowed to see it): the record shows nothing.
         error: () => this.timers.set([]),
       });
-      onCleanup(() => sub.unsubscribe());
+      onCleanup(() => request.unsubscribe());
     });
   }
 
-  /** A known kind's name, else the kind itself. */
-  kindLabel(kind: string): string {
-    const key = `pendingTimers.kinds.${kind}`;
-    const text = this.lang.translate(key);
-    return text === key ? kind : text;
+  nameOf(timer: PendingTimer): string {
+    return timerName(timer.kind, this.lang);
   }
+}
 
-  time(at: string): string {
-    const date = new Date(at);
-    return Number.isNaN(date.getTime())
-      ? at
-      : new Intl.DateTimeFormat(this.lang.intlLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+/** M10-T4: everything the platform is waiting to do, for administrators. */
+@Component({
+  selector: 'xrm-pending-timers-page',
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [CellDirective, DataTableComponent, EntityNamePipe, PageHeaderComponent, RecordNameComponent, TranslatePipe],
+  template: `
+    <div class="page-stack">
+      <base-page-header [heading]="'pendingTimers.allTitle' | translate" [lead]="'pendingTimers.lead' | translate" />
+      <base-data-table testId="pending-timers" sort="due_at" [label]="'pendingTimers.allTitle' | translate" [columns]="columns()" [rows]="timers()"
+                       [error]="error()" [emptyHeading]="'pendingTimers.empty' | translate" [emptyText]="'pendingTimers.emptyText' | translate" (retry)="load()">
+        <ng-template [baseCell]="timers()" column="record" let-timer>
+          @if (timer.target_entity && timer.target_id) {
+            <xrm-record-name [entity]="timer.target_entity" [id]="timer.target_id" link />
+            <span class="cell-muted">{{ timer.target_entity | entityName }}</span>
+          } @else { — }
+        </ng-template>
+      </base-data-table>
+    </div>
+  `,
+})
+export class PendingTimersPageComponent {
+  private readonly sdk = inject(SdkService);
+  private readonly lang = inject(LangService);
+
+  readonly timers = signal<PendingTimer[] | null>(null);
+  readonly error = signal('');
+  readonly columns = computed<DataColumn<PendingTimer>[]>(() => [
+    { key: 'kind', label: this.lang.translate('pendingTimers.what'), value: timer => timerName(timer.kind, this.lang) },
+    { key: 'record', label: this.lang.translate('pendingTimers.record'), sortable: false },
+    { key: 'due_at', label: this.lang.translate('pendingTimers.due'), kind: 'moment' },
+    { key: 'created_at', label: this.lang.translate('pendingTimers.since'), kind: 'moment', wideOnly: true },
+  ]);
+
+  constructor() { this.load(); }
+
+  load(): void {
+    this.error.set('');
+    this.timers.set(null);
+    this.sdk.get<Page<PendingTimer>>('/api/v1/admin/timers', { query: { page_size: '200' } }).subscribe({
+      next: page => this.timers.set(page.items),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
+    });
   }
 }

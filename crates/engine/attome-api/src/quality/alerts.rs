@@ -89,7 +89,6 @@ pub fn message(entity: &str, reasons: &[Reason], source: Option<&Source>) -> (St
             "Most open issues ({count}) came from the {kind} {value}."
         ));
     }
-    lines.push("Review at /admin/data/quality.".to_owned());
     (subject, lines.join("\n"))
 }
 
@@ -235,7 +234,7 @@ pub async fn after_snapshot(
                 subject: Some(subject.clone()),
                 body_html: None,
                 body_text: Some(body.clone()),
-                route: Some("/admin/data/quality".to_string()),
+                route: Some("/xrm/admin/data/quality".to_string()),
                 variables: HashMap::new(),
                 priority: "high".to_string(),
                 escalate_after_minutes: None,

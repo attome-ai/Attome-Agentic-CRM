@@ -1,16 +1,12 @@
-// @attome/xrm/search — the omni-search box and its client (TODO-026).
+// @attome/xrm/search — the search page, search administration and knowledge.
 //
 // Its own secondary entry point, like every other feature here, so a route that
-// never renders search does not pull it in.
-// The box and its client live in `@attome/xrm/search/omni` (U13), re-exported
-// here so this entry point's public API is unchanged.
+// never renders search does not pull it in. The client lives in
+// `@attome/xrm/search/omni` (U13) and is re-exported here.
 export {
-  SearchService, matchQuality, isRelaxed, groupHits, formatTotal,
-  OmniSearchComponent, DEBOUNCE_MS, MIN_QUERY_LENGTH,
+  DEBOUNCE_MS, MIN_QUERY_LENGTH, SearchService, formatTotal, groupHits, isRelaxed, matchQuality,
 } from '@attome/xrm/search/omni';
-export type {
-  SearchResponse, SearchHit, SearchTotal, MatchQuality, HitGroup, OmniSelection,
-} from '@attome/xrm/search/omni';
+export type { HitGroup, MatchQuality, SearchHit, SearchResponse, SearchTotal } from '@attome/xrm/search/omni';
 export { SearchLabComponent } from './lab/lab.component';
 // A25-T11: the search page and search administration.
 export { SearchPageComponent } from './search-page.component';

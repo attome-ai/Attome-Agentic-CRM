@@ -38,7 +38,7 @@ import { SyncService } from './sync.service';
             {{ 'offline.status.never' | translate }}
           }
         </span>
-        <button type="button" class="ss-now" data-testid="sync-now"
+        <button type="button" class="btn btn-sm" data-testid="sync-now"
                 [disabled]="!online() || sync.syncing()" (click)="syncNow()">
           <i class="las la-sync" aria-hidden="true"></i>
           {{ 'offline.status.syncNow' | translate }}
@@ -47,17 +47,13 @@ import { SyncService } from './sync.service';
     }
   `,
   styles: [`
-    .ss { display: inline-flex; align-items: center; gap: 0.375rem; font-size: 0.8125rem; white-space: nowrap; }
+    .ss { display: inline-flex; align-items: center; gap: 0.375rem; font-size: var(--text-label); white-space: nowrap; }
     .ss-dot { inline-size: 0.5rem; block-size: 0.5rem; border-radius: 50%; background: var(--color-warning); }
     .ss-dot.ss-online { background: var(--color-success); }
     .ss-waiting { font-weight: 600; }
     .ss-failed { color: var(--color-danger); }
     .ss-sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-    .ss-last { color: var(--color-text-muted); }
-    .ss-now { display: inline-flex; align-items: center; gap: 0.25rem; border: 1px solid var(--color-border);
-      border-radius: 6px; background: var(--color-surface); color: inherit; cursor: pointer;
-      padding-block: 0.125rem; padding-inline: 0.5rem; }
-    .ss-now:disabled { opacity: 0.6; cursor: default; }
+    .ss-last { color: var(--color-text-secondary); }
     @media (max-width: 640px) { .ss-last { display: none; } }
   `],
 })

@@ -2,7 +2,8 @@ import {
   ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, output, signal, untracked,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { LangService, LocalDatePipe, LocalNumberPipe, TranslatePipe } from '@attome/base';
+import { DayPipe, LangService, LocalNumberPipe, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, StatusComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import {
   DataCatalogService, type CatalogAssetPage, type CatalogAssetSummary,
@@ -53,14 +54,14 @@ export function assetName(a: Pick<CatalogAssetSummary, 'name_en' | 'name_ar' | '
   selector: 'xrm-catalog-asset-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, LocalDatePipe, LocalNumberPipe, DescriptionEditorComponent],
+  imports: [DayPipe, DescriptionEditorComponent, LocalNumberPipe, MessageComponent, MomentPipe, StatusComponent, TranslatePipe],
   styleUrls: ['./catalog-assets.css'],
   template: `
     <section class="card" aria-live="polite" data-testid="asset-page">
       @if (loading()) {
-        <p class="state-msg">{{ 'governance.common.loading' | translate }}</p>
+        <base-message kind="loading" [rows]="2" />
       } @else if (error()) {
-        <p class="error-msg" role="alert">{{ error() }}</p>
+        <base-message kind="error" [text]="error()" (retry)="load(assetId())" />
       } @else if (view(); as v) {
         <div class="section-header">
           <h3>{{ name(v.asset) }}</h3>
@@ -98,7 +99,7 @@ export function assetName(a: Pick<CatalogAssetSummary, 'name_en' | 'name_ar' | '
           <div class="ca-panel" data-panel="terms">
             <h4>{{ 'governance.catalog.glossary' | translate }}</h4>
             <ul>
-              @for (t of v.terms ?? []; track t.term) {
+              @for (t of v.terms; track t.term) {
                 <li><strong>{{ t.term }}</strong> @if (t.definition) { : {{ t.definition }} }</li>
               }
             </ul>
@@ -108,7 +109,7 @@ export function assetName(a: Pick<CatalogAssetSummary, 'name_en' | 'name_ar' | '
           <div class="ca-panel" data-panel="quality">
             <h4>{{ 'governance.catalog.assets.quality' | translate }}</h4>
             <ul>
-              @for (q of v.quality ?? []; track q.dimension) {
+              @for (q of v.quality; track q.dimension) {
                 <li>{{ q.dimension }}: {{ (q.score ?? 0) | localNumber }}</li>
               }
             </ul>
@@ -119,7 +120,7 @@ export function assetName(a: Pick<CatalogAssetSummary, 'name_en' | 'name_ar' | '
             <h4>{{ 'governance.catalog.profile.title' | translate }}</h4>
             <p>
               {{ 'governance.catalog.profile.allRows' | translate: { rows: p.row_count } }}
-              @if (p.completed_at) { · {{ p.completed_at | localDate: { dateStyle: 'medium' } }} }
+              @if (p.completed_at) { · {{ p.completed_at | day }} }
             </p>
           </div>
         }
@@ -127,7 +128,7 @@ export function assetName(a: Pick<CatalogAssetSummary, 'name_en' | 'name_ar' | '
           <div class="ca-panel" data-panel="lineage">
             <h4>{{ 'governance.catalog.lineage' | translate }}</h4>
             <ul>
-              @for (r of v.lineage ?? []; track $index) {
+              @for (r of v.lineage; track $index) {
                 <li>
                   {{ 'governance.catalog.lineageKinds.' + r.from_kind | translate }}: {{ r.from_label }}
                   @if (r.to_attribute) { <span class="cell-mono">({{ r.to_attribute }})</span> }
@@ -153,15 +154,15 @@ export function assetName(a: Pick<CatalogAssetSummary, 'name_en' | 'name_ar' | '
         @if (v.certification; as c) {
           <div class="ca-panel" data-panel="certification">
             <h4>{{ 'governance.catalog.assets.certification' | translate }}</h4>
-            <span class="badge">{{ c.status }}</span>
+            <base-status [state]="c.status" />
           </div>
         }
         @if (v.history?.length) {
           <div class="ca-panel" data-panel="history">
             <h4>{{ 'governance.catalog.assets.history' | translate }}</h4>
             <ul>
-              @for (h of v.history ?? []; track $index) {
-                <li>{{ h.change_kind }} · {{ h.created_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}</li>
+              @for (h of v.history; track $index) {
+                <li>{{ h.change_kind }} · {{ h.created_at | moment }}</li>
               }
             </ul>
           </div>
@@ -199,7 +200,7 @@ export class AssetPageComponent {
     if (v) this.view.set({ ...v, asset });
   }
 
-  private load(id: string): void {
+  load(id: string): void {
     this.loading.set(true);
     this.error.set(null);
     this.svc.getAsset(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({

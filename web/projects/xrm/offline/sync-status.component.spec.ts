@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService } from '@attome/base';
+import { LangService, SdkService, newId } from '@attome/base';
 import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryBackend, OfflineStore, uuidv7 } from './offline-store';
+import { MemoryBackend, OfflineStore } from './offline-store';
 import { OFFLINE_FILE_UPLOADER, OFFLINE_STORE, OfflineQueueService, OfflineUploadResult } from './offline-queue.service';
 import { SyncStatusComponent } from './sync-status.component';
 import { SyncService } from './sync.service';
@@ -40,8 +40,8 @@ describe('B18-T10 sync status and offline files', () => {
 
   it('shows queue count', async () => {
     const queue = TestBed.inject(OfflineQueueService);
-    await queue.enqueue({ kind: 'create', entity: 'task', id: uuidv7(), changed: { subject: 'One' } });
-    await queue.enqueue({ kind: 'create', entity: 'task', id: uuidv7(), changed: { subject: 'Two' } });
+    await queue.enqueue({ kind: 'create', entity: 'task', id: newId(), changed: { subject: 'One' } });
+    await queue.enqueue({ kind: 'create', entity: 'task', id: newId(), changed: { subject: 'Two' } });
     TestBed.inject(SyncService).active.set(true);
 
     const fixture = TestBed.createComponent(SyncStatusComponent);
@@ -61,7 +61,7 @@ describe('B18-T10 sync status and offline files', () => {
   it('file op waits for upload', async () => {
     const queue = TestBed.inject(OfflineQueueService);
     const sync = TestBed.inject(SyncService);
-    const id = uuidv7();
+    const id = newId();
     const photo = new File([new Uint8Array([1, 2, 3])], 'photo.jpg', { type: 'image/jpeg' });
     await queue.enqueueWithFiles({ kind: 'create', entity: 'visit', id, changed: { subject: 'Site' } }, { photo });
     expect(await queue.size()).toBe(2);
@@ -97,7 +97,7 @@ describe('B18-T10 sync status and offline files', () => {
     const sync = TestBed.inject(SyncService);
     const photo = new File([new Uint8Array([9])], 'bad.exe');
     await queue.enqueueWithFiles(
-      { kind: 'update', entity: 'visit', id: uuidv7(), changed: { note: 'x' } }, { photo });
+      { kind: 'update', entity: 'visit', id: newId(), changed: { note: 'x' } }, { photo });
     upload.mockResolvedValueOnce({ kind: 'rejected', message: 'infected' });
     sync.setDevice('device-1');
     expect(await sync.sync()).toBe(true);

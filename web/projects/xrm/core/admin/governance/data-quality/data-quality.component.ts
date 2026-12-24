@@ -3,7 +3,8 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { LocalDatePipe, LocalNumberPipe, TranslatePipe } from '@attome/base';
+import { LangService, LocalNumberPipe, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import {
   DataQualityService, QUALITY_DIMENSIONS, QUALITY_ISSUE_STATUSES, SCORE_DIMENSIONS,
@@ -42,13 +43,13 @@ const TREND_PAD = 6;
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    FormsModule, LocalDatePipe, LocalNumberPipe, TranslatePipe, GovernanceNavComponent,
-    QualityRulesComponent, QualityFixesComponent,
+    FormsModule, GovernanceNavComponent, LocalNumberPipe, MessageComponent, MomentPipe, PageHeaderComponent, QualityFixesComponent, QualityRulesComponent, StatusComponent, TranslatePipe,
   ],
-  styleUrls: ['../../../../styles/admin-page.css', '../governance.css', './data-quality.component.css'],
+  styleUrls: ['../governance.css', './data-quality.component.css'],
   templateUrl: './data-quality.component.html',
 })
 export class DataQualityComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(DataQualityService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -198,7 +199,7 @@ export class DataQualityComponent implements OnInit {
       },
       error: (e: ApiError) => {
         this.resolvingId.set(null);
-        this.issuesError.set(e.message);
+        this.issuesError.set(this.lang.errorText(e));
       },
     });
   }
@@ -216,7 +217,7 @@ export class DataQualityComponent implements OnInit {
     this.scoresError.set(null);
     this.svc.listScores(this.entity()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: items => { this.scores.set(items); this.scoresLoading.set(false); },
-      error: (e: ApiError) => { this.scoresError.set(e.message); this.scoresLoading.set(false); },
+      error: (e: ApiError) => { this.scoresError.set(this.lang.errorText(e)); this.scoresLoading.set(false); },
     });
   }
 
@@ -233,7 +234,7 @@ export class DataQualityComponent implements OnInit {
         this.issuesTotal.set(res.total);
         this.issuesLoading.set(false);
       },
-      error: (e: ApiError) => { this.issuesError.set(e.message); this.issuesLoading.set(false); },
+      error: (e: ApiError) => { this.issuesError.set(this.lang.errorText(e)); this.issuesLoading.set(false); },
     });
   }
 
@@ -269,7 +270,7 @@ export class DataQualityComponent implements OnInit {
     this.trendError.set(null);
     this.svc.scoreHistory(s.entity_logicalname, dimension).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: res => { this.trend.set(res.items); this.trendLoading.set(false); },
-      error: (e: ApiError) => { this.trendError.set(e.message); this.trendLoading.set(false); },
+      error: (e: ApiError) => { this.trendError.set(this.lang.errorText(e)); this.trendLoading.set(false); },
     });
   }
 
@@ -290,7 +291,7 @@ export class DataQualityComponent implements OnInit {
           this.notice.set('governance.quality.alreadyResolved');
           this.loadIssues();
         } else {
-          this.issuesError.set(e.message);
+          this.issuesError.set(this.lang.errorText(e));
         }
       },
     });

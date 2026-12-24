@@ -1,8 +1,12 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
-import { ApiError, SdkService, ATTOME_CONFIG, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ATTOME_CONFIG, type ApiError, LangService, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
+import { type DataColumn, DataTableComponent, ModalComponent, PageHeaderComponent, RowActionsDirective } from '@attome/base/ui';
 import { AccessService } from '@attome/xrm/core/access/data';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { type ChartCategory, type ChartSeries, DashboardChartComponent, chartColor } from '@attome/xrm/dashboard/chart';
+import { map } from 'rxjs';
+
+import { checkName, timeWords } from '../words';
 
 /** `attome_ops::freshness::Freshness`. */
 export interface DrillFreshness {
@@ -35,9 +39,6 @@ export interface DrillRun {
   fault?: string | null;
 }
 
-/** AB9-T8: the kinds the runs can be filtered to; empty is every kind. */
-export const KIND_FILTERS = ['', 'restore', 'failover', 'chaos', 'upgrade', 'recovery'] as const;
-
 /** `attome_ops::drill_schedules::DrillSchedule`. */
 export interface DrillSchedule {
   id: string;
@@ -51,304 +52,209 @@ export interface DrillSchedule {
   updated_at: string | null;
 }
 
-interface Page<T> {
-  items: T[];
-  total: number;
-  page: number;
-  page_size: number;
-}
+/** One kind of drill: how it stands and when it runs. */
+export interface DrillKind extends DrillFreshness { schedule: DrillSchedule | null }
+
+interface Page<T> { items: T[]; total: number }
 
 const PAGE_SIZE = 20;
-export const CHART_WIDTH = 320;
-export const CHART_HEIGHT = 80;
+const TONES = { fresh: 'good', stale: 'warning', failed: 'danger', never: 'neutral' } as const;
 
 /**
- * An SVG polyline's points for one measure over the runs, oldest first,
- * scaled to the chart; runs without the measure are skipped.
+ * How long each drill of one kind took and how much would have been lost,
+ * oldest first: what a chart needs. Nothing before the second drill that was
+ * timed. All points share one unit, the largest that fits.
  */
-export function trendPoints(
-  runs: readonly DrillRun[],
-  key: 'rpo_seconds' | 'rto_seconds',
-  max: number,
-): string {
-  const values = [...runs]
-    .sort((a, b) => a.finished_at.localeCompare(b.finished_at))
-    .map(r => r[key])
-    .filter((v): v is number => typeof v === 'number');
-  if (values.length === 0 || max <= 0) return '';
-  const step = values.length > 1 ? CHART_WIDTH / (values.length - 1) : 0;
-  return values
-    .map((v, i) => `${Math.round(i * step)},${Math.round(CHART_HEIGHT - (v / max) * CHART_HEIGHT)}`)
-    .join(' ');
+export function timesOf(runs: readonly DrillRun[]): { unit: string; runs: DrillRun[]; by: number } | null {
+  const timed = runs.filter(run => run.rpo_seconds !== null || run.rto_seconds !== null)
+    .sort((a, b) => a.finished_at.localeCompare(b.finished_at));
+  if (timed.length < 2) return null;
+  const longest = Math.max(...timed.flatMap(run => [run.rpo_seconds ?? 0, run.rto_seconds ?? 0]));
+  const [unit, by] = longest < 180 ? ['second', 1] as const : longest < 10_800 ? ['minute', 60] as const : ['hour', 3600] as const;
+  return { unit, by, runs: timed };
 }
 
 /**
- * Recovery drills (roadmap AB4-T11): each kind's freshness, the runs with
- * their recovery point and time over time, the drill schedules (with a
- * one-click switch for the proposed monthly restore drill) and, for an
- * auditor, the evidence pack for a period.
+ * AB4-T11: whether the platform can be brought back, as the drills last
+ * proved it: one row for each kind of drill with its schedule, then every
+ * drill's signed result, and the evidence of a period for an auditor. The
+ * server never runs a drill; the drill host asks what is due.
  */
 @Component({
   selector: 'attome-ops-drill-history',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, RouterLink, TranslatePipe, LocalDatePipe],
+  imports: [DashboardChartComponent, DataTableComponent, ModalComponent, PageHeaderComponent, RowActionsDirective, TranslatePipe],
   template: `
-    <section class="dh-page">
-      <h2>{{ 'ops.drills.title' | translate }}</h2>
+    <section class="page-stack">
+      <base-page-header [heading]="'ops.drills.title' | translate" [lead]="'ops.drills.lead' | translate">
+        @if (mayRead()) { <button type="button" class="btn" data-testid="dh-pack" (click)="packing.set(true)">{{ 'ops.drills.auditorPack' | translate }}</button> }
+      </base-page-header>
+      @if (done(); as text) { <p class="notice" data-tone="good" role="status"><i class="las la-check-circle" aria-hidden="true"></i>{{ text }}</p> }
+      @if (failed(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
 
-      @if (error(); as message) {
-        <p class="dh-error" role="alert">{{ message }}</p>
-      }
-
-      @if (restoreOff(); as restore) {
-        <div class="dh-banner" role="status" data-testid="dh-restore-off">
-          <span>{{ 'ops.drills.restoreOff' | translate }}</span>
-          @if (canManage()) {
-            <button type="button" data-testid="dh-restore-on" [disabled]="busy()" (click)="toggle(restore)">
-              {{ 'ops.drills.turnOn' | translate }}
-            </button>
+      <base-data-table rowKey="kind" testId="dh-kinds" [columns]="kindColumns()" [rows]="kinds()" [error]="fresh.error() || schedules.error()"
+                       [label]="'ops.drills.title' | translate" [emptyHeading]="'ops.drills.noKinds' | translate" (retry)="reload()">
+        <ng-template [baseRowActions]="kinds()" let-kind>
+          @if (mayManage() && kind.schedule; as schedule) {
+            <button type="button" class="btn btn-sm" [attr.data-switch]="kind.kind" [disabled]="busy()" (click)="turnTo(schedule, !schedule.enabled)">
+              {{ (schedule.enabled ? 'ops.drills.turnOff' : 'ops.drills.turnOn') | translate }}</button>
           }
-        </div>
+        </ng-template>
+      </base-data-table>
+
+      <h2>{{ 'ops.drills.results' | translate }}</h2>
+      @if (times(); as drawn) {
+        <article class="card">
+          <h3>{{ 'ops.drills.times' | translate }}</h3>
+          <attome-dashboard-chart kind="line" [title]="'ops.drills.times' | translate" [unit]="drawn.unit" [categories]="drawn.categories" [series]="drawn.series" />
+        </article>
       }
-
-      <ul class="dh-badges" [attr.aria-label]="'ops.drills.freshness' | translate">
-        @for (f of freshness(); track f.kind) {
-          <li class="dh-badge" [attr.data-status]="f.status" data-testid="dh-badge">
-            <strong>{{ 'ops.drills.kind.' + f.kind | translate }}</strong>
-            <span>{{ 'ops.drills.status.' + f.status | translate }}</span>
-            @if (f.failing_checks.length > 0) {
-              <span class="dh-checks" dir="ltr">{{ f.failing_checks.join(', ') }}</span>
-            }
-          </li>
-        }
-      </ul>
-
-      <label class="dh-filter">
-        {{ 'ops.drills.kindFilter' | translate }}
-        <select data-testid="dh-kind" [value]="kind()" (change)="setKind($any($event.target).value)">
-          @for (k of kindFilters; track k) {
-            <option [value]="k" [selected]="k === kind()">
-              {{ (k ? 'ops.drills.kind.' + k : 'ops.drills.allKinds') | translate }}
-            </option>
-          }
+      <base-data-table testId="dh-runs" [columns]="runColumns()" [rows]="runs.value()?.items" [error]="runs.error()"
+                       [total]="runs.value()?.total ?? 0" [at]="page()" [pageSize]="pageSize" (turned)="page.set($event)"
+                       [label]="'ops.drills.results' | translate" [emptyHeading]="'ops.drills.noRuns' | translate" [emptyText]="'ops.drills.noRunsText' | translate" (retry)="reload()">
+        <select tableFilter data-testid="dh-kind" [attr.aria-label]="'ops.drills.kindLabel' | translate" (change)="show($any($event.target).value)">
+          <option value="">{{ 'ops.drills.allKinds' | translate }}</option>
+          @for (one of kinds() ?? []; track one.kind) { <option [value]="one.kind" [selected]="one.kind === kind()">{{ 'ops.drills.kind.' + one.kind | translate }}</option> }
         </select>
-      </label>
+      </base-data-table>
 
-      @if (runs().length > 0) {
-        <ol class="dh-outcomes" data-testid="dh-outcomes" [attr.aria-label]="'ops.drills.outcomes' | translate">
-          @for (r of oldestFirst(); track r.id) {
-            <li [attr.data-ok]="r.overall_ok"
-                [attr.title]="(r.overall_ok ? 'ops.drills.passed' : 'ops.drills.failed') | translate"></li>
-          }
-        </ol>
-        <figure class="dh-chart">
-          <svg [attr.viewBox]="'0 0 ' + chartWidth + ' ' + chartHeight" role="img"
-               [attr.aria-label]="'ops.drills.trend' | translate">
-            <polyline class="dh-rpo" fill="none" [attr.points]="rpoPoints()" />
-            <polyline class="dh-rto" fill="none" [attr.points]="rtoPoints()" />
-          </svg>
-          <figcaption>
-            <span class="dh-key dh-rpo-key">{{ 'ops.drills.rpo' | translate }}</span>
-            <span class="dh-key dh-rto-key">{{ 'ops.drills.rto' | translate }}</span>
-          </figcaption>
-        </figure>
-
-        <div class="dh-scroll">
-          <table class="dh-table" data-testid="dh-runs">
-            <thead>
-              <tr>
-                <th scope="col">{{ 'ops.drills.when' | translate }}</th>
-                <th scope="col">{{ 'ops.drills.kindLabel' | translate }}</th>
-                <th scope="col">{{ 'ops.drills.result' | translate }}</th>
-                <th scope="col">{{ 'ops.drills.rpo' | translate }}</th>
-                <th scope="col">{{ 'ops.drills.rto' | translate }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (r of runs(); track r.id) {
-                <tr>
-                  <td><a [routerLink]="[r.id]">{{ r.finished_at | localDate }}</a></td>
-                  <td data-testid="dh-run-kind">
-                    {{ 'ops.drills.kind.' + r.kind | translate }}
-                    @if (r.fault) {
-                      · <span class="dh-fault" dir="ltr">{{ r.fault }}</span>
-                    }
-                  </td>
-                  <td>{{ (r.overall_ok ? 'ops.drills.passed' : 'ops.drills.failed') | translate }}</td>
-                  <td dir="ltr">{{ r.rpo_seconds ?? '—' }}</td>
-                  <td dir="ltr">{{ r.rto_seconds ?? '—' }}</td>
-                </tr>
-              }
-            </tbody>
-          </table>
+      <base-modal testId="dh-pack-dialog" [open]="packing()" [heading]="'ops.drills.auditorPack' | translate" [lead]="'ops.drills.packText' | translate" (closed)="packing.set(false)">
+        <div class="form-row-2">
+          <label class="field"><span>{{ 'ops.drills.from' | translate }}</span>
+            <input type="date" data-testid="dh-from" [max]="to()" [value]="from()" (input)="from.set($any($event.target).value)" /></label>
+          <label class="field"><span>{{ 'ops.drills.to' | translate }}</span>
+            <input type="date" data-testid="dh-to" [min]="from()" [value]="to()" (input)="to.set($any($event.target).value)" /></label>
         </div>
-        <div class="dh-pages">
-          <button type="button" [disabled]="page() <= 1" (click)="loadRuns(page() - 1)">{{ 'ops.drills.prev' | translate }}</button>
-          <button type="button" [disabled]="page() * pageSize >= total()" (click)="loadRuns(page() + 1)">{{ 'ops.drills.next' | translate }}</button>
-        </div>
-      } @else {
-        <p>{{ 'ops.drills.noRuns' | translate }}</p>
-      }
-
-      <h3>{{ 'ops.drills.schedules' | translate }}</h3>
-      <ul class="dh-schedules">
-        @for (s of schedules(); track s.id) {
-          <li data-testid="dh-schedule">
-            <label>
-              <input type="checkbox" [checked]="s.enabled" [disabled]="!canManage() || busy()"
-                     data-testid="dh-schedule-switch" (change)="toggle(s)" />
-              {{ 'ops.drills.kind.' + s.kind | translate }} · {{ 'ops.drills.cadence.' + s.cadence | translate }}
-            </label>
-            @if (s.enabled && s.next_due_at) {
-              <span> · {{ 'ops.drills.nextDue' | translate }} {{ s.next_due_at | localDate }}</span>
-            }
-          </li>
-        }
-      </ul>
-
-      @if (canAudit()) {
-        <h3>{{ 'ops.drills.auditorPack' | translate }}</h3>
-        <form class="dh-pack" data-testid="dh-pack" (submit)="$event.preventDefault()">
-          <label>{{ 'ops.drills.from' | translate }} <input type="date" [(ngModel)]="from" name="from" /></label>
-          <label>{{ 'ops.drills.to' | translate }} <input type="date" [(ngModel)]="to" name="to" /></label>
-          @if (from && to) {
-            <a class="dh-download" [href]="packUrl()" download data-testid="dh-pack-download">
-              {{ 'ops.drills.download' | translate }}
-            </a>
+        <ng-container modalActions>
+          <button type="button" class="btn" (click)="packing.set(false)">{{ 'work.keep' | translate }}</button>
+          @if (packUrl(); as address) {
+            <a class="btn btn-primary" data-testid="dh-pack-download" [href]="address" download (click)="packing.set(false)">{{ 'ops.drills.download' | translate }}</a>
+          } @else {
+            <button type="button" class="btn btn-primary" disabled>{{ 'ops.drills.download' | translate }}</button>
           }
-        </form>
-      }
+        </ng-container>
+      </base-modal>
     </section>
   `,
-  styles: [`
-    .dh-page { padding-inline: 1rem; max-inline-size: 64rem; }
-    .dh-banner { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; padding: 0.75rem; margin-block-end: 1rem; border: 1px solid var(--color-border); border-radius: 0.5rem; }
-    .dh-badges { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0; list-style: none; }
-    .dh-badge { display: flex; flex-direction: column; gap: 0.125rem; padding-block: 0.375rem; padding-inline: 0.75rem; border: 1px solid var(--color-border); border-radius: 0.5rem; min-inline-size: 8rem; }
-    .dh-badge[data-status='fresh'] { border-inline-start: 4px solid var(--color-success); }
-    .dh-badge[data-status='stale'], .dh-badge[data-status='never'] { border-inline-start: 4px solid var(--color-warning); }
-    .dh-badge[data-status='failed'] { border-inline-start: 4px solid var(--color-danger); }
-    .dh-checks { font-size: 0.75rem; }
-    .dh-chart { margin-block: 1rem; margin-inline: 0; }
-    .dh-chart svg { inline-size: 100%; max-inline-size: 32rem; block-size: auto; }
-    .dh-rpo { stroke: var(--color-primary); stroke-width: 2; }
-    .dh-rto { stroke: var(--color-warning); stroke-width: 2; }
-    .dh-key { margin-inline-end: 1rem; font-size: 0.8125rem; }
-    .dh-scroll { overflow-x: auto; }
-    .dh-table { border-collapse: collapse; inline-size: 100%; }
-    .dh-table th, .dh-table td { padding-block: 0.375rem; padding-inline: 0.5rem; text-align: start; border-block-end: 1px solid var(--color-border); }
-    .dh-pages { display: flex; gap: 0.5rem; margin-block: 0.5rem; }
-    .dh-schedules { padding-inline-start: 0; list-style: none; }
-    .dh-pack { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; }
-    .dh-pack label { display: flex; flex-direction: column; gap: 0.25rem; }
-    .dh-error { color: var(--color-danger); }
-    .dh-filter { display: flex; gap: 0.5rem; align-items: center; margin-block: 0.75rem; }
-    .dh-outcomes { display: flex; gap: 0.25rem; padding: 0; margin-block: 0.5rem; list-style: none; }
-    .dh-outcomes li { inline-size: 0.75rem; block-size: 0.75rem; border-radius: 2px; background: var(--color-success); }
-    .dh-outcomes li[data-ok='false'] { background: var(--color-danger); }
-    .dh-fault { font-family: monospace; }
-  `],
+  styles: 'attome-dashboard-chart { display: block; block-size: 14rem; }',
 })
-export class DrillHistoryComponent implements OnInit {
+export class DrillHistoryComponent {
   private readonly sdk = inject(SdkService);
-  private readonly access = inject(AccessService);
   private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
   private readonly config = inject(ATTOME_CONFIG);
 
-  readonly freshness = signal<DrillFreshness[]>([]);
-  readonly runs = signal<DrillRun[]>([]);
-  readonly schedules = signal<DrillSchedule[]>([]);
-  readonly total = signal(0);
-  readonly page = signal(1);
-  readonly busy = signal(false);
-  readonly error = signal<string | null>(null);
-  readonly canManage = signal(false);
-  readonly canAudit = signal(false);
-  readonly pageSize = PAGE_SIZE;
-  readonly kindFilters = KIND_FILTERS;
-  /** AB9-T8: the kind the runs are filtered to; empty is every kind. */
-  readonly kind = signal<string>('');
-  /** The page's runs oldest first, for the pass/fail strip. */
-  readonly oldestFirst = computed(() =>
-    [...this.runs()].sort((a, b) => a.finished_at.localeCompare(b.finished_at)));
-  readonly chartWidth = CHART_WIDTH;
-  readonly chartHeight = CHART_HEIGHT;
-
-  from = '';
-  to = '';
-
-  /** The seeded restore schedule while it is off. */
-  readonly restoreOff = computed(() =>
-    this.schedules().find(s => s.kind === 'restore' && !s.enabled) ?? null);
-
-  private readonly chartMax = computed(() =>
-    Math.max(0, ...this.runs().flatMap(r => [r.rpo_seconds ?? 0, r.rto_seconds ?? 0])));
-  readonly rpoPoints = computed(() => trendPoints(this.runs(), 'rpo_seconds', this.chartMax()));
-  readonly rtoPoints = computed(() => trendPoints(this.runs(), 'rto_seconds', this.chartMax()));
-
-  ngOnInit(): void {
-    this.access.ready().subscribe(() => {
-      this.canManage.set(this.access.hasPrivilege('ops.drill.manage'));
-      this.canAudit.set(this.access.hasPrivilege('ops.auditor.read'));
-    });
-    this.sdk.get<Page<DrillFreshness>>('/api/v1/ops/drills/freshness').subscribe({
-      next: p => this.freshness.set(p.items ?? []),
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
-    });
-    this.loadSchedules();
-    this.loadRuns(1);
-  }
-
-  /** Shows only `kind`'s runs (every kind when empty), from the first page. */
-  setKind(kind: string): void {
-    this.kind.set(kind);
-    this.loadRuns(1);
-  }
-
-  loadRuns(page: number): void {
+  protected readonly pageSize = PAGE_SIZE;
+  private readonly turn = signal(0);
+  protected readonly page = signal(1);
+  protected readonly kind = signal('');
+  private readonly asked = () => this.turn() + 1;
+  protected readonly fresh = answerTo(this.asked, () => this.sdk.get<Page<DrillFreshness>>('/api/v1/ops/drills/freshness').pipe(map(page => page.items)));
+  protected readonly schedules = answerTo(this.asked, () => this.sdk.get<Page<DrillSchedule>>('/api/v1/ops/drill-schedules').pipe(map(page => page.items)));
+  protected readonly runs = answerTo(() => ({ page: this.page(), kind: this.kind(), turn: this.turn() }), ({ page, kind }) => {
     const query: Record<string, string> = { page: String(page), page_size: String(PAGE_SIZE) };
-    if (this.kind()) query['kind'] = this.kind();
-    this.sdk.get<Page<DrillRun>>('/api/v1/ops/drills', { query }).subscribe({
-      next: p => {
-        this.runs.set(p.items ?? []);
-        this.total.set(p.total ?? 0);
-        this.page.set(page);
-      },
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
+    if (kind) query['kind'] = kind;
+    return this.sdk.get<Page<DrillRun>>('/api/v1/ops/drills', { query }).pipe(map(found => ({ ...found, kind })));
+  });
+
+  protected readonly kinds = computed<DrillKind[] | null>(() => {
+    const [kinds, schedules] = [this.fresh.value(), this.schedules.value()];
+    return kinds && schedules && kinds.map(one => ({ ...one, schedule: schedules.find(schedule => schedule.kind === one.kind) ?? null }));
+  });
+
+  protected readonly mayManage = signal(false);
+  protected readonly mayRead = signal(false);
+  protected readonly busy = signal(false);
+  protected readonly done = signal<string | null>(null);
+  protected readonly failed = signal<string | null>(null);
+
+  protected readonly packing = signal(false);
+  protected readonly to = signal(this.format.today());
+  protected readonly from = signal(`${this.format.today().slice(0, 4)}-01-01`);
+  /** The pack of the two days, or null while they are no period. */
+  protected readonly packUrl = computed(() => {
+    const [from, to] = [this.from(), this.to()];
+    return from && to && from <= to ? `${this.config.apiUrl}/api/v1/ops/drills/auditor-pack?${new URLSearchParams({ from, to })}` : null;
+  });
+
+  protected readonly kindColumns = computed<DataColumn<DrillKind>[]>(() => {
+    const say = (key: string) => this.lang.translate(`ops.drills.${key}`);
+    return [
+      { key: 'kind', label: say('kindLabel'), value: one => say(`kind.${one.kind}`), note: one => say(`proves.${one.kind}`) },
+      { key: 'status', label: say('result'), kind: 'status', value: one => say(`status.${one.status}`), tone: one => TONES[one.status] },
+      { key: 'last_ok_run_at', label: say('lastPassed'), kind: 'day',
+        note: one => one.failing_checks.length ? say('failedAt') + ' ' + this.format.list(one.failing_checks.map(check => checkName(check, this.lang))) : null },
+      { key: 'runs', label: say('runs'), value: one => one.schedule && say(one.schedule.enabled ? `cadence.${one.schedule.cadence}` : 'off'),
+        note: ({ schedule }) => schedule?.enabled && schedule.next_due_at ? this.lang.translate('ops.drills.next', { day: this.format.day(schedule.next_due_at) }) : null },
+    ];
+  });
+
+  protected readonly runColumns = computed<DataColumn<DrillRun>[]>(() => {
+    const say = (key: string) => this.lang.translate(`ops.drills.${key}`);
+    return [
+      { key: 'finished_at', label: say('when'), kind: 'moment', link: run => ['/xrm/ops/drills', run.id] },
+      { key: 'kind', label: say('kindLabel'), value: run => say(`kind.${run.kind}`), note: run => run.fault && this.faultName(run.fault) },
+      { key: 'overall_ok', label: say('result'), kind: 'status', value: run => say(run.overall_ok ? 'passed' : 'failed'), tone: run => run.overall_ok ? 'good' : 'danger' },
+      { key: 'rpo_seconds', label: say('lost'), kind: 'number', written: run => timeWords(run.rpo_seconds, this.format) },
+      { key: 'rto_seconds', label: say('back'), kind: 'number', written: run => timeWords(run.rto_seconds, this.format) },
+      { key: 'data_size_bytes', label: say('size'), kind: 'number', written: run => this.format.bytes(run.data_size_bytes), wideOnly: true },
+      { key: 'platform_version', label: say('version'), kind: 'code', wideOnly: true },
+    ];
+  });
+
+  /** The times as a chart, once the list holds one kind of drill only. */
+  protected readonly times = computed<{ unit: string; categories: ChartCategory[]; series: ChartSeries[] } | null>(() => {
+    const answer = this.runs.value();
+    const timed = answer?.kind ? timesOf(answer.items) : null;
+    if (!timed) return null;
+    const categories = timed.runs.map(run => ({ trackKey: run.id, label: this.format.day(run.finished_at), short: this.format.shortDay(run.finished_at), scale: true }));
+    const series = ([['rpo_seconds', 'lost'], ['rto_seconds', 'back']] as const).map(([key, words], index) => ({
+      trackKey: key, name: this.lang.translate(`ops.drills.${words}`), color: chartColor(index),
+      points: timed.runs.map((run, at) => {
+        const seconds = run[key];
+        return seconds === null ? null : { trackKey: run.id, label: categories[at].label, value: seconds / timed.by, key: null };
+      }),
+    }));
+    return { unit: timed.unit, categories, series };
+  });
+
+  constructor() {
+    const access = inject(AccessService);
+    access.ready().subscribe(() => {
+      this.mayManage.set(access.hasPrivilege('ops.drill.manage'));
+      this.mayRead.set(access.hasPrivilege('ops.auditor.read'));
     });
   }
 
-  private loadSchedules(): void {
-    this.sdk.get<Page<DrillSchedule>>('/api/v1/ops/drill-schedules').subscribe({
-      next: p => this.schedules.set(p.items ?? []),
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
-    });
+  protected reload(): void { this.turn.update(turn => turn + 1); }
+
+  protected show(kind: string): void {
+    this.kind.set(kind);
+    this.page.set(1);
   }
 
-  /** Turns a schedule on or off; `If-Match` carries its row version. */
-  toggle(schedule: DrillSchedule): void {
-    if (this.busy()) return;
+  /** Turns a schedule on or off, with the version that was shown. */
+  protected turnTo(schedule: DrillSchedule, enabled: boolean): void {
     this.busy.set(true);
-    this.sdk.patch<DrillSchedule>(
-      `/api/v1/ops/drill-schedules/${schedule.id}`,
-      { body: { enabled: !schedule.enabled }, ifMatch: schedule.row_version },
-    ).subscribe({
-      next: updated => {
+    this.done.set(null);
+    this.failed.set(null);
+    this.sdk.patch<DrillSchedule>(`/api/v1/ops/drill-schedules/${encodeURIComponent(schedule.id)}`, { body: { enabled }, ifMatch: schedule.row_version }).subscribe({
+      next: () => {
         this.busy.set(false);
-        this.schedules.update(list => list.map(s => (s.id === updated.id ? updated : s)));
+        this.done.set(this.lang.translate(enabled ? 'ops.drills.isOn' : 'ops.drills.isOff', { name: this.lang.translate(`ops.drills.kind.${schedule.kind}`) }));
+        this.reload();
       },
       error: (e: ApiError) => {
         this.busy.set(false);
-        this.error.set(this.lang.errorText(e));
-        this.loadSchedules();
+        this.failed.set(this.lang.errorText(e));
       },
     });
   }
 
-  /** The auditor pack's address for the chosen period. */
-  packUrl(): string {
-    const query = new URLSearchParams({ from: this.from, to: this.to }).toString();
-    return `${this.config.apiUrl}/api/v1/ops/drills/auditor-pack?${query}`;
+  private faultName(fault: string): string {
+    const key = `ops.fault.${fault.replaceAll('-', '_')}`;
+    const words = this.lang.translate(key);
+    return words === key ? fault : words;
   }
 }

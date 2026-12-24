@@ -1,8 +1,9 @@
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService } from '@attome/base';
+import { SdkService } from '@attome/base';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { pageProviders } from '../../testing/page-providers';
 import { AiPendingActionsComponent } from './pending-actions.component';
 import { sdkFromApi } from '../../testing/sdk-from-api';
 
@@ -20,8 +21,8 @@ describe('AiPendingActionsComponent (AH8)', () => {
     TestBed.configureTestingModule({
       imports: [AiPendingActionsComponent],
       providers: [
+        ...pageProviders({}),
         { provide: SdkService, useValue: sdkFromApi(api) },
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
       ],
     });
     const fixture = TestBed.createComponent(AiPendingActionsComponent);
@@ -48,8 +49,8 @@ describe('AiPendingActionsComponent (AH8)', () => {
     TestBed.configureTestingModule({
       imports: [AiPendingActionsComponent],
       providers: [
+        ...pageProviders({}),
         { provide: SdkService, useValue: sdkFromApi(api) },
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
       ],
     });
     const fixture = TestBed.createComponent(AiPendingActionsComponent);

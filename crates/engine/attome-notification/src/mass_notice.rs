@@ -96,7 +96,7 @@ pub async fn notify_finished(state: &EngineState, operation: Uuid) -> Result<boo
         subject: Some(subject),
         body_html: None,
         body_text: Some(text),
-        route: Some(format!("/xrm/operations/{operation}")),
+        route: Some("/xrm/me/background-work".to_owned()),
         variables: std::collections::HashMap::new(),
         priority: "normal".to_owned(),
         escalate_after_minutes: None,

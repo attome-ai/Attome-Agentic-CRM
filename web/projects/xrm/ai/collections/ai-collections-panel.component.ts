@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, input, signal } from '@angular/core';
 import { ApiError, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { StatusComponent } from '@attome/base/ui';
 import { forkJoin } from 'rxjs';
 
 import {
@@ -23,11 +24,11 @@ import {
   selector: 'xrm-ai-collections-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, TranslatePipe],
+  imports: [LocalDatePipe, StatusComponent, TranslatePipe],
   template: `
     <section class="acp">
       <h3>{{ 'aiCollections.title' | translate }}</h3>
-      @if (error(); as message) { <p class="acp-error" role="alert">{{ message }}</p> }
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
 
       <h4>{{ 'aiCollections.promises' | translate }}</h4>
       <ul class="acp-list">
@@ -37,9 +38,9 @@ import {
               @if (p.promised_amount !== null) { <strong>{{ p.promised_amount }}</strong> }
               @if (p.promised_date) { <span>{{ p.promised_date | localDate }}</span> }
             </span>
-            <small class="acp-tag">{{ 'aiCollections.status.' + (p.status ?? 'open') | translate }}</small>
+            <base-status [state]="p.status" />
             @if (p.review_status) {
-              <small class="acp-tag">{{ 'aiCollections.review.' + p.review_status | translate }}</small>
+              <base-status [state]="p.review_status" [label]="'aiCollections.review.' + p.review_status | translate" />
             }
             @if (p.note) { <q class="acp-note">{{ p.note }}</q> }
             <span class="acp-actions">
@@ -63,7 +64,7 @@ import {
           <li [attr.data-reminder]="r.id">
             <span class="acp-main">{{ 'aiCollections.reason.' + r.reason | translate }}</span>
             <span>{{ r.window_start | localDate }}</span>
-            <small class="acp-tag">{{ 'aiCollections.reminderStatus.' + r.status | translate }}</small>
+            <base-status [state]="r.status" [label]="'aiCollections.reminderStatus.' + r.status | translate" />
           </li>
         } @empty {
           <li class="acp-muted" data-no-reminders>{{ 'aiCollections.noReminders' | translate }}</li>
@@ -74,16 +75,16 @@ import {
   styles: [`
     :host { display: block; }
     .acp { display: flex; flex-direction: column; gap: 0.5rem; }
-    .acp h3 { margin-block: 0; font-size: 1rem; }
-    .acp h4 { margin-block: 0.5rem 0; font-size: 0.875rem; }
+    .acp h3 { margin-block: 0; font-size: var(--text-section); }
+    .acp h4 { margin-block: 0.5rem 0; font-size: var(--text-body); }
     .acp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.375rem; }
     .acp-list li { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; align-items: baseline;
       padding-block: 0.375rem; border-block-end: 1px solid var(--color-border); }
     .acp-main { display: inline-flex; gap: 0.5rem; flex: 1 1 10rem; }
     .acp-tag { color: var(--color-text-secondary); }
-    .acp-note { flex-basis: 100%; color: var(--color-text-secondary); font-size: 0.8125rem; }
+    .acp-note { flex-basis: 100%; color: var(--color-text-secondary); font-size: var(--text-label); }
     .acp-actions { display: inline-flex; gap: 0.375rem; margin-inline-start: auto; }
-    .acp-muted { color: var(--color-text-secondary); font-size: 0.8125rem; }
+    .acp-muted { color: var(--color-text-secondary); font-size: var(--text-label); }
     .acp-error { color: var(--color-danger); }
   `],
 })

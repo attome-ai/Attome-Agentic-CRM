@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
-import { TranslatePipe } from '@attome/base';
+import { LangService, TranslatePipe } from '@attome/base';
 import { ChangesetContextService } from '@attome/xrm/core/admin/data';
 
 /** The four owner layers (migration 0520's CHECK), lowest first. */
@@ -22,6 +22,18 @@ const LAYER_KEYS: Record<OwnerLayer, string> = {
 
 function asLayer(value: string | null | undefined): OwnerLayer | null {
   return value && (OWNER_LAYERS as readonly string[]).includes(value) ? value as OwnerLayer : null;
+}
+
+/** A layer in words, for a column of a table. */
+export function layerName(lang: LangService, layer: string | null | undefined): string {
+  const known = asLayer(layer);
+  return known ? lang.translate(LAYER_KEYS[known]) : '';
+}
+
+/** Whether the server would refuse a change to a definition of this layer: it belongs to another than the one being edited. */
+export function isLockedLayer(changesets: ChangesetContextService, layer: string | null | undefined): boolean {
+  const owner = asLayer(layer);
+  return owner !== null && owner !== (asLayer(changesets.editingLayer()) ?? DEFAULT_EDITING_LAYER);
 }
 
 /**

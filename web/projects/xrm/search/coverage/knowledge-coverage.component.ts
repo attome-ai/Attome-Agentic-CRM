@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { LocalDatePipe, TranslatePipe } from '@attome/base';
+import { LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import { CollectionCoverage, IndexerStatus, KnowledgeService } from '../services/knowledge.service';
 
@@ -19,11 +20,12 @@ import { CollectionCoverage, IndexerStatus, KnowledgeService } from '../services
   selector: 'xrm-knowledge-coverage',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, LocalDatePipe, TranslatePipe],
+  imports: [MessageComponent, MomentPipe, PageHeaderComponent, RouterLink, TranslatePipe],
   templateUrl: './knowledge-coverage.component.html',
   styleUrls: ['../gaps/gap-queue.component.css', './knowledge-coverage.component.css'],
 })
 export class KnowledgeCoverageComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly knowledge = inject(KnowledgeService);
 
   protected readonly collections = signal<CollectionCoverage[]>([]);
@@ -69,7 +71,7 @@ export class KnowledgeCoverageComponent implements OnInit {
           return;
         }
         this.failed.set(true);
-        this.error.set(e?.message ?? null);
+        this.error.set(this.lang.errorText(e));
       },
     });
   }

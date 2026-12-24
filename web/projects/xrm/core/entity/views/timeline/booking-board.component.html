@@ -1,0 +1,72 @@
+<div class="page-stack" data-testid="booking-board">
+  <base-page-header [heading]="'bookingBoard.title' | translate"
+                    [lead]="(projectId() ? 'bookingBoard.leadProject' : 'bookingBoard.lead') | translate: { share: share(percent) }">
+    @if (projectId(); as id) {
+      <span titleNote class="muted">&nbsp;· <xrm-record-name [entity]="projectType" [id]="id" /></span>
+    }
+    <xrm-add-record entity="resource_allocation" main>{{ 'bookingBoard.add' | translate }}</xrm-add-record>
+  </base-page-header>
+
+  @if (said(); as s) {
+    <p class="notice" [attr.data-tone]="s.tone" [attr.role]="s.tone === 'danger' ? 'alert' : 'status'" data-testid="bb-message">
+      <i class="las la-exclamation-circle" aria-hidden="true"></i>{{ s.text }}
+    </p>
+  }
+
+  @if (error()) {
+    <base-message kind="error" [text]="error()" (retry)="load()" />
+  } @else if (people(); as all) {
+    <div class="card">
+      <base-period-bar unit="week" [heading]="format.days(from(), to())" [current]="from() === thisWeek" [loading]="loading()" (moved)="shift($event)" (now)="show(thisWeek)">
+        <xrm-record-picker class="bb-team period-end" entity="team" testId="bb-team" [label]="'bookingBoard.team' | translate" [placeholder]="'bookingBoard.everyone' | translate"
+                           [value]="team()" (valueChange)="choose($event)" />
+      </base-period-bar>
+      @if (!all.length) {
+        <base-message kind="empty" icon="las la-user-cog" [heading]="'bookingBoard.noPeople' | translate" [text]="'bookingBoard.noPeopleText' | translate" />
+      } @else {
+        <div class="plan" role="table" [attr.aria-label]="'bookingBoard.grid' | translate">
+          <div class="plan-row plan-axis" role="row">
+            <div class="plan-name" role="columnheader"><span>{{ 'bookingBoard.person' | translate }}</span></div>
+            <div class="plan-track" role="columnheader">
+              @for (week of weekStarts(); track week) {
+                <span class="plan-step" [attr.data-today]="week === thisWeek ? '' : null"><bdi>{{ format.shortDay(week) }}</bdi></span>
+              }
+            </div>
+          </div>
+          @for (row of rows(); track row.person.resource_id) {
+            <div class="plan-row" role="row" data-testid="bb-row" [attr.data-user]="row.person.resource_id" (dragover)="$event.preventDefault()" (drop)="drop($event, row.person)">
+              <div class="plan-name" role="rowheader">
+                <xrm-record-name [id]="row.person.resource_id" [name]="row.person.resource_name" />
+                <span class="row-note" data-testid="bb-load">{{ 'bookingBoard.load' | translate: { share: share(row.person.utilization_pct) } }}</span>
+                @if (row.person.over_allocated) { <span class="badge" data-tone="danger" data-testid="bb-over">{{ 'bookingBoard.over' | translate }}</span> }
+              </div>
+              <div class="plan-track" role="cell" [style.--lanes]="row.lanes">
+                @for (week of weekStarts(); track week) {
+                  @if (projectId()) {
+                    <button type="button" class="plan-step" data-testid="bb-cell" [attr.data-week]="week" [disabled]="busy()"
+                            [attr.aria-label]="'bookingBoard.book' | translate: { name: row.person.resource_name ?? '', week: format.day(week) }" (click)="book(row.person, week)"></button>
+                  } @else {
+                    <span class="plan-step"></span>
+                  }
+                }
+                @for (away of row.away; track $index) {
+                  <span class="plan-away" data-testid="bb-leave" [title]="'bookingBoard.leave' | translate" [style.inset-inline-start.%]="away.offset" [style.inline-size.%]="away.width"></span>
+                }
+                @for (bar of row.bars; track bar.item.id) {
+                  <a class="plan-bar" draggable="true" data-testid="bb-bar" [attr.data-booking]="bar.item.id" [attr.data-tone]="isElsewhere(bar.item) ? 'neutral' : null"
+                     [title]="hint(bar.item)" [routerLink]="formOf('resource_allocation')" [queryParams]="{ id: bar.item.id }" (dragstart)="dragStart(bar.item)"
+                     [style.--lane]="bar.lane" [style.inset-inline-start.%]="bar.offset" [style.inline-size.%]="bar.width"><span dir="auto">{{ label(bar.item) }}</span></a>
+                }
+                @if (todayAt(); as at) { <span class="plan-now" [style.inset-inline-start.%]="at"></span> }
+              </div>
+            </div>
+          }
+        </div>
+        @if (leave().length) { <p class="legend"><span><i data-away></i>{{ 'bookingBoard.leave' | translate }}</span></p> }
+        @if (total() > pageSize) { <base-pager [page]="page()" [pageSize]="pageSize" [total]="total()" (pageChange)="page.set($event)" /> }
+      }
+    </div>
+  } @else {
+    <base-message kind="loading" />
+  }
+</div>

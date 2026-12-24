@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { ModalComponent } from '@attome/base/ui';
 import { AdminService } from '@attome/xrm/core/admin/data';
 import { ExpressionEditorComponent } from '@attome/xrm/core/admin/expression-editor';
 
@@ -34,52 +35,38 @@ export function formulaOptions(current: unknown, expression: string, mode: Formu
   selector: 'xrm-formula-editor',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ExpressionEditorComponent, TranslatePipe],
+  imports: [ExpressionEditorComponent, ModalComponent, TranslatePipe],
   template: `
-    <section class="fe" data-testid="formula-editor" [attr.aria-label]="'formulaEditor.title' | translate: { field: fieldName() }">
-      <fieldset class="fe-mode">
-        <legend>{{ 'formulaEditor.mode' | translate }}</legend>
-        <label>
-          <input type="radio" name="fe-mode-{{ fieldId() }}" value="stored" [checked]="mode() === 'stored'"
-                 [disabled]="generated()" (change)="mode.set('stored')" data-testid="formula-mode-stored" />
-          {{ 'formulaEditor.stored' | translate }}
-        </label>
-        <label>
-          <input type="radio" name="fe-mode-{{ fieldId() }}" value="read_time" [checked]="mode() === 'read_time'"
-                 [disabled]="generated()" (change)="mode.set('read_time')" data-testid="formula-mode-read-time" />
-          {{ 'formulaEditor.readTime' | translate }}
-        </label>
-      </fieldset>
-      <p class="fe-hint">
-        {{ (mode() === 'read_time' ? 'formulaEditor.readTimeHint' : 'formulaEditor.storedHint') | translate: { hops: hops } }}
-      </p>
-      @if (resultType(); as type) {
-        <p class="fe-hint">{{ 'formulaEditor.resultType' | translate: { type } }}</p>
-      }
-      <xrm-expression-editor [entity]="entity()" [(value)]="expression" [lookupHops]="lookupHops()"
-                             [label]="'formulaEditor.expression' | translate" [rows]="4" />
-      @if (error(); as message) {
-        <p class="fe-error" role="alert" data-testid="formula-error">{{ message }}</p>
-      }
-      <div class="fe-actions">
-        <button type="button" class="btn btn-primary" data-testid="formula-save"
-                [disabled]="saving() || !expression().trim() || !changed()" (click)="save()">
-          {{ 'formulaEditor.save' | translate }}
-        </button>
-        <button type="button" class="btn btn-secondary" (click)="cancelled.emit()">
-          {{ 'formulaEditor.cancel' | translate }}
-        </button>
-      </div>
-    </section>
+    <base-modal wide [open]="true" [heading]="'formulaEditor.title' | translate: { field: fieldName() }" testId="formula-editor"
+                [lead]="resultType() ? ('formulaEditor.resultType' | translate: { type: 'fieldTypes.' + resultType() | translate }) : ''" (closed)="cancelled.emit()">
+      <form id="formula-form" class="field-stack" (submit)="$event.preventDefault(); save()">
+        <div class="field">
+          <span class="field-label">{{ 'formulaEditor.expression' | translate }}</span>
+          <xrm-expression-editor [entity]="entity()" [(value)]="expression" [lookupHops]="lookupHops()" [label]="'formulaEditor.expression' | translate" [rows]="4" />
+        </div>
+        <fieldset>
+          <legend>{{ 'formulaEditor.mode' | translate }}</legend>
+          <div class="field-stack">
+            <label class="checkbox-row">
+              <input type="radio" name="formula-mode" value="stored" [checked]="mode() === 'stored'" [disabled]="generated()" (change)="mode.set('stored')" data-testid="formula-mode-stored" />
+              <span>{{ 'formulaEditor.stored' | translate }}<span class="hint">{{ 'formulaEditor.storedHint' | translate }}</span></span>
+            </label>
+            <label class="checkbox-row">
+              <input type="radio" name="formula-mode" value="read_time" [checked]="mode() === 'read_time'" [disabled]="generated()" (change)="mode.set('read_time')" data-testid="formula-mode-read-time" />
+              <span>{{ 'formulaEditor.readTime' | translate }}<span class="hint">{{ 'formulaEditor.readTimeHint' | translate: { hops } }}</span></span>
+            </label>
+          </div>
+        </fieldset>
+        @if (error(); as message) {
+          <p class="notice" data-tone="danger" role="alert" data-testid="formula-error"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+        }
+      </form>
+      <ng-container modalActions>
+        <button type="button" class="btn" (click)="cancelled.emit()">{{ 'formulaEditor.cancel' | translate }}</button>
+        <button type="submit" form="formula-form" class="btn-primary" data-testid="formula-save" [disabled]="saving() || !expression().trim() || !changed()">{{ 'formulaEditor.save' | translate }}</button>
+      </ng-container>
+    </base-modal>
   `,
-  styles: [`
-    .fe { display: flex; flex-direction: column; gap: .5rem; padding-block: .5rem; }
-    .fe-mode { display: flex; gap: 1rem; border: 0; padding: 0; margin: 0; }
-    .fe-mode legend { font-weight: 600; padding: 0; margin-block-end: .25rem; }
-    .fe-hint { color: var(--color-text-secondary); font-size: .8125rem; margin: 0; }
-    .fe-error { color: var(--color-danger); margin: 0; }
-    .fe-actions { display: flex; gap: .5rem; }
-  `],
 })
 export class FormulaEditorComponent {
   private readonly admin = inject(AdminService);
@@ -133,6 +120,7 @@ export class FormulaEditorComponent {
   }
 
   save(): void {
+    if (this.saving() || !this.expression().trim() || !this.changed()) return;
     const options = formulaOptions(this.options(), this.expression(), this.mode());
     this.saving.set(true);
     this.error.set(null);

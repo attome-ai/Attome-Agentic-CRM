@@ -1,0 +1,26 @@
+:host { display: block; flex: 1; min-block-size: 0; }
+h2 { margin: 0; font-size: var(--text-section); }
+.dd-note { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; margin: 0; }
+.dd-pages { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+[role='tab'] i { margin-inline-start: .375rem; }
+/* The grid as the page itself has it; on smaller screens the widgets stand in the order they are read. */
+.dd-grid { position: relative; }
+.dd-cells { display: grid; grid-template-columns: repeat(var(--dd-columns), minmax(0, 1fr)); grid-auto-rows: var(--dd-row); gap: var(--dd-gap); }
+.dd-grid[data-device='tablet'] .dd-cells, .dd-cells[data-device='tablet'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dd-grid[data-device='phone'] .dd-cells, .dd-cells[data-device='phone'] { grid-template-columns: minmax(0, 1fr); }
+/* While something new is dragged in, there is room below everything. */
+.dd-grid:has(> .dd-drop) { padding-block-end: calc(3 * (var(--dd-row) + var(--dd-gap))); }
+.dd-drop { position: absolute; inset: 0; z-index: 3; }
+.dd-ghost { border: 2px dashed var(--color-accent); border-radius: var(--radius-card); background: var(--color-accent-soft); opacity: .7; }
+.dd-widget { position: relative; block-size: 100%; cursor: grab; }
+/* What is chosen is moved by a finger too; a swipe over the others scrolls the page. */
+.dd-widget[data-on] { touch-action: none; }
+.dd-widget[data-held] { z-index: 2; opacity: .8; cursor: grabbing; }
+.dd-view { block-size: 100%; }
+.dd-lacks { display: grid; align-content: center; justify-items: center; gap: .25rem; block-size: 100%; padding: .5rem 1rem; overflow: hidden; border: 1px dashed var(--color-border); border-radius: var(--radius-card); background: var(--color-bg-alt); text-align: center; overflow-wrap: anywhere; }
+.dd-corner { position: absolute; inset-block-end: 0; inset-inline-end: 0; z-index: 2; inline-size: 1.25rem; block-size: 1.25rem; border-end-end-radius: var(--radius-card); cursor: nwse-resize; touch-action: none; }
+.dd-corner::after { content: ''; position: absolute; inset-block-end: .25rem; inset-inline-end: .25rem; inline-size: .625rem; block-size: .625rem; border: 0 solid var(--color-accent); border-block-end-width: 3px; border-inline-end-width: 3px; border-end-end-radius: .25rem; }
+:host-context([dir='rtl']) .dd-corner { cursor: nesw-resize; }
+.dd-again { position: absolute; inset-block-end: .75rem; inset-inline-start: 1rem; z-index: 2; }
+.dd-again-row { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.dd-links { display: grid; justify-items: start; gap: .25rem; }

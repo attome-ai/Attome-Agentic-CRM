@@ -1,97 +1,105 @@
-<div class="page-header">
-  <div>
-    <h2>{{ 'serviceCatalog.title' | translate }}</h2>
-    <p class="subtitle">{{ 'serviceCatalog.subtitle' | translate }}</p>
-  </div>
-</div>
+<div class="page-stack">
+  <base-page-header [heading]="'serviceCatalog.title' | translate" [lead]="'serviceCatalog.subtitle' | translate">
+    <a class="btn" routerLink="/xrm/service/new-request">{{ 'serviceCatalog.other' | translate }}</a>
+  </base-page-header>
 
-@if (error(); as message) {
-  <p class="error-msg" role="alert">{{ message }}</p>
-}
-@if (placedReference(); as reference) {
-  <p class="state-msg" role="status" data-testid="order-placed">{{ 'serviceCatalog.placed' | translate: { reference: reference } }}</p>
-}
+  @if (refused(); as message) {
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+  }
+  @if (placed(); as order) {
+    <div class="notice" data-tone="good" role="status" data-testid="order-placed">
+      <i class="las la-check-circle" aria-hidden="true"></i>
+      <p>{{ (order.reference ? 'serviceCatalog.placedAs' : 'serviceCatalog.placed') | translate: { reference: order.reference } }}</p>
+      <a [routerLink]="request" [queryParams]="{ id: order.id }">{{ 'serviceCatalog.follow' | translate }}</a>
+    </div>
+  }
 
-<div class="catalog-layout">
-  <section class="card catalog-results">
-    <input type="search" class="catalog-search" data-testid="catalog-search"
-           [attr.aria-label]="'serviceCatalog.search' | translate"
-           [attr.placeholder]="'serviceCatalog.search' | translate"
-           (input)="search($any($event.target).value)" />
-    @if (loading() && offerings().length === 0) {
-      <p class="state-msg">{{ 'serviceCatalog.loading' | translate }}</p>
-    } @else {
-      @for (offering of offerings(); track offering.id) {
-        <article class="catalog-offering" data-testid="catalog-offering" [attr.data-id]="offering.id">
-          <strong>{{ offering.name | shippedName }}</strong>
-          @if (offering.category_name || offering.category) {
-            <span class="hint">{{ (offering.category_name || offering.category) | shippedName }}</span>
-          }
-          @if (offering.description) { <p class="hint">{{ offering.description | shippedName }}</p> }
-          @if (offering.requires_approval) {
-            <span class="badge badge-other">{{ 'serviceCatalog.needsApproval' | translate }}</span>
-          }
-          <button class="btn-secondary" type="button" data-testid="catalog-add" (click)="add(offering)">
-            {{ 'serviceCatalog.add' | translate }}
-          </button>
-        </article>
-      } @empty {
-        <p class="hint">{{ 'serviceCatalog.noResults' | translate }}</p>
+  <div class="with-aside">
+    <div>
+      <input type="search" class="search" data-testid="catalog-search" [attr.aria-label]="'serviceCatalog.search' | translate"
+             [placeholder]="'serviceCatalog.search' | translate" (input)="search($any($event.target).value)" />
+      @if (error()) {
+        <base-message kind="error" [text]="error()" (retry)="retry()" />
+      } @else if (offerings(); as found) {
+        @if (found.length) {
+          <section class="card" [attr.aria-label]="'serviceCatalog.title' | translate">
+            <ul class="row-list">
+              @for (offering of found; track offering.id) {
+                <li data-testid="catalog-offering" [attr.data-id]="offering.id">
+                  <div class="row-text">
+                    <strong>{{ offering.name | shippedName }}</strong>
+                    @if (offering.description) { <span>{{ offering.description | shippedName }}</span> }
+                    @if (group(offering); as name) { <span class="row-note">{{ name | shippedName }}</span> }
+                  </div>
+                  @if (offering.requires_approval) { <span class="chip">{{ 'serviceCatalog.needsApproval' | translate }}</span> }
+                  <button type="button" class="btn btn-sm" data-testid="catalog-add" (click)="add(offering)">{{ 'serviceCatalog.add' | translate }}</button>
+                </li>
+              }
+            </ul>
+          </section>
+        } @else {
+          <base-message kind="empty" [heading]="(looking() ? 'serviceCatalog.noResults' : 'serviceCatalog.none') | translate"
+                        [text]="(looking() ? 'serviceCatalog.noResultsText' : 'serviceCatalog.noneText') | translate" />
+        }
+      } @else {
+        <base-message kind="loading" />
       }
-    }
-  </section>
+    </div>
 
-  <aside class="card catalog-cart" [attr.aria-label]="'serviceCatalog.cart' | translate">
-    <h3>{{ 'serviceCatalog.cart' | translate }} <span class="badge badge-other">{{ cartCount() }}</span></h3>
-    @for (line of cart(); track line.offering.id) {
-      <div class="cart-line" data-testid="cart-line">
-        <span>{{ line.offering.name }}</span>
-        <input type="number" min="1" max="1000" class="cart-quantity"
-               [attr.aria-label]="'serviceCatalog.quantity' | translate"
-               [value]="line.quantity" (change)="setQuantity(line, $any($event.target).value)" />
-        <button class="btn-secondary" type="button" (click)="remove(line)">{{ 'serviceCatalog.remove' | translate }}</button>
-      </div>
-    } @empty {
-      <p class="hint">{{ 'serviceCatalog.cartEmpty' | translate }}</p>
-    }
-    @if (recipients().length > 0) {
-      <label class="field">
-        <span>{{ 'serviceCatalog.orderFor' | translate }}</span>
-        <select data-testid="order-for" (change)="recipientId.set($any($event.target).value)">
-          <option value="">{{ 'serviceCatalog.myself' | translate }}</option>
-          @for (person of recipients(); track person.id) {
-            <option [value]="person.id">{{ person.label }}</option>
-          }
-        </select>
-      </label>
-    }
-    <button class="btn-primary" type="button" data-testid="place-order"
-            [disabled]="cart().length === 0 || placing()" (click)="placeOrder()">
-      {{ 'serviceCatalog.placeOrder' | translate }}
-    </button>
-  </aside>
-</div>
-
-<section class="card">
-  <h3>{{ 'serviceCatalog.myOrders' | translate }}</h3>
-  @for (order of orders(); track order.work_request_id) {
-    <article class="catalog-order" data-testid="my-order">
-      <strong>{{ order.reference || order.title }}</strong>
-      <ul>
-        @for (item of order.items; track item.id) {
-          <li [attr.data-status]="item.status">
-            {{ item.offering_name }} × {{ item.quantity }} —
-            {{ ('serviceCatalog.itemStatus.' + item.status) | translate }}
-            @if (canCancel(item.status)) {
-              <button class="btn-secondary" type="button" data-testid="cancel-item" (click)="cancel(item.id)">
-                {{ 'serviceCatalog.cancel' | translate }}
-              </button>
+    <aside [attr.aria-label]="'serviceCatalog.cart' | translate">
+      <section class="card field-stack">
+        <h2>{{ 'serviceCatalog.cart' | translate }} @if (cartCount(); as count) { <span class="count">{{ count }}</span> }</h2>
+        @if (cart().length) {
+          <ul class="cart-lines">
+            @for (line of cart(); track line.offering.id) {
+              <li data-testid="cart-line">
+                <span>{{ line.offering.name | shippedName }}</span>
+                <input type="number" min="1" [max]="most" [attr.aria-label]="'serviceCatalog.quantity' | translate: { name: line.offering.name }"
+                       [value]="line.quantity" (change)="setQuantity(line, $any($event.target).value)" />
+                <button type="button" class="icon-btn" [attr.aria-label]="'serviceCatalog.remove' | translate: { name: line.offering.name }" (click)="remove(line)">
+                  <i class="las la-times" aria-hidden="true"></i>
+                </button>
+              </li>
             }
+          </ul>
+          <div class="field">
+            <label for="order-for">{{ 'serviceCatalog.orderFor' | translate }}</label>
+            <xrm-record-picker inputId="order-for" testId="order-for" [placeholder]="'serviceCatalog.myself' | translate" [(value)]="recipient" />
+          </div>
+          <button type="button" class="btn btn-primary" data-testid="place-order" [disabled]="placing()" (click)="placeOrder()">
+            {{ (placing() ? 'serviceCatalog.placing' : 'serviceCatalog.placeOrder') | translate }}
+          </button>
+        } @else {
+          <p class="muted">{{ 'serviceCatalog.cartEmpty' | translate }}</p>
+        }
+      </section>
+    </aside>
+  </div>
+
+  @if (orders().length) {
+    <section class="card" aria-labelledby="my-orders">
+      <h2 id="my-orders">{{ 'serviceCatalog.myOrders' | translate }}</h2>
+      <ul class="order-list">
+        @for (order of orders(); track order.work_request_id) {
+          <li data-testid="my-order">
+            <p>
+              <a class="cell-link" [routerLink]="request" [queryParams]="{ id: order.work_request_id }">{{ order.reference || order.title }}</a>
+              <span class="row-note">{{ order.created_at | day }}</span>
+            </p>
+            <ul>
+              @for (item of order.items; track item.id) {
+                <li [attr.data-status]="item.status">
+                  <span>{{ 'serviceCatalog.line' | translate: { quantity: item.quantity ?? 1, name: (item.offering_name | shippedName) } }}</span>
+                  <base-status [state]="item.status" />
+                  @if (canCancel(item.status)) {
+                    <button type="button" class="btn-text" data-testid="cancel-item" (click)="cancel(item)">{{ 'serviceCatalog.cancel' | translate }}</button>
+                  }
+                </li>
+              }
+            </ul>
           </li>
         }
       </ul>
-    </article>
-  } @empty {
-    <p class="hint">{{ 'serviceCatalog.noOrders' | translate }}</p>
+    </section>
   }
-</section>
+</div>

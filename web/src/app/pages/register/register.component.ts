@@ -2,73 +2,60 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@ang
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslatePipe, AuthService, ApiError, LangService } from '@attome/base';
+import { PublicPageComponent } from '@attome/base/ui';
 
 @Component({
   selector:   'app-register',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [TranslatePipe, ReactiveFormsModule, RouterLink],
+  imports:    [TranslatePipe, ReactiveFormsModule, RouterLink, PublicPageComponent],
   template: `
-    <div class="auth-page">
-      <div class="auth-card">
-        <div class="auth-logo">
-          <span class="logo-mark">A</span>
-          <h1>{{ 'shellPages.attome' | translate }}</h1>
-        </div>
+    <base-public-page>
+      @if (mode() === 'disabled') {
+        <h1 class="page-title">{{ 'signInPage.registrationIsClosed' | translate }}</h1>
+        <p class="page-lead">{{ 'signInPage.thisDeploymentDoesntAcceptSelfService' | translate }}</p>
+      } @else {
+        <h1 class="page-title">{{ 'signInPage.createAccount' | translate }}</h1>
+        <p class="page-lead">
+          {{ mode() === 'invite' ? ('signInPage.finishSettingUpTheAccountYou' | translate) : ('signInPage.createWorkAccount' | translate) }}
+        </p>
 
-        @if (mode() === 'disabled') {
-          <h2>{{ 'shellPages.registrationIsClosed' | translate }}</h2>
-          <p class="subtitle">
-            {{ 'shellPages.thisDeploymentDoesntAcceptSelfService' | translate }}
-          </p>
-          <p class="auth-link">
-            {{ 'shellPages.alreadyHaveAnAccount' | translate }} <a routerLink="/xrm/login">{{ 'shellPages.signIn' | translate }}</a>
-          </p>
-        } @else {
-          <h2>{{ 'shellPages.createAccount' | translate }}</h2>
-          <p class="subtitle">
-            {{ mode() === 'invite' ? ('shellPages.finishSettingUpTheAccountYou' | translate) : ('shellPages.getStartedForFree' | translate) }}
-          </p>
+        <form class="public-form" [formGroup]="form" (ngSubmit)="submit()">
+          <div class="field">
+            <label for="email">{{ 'signInPage.email' | translate }}</label>
+            <input id="email" type="email" formControlName="email" autocomplete="email" dir="ltr" />
+          </div>
 
-          <form [formGroup]="form" (ngSubmit)="submit()">
+          <div class="field">
+            <label for="password">{{ 'signInPage.password' | translate }}</label>
+            <input id="password" type="password" formControlName="password" autocomplete="new-password" dir="ltr" aria-describedby="password-hint" />
+            <span class="hint" id="password-hint">{{ 'signInPage.min12Characters' | translate }}</span>
+          </div>
+
+          @if (mode() === 'invite') {
             <div class="field">
-              <label for="email">{{ 'shellPages.email' | translate }}</label>
-              <input id="email" type="email" formControlName="email"
-                     placeholder="you@example.com" autocomplete="email" />
+              <label for="invitation_token">{{ 'signInPage.invitationCode' | translate }}</label>
+              <input id="invitation_token" type="text" formControlName="invitation_token" dir="ltr" aria-describedby="invitation-hint" />
+              <span class="hint" id="invitation-hint">{{ 'signInPage.pasteTheCodeFromYourInvitation' | translate }}</span>
             </div>
+          }
 
-            <div class="field">
-              <label for="password">{{ 'shellPages.password' | translate }}</label>
-              <input id="password" type="password" formControlName="password"
-                     [placeholder]="'shellPages.min12Characters' | translate" autocomplete="new-password" />
-            </div>
+          @if (error()) {
+            <p class="notice error-msg" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ error() }}</p>
+          }
 
-            @if (mode() === 'invite') {
-              <div class="field">
-                <label for="invitation_token">{{ 'shellPages.invitationCode' | translate }}</label>
-                <input id="invitation_token" type="text" formControlName="invitation_token"
-                       [placeholder]="'shellPages.pasteTheCodeFromYourInvitation' | translate" />
-              </div>
-            }
-
-            @if (error()) {
-              <p class="error-msg">{{ error() }}</p>
-            }
-
-            <button type="submit" class="btn-submit" [disabled]="loading()">
-              {{ loading() ? ('shellPages.creatingAccount' | translate) : ('shellPages.createAccount' | translate) }}
-            </button>
-          </form>
-
-          <p class="auth-link">
-            {{ 'shellPages.alreadyHaveAnAccount' | translate }} <a routerLink="/xrm/login">{{ 'shellPages.signIn' | translate }}</a>
-          </p>
-        }
-      </div>
-    </div>
+          <button type="submit" class="btn-primary" [disabled]="loading()">
+            {{ loading() ? ('signInPage.creatingAccount' | translate) : ('signInPage.createAccount' | translate) }}
+          </button>
+        </form>
+      }
+      <p class="public-note">
+        {{ 'signInPage.alreadyHaveAnAccount' | translate }} <a class="btn-link" routerLink="/xrm/login">{{ 'signInPage.signIn' | translate }}</a>
+      </p>
+    </base-public-page>
   `,
-  styles: [`@import '../auth-shared.css';`],
 })
+
 export class RegisterComponent implements OnInit {
   private readonly auth   = inject(AuthService);
   private readonly router = inject(Router);

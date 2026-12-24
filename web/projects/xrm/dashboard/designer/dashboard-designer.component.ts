@@ -1,356 +1,412 @@
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { type ApiError, LangService, TranslatePipe, UnsavedWork } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
+import type { EntityRecord } from '@attome/xrm';
 import {
-  ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked, viewChild,
-} from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
-import { CanvasComponent, valueAt } from '@attome/xrm/canvas';
-import type { EditCommand } from '@attome/xrm/canvas';
-import { EntityService } from '@attome/xrm/core/entity';
-import { DashboardService } from '@attome/xrm/dashboard/data';
-import type { WidgetDescriptor } from '@attome/xrm/dashboard/data';
-import { Observable, concatMap, from, lastValueFrom, map, toArray } from 'rxjs';
+  CanvasComponent, type CanvasNode, type DesignCheck, DesignChecksComponent, type DesignDevice, DesignerComponent, PartDirective, type PartField, PartSettingsComponent, PartsComponent, type Tool, ToolListComponent,
+  designError,
+} from '@attome/xrm/canvas';
+import { entityFormRoute, entityListRoute } from '@attome/xrm/core/entity/data';
+import {
+  DashboardFilterComponent, type DashboardProblem, DashboardWidgetViewComponent, type NarrowedField, nameIn, parametersOf, problemsOf, startingValue,
+} from '@attome/xrm/dashboard';
+import { type DashboardParameter, DashboardService, type PageWidgetResult, type WidgetDataResponse } from '@attome/xrm/dashboard/data';
+import { firstValueFrom } from 'rxjs';
 
-import {
-  Breakpoint, DDoc, DNode, PREVIEW_COLUMNS, misplaced, planSave, previewBoxes, resolveLinks, toDesign,
-} from './dashboard-doc';
-import type { SaveOp } from './dashboard-doc';
+import { BoardFiltersComponent } from './board-filters.component';
+import { BoardPageComponent } from './board-page.component';
+import { BoardPlacing } from './board-placing';
+import { DashboardDesign } from './dashboard-design';
+import { type Board, type BoardFault, type BoardFilter, type BoardPage, type BoardWidget, asParameter, faultsOf, filtersOf, newPage, newWidget, spoken, without } from './dashboard-doc';
+import { DashboardSources } from './dashboard-sources';
+import { DashboardStore, filterNames } from './dashboard-store';
+import type { Place } from './layout';
+import { type Question, WidgetAnswers } from './widget-answers';
+import { WidgetClickComponent } from './widget-click.component';
+import { WidgetContentComponent } from './widget-content.component';
+import { GROUPS, KINDS, type WidgetKind, drawnAs, kindOf, lacking } from './widget-kinds';
+import { WidgetLookComponent } from './widget-look.component';
+import { WidgetNarrowingComponent } from './widget-narrowing.component';
+import { WidgetNumbersComponent } from './widget-numbers.component';
+import { WidgetPlaceComponent } from './widget-place.component';
+import { WidgetRowsComponent } from './widget-rows.component';
+
+const DASHBOARD = 'attome_dashboard';
+const DEVICES: readonly DesignDevice[] = ['desktop', 'tablet', 'phone'];
+/** How long after the last change the numbers are worked out again. */
+const PAUSE_MS = 400;
+/** What says nothing about the numbers themselves. */
+const NOT_ASKED = ['drill_levels', 'drill_through', 'aggregate_only'] as const;
+/** What is missing in these can only be chosen once the rows are known. */
+const KNOWN_FROM_ROWS: ReadonlySet<string> = new Set(['dates', 'cohort']);
+
+/** One line under "Before you publish". */
+interface Check { key: string; words: string; stops: boolean; page?: BoardPage; widget?: BoardWidget; filter?: BoardFilter }
 
 /**
- * P5-T1 — the dashboard designer, at `/xrm/dashboard/:id/design`: the
- * dashboard's draft (its pages, sections and widgets) on the shared canvas
- * (Y14-T1). Add a page, a section, or a widget from the registry into what
- * is selected; drag to reorder or move a widget between sections; the
- * property panel edits names, the section's type and layout, and a widget's
- * place and size on the 12-column grid. Beside it a breakpoint preview lays
- * out the selected page at desktop, tablet and phone widths. Saving writes
- * the records that changed (creates, then updates with `If-Match`, then
- * deletes) and reloads the draft; what viewers see changes when the draft is
- * published, as before, except for a personal (private) dashboard, which its
- * owner publishes directly on save; Share makes it a draft for review.
+ * P5-T1 — the dashboard designer, at `/xrm/dashboard/:id/design` (`?page=`
+ * opens one of its pages): each page as people see it, with its real
+ * numbers. Widgets come from the palette, move by pointer or key over the
+ * page's grid, and say what they show in the settings beside them; with
+ * nothing chosen, the filters of the dashboard are there.
+ *
+ * Saving writes the draft (`DashboardStore`); what people see changes only
+ * when the dashboard is published: here for a personal one, after a review
+ * on its form for one that is shared.
  */
 @Component({
   selector: 'xrm-dashboard-designer',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe, CanvasComponent],
-  template: `
-    <section class="dd" data-testid="dashboard-designer">
-      <header class="dd-head">
-        <h2>{{ 'dashboardDesigner.title' | translate }} <bdi>{{ name() }}</bdi></h2>
-        @if (saving()) { <span class="dd-muted" role="status">{{ 'dashboardDesigner.saving' | translate }}</span> }
-        @else if (savedAt()) { <span class="dd-muted" role="status">{{ 'dashboardDesigner.saved' | translate }}</span> }
-      </header>
-      <p class="dd-muted" data-testid="dd-visibility">
-        {{ (personal() ? 'dashboardDesigner.personal' : 'dashboardDesigner.shared') | translate }}
-      </p>
-      @if (personal()) {
-        <div class="dd-share">
-          <label>{{ 'dashboardDesigner.shareWith' | translate }}
-            <select [ngModel]="shareTo()" (ngModelChange)="shareTo.set($event)">
-              <option value="team">{{ 'dashboardDesigner.team' | translate }}</option>
-              <option value="organization">{{ 'dashboardDesigner.organization' | translate }}</option>
-              <option value="public">{{ 'dashboardDesigner.public' | translate }}</option>
-            </select>
-          </label>
-          <button type="button" data-testid="dd-share" [disabled]="saving()" (click)="share()">{{ 'dashboardDesigner.share' | translate }}</button>
-        </div>
-      }
-      @if (error(); as e) { <p class="dd-error" role="alert">{{ e }}</p> }
-      @if (misplacedCount()) {
-        <p class="dd-error" role="alert" data-testid="dd-misplaced">{{ 'dashboardDesigner.misplaced' | translate: { count: misplacedCount() } }}</p>
-      }
-
-      @if (initial(); as doc) {
-        <div class="dd-layout">
-          <nav class="dd-palette" [attr.aria-label]="'dashboardDesigner.palette' | translate">
-            <h3>{{ 'dashboardDesigner.layout' | translate }}</h3>
-            <button type="button" class="dd-tool" data-add="page" (click)="addPage()">{{ 'dashboardDesigner.addPage' | translate }}</button>
-            <button type="button" class="dd-tool" data-add="section" (click)="addSection()">{{ 'dashboardDesigner.addSection' | translate }}</button>
-            <h3>{{ 'dashboardDesigner.widgets' | translate }}</h3>
-            @for (w of widgetTypes(); track w.type_id) {
-              <button type="button" class="dd-tool" [attr.data-widget]="w.type_id" (click)="addWidget(w)">{{ w.display_name }}</button>
-            }
-          </nav>
-
-          <div class="dd-main">
-            <ng-template #node let-n>
-              <span class="dd-type">{{ 'dashboardDesigner.types.' + n.type | translate }}</span>
-              <span dir="auto">{{ n.props?.name ?? '' }}</span>
-              @if (n.type === 'widget') { <span class="dd-type" dir="ltr">{{ n.props?.widget_type }}</span> }
-            </ng-template>
-            <xrm-canvas [doc]="doc" rootPath="/root" [nodeTemplate]="node" (changed)="onChanged($event)"
-                        (save)="save()" (selectionChange)="onSelect($event)" />
-          </div>
-
-          <aside class="dd-panel" data-testid="dd-preview">
-            <h3>{{ 'dashboardDesigner.preview' | translate }}</h3>
-            <label>{{ 'dashboardDesigner.breakpoint' | translate }}
-              <select [ngModel]="breakpoint()" (ngModelChange)="breakpoint.set($event)">
-                <option value="desktop">{{ 'dashboardDesigner.desktop' | translate }}</option>
-                <option value="tablet">{{ 'dashboardDesigner.tablet' | translate }}</option>
-                <option value="phone">{{ 'dashboardDesigner.phone' | translate }}</option>
-              </select>
-            </label>
-            <div [class]="'dd-grid dd-grid--' + breakpoint()" [style.--dd-cols]="columns()">
-              @for (b of boxes(); track $index) {
-                <div class="dd-box" data-testid="dd-box" [style.grid-column]="b.col + ' / span ' + b.span"
-                     [style.grid-row]="'span ' + b.rowSpan">
-                  <strong dir="auto">{{ b.name }}</strong>
-                  <span class="dd-type" dir="ltr">{{ b.type }}</span>
-                </div>
-              } @empty {
-                <p class="dd-muted">{{ 'dashboardDesigner.emptyPage' | translate }}</p>
-              }
-            </div>
-          </aside>
-        </div>
-      } @else if (!error()) {
-        <p class="dd-muted">{{ 'dashboardDesigner.loading' | translate }}</p>
-      }
-    </section>
-  `,
-  styles: [`
-    .dd { display: grid; gap: .75rem; }
-    .dd-head { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
-    .dd-head h2 { margin: 0; }
-    .dd-share { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
-    .dd-share label { display: grid; gap: .25rem; font-size: .8125rem; }
-    .dd-layout { display: grid; grid-template-columns: 12rem minmax(0, 1fr) minmax(16rem, 28rem); gap: .75rem; align-items: start; }
-    @media (max-width: 64rem) { .dd-layout { grid-template-columns: minmax(0, 1fr); } }
-    .dd-palette { display: grid; gap: .25rem; max-block-size: 40rem; overflow: auto; }
-    .dd-palette h3, .dd-panel h3 { margin: 0; font-size: .875rem; }
-    .dd-tool { text-align: start; }
-    .dd-main { min-inline-size: 0; }
-    .dd-type { font-family: ui-monospace, monospace; font-size: .75rem; color: var(--color-text-secondary, #666); }
-    .dd-panel { border: 1px solid var(--color-border, #ddd); border-radius: 8px; padding: .75rem; display: grid; gap: .5rem; }
-    .dd-panel label { display: grid; gap: .25rem; font-size: .8125rem; }
-    .dd-grid { display: grid; grid-template-columns: repeat(var(--dd-cols, 12), minmax(0, 1fr)); grid-auto-rows: 2rem; gap: .25rem; }
-    .dd-grid--tablet { max-inline-size: 768px; }
-    .dd-grid--phone { max-inline-size: 375px; }
-    .dd-box { border: 1px solid var(--color-border, #ccc); border-radius: 6px; padding: .25rem .375rem; display: grid; align-content: start; overflow: hidden; font-size: .75rem; }
-    .dd-error { color: var(--color-danger, #c53030); margin: 0; }
-    .dd-muted { color: var(--color-text-secondary, #666); margin: 0; }
-  `],
+  imports: [
+    BoardFiltersComponent, BoardPageComponent, CanvasComponent, DashboardFilterComponent, DashboardWidgetViewComponent, DesignChecksComponent, DesignerComponent, MessageComponent, PartDirective,
+    PartSettingsComponent, PartsComponent, RouterLink, ToolListComponent, TranslatePipe, WidgetClickComponent, WidgetContentComponent, WidgetLookComponent, WidgetNarrowingComponent,
+    WidgetNumbersComponent, WidgetPlaceComponent, WidgetRowsComponent,
+  ],
+  providers: [BoardPlacing, DashboardDesign, DashboardSources, DashboardStore, WidgetAnswers],
+  templateUrl: './dashboard-designer.component.html',
+  styleUrl: './dashboard-designer.component.css',
 })
 export class DashboardDesignerComponent {
-  private readonly dashboards = inject(DashboardService);
-  private readonly records = inject(EntityService);
+  private readonly api = inject(DashboardService);
   private readonly lang = inject(LangService);
-  private readonly canvas = viewChild(CanvasComponent);
+  private readonly answers = inject(WidgetAnswers);
+  protected readonly store = inject(DashboardStore);
+  protected readonly design = inject(DashboardDesign);
+  protected readonly placing = inject(BoardPlacing);
 
-  /** The dashboard (route parameter). */
+  /** The dashboard (route parameter), and the page that opens first. */
   readonly id = input.required<string>();
+  readonly page = input<string | undefined>(undefined);
 
-  readonly initial = signal<DDoc | null>(null);
-  readonly current = signal<DDoc | null>(null);
-  /** The tree as last loaded or saved: what a save is planned against. */
-  readonly saved = signal<DDoc | null>(null);
-  readonly name = signal('');
-  readonly personal = signal(false);
-  /** The dashboard record's row version, for the lifecycle calls. */
-  readonly rowVersion = signal(0);
-  readonly shareTo = signal<'team' | 'organization' | 'public'>('team');
-  readonly widgetTypes = signal<readonly WidgetDescriptor[]>([]);
-  readonly error = signal<string | null>(null);
-  readonly saving = signal(false);
-  readonly savedAt = signal<number | null>(null);
-  readonly selectedPath = signal<string | null>(null);
-  readonly breakpoint = signal<Breakpoint>('desktop');
-  private refs = 0;
+  protected readonly canvas = viewChild(CanvasComponent);
+  protected readonly preview = signal<boolean | null>(false);
+  protected readonly devices = DEVICES;
+  protected readonly device = signal<DesignDevice>('desktop');
+  protected readonly language = signal<'en' | 'ar' | null>(this.lang.current() === 'ar' ? 'ar' : 'en');
+  protected readonly inWords = computed<'en' | 'ar'>(() => this.language() ?? 'en');
+  protected readonly listRoute = entityListRoute(DASHBOARD).join('/');
+  protected readonly formRoute = entityFormRoute(DASHBOARD).join('/');
 
-  readonly misplacedCount = computed(() => {
-    const doc = this.current();
-    return doc ? misplaced(doc) : 0;
+  readonly initial = signal<Board | null>(null);
+  protected readonly busy = signal(false);
+  protected readonly error = signal<string | null>(null);
+  protected readonly notice = signal<string | null>(null);
+  protected readonly missing = signal(false);
+  /** Something was saved here since the dashboard was opened. */
+  protected readonly saved = signal(false);
+
+  protected readonly heading = computed(() => { const about = this.store.about(); return about ? this.design.nameIn(about) : ''; });
+  /** Only its owner sees it, so it needs nobody's approval; undefined until it is known. */
+  protected readonly personal = computed(() => { const about = this.store.about(); return about ? about.visibility === 'private' : undefined; });
+
+  // ── Its pages ────────────────────────────────────────────────
+
+  protected called(page: BoardPage): string { return nameIn(page.props, this.inWords()) || this.design.say('page'); }
+  protected showPage(id: string): void {
+    this.design.open(id);
+    this.canvas()?.select(this.design.pagePath());
+  }
+  protected addPage(): void {
+    const at = this.design.pages().length;
+    const page = newPage({ name: this.design.say('newPage', { n: at + 1 }), name_ar: '' });
+    if (!this.design.exec({ op: 'add', path: `/root/children/${at}`, value: page })) return;
+    this.showPage(page.id);
+  }
+  /** Shows the page of what was chosen. */
+  protected follow(paths: readonly string[]): void {
+    const at = paths.at(-1)?.split('/children/')[1];
+    const page = at === undefined ? null : this.design.pages()[Number(at)];
+    if (page) this.design.open(page.id);
+  }
+
+  // ── What can be added ────────────────────────────────────────
+
+  protected readonly palette = computed(() => GROUPS.map(key => ({ key, tools: KINDS.filter(({ group }) => group === key).map(kind => this.tool(kind)) })));
+  private tool(kind: WidgetKind): Tool {
+    const make = (): CanvasNode => newWidget(kind);
+    return {
+      key: kind.type, icon: 'las la-chart-bar', picture: kind.picture, label: this.design.kindName(kind.type), note: this.design.say(`kindNotes.${kind.type}`), make,
+      add: () => this.design.add([make() as unknown as BoardWidget]),
+    };
+  }
+
+  // ── Drawing it ───────────────────────────────────────────────
+
+  /** Widgets stand freely on a page, so the canvas puts nothing into anything. */
+  protected readonly nowhere = (): boolean => false;
+  protected readonly isPage = (node: CanvasNode): boolean => node['type'] === 'page';
+  protected pageOf(node: object): BoardPage { return node as BoardPage; }
+  protected widgetOf(node: object): BoardWidget { return node as BoardWidget; }
+  protected isChosen(id: string): boolean { return this.design.chosen().some(widget => widget.id === id); }
+  /** Widgets are arranged on a wide screen; the smaller ones follow from it. */
+  protected readonly arranges = computed(() => this.device() === 'desktop' && !this.preview());
+
+  protected gridOf({ props: { grid } }: BoardPage): string { return `--dd-columns: ${grid.columns}; --dd-row: ${grid.row_height}px; --dd-gap: ${grid.gap}px`; }
+  protected area({ col, row, w, h }: Place): string { return `${row + 1} / ${col + 1} / span ${h} / span ${w}`; }
+
+  private readonly reading = computed(() => new Map(this.design.inOrder(this.design.page()).map(({ id }, at) => [id, at])));
+  protected readonly placeOf = (node: CanvasNode): string => {
+    if (node['type'] !== 'widget') return '';
+    const at = this.placing.placeOf(node as unknown as BoardWidget);
+    if (this.device() === 'desktop') return `grid-area: ${this.area(at)}`;
+    const wide = this.device() === 'tablet' && at.w > (this.design.page()?.props.grid.columns ?? 1) / 2;
+    return `grid-area: auto / auto / span ${at.h} / span ${wide ? 2 : 1}; order: ${this.reading().get(String(node['id'])) ?? 0}`;
+  };
+
+  /** Why a widget has nothing to show yet; nothing for one that has. */
+  protected lacks({ props }: BoardWidget): string {
+    const key = lacking(props);
+    return key ? this.design.say(`lacks.${key}`) : '';
+  }
+
+  /** A widget as the viewer draws it, in the language of the stage; the same one until something of it changes. */
+  private readonly drawn = computed(() => { this.inWords(); return new WeakMap<BoardWidget, EntityRecord>(); });
+  protected recordOf(widget: BoardWidget): EntityRecord {
+    const known = this.drawn().get(widget);
+    if (known) return known;
+    const { kind, config, name, name_ar } = widget.props;
+    const [words, text] = [nameIn({ name, name_ar }, this.inWords()), nameIn({ name: config.content, name_ar: config.content_ar }, this.inWords())];
+    const record: EntityRecord = {
+      id: widget.id, entity_id: '', row_version: 0, created_at: '', updated_at: '',
+      data: { widget_type: kind, name: words, name_ar: words, config: JSON.stringify(text ? { ...config, content: text, content_ar: text } : config) },
+    };
+    this.drawn().set(widget, record);
+    return record;
+  }
+
+  /** What the server said about a widget; a text and a line need nobody to work them out. */
+  protected resultOf({ id, props: { kind } }: BoardWidget): PageWidgetResult | null {
+    const shows = kindOf(kind)?.shows;
+    if (shows !== 'text' && shows !== 'nothing') return this.answers.of(id);
+    return { widget_id: id, data: { render_kind: shows === 'text' ? 'text' : 'divider', data_class: 'none' } as WidgetDataResponse };
+  }
+  protected askAgain({ id }: BoardWidget, event: Event): void {
+    event.stopPropagation();
+    this.answers.again(id);
+  }
+
+  // ── Its filters at work ──────────────────────────────────────
+
+  protected readonly openFilter = signal<string | null>(null);
+  /** What somebody set a filter to, to see its effect; nothing of it is saved. */
+  private readonly tried = signal<Readonly<Record<string, string>>>({});
+  protected setValue(filter: string, value: string): void { this.tried.update(all => ({ ...all, [filter]: value })); }
+  private valueOf(filter: BoardFilter): string { return this.tried()[filter.id] ?? startingValue(asParameter(filter)); }
+
+  protected readonly controls = computed(() => this.design.filters().map(filter => {
+    const name = nameIn(filter, this.inWords()) || this.design.filterName(filter);
+    return { id: filter.id, parameter: { ...asParameter(filter), name, name_ar: name } satisfies DashboardParameter, value: this.valueOf(filter), narrows: this.narrowedBy(filter) };
+  }));
+  private narrowedBy({ id }: BoardFilter): NarrowedField | null {
+    for (const { props } of this.design.page()?.children ?? []) {
+      const [entity, field] = [props.config.data?.source, props.bindings.find(({ source, name }) => source === 'parameter' && name === id)?.field];
+      if (entity && field) return { entity, field };
+    }
+    return null;
+  }
+
+  /** What the server is asked for the widgets of the open page. */
+  private readonly questions = computed<Question[]>(() => {
+    const [about, board, page] = [this.store.about(), this.design.board(), this.design.page()];
+    if (!about || !board || !page) return [];
+    const nameOf = filterNames(board, page);
+    const filters = filtersOf(board, page);
+    return page.children.flatMap((widget): Question[] => {
+      const { kind, view, query, bindings } = widget.props;
+      const missing = lacking(widget.props);
+      const shows = kindOf(kind)?.shows;
+      if ((missing && !KNOWN_FROM_ROWS.has(missing)) || shows === 'text' || shows === 'nothing') return [];
+      const tied = filters.filter(({ id }) => bindings.some(({ source, name }) => source === 'parameter' && name === id));
+      const parameters = tied.map(asParameter);
+      return [{
+        id: widget.id, dashboard: about.id,
+        widget: {
+          widget_type: kind, config: without(spoken(widget, page, nameOf).config, ...NOT_ASKED), view_id: view, query_id: query,
+          filters: parameters.map(({ name, parameter_type, default_value }) => ({ name, parameter_type, default_value })),
+          parameters: parametersOf(parameters, Object.fromEntries(tied.map(filter => [filter.name, this.valueOf(filter)]))),
+          timezone: String(page.props.settings['timezone'] ?? '') || null,
+        },
+      }];
+    });
   });
-  readonly columns = computed(() => PREVIEW_COLUMNS[this.breakpoint()]);
 
-  /** The page the preview shows: the one holding the selection, else the first. */
-  readonly previewPage = computed<DNode | null>(() => {
-    const doc = this.current();
-    if (!doc) return null;
-    const match = this.selectedPath()?.match(/^\/root\/children\/(\d+)/);
-    const pages = doc.root.children ?? [];
-    return pages[match ? Number(match[1]) : 0] ?? null;
+  // ── The chosen widget ────────────────────────────────────────
+
+  protected readonly nameFields = computed<PartField[]>(() => (this.design.kind()?.shows === 'nothing' ? [] : [
+    { key: 'name', label: this.design.say('nameEn') }, { key: 'name_ar', label: this.design.say('nameAr') },
+  ]));
+  /** The other looks what it shows can have; none for one that has a single look. */
+  protected readonly alike = computed(() => {
+    const kind = this.design.kind();
+    if (!kind || (kind.shows !== 'numbers' && kind.shows !== 'rows')) return null;
+    return KINDS.filter(({ shows }) => shows === kind.shows);
   });
-  readonly boxes = computed(() => previewBoxes(this.previewPage(), this.breakpoint()));
+  protected drawAs(type: string): void {
+    const [kind, widget] = [kindOf(type), this.design.widget()];
+    if (!kind || !widget) return;
+    const { data, ...rest } = widget.props.config;
+    this.design.change({ kind: type, config: data ? { ...rest, data: drawnAs(kind, data) } : rest });
+  }
+
+  protected onChanged(doc: unknown): void {
+    this.design.board.set(doc as Board);
+    this.notice.set(null);
+  }
+
+  /** Copy, paste and duplicate, as everywhere; what is typed into a field stays the field's own. */
+  protected onKey(event: KeyboardEvent): void {
+    if (!(event.ctrlKey || event.metaKey) || (event.target as HTMLElement).matches('input, textarea, select, [contenteditable]')) return;
+    const key = event.key.toLowerCase();
+    if (key === 'c') this.design.copy();
+    else if (key === 'v') this.design.paste();
+    else if (key === 'd') {
+      event.preventDefault();
+      this.design.duplicate();
+    }
+  }
+
+  // ── What is left to look at ──────────────────────────────────
+
+  /** What the server found when the dashboard was last saved. */
+  private readonly problems = signal<readonly DashboardProblem[]>([]);
+
+  protected readonly checks = computed<Check[]>(() => {
+    const board = this.design.board();
+    if (!board) return [];
+    const own = faultsOf(board).map((fault): Check => ({ ...fault, stops: fault.level === 'error', words: this.words(fault) }));
+    const said = new Set(own.map(({ widget }) => widget?.id));
+    return [...own, ...this.problems().flatMap((problem): Check[] => {
+      const page = this.design.pages().find(({ id, children }) => this.store.recordOf(id) === problem.page || children.some(one => this.store.recordOf(one.id) === problem.widget));
+      const widget = problem.widget ? page?.children.find(({ id }) => this.store.recordOf(id) === problem.widget) : undefined;
+      // What is missing in a widget was said already, in better words.
+      if (widget && said.has(widget.id)) return [];
+      const where = widget ? this.design.nameOf(widget) : page ? this.design.nameOf(page) : '';
+      return [{ key: 'server', stops: problem.blocks, page, widget, words: where ? this.lang.translate('dashboardForm.problemAt', { where, what: problem.words }) : problem.words }];
+    })];
+  });
+  private words({ key, page, widget, filter }: BoardFault): string {
+    const name = filter ? this.design.filterName(filter) : widget ? this.design.nameOf(widget) : page ? this.design.nameOf(page) : '';
+    return widget ? this.lang.translate('dashboardForm.problemAt', { where: name, what: this.design.say(`lacks.${key}`) }) : this.design.say(`faults.${key}`, { name });
+  }
+
+  protected readonly left = computed(() => this.checks().map((check): DesignCheck => ({
+    key: check.key, level: check.stops ? 'error' : 'warning', words: check.words, ...(check.page || check.filter ? { show: () => this.show(check) } : {}),
+  })));
+
+  private show({ page, widget, filter }: Check): void {
+    if (filter) {
+      this.canvas()?.select(null);
+      this.openFilter.set(filter.id);
+      return;
+    }
+    if (page) this.design.open(page.id);
+    this.canvas()?.select(this.design.pathOf((widget ?? page)?.id ?? ''));
+  }
+
+  // ── Saving ───────────────────────────────────────────────────
+
+  protected readonly dirty = computed(() => this.canvas()?.stack().dirty() ?? false);
 
   constructor() {
+    const { design, answers, store } = this;
+    design.connect(this.canvas);
+    inject(UnsavedWork).watch(() => this.dirty());
     effect(() => {
       const id = this.id();
       untracked(() => this.load(id));
     });
-    this.dashboards.widgetTypes().subscribe({
-      next: types => this.widgetTypes.set(types),
-      error: () => this.widgetTypes.set([]),
+    effect(() => { const page = this.page(); if (page) untracked(() => design.open(page)); });
+    // The numbers, a moment after the last change.
+    effect(onCleanup => {
+      const questions = this.questions();
+      const asking = setTimeout(() => answers.ask(questions), untracked(() => answers.any()) ? PAUSE_MS : 0);
+      onCleanup(() => clearTimeout(asking));
+    });
+    // Everything the widgets of the page name, by its real name.
+    effect(() => {
+      const shown = new Set((design.page()?.children ?? []).map(({ props }) => kindOf(props.kind)?.shows));
+      const lists = (design.page()?.children ?? []).filter(({ props }) => props.view).map(widget => design.entityOf(widget)).filter(type => !!type);
+      if (!store.about()) return;
+      untracked(() => {
+        const { sources } = design;
+        sources.types.need();
+        if (shown.has('rows')) sources.queries.need();
+        if (shown.has('metrics')) sources.metrics.need();
+        lists.forEach(type => sources.needLists(type ?? ''));
+      });
     });
   }
 
-  onChanged(doc: unknown): void {
-    this.current.set(doc as DDoc);
+  protected save(): void { void this.saving(); }
+
+  /** Writes the draft. True once all of it is there. */
+  private async saving(): Promise<boolean> {
+    const [board, stack] = [this.design.board(), this.canvas()?.stack()];
+    if (!board || !stack || this.busy()) return false;
+    const stops = this.checks().find(check => check.stops && check.key !== 'server');
+    if (stops) {
+      this.error.set(this.lang.translate('canvas.fixFirst'));
+      this.show(stops);
+      return false;
+    }
+    const pending = stack.pending().length;
+    this.busy.set(true);
+    this.error.set(null);
+    this.notice.set(null);
+    try {
+      await this.store.save(board);
+      stack.saved(pending);
+      this.saved.set(true);
+      this.problems.set(problemsOf(await firstValueFrom(this.api.healthCheck(this.id())), this.lang));
+      return true;
+    } catch (e) {
+      this.error.set(designError(this.lang, e as ApiError));
+      return false;
+    } finally {
+      this.busy.set(false);
+    }
   }
 
-  onSelect(paths: string[]): void {
-    this.selectedPath.set(paths.at(-1) ?? null);
-  }
-
-  addPage(): void {
-    const doc = this.current();
-    if (!doc) return;
-    const length = (doc.root.children ?? []).length;
-    const page: DNode = { type: 'page', ref: this.ref(), props: { name: this.lang.translate('dashboardDesigner.newPage') }, children: [] };
-    this.exec({ op: 'add', path: '/root/children/-', value: page }, `/root/children/${length}`);
-  }
-
-  addSection(): void {
-    const doc = this.current();
-    if (!doc) return;
-    const parent = this.containerPath(doc, ['section', 'page']) ?? this.lastPage(doc);
-    if (!parent) {
-      this.error.set(this.lang.translate('dashboardDesigner.needPage'));
+  /** A personal dashboard: what is saved is what its owner sees from now on, unless something keeps it from working. */
+  protected publish(): void { void this.publishing(); }
+  private async publishing(): Promise<void> {
+    if (!(await this.saving())) return;
+    const stops = this.checks().find(check => check.stops);
+    if (stops) {
+      this.error.set(this.lang.translate('canvas.fixFirst'));
+      this.show(stops);
       return;
     }
-    const section: DNode = {
-      type: 'section', ref: this.ref(),
-      props: { name: this.lang.translate('dashboardDesigner.newSection'), section_type: 'container', layout_mode: 'grid' },
-      children: [],
-    };
-    this.addInto(doc, parent, section);
-  }
-
-  addWidget(w: WidgetDescriptor): void {
-    const doc = this.current();
-    if (!doc) return;
-    const parent = this.containerPath(doc, ['section']) ?? this.firstSection(doc);
-    if (!parent) {
-      this.error.set(this.lang.translate('dashboardDesigner.needSection'));
-      return;
-    }
-    const widget: DNode = {
-      type: 'widget', ref: this.ref(),
-      props: { name: w.display_name, widget_type: w.type_id, grid_col: 1, grid_row: 1, grid_col_span: 4, grid_row_span: 2 },
-    };
-    this.addInto(doc, parent, widget);
-  }
-
-  /**
-   * Writes the records the tree changed, one after another (creates first,
-   * so a new widget's new section exists), then reloads the draft.
-   */
-  async save(): Promise<void> {
-    const before = this.saved();
-    const after = this.current();
-    if (!before || !after || this.saving()) return;
-    const plan = planSave(before, after);
-    if (!plan.ops.length) return;
-    this.saving.set(true);
-    this.error.set(null);
-    const created = new Map<string, string>();
+    this.busy.set(true);
     try {
-      await lastValueFrom(from(plan.ops).pipe(concatMap(op => this.run(op, created)), toArray()));
-      // A personal dashboard is saved through at once: its owner sees it.
-      if (this.personal()) {
-        await lastValueFrom(this.dashboards.publishPersonal(this.id(), this.rowVersion()));
-      }
-      this.savedAt.set(Date.now());
-      this.load(this.id());
+      await this.store.publishPersonal();
+      this.notice.set(this.design.say('published'));
     } catch (e) {
-      const err = e as ApiError;
-      this.error.set(err?.status === 409 || err?.status === 412
-        ? this.lang.translate('dashboardDesigner.conflict')
-        : this.lang.errorText(err));
+      this.error.set(designError(this.lang, e as ApiError));
     } finally {
-      this.saving.set(false);
+      this.busy.set(false);
     }
   }
 
-  /** Shares a personal dashboard: it becomes a draft that goes through review and publish. */
-  async share(): Promise<void> {
-    this.saving.set(true);
+  // ── Opening ──────────────────────────────────────────────────
+
+  protected load(id: string): void {
     this.error.set(null);
-    try {
-      await lastValueFrom(this.dashboards.share(this.id(), this.shareTo(), this.rowVersion()));
-      this.load(this.id());
-    } catch (e) {
-      this.error.set(this.lang.errorText(e as ApiError));
-    } finally {
-      this.saving.set(false);
-    }
-  }
-
-  private run(op: SaveOp, created: Map<string, string>): Observable<unknown> {
-    switch (op.kind) {
-      case 'create':
-        return this.records.create(op.entity, { ...op.data, ...resolveLinks(op.links, created) }).pipe(
-          map(rec => { created.set(op.ref, rec.id); return rec; }));
-      case 'update':
-        return this.records.update(op.entity, op.id, { ...op.patch, ...resolveLinks(op.links, created) }, op.rowVersion);
-      case 'delete':
-        return this.records.delete(op.entity, op.id);
-    }
-  }
-
-  private ref(): string {
-    this.refs += 1;
-    return `new-${this.refs}`;
-  }
-
-  private exec(command: EditCommand, select?: string): void {
-    this.canvas()?.exec(command, select);
-  }
-
-  private addInto(doc: DDoc, parent: string, node: DNode): void {
-    const list = `${parent}/children`;
-    const length = (valueAt(doc, list) as unknown[] | undefined)?.length ?? 0;
-    this.exec({ op: 'add', path: `${list}/-`, value: node }, `${list}/${length}`);
-  }
-
-  /** The selected node, or its nearest ancestor, of one of `types`. */
-  private containerPath(doc: DDoc, types: DNode['type'][]): string | null {
-    let path = this.selectedPath();
-    while (path && path.startsWith('/root/children/')) {
-      const node = this.nodeAt(doc, path);
-      if (node && types.includes(node.type)) return path;
-      const cut = path.lastIndexOf('/children/');
-      path = cut > 0 ? path.slice(0, cut) : null;
-    }
-    return null;
-  }
-
-  private lastPage(doc: DDoc): string | null {
-    const n = (doc.root.children ?? []).length;
-    return n ? `/root/children/${n - 1}` : null;
-  }
-
-  private firstSection(doc: DDoc): string | null {
-    const pages = doc.root.children ?? [];
-    for (let p = 0; p < pages.length; p++) {
-      const sections = pages[p].children ?? [];
-      const s = sections.findIndex(c => c.type === 'section');
-      if (s >= 0) return `/root/children/${p}/children/${s}`;
-    }
-    return null;
-  }
-
-  private nodeAt(doc: DDoc, path: string): DNode | null {
-    try {
-      return valueAt(doc, path) as DNode;
-    } catch {
-      return null;
-    }
-  }
-
-  private load(id: string): void {
-    this.dashboards.loadTree(id).subscribe({
-      next: tree => {
-        const design = toDesign(tree);
-        this.name.set(String(tree.dashboard.data['name'] ?? ''));
-        this.personal.set(tree.dashboard.data['visibility'] === 'private');
-        this.rowVersion.set(tree.dashboard.row_version);
-        this.initial.set(design);
-        this.current.set(design);
-        this.saved.set(design);
+    this.notice.set(null);
+    this.missing.set(false);
+    this.saved.set(false);
+    this.problems.set([]);
+    this.tried.set({});
+    this.initial.set(null);
+    this.answers.forget();
+    this.store.load(id).subscribe({
+      next: board => {
+        this.design.board.set(board);
+        this.initial.set(board);
       },
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
+      error: (e: ApiError) => (e.status === 404 ? this.missing.set(true) : this.error.set(this.lang.errorText(e))),
     });
   }
 }

@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 
 import { MfaCoverageRow, MfaCoverageSummary, RoleItem, SecurityAdminService } from './security-admin.service';
 
@@ -13,14 +14,12 @@ import { MfaCoverageRow, MfaCoverageSummary, RoleItem, SecurityAdminService } fr
   selector: 'xrm-mfa-coverage',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
-  styleUrls: ['../../styles/admin-page.css'],
+  imports: [MessageComponent, PageHeaderComponent, TranslatePipe],
   template: `
-    <div class="page-header">
-      <div><h2>{{ 'mfaCoverage.title' | translate }}</h2><p class="subtitle">{{ 'mfaCoverage.subtitle' | translate }}</p></div>
-      <button type="button" class="btn-ghost" (click)="load()"><i class="las la-sync"></i> {{ 'mfaCoverage.refresh' | translate }}</button>
-    </div>
-    @if (error(); as message) { <p class="error-msg" role="alert">{{ message }}</p> }
+    <base-page-header [heading]="'mfaCoverage.title' | translate" [lead]="'mfaCoverage.subtitle' | translate">
+      <button type="button" class="btn" (click)="load()"><i class="las la-sync"></i> {{ 'mfaCoverage.refresh' | translate }}</button>
+    </base-page-header>
+    @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
 
     <div class="table-wrap" tabindex="0" role="region" [attr.aria-label]="'mfaCoverage.title' | translate"><table>
       <thead><tr>
@@ -49,8 +48,8 @@ import { MfaCoverageRow, MfaCoverageSummary, RoleItem, SecurityAdminService } fr
       </label>
     </div>
 
-    @if (loading()) { <p class="state-msg">{{ 'mfaCoverage.loading' | translate }}</p> }
-    @else if (rows().length === 0) { <div class="empty-state"><p>{{ 'mfaCoverage.empty' | translate }}</p></div> }
+    @if (loading()) { <base-message kind="loading" /> }
+    @else if (rows().length === 0) { <base-message kind="empty" [heading]="'mfaCoverage.empty' | translate" /> }
     @else {
       <div class="table-wrap" tabindex="0" role="region" [attr.aria-label]="'mfaCoverage.title' | translate"><table>
         <thead><tr>

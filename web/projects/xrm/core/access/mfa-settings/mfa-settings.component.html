@@ -1,77 +1,68 @@
-<div class="page-header">
-  <div>
-    <h2>{{ 'pages.twoFactorAuthentication' | translate }}</h2>
-    <p class="subtitle">{{ 'pages.anAuthenticatorAppCodeRequiredAlongside' | translate }}</p>
-  </div>
-</div>
-
-@if (loading()) {
-  <p class="state-msg">{{ 'pages.checkingYourTwoFactorStatus' | translate }}</p>
-} @else {
-  @if (error()) {
-    <p class="error-msg">{{ error() }}</p>
-  }
-
-  @if (recoveryCodes(); as codes) {
-    <div class="card">
-      <h3>{{ 'pages.saveYourRecoveryCodes' | translate }}</h3>
-      <p class="subtitle">
-        {{ 'pages.eachCodeCanBeUsedOnce' | translate }}
-      </p>
-      <base-recovery-codes [codes]="codes" />
-      <button type="button" class="btn-primary" (click)="acknowledgeRecoveryCodes()">{{ 'pages.done' | translate }}</button>
-    </div>
-  } @else if (enrolling(); as info) {
-    <div class="card">
-      <h3>{{ 'pages.setUpTwoFactorAuthentication' | translate }}</h3>
-      <p class="subtitle">{{ 'pages.scanIntoAnAuthenticatorAppGoogle' | translate }}</p>
-      <base-qr-image [text]="info.otpauth_uri" />
-      <div class="mfa-secret">{{ info.secret_base32 }}</div>
-      <p><a [href]="info.otpauth_uri">{{ 'pages.openInAuthenticatorApp' | translate }}</a></p>
-
-      <div class="field">
-        <label for="confirm-code">{{ 'pages.authenticationCode' | translate }}</label>
-        <input id="confirm-code" type="text" autocomplete="one-time-code" placeholder="123456"
-               [value]="codeInput()" (input)="codeInput.set($any($event.target).value)" />
-      </div>
-
-      <div class="mfa-actions">
-        <button type="button" class="btn-primary" [disabled]="submitting()" (click)="confirmEnrollment()">
-          {{ submitting() ? ('pages.confirming' | translate) : ('pages.confirm' | translate) }}
-        </button>
-        <button type="button" class="btn-secondary" (click)="cancelEnrollment()">{{ 'formPages.cancel' | translate }}</button>
-      </div>
-    </div>
-  } @else if (status(); as s) {
-    <div class="card">
-      @if (s.enrolled) {
-        <h3>{{ 'pages.status2' | translate }} <span class="badge badge-boolean">{{ 'pages.enabled' | translate }}</span></h3>
-
-        @if (pendingAction(); as action) {
-          <p class="subtitle">
-            {{ action === 'disable' ? ('pages.enterACurrentCodeOrA' | translate) : ('pages.enterACurrentCodeToRegenerate' | translate) }}
-          </p>
-          <div class="field">
-            <label for="action-code">{{ 'pages.code' | translate }}</label>
-            <input id="action-code" type="text" autocomplete="one-time-code" [placeholder]="'pages.n123456OrXxxxXxxx' | translate"
-                   [value]="codeInput()" (input)="codeInput.set($any($event.target).value)" />
-          </div>
-          <div class="mfa-actions">
-            <button type="button" class="btn-primary" [disabled]="submitting()" (click)="confirmPendingAction()">
-              {{ submitting() ? ('pages.working' | translate) : ('pages.confirm' | translate) }}
-            </button>
-            <button type="button" class="btn-secondary" (click)="cancelPendingAction()">{{ 'formPages.cancel' | translate }}</button>
-          </div>
+<section class="card" aria-labelledby="two-step-title">
+  <header class="section-header">
+    <h2 id="two-step-title">
+      {{ 'twoStep.title' | translate }}
+      @if (status(); as s) { <base-status [tone]="s.enrolled ? 'good' : 'neutral'" [label]="(s.enrolled ? 'twoStep.on' : 'twoStep.off') | translate" /> }
+    </h2>
+    @if (status(); as s) {
+      <div class="btn-row-inline">
+        @if (s.enrolled) {
+          <button type="button" class="btn btn-sm" (click)="startPendingAction('regenerate')">{{ 'twoStep.newCodes' | translate }}</button>
+          <button type="button" class="btn btn-sm" (click)="startPendingAction('disable')">{{ 'twoStep.turnOff' | translate }}</button>
         } @else {
-          <div class="mfa-actions">
-            <button type="button" class="btn-secondary" (click)="startPendingAction('regenerate')">{{ 'pages.regenerateRecoveryCodes' | translate }}</button>
-            <button type="button" class="btn-secondary" (click)="startPendingAction('disable')">{{ 'pages.disable' | translate }}</button>
-          </div>
+          <button type="button" class="btn btn-sm" (click)="startEnrollment()">{{ 'twoStep.turnOn' | translate }}</button>
         }
-      } @else {
-        <h3>{{ 'pages.status2' | translate }} <span class="badge">{{ 'pages.notEnabled' | translate }}</span></h3>
-        <button type="button" class="btn-primary" (click)="startEnrollment()">{{ 'pages.enableTwoFactorAuthentication' | translate }}</button>
-      }
-    </div>
+      </div>
+    }
+  </header>
+  <p class="page-lead">{{ 'twoStep.lead' | translate }}</p>
+  @if (loading()) {
+    <base-message kind="loading" [rows]="1" />
+  } @else if (!status()) {
+    <base-message kind="error" [text]="error() ?? ''" (retry)="refreshStatus()" />
+  } @else if (error() && !enrolling() && !pendingAction()) {
+    <base-message kind="error" [text]="error()" (retry)="refreshStatus()" />
   }
-}
+</section>
+
+<base-modal [open]="enrolling() !== null" [heading]="'twoStep.setUp' | translate" [lead]="'twoStep.scan' | translate" (closed)="cancelEnrollment()">
+  @if (enrolling(); as info) {
+    <form id="two-step-form" class="set-up" (submit)="$event.preventDefault(); confirmEnrollment()">
+      <base-qr-image [text]="info.otpauth_uri" />
+      <p class="hint">{{ 'twoStep.byHand' | translate }}</p>
+      <code dir="ltr">{{ info.secret_base32 }}</code>
+      <a [href]="info.otpauth_uri">{{ 'twoStep.openApp' | translate }}</a>
+      <div class="field">
+        <label for="confirm-code">{{ 'twoStep.code' | translate }}</label>
+        <input id="confirm-code" type="text" inputmode="numeric" autocomplete="one-time-code" dir="ltr" required [value]="codeInput()" (input)="codeInput.set($any($event.target).value)" />
+        @if (error(); as message) { <p class="error-msg" role="alert">{{ message }}</p> }
+      </div>
+    </form>
+  }
+  <ng-container modalActions>
+    <button type="button" class="btn" (click)="cancelEnrollment()">{{ 'twoStep.cancel' | translate }}</button>
+    <button type="submit" form="two-step-form" class="btn-primary" [disabled]="submitting()">{{ (submitting() ? 'twoStep.working' : 'twoStep.confirm') | translate }}</button>
+  </ng-container>
+</base-modal>
+
+<base-modal [open]="pendingAction() !== null" [heading]="(pendingAction() === 'disable' ? 'twoStep.turnOffTitle' : 'twoStep.newCodesTitle') | translate"
+            [lead]="(pendingAction() === 'disable' ? 'twoStep.turnOffHint' : 'twoStep.newCodesHint') | translate" (closed)="cancelPendingAction()">
+  <form id="two-step-action" (submit)="$event.preventDefault(); confirmPendingAction()">
+    <div class="field">
+      <label for="action-code">{{ 'twoStep.codeOrRecovery' | translate }}</label>
+      <input id="action-code" type="text" autocomplete="one-time-code" dir="ltr" required [value]="codeInput()" (input)="codeInput.set($any($event.target).value)" />
+      @if (error(); as message) { <p class="error-msg" role="alert">{{ message }}</p> }
+    </div>
+  </form>
+  <ng-container modalActions>
+    <button type="button" class="btn" (click)="cancelPendingAction()">{{ 'twoStep.cancel' | translate }}</button>
+    <button type="submit" form="two-step-action" [class]="pendingAction() === 'disable' ? 'btn-danger-fill' : 'btn-primary'" [disabled]="submitting()">
+      {{ (submitting() ? 'twoStep.working' : 'twoStep.confirm') | translate }}
+    </button>
+  </ng-container>
+</base-modal>
+
+<base-modal [open]="recoveryCodes() !== null" [heading]="'twoStep.saveCodes' | translate" [lead]="'twoStep.saveCodesHint' | translate" (closed)="acknowledgeRecoveryCodes()">
+  @if (recoveryCodes(); as codes) { <base-recovery-codes [codes]="codes" /> }
+  <button modalActions type="button" class="btn-primary" (click)="acknowledgeRecoveryCodes()">{{ 'twoStep.saved' | translate }}</button>
+</base-modal>

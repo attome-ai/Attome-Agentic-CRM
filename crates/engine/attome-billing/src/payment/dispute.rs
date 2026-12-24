@@ -156,7 +156,7 @@ pub async fn open_dispute_in_tx(
                      فُتح اعتراض بمبلغ {}. آخر موعد للأدلة {due}.",
                     dispute.amount, dispute.amount
                 )),
-                route: Some(format!("/payment_dispute/{id}")),
+                route: Some(attome_core::links::record("payment_dispute", id)),
                 variables: std::collections::HashMap::new(),
                 priority: "high".to_owned(),
                 escalate_after_minutes: None,

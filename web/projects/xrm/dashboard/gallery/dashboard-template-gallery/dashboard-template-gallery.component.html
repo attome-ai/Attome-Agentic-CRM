@@ -1,38 +1,31 @@
-<div class="gallery-header">
-  <h2>{{ 'dashboard.gallery.title' | translate }}</h2>
-  <p class="subtitle">{{ 'dashboard.gallery.subtitle' | translate }}</p>
-</div>
+<div class="page-stack">
+  <base-page-header [heading]="'dashboard.gallery.title' | translate" [lead]="'dashboard.gallery.subtitle' | translate"
+                    [crumb]="'dashboard.viewer.all' | translate" [crumbLink]="listRoute" />
 
-@if (loading()) {
-  <p class="hint">{{ 'dashboard.gallery.loading' | translate }}</p>
-} @else if (error()) {
-  <p class="error">{{ error() }}</p>
-} @else if (templates().length === 0) {
-  <p class="hint">{{ 'dashboard.gallery.empty' | translate }}</p>
-} @else {
-  <div class="grid">
-    @for (template of templates(); track template.id) {
-      <div class="card">
-        <div class="thumbnail-placeholder" aria-hidden="true">
-          <i class="las la-columns"></i>
-        </div>
-        <div class="card-body">
-          <h3>{{ template.data['name'] }}</h3>
-          @if (template.data['description']) {
-            <p class="description">{{ template.data['description'] }}</p>
-          }
-          @if (template.data['template_category']) {
-            <span class="category-badge">{{ template.data['template_category'] }}</span>
-          }
-        </div>
-        <button
-          type="button"
-          class="use-btn"
-          [disabled]="cloning() === template.id"
-          (click)="useAsTemplate(template.id)">
-          {{ (cloning() === template.id ? 'dashboard.gallery.creating' : 'dashboard.gallery.useAsTemplate') | translate }}
-        </button>
-      </div>
+  @if (fault(); as text) {
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p>
+  }
+  @if (loading()) {
+    <base-message kind="loading" />
+  } @else if (error(); as text) {
+    <base-message kind="error" [text]="text" (retry)="load()" />
+  } @else {
+    <ul class="card-grid" data-testid="dashboard-templates">
+      @for (template of templates(); track template.id) {
+        <li class="card">
+          <h2 dir="auto">{{ nameOf(template) }}</h2>
+          @if (template.data['template_category']; as category) { <span class="badge" dir="auto">{{ category }}</span> }
+          @if (aboutOf(template); as about) { <p class="muted" dir="auto">{{ about }}</p> }
+          <button type="button" class="btn" data-testid="use-template" [disabled]="cloning() !== null" (click)="useAsTemplate(template.id)">
+            <i class="las" [class]="cloning() === template.id ? 'la-circle-notch spin' : 'la-copy'" aria-hidden="true"></i>{{ 'dashboard.gallery.useAsTemplate' | translate }}
+          </button>
+        </li>
+      }
+    </ul>
+    @if (!templates().length) {
+      <base-message kind="empty" icon="las la-columns" [heading]="'dashboard.gallery.empty' | translate" [text]="'dashboard.gallery.emptyText' | translate">
+        <a class="btn-primary" [routerLink]="listRoute">{{ 'dashboard.gallery.toDashboards' | translate }}</a>
+      </base-message>
     }
-  </div>
-}
+  }
+</div>

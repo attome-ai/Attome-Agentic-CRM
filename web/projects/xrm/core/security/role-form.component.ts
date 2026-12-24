@@ -104,7 +104,7 @@ interface ConditionEditorState {
  * flat admin pages (`role-privileges`, `role-entity-access`,
  * `privilege-grants`, `field-security-profiles`, `user-access`) never
  * covered; those pages stay reachable — this is additive. Route:
- * `/xrm/core/role/form?id=<uuid>` — a literal override ahead of
+ * `/xrm/entity/role/form?id=<uuid>` — a literal override ahead of
  * `EntityRouterComponent`'s wildcard (role IS a registered entity,
  * D-372, but this tabbed form replaces its generic one, same idiom as
  * `dashboard/form` in xrm-shell.routes.ts). id absent for a new role (only the
@@ -122,7 +122,7 @@ interface ConditionEditorState {
   // feel like a different app. Scoped to this component only (not a global
   // admin-page.css edit) since the other flat admin pages this file's
   // classes are shared with weren't part of this complaint.
-  styleUrls:  ['../../styles/xrm-form.css', '../../styles/admin-page.css', './role-form.component.css'],
+  styleUrl: './role-form.component.css',
   templateUrl: './role-form.component.html',
 })
 // Deliberately does NOT extend EngineFormBase (@attome/xrm/core/entity), unlike
@@ -508,7 +508,7 @@ export class RoleFormComponent implements OnInit {
     this.svc.listPrivileges().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: ps => this.privileges.set(ps) });
     this.svc.listRoleGrants().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next:  gs => { this.roleGrants.set(gs); this.grantsLoading.set(false); },
-      error: (e: ApiError) => { this.loadError.set(e.message); this.grantsLoading.set(false); },
+      error: (e: ApiError) => { this.loadError.set(this.lang.errorText(e)); this.grantsLoading.set(false); },
     });
   }
 
@@ -522,7 +522,7 @@ export class RoleFormComponent implements OnInit {
         this.editDescription = r.description ?? '';
         this.editPositionHierarchy = r.position_hierarchy_enabled;
       },
-      error: (e: ApiError) => this.loadError.set(e.message),
+      error: (e: ApiError) => this.loadError.set(this.lang.errorText(e)),
     });
   }
 
@@ -552,7 +552,7 @@ export class RoleFormComponent implements OnInit {
   }
 
   back(): void {
-    void this.router.navigate(['/xrm/core/role/list']);
+    void this.router.navigate(['/xrm/entity/role/list']);
   }
 
   // ── General ─────────────────────────────────────────────────────────────
@@ -569,7 +569,7 @@ export class RoleFormComponent implements OnInit {
         name, description: this.editDescription,
       }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: r => { this.role.set(r); this.savingGeneral.set(false); },
-        error: (e: ApiError) => { this.generalError.set(e.message); this.savingGeneral.set(false); },
+        error: (e: ApiError) => { this.generalError.set(this.lang.errorText(e)); this.savingGeneral.set(false); },
       });
     } else {
       this.svc.createRole({
@@ -577,9 +577,9 @@ export class RoleFormComponent implements OnInit {
       }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: r => {
           this.savingGeneral.set(false);
-          void this.router.navigate(['/xrm/core/role/form'], { queryParams: { id: r.id } });
+          void this.router.navigate(['/xrm/entity/role/form'], { queryParams: { id: r.id } });
         },
-        error: (e: ApiError) => { this.generalError.set(e.message); this.savingGeneral.set(false); },
+        error: (e: ApiError) => { this.generalError.set(this.lang.errorText(e)); this.savingGeneral.set(false); },
       });
     }
   }
@@ -592,7 +592,7 @@ export class RoleFormComponent implements OnInit {
     if (!this.isEdit()) return;
     this.svc.updateRolePositionHierarchy(this.id()!, this.editPositionHierarchy).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       error: (e: ApiError) => {
-        void this.dialogSvc.error(e.message);
+        void this.dialogSvc.error(this.lang.errorText(e));
         this.editPositionHierarchy = !this.editPositionHierarchy;
       },
     });
@@ -653,7 +653,7 @@ export class RoleFormComponent implements OnInit {
         this.loadAccessGrants(this.id()!);
         this.savingGrants.set(false);
       },
-      error: (e: ApiError) => { this.grantsSaveError.set(e.message); this.savingGrants.set(false); },
+      error: (e: ApiError) => { this.grantsSaveError.set(this.lang.errorText(e)); this.savingGrants.set(false); },
     });
   }
 
@@ -677,7 +677,7 @@ export class RoleFormComponent implements OnInit {
     this.conditionStates.update(m => new Map(m).set(grant.id, state));
     this.svc.listGrantConditions(grant.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: items => this.patchConditionState(grant.id, { loading: false, items }),
-      error: (e: ApiError) => this.patchConditionState(grant.id, { loading: false, error: e.message }),
+      error: (e: ApiError) => this.patchConditionState(grant.id, { loading: false, error: this.lang.errorText(e) }),
     });
   }
 
@@ -708,7 +708,7 @@ export class RoleFormComponent implements OnInit {
         items: [...(this.conditionState(grant.id)?.items ?? []), item],
         newField: '', newValue: '',
       }),
-      error: (e: ApiError) => this.patchConditionState(grant.id, { error: e.message }),
+      error: (e: ApiError) => this.patchConditionState(grant.id, { error: this.lang.errorText(e) }),
     });
   }
 
@@ -717,7 +717,7 @@ export class RoleFormComponent implements OnInit {
       next: () => this.patchConditionState(grant.id, {
         items: (this.conditionState(grant.id)?.items ?? []).filter(c => c.id !== condition.id),
       }),
-      error: (e: ApiError) => { void this.dialogSvc.error(e.message); },
+      error: (e: ApiError) => { void this.dialogSvc.error(this.lang.errorText(e)); },
     });
   }
 
@@ -726,7 +726,7 @@ export class RoleFormComponent implements OnInit {
   private loadAccessGrants(roleId: string): void {
     this.svc.listEntityAccessGrants().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: gs => this.accessGrants.set(gs.filter(g => g.role_id === roleId)),
-      error: (e: ApiError) => this.loadError.set(e.message),
+      error: (e: ApiError) => this.loadError.set(this.lang.errorText(e)),
     });
   }
 
@@ -763,7 +763,7 @@ export class RoleFormComponent implements OnInit {
         this.savingAccess.set(false);
         this.showAccessCreate.set(false);
       },
-      error: (e: ApiError) => { this.accessError.set(e.message); this.savingAccess.set(false); },
+      error: (e: ApiError) => { this.accessError.set(this.lang.errorText(e)); this.savingAccess.set(false); },
     });
   }
 
@@ -776,7 +776,7 @@ export class RoleFormComponent implements OnInit {
     if (!confirmed) return;
     this.svc.deleteEntityAccessGrant(g.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => this.accessGrants.update(list => list.filter(x => x.id !== g.id)),
-      error: (e: ApiError) => { void this.dialogSvc.error(e.message); },
+      error: (e: ApiError) => { void this.dialogSvc.error(this.lang.errorText(e)); },
     });
   }
 
@@ -786,7 +786,7 @@ export class RoleFormComponent implements OnInit {
     this.assignmentsLoading.set(true);
     this.svc.listRoleUsers(roleId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: us => { this.roleUsers.set(us); this.assignmentsLoading.set(false); },
-      error: (e: ApiError) => { this.loadError.set(e.message); this.assignmentsLoading.set(false); },
+      error: (e: ApiError) => { this.loadError.set(this.lang.errorText(e)); this.assignmentsLoading.set(false); },
     });
   }
 
@@ -801,10 +801,10 @@ export class RoleFormComponent implements OnInit {
         if (!user) { this.assignError.set('No user found with that email.'); this.assigning.set(false); return; }
         this.svc.assignUserRole(user.id, { role_id: this.id()! }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
           next: () => { this.assignEmail = ''; this.assigning.set(false); this.loadAssignments(this.id()!); },
-          error: (e: ApiError) => { this.assignError.set(e.message); this.assigning.set(false); },
+          error: (e: ApiError) => { this.assignError.set(this.lang.errorText(e)); this.assigning.set(false); },
         });
       },
-      error: (e: ApiError) => { this.assignError.set(e.message); this.assigning.set(false); },
+      error: (e: ApiError) => { this.assignError.set(this.lang.errorText(e)); this.assigning.set(false); },
     });
   }
 
@@ -817,7 +817,7 @@ export class RoleFormComponent implements OnInit {
     if (!confirmed) return;
     this.svc.removeUserRole(u.user_id, this.id()!).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => this.roleUsers.update(list => list.filter(x => x.id !== u.id)),
-      error: (e: ApiError) => { void this.dialogSvc.error(e.message); },
+      error: (e: ApiError) => { void this.dialogSvc.error(this.lang.errorText(e)); },
     });
   }
 }

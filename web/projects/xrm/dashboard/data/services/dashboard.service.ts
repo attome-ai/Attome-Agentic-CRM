@@ -1,15 +1,13 @@
 import { inject, Injectable } from '@angular/core';
-import { map, Observable, of, switchMap } from 'rxjs';
+import { map, Observable } from 'rxjs';
 import { ApiComponents, SdkService } from '@attome/base';
 import { EntityRecord } from '@attome/xrm';
-import { EntityRecordResponse, EntityService } from '@attome/xrm/core/entity';
+import { EntityRecordResponse, EntityService } from '@attome/xrm/core/entity/data';
 
 // R-10 (M26-dashboard-remediation) — the `@attome/xrm/dashboard/data` entry
 // point: services and wire types only, no components (D-314). Every raw
-// `/api/v1/attome-dashboard/...` string that used to live inline in
-// `page-editor.component.ts`, `dashboard-editor.component.ts`,
-// `dashboard.actions.ts`, `dashboard-template-gallery.component.ts`,
-// `dashboard-viewer.component.ts` moved here, so the bespoke lifecycle/
+// `/api/v1/attome-dashboard/...` string that used to live inline in the
+// components moved here, so the bespoke lifecycle/
 // health-check/widget-registry routes have exactly one client-side owner.
 // Response shapes come from the generated OpenAPI contract
 // (`ApiComponents['schemas'][...]`, `@attome/base`) rather than hand-mirrored
@@ -21,9 +19,6 @@ export type TransitionResponse  = ApiComponents['schemas']['TransitionResponse']
 export type PublishResponse     = ApiComponents['schemas']['PublishResponse'];
 export type CloneResponse       = ApiComponents['schemas']['CloneResponse'];
 export type RestoreResponse     = ApiComponents['schemas']['RestoreResponse'];
-export type WidgetDescriptor    = ApiComponents['schemas']['WidgetDescriptor'];
-export type DuplicateResponse   = ApiComponents['schemas']['DuplicateResponse'];
-export type ResolveVariablesResponse = ApiComponents['schemas']['ResolveVariablesResponse'];
 export type ValidateConfigResponse   = ApiComponents['schemas']['ValidateConfigResponse'];
 // Dashboard 10/10 Phase 1 (D-520, D-521, D-527).
 export type DraftTreeResponse   = ApiComponents['schemas']['DraftTree'];
@@ -68,6 +63,8 @@ export interface DashboardParameter {
   page_id: string | null;
   parameter_type: 'date_range' | 'choice' | 'text' | 'number' | 'entity_lookup';
   default_value: string | null;
+  /** The kind of record an `entity_lookup` asks for. */
+  lookup_entity: string | null;
 }
 
 export type DashboardLifecycleAction =
@@ -99,19 +96,6 @@ export interface PublishedView {
   versionNumber: number | null;
   tree:          DashboardTree | null;
   parameters:    DashboardParameter[];
-}
-
-/** One page's own section/widget tree — `loadPageWidgets`'s return shape.
- * `dashboardId` is `null` for a page no dashboard owns yet (created through
- * the retired many-to-many page link and not reconciled, D-520): the editor has
- * nothing to load it through. `needsRootSection` reports a page with no
- * section, which the editor repairs explicitly — no read path writes (D-527). */
-export interface PageWidgetTree {
-  page:             EntityRecordResponse;
-  dashboardId:      string | null;
-  rootSectionId:    string | null;
-  needsRootSection: boolean;
-  widgets:          EntityRecord[];
 }
 
 const sequenceOf = (r: EntityRecord): number => Number(r.data['sequence'] ?? 0);
@@ -218,23 +202,43 @@ export function snapshotToDashboardTree(dashboardId: string, snapshot: unknown):
 
 const PARAMETER_TYPES = new Set(['date_range', 'choice', 'text', 'number', 'entity_lookup']);
 
+/** A filter's declaration, from a published version or from its own record. */
+export function declaredParameter(id: string, row: Readonly<Record<string, unknown>>): DashboardParameter {
+  const text = (name: string): string | null => typeof row[name] === 'string' ? row[name] : null;
+  const type = text('parameter_type') ?? '';
+  return {
+    id,
+    name: text('name') ?? '',
+    name_ar: text('name_ar'),
+    page_id: text('page_id'),
+    parameter_type: (PARAMETER_TYPES.has(type) ? type : 'text') as DashboardParameter['parameter_type'],
+    default_value: text('default_value'),
+    lookup_entity: text('lookup_entity_logicalname'),
+  };
+}
+
 /** `snapshot.parameters[]` -> the typed declarations the filter bar renders. */
 export function snapshotParameters(snapshot: unknown): DashboardParameter[] {
   const rows = (snapshot && typeof snapshot === 'object')
     ? asNodes((snapshot as SnapshotNode)['parameters'])
     : [];
-  const text = (value: unknown): string | null => typeof value === 'string' ? value : null;
   return rows
     .filter(row => typeof row['id'] === 'string' && typeof row['name'] === 'string')
-    .map(row => ({
-      id: String(row['id']),
-      name: String(row['name']),
-      name_ar: text(row['name_ar']),
-      page_id: text(row['page_id']),
-      parameter_type: (PARAMETER_TYPES.has(String(row['parameter_type']))
-        ? row['parameter_type'] : 'text') as DashboardParameter['parameter_type'],
-      default_value: text(row['default_value']),
-    }));
+    .map(row => declaredParameter(String(row['id']), row));
+}
+
+/** A widget as it is being designed, for its numbers before it is saved. */
+export interface WidgetPreview {
+  widget_type: string;
+  config: Record<string, unknown>;
+  view_id?: string | null;
+  query_id?: string | null;
+  /** The filters it is tied to, also those that are not saved yet. */
+  filters?: Pick<DashboardParameter, 'name' | 'parameter_type' | 'default_value'>[];
+  /** What the filters hold. */
+  parameters?: Record<string, unknown>;
+  /** The page's own time zone; without one the reader's counts. */
+  timezone?: string | null;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -265,30 +269,6 @@ export class DashboardService {
           tree: hasSnapshot ? snapshotToDashboardTree(dashboardId, res.snapshot) : null,
           parameters: hasSnapshot ? snapshotParameters(res.snapshot) : [],
         };
-      }),
-    );
-  }
-
-  /** One page's section/widget tree, read through its owning dashboard's
-   * tree route. No section is ever provisioned here: a page without one comes
-   * back with `needsRootSection` for the editor to repair explicitly. */
-  loadPageWidgets(pageId: string): Observable<PageWidgetTree> {
-    return this.entities.get('dashboard_page', pageId).pipe(
-      switchMap(page => {
-        const dashboardId = page.data['dashboard_id'];
-        if (typeof dashboardId !== 'string' || !dashboardId) {
-          return of<PageWidgetTree>({ page, dashboardId: null, rootSectionId: null, needsRootSection: false, widgets: [] });
-        }
-        return this.loadTree(dashboardId).pipe(
-          map((tree): PageWidgetTree => {
-            const sections = tree.sections.filter(s => s.data['page_id'] === pageId);
-            const root = sections.find(s => s.data['parent_section_id'] == null) ?? sections[0];
-            const widgets = sections
-              .flatMap(s => tree.widgetsBySection.get(s.id) ?? [])
-              .sort((a, b) => sequenceOf(a) - sequenceOf(b));
-            return { page, dashboardId, rootSectionId: root?.id ?? null, needsRootSection: !root, widgets };
-          }),
-        );
       }),
     );
   }
@@ -382,6 +362,11 @@ export class DashboardService {
     );
   }
 
+  /** What a widget would show if it were saved like this; only for somebody who may change the dashboard. */
+  previewWidget(dashboardId: string, widget: WidgetPreview): Observable<WidgetDataResponse> {
+    return this.sdk.post<WidgetDataResponse>(`/api/v1/attome-dashboard/${dashboardId}/widgets/preview`, { body: widget });
+  }
+
   /** `POST .../widgets/{widgetId}/records` (Phase 3.1) — the exact records
    * behind a value or bucket, from the same resolved context as the number,
    * with an exact total and a keyset cursor. 422 for a widget that is not
@@ -411,34 +396,6 @@ export class DashboardService {
     );
   }
 
-  /** P9-T15: `GET /api/v1/metrics/scorecards/{id}` — a scorecard's metrics
-   * with their newest stored values, targets and freshness. */
-  getScorecard(id: string): Observable<ScorecardRead> {
-    return this.sdk.get<ScorecardRead>(`/api/v1/metrics/scorecards/${encodeURIComponent(id)}`);
-  }
-
-  /** P9-T15: `GET /api/v1/metrics` — the metric catalogue, one page. */
-  listMetrics(page = 1, pageSize = 200): Observable<MetricCataloguePage> {
-    return this.sdk.get<MetricCataloguePage>(`/api/v1/metrics?page=${page}&page_size=${pageSize}`);
-  }
-
-  /** P9-T15: `POST /api/v1/metrics/{id}/targets/spread`. */
-  spreadTarget(id: string, body: SpreadTargetBody): Observable<SpreadTargetResult> {
-    return this.sdk.post<SpreadTargetResult>(`/api/v1/metrics/${encodeURIComponent(id)}/targets/spread`, { body });
-  }
-
-  /** P9-T15: `POST /api/v1/metrics/{id}/backfill`. */
-  backfillMetric(id: string, body: { from: string; to: string }): Observable<unknown> {
-    return this.sdk.post<unknown>(`/api/v1/metrics/${encodeURIComponent(id)}/backfill`, { body });
-  }
-
-  /** P9-T15: `GET /api/v1/metrics/{id}/comments` — one period's when given. */
-  listComments(id: string, periodStart?: string | null): Observable<MetricCommentPage> {
-    const period = periodStart ? `&period_start=${encodeURIComponent(periodStart)}` : '';
-    return this.sdk.get<MetricCommentPage>(
-      `/api/v1/metrics/${encodeURIComponent(id)}/comments?page=1&page_size=5${period}`);
-  }
-
   /** `POST .../widgets/{widgetId}/explain` (Phase 3.2) — how the number is
    * calculated: measures, filters with their origins, timezone, scope,
    * freshness; for a governed KPI its metric, target and lineage. */
@@ -459,40 +416,6 @@ export class DashboardService {
     );
   }
 
-  /** `POST /api/v1/attome-dashboard/widget/duplicate` — defaults to duplicating
-   * in place (same section) when `targetSectionId` is omitted. */
-  duplicateWidget(widgetId: string, targetSectionId?: string): Observable<DuplicateResponse> {
-    return this.sdk.post<DuplicateResponse>('/api/v1/attome-dashboard/widget/duplicate', { body: {
-      widget_id: widgetId,
-      target_section_id: targetSectionId,
-    } });
-  }
-
-  /** `GET /api/v1/attome-dashboard/widget-types` — the widget descriptors for a
-   * builder palette. Only types the viewer can render, unless
-   * `includeUnsupported` (D-525). */
-  widgetTypes(includeUnsupported = false): Observable<WidgetDescriptor[]> {
-    const query = includeUnsupported ? '?include_unsupported=true' : '';
-    return this.sdk.get<WidgetDescriptor[]>(`/api/v1/attome-dashboard/widget-types${query}`);
-  }
-
-  /** `POST /api/v1/attome-dashboard/{id}/resolve-variables` — resolves
-   * `@current_user`/`@current_date`/... plus declared `dashboard_variable`/
-   * `dashboard_parameter` defaults, in `context.rs`'s documented
-   * precedence (declared defaults -> built-ins -> URL overrides). Consumed by
-   * `DashboardViewerComponent` (M26 R-15) to seed the filter bar's initial
-   * values instead of reading `dashboard_parameter` defaults client-side. */
-  resolveVariables(
-    id: string,
-    pageId?: string,
-    urlOverrides: Record<string, string> = {},
-  ): Observable<ResolveVariablesResponse> {
-    return this.sdk.post<ResolveVariablesResponse>(`/api/v1/attome-dashboard/${id}/resolve-variables`, { body: {
-      page_id: pageId,
-      url_overrides: urlOverrides,
-    } });
-  }
-
   /** `POST /api/v1/attome-dashboard/widget/validate-config` — the sanctioned
    * pre-save check for a `declarative_widget`'s `config` blob
    * (`declarative_widget.rs`'s own doc comment: generic entity CRUD has no
@@ -506,77 +429,3 @@ export class DashboardService {
     );
   }
 }
-
-/** P9-T15: a scorecard as `GET /api/v1/metrics/scorecards/{id}` answers it. */
-export interface ScorecardItem {
-  metric_id: string;
-  name: string;
-  key: string;
-  period: string;
-  /** `hijri` for Umm al-Qura periods. */
-  calendar_kind?: string | null;
-  unit: string | null;
-  sort_order: number | null;
-  period_start: string | null;
-  actual: number | null;
-  status: string | null;
-  target: number | null;
-  freshness: { computed_at: string | null; is_stale: boolean; failed: boolean };
-}
-
-export interface ScorecardRead {
-  id: string;
-  name: string | null;
-  description: string | null;
-  items: ScorecardItem[];
-}
-
-/** P9-T15: one metric of the catalogue (`GET /api/v1/metrics`). */
-export interface MetricCatalogueItem {
-  id: string;
-  name: string;
-  key: string;
-  source_kind: string;
-  period: string;
-  unit: string | null;
-  certified: boolean | null;
-  steward_ref: string | null;
-  review_due: string | null;
-  definition_version: number | null;
-  used_in: number;
-}
-
-export interface MetricCataloguePage {
-  items: MetricCatalogueItem[];
-  total: number;
-  page: number;
-  page_size: number;
-}
-
-/** P9-T15: a target spread's request and answer. */
-export interface SpreadTargetBody {
-  period_start: string;
-  total: number;
-  method: 'share' | 'last_year';
-  dimension_attribute: string;
-  shares?: Record<string, number>;
-}
-
-export interface SpreadTargetResult {
-  parent_target_id: string;
-  children: { dimension_value: string; target_value: number }[];
-  sum_of_children: number;
-}
-
-export interface MetricCommentRow {
-  id: string;
-  body: string | null;
-  period_start: string | null;
-  created_at: string;
-}
-
-export interface MetricCommentPage {
-  items: MetricCommentRow[];
-  total: number;
-}
-

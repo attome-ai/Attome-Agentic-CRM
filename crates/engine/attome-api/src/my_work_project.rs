@@ -62,6 +62,8 @@ struct TimesheetRow {
     id: Uuid,
     status: String,
     week_start_date: DateTime<Utc>,
+    /// Whose hours these are.
+    person: Option<String>,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -174,10 +176,11 @@ async fn list_change_requests(state: &EngineState) -> Result<Vec<ChangeRequestRo
 
 async fn list_timesheets(state: &EngineState) -> Result<Vec<TimesheetRow>, AppError> {
     sqlx::query_as(
-        "SELECT id, status, week_start_date \
-         FROM project_timesheet \
-         WHERE is_active = true AND status = 'submitted' \
-         ORDER BY week_start_date ASC, id \
+        "SELECT t.id, t.status, t.week_start_date, COALESCE(NULLIF(btrim(u.user_name), ''), u.email) AS person \
+         FROM project_timesheet t \
+         LEFT JOIN user_account u ON u.id = t.user_id \
+         WHERE t.is_active = true AND t.status = 'submitted' \
+         ORDER BY t.week_start_date ASC, t.id \
          LIMIT $1",
     )
     .bind(SCAN_LIMIT)
@@ -235,9 +238,10 @@ async fn fetch_timesheet(
         return Ok(None);
     }
     let row: Option<TimesheetRow> = sqlx::query_as(
-        "SELECT id, status, week_start_date \
-         FROM project_timesheet \
-         WHERE id = $1 AND is_active = true AND status = 'submitted'",
+        "SELECT t.id, t.status, t.week_start_date, COALESCE(NULLIF(btrim(u.user_name), ''), u.email) AS person \
+         FROM project_timesheet t \
+         LEFT JOIN user_account u ON u.id = t.user_id \
+         WHERE t.id = $1 AND t.is_active = true AND t.status = 'submitted'",
     )
     .bind(record_id)
     .fetch_optional(&state.base.db)
@@ -345,7 +349,12 @@ fn change_request_item(row: &ChangeRequestRow) -> MyWorkItem {
         source_entity: CR_ENTITY.to_string(),
         record_id: row.id,
         title: row.title.clone(),
-        due_date: row.requested_date,
+        kind: Some("change_request".to_string()),
+        reference: None,
+        about: None,
+        asked_by: None,
+        since: row.requested_date,
+        due_date: None,
         priority: None,
         state: row.status.clone(),
         actions: change_request_actions(row.id),
@@ -353,13 +362,23 @@ fn change_request_item(row: &ChangeRequestRow) -> MyWorkItem {
     }
 }
 
+/// A submitted timesheet: it waits since the week it is for, and is called
+/// after that week.
 fn timesheet_item(row: &TimesheetRow) -> MyWorkItem {
     MyWorkItem {
         provider: "project".to_string(),
         source_entity: TS_ENTITY.to_string(),
         record_id: row.id,
-        title: format!("Timesheet: week of {}", row.week_start_date.date_naive()),
-        due_date: Some(row.week_start_date),
+        title: format!(
+            "Timesheet for the week of {}",
+            row.week_start_date.date_naive()
+        ),
+        kind: Some("timesheet".to_string()),
+        reference: None,
+        about: None,
+        asked_by: row.person.clone(),
+        since: Some(row.week_start_date),
+        due_date: None,
         priority: None,
         state: row.status.clone(),
         actions: timesheet_actions(row.id),
@@ -373,6 +392,11 @@ fn work_item_item(state: &EngineState, ctx: &SecurityContext, row: &WorkItemRow)
         source_entity: WI_ENTITY.to_string(),
         record_id: row.id,
         title: row.name.clone(),
+        kind: None,
+        reference: None,
+        about: None,
+        asked_by: None,
+        since: None,
         due_date: row.due_date,
         priority: None,
         state: row.status.clone(),

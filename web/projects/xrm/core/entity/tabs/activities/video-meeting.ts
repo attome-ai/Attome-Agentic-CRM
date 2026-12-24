@@ -25,24 +25,22 @@ export interface CreatedMeeting {
 }
 
 /**
- * The meeting to create for an activity: from its due time (a
- * `datetime-local` value) for `minutes`, or `null` when the time is not
- * valid. Pure.
+ * The meeting to create for an activity: from the moment it is due, for
+ * `minutes`; `null` while it has no time. Pure.
  */
 export function meetingRequest(
   provider: MeetingProvider,
   subject: string,
-  dueLocal: string,
+  start: string | null,
   minutes: number | null = null,
 ): MeetingRequest | null {
-  const start = new Date(dueLocal);
-  if (!dueLocal || Number.isNaN(start.getTime())) return null;
+  if (!start) return null;
   const length = minutes && minutes > 0 ? minutes : DEFAULT_MEETING_MINUTES;
   return {
     provider,
     subject,
-    start: start.toISOString(),
-    end: new Date(start.getTime() + length * 60_000).toISOString(),
+    start,
+    end: new Date(Date.parse(start) + length * 60_000).toISOString(),
   };
 }
 

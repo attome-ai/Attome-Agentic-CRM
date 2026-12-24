@@ -171,7 +171,7 @@ async fn report_one(
             subject: Some(format!("Deals to reassign from {leaver_name}")),
             body_html: None,
             body_text: Some(body.clone()),
-            route: Some("/xrm/entity/opportunity/list".to_owned()),
+            route: Some(attome_core::links::records("opportunity")),
             variables: std::collections::HashMap::new(),
             priority: "normal".to_owned(),
             escalate_after_minutes: None,

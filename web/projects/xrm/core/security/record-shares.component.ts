@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, Input, OnInit, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ApiError, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import { DialogService } from '@attome/base/dialog';
 
 import { AdminService, EntityMeta } from '@attome/xrm/core/admin/data';
@@ -26,21 +26,13 @@ import {
   selector:   'xrm-record-shares',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [FormsModule, DatePipe, TranslatePipe],
-  styleUrls:  ['../../styles/admin-page.css'],
+  imports: [FormsModule, MessageComponent, MomentPipe, PageHeaderComponent, TranslatePipe],
   template: `
 
-    <div class="page-header">
-      <div>
-        <h2>{{ 'recordShares.title' | translate }}</h2>
-        <p class="subtitle">
-          {{ 'recordShares.subtitle' | translate }}
-        </p>
-      </div>
-    </div>
+    <base-page-header [heading]="'recordShares.title' | translate" [lead]="'recordShares.subtitle' | translate" />
 
     <div class="card">
-      <div class="section-header"><h3>{{ 'pages.recordShares' | translate }} <span class="hint">{{ 'pages.oneSpecificRecord' | translate }}</span></h3></div>
+      <div class="section-header"><h2>{{ 'pages.recordShares' | translate }} <span class="hint">{{ 'pages.oneSpecificRecord' | translate }}</span></h2></div>
 
       @if (!isLocked) {
         <div class="filter-bar">
@@ -60,7 +52,7 @@ import {
 
       @if (recordSharesLoaded()) {
         @if (recordShares().length === 0) {
-          <p class="state-msg">{{ 'pages.noExplicitSharesOrDeniesOn' | translate }}</p>
+          <base-message kind="empty" [heading]="'pages.noExplicitSharesOrDeniesOn' | translate" />
         } @else {
           <table class="nested-table">
             <thead>
@@ -72,9 +64,9 @@ import {
                   <td>{{ s.principal_type }}: <span class="cell-mono">{{ s.principal_id }}</span></td>
                   <td><span class="badge" [class.badge-boolean]="s.capability !== 'deny'"
                             [class.badge-choice]="s.capability === 'deny'">{{ s.capability }}</span></td>
-                  <td class="cell-muted">{{ s.granted_at ? (s.granted_at | date:'medium') : '—' }}</td>
+                  <td class="cell-muted">{{ s.granted_at ? (s.granted_at | moment) : '—' }}</td>
                   <td class="actions">
-                    <button class="btn-sm btn-sm-danger" (click)="deleteRecordShare(s)">{{ 'pages.revoke' | translate }}</button>
+                    <button class="btn-sm btn-danger btn-sm" (click)="deleteRecordShare(s)">{{ 'pages.revoke' | translate }}</button>
                   </td>
                 </tr>
               }
@@ -83,7 +75,7 @@ import {
         }
 
         <div class="inline-form-panel">
-          <h4>{{ 'pages.grantOrDeny' | translate }}</h4>
+          <h3>{{ 'pages.grantOrDeny' | translate }}</h3>
           <div class="form-row-3">
             <div class="field">
               <label for="record-share-principal-type">{{ 'pages.principalType' | translate }}</label>
@@ -119,7 +111,7 @@ import {
           </div>
           @if (recordShareCreateError()) { <p class="error-msg">{{ recordShareCreateError() }}</p> }
 
-          <h4>{{ 'pages.reassignOwner' | translate }}</h4>
+          <h3>{{ 'pages.reassignOwner' | translate }}</h3>
           <p class="hint">{{ 'pages.grantsTheNewOwnerAnAction' | translate }}</p>
           <div class="form-row-3">
             <div class="field">
@@ -154,7 +146,7 @@ import {
 
     @if (!isLocked) {
     <div class="card">
-      <div class="section-header"><h3>{{ 'pages.entityDefaultShares' | translate }} <span class="hint">{{ 'pages.everyRecordOfOneEntity' | translate }}</span></h3></div>
+      <div class="section-header"><h2>{{ 'pages.entityDefaultShares' | translate }} <span class="hint">{{ 'pages.everyRecordOfOneEntity' | translate }}</span></h2></div>
 
       <div class="filter-bar">
         <select [(ngModel)]="defaultEntity" [attr.aria-label]="'recordShares.entityPicker' | translate">
@@ -171,7 +163,7 @@ import {
 
       @if (defaultSharesLoaded()) {
         @if (defaultShares().length === 0) {
-          <p class="state-msg">{{ 'pages.noEntityWideDefaultSharesConfigured' | translate }}</p>
+          <base-message kind="empty" [heading]="'pages.noEntityWideDefaultSharesConfigured' | translate" />
         } @else {
           <table class="nested-table">
             <thead>
@@ -183,9 +175,9 @@ import {
                   <td>{{ s.principal_type }}: <span class="cell-mono">{{ s.principal_id }}</span></td>
                   <td><span class="badge" [class.badge-boolean]="s.capability !== 'deny'"
                             [class.badge-choice]="s.capability === 'deny'">{{ s.capability }}</span></td>
-                  <td class="cell-muted">{{ s.granted_at ? (s.granted_at | date:'medium') : '—' }}</td>
+                  <td class="cell-muted">{{ s.granted_at ? (s.granted_at | moment) : '—' }}</td>
                   <td class="actions">
-                    <button class="btn-sm btn-sm-danger" (click)="deleteDefaultShare(s)">{{ 'pages.revoke' | translate }}</button>
+                    <button class="btn-sm btn-danger btn-sm" (click)="deleteDefaultShare(s)">{{ 'pages.revoke' | translate }}</button>
                   </td>
                 </tr>
               }
@@ -194,7 +186,7 @@ import {
         }
 
         <div class="inline-form-panel">
-          <h4>{{ 'pages.grantOrDenyAppliesToEvery' | translate }}</h4>
+          <h3>{{ 'pages.grantOrDenyAppliesToEvery' | translate }}</h3>
           <div class="form-row-3">
             <div class="field">
               <label for="default-share-principal-type">{{ 'pages.principalType' | translate }}</label>
@@ -236,6 +228,7 @@ import {
   `,
 })
 export class RecordSharesComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly svc      = inject(SecurityAdminService);
   private readonly adminSvc = inject(AdminService);
   private readonly dialogSvc = inject(DialogService);
@@ -326,7 +319,7 @@ export class RecordSharesComponent implements OnInit {
         this.recordSharesLoaded.set(true);
         this.loadingRecordShares.set(false);
       },
-      error: (e: ApiError) => { this.loadingRecordShares.set(false); this.recordSharesError.set(e.message); },
+      error: (e: ApiError) => { this.loadingRecordShares.set(false); this.recordSharesError.set(this.lang.errorText(e)); },
     });
   }
 
@@ -355,7 +348,7 @@ export class RecordSharesComponent implements OnInit {
         this.savingRecordShare.set(false);
         this.newShareUserEmail = ''; this.newShareTeamName = '';
       },
-      error: (e: ApiError) => { this.savingRecordShare.set(false); this.recordShareCreateError.set(e.message); },
+      error: (e: ApiError) => { this.savingRecordShare.set(false); this.recordShareCreateError.set(this.lang.errorText(e)); },
     });
   }
 
@@ -368,7 +361,7 @@ export class RecordSharesComponent implements OnInit {
     if (!confirmed) return;
     this.svc.deleteRecordShare(s.id).subscribe({
       next:  () => this.recordShares.update(list => list.filter(x => x.id !== s.id)),
-      error: (e: ApiError) => { void this.dialogSvc.error(e.message); },
+      error: (e: ApiError) => { void this.dialogSvc.error(this.lang.errorText(e)); },
     });
   }
 
@@ -395,7 +388,7 @@ export class RecordSharesComponent implements OnInit {
         this.reassigning.set(false);
         this.loadRecordShares();
       },
-      error: (e: ApiError) => { this.reassigning.set(false); this.reassignError.set(e.message); },
+      error: (e: ApiError) => { this.reassigning.set(false); this.reassignError.set(this.lang.errorText(e)); },
     });
   }
 
@@ -415,7 +408,7 @@ export class RecordSharesComponent implements OnInit {
         this.defaultSharesLoaded.set(true);
         this.loadingDefaultShares.set(false);
       },
-      error: (e: ApiError) => { this.loadingDefaultShares.set(false); this.defaultSharesError.set(e.message); },
+      error: (e: ApiError) => { this.loadingDefaultShares.set(false); this.defaultSharesError.set(this.lang.errorText(e)); },
     });
   }
 
@@ -447,7 +440,7 @@ export class RecordSharesComponent implements OnInit {
         this.savingDefaultShare.set(false);
         this.newDefaultUserEmail = ''; this.newDefaultTeamName = '';
       },
-      error: (e: ApiError) => { this.savingDefaultShare.set(false); this.defaultShareCreateError.set(e.message); },
+      error: (e: ApiError) => { this.savingDefaultShare.set(false); this.defaultShareCreateError.set(this.lang.errorText(e)); },
     });
   }
 
@@ -460,7 +453,7 @@ export class RecordSharesComponent implements OnInit {
     if (!confirmed) return;
     this.svc.deleteEntityDefaultShare(s.id).subscribe({
       next:  () => this.defaultShares.update(list => list.filter(x => x.id !== s.id)),
-      error: (e: ApiError) => { void this.dialogSvc.error(e.message); },
+      error: (e: ApiError) => { void this.dialogSvc.error(this.lang.errorText(e)); },
     });
   }
 }

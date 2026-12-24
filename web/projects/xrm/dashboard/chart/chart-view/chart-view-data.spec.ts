@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { ChartViewMetadata } from '@attome/xrm/core/query/data';
 import {
-  OTHER_KEY, aggregate, buildChartViewData, chartKindFor, dateBucketKey, isChartConfigured,
+  ChartViewLabels, OTHER_KEY, aggregate, buildChartViewData, chartKindFor, isChartConfigured, stretchStart,
 } from './chart-view-data';
 
-const LABELS = { other: 'Other', empty: '(empty)', arabic: false };
+const LABELS: ChartViewLabels = {
+  other: 'Other', empty: '(empty)', arabic: false,
+  day: value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : null,
+  time: (day, stretch) => ({ label: `${stretch} from ${day}`, short: day }),
+  value: (_, value) => String(value),
+  order: () => [],
+};
 
 const ROWS = [
   { id: '1', stage: 'won', amount: 100, owner: 'a' },
@@ -72,7 +78,7 @@ describe('chart view data', () => {
 
     expect(data.categories.map(c => c.label)).toEqual(['won', 'lost', 'Other']);
     expect(valuesOf(data)).toEqual([150, 30, 5]);
-    expect(data.categories[2].trackKey).toBe('other');
+    expect(data.categories[2]).toMatchObject({ trackKey: 'other', rest: true });
   });
 
   it('drops the rest without other_bucket', () => {
@@ -110,7 +116,7 @@ describe('chart view data', () => {
     expect(valuesOf(data)).toEqual([2, 3, 5]);
   });
 
-  it('buckets dates, and carries the threshold and series labels', () => {
+  it('groups dates by the stretch they fall in, and carries the threshold and series labels', () => {
     const rows = [
       { created: '2026-01-15', v: 1 }, { created: '2026-01-31T10:00:00', v: 2 }, { created: '2026-03-02', v: 4 },
     ];
@@ -120,20 +126,66 @@ describe('chart view data', () => {
       threshold: { value: 3 },
     }, { ...LABELS, arabic: true })!;
 
-    expect(data.categories.map(c => c.label)).toEqual(['2026-01', '2026-03']);
+    expect(data.categories.map(c => c.label)).toEqual(['month from 2026-01-01', 'month from 2026-03-01']);
+    expect(data.categories.map(c => [c.short, c.scale])).toEqual([['2026-01-01', true], ['2026-03-01', true]]);
     expect(valuesOf(data)).toEqual([3, 4]);
     expect(data.threshold).toBe(3);
     expect(data.series[0].name).toBe('القيمة');
     expect(data.series[0].color).toBe('#112233');
   });
 
-  it('computes every date bucket key', () => {
-    expect(dateBucketKey('2026-09-23', 'day')).toBe('2026-09-23');
-    expect(dateBucketKey('2026-09-23', 'week')).toBe('2026-09-21');
-    expect(dateBucketKey('2026-09-23', 'quarter')).toBe('2026-Q3');
-    expect(dateBucketKey('2026-09-23', 'year')).toBe('2026');
-    expect(dateBucketKey('not a date', 'day')).toBeNull();
-    expect(dateBucketKey(42, 'day')).toBeNull();
+  it('counts a moment on the day it is for the viewer', () => {
+    const data = buildChartViewData([{ at: '2026-01-31T22:30:00Z', v: 1 }], {
+      x_field: 'at', x_bucket: 'day', y_fields: [{ field: 'v', aggregation: 'sum', label: 'V' }],
+    }, { ...LABELS, day: () => '2026-02-01' })!;
+
+    expect(data.categories[0]).toMatchObject({ label: 'day from 2026-02-01', date: '2026-02-01' });
+  });
+
+  it('leaves a value that is no date as it is', () => {
+    const data = buildChartViewData([{ at: 'soon', v: 1 }], {
+      x_field: 'at', x_bucket: 'day', y_fields: [{ field: 'v', aggregation: 'sum', label: 'V' }],
+    }, LABELS)!;
+
+    expect(data.categories[0].label).toBe('soon');
+  });
+
+  it('knows the first day of every stretch', () => {
+    expect(stretchStart('2026-09-23', 'day')).toBe('2026-09-23');
+    expect(stretchStart('2026-09-23', 'week')).toBe('2026-09-21');
+    expect(stretchStart('2026-09-21', 'week')).toBe('2026-09-21');
+    expect(stretchStart('2026-09-20', 'week')).toBe('2026-09-14');
+    expect(stretchStart('2026-09-23', 'month')).toBe('2026-09-01');
+    expect(stretchStart('2026-09-23', 'quarter')).toBe('2026-07-01');
+    expect(stretchStart('2026-12-31', 'quarter')).toBe('2026-10-01');
+    expect(stretchStart('2026-09-23', 'year')).toBe('2026-01-01');
+  });
+
+  // regression: the server takes these two, and the chart broke on them.
+  it('knows the first day of a Hijri month and year', () => {
+    expect(stretchStart('2026-09-23', 'hijri_month')).toBe('2026-09-12');
+    expect(stretchStart('2026-09-12', 'hijri_month')).toBe('2026-09-12');
+    expect(stretchStart('2026-09-23', 'hijri_year')).toBe('2026-06-16');
+    expect(stretchStart('2026-06-16', 'hijri_year')).toBe('2026-06-16');
+    expect(stretchStart('2026-06-15', 'hijri_year')).toBe('2025-06-26');
+  });
+
+  it('writes a stored value in words, and puts stages in the order their builder gave them', () => {
+    const words: Record<string, string> = { won: 'Won', lost: 'Lost', open: 'Open' };
+    const data = buildChartViewData(ROWS, meta({}), {
+      ...LABELS, value: (_, value) => words[String(value)] ?? '', order: () => ['open', 'won', 'lost'],
+    })!;
+
+    expect(data.categories.map(c => c.label)).toEqual(['(empty)', 'Open', 'Won', 'Lost']);
+  });
+
+  it('gives an amount its currency only while every row is in the same one', () => {
+    const chart = (second: string) => buildChartViewData(
+      [{ m: 'a', v: 1, v_currency: 'SAR' }, { m: 'a', v: 2, v_currency: second }],
+      { x_field: 'm', y_fields: [{ field: 'v', aggregation: 'sum', label: 'V' }] }, LABELS)!.series[0].points[0]!.currency;
+
+    expect(chart('SAR')).toBe('SAR');
+    expect(chart('USD')).toBeNull();
   });
 
   it('uses a lookup column\'s display name when the row carries one', () => {

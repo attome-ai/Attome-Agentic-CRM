@@ -1,575 +1,287 @@
 import { Component, signal } from '@angular/core';
-import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { TestBed } from '@angular/core/testing';
+import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { By } from '@angular/platform-browser';
-import { HttpEventType } from '@angular/common/http';
-import { NEVER, of, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { CurrencyService, LangService } from '@attome/base';
-import { FieldInputComponent, fromLocalDateTimeInput, toLocalDateTimeInput } from './field-input.component';
-import { EntityService } from '@attome/xrm/core/entity/data';
-import { FileUploadService } from '../../../shared/field/file-upload.service';
+import { CurrencyService } from '@attome/base';
 import { ScanService } from '@attome/base/scan';
+import type { FieldSchema } from '@attome/xrm';
+import { EntityService } from '@attome/xrm/core/entity/data';
+import { NEVER, Subject, of, throwError } from 'rxjs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { pageProviders } from '../../../../../testing/page-providers';
+import { XRM_FIELD_POLICY, type FieldLockState, type FieldRuleMessage, type XrmFieldPolicy } from '../../../rules/field-policy';
+import { FileUploadService } from '../../../shared/field/file-upload.service';
+import { FieldSuggestionService } from '../field-suggestion.service';
 import { ReadTextService } from '../read-text.service';
-import {
-  XRM_FIELD_POLICY, type FieldLockState, type FieldRuleMessage, type XrmFieldPolicy,
-} from '../../../rules/field-policy';
-import { FieldSchema } from '@attome/xrm';
+import { FieldInputComponent } from './field-input.component';
 
-// `FieldInputComponent` injects `CurrencyService` unconditionally (every
-// field type, same as `FileUploadService`) — the real service needs
-// `ATTOME_CONFIG`/`HttpClient`, neither provided in these describe blocks, so
-// every TestBed configuration below mocks it instead.
-const MOCK_CURRENCY_SERVICE = {
-  currencies: signal([{ code: 'USD', decimals: 2, symbol: '$', name: 'US Dollar', is_base: true }]),
-  baseCurrency: signal('USD'),
-  info: (code?: string | null) => ({ code: code ?? 'USD', decimals: 2, symbol: '$', name: 'US Dollar' }),
+const CURRENCY = {
+  currencies: signal([{ code: 'SAR', decimals: 2, symbol: 'SAR', name: 'Saudi riyal', is_base: true }]),
+  baseCurrency: signal('SAR'),
+  info: (code?: string | null) => ({ code: code ?? 'SAR', decimals: 2, symbol: 'SAR', name: 'Saudi riyal' }),
   decimals: () => 2,
-  format: (n: number, code?: string | null) => `${n.toFixed(2)} ${code ?? 'USD'}`,
+  format: (n: number, code?: string | null) => `${n.toFixed(2)} ${code ?? 'SAR'}`,
 };
 
-const FILE_FIELD: FieldSchema = {
-  id: 'f1', entity_id: 'e1', name: 'resume', display_name: 'Resume',
-  field_type: 'file', options: null, sort_order: 0, is_required: false,
-};
-
-function textField(name: string, options: FieldSchema['options'] = null): FieldSchema {
-  return {
-    id: 'ft', entity_id: 'e1', name, display_name: name,
-    field_type: 'text', options, sort_order: 0, is_required: false,
-  };
+function field(name: string, field_type: FieldSchema['field_type'], more: Partial<FieldSchema> = {}): FieldSchema {
+  return { id: name, entity_id: 'e1', name, display_name: name, field_type, options: null, sort_order: 0, is_required: false, ...more };
 }
 
 @Component({
   standalone: true,
   imports: [ReactiveFormsModule, FieldInputComponent],
-  template: `
-    <form [formGroup]="form">
-      <attome-field-input [field]="field" />
-    </form>
-  `,
-})
-class TextHostComponent {
-  field!: FieldSchema;
-  form = new FormGroup({});
-}
-
-// C-29 (M01 §7) — `textType()` used to infer email/tel/url purely from the
-// field's *name*; it now prefers the field's own `TextOptions.text_type`
-// metadata (attome-field's additive `options` field, no new column) and falls
-// back to the exact same name heuristic only when that metadata is absent —
-// so a field created before this option existed keeps behaving exactly as
-// it did.
-describe('FieldInputComponent — text input type (metadata over name heuristic)', () => {
-  beforeEach(() => {
-    TestBed.configureTestingModule({
-      imports: [TextHostComponent],
-      providers: [
-        { provide: EntityService, useValue: {} },
-        // FieldInputComponent's constructor unconditionally injects
-        // FileUploadService regardless of field type — a mock here matches
-        // the file-field describe block above rather than letting the real
-        // service (and its own ApiService -> ATTOME_CONFIG dependency,
-        // unprovided in this describe block) construct.
-        { provide: FileUploadService, useValue: {} },
-        // B16-T14: the field input asks once whether the deployment can read text; no here.
-        { provide: ReadTextService, useValue: { available: () => of(false), read: () => NEVER } },
-        { provide: CurrencyService, useValue: MOCK_CURRENCY_SERVICE },
-        { provide: LangService, useValue: { translate: (key: string) => key, current: signal('en') } },
-      ],
-    });
-  });
-
-  function fieldInputFor(field: FieldSchema): FieldInputComponent {
-    const fixture = TestBed.createComponent(TextHostComponent);
-    fixture.componentInstance.field = field;
-    fixture.componentInstance.form.addControl(field.name, new FormControl(''));
-    fixture.detectChanges();
-    return fixture.debugElement.query(By.directive(FieldInputComponent))
-      .componentInstance as FieldInputComponent;
-  }
-
-  it('prefers explicit text_type metadata even when the field name would heuristically resolve differently', () => {
-    // 'phone' alone would resolve to 'tel' by name — text_type wins anyway.
-    const field = fieldInputFor(textField('phone', { text_type: 'email' }));
-    expect(field.textType()).toBe('email');
-  });
-
-  it('falls back to the name heuristic when no text_type is set (untouched deployment)', () => {
-    expect(fieldInputFor(textField('contact_email')).textType()).toBe('email');
-    expect(fieldInputFor(textField('phone')).textType()).toBe('tel');
-    expect(fieldInputFor(textField('website')).textType()).toBe('url');
-    expect(fieldInputFor(textField('description')).textType()).toBe('text');
-  });
-
-  it('ignores text_type on a non-text field type', () => {
-    const field = fieldInputFor({
-      id: 'fc', entity_id: 'e1', name: 'status', display_name: 'Status',
-      field_type: 'choice', options: { choices: ['a'], multi: false } as never,
-      sort_order: 0, is_required: false,
-    });
-    expect(field.textType()).toBe('text');
-  });
-
-  it('masks an encrypted text value until it is revealed (A2-T5)', () => {
-    const field = fieldInputFor(textField('national_id', { encryption: { mode: 'randomised' } } as never));
-    expect(field.encrypted()).toBe(true);
-    expect(field.textType()).toBe('password');
-    field.toggleReveal();
-    expect(field.textType()).toBe('text');
-    expect(fieldInputFor(textField('national_id')).encrypted()).toBe(false);
-  });
-});
-
-const SESSION_ID_36 = '00000000-0000-0000-0000-000000000000';
-
-@Component({
-  standalone: true,
-  imports: [ReactiveFormsModule, FieldInputComponent],
-  template: `
-    <form [formGroup]="form">
-      <attome-field-input [field]="field" [entityName]="entityName" [recordId]="recordId" />
-    </form>
-  `,
+  template: '<form [formGroup]="form"><attome-field-input [field]="field" [entityName]="entity" [recordId]="id" /></form>',
 })
 class HostComponent {
-  field = FILE_FIELD;
-  entityName: string | null = 'contact';
-  recordId: string | null = 'rec-1';
-  form = new FormGroup({ resume: new FormControl<string | null>(null) });
-}
-
-function makeFile(): File {
-  return new File(['hello'], 'cv.pdf', { type: 'application/pdf' });
-}
-
-interface MockFileUploadService {
-  createSession:   ReturnType<typeof vi.fn>;
-  putToStorage:    ReturnType<typeof vi.fn>;
-  finalize:        ReturnType<typeof vi.fn>;
-  getStatus:       ReturnType<typeof vi.fn>;
-  getDownloadUrl:  ReturnType<typeof vi.fn>;
-}
-
-describe('FieldInputComponent — file field (P-file-upload-pipeline, D-144)', () => {
-  let fileSvc: MockFileUploadService;
-
-  beforeEach(() => {
-    fileSvc = {
-      createSession:  vi.fn(),
-      putToStorage:   vi.fn(),
-      finalize:       vi.fn(),
-      getStatus:      vi.fn(),
-      getDownloadUrl: vi.fn(),
-    };
-    TestBed.configureTestingModule({
-      imports: [HostComponent],
-      providers: [
-        { provide: FileUploadService, useValue: fileSvc },
-        // B16-T14: the field input asks once whether the deployment can read text; no here.
-        { provide: ReadTextService, useValue: { available: () => of(false), read: () => NEVER } },
-        { provide: EntityService, useValue: {} },
-        { provide: CurrencyService, useValue: MOCK_CURRENCY_SERVICE },
-        { provide: LangService, useValue: { translate: (key: string) => key, current: signal('en') } },
-      ],
-    });
-  });
-
-  function createFixture(entityName: string | null = 'contact', recordId: string | null = 'rec-1') {
-    const fixture = TestBed.createComponent(HostComponent);
-    fixture.componentInstance.entityName = entityName;
-    fixture.componentInstance.recordId = recordId;
-    fixture.detectChanges();
-    const field = fixture.debugElement.query(By.directive(FieldInputComponent))
-      .componentInstance as FieldInputComponent;
-    return { fixture, field };
-  }
-
-  it('gates the upload control until the record has been saved (a session needs an existing record_id)', () => {
-    const { fixture } = createFixture(null, null);
-    expect(fixture.nativeElement.textContent).toContain('fieldInput.saveBeforeAttach');
-    expect(fixture.nativeElement.querySelector('input[type="file"]')).toBeNull();
-  });
-
-  it('runs create-session -> PUT -> finalize -> poll -> clean and writes final_key onto the control', async () => {
-    const finalKey = `contact/rec-1/resume/${SESSION_ID_36}-cv.pdf`;
-    const { fixture, field } = createFixture();
-    fileSvc.createSession.mockReturnValue(of({
-      session_id: SESSION_ID_36, upload_url: 'http://storage/x', expires_in_secs: 900,
-    }));
-    fileSvc.putToStorage.mockReturnValue(of({ type: HttpEventType.Response }));
-    fileSvc.finalize.mockReturnValue(of({ session_id: SESSION_ID_36, status: 'uploaded' }));
-    fileSvc.getStatus.mockReturnValue(of({
-      status: 'clean', reject_reason: null, actual_size_bytes: 5,
-      actual_content_type: 'application/pdf', final_key: finalKey,
-    }));
-
-    await field.onFileSelected([makeFile()] as unknown as FileList);
-
-    expect(fileSvc.createSession).toHaveBeenCalledWith(
-      'contact', 'rec-1', 'resume',
-      expect.objectContaining({ filename: 'cv.pdf', declared_size_bytes: 5 }),
-    );
-    expect(fileSvc.finalize).toHaveBeenCalledWith('contact', 'rec-1', 'resume', SESSION_ID_36);
-    expect(field.fileState()).toBe('idle');
-    expect(fixture.componentInstance.form.get('resume')!.value).toBe(finalKey);
-    expect(fixture.componentInstance.form.get('resume')!.dirty).toBe(true);
-  });
-
-  it('surfaces a rejection when finalize rejects the upload (declared size/type mismatch) without polling', async () => {
-    const { field } = createFixture();
-    fileSvc.createSession.mockReturnValue(of({
-      session_id: 's1', upload_url: 'http://storage/x', expires_in_secs: 900,
-    }));
-    fileSvc.putToStorage.mockReturnValue(of({ type: HttpEventType.Response }));
-    fileSvc.finalize.mockReturnValue(of({ session_id: 's1', status: 'rejected' }));
-
-    await field.onFileSelected([makeFile()] as unknown as FileList);
-
-    expect(field.fileState()).toBe('rejected');
-    expect(fileSvc.getStatus).not.toHaveBeenCalled();
-  });
-
-  it('surfaces the async scan job reject_reason once polling settles as rejected', async () => {
-    const { field } = createFixture();
-    fileSvc.createSession.mockReturnValue(of({
-      session_id: 's1', upload_url: 'http://storage/x', expires_in_secs: 900,
-    }));
-    fileSvc.putToStorage.mockReturnValue(of({ type: HttpEventType.Response }));
-    fileSvc.finalize.mockReturnValue(of({ session_id: 's1', status: 'uploaded' }));
-    fileSvc.getStatus.mockReturnValue(of({
-      status: 'rejected', reject_reason: 'rejected', actual_size_bytes: null,
-      actual_content_type: null, final_key: null,
-    }));
-
-    await field.onFileSelected([makeFile()] as unknown as FileList);
-
-    expect(field.fileState()).toBe('rejected');
-    expect(field.fileMessage()).toBe('rejected');
-  });
-
-  it('surfaces an error message when the storage PUT itself fails', async () => {
-    const { field } = createFixture();
-    fileSvc.createSession.mockReturnValue(of({
-      session_id: 's1', upload_url: 'http://storage/x', expires_in_secs: 900,
-    }));
-    fileSvc.putToStorage.mockImplementation(() => {
-      throw new Error('network down');
-    });
-
-    await field.onFileSelected([makeFile()] as unknown as FileList);
-
-    expect(field.fileState()).toBe('error');
-  });
-
-  it('does not offer a download for a locally-pending value not yet persisted on the record', () => {
-    const { fixture, field } = createFixture();
-    fixture.componentInstance.form.get('resume')!.setValue('contact/rec-1/resume/key');
-    fixture.detectChanges();
-
-    expect(field.canDownload()).toBe(false);
-    expect(fixture.nativeElement.textContent).toContain('fieldInput.saveToKeep');
-  });
-
-  it('offers a download for the value the record already had at load time', () => {
-    const fixture = TestBed.createComponent(HostComponent);
-    fixture.componentInstance.form.get('resume')!.setValue('contact/rec-1/resume/existing-key');
-    fixture.detectChanges(); // ngOnInit runs with this already-persisted value
-    const field = fixture.debugElement.query(By.directive(FieldInputComponent))
-      .componentInstance as FieldInputComponent;
-
-    expect(field.canDownload()).toBe(true);
-  });
-
-  it('resolves a presigned download URL and opens it in a new tab', () => {
-    const { fixture } = createFixture();
-    fixture.componentInstance.form.get('resume')!.setValue('contact/rec-1/resume/existing-key');
-    fixture.detectChanges();
-    const field = fixture.debugElement.query(By.directive(FieldInputComponent))
-      .componentInstance as FieldInputComponent;
-    // Re-init so fileInitialValue matches the value set above (ngOnInit already
-    // ran against the original null value in createFixture's own detectChanges).
-    field.ngOnInit();
-    fileSvc.getDownloadUrl.mockReturnValue(of({ download_url: 'http://storage/dl', expires_in_secs: 900 }));
-    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
-
-    field.downloadFile();
-
-    expect(fileSvc.getDownloadUrl).toHaveBeenCalledWith('contact', 'rec-1', 'resume');
-    expect(openSpy).toHaveBeenCalledWith('http://storage/dl', '_blank', 'noopener');
-  });
-
-  it('clears a file value and marks the control dirty', () => {
-    const { fixture, field } = createFixture();
-    fixture.componentInstance.form.get('resume')!.setValue('contact/rec-1/resume/key');
-
-    field.clearFile();
-
-    expect(fixture.componentInstance.form.get('resume')!.value).toBeNull();
-    expect(fixture.componentInstance.form.get('resume')!.dirty).toBe(true);
-    expect(field.fileState()).toBe('idle');
-  });
-});
-
-// U9 (D-604, D-605) — formula (read-only), rich text (editor), image (picker).
-describe('FieldInputComponent — U9 field types', () => {
-  beforeEach(() => {
-    TestBed.configureTestingModule({
-      imports: [TextHostComponent],
-      providers: [
-        { provide: EntityService, useValue: {} },
-        { provide: FileUploadService, useValue: { getDownloadUrl: vi.fn(() => of({ download_url: 'u' })) } },
-        // B16-T14: the field input asks once whether the deployment can read text; no here.
-        { provide: ReadTextService, useValue: { available: () => of(false), read: () => NEVER } },
-        { provide: CurrencyService, useValue: MOCK_CURRENCY_SERVICE },
-        { provide: LangService, useValue: { translate: (key: string) => key, current: signal('en') } },
-      ],
-    });
-  });
-
-  function render(field: FieldSchema, control: FormControl) {
-    const fixture = TestBed.createComponent(TextHostComponent);
-    fixture.componentInstance.field = field;
-    fixture.componentInstance.form.addControl(field.name, control);
-    fixture.detectChanges();
-    return fixture;
-  }
-
-  function field(name: string, fieldType: FieldSchema['field_type'], options: FieldSchema['options'] = null): FieldSchema {
-    return {
-      id: name, entity_id: 'e1', name, display_name: name,
-      field_type: fieldType, options, sort_order: 0, is_required: false,
-    };
-  }
-
-  it('shows a formula read-only, formatted for its result type, with its expression', () => {
-    const control = new FormControl({ value: 1234.5 as unknown, disabled: true });
-    const fixture = render(
-      field('total', 'formula', { expression: 'quantity * unit_price', result_type: 'number' }),
-      control,
-    );
-    const el = fixture.nativeElement as HTMLElement;
-    const output = el.querySelector('output.formula-value') as HTMLOutputElement;
-    expect(output.textContent?.trim()).toBe((1234.5).toLocaleString());
-    expect(el.querySelector('input')).toBeNull();
-    expect(el.textContent).toContain('fieldInput.formulaHint');
-
-    control.setValue(null);
-    fixture.detectChanges();
-    expect(output.textContent?.trim()).toBe('fieldInput.formulaEmpty');
-  });
-
-  it('edits rich text with the allow-listed editor', () => {
-    const fixture = render(field('notes', 'rich_text'), new FormControl('<p>x</p>'));
-    const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('xrm-rich-text-editor')).not.toBeNull();
-    expect(el.querySelector('.rte-surface')?.innerHTML).toBe('<p>x</p>');
-  });
-
-  it('uploads an image with the image picker', () => {
-    const fixture = render(field('photo', 'image'), new FormControl(null));
-    expect((fixture.nativeElement as HTMLElement).querySelector('xrm-image-upload')).not.toBeNull();
-  });
-});
-
-// D-789 section 5 — `attome-field-input` honours the business-rule policy the
-// enclosing `<xrm-base-form>` provides through `XRM_FIELD_POLICY`.
-@Component({
-  standalone: true,
-  imports: [ReactiveFormsModule, FieldInputComponent],
-  template: `
-    <form [formGroup]="form">
-      <attome-field-input [field]="field" />
-    </form>
-  `,
-})
-class PolicyHostComponent {
   field!: FieldSchema;
-  form = new FormGroup({ amount: new FormControl<unknown>(5) });
+  entity: string | null = 'contact';
+  id: string | null = 'rec-1';
+  form = new FormGroup<Record<string, FormControl>>({});
 }
 
-describe('FieldInputComponent — business-rule policy (D-789)', () => {
-  const lockSig = signal<FieldLockState | null>(null);
-  const messagesSig = signal<readonly FieldRuleMessage[]>([]);
-  const serverErrorSig = signal<string | null>(null);
-  const requiredLockedSig = signal(false);
-  const policy: XrmFieldPolicy = {
-    lock: () => lockSig(),
-    ruleErrors: () => messagesSig(),
-    serverError: () => serverErrorSig(),
-    requiredLocked: () => requiredLockedSig(),
-    value: () => 5,
-  };
+// What the enclosing record form says about the field.
+const lock = signal<FieldLockState | null>(null);
+const messages = signal<readonly FieldRuleMessage[]>([]);
+const refused = signal<string | null>(null);
+const requiredLocked = signal(false);
+const record = signal<Record<string, unknown>>({});
+const policy: XrmFieldPolicy = {
+  lock: () => lock(),
+  ruleErrors: () => messages(),
+  serverError: () => refused(),
+  requiredLocked: () => requiredLocked(),
+  value: name => record()[name],
+  record: () => record(),
+};
 
-  beforeEach(() => {
-    lockSig.set(null);
-    messagesSig.set([]);
-    serverErrorSig.set(null);
-    requiredLockedSig.set(false);
-    TestBed.configureTestingModule({
-      imports: [PolicyHostComponent],
-      providers: [
-        { provide: EntityService, useValue: {} },
-        { provide: FileUploadService, useValue: {} },
-        // B16-T14: the field input asks once whether the deployment can read text; no here.
-        { provide: ReadTextService, useValue: { available: () => of(false), read: () => NEVER } },
-        { provide: CurrencyService, useValue: MOCK_CURRENCY_SERVICE },
-        { provide: LangService, useValue: { translate: (key: string) => key, current: signal('en') } },
-        { provide: XRM_FIELD_POLICY, useValue: policy },
-      ],
-    });
+const suggest = vi.fn();
+const available = vi.fn();
+const read = vi.fn();
+
+beforeEach(() => {
+  lock.set(null);
+  messages.set([]);
+  refused.set(null);
+  requiredLocked.set(false);
+  record.set({});
+  suggest.mockReset();
+  available.mockReset().mockReturnValue(of(true));
+  read.mockReset();
+  TestBed.configureTestingModule({
+    providers: [
+      ...pageProviders({ get: vi.fn((path: string) => of(path === '/api/v1/sidebar' ? [] : { items: [] })), post: vi.fn() }),
+      { provide: EntityService, useValue: { fieldHistory: () => of({ items: [] }) } },
+      { provide: FileUploadService, useValue: { getDownloadUrl: () => NEVER, listVersions: () => NEVER } },
+      { provide: FieldSuggestionService, useValue: { suggest } },
+      { provide: ReadTextService, useValue: { available, read } },
+      { provide: ScanService, useValue: { startCamera: () => NEVER, stop: () => undefined } },
+      { provide: CurrencyService, useValue: CURRENCY },
+      { provide: XRM_FIELD_POLICY, useValue: policy },
+    ],
+  });
+});
+
+function draw(schema: FieldSchema, value: unknown = null, others: Record<string, unknown> = {}, id: string | null = 'rec-1') {
+  const fixture = TestBed.createComponent(HostComponent);
+  const host = fixture.componentInstance;
+  host.field = schema;
+  host.id = id;
+  record.set({ [schema.name]: value, ...others });
+  for (const [name, held] of Object.entries(record())) host.form.addControl(name, new FormControl(held));
+  fixture.detectChanges();
+  const input = fixture.debugElement.query(By.directive(FieldInputComponent)).componentInstance as FieldInputComponent;
+  const el = fixture.nativeElement as HTMLElement;
+  const part = <T extends HTMLElement = HTMLElement>(testId: string) => el.querySelector<T>(`[data-testid="${testId}"]`);
+  return { fixture, input, el, part, form: host.form };
+}
+
+describe('a text field', () => {
+  const kind = (schema: FieldSchema) => draw(schema).input.textType();
+
+  it('is an email, phone or web address when its settings, or else its name, say so', () => {
+    expect(kind(field('phone', 'text', { options: { text_type: 'email' } as never }))).toBe('email');
+    expect(kind(field('contact_email', 'text'))).toBe('email');
+    expect(kind(field('phone', 'text'))).toBe('tel');
+    expect(kind(field('website', 'text'))).toBe('url');
+    expect(kind(field('title', 'text'))).toBe('text');
   });
 
-  function render() {
-    const fixture = TestBed.createComponent(PolicyHostComponent);
-    fixture.componentInstance.field = {
-      id: 'a', entity_id: 'e1', name: 'amount', display_name: 'Amount',
-      field_type: 'number', options: null, sort_order: 0, is_required: true,
-    };
-    fixture.detectChanges();
-    return fixture;
-  }
+  // regression: a description of 4,000 characters had a box of one line.
+  it('has several lines when it holds a long text', () => {
+    expect(draw(field('notes', 'text', { max_length: 4000 })).el.querySelector('textarea')?.maxLength).toBe(4000);
+    expect(draw(field('title', 'text', { max_length: 200 })).el.querySelector('textarea')).toBeNull();
+  });
 
-  it('renders the ordinary input when no rule applies', () => {
-    const el = render().nativeElement as HTMLElement;
+  it('keeps an encrypted value covered until it is asked for', () => {
+    const { input } = draw(field('national_id', 'text', { options: { encryption: { mode: 'randomised' } } as never }));
+    expect(input.textType()).toBe('password');
+    input.toggleReveal();
+    expect(input.textType()).toBe('text');
+  });
+});
+
+describe('the other fields', () => {
+  it('show a calculated value to read, never a box', () => {
+    const { el } = draw(field('total', 'formula', { options: { expression: 'quantity * unit_price', result_type: 'number' } as never }), 1234.5);
+    expect(el.querySelector('.xf-value')?.textContent).toContain('1,234.5');
+    expect(el.querySelector('input')).toBeNull();
+    // regression: the formula itself stood under the field.
+    expect(el.textContent).toContain('fieldInput.formulaHint');
+    expect(el.textContent).not.toContain('unit_price');
+  });
+
+  it('take an amount with its currency', () => {
+    const { el, form } = draw(field('budget', 'currency'), 25000);
+    const box = el.querySelector<HTMLInputElement>('.money-field input');
+    expect(box?.value).toBe('25,000.00');
+    expect(el.querySelector('.money-field')?.textContent).toContain('SAR');
+    if (!box) return;
+    box.dispatchEvent(new Event('focus'));
+    box.value = '1,500.5';
+    box.dispatchEvent(new Event('input'));
+    expect(form.value['budget']).toBe(1500.5);
+  });
+
+  it('look a long list of choices through, and show a short one', () => {
+    const choices = (n: number) => ({ options: { choices: Array.from({ length: n }, (_, i) => `c${i}`), multi: false } as never });
+    expect(draw(field('kind', 'choice', choices(4))).el.querySelectorAll('select option')).toHaveLength(5);
+    expect(draw(field('country', 'choice', choices(40))).el.querySelector('base-combo')).not.toBeNull();
+  });
+
+  it('find a linked record by its name and lead to it', () => {
+    const id = '01990000-0000-7000-8000-000000000001';
+    const { el } = draw(field('account_ref', 'lookup', { options: { target_entity_name: 'account' } as never }), id);
+    expect(el.querySelector('xrm-record-picker')).not.toBeNull();
+    expect(el.querySelector('a.icon-btn')?.getAttribute('href')).toBe(`/xrm/entity/account/form?id=${id}`);
+  });
+
+  it('find what a record is about in one box, and set both of its fields', () => {
+    const { input, el, form } = draw(
+      field('regarding_id', 'text', { options: { polymorphic: { pair: 'regarding_entity', targets: ['account'] } } as never }), null, { regarding_entity: null });
+    expect(el.querySelector('xrm-any-record-picker')).not.toBeNull();
+    input.onPolyPicked({ entity: 'account', id: 'a1' });
+    expect(form.value).toEqual({ regarding_id: 'a1', regarding_entity: 'account' });
+    expect(form.dirty).toBe(true);
+  });
+
+  it('have their own control for a formatted text, a picture and a file', () => {
+    expect(draw(field('body', 'rich_text'), '<p>x</p>').el.querySelector('.rte-surface')?.innerHTML).toBe('<p>x</p>');
+    expect(draw(field('photo', 'image')).el.querySelector('xrm-image-upload')).not.toBeNull();
+    expect(draw(field('resume', 'file')).el.querySelector('xrm-attachment')).not.toBeNull();
+  });
+});
+
+describe('a field this person may not change', () => {
+  it('keeps its box when nothing locks it, and is gone when a rule hides it', () => {
+    expect(draw(field('amount', 'number'), 5).el.querySelector('input[type="number"]')).not.toBeNull();
+    lock.set({ effect: 'hidden', ruleName: 'Closed deals' });
+    const { el } = draw(field('amount', 'number'), 5);
+    expect(el.querySelector('.xf-field')).toBeNull();
+    expect(el.querySelector<HTMLElement>('attome-field-input')?.style.display).toBe('none');
+  });
+
+  it('shows its value as text and names the rule that locks it', () => {
+    lock.set({ effect: 'disabled', ruleName: 'Closed deals' });
+    const { el, fixture } = draw(field('amount', 'number'), 5000);
+    expect(el.querySelector('input')).toBeNull();
+    expect(el.querySelector('.xf-value')?.textContent?.trim()).toBe('5,000');
+    expect(el.querySelector('.xf-value')?.getAttribute('aria-describedby')).toBe('amount-lock');
+    expect(el.querySelector('#amount-lock')?.textContent).toContain('fieldPolicy.lockedBy Closed deals');
+    lock.set(null);
+    fixture.detectChanges();
     expect(el.querySelector('input[type="number"]')).not.toBeNull();
+  });
+
+  // regression: a field the server fills, or that a role may only read, looked like one to type in.
+  it('says it can only be viewed when that is about the person, and says nothing when the whole record is so', () => {
+    lock.set({ effect: 'disabled', ruleName: null });
+    expect(draw(field('amount', 'number'), 5).el.querySelector('#amount-lock')?.textContent).toContain('fieldPolicy.viewOnly');
+    lock.set({ effect: 'disabled', ruleName: null, whole: true });
+    const { el } = draw(field('amount', 'number'), 5);
+    expect(el.querySelector('.xf-value')?.textContent?.trim()).toBe('5');
     expect(el.querySelector('.xf-lock-note')).toBeNull();
   });
 
-  it('renders nothing for a hidden field', () => {
-    lockSig.set({ effect: 'hidden', ruleName: 'Closed deals' });
-    const fixture = render();
-    const host = (fixture.nativeElement as HTMLElement).querySelector('attome-field-input') as HTMLElement;
-    expect(host.querySelector('.xf-field')).toBeNull();
-    expect(host.style.display).toBe('none');
-  });
-
-  it('renders a disabled field read-only with a lock naming the rule', () => {
-    lockSig.set({ effect: 'disabled', ruleName: 'Closed deals' });
-    const el = render().nativeElement as HTMLElement;
-    expect(el.querySelector('input[type="number"]')).toBeNull();
-    const out = el.querySelector('output.xf-locked-value') as HTMLOutputElement;
-    expect(out.textContent?.trim()).toBe((5).toLocaleString());
-    expect(out.getAttribute('aria-describedby')).toBe('amount-lock');
-    expect(el.querySelector('#amount-lock')?.textContent).toContain('fieldPolicy.lockedBy');
-  });
-
-  it('follows the policy live: unlocking brings the input back', () => {
-    lockSig.set({ effect: 'disabled', ruleName: 'R' });
-    const fixture = render();
-    lockSig.set(null);
-    fixture.detectChanges();
-    expect((fixture.nativeElement as HTMLElement).querySelector('input[type="number"]')).not.toBeNull();
-  });
-
-  it('shows rule messages, a save refusal, and required-but-locked', () => {
-    messagesSig.set([{ message: 'Too large', severity: 'error', ruleName: 'R' }]);
-    serverErrorSig.set("'amount' is locked by the rule 'R' and cannot be changed");
-    lockSig.set({ effect: 'disabled', ruleName: 'R' });
-    requiredLockedSig.set(true);
-    const el = render().nativeElement as HTMLElement;
+  it('shows what the rules and the server say about it', () => {
+    lock.set({ effect: 'disabled', ruleName: 'R' });
+    messages.set([{ message: 'Too large', severity: 'error', ruleName: 'R' }]);
+    refused.set('This amount is locked.');
+    requiredLocked.set(true);
+    const { el, part } = draw(field('amount', 'number', { is_required: true }));
     expect(el.querySelector('.xf-rule-message')?.textContent).toContain('Too large');
-    expect(el.querySelector('[data-testid="field-server-error"]')?.textContent).toContain('locked by the rule');
+    expect(part('field-server-error')?.textContent).toContain('This amount is locked.');
     expect(el.textContent).toContain('fieldPolicy.requiredLocked');
   });
 });
 
-describe('date_time input values (Y2-T1)', () => {
-  it('shows a stored moment in the viewer zone and stores it back as the same instant', () => {
-    const stored = '2026-10-25T08:30:00.000Z';
-    const shown = toLocalDateTimeInput(stored);
-    expect(shown).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
-    expect(fromLocalDateTimeInput(shown)).toBe(stored);
+// regression: a field with instructions for the assistant had no way to ask it.
+describe('a suggestion from the assistant', () => {
+  const summary = field('summary', 'text', { options: { ai: { prompt: 'Sum up the deal', mode: 'on_demand' } } as never });
+
+  it('is put in the field, unsaved, with a note to check it', () => {
+    const answer = new Subject<string | null>();
+    suggest.mockReturnValue(answer);
+    const { part, form, fixture } = draw(summary, 'old');
+    part<HTMLButtonElement>('field-suggest')?.click();
+    expect(suggest).toHaveBeenCalledWith('contact', 'rec-1', 'summary');
+    answer.next('A two-year cleaning contract.');
+    fixture.detectChanges();
+    expect(form.value['summary']).toBe('A two-year cleaning contract.');
+    expect(form.dirty).toBe(true);
+    expect(part('field-suggest-note')?.textContent).toContain('fieldInput.suggested');
   });
 
-  it('treats empty and unparseable values safely', () => {
-    expect(toLocalDateTimeInput(null)).toBe('');
-    expect(toLocalDateTimeInput('not a date')).toBe('');
-    expect(fromLocalDateTimeInput('')).toBeNull();
-    expect(fromLocalDateTimeInput('nope')).toBeUndefined();
+  it('leaves the field alone when there is none, and is not offered before the record exists', () => {
+    suggest.mockReturnValue(of(null));
+    const { part, form, fixture } = draw(summary, 'old');
+    part<HTMLButtonElement>('field-suggest')?.click();
+    fixture.detectChanges();
+    expect(form.value['summary']).toBe('old');
+    expect(part('field-suggest-note')?.textContent).toContain('fieldInput.suggestNothing');
+    expect(draw(summary, 'old', {}, null).part('field-suggest')).toBeNull();
   });
 });
 
-// B16-T14 — when there is no code, the scan panel can read the text in view:
-// the frame goes to the deployment's vision model only when "Read text" is
-// pressed, and the button shows only where reading text is on.
-@Component({
-  standalone: true,
-  imports: [ReactiveFormsModule, FieldInputComponent],
-  template: `
-    <form [formGroup]="form">
-      <attome-field-input [field]="field" />
-    </form>
-  `,
-})
-class ReadTextHostComponent {
-  field: FieldSchema = textField('label', { scan: { enabled: true } } as FieldSchema['options']);
-  form = new FormGroup({ label: new FormControl<unknown>('') });
-}
-
-describe('FieldInputComponent — read text (B16-T14)', () => {
-  let available: ReturnType<typeof vi.fn>;
-  let read: ReturnType<typeof vi.fn>;
-
+// B16-T14: when there is no code to scan, the panel can read the text in view.
+describe('reading a text with the camera', () => {
   beforeEach(() => {
-    available = vi.fn(() => of(true));
-    read = vi.fn(() => of({ text: '  INV-2026-0042  ', model: 'qwen2.5-vl' }));
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
-      { drawImage: () => undefined } as unknown as CanvasRenderingContext2D,
-    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: () => undefined } as unknown as CanvasRenderingContext2D);
     vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/jpeg;base64,QUJD');
-    TestBed.configureTestingModule({
-      imports: [ReadTextHostComponent],
-      providers: [
-        { provide: EntityService, useValue: {} },
-        { provide: FileUploadService, useValue: {} },
-        { provide: CurrencyService, useValue: MOCK_CURRENCY_SERVICE },
-        { provide: LangService, useValue: { translate: (key: string) => key, current: signal('en') } },
-        { provide: ScanService, useValue: { startCamera: () => NEVER, stop: () => undefined } },
-        { provide: ReadTextService, useValue: { available, read } },
-      ],
-    });
   });
 
   async function openPanel() {
-    const fixture = TestBed.createComponent(ReadTextHostComponent);
-    fixture.detectChanges();
-    const input = fixture.debugElement.query(By.directive(FieldInputComponent)).componentInstance as FieldInputComponent;
-    input.openScan();
-    fixture.detectChanges();
+    const drawn = draw(field('label', 'text', { options: { scan: { enabled: true } } as never }), '');
+    drawn.part<HTMLButtonElement>('scan-button')?.click();
+    drawn.fixture.detectChanges();
     await Promise.resolve();
-    fixture.detectChanges();
-    const video = (fixture.nativeElement as HTMLElement).querySelector('video') as HTMLVideoElement;
-    Object.defineProperty(video, 'videoWidth', { value: 1280 });
-    Object.defineProperty(video, 'videoHeight', { value: 720 });
-    return { fixture, input };
+    drawn.fixture.detectChanges();
+    const video = drawn.el.querySelector('video');
+    if (video) Object.defineProperties(video, { videoWidth: { value: 1280 }, videoHeight: { value: 720 } });
+    return drawn;
   }
 
-  it('sends the frame only when asked, and the text fills the field', async () => {
-    const { fixture } = await openPanel();
+  it('sends the picture only when asked, and fills the field with the text', async () => {
+    read.mockReturnValue(of({ text: '  INV-2026-0042  ', model: 'm' }));
+    const { fixture, part, form } = await openPanel();
     expect(read).not.toHaveBeenCalled();
-    const button = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="read-text"]') as HTMLButtonElement;
-    expect(button).not.toBeNull();
-    button.click();
+    part<HTMLButtonElement>('read-text')?.click();
     fixture.detectChanges();
     expect(read).toHaveBeenCalledWith('QUJD', 'image/jpeg');
-    expect(fixture.componentInstance.form.value.label).toBe('INV-2026-0042');
-    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="scan-panel"]')).toBeNull();
+    expect(form.value['label']).toBe('INV-2026-0042');
+    expect(part('scan-panel')).toBeNull();
   });
 
-  it('hides the button where reading text is off', async () => {
+  it('is not offered where reading text is off', async () => {
     available.mockReturnValue(of(false));
-    const { fixture } = await openPanel();
-    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="read-text"]')).toBeNull();
+    expect((await openPanel()).part('read-text')).toBeNull();
   });
 
-  it('says so when the text cannot be read, and leaves the field alone', async () => {
+  it('says so when it fails, and leaves the field alone', async () => {
     read.mockReturnValue(throwError(() => ({ status: 503 })));
-    const { fixture } = await openPanel();
-    ((fixture.nativeElement as HTMLElement).querySelector('[data-testid="read-text"]') as HTMLButtonElement).click();
+    const { fixture, part, form } = await openPanel();
+    part<HTMLButtonElement>('read-text')?.click();
     fixture.detectChanges();
-    expect(fixture.componentInstance.form.value.label).toBe('');
-    const error = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="scan-error"]');
-    expect(error?.textContent).toContain('fieldInput.scan.readTextFailed');
+    expect(form.value['label']).toBe('');
+    expect(part('scan-error')?.textContent).toContain('fieldInput.scan.readTextFailed');
   });
 });

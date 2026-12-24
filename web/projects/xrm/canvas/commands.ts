@@ -67,19 +67,45 @@ function removeAt(doc: Json, path: string): Json {
   return old;
 }
 
-/** `doc` after `command`, leaving `doc` as it was. Throws on a path that does not apply. Pure. */
+/** `doc` with a copy of everything on the way to `path`, and nothing else copied. */
+function openedTo(doc: Json, path: string): Json {
+  const copy = (value: Json): Container => {
+    if (!value || typeof value !== 'object') throw new Error(`no such path: ${path}`);
+    return Array.isArray(value) ? [...value as Json[]] : { ...value };
+  };
+  const next = copy(doc);
+  let at = next;
+  for (const key of segments(path).slice(0, -1)) {
+    const inner = copy(Array.isArray(at) ? at[Number(key)] : at[key]);
+    if (Array.isArray(at)) at[Number(key)] = inner;
+    else at[key] = inner;
+    at = inner;
+  }
+  return next;
+}
+
+/**
+ * `doc` after `command`, leaving `doc` as it was. What the command does not
+ * touch stays the same object, so a designer draws only what changed. Throws
+ * on a path that does not apply. Pure.
+ */
 export function applyCommand<T>(doc: T, command: EditCommand): T {
-  const next = structuredClone(doc) as Json;
+  if (command.op === 'move') {
+    const without = openedTo(doc, command.from);
+    const moved = removeAt(without, command.from);
+    const next = openedTo(without, command.to);
+    addAt(next, command.to, moved);
+    return next as T;
+  }
+  const next = openedTo(doc, command.path);
   switch (command.op) {
     case 'add': addAt(next, command.path, structuredClone(command.value)); break;
+    case 'remove': removeAt(next, command.path); break;
     case 'set': {
       const { parent, key } = parentOf(next, command.path);
       if (Array.isArray(parent)) parent[Number(key)] = structuredClone(command.value);
       else parent[key] = structuredClone(command.value);
-      break;
     }
-    case 'remove': removeAt(next, command.path); break;
-    case 'move': addAt(next, command.to, removeAt(next, command.from)); break;
   }
   return next as T;
 }

@@ -157,7 +157,7 @@ async fn alert_significant_drop(
     let body = format!(
         "Acceptance rate for action '{}' using model '{}' (prompt {}) dropped from {:.0}% to \
          {:.0}% over the last {PERIOD_DAYS} days (n={} decided vs n={} decided in the prior \
-         period). Review at /admin/ai/compliance-report.",
+         period).",
         group.action_id,
         group.model_id,
         group.prompt_version,
@@ -178,7 +178,7 @@ async fn alert_significant_drop(
             subject: Some(subject.clone()),
             body_html: None,
             body_text: Some(body.clone()),
-            route: Some("/admin/ai/compliance-report".to_string()),
+            route: Some("/xrm/ai/governance".to_string()),
             variables: HashMap::new(),
             priority: "high".to_string(),
             escalate_after_minutes: None,

@@ -4,6 +4,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { LangService, LocalNumberPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import {
   DataCatalogService, type CatalogAssetSearch, type CatalogAssetSummary, type CatalogFacet,
@@ -25,7 +26,7 @@ export type FacetGroup = (typeof FACET_GROUPS)[number];
   selector: 'xrm-catalog-search',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, LocalNumberPipe, TranslatePipe, AssetPageComponent],
+  imports: [AssetPageComponent, FormsModule, LocalNumberPipe, MessageComponent, TranslatePipe],
   styleUrls: ['./catalog-assets.css'],
   template: `
     <form class="gov-filters" role="search" (ngSubmit)="search()">
@@ -33,7 +34,7 @@ export type FacetGroup = (typeof FACET_GROUPS)[number];
       <input id="ca-q" name="q" class="mono-input" type="search"
              [placeholder]="'governance.catalog.assets.searchPlaceholder' | translate"
              [ngModel]="query()" (ngModelChange)="query.set($event)" data-testid="asset-q" />
-      <button type="submit" class="btn-ghost" [disabled]="loading()">
+      <button type="submit" class="btn" [disabled]="loading()">
         <i class="las la-search" aria-hidden="true"></i> {{ 'governance.catalog.searchButton' | translate }}
       </button>
     </form>
@@ -67,11 +68,11 @@ export type FacetGroup = (typeof FACET_GROUPS)[number];
           <span class="count">{{ total() | localNumber }}</span>
         </h3>
         @if (loading()) {
-          <p class="state-msg">{{ 'governance.common.loading' | translate }}</p>
+          <base-message kind="loading" [rows]="2" />
         } @else if (error()) {
-          <p class="error-msg" role="alert">{{ error() }}</p>
+          <base-message kind="error" [text]="error()" (retry)="load()" />
         } @else if (items().length === 0) {
-          <div class="empty-state"><p>{{ 'governance.catalog.assets.none' | translate }}</p></div>
+          <base-message kind="empty" [heading]="'governance.catalog.assets.none' | translate" />
         } @else {
           <ul>
             @for (a of items(); track a.id) {
@@ -89,11 +90,11 @@ export type FacetGroup = (typeof FACET_GROUPS)[number];
           </ul>
           @if (pages() > 1) {
             <nav class="gov-pager" [attr.aria-label]="'governance.common.pagination' | translate">
-              <button type="button" class="btn-ghost" (click)="goToPage(page() - 1)" [disabled]="page() <= 1">
+              <button type="button" class="btn" (click)="goToPage(page() - 1)" [disabled]="page() <= 1">
                 {{ 'governance.common.previous' | translate }}
               </button>
               <span>{{ 'governance.common.pageOf' | translate: { page: page(), pages: pages() } }}</span>
-              <button type="button" class="btn-ghost" (click)="goToPage(page() + 1)" [disabled]="page() >= pages()">
+              <button type="button" class="btn" (click)="goToPage(page() + 1)" [disabled]="page() >= pages()">
                 {{ 'governance.common.next' | translate }}
               </button>
             </nav>
@@ -174,7 +175,7 @@ export class CatalogSearchComponent implements OnInit {
     this.load();
   }
 
-  private load(): void {
+  load(): void {
     this.loading.set(true);
     this.error.set(null);
     const chosen = this.chosen();

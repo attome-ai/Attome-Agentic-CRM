@@ -1,0 +1,115 @@
+<section class="page-stack">
+  <base-page-header [heading]="'dependencies.title' | translate" [lead]="'dependencies.lead' | translate">
+    @if (all()?.length) {
+      <button type="button" class="btn" data-testid="dependency-add" [disabled]="isNew()" (click)="pick('new')"><i class="las la-plus" aria-hidden="true"></i>{{ 'dependencies.add' | translate }}</button>
+    }
+  </base-page-header>
+  @if (done()) { <p class="notice" data-tone="good" role="status"><i class="las la-check-circle" aria-hidden="true"></i>{{ 'dependencies.saved' | translate }}</p> }
+
+  @if (error(); as message) {
+    <base-message kind="error" [text]="message" (retry)="load()" />
+  } @else if (!all()) {
+    <base-message kind="loading" [rows]="6" />
+  } @else if (!all()!.length && !isNew()) {
+    <div class="card">
+      <base-message kind="empty" icon="las la-stream" [heading]="'dependencies.none' | translate" [text]="'dependencies.noneText' | translate">
+        <button type="button" class="btn-primary" data-testid="dependency-add" (click)="pick('new')"><i class="las la-plus" aria-hidden="true"></i>{{ 'dependencies.add' | translate }}</button>
+      </base-message>
+    </div>
+  } @else {
+    <div [class.with-list]="all()!.length > 0">
+      @if (all()!.length) { <xrm-definition-list [items]="choices()" [chosen]="wanted()" [label]="'dependencies.title' | translate" (picked)="pick($event)" /> }
+      @if (readError(); as message) {
+        <base-message kind="error" [text]="message" (retry)="read()" />
+      } @else if (reading()) {
+        <base-message kind="loading" [rows]="6" />
+      } @else if (wanted()) {
+        <form class="card field-stack" data-testid="dependency-editor" (submit)="$event.preventDefault(); save()">
+          <div class="section-header">
+            <h2>{{ isNew() ? ('dependencies.newTitle' | translate) : nameOf(name()) }}</h2>
+            @if (draft()) { <base-status state="draft" [label]="'optionSets.draft' | translate" /> }
+          </div>
+          @if (problem(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
+          @if (isNew()) {
+            <div class="form-row-3">
+              <div class="field"><label for="dp-type">{{ 'dependencies.type' | translate }}</label>
+                <xrm-type-picker inputId="dp-type" required [value]="entity()" testId="dependency-type" (valueChange)="pickType($event ?? '')" /></div>
+              <label class="field"><span>{{ 'dependencies.controlling' | translate }}</span>
+                <select required data-testid="dependency-controlling" [disabled]="!fields().length" (change)="pickControlling($any($event.target).value)">
+                  <option value="" [selected]="!controlling()"></option>
+                  @for (field of fields(); track field.name) { <option [value]="field.name" [selected]="field.name === controlling()" [disabled]="field.name === dependent()">{{ field.display_name }}</option> }
+                </select></label>
+              <label class="field"><span>{{ 'dependencies.dependent' | translate }}</span>
+                <select required data-testid="dependency-dependent" [disabled]="!fields().length" (change)="pickDependent($any($event.target).value)">
+                  <option value="" [selected]="!dependent()"></option>
+                  @for (field of fields(); track field.name) { <option [value]="field.name" [selected]="field.name === dependent()" [disabled]="field.name === controlling()">{{ field.display_name }}</option> }
+                </select></label>
+            </div>
+            @if (tooFew()) { <p class="notice" data-tone="info"><i class="las la-info-circle" aria-hidden="true"></i>{{ 'dependencies.tooFew' | translate }}</p> }
+            @if (controlling() && dependent()) {
+              <label class="field"><span>{{ 'dependencies.name' | translate }}</span>
+                <input type="text" dir="auto" required maxlength="100" autocomplete="off" data-testid="dependency-name" [value]="name()" (input)="rename($any($event.target).value)" /></label>
+            }
+          } @else {
+            <dl class="facts">
+              <dt>{{ 'dependencies.type' | translate }}</dt><dd>{{ entity() | entityName }}</dd>
+              <dt>{{ 'dependencies.controlling' | translate }}</dt><dd>{{ fieldName(controlling()) }}</dd>
+              <dt>{{ 'dependencies.dependent' | translate }}</dt><dd>{{ fieldName(dependent()) }}</dd>
+            </dl>
+          }
+
+          @if (rows().length) {
+            <div class="table-wrap">
+              <table data-testid="dependency-rows">
+                <thead><tr>
+                  <th scope="col">{{ fieldName(controlling()) }}</th>
+                  <th scope="col">{{ 'dependencies.allowed' | translate: { field: fieldName(dependent()) } }}</th>
+                  <th scope="col"><span class="sr-only">{{ 'ui.actions' | translate }}</span></th>
+                </tr></thead>
+                <tbody>
+                  @for (row of rows(); track row.value) {
+                    <tr [attr.data-row]="row.value">
+                      <td>{{ row.label }}</td>
+                      <td>
+                        @if (row.allowed.length) {
+                          <ul class="chip-list">
+                            @for (one of row.allowed.slice(0, shown); track one.value) { <li class="chip">{{ one.label }}</li> }
+                            @if (row.allowed.length > shown) { <li class="muted">{{ 'ui.more' | translate: { n: format.number(row.allowed.length - shown) } }}</li> }
+                          </ul>
+                        } @else { <span class="muted">{{ 'dependencies.any' | translate }}</span> }
+                      </td>
+                      <td class="actions">
+                        <base-popover [label]="'dependencies.choose' | translate" buttonClass="btn btn-sm" [testId]="'choose-' + row.value" (opened)="words.set('')">
+                          <div class="field-stack">
+                            <strong>{{ row.label }}</strong>
+                            @if (follows().length > 8) {
+                              <input type="search" autocomplete="off" [placeholder]="'ui.search' | translate" [attr.aria-label]="'ui.search' | translate" [value]="words()" (input)="words.set($any($event.target).value)" (keydown.enter)="$event.preventDefault()" />
+                            }
+                            <div class="ticks" role="group" [attr.aria-label]="row.label">
+                              @for (one of found(); track one.value) {
+                                <label class="checkbox-row"><input type="checkbox" [attr.data-cell]="row.value + ':' + one.value" [checked]="allowed(row.value, one.value)" (change)="toggle(row.value, one.value)" /><span>{{ one.label }}</span></label>
+                              } @empty { <p class="muted">{{ 'ui.nothingFound' | translate }}</p> }
+                            </div>
+                            <div class="btn-row-inline">
+                              <button type="button" class="btn btn-sm" data-all (click)="tick(row.value, true)">{{ 'dependencies.all' | translate }}</button>
+                              <button type="button" class="btn btn-sm" data-none (click)="tick(row.value, false)">{{ 'dependencies.noLimit' | translate }}</button>
+                            </div>
+                          </div>
+                        </base-popover>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else if (loadingFields()) { <base-message kind="loading" [rows]="4" /> }
+
+          <div class="btn-row">
+            <button type="submit" class="btn-primary" data-testid="dependency-save" [disabled]="saving() || !(changed() || draft())">{{ 'dependencies.save' | translate }}</button>
+            @if (isNew() && all()!.length) { <button type="button" class="btn-text" (click)="pick(all()![0].id)">{{ 'work.keep' | translate }}</button> }
+          </div>
+        </form>
+      }
+    </div>
+  }
+</section>

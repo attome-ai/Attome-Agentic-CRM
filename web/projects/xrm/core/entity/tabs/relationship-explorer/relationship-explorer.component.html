@@ -1,120 +1,95 @@
-<div class="rx-panel">
-  <div class="rx-controls">
-    <label class="rx-control">
-      {{ 'relationshipExplorer.direction' | translate }}
-      <select [(ngModel)]="direction" (ngModelChange)="explore()">
-        <option value="both">{{ 'relationshipExplorer.both' | translate }}</option>
-        <option value="outbound">{{ 'relationshipExplorer.outbound' | translate }}</option>
-        <option value="inbound">{{ 'relationshipExplorer.inbound' | translate }}</option>
-      </select>
-    </label>
-    <label class="rx-control">
-      {{ 'relationshipExplorer.depth' | translate }}
-      <select [(ngModel)]="maxDepth" (ngModelChange)="explore()">
-        <option [value]="1">1</option>
-        <option [value]="2">2</option>
-        <option [value]="3">3</option>
-        <option [value]="4">4</option>
-      </select>
-    </label>
-    <button type="button" class="rx-refresh" [disabled]="loading()" (click)="explore()">
-      <i class="las la-sync" [class.rx-spin]="loading()"></i>
-      {{ 'relationshipExplorer.refresh' | translate }}
-    </button>
+<div class="filter-bar">
+  <div class="seg" role="group" [attr.aria-label]="'relationshipExplorer.show' | translate">
+    <button type="button" [attr.aria-pressed]="view() === 'list'" (click)="view.set('list')">{{ 'relationshipExplorer.list' | translate }}</button>
+    <button type="button" [attr.aria-pressed]="view() === 'drawing'" (click)="view.set('drawing')" data-testid="rx-drawing">{{ 'relationshipExplorer.drawing' | translate }}</button>
   </div>
+</div>
 
-  @if (loading()) {
-    <div class="rx-loading">
-      <i class="las la-circle-notch rx-spin"></i>
-      {{ 'relationshipExplorer.loading' | translate }}
-    </div>
-  } @else if (errorMessage()) {
-    <div class="rx-error">
-      <i class="las la-exclamation-circle"></i>
-      {{ errorMessage() }}
-    </div>
-  } @else if (edges().length === 0) {
-    <p class="rx-hint">{{ 'relationshipExplorer.none' | translate }}</p>
+@if (error()) {
+  <base-message kind="error" [text]="error()" (retry)="load()" />
+} @else if (!found()) {
+  <base-message kind="loading" [rows]="3" />
+} @else if (view() === 'drawing') {
+  @if (!ring().length) {
+    <base-message kind="empty" icon="las la-project-diagram" [heading]="'relationshipExplorer.none' | translate" [text]="'relationshipExplorer.noneText' | translate" />
   } @else {
-    @if (truncated()) {
-      <div class="rx-truncated" role="status">
-        <i class="las la-exclamation-triangle"></i>
-        {{ 'relationshipExplorer.truncated' | translate }}
-      </div>
-    }
-    <p class="rx-summary">
-      {{ 'relationshipExplorer.summary' | translate: { nodes: nodeCount(), edges: edges().length } }}
-    </p>
-
-    <!-- A7-T5: the record and what it links to directly, drawn live. -->
-    <svg class="rx-diagram" data-testid="rx-diagram" [attr.viewBox]="'0 0 ' + size + ' ' + size" role="img"
-         [attr.aria-label]="'relationshipExplorer.diagram' | translate">
-      @for (n of ring(); track n.key) {
-        <line class="rx-line" [attr.x1]="center" [attr.y1]="center" [attr.x2]="n.x" [attr.y2]="n.y" />
-        <text class="rx-line-label" [attr.x]="(center + n.x) / 2" [attr.y]="(center + n.y) / 2">{{ n.label }}</text>
-      }
-      <circle class="rx-node rx-node-self" [attr.cx]="center" [attr.cy]="center" r="30" />
-      <text class="rx-node-text" [attr.x]="center" [attr.y]="center">{{ entityName() }}</text>
-      @for (n of ring(); track n.key) {
-        <g class="rx-node-link" tabindex="0" role="link" (click)="openNode(n.node)" (keydown.enter)="openNode(n.node)">
-          <circle class="rx-node" [attr.cx]="n.x" [attr.cy]="n.y" r="24" />
-          <text class="rx-node-text" [attr.x]="n.x" [attr.y]="n.y">{{ n.node.entity }}</text>
+    <section class="card">
+      <svg class="drawing" data-testid="rx-diagram" [attr.viewBox]="'0 0 ' + size + ' ' + size" role="group" [attr.aria-label]="'relationshipExplorer.diagram' | translate">
+        @for (node of ring(); track node.key) { <line [attr.x1]="center" [attr.y1]="center" [attr.x2]="node.x" [attr.y2]="node.y" /> }
+        <g class="self">
+          <rect [attr.x]="center - 62" [attr.y]="center - 20" width="124" height="40" rx="8" />
+          <text [attr.x]="center" [attr.y]="center - 2">{{ nameOf({ entity: entityName(), id: recordId() }) }}</text>
+          <text class="type" [attr.x]="center" [attr.y]="center + 12">{{ types.label(entityName()) }}</text>
         </g>
-      }
-    </svg>
-
-    <ul class="rx-edge-list">
-      @for (edge of edges(); track edge.key) {
-        <li class="rx-edge-item">
-          <span class="rx-edge-badge">{{ edgeSourceLabel(edge.edge_type) }}</span>
-          <span class="rx-edge-field">{{ edgeFieldLabel(edge.edge_type) }}</span>
-          <i class="las la-long-arrow-alt-right rx-edge-arrow" aria-hidden="true"></i>
-          <button type="button" class="rx-edge-target" (click)="openNode(otherNode(edge))">
-            {{ otherNode(edge).entity }}
-            <span class="rx-edge-target-id">{{ otherNode(edge).id }}</span>
-          </button>
-        </li>
-      }
-    </ul>
+        @for (node of ring(); track node.key) {
+          <a class="node" [routerLink]="['/xrm/entity', node.entity, 'form']" [queryParams]="{ id: node.id }" [attr.aria-label]="fullName(node)">
+            <title>{{ fullName(node) }}</title>
+            <rect [attr.x]="node.x - 56" [attr.y]="node.y - 19" width="112" height="38" rx="8" />
+            <text [attr.x]="node.x" [attr.y]="node.y - 2">{{ nameOf(node) }}</text>
+            <text class="type" [attr.x]="node.x" [attr.y]="node.y + 12">{{ types.label(node.entity) }}</text>
+          </a>
+        }
+      </svg>
+      @if (left()) { <p class="hint">{{ 'relationshipExplorer.left' | translate: { count: left(), n: format.number(left()) } }}</p> }
+    </section>
   }
+} @else {
+  @for (one of relationships(); track one.name) {
+    <section class="card" [attr.data-relationship]="one.name">
+      <div class="section-header"><h2>{{ one.label }}</h2></div>
+      <xrm-related-links [entityName]="entityName()" [recordId]="recordId()" [relationship]="one" [editable]="editable()" />
+    </section>
+  }
+  @for (group of groups(); track group.entity) {
+    <section class="card" [attr.data-group]="group.entity">
+      <div class="section-header">
+        <h2>{{ types.label(group.entity) }} <span class="count">{{ format.number(group.records.length) }}</span></h2>
+      </div>
+      <ul class="row-list">
+        @for (record of group.records; track record.id) {
+          <li>
+            <span class="row-text">
+              <xrm-record-name [entity]="group.entity" [id]="record.id" link />
+              <span class="row-note">@for (by of record.through; track $index) {@if ($index) {, }{{ by.field | fieldName: by.entity }}}</span>
+            </span>
+          </li>
+        }
+      </ul>
+    </section>
+  }
+  @if (found()!.truncated) { <p class="hint">{{ 'relationshipExplorer.truncated' | translate }}</p> }
+  @if (!groups().length && !relationships().length) {
+    <base-message kind="empty" icon="las la-project-diagram" [heading]="'relationshipExplorer.none' | translate" [text]="'relationshipExplorer.noneText' | translate" />
+  }
+}
 
-  <!-- A7-T5: how this record is connected to another one. -->
-  <section class="rx-paths" data-testid="rx-paths">
-    <h4>{{ 'relationshipExplorer.pathsTitle' | translate }}</h4>
-    <div class="rx-controls">
-      <label class="rx-control">
-        {{ 'relationshipExplorer.targetEntity' | translate }}
-        <input type="text" [value]="targetEntity()" (input)="targetEntity.set(value($event))" data-testid="rx-target-entity" />
-      </label>
-      <label class="rx-control">
-        {{ 'relationshipExplorer.targetId' | translate }}
-        <input type="text" [value]="targetId()" (input)="targetId.set(value($event))" data-testid="rx-target-id" />
-      </label>
-      <button type="button" class="rx-refresh" [disabled]="!targetEntity().trim() || !targetId().trim() || pathsLoading()"
-              (click)="findPaths()" data-testid="rx-find-paths">
-        {{ 'relationshipExplorer.findPaths' | translate }}
-      </button>
-    </div>
-    @if (paths(); as found) {
-      @if (found.paths.length === 0) {
-        <p class="rx-hint">{{ 'relationshipExplorer.noPath' | translate }}</p>
+<!-- A7-T5: how this record is connected to another one. -->
+<section class="card" data-testid="rx-paths">
+  <div class="section-header"><h2>{{ 'relationshipExplorer.pathsTitle' | translate }}</h2></div>
+  <div class="field-stack">
+    <xrm-any-record-picker [value]="target()" [label]="'relationshipExplorer.other' | translate" testId="rx-target" (valueChange)="findPaths($event)" />
+    @if (pathError()) {
+      <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ pathError() }}</p>
+    }
+    @if (searching()) { <p class="muted" role="status">{{ 'ui.loading' | translate }}</p> }
+    @if (paths(); as answer) {
+      @if (!answer.paths.length) {
+        <p class="muted" role="status">{{ 'relationshipExplorer.noPath' | translate }}</p>
       } @else {
-        <ol class="rx-path-list">
-          @for (path of found.paths; track $index) {
-            <li class="rx-path" data-testid="rx-path">
-              @for (step of pathSteps(path); track $index) {
-                <span class="rx-path-node">{{ step.entity }}</span>
-                @if (step.via) {
-                  <span class="rx-path-via">{{ step.via }}</span>
+        <ol class="paths">
+          @for (path of answer.paths; track $index) {
+            <li data-testid="rx-path">
+              @for (step of steps(path); track $index) {
+                <xrm-record-name [entity]="step.entity" [id]="step.id" link />
+                @if (step.via; as via) {
+                  <span class="via"><i class="las la-arrow-right flip-rtl" aria-hidden="true"></i>{{ via.field | fieldName: via.entity }}<i class="las la-arrow-right flip-rtl" aria-hidden="true"></i></span>
                 }
               }
             </li>
           }
         </ol>
       }
-      @if (found.truncated) {
-        <p class="rx-hint">{{ 'relationshipExplorer.pathsTruncated' | translate }}</p>
-      }
+      @if (answer.truncated) { <p class="hint">{{ 'relationshipExplorer.pathsTruncated' | translate }}</p> }
     }
-  </section>
-</div>
+  </div>
+</section>

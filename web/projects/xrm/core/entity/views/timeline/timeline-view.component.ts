@@ -1,176 +1,108 @@
-import { ChangeDetectionStrategy, Component, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
-import {
-  AvailableView, CalendarViewMetadata, QueryService, ViewAdminService,
-} from '@attome/xrm/core/query/data';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { LangService, LocalFormat, TranslatePipe, addDays, daysBetween, weekStart } from '@attome/base';
+import { MessageComponent, PeriodBarComponent } from '@attome/base/ui';
+import { entityFormRoute } from '@attome/xrm/core/entity/data';
+import { EmptyStateComponent, ListQuery, LiveBarComponent, answerOf } from '@attome/xrm/core/entity/list';
+import { DRAWN_AT_ONCE, DatedRecord, RecordDays } from '../record-days';
+import { PlanPlace, placeBetween } from './plan';
 
-interface TimelineBar {
-  id:      string;
-  title:   string;
-  /** Fraction of the visible window, 0..1. */
-  leftPct:  number;
-  widthPct: number;
-  colorClass: string;
-}
+/** The days on screen: three weeks. */
+export const TIMELINE_DAYS = 21;
 
-/** Same shape as `calendar-view.component.ts`'s local filter type. */
-interface DateRangeFilter { field: string; op: string; value?: string }
+/** One record's line. */
+interface TimelineRow extends DatedRecord, PlanPlace { when: string }
 
-const COLOR_CLASSES = ['xrm-tl-c0', 'xrm-tl-c1', 'xrm-tl-c2', 'xrm-tl-c3', 'xrm-tl-c4', 'xrm-tl-c5'];
-
-function colorClassFor(value: unknown): string {
-  if (value === null || value === undefined || value === '') return COLOR_CLASSES[0];
-  const s = String(value);
-  let hash = 0;
-  for (let i = 0; i < s.length; i++) hash = (hash * 31 + s.charCodeAt(i)) >>> 0;
-  return COLOR_CLASSES[hash % COLOR_CLASSES.length];
-}
-
-function toDateOnly(d: Date): Date { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
-function isoDate(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-function addDays(d: Date, n: number): Date {
-  const r = new Date(d); r.setDate(r.getDate() + n); return r;
-}
-
-const DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
-
-/** Same reasoning as `calendar-view.component.ts`'s identical helper: a bare
- * `YYYY-MM-DD` value parses as UTC midnight by default, which is the
- * previous local calendar day for anyone west of UTC. */
-function parseRecordDate(raw: string): Date | null {
-  const dateOnly = DATE_ONLY_RE.exec(raw);
-  if (dateOnly) {
-    const [, y, m, d] = dateOnly;
-    return new Date(Number(y), Number(m) - 1, Number(d));
-  }
-  const parsed = new Date(raw);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-}
-
-const WINDOW_DAYS = 21;
-
-/**
- * `kind = timeline` (D-429/M64): Gantt-lite over the same feed
- * `kind = calendar` uses — one bar per record, positioned within a rolling
- * `WINDOW_DAYS`-wide window by `start_field`/`end_field`. Same privilege +
- * record-security posture as the calendar view: this is `query/execute`
- * against the view's own bound (and already-gated) stored query, not a
- * separate feed.
- */
+/** The records of a list over three weeks, each on a line of its own from its first day to its last. */
 @Component({
-  selector:   'xrm-timeline-view',
+  selector: 'xrm-timeline-view',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [TranslatePipe],
-  templateUrl: './timeline-view.component.html',
-  styleUrl:    './timeline-view.component.css',
+  imports: [EmptyStateComponent, LiveBarComponent, MessageComponent, PeriodBarComponent, RouterLink, TranslatePipe],
+  template: `
+    @if (!placed()) {
+      <div class="card"><base-message kind="error" [text]="'recordList.calendar.unfinished' | translate" [canRetry]="false" /></div>
+    } @else if (answer.error(); as text) {
+      <div class="card"><base-message kind="error" [text]="text" (retry)="query().again()" /></div>
+    } @else {
+      <base-period-bar unit="week" [heading]="format.days(from(), to())" [current]="from() === thisWeek()" [loading]="answer.loading()" (moved)="move($event)" (now)="from.set(thisWeek())" />
+      <div class="plan" role="table" [attr.aria-label]="format.days(from(), to())">
+        <div class="plan-row plan-axis" role="row">
+          <div class="plan-name" role="columnheader"><span dir="auto">{{ query().shown().at(0)?.label }}</span></div>
+          <div class="plan-track" role="columnheader">
+            @for (day of days(); track day.iso) {
+              <span class="plan-step" [title]="day.name" [attr.data-today]="day.iso === today ? '' : null"><bdi>{{ day.number }}</bdi></span>
+            }
+          </div>
+        </div>
+        @for (row of rows(); track row.record.id) {
+          <div class="plan-row" role="row" data-testid="timeline-row" [attr.data-record-id]="row.record.id">
+            <div class="plan-name" role="rowheader">
+              <a class="cell-link" dir="auto" [routerLink]="form()" [queryParams]="{ id: row.record.id }">{{ row.title }}</a>
+            </div>
+            <div class="plan-track" role="cell">
+              @for (day of days(); track day.iso) { <span class="plan-step"></span> }
+              <span class="plan-bar" [attr.data-tone]="row.tone || null" [style.inset-inline-start.%]="row.offset" [style.inline-size.%]="row.width" [title]="row.title + ' · ' + row.when">
+                <span>{{ row.when }}</span>
+              </span>
+              @if (now(); as at) { <span class="plan-now" [style.inset-inline-start.%]="at"></span> }
+            </div>
+          </div>
+        }
+      </div>
+      @if (!rows().length && !answer.loading()) {
+        @if (query().narrowed()) { <xrm-empty-state reason="filtered" (clearFilters)="query().clear()" /> }
+        @else { <p class="muted" data-testid="timeline-empty">{{ 'recordList.timeline.none' | translate }}</p> }
+      }
+      @if (cut(); as counts) { <p class="muted">{{ 'recordList.cut' | translate: counts }}</p> }
+      <xrm-live-bar [query]="query()" [shown]="ids()" />
+    }
+  `,
+  styles: `
+    :host { display: flex; flex-direction: column; gap: .75rem; min-block-size: 0; }
+    .plan { flex: 0 1 auto; min-block-size: 9rem; }
+    .plan-axis .plan-step { padding-inline: .25rem; text-align: center; }
+    p { margin: 0; }
+  `,
 })
 export class TimelineViewComponent {
-  readonly entityName = input.required<string>();
-  readonly viewId = input<string | null>(null);
-  readonly recordClick = output<string>();
+  private readonly dated = inject(RecordDays);
+  private readonly lang = inject(LangService);
+  protected readonly format = inject(LocalFormat);
 
-  private readonly querySvc = inject(QueryService);
-  private readonly viewSvc  = inject(ViewAdminService);
-  private readonly lang     = inject(LangService);
+  readonly query = input.required<ListQuery>();
 
-  readonly loading = signal(false);
-  readonly error   = signal<string | null>(null);
-  readonly view    = signal<AvailableView | null>(null);
-  readonly bars    = signal<TimelineBar[]>([]);
-  readonly days    = signal<Date[]>([]);
-  readonly windowStart = signal(toDateOnly(new Date()));
+  protected readonly today = this.format.today();
+  protected readonly thisWeek = computed(() => weekStart(this.today));
+  readonly from = signal(weekStart(this.today));
+  protected readonly to = computed(() => addDays(this.from(), TIMELINE_DAYS - 1));
+  protected readonly days = computed(() => {
+    this.lang.current();
+    return Array.from({ length: TIMELINE_DAYS }, (_, i) => addDays(this.from(), i))
+      .map(iso => ({ iso, number: this.format.number(Number(iso.slice(8))), name: this.format.fullDay(iso) }));
+  });
+  protected readonly placed = computed(() => this.dated.placedBy(this.query()));
+  protected readonly form = computed(() => entityFormRoute(this.query().entity()));
 
-  constructor() {
-    effect(() => {
-      this.entityName();
-      this.viewId();
-      untracked(() => this.resolveView());
-    });
-    effect(() => {
-      const start = this.windowStart();
-      const view = this.view();
-      if (view) untracked(() => this.loadWindow(view, start));
-    });
+  protected readonly answer = answerOf(this.query, () => DRAWN_AT_ONCE, () => this.dated.between(this.query(), this.from(), this.to()));
+  protected readonly ids = computed(() => (this.answer.records() ?? []).map(record => record.id));
+  readonly rows = computed<TimelineRow[]>(() => this.dated.of(this.query(), this.answer.records() ?? []).flatMap(row => {
+    const place = placeBetween(daysBetween(this.from(), row.from), daysBetween(this.from(), row.to) + 1, 0, TIMELINE_DAYS);
+    return place ? [{ ...row, ...place, when: this.words(row) }] : [];
+  }));
+  /** Where today is, in percent of the width; none when it is not on screen. */
+  protected readonly now = computed(() => {
+    const day = daysBetween(this.from(), this.today);
+    return day >= 0 && day < TIMELINE_DAYS ? ((day + .5) / TIMELINE_DAYS) * 100 : null;
+  });
+  protected readonly cut = computed(() => {
+    const total = this.query().total() ?? 0;
+    return total > DRAWN_AT_ONCE ? { most: this.format.number(DRAWN_AT_ONCE), total: this.format.number(total) } : null;
+  });
+
+  move(by: number): void { this.from.update(from => addDays(from, by * 7)); }
+
+  private words({ from, to, time }: DatedRecord): string {
+    return from === to ? [this.format.shortDay(from), time].filter(Boolean).join(' ') : `${this.format.shortDay(from)} \u2013 ${this.format.shortDay(to)}`;
   }
-
-  previousWindow(): void { this.windowStart.set(addDays(this.windowStart(), -WINDOW_DAYS)); }
-  nextWindow(): void { this.windowStart.set(addDays(this.windowStart(), WINDOW_DAYS)); }
-  today(): void { this.windowStart.set(toDateOnly(new Date())); }
-
-  private resolveView(): void {
-    this.loading.set(true);
-    this.error.set(null);
-    this.viewSvc.listAvailable(this.entityName()).subscribe({
-      next: views => {
-        const requested = this.viewId();
-        const target = requested
-          ? views.find(v => v.id === requested && v.kind === 'timeline')
-          : views.find(v => v.kind === 'timeline');
-        if (!target) {
-          this.loading.set(false);
-          this.error.set(this.lang.translate('entityViews.timeline.noView'));
-          return;
-        }
-        this.view.set(target);
-      },
-      error: (e: ApiError) => { this.loading.set(false); this.error.set(e.message); },
-    });
-  }
-
-  private loadWindow(view: AvailableView, windowStart: Date): void {
-    const meta = view.view_metadata as unknown as CalendarViewMetadata;
-    if (!meta.start_field) {
-      this.loading.set(false);
-      this.error.set(this.lang.translate('entityViews.timeline.noFields'));
-      return;
-    }
-    const endField = meta.end_field || meta.start_field;
-    const windowEnd = addDays(windowStart, WINDOW_DAYS - 1);
-
-    const days: Date[] = [];
-    for (let i = 0; i < WINDOW_DAYS; i++) days.push(addDays(windowStart, i));
-    this.days.set(days);
-
-    this.loading.set(true);
-    this.error.set(null);
-    const filters: DateRangeFilter[] = [
-      { field: endField, op: 'gte', value: isoDate(windowStart) },
-      { field: meta.start_field, op: 'lte', value: isoDate(windowEnd) },
-    ];
-
-    this.querySvc.execute({
-      view_id: view.id, page: 1, page_size: 500, include_total: true, filters,
-    }).subscribe({
-      next: res => {
-        const titleField = res.data.columns.find(c => c.is_visible)?.name;
-        const totalMs = windowEnd.getTime() + 86_400_000 - windowStart.getTime();
-        const bars: TimelineBar[] = [];
-        for (const r of res.data.records) {
-          const startRaw = r[meta.start_field];
-          const start = startRaw ? parseRecordDate(String(startRaw)) : null;
-          if (!start) continue;
-          const endRaw = r[endField];
-          const end = (endRaw ? parseRecordDate(String(endRaw)) : null) ?? start;
-          const clampedStart = start.getTime() < windowStart.getTime() ? windowStart : start;
-          const clampedEnd = end.getTime() > windowEnd.getTime() ? addDays(windowEnd, 1) : addDays(end, 1);
-          const leftPct = Math.max(0, (clampedStart.getTime() - windowStart.getTime()) / totalMs);
-          const widthPct = Math.max(0.01, (clampedEnd.getTime() - clampedStart.getTime()) / totalMs);
-          bars.push({
-            id: String(r['id'] ?? ''),
-            title: titleField ? String(r[titleField] ?? '') : String(r['id'] ?? ''),
-            leftPct, widthPct,
-            colorClass: colorClassFor(meta.color_field ? r[meta.color_field] : null),
-          });
-        }
-        this.bars.set(bars);
-        this.loading.set(false);
-      },
-      error: (e: ApiError) => { this.loading.set(false); this.error.set(e.message); },
-    });
-  }
-
-  onBarClick(bar: TimelineBar): void { this.recordClick.emit(bar.id); }
 }

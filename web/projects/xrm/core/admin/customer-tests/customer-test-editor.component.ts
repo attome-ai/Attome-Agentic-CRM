@@ -1,252 +1,188 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, input, output, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import { FormsModule } from '@angular/forms';
-import { ApiError, SdkService, TranslatePipe } from '@attome/base';
-import { AdminService, type EntityMeta } from '@attome/xrm/core/admin/data';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { type ApiError, LangService, SdkService, TranslatePipe, UnsavedWork } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
+import { ComboComponent, type ComboOption, MenuComponent, PageHeaderComponent } from '@attome/base/ui';
+import { BusinessRulesService } from '@attome/xrm/core/admin/data';
+import { TypePickerComponent } from '@attome/xrm/core/entity/pickers';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { type Observable, map, of, switchMap } from 'rxjs';
 
 import {
-  type CustomerTest, ERROR_KINDS, type ExpectRow, type GivenRow, STEP_OPS, type TestDraft,
-  type ValueRow, type WhenRow, fromTest, toDefinition,
+  ACTIONS, CHECK_KINDS, type CheckKind, type CustomerTest, type CustomerTestRunResult, ERROR_KINDS, FLOW_ENDS, type Held, NEW_CHECK, STEP_OPS, type StartRecord,
+  type TestCheck, type TestDraft, type TestRecord, type TestStep, definitionOf, draftOf, freshName, missingIn, recordsOf,
 } from './customer-test.model';
+import { TestResultComponent } from './test-result.component';
+import { TestValueComponent } from './test-value.component';
+
+const TESTS = '/api/v1/admin/customer-tests';
+type ListName = 'start' | 'steps' | 'checks';
+interface Rows { start: StartRecord; steps: TestStep; checks: TestCheck }
 
 /**
- * The customer test editor (roadmap Z15-T15): a name, the role the steps
- * run as, and three lists of rows — Given (records to start from), When
- * (writes under test) and Expect (an attribute's value afterwards, or an
- * error a step met). Entity and attribute pickers read the metadata API.
- * Saving creates the test, or changes it under `If-Match`.
+ * One customer test (Z15-T15): what it starts from, what it does and what
+ * must hold afterwards, or the steps a person tries. The records of the test
+ * carry names, so later rows choose them instead of repeating their type.
  */
 @Component({
   selector: 'xrm-customer-test-editor',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, NgTemplateOutlet, TranslatePipe],
-  template: `
-    <form class="cte" (ngSubmit)="save()">
-      @if (error(); as message) { <p class="cte-error" role="alert">{{ message }}</p> }
-      <div class="cte-head">
-        <label>{{ 'customerTestsPage.name' | translate }}
-          <input name="name" [(ngModel)]="draft.name" required maxlength="200" />
-        </label>
-        <label>{{ 'customerTestsPage.asRole' | translate }}
-          <input name="asRole" [(ngModel)]="draft.asRole" />
-        </label>
-        <label class="cte-check">
-          <input type="checkbox" name="blocking" [(ngModel)]="draft.blocking" />
-          {{ 'customerTestsPage.blocking' | translate }}
-        </label>
-        <label class="cte-wide">{{ 'customerTestsPage.description' | translate }}
-          <input name="description" [(ngModel)]="draft.description" />
-        </label>
-      </div>
-
-      <fieldset class="cte-section">
-        <legend>{{ 'customerTestsPage.given' | translate }}</legend>
-        @for (row of draft.given; track $index; let i = $index) {
-          <div class="cte-row" data-section="given">
-            <select [name]="'given-entity-' + i" [(ngModel)]="row.entity" (ngModelChange)="loadAttributes($event)"
-                    [attr.aria-label]="'customerTestsPage.entity' | translate">
-              <option value="">{{ 'customerTestsPage.pickEntity' | translate }}</option>
-              @for (e of entities(); track e.id) { <option [value]="e.logicalname">{{ e.name }}</option> }
-            </select>
-            <input [name]="'given-ref-' + i" [(ngModel)]="row.ref" dir="ltr"
-                   [attr.aria-label]="'customerTestsPage.ref' | translate"
-                   [placeholder]="'customerTestsPage.ref' | translate" />
-            <ng-container *ngTemplateOutlet="values; context: { $implicit: row.values, entity: row.entity, key: 'given-' + i }" />
-            <button type="button" (click)="draft.given.splice(i, 1)">{{ 'customerTestsPage.remove' | translate }}</button>
-          </div>
-        }
-        <button type="button" class="cte-add" (click)="addGiven()">{{ 'customerTestsPage.addGiven' | translate }}</button>
-      </fieldset>
-
-      <fieldset class="cte-section">
-        <legend>{{ 'customerTestsPage.when' | translate }}</legend>
-        @for (row of draft.when; track $index; let i = $index) {
-          <div class="cte-row" data-section="when">
-            <select [name]="'when-op-' + i" [(ngModel)]="row.op" [attr.aria-label]="'customerTestsPage.op' | translate">
-              @for (op of ops; track op) { <option [value]="op">{{ 'customerTestsPage.ops.' + op | translate }}</option> }
-            </select>
-            <select [name]="'when-entity-' + i" [(ngModel)]="row.entity" (ngModelChange)="loadAttributes($event)"
-                    [attr.aria-label]="'customerTestsPage.entity' | translate">
-              <option value="">{{ 'customerTestsPage.pickEntity' | translate }}</option>
-              @for (e of entities(); track e.id) { <option [value]="e.logicalname">{{ e.name }}</option> }
-            </select>
-            <input [name]="'when-ref-' + i" [(ngModel)]="row.ref" dir="ltr"
-                   [attr.aria-label]="'customerTestsPage.ref' | translate"
-                   [placeholder]="'customerTestsPage.ref' | translate" />
-            @if (row.op !== 'delete') {
-              <ng-container *ngTemplateOutlet="values; context: { $implicit: row.values, entity: row.entity, key: 'when-' + i }" />
-            }
-            <button type="button" (click)="draft.when.splice(i, 1)">{{ 'customerTestsPage.remove' | translate }}</button>
-          </div>
-        }
-        <button type="button" class="cte-add" (click)="addWhen()">{{ 'customerTestsPage.addWhen' | translate }}</button>
-      </fieldset>
-
-      <fieldset class="cte-section">
-        <legend>{{ 'customerTestsPage.expect' | translate }}</legend>
-        @for (row of draft.expect; track $index; let i = $index) {
-          <div class="cte-row" data-section="expect">
-            <select [name]="'expect-kind-' + i" [(ngModel)]="row.kind" [attr.aria-label]="'customerTestsPage.kind' | translate">
-              <option value="value">{{ 'customerTestsPage.kinds.value' | translate }}</option>
-              <option value="error">{{ 'customerTestsPage.kinds.error' | translate }}</option>
-            </select>
-            @if (row.kind === 'error') {
-              <select [name]="'expect-error-' + i" [(ngModel)]="row.error" [attr.aria-label]="'customerTestsPage.kinds.error' | translate">
-                @for (k of errorKinds; track k) { <option [value]="k">{{ 'customerTestsPage.errors.' + k | translate }}</option> }
-              </select>
-            } @else {
-              <select [name]="'expect-entity-' + i" [(ngModel)]="row.entity" (ngModelChange)="loadAttributes($event)"
-                      [attr.aria-label]="'customerTestsPage.entity' | translate">
-                <option value="">{{ 'customerTestsPage.pickEntity' | translate }}</option>
-                @for (e of entities(); track e.id) { <option [value]="e.logicalname">{{ e.name }}</option> }
-              </select>
-              <input [name]="'expect-ref-' + i" [(ngModel)]="row.ref" dir="ltr"
-                     [attr.aria-label]="'customerTestsPage.ref' | translate"
-                     [placeholder]="'customerTestsPage.ref' | translate" />
-              <select [name]="'expect-attribute-' + i" [(ngModel)]="row.attribute"
-                      [attr.aria-label]="'customerTestsPage.attribute' | translate">
-                <option value="">{{ 'customerTestsPage.pickAttribute' | translate }}</option>
-                @for (a of attributesOf(row.entity); track a) { <option [value]="a">{{ a }}</option> }
-              </select>
-              <input [name]="'expect-equals-' + i" [(ngModel)]="row.equals" dir="auto"
-                     [attr.aria-label]="'customerTestsPage.equals' | translate"
-                     [placeholder]="'customerTestsPage.equals' | translate" />
-            }
-            <button type="button" (click)="draft.expect.splice(i, 1)">{{ 'customerTestsPage.remove' | translate }}</button>
-          </div>
-        }
-        <button type="button" class="cte-add" (click)="addExpect()">{{ 'customerTestsPage.addExpect' | translate }}</button>
-      </fieldset>
-
-      <ng-template #values let-rows let-entity="entity" let-key="key">
-        <div class="cte-values">
-          @for (v of asValues(rows); track $index; let j = $index) {
-            <span class="cte-value">
-              <select [name]="key + '-attr-' + j" [(ngModel)]="v.attribute"
-                      [attr.aria-label]="'customerTestsPage.attribute' | translate">
-                <option value="">{{ 'customerTestsPage.pickAttribute' | translate }}</option>
-                @for (a of attributesOf(entity); track a) { <option [value]="a">{{ a }}</option> }
-              </select>
-              <input [name]="key + '-value-' + j" [(ngModel)]="v.value" dir="auto"
-                     [attr.aria-label]="'customerTestsPage.value' | translate"
-                     [placeholder]="'customerTestsPage.value' | translate" />
-              <button type="button" (click)="asValues(rows).splice(j, 1)"
-                      [attr.aria-label]="'customerTestsPage.remove' | translate"><i class="la la-times" aria-hidden="true"></i></button>
-            </span>
-          }
-          <button type="button" (click)="asValues(rows).push({ attribute: '', value: '' })">
-            {{ 'customerTestsPage.addValue' | translate }}
-          </button>
-        </div>
-      </ng-template>
-
-      <div class="cte-actions">
-        <button type="submit" [disabled]="busy() || !draft.name.trim()">{{ 'customerTestsPage.save' | translate }}</button>
-        <button type="button" (click)="cancelled.emit()">{{ 'customerTestsPage.cancel' | translate }}</button>
-      </div>
-    </form>
+  imports: [ComboComponent, MenuComponent, NgTemplateOutlet, PageHeaderComponent, TestResultComponent, TestValueComponent, TranslatePipe, TypePickerComponent],
+  templateUrl: './customer-test-editor.component.html',
+  styles: `
+    .step { display: grid; gap: .5rem; padding-block: .75rem; }
+    .step + .step { border-block-start: 1px solid var(--color-line); }
+    .line { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+    .line > :is(select, base-combo, xrm-type-picker, .inline-field) { flex: 1 1 12rem; inline-size: auto; min-inline-size: 0; }
+    .inline-field > input { flex: 1; min-inline-size: 0; }
+    .held { margin-inline-start: 1.5rem; justify-self: start; }
+    .line.held { justify-self: stretch; }
   `,
-  styles: [`
-    :host { display: block; }
-    .cte { display: flex; flex-direction: column; gap: 0.75rem; }
-    .cte-head { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: end; }
-    .cte-head label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.8125rem; }
-    .cte-head .cte-check { flex-direction: row; align-items: center; }
-    .cte-wide { flex: 1 1 100%; }
-    .cte-section { border: 1px solid var(--color-border); border-radius: 4px; padding-block: 0.5rem; padding-inline: 0.75rem; }
-    .cte-section legend { font-weight: 600; padding-inline: 0.25rem; }
-    .cte-row { display: flex; flex-wrap: wrap; gap: 0.375rem; align-items: start; padding-block: 0.375rem;
-      border-block-end: 1px dashed var(--color-border); }
-    .cte-values { display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: center; }
-    .cte-value { display: inline-flex; gap: 0.125rem; }
-    .cte-add { margin-block-start: 0.375rem; }
-    .cte-actions { display: flex; gap: 0.5rem; }
-    .cte-error { color: var(--color-danger); }
-  `],
 })
-export class CustomerTestEditorComponent implements OnInit {
+export class CustomerTestEditorComponent {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
-  private readonly admin = inject(AdminService);
+  private readonly rules = inject(BusinessRulesService);
+  private readonly dialogs = inject(DialogService);
+  private readonly destroyed = inject(DestroyRef);
 
   /** The test to change, or none to write a new one. */
   readonly test = input<CustomerTest | null>(null);
   readonly saved = output<CustomerTest>();
-  readonly cancelled = output<void>();
+  readonly gone = output<void>();
 
-  readonly entities = signal<EntityMeta[]>([]);
-  readonly attributes = signal<Record<string, string[]>>({});
-  readonly error = signal<string | null>(null);
-  readonly busy = signal(false);
-  readonly ops = STEP_OPS;
-  readonly errorKinds = ERROR_KINDS;
-  draft: TestDraft = fromTest(null);
+  protected readonly ops = STEP_OPS;
+  protected readonly kinds = CHECK_KINDS;
+  protected readonly errors = ERROR_KINDS;
+  protected readonly actions = ACTIONS;
+  protected readonly ends = FLOW_ENDS;
 
-  ngOnInit(): void {
-    this.draft = fromTest(this.test());
-    this.admin.listEntities().subscribe({
-      next: entities => {
-        this.entities.set(entities);
-        const used = [...this.draft.given, ...this.draft.when, ...this.draft.expect].map(r => r.entity);
-        for (const name of new Set(used)) this.loadAttributes(name);
-      },
-      error: (e: ApiError) => this.error.set(e.message),
-    });
+  /** The test as it is kept, once it is. */
+  protected readonly existing = linkedSignal(() => this.test());
+  readonly draft = linkedSignal<TestDraft>(() => draftOf(this.test()));
+  private readonly before$ = linkedSignal<TestDraft>(() => draftOf(this.test()));
+  protected readonly fault = signal<string | null>(null);
+  protected readonly result = signal<CustomerTestRunResult | null>(null);
+  protected readonly kept = signal(false);
+  protected readonly busy = signal(false);
+
+  private readonly foundRoles = answerTo(() => 1, () => this.rules.staffRoles());
+  protected readonly roles = computed<ComboOption[]>(() => (this.foundRoles.value() ?? []).map(({ name }) => ({ value: name, label: name })));
+  private readonly foundFlows = answerTo(() => (this.draft().checks.some(({ kind }) => kind === 'flow') ? 1 : null), () =>
+    this.sdk.getAllPages<{ logicalname: string; name: string; published_version: number | null }>('/api/v1/workflow/definitions'));
+  protected readonly flows = computed<ComboOption[]>(() => (this.foundFlows.value() ?? []).filter(flow => flow.published_version !== null).map(flow => ({ value: flow.logicalname, label: flow.name })));
+
+  constructor() { inject(UnsavedWork).watch(() => JSON.stringify(this.draft()) !== JSON.stringify(this.before$())); }
+
+  protected set(part: Partial<TestDraft>): void {
+    this.kept.set(false);
+    this.draft.update(draft => ({ ...draft, ...part }));
   }
 
-  /** The template's value rows (typed for the shared `values` template). */
-  asValues(rows: unknown): ValueRow[] {
-    return rows as ValueRow[];
+  protected put<L extends ListName>(list: L, at: number, part: Partial<Rows[L]>): void {
+    this.set({ [list]: this.draft()[list].map((row, i) => (i === at ? { ...row, ...part } : row)) });
   }
 
-  attributesOf(entity: string): string[] {
-    return this.attributes()[entity] ?? [];
+  protected add(list: ListName): void {
+    const row = { start: { entity: '', name: '', values: [] }, steps: { op: 'update', entity: '', name: '', values: [] }, checks: NEW_CHECK }[list];
+    this.set({ [list]: [...this.draft()[list], row] });
   }
 
-  loadAttributes(logicalname: string): void {
-    if (!logicalname || this.attributes()[logicalname]) return;
-    const entity = this.entities().find(e => e.logicalname === logicalname);
-    if (!entity) return;
-    this.admin.getEntity(entity.id).subscribe({
-      next: detail => this.attributes.update(all => ({
-        ...all,
-        [logicalname]: detail.attributes.map(a => a.logicalname).sort(),
-      })),
-      error: (e: ApiError) => this.error.set(e.message),
-    });
+  protected take(list: ListName, at: number): void { this.set({ [list]: this.draft()[list].filter((_, i) => i !== at) }); }
+
+  /** The records there are before a step, or (without one) after all of them. */
+  protected before(step?: number): TestRecord[] { return recordsOf(this.draft(), step); }
+  protected holds(records: readonly TestRecord[], name: string): boolean { return records.some(one => one.name === name); }
+
+  /** A record of another type holds other fields; it gets a name, so that the rows below can choose it. */
+  protected begin(at: number, { value, label }: ComboOption, list: 'start' | 'steps' = 'start'): void {
+    const row = this.draft()[list][at];
+    if (row.entity !== value) this.put(list, at, { entity: value, values: [], name: row.name || freshName(label, this.draft()) });
   }
 
-  addGiven(): void {
-    const row: GivenRow = { entity: '', ref: `r${this.draft.given.length + 1}`, values: [] };
-    this.draft.given.push(row);
+  /** Another name for a record, also in every row that chose it. */
+  protected rename(list: 'start' | 'steps', at: number, written: string): void {
+    const old = this.draft()[list][at].name;
+    const name = written.trim();
+    const { start, steps, checks } = this.draft();
+    const follow = <T extends StartRecord | TestCheck>(row: T): T => (old && row.name === old ? { ...row, name } : row);
+    const held = <T extends StartRecord>(row: T): T => ({ ...row, values: row.values.map(one => (old && JSON.stringify(one.value) === JSON.stringify({ $ref: old }) ? { ...one, value: { $ref: name } } : one)) });
+    this.set({ start: start.map(follow).map(held), steps: steps.map(follow).map(held), checks: checks.map(follow) });
+    this.put(list, at, { name });
   }
 
-  addWhen(): void {
-    const row: WhenRow = { op: 'update', entity: '', ref: '', values: [] };
-    this.draft.when.push(row);
+  /** Chooses the record a step or a check is about; its type comes with it. */
+  protected point(list: 'steps' | 'checks', at: number, name: string, records: readonly TestRecord[]): void {
+    const entity = records.find(one => one.name === name)?.entity ?? '';
+    const other = entity !== this.draft()[list][at].entity;
+    if (list === 'steps') this.put('steps', at, { name, entity, ...(other ? { values: [] } : {}) });
+    else this.put('checks', at, { name, entity, ...(other ? { field: '', value: null } : {}) });
   }
 
-  addExpect(): void {
-    const row: ExpectRow = { kind: 'value', entity: '', ref: '', attribute: '', equals: '', error: 'validation' };
-    this.draft.expect.push(row);
+  protected ask(at: number, kind: CheckKind): void { this.put('checks', at, { ...NEW_CHECK, kind }); }
+  protected reach(at: number, written: string): void { this.put('checks', at, { reaches: written.split(',').map(one => one.trim()).filter(Boolean) }); }
+
+  /** Changes one of a record's values, adds one behind the last, or (`null`) takes one out. */
+  protected hold(list: 'start' | 'steps', at: number, which: number, value: Held | null): void {
+    const values = [...this.draft()[list][at].values];
+    values.splice(which, 1, ...(value ? [value] : []));
+    this.put(list, at, { values });
   }
 
-  save(): void {
-    const existing = this.test();
-    const body = {
-      name: this.draft.name.trim(),
-      description: this.draft.description.trim() || null,
-      blocking: this.draft.blocking,
-      definition: toDefinition(this.draft),
-    };
+  protected save(run = false): void {
+    if (this.busy()) return;
+    const draft = this.draft();
+    const missing = missingIn(draft);
+    this.result.set(null);
+    this.fault.set(missing ? this.say(`missing.${missing}`) : null);
+    if (missing) return;
+    const body = { name: draft.name.trim(), description: draft.description.trim(), blocking: !draft.byHand && draft.blocking, live_safe: !draft.byHand && draft.nightly, definition: definitionOf(draft) };
+    const existing = this.existing();
+    const write: Observable<CustomerTest> = existing
+      ? this.sdk.patch<CustomerTest>(`${TESTS}/${existing.id}`, { body, ifMatch: existing.row_version })
+      : this.sdk.post<CustomerTest>(TESTS, { body });
     this.busy.set(true);
-    this.error.set(null);
-    const request = existing
-      ? this.sdk.patch<CustomerTest>(`/api/v1/admin/customer-tests/${existing.id}`, { body: body, ifMatch: existing.row_version })
-      : this.sdk.post<CustomerTest>('/api/v1/admin/customer-tests', { body: body });
-    request.subscribe({
-      next: test => { this.busy.set(false); this.saved.emit(test); },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+    write.pipe(
+      switchMap(test => {
+        this.existing.set(test);
+        this.before$.set(draft);
+        return run && test.is_active ? this.sdk.post<CustomerTestRunResult>(`${TESTS}/${test.id}/run`, { body: null }).pipe(map(result => ({ test, result }))) : of({ test, result: null });
+      }),
+      takeUntilDestroyed(this.destroyed),
+    ).subscribe({
+      next: ({ test, result }) => {
+        this.busy.set(false);
+        this.kept.set(true);
+        this.result.set(result);
+        this.saved.emit(test);
+      },
+      error: (e: ApiError) => this.fail(e),
     });
   }
+
+  protected turn(test: CustomerTest): void {
+    this.fault.set(null);
+    this.sdk.patch<CustomerTest>(`${TESTS}/${test.id}`, { body: { is_active: !test.is_active }, ifMatch: test.row_version }).pipe(takeUntilDestroyed(this.destroyed)).subscribe({
+      next: now => { this.existing.set(now); this.saved.emit(now); },
+      error: (e: ApiError) => this.fail(e),
+    });
+  }
+
+  protected async remove(test: CustomerTest): Promise<void> {
+    if (!await this.dialogs.confirm({ message: this.say('deleteAsk', { name: test.name }), confirmText: this.say('delete'), variant: 'danger' })) return;
+    this.fault.set(null);
+    this.sdk.delete(`${TESTS}/${test.id}`).subscribe({
+      next: () => { this.draft.set(this.before$()); this.gone.emit(); },
+      error: (e: ApiError) => this.fail(e),
+    });
+  }
+
+  private fail(e: ApiError): void {
+    this.busy.set(false);
+    this.fault.set(this.lang.errorText(e));
+  }
+
+  private say(key: string, args?: Record<string, string>): string { return this.lang.translate(`customerTestsPage.${key}`, args); }
 }

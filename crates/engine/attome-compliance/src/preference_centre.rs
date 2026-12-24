@@ -75,6 +75,8 @@ pub struct PreferenceLinkBody {
 /// A preference link.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PreferenceLink {
+    /// The page the person opens; what an email links to.
+    pub url: String,
     /// The token for `GET/POST /api/v1/consents/preferences?token=`.
     pub token: String,
     pub expires_at: DateTime<Utc>,
@@ -83,7 +85,7 @@ pub struct PreferenceLink {
 /// Creates a preference link for one subject (E26-T1).
 ///
 /// Whoever holds it can read and change that subject's marketing consent
-/// for 180 days. Put it in the footer of what is sent to them.
+/// for 180 days. Put its `url` in the footer of what is sent to them.
 #[utoipa::path(
     post,
     path = "/api/v1/consents/preference-links",
@@ -91,7 +93,7 @@ pub struct PreferenceLink {
     request_body = PreferenceLinkBody,
     extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::Security, attome_audit::AuditOperation::Create)])))),
     responses(
-        (status = 200, description = "The link's token", body = PreferenceLink),
+        (status = 200, description = "The link", body = PreferenceLink),
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
         (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
         (status = 422, description = "The subject is not a contact, lead or account", body = ErrorResponse),
@@ -131,7 +133,14 @@ async fn create_link(
     )
     .await?;
     tx.commit().await.map_err(AppError::internal)?;
-    Ok(Json(PreferenceLink { token, expires_at }))
+    Ok(Json(PreferenceLink {
+        url: format!(
+            "{}/preferences?token={token}",
+            state.base.config.frontend_url().trim_end_matches('/')
+        ),
+        token,
+        expires_at,
+    }))
 }
 
 /// `?token=`.

@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked,
 } from '@angular/core';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { PageHeaderComponent, StatusComponent } from '@attome/base/ui';
 import { EntityService } from '@attome/xrm/core/entity';
 import { catchError, of } from 'rxjs';
 
@@ -83,18 +84,17 @@ export function parseComparison(diffJson: unknown, deviationsJson: unknown): Com
   selector: 'xrm-contract-compare',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [PageHeaderComponent, StatusComponent, TranslatePipe],
   template: `
-    <section class="cc" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" aria-labelledby="cc-title" data-testid="cc">
-      <header class="cc-head">
-        <h2 id="cc-title">{{ 'contractCompare.title' | translate }}</h2>
+    <section class="page-stack cc" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" aria-labelledby="cc-title" data-testid="cc">
+      <base-page-header [heading]="'contractCompare.title' | translate">
         @if (deviationCount() > 0) {
           <span class="cc-badge cc-badge--deviation" data-testid="cc-deviation-count">
             {{ 'contractCompare.deviations' | translate: { count: deviationCount() } }}
           </span>
         }
-      </header>
-      @if (error(); as e) { <p class="cc-error" role="alert">{{ e }}</p> }
+      </base-page-header>
+      @if (error(); as e) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ e }}</p> }
       @if (status() === 'queued' || status() === 'running') {
         <p role="status" data-testid="cc-pending">{{ 'contractCompare.pending' | translate }}
           <button type="button" (click)="reload()">{{ 'contractCompare.reload' | translate }}</button></p>
@@ -105,9 +105,9 @@ export function parseComparison(diffJson: unknown, deviationsJson: unknown): Com
       }
       @for (s of sections(); track s.title + s.status) {
         <article class="cc-section" data-testid="cc-section" [attr.data-status]="s.status">
-          <h3>
+          <h2>
             <bdi>{{ s.title }}</bdi>
-            <span class="cc-badge">{{ 'contractCompare.status.' + s.status | translate }}</span>
+            <base-status [state]="s.status" />
             @if (s.deviation; as d) {
               <span class="cc-badge cc-badge--deviation" data-testid="cc-deviation"
                     [attr.title]="'contractCompare.deviationHint' | translate: { key: d.clause_key || '' }">
@@ -115,7 +115,7 @@ export function parseComparison(diffJson: unknown, deviationsJson: unknown): Com
                 @if (d.similarity !== undefined) { <span dir="ltr">{{ percent(d.similarity) }}%</span> }
               </span>
             }
-          </h3>
+          </h2>
           <div class="cc-sides">
             <div class="cc-side" [attr.aria-label]="'contractCompare.before' | translate">
               <p class="cc-side-label">{{ 'contractCompare.before' | translate }}</p>
@@ -141,19 +141,19 @@ export function parseComparison(diffJson: unknown, deviationsJson: unknown): Com
     </section>
   `,
   styles: [`
-    .cc { display: grid; gap: var(--space-3, .75rem); }
+    .cc { display: grid; gap: .75rem; }
     .cc-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-    .cc-section { border: 1px solid var(--color-border, #ddd); border-radius: 6px; padding: .75rem; }
-    .cc-section h3 { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0 0 .5rem; font-size: 1rem; }
+    .cc-section { border: 1px solid var(--color-border); border-radius: var(--radius); padding: .75rem; }
+    .cc-section h3 { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0 0 .5rem; font-size: var(--text-section); }
     .cc-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
     @media (max-width: 40rem) { .cc-sides { grid-template-columns: minmax(0, 1fr); } }
-    .cc-side-label { margin: 0 0 .25rem; font-size: .75rem; color: var(--color-text-secondary, #666); }
+    .cc-side-label { margin: 0 0 .25rem; font-size: var(--text-note); color: var(--color-text-secondary); }
     .cc-text { margin: 0; white-space: pre-line; unicode-bidi: plaintext; }
-    del { background: var(--color-danger-bg, #fde8e8); color: var(--color-danger, #b42318); }
-    ins { background: var(--color-success-bg, #e6f4ea); color: var(--color-success, #1e7a3a); text-decoration: none; }
-    .cc-badge { font-size: .75rem; padding-inline: .375rem; border-radius: 999px; background: var(--color-bg-alt, #f0f0f0); }
-    .cc-badge--deviation { background: var(--color-warning-bg, #fff4e0); color: var(--color-warning, #8a5a00); }
-    .cc-error { color: var(--color-danger, #c53030); }
+    del { background: var(--color-danger-soft); color: var(--color-danger); }
+    ins { background: var(--color-success-soft); color: var(--color-success); text-decoration: none; }
+    .cc-badge { font-size: var(--text-note); padding-inline: .375rem; border-radius: var(--radius-round); background: var(--color-bg-alt); }
+    .cc-badge--deviation { background: var(--color-warning-soft); color: var(--color-warning); }
+    .cc-error { color: var(--color-danger); }
   `],
 })
 export class ContractCompareComponent {

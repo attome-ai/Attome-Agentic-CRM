@@ -1,33 +1,41 @@
+import type { SlaPauseReason } from './sla.service';
+
+/** A ticket's clock as the server keeps it. */
+export interface TicketClock {
+  state: 'running' | 'paused';
+  paused_reason: SlaPauseReason | null;
+}
+
 /**
- * What a ticket's SLA badge says, derived from the ticket's own SLA columns
- * (`resolution_due_at`, `resolved_at`, `sla_breached`, `sla_warned`,
- * `sla_calculation_status`, `sla_unresolved_reason`, `sla_policy_id`,
- * `status`). Pure, so the badge, a list cell or a spec can all share it.
+ * How a ticket stands against its time target, read from the ticket's own
+ * columns, so the mark on a record, a list cell and a spec share it:
  *
- * - `resolved` / `resolved_breached` — the ticket is resolved or closed.
- * - `not_calculated` — a policy is assigned but no deadline exists (D-517's
- *   `unresolved` status, with its reason, or no deadline at all).
- * - `breached` — the breach sweep has marked it.
- * - `overdue` — the deadline has passed but the sweep has not run yet (or the
- *   clock is paused, which the sweep deliberately skips).
- * - `warning` — the pre-breach warning sweep has marked it.
- * - `due` — running within its SLA.
+ * - `resolved` / `resolved_breached`: solved or closed, in time or late.
+ * - `not_calculated`: it has a target but no due time, with the reason when the server gave one.
+ * - `breached`: the server has marked it late.
+ * - `paused`: the clock stands still. Without the clock itself, a ticket that
+ *   waits for its customer counts as paused: the server pauses those by itself.
+ * - `overdue`: past its due time, not yet marked by the server.
+ * - `warning`: close to it; the server has warned.
+ * - `due`: on time.
  *
- * `null` when the ticket has no SLA at all (no policy, no deadline, no
- * calculation status): the badge renders nothing rather than inventing one.
+ * `null` for a ticket without a time target.
  */
 export type SlaBadgeKind =
-  | 'resolved' | 'resolved_breached' | 'not_calculated' | 'breached' | 'overdue' | 'warning' | 'due';
+  | 'resolved' | 'resolved_breached' | 'not_calculated' | 'breached' | 'paused' | 'overdue' | 'warning' | 'due';
 
 export interface SlaBadgeState {
   kind: SlaBadgeKind;
-  /** The deadline, when there is one. */
+  /** The due time, when there is one. */
   dueAt: Date | null;
-  /** `sla_unresolved_reason`, for `not_calculated`. */
+  /** Why there is no due time, or why the clock is paused. */
   reason: string | null;
 }
 
-const CLOSED_STATUSES = new Set(['resolved', 'closed']);
+/** Whether a ticket is solved or closed. */
+export function isSolved(ticket: Readonly<Record<string, unknown>>): boolean {
+  return ticket['resolved_at'] != null || ticket['status'] === 'resolved' || ticket['status'] === 'closed';
+}
 
 function parseDate(value: unknown): Date | null {
   if (typeof value !== 'string' || value === '') return null;
@@ -35,7 +43,9 @@ function parseDate(value: unknown): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-export function slaBadgeState(ticket: Record<string, unknown> | null, now: number): SlaBadgeState | null {
+export function slaBadgeState(
+  ticket: Readonly<Record<string, unknown>> | null, now: number, clock: TicketClock | null = null,
+): SlaBadgeState | null {
   if (!ticket) return null;
   const dueAt = parseDate(ticket['resolution_due_at']);
   const calc = ticket['sla_calculation_status'];
@@ -43,9 +53,7 @@ export function slaBadgeState(ticket: Record<string, unknown> | null, now: numbe
   if (!hasPolicy && !dueAt && calc == null) return null;
 
   const breached = ticket['sla_breached'] === true;
-  const resolved = ticket['resolved_at'] != null
-    || (typeof ticket['status'] === 'string' && CLOSED_STATUSES.has(ticket['status']));
-  if (resolved) return { kind: breached ? 'resolved_breached' : 'resolved', dueAt, reason: null };
+  if (isSolved(ticket)) return { kind: breached ? 'resolved_breached' : 'resolved', dueAt, reason: null };
 
   if (calc === 'unresolved') {
     const reason = ticket['sla_unresolved_reason'];
@@ -53,21 +61,9 @@ export function slaBadgeState(ticket: Record<string, unknown> | null, now: numbe
   }
   if (!dueAt) return { kind: 'not_calculated', dueAt: null, reason: null };
   if (breached) return { kind: 'breached', dueAt, reason: null };
+  const paused = clock ? clock.state === 'paused' : ticket['status'] === 'waiting_on_customer';
+  if (paused) return { kind: 'paused', dueAt, reason: clock?.paused_reason ?? 'waiting_customer' };
   if (dueAt.getTime() < now) return { kind: 'overdue', dueAt, reason: null };
   if (ticket['sla_warned'] === true) return { kind: 'warning', dueAt, reason: null };
   return { kind: 'due', dueAt, reason: null };
-}
-
-/**
- * "in 3 hours" / "2 days ago", in `locale`. Minutes under an hour, hours
- * under a day, days beyond — the badge answers "how urgent", not "exactly
- * when" (the absolute time is in the badge's tooltip).
- */
-export function relativeTime(target: Date, now: number, locale: string): string {
-  const seconds = (target.getTime() - now) / 1000;
-  const abs = Math.abs(seconds);
-  const fmt = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
-  if (abs < 3600) return fmt.format(Math.round(seconds / 60), 'minute');
-  if (abs < 86400) return fmt.format(Math.round(seconds / 3600), 'hour');
-  return fmt.format(Math.round(seconds / 86400), 'day');
 }

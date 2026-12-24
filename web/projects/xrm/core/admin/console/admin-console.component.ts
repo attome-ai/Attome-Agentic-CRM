@@ -1,208 +1,200 @@
-import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiError, SdkService, LangService, TranslatePipe } from '@attome/base';
-import type { ApiComponents, Page } from '@attome/base';
+import { LangService, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
+import { AddressPipe, MessageComponent, PageHeaderComponent } from '@attome/base/ui';
+import {
+  type BackupStatus, MenuService, type SettingValueView, SettingsService, menuPages, plainDescription, settingHelp, settingMatches, settingName,
+} from '@attome/xrm/core/admin/data';
+import { Observable, catchError, forkJoin, map, of } from 'rxjs';
+import type { DependencyReport } from '../data/services/dependencies.service';
+import { partName } from '../dependencies/part-names';
+import { type HealthFacts, attention } from './attention';
 
-import { plainDescription, settingName } from '@attome/xrm/core/admin/data';
-
-type SettingView = ApiComponents['schemas']['SettingValueView'];
-type AuditRow = ApiComponents['schemas']['AuditSearchRow'];
-
-/** The console's areas, in navigation order (U10-T1's `setting_descriptor::area`). */
-export const ADMIN_AREAS = [
-  'general', 'security', 'data', 'features', 'ai', 'channels', 'sales', 'operations', 'other',
-] as const;
-export type AdminArea = (typeof ADMIN_AREAS)[number];
-
-/** One admin screen, registered under an area. */
-export interface AdminScreen {
-  /** Catalog key of its name. */
-  title: string;
-  route: string;
-  area: AdminArea;
-}
+/** The pages an area shows at first; the rest come with "Show all". */
+const FIRST_PAGES = 6;
+/** The settings a search shows; System settings has them all. */
+const FIRST_SETTINGS = 20;
 
 /**
- * U10-T3 — every admin screen, by area. A new admin screen adds its row
- * here, so the console lists it and finds it by name.
- */
-export const ADMIN_SCREENS: readonly AdminScreen[] = [
-  { title: 'adminConsole.screen.settings', route: '/xrm/admin/settings', area: 'general' },
-  { title: 'adminConsole.screen.sidebar', route: '/xrm/admin/sidebar', area: 'general' },
-  { title: 'adminConsole.screen.calendars', route: '/xrm/admin/calendars', area: 'general' },
-  { title: 'adminConsole.screen.secrets', route: '/xrm/admin/secrets', area: 'security' },
-  { title: 'adminConsole.screen.configStarts', route: '/xrm/admin/config-starts', area: 'operations' },
-  { title: 'adminConsole.screen.caches', route: '/xrm/admin/caches', area: 'operations' },
-  { title: 'adminConsole.screen.dependencies', route: '/xrm/admin/dependencies', area: 'operations' },
-  { title: 'adminConsole.screen.timers', route: '/xrm/admin/timers', area: 'operations' },
-  { title: 'adminConsole.screen.rules', route: '/xrm/admin/rules', area: 'data' },
-  { title: 'adminConsole.screen.duplicates', route: '/xrm/admin/duplicates', area: 'data' },
-  { title: 'adminConsole.screen.metadataLayers', route: '/xrm/admin/metadata-layers', area: 'data' },
-  { title: 'adminConsole.screen.metadataConflicts', route: '/xrm/admin/metadata-conflicts', area: 'data' },
-  { title: 'adminConsole.screen.modules', route: '/xrm/admin/license/modules', area: 'features' },
-];
-
-/**
- * U10-T3 — the admin console: navigation by area, one search over every
- * setting (its key and its English and Arabic descriptions) and every admin
- * screen (its name), and the change history of a setting (who changed it and
- * when, from the audit trail).
+ * U10-T3 — the first page of Administration: one search over every admin page
+ * and every setting, what needs attention now, and a card for each area. The
+ * areas and pages are the menu's own, so a new admin page appears here with
+ * its menu entry and nobody sees a page that is not in their menu.
  */
 @Component({
   selector: 'xrm-admin-console',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, RouterLink],
-  styleUrls: ['./admin-console.component.css'],
+  imports: [AddressPipe, MessageComponent, PageHeaderComponent, RouterLink, TranslatePipe],
+  styles: `
+    .area { display: flex; flex-direction: column; }
+    .area > h2 { display: flex; align-items: center; gap: .5rem; }
+    .area > h2 > i { color: var(--color-accent); font-size: 1.25rem; }
+    .area-pages { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+    .area-more { align-self: flex-start; margin-block-start: .75rem; }
+    li[data-tone='danger'] > i { color: var(--color-danger); }
+    li[data-tone='warning'] > i { color: var(--color-warning); }
+    .row-list > li > i { flex: none; font-size: 1.25rem; }
+  `,
   template: `
-    <section class="console" data-admin-console>
-      <nav class="console-nav" [attr.aria-label]="'adminConsole.areas' | translate">
-        <button type="button" class="console-area" [class.active]="area() === null"
-                (click)="area.set(null)" data-area="all">
-          {{ 'adminConsole.allAreas' | translate }}
-        </button>
-        @for (a of areas; track a) {
-          <button type="button" class="console-area" [class.active]="area() === a"
-                  (click)="area.set(a)" [attr.data-area]="a">
-            {{ ('adminConsole.area.' + a) | translate }}
-          </button>
-        }
-      </nav>
+    <section class="page-stack" data-admin-console>
+      <base-page-header [heading]="'adminConsole.title' | translate" [lead]="'adminConsole.lead' | translate" />
+      <input type="search" class="search" [value]="query()" (input)="ask($event)" [placeholder]="'adminConsole.search' | translate"
+             [attr.aria-label]="'adminConsole.search' | translate" data-console-search />
 
-      <div class="console-main">
-        <label class="console-search">
-          <span class="visually-hidden">{{ 'adminConsole.search' | translate }}</span>
-          <input type="search" [value]="query()" (input)="query.set($any($event.target).value)"
-                 [placeholder]="'adminConsole.search' | translate" data-console-search>
-        </label>
-
-        @if (error(); as e) {
-          <p class="console-error" role="alert">{{ e }}</p>
+      @if (query().trim()) {
+        @if (foundPages().length) {
+          <section class="card">
+            <h2>{{ 'adminConsole.pages' | translate }}</h2>
+            <ul class="row-list">
+              @for (page of foundPages(); track page.route) {
+                <li>
+                  <i [class]="page.icon" aria-hidden="true"></i>
+                  <span class="row-text">
+                    <a class="cell-link" [routerLink]="$any(page.route | address)" [attr.data-page]="page.route">{{ page.name }}</a>
+                    <span class="row-note">{{ page.where.join(' › ') }}</span>
+                  </span>
+                </li>
+              }
+            </ul>
+          </section>
         }
-
-        @if (screens().length) {
-          <h3>{{ 'adminConsole.screens' | translate }}</h3>
-          <ul class="console-list">
-            @for (s of screens(); track s.route) {
-              <li><a [routerLink]="s.route" [attr.data-screen]="s.route">{{ s.title | translate }}</a></li>
-            }
-          </ul>
+        @if (foundSettings().length) {
+          <section class="card">
+            <h2>{{ 'adminConsole.settings' | translate }}</h2>
+            <ul class="row-list">
+              @for (setting of foundSettings(); track setting.key) {
+                <li>
+                  <i class="las la-cog" aria-hidden="true"></i>
+                  <span class="row-text">
+                    <a class="cell-link" routerLink="/xrm/admin/settings" [queryParams]="{ q: setting.key }" [attr.data-setting]="setting.key">{{ name(setting) }}</a>
+                    <span class="row-note" dir="auto">{{ describe(setting) }}</span>
+                  </span>
+                </li>
+              }
+            </ul>
+          </section>
         }
-
-        <h3>{{ 'adminConsole.settings' | translate }}</h3>
-        @if (loading()) {
-          <p>{{ 'adminConsole.loading' | translate }}</p>
-        } @else if (!settings().length) {
-          <p data-console-empty>{{ 'adminConsole.noMatch' | translate }}</p>
-        } @else {
-          <ul class="console-list">
-            @for (s of settings(); track s.key) {
-              <li [attr.data-setting]="s.key">
-                <button type="button" class="console-setting" (click)="open(s)">
-                  <span>{{ name(s) }}</span>
-                  <span class="console-desc">{{ describe(s) }}</span>
-                </button>
-              </li>
-            }
-          </ul>
+        @if (!foundPages().length && !foundSettings().length) {
+          @if (settings() === null) { <base-message kind="loading" [rows]="3" /> }
+          @else { <base-message icon="las la-search" [heading]="'adminConsole.noMatch' | translate" [text]="'adminConsole.noMatchText' | translate" /> }
         }
-
-        @if (selected(); as s) {
-          <aside class="console-history" data-setting-history>
-            <h3>{{ 'adminConsole.historyOf' | translate: { key: name(s) } }}</h3>
-            @if (historyLoading()) {
-              <p>{{ 'adminConsole.loading' | translate }}</p>
-            } @else if (!history().length) {
-              <p data-history-empty>{{ 'adminConsole.noHistory' | translate }}</p>
-            } @else {
-              <ol class="console-list">
-                @for (h of history(); track h.id) {
-                  <li data-history-row>{{ when(h.changed_on) }} · {{ h.user_name || h.user_email }}</li>
-                }
-              </ol>
-            }
-          </aside>
+      } @else {
+        @if (lines().length) {
+          <section class="card" data-testid="attention">
+            <h2>{{ 'adminConsole.attention' | translate }}</h2>
+            <ul class="row-list">
+              @for (line of lines(); track line.id) {
+                <li [attr.data-tone]="line.tone" [attr.data-line]="line.id">
+                  <i [class]="line.icon" aria-hidden="true"></i>
+                  <span class="row-text">
+                    <span>{{ 'adminConsole.lines.' + line.id | translate: line.params }}</span>
+                    <span class="row-note">{{ 'adminConsole.lineHelp.' + line.id | translate }}</span>
+                  </span>
+                  <a class="btn btn-sm" [routerLink]="line.route">{{ 'adminConsole.look' | translate }}</a>
+                </li>
+              }
+            </ul>
+          </section>
         }
-      </div>
+        @switch (menu.state()) {
+          @case ('loading') { <base-message kind="loading" /> }
+          @case ('error') { <base-message kind="error" (retry)="menu.load()" /> }
+          @default {
+            <div class="card-grid">
+              @for (area of areas(); track area.id) {
+                <section class="card area" [attr.data-area]="area.name">
+                  <h2><i [class]="area.icon" aria-hidden="true"></i>{{ area.name }}</h2>
+                  <ul class="area-pages">
+                    @for (page of area.pages; track page.route) {
+                      <li><a [routerLink]="$any(page.route | address)">{{ page.name }}</a></li>
+                    }
+                  </ul>
+                  @if (area.more) {
+                    <button type="button" class="btn-link area-more" (click)="open(area.id)">
+                      {{ 'adminConsole.showAll' | translate: { count: format.number(area.count) } }}
+                    </button>
+                  }
+                </section>
+              } @empty { <base-message kind="denied" /> }
+            </div>
+          }
+        }
+      }
     </section>
   `,
 })
-export class AdminConsoleComponent implements OnInit {
+export class AdminConsoleComponent {
   private readonly sdk = inject(SdkService);
   private readonly lang = inject(LangService);
+  private readonly settingsApi = inject(SettingsService);
+  protected readonly format = inject(LocalFormat);
+  readonly menu = inject(MenuService);
 
-  readonly areas = ADMIN_AREAS;
-  readonly area = signal<AdminArea | null>(null);
   readonly query = signal('');
-  readonly all = signal<SettingView[]>([]);
-  readonly loading = signal(true);
-  readonly error = signal<string | null>(null);
-  readonly selected = signal<SettingView | null>(null);
-  readonly history = signal<AuditRow[]>([]);
-  readonly historyLoading = signal(false);
-
-  readonly settings = computed(() => {
-    const area = this.area();
-    const q = this.query().trim().toLowerCase();
-    return this.all().filter(s =>
-      (area === null || s.area === area)
-      && (!q || [s.key, settingName(s.key, 'en'), settingName(s.key, 'ar'), s.description, s.description_ar ?? ''].some(t => t.toLowerCase().includes(q))));
+  /** Every setting, asked for with the first word typed; null until it came. */
+  readonly settings = signal<SettingValueView[] | null>(null);
+  private readonly facts = signal<HealthFacts | null>(null);
+  readonly lines = computed(() => {
+    const facts = this.facts();
+    return facts ? attention(facts).map(line => ({ ...line, params: { ...line.params, n: this.format.number(line.params.count) } })) : [];
   });
+  private readonly opened = signal<ReadonlySet<string>>(new Set());
+  private askedSettings = false;
 
-  readonly screens = computed(() => {
-    const area = this.area();
-    const q = this.query().trim().toLowerCase();
-    return ADMIN_SCREENS.filter(s =>
-      (area === null || s.area === area)
-      && (!q || this.lang.translate(s.title).toLowerCase().includes(q) || s.route.toLowerCase().includes(q)));
+  /** The areas of Administration as the menu has them, each with all the pages below it. */
+  readonly areas = computed(() => (this.menu.administration()?.child ?? []).map(area => {
+    const pages = menuPages([area]);
+    const all = pages.length <= FIRST_PAGES + 1 || this.opened().has(area.id);
+    return { id: area.id, name: area.name, icon: area.icon, count: pages.length, more: !all, pages: all ? pages : pages.slice(0, FIRST_PAGES) };
+  }).filter(area => area.count > 0));
+
+  readonly foundPages = computed(() => {
+    const administration = this.menu.administration();
+    const words = this.query().trim().toLowerCase().split(/\s+/);
+    return menuPages(administration?.child ?? [])
+      .filter(page => words.every(word => [page.name, ...page.where].join(' ').toLowerCase().includes(word)));
   });
+  readonly foundSettings = computed(() =>
+    (this.settings() ?? []).filter(setting => settingMatches(setting, this.query())).slice(0, FIRST_SETTINGS));
 
-  ngOnInit(): void {
-    this.sdk.get<{ items: SettingView[] }>('/api/v1/admin/settings').subscribe({
-      next: res => {
-        this.all.set(res.items);
-        this.loading.set(false);
-      },
-      error: (e: ApiError) => {
-        this.error.set(this.lang.errorText(e));
-        this.loading.set(false);
-      },
-    });
+  constructor() {
+    const count = (path: string, query: Record<string, string>): Observable<number> =>
+      this.sdk.get<{ total: number }>(path, { query: { page: '1', page_size: '1', ...query } })
+        .pipe(map(page => page?.total ?? 0), catchError(() => of(0)));
+    forkJoin({
+      backup: this.sdk.get<BackupStatus>('/api/v1/admin/backup').pipe(catchError(() => of(null))),
+      fast: count('/api/v1/admin/jobs/dead-letter', { queue: 'fast' }),
+      batch: count('/api/v1/admin/jobs/dead-letter', { queue: 'batch' }),
+      conflicts: count('/api/v1/admin/metadata/conflicts', { status: 'open' }),
+      health: this.sdk.get<DependencyReport>('/health/dependencies').pipe(catchError(() => of(null))),
+    }).subscribe(({ backup, fast, batch, conflicts, health }) => this.facts.set({
+      backup, conflicts, failedJobs: fast + batch,
+      silent: [
+        ...(health?.capabilities?.gated_routes ?? []).filter(part => part.state === 'unavailable').map(part => partName(part.capability, this.lang)),
+        ...(health?.outbound ?? []).filter(service => service.state === 'open').map(service => partName(service.service, this.lang)),
+      ],
+    }));
   }
 
-  name(s: SettingView): string {
-    return settingName(s.key, this.lang.current());
+  ask(event: Event): void {
+    this.query.set((event.target as HTMLInputElement).value);
+    if (this.askedSettings) return;
+    this.askedSettings = true;
+    this.settingsApi.listAdminSettings().pipe(map(answer => answer.items), catchError(() => of([])))
+      .subscribe(items => this.settings.set(items));
   }
 
-  describe(s: SettingView): string {
-    return plainDescription(this.lang.current() === 'ar' && s.description_ar ? s.description_ar : s.description);
+  open(id: string): void {
+    this.opened.update(open => new Set(open).add(id));
   }
 
-  when(at: string): string {
-    return new Intl.DateTimeFormat(this.lang.intlLocale(), { dateStyle: 'medium', timeStyle: 'short' })
-      .format(new Date(at));
+  name(setting: SettingValueView): string {
+    return settingName(setting.key, this.lang.current());
   }
 
-  /** Shows a setting's changes: the audit trail of its row, newest first. */
-  open(s: SettingView): void {
-    this.selected.set(s);
-    this.history.set([]);
-    if (!s.id) return;
-    this.historyLoading.set(true);
-    this.sdk.get<Page<AuditRow>>(
-      '/api/v1/admin/audit/search',
-      { query: {
-      entity_name: 'setting', record_id: s.id, page: '1', page_size: '50',
-    } },
-    ).subscribe({
-      next: page => {
-        this.history.set(page.items);
-        this.historyLoading.set(false);
-      },
-      error: (e: ApiError) => {
-        this.error.set(this.lang.errorText(e));
-        this.historyLoading.set(false);
-      },
-    });
+  describe(setting: SettingValueView): string {
+    const lang = this.lang.current();
+    return settingHelp(setting.key, lang) ?? plainDescription(lang === 'ar' && setting.description_ar ? setting.description_ar : setting.description);
   }
 }

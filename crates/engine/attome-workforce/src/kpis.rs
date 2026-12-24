@@ -93,7 +93,7 @@ fn round1(v: f64) -> f64 {
 
 /// The seven KPIs from their inputs. Pure.
 pub fn compute(group: Uuid, i: &KpiInputs) -> Vec<Kpi> {
-    let drill = |path: &str| format!("/xrm/workforce/{path}?group={group}");
+    let drill = |tab: &str| format!("/xrm/workforce?group={group}&tab={tab}");
     let accuracy = (i.forecast_volume > 0.0).then(|| {
         round1(
             (1.0 - (i.actual_volume - i.forecast_volume).abs() / i.forecast_volume).max(0.0)
@@ -121,7 +121,7 @@ pub fn compute(group: Uuid, i: &KpiInputs) -> Vec<Kpi> {
             key: "forecast_accuracy",
             value: accuracy,
             target: None,
-            drill: drill("forecast"),
+            drill: drill("schedules"),
         },
         Kpi {
             key: "service_level",
@@ -133,13 +133,13 @@ pub fn compute(group: Uuid, i: &KpiInputs) -> Vec<Kpi> {
             key: "occupancy",
             value: occupancy,
             target: None,
-            drill: drill("schedule"),
+            drill: drill("schedules"),
         },
         Kpi {
             key: "shrinkage",
             value: shrinkage,
             target: Some(i.planned_shrinkage_pct),
-            drill: drill("schedule"),
+            drill: drill("schedules"),
         },
         Kpi {
             key: "adherence",
@@ -151,13 +151,13 @@ pub fn compute(group: Uuid, i: &KpiInputs) -> Vec<Kpi> {
             key: "coverage",
             value: coverage,
             target: Some(100.0),
-            drill: drill("schedule"),
+            drill: drill("schedules"),
         },
         Kpi {
             key: "overtime",
             value: Some(round1(i.overtime_hours)),
             target: None,
-            drill: drill("offers"),
+            drill: drill("intraday"),
         },
     ]
 }
@@ -424,7 +424,7 @@ mod tests {
         assert_eq!(value("coverage"), Some(75.0));
         assert_eq!(value("overtime"), Some(2.5));
         assert_eq!(value("service_level"), None);
-        assert!(kpis[0].drill.starts_with("/xrm/workforce/forecast?group="));
+        assert!(kpis[0].drill.starts_with("/xrm/workforce?group="));
         let empty = compute(Uuid::nil(), &KpiInputs::default());
         assert!(
             empty

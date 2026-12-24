@@ -318,6 +318,15 @@ pub async fn book_meeting(
             phone: None,
             notes: notes.map(str::to_owned),
             captcha_token: None,
+            // The lead picked no time zone: their email names the deployment's.
+            reader: attome_sales::booking::ReaderOf {
+                time_zone: Some(
+                    crate::followup_collections::deployment_zone(state)
+                        .name()
+                        .to_owned(),
+                ),
+                language: None,
+            },
         },
     )
     .await?;

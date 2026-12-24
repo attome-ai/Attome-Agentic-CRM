@@ -1,442 +1,408 @@
-import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
-import { ApiError, SdkService, AuthService, LangService, TranslatePipe } from '@attome/base';
-import type { EntityRecord } from '@attome/xrm';
-import { EntityService } from '@attome/xrm/core/entity';
-import { Observable, catchError, forkJoin, map, of, switchMap } from 'rxjs';
-import { ProjectService } from '../services/project.service';
+import {
+  ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, input, linkedSignal, signal, untracked,
+} from '@angular/core';
+import { Router } from '@angular/router';
+import { ApiError, AuthService, LangService, LocalFormat, SdkService, TranslatePipe, addDays, weekStart } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
+import { ComboOption, MessageComponent, PageHeaderComponent, PeriodBarComponent, StatusComponent, Tone } from '@attome/base/ui';
+import { AccessService } from '@attome/xrm/core/access/data';
+import { EntityService } from '@attome/xrm/core/entity/data';
+import { RecordPickerComponent } from '@attome/xrm/core/entity/pickers';
+import { PERSON, RecordNameComponent, RecordNames } from '@attome/xrm/core/shipped-names';
+import { Observable, Subject, Subscription, catchError, concatMap, finalize, forkJoin, map, of, switchMap, tap } from 'rxjs';
+
+import { ProjectService, TimesheetDecisionResponse } from '../services/project.service';
 
 const TIMESHEET = 'project_timesheet';
 const ENTRY = 'project_time_entry';
 const WORK_ITEM = 'project_work_item';
-/** A timesheet its owner may still change. */
-const EDITABLE = new Set(['draft', 'rejected']);
-/** Hours one cell may hold. */
+/** What its owner may still change. */
+const OPEN = new Set(['draft', 'rejected']);
+/** Hours one box may hold. */
 const MAX_HOURS = 24;
 
-/** One saved entry, as the grid needs it. */
+/** The week on screen as the server holds it; without an id nobody entered hours yet. */
+interface Sheet {
+  id: string | null;
+  owner: string;
+  status: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+}
+
+/** The hours on one work item on one day, as saved. */
 interface Entry {
   id: string;
   rowVersion: number;
-  workItemId: string;
-  date: string;
+  item: string;
+  day: string;
   hours: number;
 }
 
-/** One work item's row: its name and an entry per day of the week. */
-interface Row {
-  workItemId: string;
-  name: string;
+/** Hours somebody typed, on their way to the server. */
+interface Change {
+  week: string;
+  item: string;
+  day: string;
+  hours: number;
 }
 
 /** `GET /api/v1/hr/availability`: the days a person is away on approved leave. */
-interface Availability {
-  away: string[];
-}
+interface Availability { away: string[] }
 
-/** `YYYY-MM-DD` for a local date. */
-export function isoDate(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-/** The Sunday a week starts on (the Gulf working week runs Sunday to Thursday). */
-export function weekStartOf(d: Date): Date {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - d.getDay());
-}
-
-/** The seven dates of the week starting `start`. */
-export function weekDays(start: Date): string[] {
-  return Array.from({ length: 7 }, (_, i) =>
-    isoDate(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)));
-}
+const key = (item: string, day: string): string => `${item}|${day}`;
+const dayOf = (value: unknown): string => String(value ?? '').slice(0, 10);
 
 /**
- * V3-T1 — my week's timesheet as a grid: a row per work item, a column per
- * day, hours in each cell. Days the person is away on approved leave (W6,
- * `GET /api/v1/hr/availability`) are marked and take no hours. A cell saves
- * when it loses focus: the week's `project_timesheet` is created on the first
- * hours entered, and each cell is one `project_time_entry`, created, changed
- * or deleted through the entity API. Submit sends the week for approval
- * (`POST /api/v1/project/timesheet/{id}/submit`); after that the grid is
- * read-only until the week is rejected.
+ * V3-T1: a week's timesheet: a row per work item, a column per day, hours in
+ * each box. What is typed is saved box after box while the person goes on:
+ * the week's `project_timesheet` is created with the first hours, and each
+ * box is one `project_time_entry`. Days on approved leave take no hours.
+ * Submitting sends the week for approval; from then on it can only be read,
+ * unless it is rejected. With `?sheet=<id>` it shows that timesheet, and
+ * whoever approves timesheets decides it here.
  */
 @Component({
   selector: 'xrm-timesheet-grid',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
-  styleUrls: ['./timesheet-grid.component.css'],
-  template: `
-    <section class="ts" data-timesheet-grid>
-      <header class="ts-head">
-        <h2>{{ 'timesheetGrid.title' | translate }}</h2>
-        <div class="ts-week">
-          <button type="button" class="ts-btn" (click)="move(-7)" [disabled]="busy()" data-week-prev>
-            {{ 'timesheetGrid.previousWeek' | translate }}
-          </button>
-          <span class="ts-week-label" data-week-label>{{ weekLabel() }}</span>
-          <button type="button" class="ts-btn" (click)="move(7)" [disabled]="busy()" data-week-next>
-            {{ 'timesheetGrid.nextWeek' | translate }}
-          </button>
-        </div>
-        <span class="ts-status" data-timesheet-status>
-          {{ ('timesheetGrid.status.' + status()) | translate }}
-        </span>
-      </header>
-
-      @if (error(); as e) {
-        <p class="ts-error" role="alert">{{ e }}</p>
-      }
-      @if (notice(); as n) {
-        <p class="ts-note" role="status">{{ n }}</p>
-      }
-
-      @if (loading()) {
-        <p class="ts-note">{{ 'timesheetGrid.loading' | translate }}</p>
-      } @else {
-        <div class="ts-wrap" tabindex="0" role="region" [attr.aria-label]="'timesheetGrid.title' | translate">
-          <table class="ts-table">
-            <thead>
-              <tr>
-                <th scope="col">{{ 'timesheetGrid.workItem' | translate }}</th>
-                @for (day of days(); track day) {
-                  <th scope="col" [class.ts-away]="isAway(day)" [attr.data-day]="day">
-                    {{ dayLabel(day) }}
-                    @if (isAway(day)) {
-                      <span class="ts-badge" data-away>{{ 'timesheetGrid.onLeave' | translate }}</span>
-                    }
-                  </th>
-                }
-                <th scope="col">{{ 'timesheetGrid.total' | translate }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (row of rows(); track row.workItemId) {
-                <tr [attr.data-row]="row.workItemId">
-                  <th scope="row">{{ row.name }}</th>
-                  @for (day of days(); track day) {
-                    <td [class.ts-away]="isAway(day)">
-                      <input type="number" class="ts-cell" min="0" [max]="maxHours" step="0.25"
-                             inputmode="decimal"
-                             [attr.aria-label]="'timesheetGrid.cellLabel' | translate: { item: row.name, day: dayLabel(day) }"
-                             [value]="cell(row.workItemId, day) ?? ''"
-                             [disabled]="!editable() || isAway(day) || busy()"
-                             (change)="save(row.workItemId, day, $any($event.target).value)"
-                             [attr.data-cell]="row.workItemId + '|' + day">
-                    </td>
-                  }
-                  <td class="ts-total" [attr.data-row-total]="row.workItemId">{{ hours(rowTotal(row.workItemId)) }}</td>
-                </tr>
-              } @empty {
-                <tr>
-                  <td [attr.colspan]="days().length + 2" class="ts-note">{{ 'timesheetGrid.empty' | translate }}</td>
-                </tr>
-              }
-            </tbody>
-            <tfoot>
-              <tr>
-                <th scope="row">{{ 'timesheetGrid.total' | translate }}</th>
-                @for (day of days(); track day) {
-                  <td class="ts-total">{{ hours(dayTotal(day)) }}</td>
-                }
-                <td class="ts-total" data-week-total>{{ hours(weekTotal()) }}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-
-        @if (editable()) {
-          <div class="ts-add">
-            <label class="ts-field">
-              <span>{{ 'timesheetGrid.addWorkItem' | translate }}</span>
-              <input type="search" [value]="search()" (input)="find($any($event.target).value)"
-                     [placeholder]="'timesheetGrid.searchWorkItems' | translate" data-work-item-search>
-            </label>
-            @if (found().length) {
-              <ul class="ts-found" role="listbox" [attr.aria-label]="'timesheetGrid.addWorkItem' | translate">
-                @for (item of found(); track item.workItemId) {
-                  <li role="option" [attr.aria-selected]="false">
-                    <button type="button" class="ts-btn" (click)="addRow(item)" [attr.data-add]="item.workItemId">
-                      {{ item.name }}
-                    </button>
-                  </li>
-                }
-              </ul>
-            }
-          </div>
-          <div class="ts-actions">
-            <button type="button" class="ts-btn ts-primary" (click)="submit()"
-                    [disabled]="busy() || !timesheetId() || weekTotal() === 0" data-submit>
-              {{ 'timesheetGrid.submit' | translate }}
-            </button>
-          </div>
-        }
-      }
-    </section>
+  imports: [MessageComponent, PageHeaderComponent, PeriodBarComponent, RecordNameComponent, RecordPickerComponent, StatusComponent, TranslatePipe],
+  templateUrl: './timesheet-grid.component.html',
+  styles: `
+    .ts-hours { inline-size: 4.5rem; text-align: end; }
+    .ts-item { inline-size: 20rem; }
+    td[data-today] { background: var(--color-accent-soft); }
+    tfoot > tr > * { border-block-start: 1px solid var(--color-border); font-weight: 600; }
   `,
 })
-export class TimesheetGridComponent implements OnInit {
+export class TimesheetGridComponent {
   private readonly sdk = inject(SdkService);
-  private readonly auth = inject(AuthService);
   private readonly lang = inject(LangService);
+  private readonly names = inject(RecordNames);
   private readonly entities = inject(EntityService);
   private readonly project = inject(ProjectService);
+  private readonly access = inject(AccessService);
+  private readonly dialog = inject(DialogService);
+  private readonly router = inject(Router);
+  private readonly root = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly injector = inject(Injector);
+  private readonly me = inject(AuthService).userId() ?? '';
+  protected readonly format = inject(LocalFormat);
+
+  /** A day of the week to show, in the address; this week when there is none. */
+  readonly week = input<string | undefined>(undefined);
+  /** The timesheet to show, whoever's it is. */
+  readonly sheet = input<string | undefined>(undefined);
 
   readonly maxHours = MAX_HOURS;
-  readonly weekStart = signal(weekStartOf(new Date()));
-  readonly days = computed(() => weekDays(this.weekStart()));
-  readonly timesheetId = signal<string | null>(null);
-  readonly status = signal('draft');
-  readonly editable = computed(() => EDITABLE.has(this.status()));
-  readonly entries = signal<Entry[]>([]);
-  readonly extraRows = signal<Row[]>([]);
+  readonly workItem = WORK_ITEM;
+  protected readonly today = this.format.today();
+  protected readonly thisWeek = weekStart(this.today);
+  readonly start = linkedSignal(() => weekStart(this.week() ?? this.today));
+  readonly days = computed(() => Array.from({ length: 7 }, (_, i) => addDays(this.start(), i)));
+
+  /** `null` until the week was fetched. */
+  readonly current = signal<Sheet | null>(null);
+  readonly entries = signal<ReadonlyMap<string, Entry>>(new Map());
+  /** What was typed and is not saved yet. */
+  private readonly typed = signal<ReadonlyMap<string, number>>(new Map());
+  /** The work items on screen; one stays while the page is open, even when its last hours were cleared. */
+  readonly items = signal<readonly string[]>([]);
   readonly away = signal<ReadonlySet<string>>(new Set());
-  readonly loading = signal(true);
+  readonly loading = signal(false);
+  /** The week shown was fetched. */
+  readonly ready = signal(false);
   readonly busy = signal(false);
-  readonly error = signal<string | null>(null);
-  readonly notice = signal<string | null>(null);
-  readonly search = signal('');
-  readonly found = signal<Row[]>([]);
-  private names = new Map<string, string>();
+  readonly waiting = signal(0);
+  readonly saved = signal(false);
+  readonly error = signal('');
+  readonly said = signal<{ tone: Tone; text: string } | null>(null);
+  private readonly mayApprove = signal(false);
 
-  /** A row for every work item with an entry, then the ones added by hand. */
-  readonly rows = computed<Row[]>(() => {
-    const seen = new Set<string>();
-    const rows: Row[] = [];
-    for (const e of this.entries()) {
-      if (seen.has(e.workItemId)) continue;
-      seen.add(e.workItemId);
-      rows.push({ workItemId: e.workItemId, name: this.names.get(e.workItemId) ?? e.workItemId });
-    }
-    for (const r of this.extraRows()) {
-      if (!seen.has(r.workItemId)) {
-        seen.add(r.workItemId);
-        rows.push(r);
-      }
-    }
-    return rows;
+  /** The timesheet of each of this person's weeks, once it is known. */
+  private readonly mine = new Map<string, string>();
+  private readonly changes = new Subject<Change>();
+  private request?: Subscription;
+
+  readonly own = computed(() => this.current()?.owner === this.me);
+  readonly editable = computed(() => this.ready() && this.own() && OPEN.has(this.current()?.status ?? ''));
+  readonly canDecide = computed(() => this.current()?.status === 'submitted' && !this.own() && this.mayApprove());
+  protected readonly heading = computed(() => {
+    const owner = this.current()?.owner;
+    if (!owner || this.own()) return this.lang.translate('timesheetGrid.title');
+    return this.lang.translate('timesheetGrid.titleOf', { name: this.names.record(PERSON, owner) ?? '' });
   });
-
-  readonly weekTotal = computed(() => this.entries().reduce((sum, e) => sum + e.hours, 0));
-
-  ngOnInit(): void {
-    this.load();
-  }
-
-  weekLabel(): string {
-    const days = this.days();
-    return `${this.dayLabel(days[0])} – ${this.dayLabel(days[days.length - 1])}`;
-  }
-
-  dayLabel(day: string): string {
-    const [y, m, d] = day.split('-').map(Number);
-    return new Intl.DateTimeFormat(this.lang.intlLocale(), { weekday: 'short', day: 'numeric', month: 'short' })
-      .format(new Date(y, m - 1, d));
-  }
-
-  hours(n: number): string {
-    return new Intl.NumberFormat(this.lang.intlLocale(), { maximumFractionDigits: 2 }).format(n);
-  }
-
-  isAway(day: string): boolean {
-    return this.away().has(day);
-  }
-
-  cell(workItemId: string, day: string): number | null {
-    return this.entries().find(e => e.workItemId === workItemId && e.date === day)?.hours ?? null;
-  }
-
-  rowTotal(workItemId: string): number {
-    return this.entries().filter(e => e.workItemId === workItemId).reduce((s, e) => s + e.hours, 0);
-  }
-
-  dayTotal(day: string): number {
-    return this.entries().filter(e => e.date === day).reduce((s, e) => s + e.hours, 0);
-  }
-
-  move(days: number): void {
-    const s = this.weekStart();
-    this.weekStart.set(new Date(s.getFullYear(), s.getMonth(), s.getDate() + days));
-    this.extraRows.set([]);
-    this.load();
-  }
-
-  find(text: string): void {
-    this.search.set(text);
-    if (text.trim().length < 2) {
-      this.found.set([]);
-      return;
+  /** What the week's state means for whoever looks at it. */
+  protected readonly note = computed<{ tone: Tone; text: string } | null>(() => {
+    const sheet = this.current();
+    if (sheet?.status === 'approved' && sheet.decidedBy) {
+      const name = this.names.record(PERSON, sheet.decidedBy);
+      return name ? { tone: 'good', text: this.lang.translate('timesheetGrid.approvedBy', { name, day: this.format.day(sheet.decidedAt) }) } : null;
     }
-    this.entities.lookupSearch(WORK_ITEM, text, 'name').subscribe({
-      next: res => this.found.set(res.data.map(r => ({ workItemId: r.id, name: String(r.data['name'] ?? r.id) }))),
-      error: () => this.found.set([]),
+    if (sheet?.status === 'rejected' && this.own()) return { tone: 'warning', text: this.lang.translate('timesheetGrid.sentBack') };
+    if (sheet?.status === 'submitted' && this.own()) return { tone: 'info', text: this.lang.translate('timesheetGrid.waiting') };
+    return null;
+  });
+  /** What the boxes show: the saved hours, with what was just typed on top. */
+  readonly hours = computed(() => {
+    const days = new Set(this.days());
+    const shown = new Map<string, number>();
+    for (const e of this.entries().values()) if (days.has(e.day)) shown.set(key(e.item, e.day), e.hours);
+    for (const [at, value] of this.typed()) if (days.has(at.slice(-10))) shown.set(at, value);
+    return shown;
+  });
+  readonly total = computed(() => this.sum(() => true));
+
+  constructor() {
+    this.access.ready().subscribe(() => this.mayApprove.set(this.access.hasPrivilege('project_timesheet.approve')));
+    // One after the other: the second hours of a new week must find the timesheet the first ones made.
+    this.changes.pipe(
+      concatMap(change => this.write(change).pipe(
+        catchError((e: ApiError) => { this.failed(e); this.load(); return of(null); }),
+        finalize(() => this.settle(change)),
+      )),
+    ).subscribe();
+    effect(() => {
+      // A timesheet asked for by its id says itself which week it is.
+      if (!this.sheet()) this.start();
+      untracked(() => { this.items.set([]); this.ready.set(false); this.said.set(null); this.saved.set(false); this.load(); });
+    });
+    inject(DestroyRef).onDestroy(() => {
+      this.request?.unsubscribe();
+      // What was typed last is still written.
+      this.changes.complete();
     });
   }
 
-  addRow(item: Row): void {
-    this.names.set(item.workItemId, item.name);
-    this.extraRows.update(rows => [...rows, item]);
-    this.search.set('');
-    this.found.set([]);
+  /** Shows another week and keeps it in the address. */
+  show(week: string): void {
+    this.start.set(week);
+    void this.router.navigate([], { queryParams: { week }, queryParamsHandling: 'merge', replaceUrl: true });
   }
 
-  /** Saves one cell: an empty or zero value removes its entry. */
-  save(workItemId: string, day: string, raw: string): void {
-    const value = raw.trim() === '' ? 0 : Number(raw);
-    if (!Number.isFinite(value) || value < 0 || value > MAX_HOURS) {
-      this.error.set(this.lang.translate('timesheetGrid.invalidHours', { max: MAX_HOURS }));
+  shift(weeks: number): void {
+    this.show(addDays(this.start(), weeks * 7));
+  }
+
+  at(item: string, day: string): number | null {
+    return this.hours().get(key(item, day)) || null;
+  }
+
+  amount(value: number): string {
+    return this.format.number(value, { maximumFractionDigits: 2 });
+  }
+
+  itemTotal(item: string): number {
+    return this.sum(at => at.startsWith(`${item}|`));
+  }
+
+  dayTotal(day: string): number {
+    return this.sum(at => at.endsWith(`|${day}`));
+  }
+
+  nameOf(item: string): string {
+    return this.names.record(WORK_ITEM, item) ?? '';
+  }
+
+  /** Takes the hours of one box; empty or nought removes them. */
+  take(item: string, day: string, box: HTMLInputElement): void {
+    const hours = Number(box.value.trim() || 0);
+    if (box.validity.badInput || !(hours >= 0 && hours <= MAX_HOURS)) {
+      this.said.set({ tone: 'danger', text: this.lang.translate('timesheetGrid.invalidHours', { max: MAX_HOURS }) });
+      box.value = String(this.at(item, day) ?? '');
       return;
     }
-    const existing = this.entries().find(e => e.workItemId === workItemId && e.date === day);
-    let call: Observable<unknown>;
-    if (existing && value === 0) {
-      call = this.entities.delete(ENTRY, existing.id);
-    } else if (existing) {
-      call = this.entities.update(ENTRY, existing.id, { hours: value }, existing.rowVersion);
-    } else if (value === 0) {
-      return;
-    } else {
-      call = this.ensureTimesheet().pipe(
-        switchMap(timesheetId => this.entities.create(ENTRY, {
-          timesheet_id: timesheetId,
-          work_item_id: workItemId,
-          user_id: this.auth.userId(),
-          entry_date: day,
-          hours: value,
-        })),
-      );
-    }
+    this.said.set(null);
+    this.typed.update(typed => new Map(typed).set(key(item, day), hours));
+    this.waiting.update(n => n + 1);
+    this.changes.next({ week: this.start(), item, day, hours });
+  }
+
+  /** Enter goes on to the next work item's box of the same day. */
+  down(event: Event): void {
+    event.preventDefault();
+    const box = event.target as HTMLInputElement;
+    const boxes = [...this.root.querySelectorAll<HTMLInputElement>(`input[data-cell$="${(box.dataset['cell'] ?? '').slice(-11)}"]`)];
+    const next = boxes[boxes.indexOf(box) + 1];
+    box.blur();
+    (next ?? box).focus();
+  }
+
+  /** Puts a work item on the week and goes to its first box. */
+  add(chosen: ComboOption | null): void {
+    if (!chosen) return;
+    this.items.update(items => [...new Set([...items, chosen.value])]);
+    afterNextRender(() => this.root.querySelector<HTMLInputElement>(`[data-row="${chosen.value}"] input`)?.focus(), { injector: this.injector });
+  }
+
+  /** Puts the work items of the week before on this one, without their hours. */
+  repeat(): void {
     this.busy.set(true);
-    this.error.set(null);
-    call.subscribe({
-      next: () => {
-        this.busy.set(false);
-        this.reloadEntries();
+    this.entities.list(ENTRY, {
+      filters: [
+        { field: 'user_id', op: 'eq', value: this.me },
+        { field: 'entry_date', op: 'gte', value: addDays(this.start(), -7) },
+        { field: 'entry_date', op: 'lte', value: addDays(this.start(), -1) },
+      ],
+      limit: 200,
+    }).pipe(finalize(() => this.busy.set(false))).subscribe({
+      next: found => {
+        const before = found.data.map(r => String(r.data['work_item_id'] ?? '')).filter(Boolean);
+        if (!before.length) this.said.set({ tone: 'info', text: this.lang.translate('timesheetGrid.nothingBefore') });
+        this.items.update(items => [...new Set([...items, ...before])]);
       },
-      error: (e: ApiError) => {
-        this.busy.set(false);
-        this.error.set(this.lang.errorText(e));
-        this.reloadEntries();
-      },
+      error: (e: ApiError) => this.failed(e),
     });
   }
 
   submit(): void {
-    const id = this.timesheetId();
-    if (!id) return;
-    this.busy.set(true);
-    this.error.set(null);
-    this.project.submitTimesheet(id).subscribe({
-      next: res => {
-        this.busy.set(false);
-        this.status.set(res.status);
-        this.notice.set(this.lang.translate(res.approval_pending ? 'timesheetGrid.submittedForApproval' : 'timesheetGrid.submitted'));
-      },
-      error: (e: ApiError) => {
-        this.busy.set(false);
-        this.error.set(this.lang.errorText(e));
-      },
-    });
+    const id = this.current()?.id;
+    if (id) this.decide(this.project.submitTimesheet(id), 'timesheetGrid.submitted');
   }
 
-  private load(): void {
-    const user = this.auth.userId();
-    if (!user) return;
-    const days = this.days();
+  approve(): void {
+    const id = this.current()?.id;
+    if (id) this.decide(this.project.approveTimesheet(id), 'timesheetGrid.approved');
+  }
+
+  async reject(): Promise<void> {
+    const sheet = this.current();
+    if (!sheet?.id) return;
+    const name = this.names.record(PERSON, sheet.owner) ?? '';
+    const sure = await this.dialog.confirm({
+      title: this.lang.translate('timesheetGrid.rejectAsk', { name }),
+      message: this.lang.translate('timesheetGrid.rejectText', { name }),
+      confirmText: this.lang.translate('timesheetGrid.reject'),
+      cancelText: this.lang.translate('work.keep'),
+      variant: 'danger',
+    });
+    if (sure) this.decide(this.project.rejectTimesheet(sheet.id), 'timesheetGrid.rejected');
+  }
+
+  load(): void {
+    this.request?.unsubscribe();
     this.loading.set(true);
-    this.error.set(null);
-    this.notice.set(null);
-    this.timesheetId.set(null);
-    this.status.set('draft');
-    this.entries.set([]);
-    const timesheet$ = this.entities.list(TIMESHEET, {
-      filters: [
-        { field: 'user_id', op: 'eq', value: user },
-        { field: 'week_start_date', op: 'eq', value: days[0] },
-      ],
-      limit: 1,
-    }).pipe(map(res => res.data[0] ?? null));
-    // A person without `employee.read`, or a deployment without the HR pack,
-    // has no leave to show: the grid opens without it.
-    const away$ = this.sdk.get<Availability>(
-      '/api/v1/hr/availability',
-      { query: {
-      user_id: user,
-      from: days[0],
-      to: days[days.length - 1],
-    } },
-    ).pipe(
-      map(a => new Set(a.away)),
-      catchError(() => of(new Set<string>())),
-    );
-    forkJoin([timesheet$, away$]).subscribe({
-      next: ([timesheet, away]) => {
+    this.error.set('');
+    this.request = this.find().pipe(
+      switchMap(sheet => forkJoin({ sheet: of(sheet), away: this.awayDays(sheet.owner), entries: this.entriesOf(sheet.id) })),
+      finalize(() => this.loading.set(false)),
+    ).subscribe({
+      next: ({ sheet, away, entries }) => {
         this.away.set(away);
-        if (timesheet) {
-          this.timesheetId.set(timesheet.id);
-          this.status.set(String(timesheet.data['status'] ?? 'draft'));
-          this.reloadEntries();
-        } else {
-          this.loading.set(false);
-        }
+        this.entries.set(new Map(entries.map(e => [key(e.item, e.day), e])));
+        this.items.update(items => [...new Set([...items, ...entries.map(e => e.item)])]);
+        this.current.set(sheet);
+        this.ready.set(true);
       },
       error: (e: ApiError) => {
-        this.error.set(this.lang.errorText(e));
-        this.loading.set(false);
+        if (this.ready()) this.failed(e);
+        else this.error.set(this.lang.errorText(e));
       },
     });
   }
 
-  private reloadEntries(): void {
-    const id = this.timesheetId();
-    if (!id) {
-      this.loading.set(false);
-      return;
+  /** The timesheet the address names, or this person's own for the week shown. */
+  private find(): Observable<Sheet> {
+    const id = this.sheet();
+    const read = (from: { id: string; data: unknown }): Sheet => {
+      const data = from.data as Record<string, unknown>;
+      const owner = String(data['user_id'] ?? '');
+      const week = dayOf(data['week_start_date']);
+      if (owner === this.me) this.mine.set(week, from.id);
+      return {
+        id: from.id, owner, status: String(data['status'] ?? 'draft'),
+        decidedBy: (data['approved_by'] as string | null) ?? null, decidedAt: (data['approved_at'] as string | null) ?? null,
+      };
+    };
+    if (id) {
+      return this.entities.get(TIMESHEET, id).pipe(tap(record => this.start.set(dayOf((record.data as Record<string, unknown>)['week_start_date']))), map(read));
     }
-    this.entities.list(ENTRY, {
-      filters: [{ field: 'timesheet_id', op: 'eq', value: id }],
+    return this.entities.list(TIMESHEET, {
+      filters: [{ field: 'user_id', op: 'eq', value: this.me }, { field: 'week_start_date', op: 'eq', value: this.start() }],
+      limit: 1,
+    }).pipe(map(found => found.data.length ? read(found.data[0]) : { id: null, owner: this.me, status: 'draft', decidedBy: null, decidedAt: null }));
+  }
+
+  private entriesOf(timesheet: string | null): Observable<Entry[]> {
+    if (!timesheet) return of([]);
+    return this.entities.list(ENTRY, {
+      filters: [{ field: 'timesheet_id', op: 'eq', value: timesheet }],
       sorts: [{ field: 'entry_date', dir: 'asc' }],
       limit: 500,
-    }).subscribe({
-      next: res => {
-        this.entries.set(res.data.map(r => this.toEntry(r)));
-        this.loading.set(false);
-      },
-      error: (e: ApiError) => {
-        this.error.set(this.lang.errorText(e));
-        this.loading.set(false);
-      },
+    }).pipe(map(found => found.data.map(r => ({
+      id: r.id, rowVersion: r.row_version, item: String(r.data['work_item_id'] ?? ''), day: dayOf(r.data['entry_date']), hours: Number(r.data['hours'] ?? 0),
+    }))));
+  }
+
+  /** Without the right to read people's leave, or without the app that keeps it, there is none to show. */
+  private awayDays(owner: string): Observable<ReadonlySet<string>> {
+    const days = this.days();
+    return this.sdk.get<Availability>('/api/v1/hr/availability', { query: { user_id: owner, from: days[0], to: days[6] } }).pipe(
+      map(found => new Set(found.away)),
+      catchError(() => of(new Set<string>())),
+    );
+  }
+
+  private write({ week, item, day, hours }: Change): Observable<unknown> {
+    const at = key(item, day);
+    const before = this.entries().get(at);
+    const keep = (entry: Entry | null) => this.entries.update(entries => {
+      const next = new Map(entries);
+      if (entry) next.set(at, entry); else next.delete(at);
+      return next;
+    });
+    if (!hours) return before ? this.entities.delete(ENTRY, before.id).pipe(tap(() => keep(null))) : of(null);
+    if (before) {
+      return this.entities.update(ENTRY, before.id, { hours }, before.rowVersion).pipe(tap(r => keep({ ...before, hours, rowVersion: r.row_version })));
+    }
+    return this.timesheetFor(week).pipe(
+      switchMap(timesheet => this.entities.create(ENTRY, { timesheet_id: timesheet, work_item_id: item, user_id: this.me, entry_date: day, hours })),
+      tap(r => keep({ id: r.id, rowVersion: r.row_version, item, day, hours })),
+    );
+  }
+
+  /** The week's timesheet, made with its first hours; the server gives it its first state. */
+  private timesheetFor(week: string): Observable<string> {
+    const known = this.mine.get(week);
+    if (known) return of(known);
+    return this.entities.create(TIMESHEET, { user_id: this.me, week_start_date: week }).pipe(map(made => {
+      this.mine.set(week, made.id);
+      this.current.update(sheet => (sheet && week === this.start() ? { ...sheet, id: made.id } : sheet));
+      return made.id;
+    }));
+  }
+
+  /** One change is dealt with: its box shows the saved hours again, unless something newer was typed. */
+  private settle({ item, day, hours }: Change): void {
+    this.waiting.update(n => n - 1);
+    this.saved.set(true);
+    this.typed.update(typed => {
+      if (typed.get(key(item, day)) !== hours) return typed;
+      const next = new Map(typed);
+      next.delete(key(item, day));
+      return next;
     });
   }
 
-  private toEntry(r: EntityRecord): Entry {
-    const workItemId = String(r.data['work_item_id'] ?? '');
-    const lookups = r.data['__lookups'] as Record<string, { name?: string | null }> | undefined;
-    const name = lookups?.['work_item_id']?.name;
-    if (name) this.names.set(workItemId, name);
-    return {
-      id: r.id,
-      rowVersion: r.row_version,
-      workItemId,
-      date: String(r.data['entry_date'] ?? '').slice(0, 10),
-      hours: Number(r.data['hours'] ?? 0),
-    };
+  private decide(request: Observable<TimesheetDecisionResponse>, done: string): void {
+    this.busy.set(true);
+    this.said.set(null);
+    request.pipe(finalize(() => this.busy.set(false))).subscribe({
+      next: answer => {
+        this.said.set({ tone: 'good', text: this.lang.translate(answer.approval_pending ? 'timesheetGrid.secondDecision' : done) });
+        this.load();
+      },
+      error: (e: ApiError) => this.failed(e),
+    });
   }
 
-  /** The week's timesheet id, creating the draft on the first hours entered. */
-  private ensureTimesheet(): Observable<string> {
-    const id = this.timesheetId();
-    if (id) return of(id);
-    // The state model gives a new timesheet its initial state (draft).
-    return this.entities.create(TIMESHEET, {
-      user_id: this.auth.userId(),
-      week_start_date: this.days()[0],
-    }).pipe(
-      map(res => {
-        const created = String(res.id ?? '');
-        this.timesheetId.set(created);
-        return created;
-      }),
-    );
+  private failed(e: ApiError): void {
+    this.said.set({ tone: 'danger', text: this.lang.errorText(e) });
+  }
+
+  private sum(counts: (at: string) => boolean): number {
+    let sum = 0;
+    for (const [at, hours] of this.hours()) if (counts(at)) sum += hours;
+    return sum;
   }
 }

@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { LocalDatePipe, LocalNumberPipe, TranslatePipe } from '@attome/base';
+import { LangService, LocalDatePipe, LocalNumberPipe, TranslatePipe } from '@attome/base';
 import type { ApiError } from '@attome/base';
 import { ChangeFeedService, type ChangeConsumer } from '@attome/xrm/core/admin/data';
 
@@ -25,9 +25,9 @@ export function lagText(seconds: number): string {
   template: `
     <section class="cc">
       <h3>{{ 'governance.changes.consumers.title' | translate }}</h3>
-      @if (error(); as message) { <p class="cc-error" role="alert">{{ message }}</p> }
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
       @if (consumers().length === 0) {
-        <p class="cc-muted">{{ 'governance.changes.consumers.none' | translate }}</p>
+        <p class="muted">{{ 'governance.changes.consumers.none' | translate }}</p>
       } @else {
         <table class="cc-table">
           <thead>
@@ -62,18 +62,19 @@ export function lagText(seconds: number): string {
   `,
   styles: [`
     :host { display: block; margin-block-start: 1.5rem; }
-    .cc h3 { margin-block: 0 0.5rem; font-size: 1rem; }
-    .cc-table { inline-size: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    .cc h3 { margin-block: 0 0.5rem; font-size: var(--text-section); }
+    .cc-table { inline-size: 100%; border-collapse: collapse; font-size: var(--text-body); }
     .cc-table th, .cc-table td { text-align: start; padding-block: 0.25rem; padding-inline: 0.5rem;
       border-block-end: 1px solid var(--color-border); }
-    .cc-chip { display: inline-block; padding-block: 0.125rem; padding-inline: 0.5rem; border-radius: 999px;
-      font-size: 0.75rem; background: color-mix(in srgb, var(--color-success) 15%, transparent); }
+    .cc-chip { display: inline-block; padding-block: 0.125rem; padding-inline: 0.5rem; border-radius: var(--radius-round);
+      font-size: var(--text-note); background: color-mix(in srgb, var(--color-success) 15%, transparent); }
     .cc-chip.cc-expired { background: color-mix(in srgb, var(--color-danger) 15%, transparent); }
-    .cc-muted { color: var(--color-text-secondary); font-size: 0.8125rem; }
+    .cc-muted { color: var(--color-text-secondary); font-size: var(--text-label); }
     .cc-error { color: var(--color-danger); }
   `],
 })
 export class ChangeConsumersComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(ChangeFeedService);
 
   readonly consumers = signal<ChangeConsumer[]>([]);
@@ -82,7 +83,7 @@ export class ChangeConsumersComponent implements OnInit {
   ngOnInit(): void {
     this.svc.listConsumers().subscribe({
       next: page => this.consumers.set(page.items),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 

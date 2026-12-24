@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
-import { inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
+import { effect, inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
+import { AuthService } from './auth.service';
 import { ATTOME_CONFIG } from './config';
 
 /** One currency a money amount may carry (`GET /api/v1/currencies`). */
@@ -32,10 +33,12 @@ const FALLBACK: CurrencyInfo[] = [
  * A field with the `fx` option also keeps its amount in the base currency
  * (`<name>_base`), which the money control shows as a hint.
  *
- * The list comes from `GET /api/v1/currencies` once per page load; until
- * it arrives (or when it cannot be read) a short built-in list is used.
- * `HttpClient` and `ATTOME_CONFIG` are optional so a component test that
- * provides neither still constructs it.
+ * The list comes from `GET /api/v1/currencies`, once somebody is signed in;
+ * until it arrives (or when it cannot be read) a short built-in list is
+ * used. A public page (a payment link, a quote) never asks: the refusal
+ * would send its visitor to the sign-in page. `HttpClient` and
+ * `ATTOME_CONFIG` are optional so a component test that provides neither
+ * still constructs it.
  */
 @Injectable({ providedIn: 'root' })
 export class CurrencyService {
@@ -52,42 +55,58 @@ export class CurrencyService {
   readonly baseCurrency = this.baseSignal.asReadonly();
 
   constructor() {
-    if (!isPlatformBrowser(this.platformId) || !this.http || !this.config) return;
-    this.http
-      .get<{ items?: unknown }>(`${this.config.apiUrl}/api/v1/currencies`, { withCredentials: true })
-      .subscribe({
-        next: page => {
-          const list = sanitiseCurrencies(page?.items);
-          if (!list) return;
-          this.listSignal.set(list);
-          const base = list.find(c => c.is_base);
-          if (base) this.baseSignal.set(base.code);
-        },
-        error: () => { /* keep the built-in list */ },
-      });
+    const { http, config } = this;
+    if (!isPlatformBrowser(this.platformId) || !http || !config) return;
+    const auth = inject(AuthService);
+    const waiting = effect(() => {
+      if (!auth.isLoggedIn()) return;
+      waiting.destroy();
+      http
+        .get<{ items?: unknown }>(`${config.apiUrl}/api/v1/currencies`, { withCredentials: true })
+        .subscribe({
+          next: page => {
+            const list = sanitiseCurrencies(page?.items);
+            if (!list) return;
+            this.listSignal.set(list);
+            const base = list.find(c => c.is_base);
+            if (base) this.baseSignal.set(base.code);
+          },
+          error: () => { /* keep the built-in list */ },
+        });
+    });
   }
 
-  /** The currency `code` names; an unknown code shows as itself with 2 decimals. */
+  /** The currency `code` names, without one the deployment's own; a code the list lacks shows as itself. */
   info(code: string | null | undefined): CurrencyInfo {
-    const wanted = (code ?? this.baseSignal()).toUpperCase();
+    const wanted = (code?.trim() || this.baseSignal()).toUpperCase();
     return this.listSignal().find(c => c.code === wanted)
-      ?? { code: wanted, decimals: 2, symbol: wanted, name: wanted };
+      ?? { code: wanted, decimals: usualDecimals(wanted), symbol: wanted, name: wanted };
   }
 
   decimals(code: string | null | undefined): number {
     return this.info(code).decimals;
   }
 
-  /** `amount` with its currency's decimals and code, e.g. "1,250.500 KWD". */
+  /** `amount` with its code in front and its currency's decimals, e.g. "KWD 1,250.500". */
   format(amount: number, code: string | null | undefined): string {
     const info = this.info(code);
-    return `${formatAmount(amount, info.decimals)} ${info.code}`;
+    return `${info.code}\u00a0${formatAmount(amount, info.decimals)}`;
   }
 }
 
-/** `amount` rounded and shown with exactly `decimals` decimals. Pure. */
+/** The decimals a currency has by ISO 4217, from the browser's own table (which counts none for IQD); 2 for a code nobody knows. Pure. */
+export function usualDecimals(code: string): number {
+  if (code === 'IQD') return 3;
+  try {
+    return new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits ?? 2;
+  } catch {
+    return 2;
+  }
+}
+
+/** `amount` rounded and shown with exactly `decimals` decimals, the same in every browser. Pure. */
 export function formatAmount(amount: number, decimals: number): string {
-  return amount.toLocaleString(undefined, {
+  return amount.toLocaleString('en-GB', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });

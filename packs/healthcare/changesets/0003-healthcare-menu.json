@@ -1,0 +1,58 @@
+{
+  "author": "packs",
+  "checksum": "sha256:92d3e5c1203694ee482f18aa1bc0351ed39836222529e940bf292d40c99aa882",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: care providers are called that.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-9490-7977-a2b1-664b057fa04e",
+  "layer": "product",
+  "name": "healthcare-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 5,
+          "entity": null,
+          "icon": "las la-user-md",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Clinics",
+            "Care providers"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/hc_provider/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Clinics/Care providers"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 2,
+      "target": {
+        "path": "Clinics/Providers"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "healthcare",
+  "seq": 3,
+  "title": "Pack: its pages in the new menu"
+}

@@ -170,7 +170,7 @@ pub async fn notify_internal_recipients(
             subject: Some(subject.to_string()),
             body_html: None,
             body_text: Some(format!("New message on {entity_name}")),
-            route: Some(format!("/{entity_name}/{record_id}")),
+            route: Some(attome_core::links::record(entity_name, record_id)),
             variables: std::collections::HashMap::new(),
             priority: "normal".to_string(),
             escalate_after_minutes: None,

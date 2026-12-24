@@ -8,6 +8,9 @@
 // `@attome/xrm/license` (sidebar-manager -> LicenseAdminService). Four entry
 // points' components downloaded by a user opening a contact record.
 export { QueryService } from './services/query.service';
+export { answerTo } from './services/answer';
+export type { Answer } from './services/answer';
+export { resolveRouteTemplate } from './services/route-template';
 export { QueryAdminService } from './services/query-admin.service';
 export type {
   QueryMeta, QueryDetail, CreateQueryBody, UpdateQueryBody,
@@ -20,5 +23,5 @@ export type {
   CreatePersonalViewBody, UpdatePersonalViewBody,
 } from './services/view-admin.service';
 export type {
-  QueryColumnDef, QueryExecParams, QueryExecResponse,
+  GroupsSpec, ListRequest, QueryColumnDef, QueryComparison, QueryExecParams, QueryExecResponse, QueryFilter, QueryGroup,
 } from './services/types';

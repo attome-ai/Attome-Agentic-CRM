@@ -1,0 +1,79 @@
+{
+  "author": "packs",
+  "checksum": "sha256:46f61c8c52345b87cb1ea758ae67351be9b01e03ef567972f8ac7c453cd911c3",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: attestation campaigns and policy exceptions are beside the controls.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-84f0-7a55-9be9-5f399369ae53",
+  "layer": "product",
+  "name": "grc-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 100,
+          "entity": null,
+          "icon": "las la-bullhorn",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "grc",
+          "path": [
+            "Administration",
+            "Compliance",
+            "Risk and controls",
+            "Attestation campaigns"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/grc_attestation_campaign/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Administration/Compliance/Risk and controls/Attestation campaigns"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 110,
+          "entity": null,
+          "icon": "las la-exclamation-circle",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "grc",
+          "path": [
+            "Administration",
+            "Compliance",
+            "Risk and controls",
+            "Policy exceptions"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/grc_policy_exception/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Administration/Compliance/Risk and controls/Policy exceptions"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "grc",
+  "seq": 4,
+  "title": "Pack: its pages in the new menu"
+}

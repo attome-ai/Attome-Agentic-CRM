@@ -16,12 +16,12 @@
 .search-settings__panel {
   padding: 0.75rem;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--color-bg-alt);
 }
 
 .search-settings__panel h2 {
-  font-size: 0.95rem;
+  font-size: var(--text-section);
   margin-block: 0 0.5rem;
 }
 

@@ -43,7 +43,7 @@ import { MasterDataService, type MasterXrefGolden } from '@attome/xrm/core/admin
       </p>
     }
     @if (error(); as e) {
-      <p class="md-error" role="alert" data-testid="xref-error">{{ e }}</p>
+      <p class="notice" data-tone="danger" role="alert" data-testid="xref-error"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ e }}</p>
     }
   `,
 })

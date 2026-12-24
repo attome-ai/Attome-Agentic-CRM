@@ -1,16 +1,9 @@
-// Split out from `@attome/xrm/project` (D-314 packaging: xrm barrel
-// splitting) — this entry holds only the thin `attome_project` list override
-// that `EntityRouteRegistry` needs, kept separate from the parent entry's
-// heavier tabbed console page (ProjectDetailPageComponent,
-// ProjectOverviewTabComponent, ProjectWorkPlanTabComponent).
-// The app's composition root (`src/app/attome-metadata-form-loaders.ts`) lazily
-// `import()`s this entry and calls `registerProjectEntityForms` only once an
-// entity that needs it is actually routed to — see EntityRouteRegistry's
-// doc comment for why (a static import here would force the console page
-// into the same eager chunk — ng-packagr bundles one entry point as one
-// unit, so importing anything from the parent entry pulls all of it in —
-// same reasoning as `core/admin/data`'s own doc comment).
-export { ProjectListComponent }         from './list/project-list/project-list.component';
+// The forms of the project records, apart from `@attome/xrm/project` (the pages
+// and the parts that draw a plan): the app's composition root
+// (`src/app/attome-metadata-form-loaders.ts`) imports this entry only once one
+// of these records is opened. The project's own form fetches the drawing parts
+// itself (`@defer`), so opening a timesheet or an issue does not wait for them.
+export { ProjectFormComponent }                from './forms/project-form/project-form.component';
 export { ProjectWorkItemFormComponent }        from './work-item/form/work-item-form/work-item-form.component';
 export { ProjectDeliverableFormComponent }     from './deliverable/form/deliverable-form/deliverable-form.component';
 export { ProjectIssueFormComponent }           from './issue/form/issue-form/issue-form.component';

@@ -1,10 +1,9 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LangService } from '@attome/base';
 import { DataQualityService } from '@attome/xrm/core/admin/data';
 import type { QualityIssue, QualityRule, QualityScore } from '@attome/xrm/core/admin/data';
+import { pageProviders } from '../../../../testing/page-providers';
 import { DataQualityComponent } from './data-quality.component';
 import { QualityFixesComponent } from './quality-fixes.component';
 import { QualityRulesComponent } from './quality-rules.component';
@@ -76,9 +75,8 @@ describe('DataQualityComponent', () => {
     await TestBed.configureTestingModule({
       imports: [DataQualityComponent],
       providers: [
-        provideRouter([]),
+        ...pageProviders({}),
         { provide: DataQualityService, useValue: svc },
-        { provide: LangService, useValue: lang() },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(DataQualityComponent);
@@ -192,8 +190,8 @@ describe('QualityRulesComponent', () => {
     await TestBed.configureTestingModule({
       imports: [QualityRulesComponent],
       providers: [
+        ...pageProviders({}),
         { provide: DataQualityService, useValue: svc },
-        { provide: LangService, useValue: lang() },
       ],
     }).compileComponents();
     const fixture = TestBed.createComponent(QualityRulesComponent);
@@ -242,8 +240,8 @@ describe('QualityFixesComponent', () => {
     await TestBed.configureTestingModule({
       imports: [QualityFixesComponent],
       providers: [
+        ...pageProviders({}),
         { provide: DataQualityService, useValue: svc },
-        { provide: LangService, useValue: lang(rtl) },
       ],
     }).compileComponents();
     const fixture = TestBed.createComponent(QualityFixesComponent);

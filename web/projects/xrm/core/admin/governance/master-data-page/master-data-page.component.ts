@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { TranslatePipe } from '@attome/base';
+import { PageHeaderComponent } from '@attome/base/ui';
 import { HeldQueueComponent, XrefSearchComponent } from '@attome/xrm/core/admin/governance/master-data';
 import { GovernanceNavComponent } from '../nav/governance-nav.component';
 
@@ -13,22 +14,17 @@ import { GovernanceNavComponent } from '../nav/governance-nav.component';
   selector: 'xrm-master-data-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, GovernanceNavComponent, HeldQueueComponent, XrefSearchComponent],
-  styleUrls: ['../../../../styles/admin-page.css', '../governance.css'],
+  imports: [GovernanceNavComponent, HeldQueueComponent, PageHeaderComponent, TranslatePipe, XrefSearchComponent],
+  styleUrl: '../governance.css',
   template: `
     <xrm-governance-nav />
-    <div class="page-header">
-      <div>
-        <h2>{{ 'masterData.title' | translate }}</h2>
-        <p class="subtitle">{{ 'masterData.subtitle' | translate }}</p>
-      </div>
-    </div>
+    <base-page-header [heading]="'masterData.title' | translate" [lead]="'masterData.subtitle' | translate" />
     <section [attr.aria-label]="'masterData.xref.title' | translate">
-      <h3>{{ 'masterData.xref.title' | translate }}</h3>
+      <h2>{{ 'masterData.xref.title' | translate }}</h2>
       <xrm-master-xref-search />
     </section>
     <section [attr.aria-label]="'masterData.held.title' | translate">
-      <h3>{{ 'masterData.held.title' | translate }}</h3>
+      <h2>{{ 'masterData.held.title' | translate }}</h2>
       <xrm-master-held-queue />
     </section>
   `,

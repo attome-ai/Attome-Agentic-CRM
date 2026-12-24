@@ -9,9 +9,9 @@
 }
 
 .rb-head { display: flex; flex-direction: column; gap: 4px; }
-.rb-title { margin: 0; font-size: 1.25rem; }
+.rb-title { margin: 0; font-size: var(--text-figure); }
 .rb-note { margin: 0; color: var(--color-text-secondary); }
-.rb-error { margin: 0; color: var(--color-danger, #b91c1c); }
+.rb-error { margin: 0; color: var(--color-danger); }
 
 .rb-row {
   display: flex;
@@ -33,7 +33,7 @@
   padding-block: 8px;
   padding-inline: 12px;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -61,7 +61,7 @@
 
 .rb-inline { flex-direction: row; align-items: center; gap: 8px; }
 .rb-chart { max-inline-size: 720px; }
-.rb-sub { margin: 0; font-size: 1rem; }
-.rb-kind { font-size: 0.75rem; color: var(--color-text-secondary); }
+.rb-sub { margin: 0; font-size: var(--text-section); }
+.rb-kind { font-size: var(--text-note); color: var(--color-text-secondary); }
 .rb-shares { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.rb-invalid { border-color: var(--color-danger, #b91c1c); }
+.rb-invalid { border-color: var(--color-danger); }

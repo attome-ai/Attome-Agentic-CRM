@@ -1,0 +1,68 @@
+<div class="nc" [attr.data-over]="over() ? '' : null" (dragover)="onDragOver($event)" (dragleave)="over.set(false)" (drop)="onDrop($event)">
+  <textarea #box dir="auto" [rows]="open() ? 4 : 1" [value]="draft()" [placeholder]="label()" [attr.aria-label]="label()" [attr.data-testid]="testId()"
+            (focus)="open.set(true)" (input)="draft.set($any($event.target).value)" (keydown)="onKeydown($any($event))" (paste)="onPaste($event)"></textarea>
+  <base-mention-picker [target]="box" [search]="names.search" [written]="written" />
+
+  @if (kept().length || files().length) {
+    <ul class="chip-list nc-files">
+      @for (file of kept(); track file) {
+        <li class="chip" data-testid="note-file">
+          <i [class]="icon(file.name)" aria-hidden="true"></i><span class="nc-name" dir="auto">{{ file.name }}</span>
+          <button type="button" class="chip-remove" [attr.aria-label]="'recordTools.removeFile' | translate: { name: file.name }" (click)="leaveOut(file)">
+            <i class="las la-times" aria-hidden="true"></i>
+          </button>
+        </li>
+      }
+      @for (file of files(); track file) {
+        <li class="chip" data-testid="note-file">
+          @if (preview(file); as picture) { <img class="nc-picture" [src]="picture" alt="" /> }
+          @else { <i [class]="icon(file.name)" aria-hidden="true"></i> }
+          <span class="nc-name" dir="auto">{{ file.name }}</span><span class="nc-size">{{ file.size | bytes }}</span>
+          <button type="button" class="chip-remove" [attr.aria-label]="'recordTools.removeFile' | translate: { name: file.name }" (click)="take(file)">
+            <i class="las la-times" aria-hidden="true"></i>
+          </button>
+        </li>
+      }
+    </ul>
+  }
+
+  @if (open()) {
+    <div class="nc-foot">
+      <div class="nc-tools" role="toolbar" [attr.aria-label]="'notes.format' | translate">
+        @for (mark of marks; track mark.id) {
+          <button type="button" class="icon-btn" [title]="'notes.marks.' + mark.id | translate" [attr.aria-label]="'notes.marks.' + mark.id | translate"
+                  (mousedown)="$event.preventDefault()" (click)="put(mark.id)">
+            <i [class]="'las ' + mark.icon" aria-hidden="true"></i>
+          </button>
+        }
+        <span class="nc-line"></span>
+        <input #choose type="file" multiple class="visually-hidden" tabindex="-1" aria-hidden="true" [accept]="accepted" (change)="onChosen(choose)" />
+        <button type="button" class="icon-btn" data-testid="note-attach" [title]="'notes.attach' | translate" [attr.aria-label]="'notes.attach' | translate" (click)="choose.click()">
+          <i class="las la-paperclip" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="icon-btn" data-testid="note-photo" [title]="'notes.takePhoto' | translate" [attr.aria-label]="'notes.takePhoto' | translate" (click)="takePhoto()">
+          <i class="las la-camera" aria-hidden="true"></i>
+        </button>
+        @if (canRecord) {
+          <button type="button" class="icon-btn" data-testid="note-voice" [class.nc-recording]="recording()"
+                  [title]="(recording() ? 'notes.stopRecording' : 'notes.voiceNote') | translate"
+                  [attr.aria-label]="(recording() ? 'notes.stopRecording' : 'notes.voiceNote') | translate" (click)="record()">
+            <i [class]="recording() ? 'las la-stop-circle' : 'las la-microphone'" aria-hidden="true"></i>
+          </button>
+        }
+      </div>
+      <span class="btn-row-inline">
+        @if (cancels()) {
+          <button type="button" class="btn btn-sm" data-testid="note-cancel" [disabled]="busy()" (click)="cancelled.emit()">{{ 'notes.cancel' | translate }}</button>
+        }
+        <button type="button" class="btn-primary btn-sm" data-testid="note-save" title="Ctrl + Enter" [disabled]="busy() || !ready()" (click)="save()">
+          @if (busy()) { <i class="las la-circle-notch spin" aria-hidden="true"></i> }{{ action() }}
+        </button>
+      </span>
+    </div>
+  }
+</div>
+@if (progress()) { <p class="muted" role="status">{{ progress() }}</p> }
+@if (trouble() || problem(); as message) {
+  <p class="notice" data-tone="danger" role="alert" data-testid="note-problem"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+}

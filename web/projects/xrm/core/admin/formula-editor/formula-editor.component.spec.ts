@@ -1,13 +1,13 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService, RulesEvaluatorService } from '@attome/base';
+import { By } from '@angular/platform-browser';
+import { RulesEvaluatorService } from '@attome/base';
 import { AdminService } from '@attome/xrm/core/admin/data';
-import { dottedPaths, pathAt, withPaths } from '@attome/xrm/core/admin/expression-editor';
+import { ExpressionEditorComponent, dottedPaths, pathAt, withPaths } from '@attome/xrm/core/admin/expression-editor';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { FormulaEditorComponent, formulaOptions } from './formula-editor.component';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
+import { pageProviders } from '../../../testing/page-providers';
 
 const field = (name: string, field_type: string, options: unknown = null) =>
   ({ id: name, entity_id: 'e', name, display_name: name, field_type, options, sort_order: 0, is_required: false });
@@ -39,14 +39,9 @@ function setup(options: unknown, update = vi.fn(() => of({}))) {
   TestBed.configureTestingModule({
     imports: [FormulaEditorComponent],
     providers: [
-      { provide: SdkService, useValue: sdkFromApi({ get, post }) },
+      ...pageProviders({ get, post }),
       { provide: RulesEvaluatorService, useValue: { validate } },
       { provide: AdminService, useValue: { updateAttribute: update } },
-      { provide: LangService, useValue: {
-        current: signal('en'),
-        translate: (k: string, p?: Record<string, unknown>) => (p ? `${k}:${JSON.stringify(p)}` : k),
-        errorText: (e: { message?: string }) => e.message ?? 'failed',
-      } },
     ],
   });
   const fixture = TestBed.createComponent(FormulaEditorComponent);
@@ -126,11 +121,9 @@ describe('FormulaEditorComponent (A9-T4)', () => {
     const { fixture, post, root } = setup({ expression: 'account_ref.region_ref.code', result_type: 'text', mode: 'read_time' });
     await tick();
     fixture.detectChanges();
-    const sample = root.querySelector('.xee-sample input') as HTMLInputElement;
-    sample.value = 'rec-1';
-    sample.dispatchEvent(new Event('input'));
+    fixture.debugElement.query(By.directive(ExpressionEditorComponent)).componentInstance.sampleId.set('rec-1');
     fixture.detectChanges();
-    (root.querySelector('.xee-preview button') as HTMLButtonElement).click();
+    (root.querySelector('[data-testid="expression-preview"]') as HTMLButtonElement).click();
     await tick();
     fixture.detectChanges();
     expect(post).toHaveBeenCalledWith('/api/v1/admin/expressions/validate', {
@@ -145,7 +138,7 @@ describe('FormulaEditorComponent (A9-T4)', () => {
     fixture.componentInstance.saved.subscribe(saved);
     (root.querySelector('[data-testid="formula-mode-read-time"]') as HTMLInputElement).dispatchEvent(new Event('change'));
     await type(fixture, 'account_ref.name');
-    (root.querySelector('[data-testid="formula-save"]') as HTMLButtonElement).click();
+    root.querySelector('form')!.dispatchEvent(new Event('submit'));
     expect(update).toHaveBeenCalledWith('o', 'f1', {
       options: { expression: 'account_ref.name', result_type: 'text', mode: 'read_time' },
     });
@@ -156,8 +149,8 @@ describe('FormulaEditorComponent (A9-T4)', () => {
     const update = vi.fn(() => throwError(() => ({ message: 'formula expression does not compile' })));
     const { fixture, root } = setup({ expression: 'amount', result_type: 'text', mode: 'stored' }, update);
     await type(fixture, 'amount + 1');
-    (root.querySelector('[data-testid="formula-save"]') as HTMLButtonElement).click();
+    root.querySelector('form')!.dispatchEvent(new Event('submit'));
     fixture.detectChanges();
-    expect(root.querySelector('[data-testid="formula-error"]')?.textContent).toContain('does not compile');
+    expect(root.querySelector('[data-testid="formula-error"]')?.textContent).toContain('words for the error');
   });
 });

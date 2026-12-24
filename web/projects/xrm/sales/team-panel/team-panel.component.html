@@ -2,18 +2,18 @@
   @if (on() === false) {
     <p class="tp-note" data-testid="team-panel-off">{{ 'xrm.sales.team.off' | translate }}</p>
   } @else if (on() === null) {
-    <p class="tp-note">{{ 'xrm.sales.team.loading' | translate }}</p>
+    <base-message kind="loading" [rows]="2" />
   } @else {
     <h3 class="tp-title">{{ 'xrm.sales.team.title' | translate }}</h3>
     @if (error(); as message) {
-      <p class="tp-error" role="alert" data-testid="team-panel-error">{{ message }}</p>
+      <p class="notice" data-tone="danger" role="alert" data-testid="team-panel-error"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
     }
     @if (notice(); as message) {
       <p class="tp-note" role="status">{{ message }}</p>
     }
 
     @if (members().length === 0) {
-      <p class="tp-note">{{ 'xrm.sales.team.empty' | translate }}</p>
+      <p class="muted">{{ 'xrm.sales.team.empty' | translate }}</p>
     } @else {
       <table class="tp-table">
         <thead>
@@ -31,7 +31,7 @@
               <td>{{ roleLabel(m) }}</td>
               <td>{{ accessKey(m.access_level) | translate }}</td>
               <td>
-                <button type="button" class="tp-btn" (click)="remove(m)" [disabled]="busy()"
+                <button type="button" class="btn btn-sm" (click)="remove(m)" [disabled]="busy()"
                         [attr.aria-label]="'xrm.sales.team.remove' | translate">
                   <i class="las la-trash" aria-hidden="true"></i>
                 </button>
@@ -64,7 +64,7 @@
           @for (a of accessLevels; track a) { <option [value]="a">{{ accessKey(a) | translate }}</option> }
         </select>
       </label>
-      <button type="button" class="tp-btn tp-primary" (click)="add()" [disabled]="busy()"
+      <button type="button" class="btn btn-sm btn-primary" (click)="add()" [disabled]="busy()"
               data-testid="team-panel-add">{{ 'xrm.sales.team.add' | translate }}</button>
     </fieldset>
 
@@ -74,7 +74,7 @@
         <span>{{ 'xrm.sales.team.copyRoles' | translate }}</span>
         <input type="text" dir="ltr" [value]="copyRoles()" (input)="copyRoles.set($any($event.target).value)" />
       </label>
-      <button type="button" class="tp-btn" (click)="copy()" [disabled]="busy()">
+      <button type="button" class="btn btn-sm" (click)="copy()" [disabled]="busy()">
         <i class="las la-copy" aria-hidden="true"></i> {{ 'xrm.sales.team.copy' | translate }}
       </button>
     </fieldset>

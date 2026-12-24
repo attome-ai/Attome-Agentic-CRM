@@ -53,7 +53,7 @@ describe('DialogHostComponent', () => {
     expect(card.textContent).toContain('Delete Item');
     expect(card.textContent).toContain('Delete this permanent record?');
 
-    const confirmBtn = fixture.nativeElement.querySelector('.attome-dialog-btn-danger');
+    const confirmBtn = fixture.nativeElement.querySelector('.btn-danger-fill');
     expect(confirmBtn).not.toBeNull();
     expect(confirmBtn.textContent.trim()).toBe('Delete');
 
@@ -119,7 +119,7 @@ describe('DialogHostComponent', () => {
     expect(card.textContent).toContain('Rename Failed');
     expect(card.textContent).toContain('Could not rename the document.');
 
-    const closeBtn = fixture.nativeElement.querySelector('.attome-dialog-btn-secondary');
+    const closeBtn = fixture.nativeElement.querySelector('.btn');
     closeBtn.click();
     fixture.detectChanges();
 

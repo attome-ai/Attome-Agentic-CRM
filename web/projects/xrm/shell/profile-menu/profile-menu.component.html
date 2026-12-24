@@ -1,82 +1,30 @@
-<button class="avatar-btn" (click)="toggle()"
-        [class.active]="isOpen()" [title]="personName()"
-        [attr.aria-label]="'shell.profileMenu' | translate" [attr.aria-expanded]="isOpen()">
-  {{ initial() }}
-</button>
-
-<div class="hdr-panel profile-panel" #profilePanel [class.open]="isOpen()">
-  <div class="panel-header profile-panel-header">
-    <div class="pp-avatar">{{ initial() }}</div>
-    <div class="pp-info">
-      <span class="pp-id">{{ personName() }}</span>
-      @if (email() && email() !== personName()) { <span class="pp-role" dir="ltr">{{ email() }}</span> }
-    </div>
-  </div>
-  <!-- U15 — the approver's own inbox. -->
-  <nav class="pp-links" [attr.aria-label]="'shell.myWork' | translate">
-    <a class="pp-link" routerLink="/xrm/my-work/approvals" (click)="isOpen.set(false)"
-       data-testid="profile-my-approvals">
-      <i class="las la-clipboard-check" aria-hidden="true"></i>
-      {{ 'shell.myApprovals' | translate }}
-    </a>
-    <!-- M12-T4 — long work this person started. -->
-    <a class="pp-link" routerLink="/xrm/me/background-work" (click)="isOpen.set(false)"
-       data-testid="profile-background-work">
-      <i class="las la-tasks" aria-hidden="true"></i>
-      {{ 'shell.myBackgroundWork' | translate }}
-    </a>
-    <!-- B11-T2 — the user's own settings. -->
-    <a class="pp-link" routerLink="/xrm/me/settings" (click)="isOpen.set(false)"
-       data-testid="profile-settings">
-      <i class="las la-cog" aria-hidden="true"></i>
-      {{ 'shell.mySettings' | translate }}
-    </a>
-    <!-- B14-T1 — this page's guided tour, again. -->
-    <button type="button" class="pp-link" (click)="replayTour()" data-testid="profile-replay-tour">
-      <i class="las la-question-circle" aria-hidden="true"></i>
-      {{ 'tour.replay' | translate }}
-    </button>
-    <!-- U5 (D-602) — the user's own notification preferences. -->
-    <a class="pp-link" routerLink="/xrm/me/notifications" (click)="isOpen.set(false)"
-       data-testid="profile-notification-settings">
-      <i class="las la-bell" aria-hidden="true"></i>
-      {{ 'shell.notificationSettings' | translate }}
-    </a>
-    <!-- Q13-T2 — who has seen or acted as me, and who may. -->
-    <a class="pp-link" routerLink="/xrm/me/impersonation" (click)="isOpen.set(false)"
-       data-testid="profile-impersonation">
-      <i class="las la-user-secret" aria-hidden="true"></i>
-      {{ 'impersonationAccess.title' | translate }}
-    </a>
+<base-popover #panel [label]="'shell.profileMenu' | translate" [short]="initial()" buttonClass="avatar-btn" panelClass="profile" testId="profile-menu">
+  <header>
+    <strong>{{ personName() }}</strong>
+    @if (email() && email() !== personName()) { <span dir="ltr">{{ email() }}</span> }
+  </header>
+  <nav [attr.aria-label]="'shell.profileMenu' | translate">
+    @for (page of pages; track page.route) {
+      <a class="link" [routerLink]="page.route" [attr.data-testid]="page.testId" (click)="panel.close(false)">
+        <i [class]="page.icon" aria-hidden="true"></i>{{ page.nameKey | translate }}
+      </a>
+    }
   </nav>
-  <div class="pp-settings">
-    <div class="pp-setting-row">
-      <span class="pp-setting-label"><i class="las la-adjust"></i> {{ 'shell.theme' | translate }}</span>
-      <div class="pp-segmented">
-        <button type="button" [class.active]="themeMode() === 'light'" (click)="setThemeMode('light')" [title]="'shell.themeLight' | translate">
-          <i class="las la-sun"></i>
+  <div class="choices">
+    <span id="profile-theme">{{ 'shell.theme' | translate }}</span>
+    <div class="seg" role="group" aria-labelledby="profile-theme">
+      @for (theme of themes; track theme.mode) {
+        <button type="button" [attr.aria-pressed]="themeMode() === theme.mode" [attr.aria-label]="theme.nameKey | translate" [attr.title]="theme.nameKey | translate" (click)="setThemeMode(theme.mode)">
+          <i [class]="theme.icon" aria-hidden="true"></i>
         </button>
-        <button type="button" [class.active]="themeMode() === 'dark'" (click)="setThemeMode('dark')" [title]="'shell.themeDark' | translate">
-          <i class="las la-moon"></i>
-        </button>
-        <button type="button" [class.active]="themeMode() === 'auto'" (click)="setThemeMode('auto')" [title]="'shell.themeSystem' | translate">
-          <i class="las la-desktop"></i>
-        </button>
-      </div>
+      }
     </div>
-    <div class="pp-setting-row">
-      <span class="pp-setting-label"><i class="las la-language"></i> {{ 'shell.language' | translate }}</span>
-      <div class="pp-segmented">
-        @for (language of languages; track language.code) {
-          <button type="button" [class.active]="currentLang() === language.code" (click)="setLang(language.code)">{{ language.label }}</button>
-        }
-      </div>
+    <span id="profile-language">{{ 'shell.language' | translate }}</span>
+    <div class="seg" role="group" aria-labelledby="profile-language">
+      @for (language of languages; track language.code) {
+        <button type="button" [attr.lang]="language.code" [attr.aria-pressed]="currentLang() === language.code" (click)="setLang(language.code)">{{ language.label }}</button>
+      }
     </div>
   </div>
-  <div class="pp-footer">
-    <button class="pp-logout" (click)="logout()">
-      <i class="las la-sign-out-alt"></i>
-      {{ 'shell.signOut' | translate }}
-    </button>
-  </div>
-</div>
+  <button type="button" class="link out" data-testid="sign-out" (click)="logout()"><i class="las la-sign-out-alt" aria-hidden="true"></i>{{ 'shell.signOut' | translate }}</button>
+</base-popover>

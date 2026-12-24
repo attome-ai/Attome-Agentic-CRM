@@ -1,6 +1,8 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, inject, output, signal } from '@angular/core';
+import { ApiError, LangService, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
+import { MessageComponent, ModalComponent } from '@attome/base/ui';
+import { humanise } from '@attome/xrm/core/admin/data';
+import { EntityNames } from '@attome/xrm/core/shipped-names';
 
 /** One drafted entity's decision, as `model.draft`'s plan gives it (AD1-T1). */
 export interface DraftStep {
@@ -129,98 +131,105 @@ const DECISION_KEYS: Record<DraftStep['decision'], string> = {
 };
 
 /**
- * AD1-T2 — a building agent's draft, reviewed before anything is made: the
- * proposed entities on a diagram beside the entities they extend or reuse,
- * each entity and attribute accepted or rejected, then the accepted
- * build-tool calls made one by one (each a confirmed `model.entity.create`
- * or `model.attribute.create`, in the Develop workspace the tab works in).
+ * AD1-T2: what AI drafted from a description, reviewed before anything is
+ * made: the drafted record types drawn above the ones they extend or add to,
+ * each record type and field kept or left out, then the kept ones made one by
+ * one (in the changeset the tab works in). `closed` says whether anything was
+ * made.
  */
 @Component({
   selector: 'xrm-draft-review',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe],
-  styles: [`
-    .dr { display: grid; gap: .75rem; margin-block-start: 1rem; }
-    .dr textarea { inline-size: 100%; min-block-size: 4rem; }
-    .dr-svg { inline-size: 100%; max-block-size: 260px; }
-    .dr-svg [data-role='proposed'] rect { fill: var(--color-info-bg, var(--color-bg)); stroke: var(--color-primary, currentColor); }
-    .dr-svg [data-role='base'] rect { fill: var(--color-bg); stroke: var(--color-text-secondary); }
-    .dr-svg text { font-size: 12px; dominant-baseline: middle; text-anchor: middle; }
-    .dr-svg line { stroke: var(--color-text-secondary); }
-    .dr-svg line[data-kind='extends'] { stroke-dasharray: 6 4; }
-    .dr-steps { list-style: none; padding: 0; display: grid; gap: .5rem; }
-    .dr-attrs { list-style: none; padding-inline-start: 1.5rem; }
-    .dr-rejected { opacity: .55; }
-  `],
+  imports: [MessageComponent, ModalComponent, TranslatePipe],
+  styles: `
+    svg { display: block; inline-size: 100%; min-inline-size: 40rem; }
+    .dr-map { overflow-x: auto; }
+    rect { fill: var(--color-bg-alt); stroke: var(--color-border); }
+    [data-role='proposed'] rect { fill: var(--color-accent-soft); stroke: var(--color-accent); }
+    text { fill: var(--color-text-primary); font-size: var(--text-label); font-weight: 500; dominant-baseline: central; text-anchor: middle; }
+    line { stroke: var(--color-text-secondary); }
+    line[data-kind='extends'] { stroke-dasharray: 5 4; }
+    [data-left-out] { opacity: .5; }
+    .dr-fields { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
+  `,
   template: `
-    <section class="dr" data-testid="draft-review">
-      <h3>{{ 'dataModel.draftTitle' | translate }}</h3>
-      <label>
-        {{ 'dataModel.draftDescribe' | translate }}
-        <textarea data-testid="draft-description" [ngModel]="description()" (ngModelChange)="description.set($event)"></textarea>
-      </label>
-      <div>
-        <button type="button" data-testid="draft-run" (click)="draft()" [disabled]="busy() || !description().trim()">
-          {{ 'dataModel.draftButton' | translate }}</button>
-      </div>
-      @if (error(); as e) { <p role="alert">{{ e }}</p> }
-      @if (result(); as r) {
-        @if (diagram(); as d) {
-          <svg class="dr-svg" data-testid="draft-svg" [attr.viewBox]="'0 0 ' + d.width + ' ' + d.height" role="img"
-               [attr.aria-label]="'dataModel.draftDiagram' | translate">
-            @for (edge of d.edges; track edge.from + edge.to) {
-              @if (pos(d, edge.from); as a) { @if (pos(d, edge.to); as b) {
-                <line [attr.data-kind]="edge.kind" [attr.x1]="a.x" [attr.y1]="a.y" [attr.x2]="b.x" [attr.y2]="b.y" />
-              } }
-            }
-            @for (n of d.nodes; track n.logicalname) {
-              <g data-testid="draft-node" [attr.data-role]="n.role" [attr.data-name]="n.logicalname"
-                 [class.dr-rejected]="isRejected(entityKey(n.logicalname))">
-                <rect [attr.x]="n.x - 80" [attr.y]="n.y - 18" width="160" height="36" rx="6" />
-                <text [attr.x]="n.x" [attr.y]="n.y">{{ n.label }}</text>
-              </g>
-            }
-          </svg>
+    <base-modal wide [open]="true" [heading]="'dataModel.draftTitle' | translate" testId="draft-review" (closed)="closed.emit(applied() > 0)">
+      <div class="field-stack">
+        <form id="draft-model" class="field-stack" (submit)="$event.preventDefault(); draft()">
+          <label class="field">
+            <span>{{ 'dataModel.draftDescribe' | translate }}</span>
+            <textarea rows="3" dir="auto" data-testid="draft-description" [value]="description()" (input)="description.set($any($event.target).value)"></textarea>
+          </label>
+        </form>
+        @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
+        @if (applied() > 0) {
+          <p class="notice" data-tone="good" role="status" data-testid="draft-applied"><i class="las la-check-circle" aria-hidden="true"></i>{{ 'dataModel.applied' | translate: { count: applied(), n: format.number(applied()) } }}</p>
         }
-        <ul class="dr-steps">
-          @for (s of r.plan; track s.entity) {
-            <li data-testid="draft-step" [attr.data-entity]="s.entity">
-              <label>
-                <input type="checkbox" [checked]="!isRejected(entityKey(s.entity)) && s.decision !== 'ask'"
-                       [disabled]="s.decision === 'ask'" (change)="toggle(entityKey(s.entity))" />
-                <bdi dir="ltr">{{ s.entity }}</bdi> — {{ decisionKey(s.decision) | translate: { target: s.base ?? s.existing ?? '' } }}
-              </label>
-              @if (s.question) { <p>{{ s.question }}</p> }
-              <ul class="dr-attrs">
-                @for (a of s.add_attributes; track a) {
-                  <li>
-                    <label>
-                      <input type="checkbox" [checked]="!isRejected(attributeKey(s.entity, a))"
-                             [disabled]="isRejected(entityKey(s.entity)) || s.decision === 'ask'"
-                             (change)="toggle(attributeKey(s.entity, a))" />
-                      <bdi dir="ltr">{{ a }}</bdi>
-                    </label>
-                  </li>
+        @if (busy() && !result()) { <base-message kind="loading" [rows]="3" /> }
+        @if (result(); as r) {
+          @if (diagram(); as d) {
+            <div class="dr-map">
+              <svg data-testid="draft-svg" [attr.viewBox]="'0 0 ' + d.width + ' ' + d.height" role="img" [attr.aria-label]="'dataModel.draftDiagram' | translate">
+                @for (edge of d.edges; track edge.from + edge.to) {
+                  @if (pos(d, edge.from); as a) { @if (pos(d, edge.to, 'base'); as b) {
+                    <line [attr.data-kind]="edge.kind" [attr.x1]="a.x" [attr.y1]="a.y" [attr.x2]="b.x" [attr.y2]="b.y" />
+                  } }
                 }
-                @for (q of s.ask_attributes; track q.attribute) {
-                  <li>{{ 'dataModel.nearAttribute' | translate: { attribute: q.attribute, near: q.near } }}</li>
+                @for (node of d.nodes; track node.role + node.logicalname) {
+                  <g data-testid="draft-node" [attr.data-role]="node.role" [attr.data-name]="node.logicalname" [attr.data-left-out]="isRejected(entityKey(node.logicalname)) || null">
+                    <rect [attr.x]="node.x - 80" [attr.y]="node.y - 18" width="160" height="36" rx="8" />
+                    <text [attr.x]="node.x" [attr.y]="node.y">{{ node.role === 'base' ? names.label(node.logicalname) : node.label }}</text>
+                  </g>
                 }
-              </ul>
-            </li>
+              </svg>
+            </div>
           }
-        </ul>
-        <p>{{ 'dataModel.accepted' | translate: { n: accepted().length } }}</p>
-        <button type="button" data-testid="draft-apply" (click)="apply()" [disabled]="busy() || !accepted().length">
-          {{ 'dataModel.apply' | translate }}</button>
-        @if (applied() > 0) { <p aria-live="polite">{{ 'dataModel.applied' | translate: { n: applied() } }}</p> }
-      }
-    </section>
+          <ul class="row-list">
+            @for (step of r.plan; track step.entity) {
+              <li data-testid="draft-step" [attr.data-entity]="step.entity">
+                <div class="row-text">
+                  <label class="checkbox-row">
+                    <input type="checkbox" [checked]="!isRejected(entityKey(step.entity)) && step.decision !== 'ask'" [disabled]="step.decision === 'ask'" (change)="toggle(entityKey(step.entity))" />
+                    <strong>{{ labelOf(step) }}</strong>
+                    <span class="badge" [attr.data-tone]="step.decision === 'ask' ? 'warning' : 'info'">{{ decisionKey(step.decision) | translate: { target: names.label(step.base ?? step.existing ?? '') } }}</span>
+                  </label>
+                  @if (step.question) { <span class="row-note">{{ step.question }}</span> }
+                  <div class="dr-fields">
+                    @for (field of step.add_attributes; track field) {
+                      <label class="checkbox-row">
+                        <input type="checkbox" [checked]="!isRejected(attributeKey(step.entity, field))" [disabled]="isRejected(entityKey(step.entity)) || step.decision === 'ask'" (change)="toggle(attributeKey(step.entity, field))" />
+                        {{ fieldLabel(step, field) }}
+                      </label>
+                    }
+                  </div>
+                  @for (near of step.ask_attributes; track near.attribute) {
+                    <span class="row-note">{{ 'dataModel.nearAttribute' | translate: { attribute: near.attribute, near: near.near } }}</span>
+                  }
+                </div>
+              </li>
+            }
+          </ul>
+        }
+      </div>
+      <ng-container modalActions>
+        <button type="button" class="btn" (click)="closed.emit(applied() > 0)">{{ (applied() > 0 ? 'ui.close' : 'work.keep') | translate }}</button>
+        <button type="submit" form="draft-model" [class]="result() ? 'btn' : 'btn-primary'" data-testid="draft-run" [disabled]="busy() || !description().trim()">{{ (result() ? 'dataModel.draftAgain' : 'dataModel.draftButton') | translate }}</button>
+        @if (result()) {
+          <button type="button" class="btn-primary" data-testid="draft-apply" [disabled]="busy() || !accepted().length" (click)="apply()">{{ 'dataModel.apply' | translate: { count: accepted().length, n: format.number(accepted().length) } }}</button>
+        }
+      </ng-container>
+    </base-modal>
   `,
 })
 export class DraftReviewComponent {
   private readonly sdk = inject(SdkService);
   private readonly lang = inject(LangService);
+  protected readonly format = inject(LocalFormat);
+  protected readonly names = inject(EntityNames);
+
+  /** The dialog closed; `true` when something was made. */
+  readonly closed = output<boolean>();
 
   readonly description = signal('');
   readonly result = signal<DraftResult | null>(null);
@@ -245,8 +254,23 @@ export class DraftReviewComponent {
     return DECISION_KEYS[decision];
   }
 
-  pos(d: DraftDiagram, name: string): DraftNode | undefined {
-    return d.nodes.find(n => n.logicalname === name);
+  pos(d: DraftDiagram, name: string, role: DraftNode['role'] = 'proposed'): DraftNode | undefined {
+    return d.nodes.find(node => node.logicalname === name && node.role === role);
+  }
+
+  /** What a drafted record type will be called. */
+  labelOf(step: DraftStep): string {
+    return this.nameIn(call => call.action === ENTITY_CREATE && call.args['logicalname'] === step.entity) ?? this.names.label(step.entity);
+  }
+
+  fieldLabel(step: DraftStep, field: string): string {
+    return this.nameIn(call => call.action !== ENTITY_CREATE && call.args['logicalname'] === field
+      && (call.args['entity'] === step.entity || call.args['entity'] === step.existing)) ?? humanise(field);
+  }
+
+  private nameIn(is: (call: DraftCall) => boolean): string | null {
+    const name = this.result()?.calls.find(is)?.args['name'];
+    return typeof name === 'string' && name ? name : null;
   }
 
   isRejected(key: string): boolean {
@@ -274,7 +298,7 @@ export class DraftReviewComponent {
       },
       error: (e: ApiError) => {
         this.busy.set(false);
-        this.error.set(e.message);
+        this.error.set(this.lang.errorText(e));
       },
     });
   }
@@ -299,7 +323,7 @@ export class DraftReviewComponent {
         },
         error: (e: ApiError) => {
           this.busy.set(false);
-          this.error.set(e.message);
+          this.error.set(this.lang.errorText(e));
         },
       });
     };

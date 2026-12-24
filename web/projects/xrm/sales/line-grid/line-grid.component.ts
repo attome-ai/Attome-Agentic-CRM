@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import { forkJoin } from 'rxjs';
 import { ProductPrice, SalesApiService, SalesLine, SalesLinePatch } from '../sales-api.service';
 
@@ -92,7 +93,7 @@ function changes(line: SalesLine, draft: LineDraft): SalesLinePatch {
   selector: 'xrm-line-grid',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [MessageComponent, TranslatePipe],
   styleUrls: ['./line-grid.component.css'],
   templateUrl: './line-grid.component.html',
 })

@@ -1,12 +1,12 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SdkService, LangService } from '@attome/base';
+import { SdkService } from '@attome/base';
 import { ConfirmService } from '@attome/base/dialog';
 import { signal } from '@angular/core';
 import { AdminService, ChangesetContextService, StateModelsService } from '@attome/xrm/core/admin/data';
 import type { StateModelDetail, StateTransition } from '@attome/xrm/core/admin/data';
+import { pageProviders } from '../../../../testing/page-providers';
 import { StateModelsManagerComponent, splitActions } from './state-models-manager.component';
 import { sdkFromApi } from '../../../../testing/sdk-from-api';
 
@@ -35,7 +35,7 @@ describe('StateModelsManagerComponent', () => {
     await TestBed.configureTestingModule({
       imports: [StateModelsManagerComponent],
       providers: [
-        provideRouter([]),
+        ...pageProviders({}),
         { provide: StateModelsService, useValue: svc },
         // Z11-T14: the expression editor loads the entity's fields and the function list.
         { provide: SdkService, useValue: sdkFromApi({ get: () => of({}), post: vi.fn() }) },
@@ -43,7 +43,6 @@ describe('StateModelsManagerComponent', () => {
         { provide: ConfirmService, useValue: confirm },
         // The owner-layer badge (D-785) reads the editing layer from here.
         { provide: ChangesetContextService, useValue: { editingLayer: signal(null) } },
-        { provide: LangService, useValue: { current: () => 'en', translate: (key: string) => key, intlLocale: () => 'en-US' } },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(StateModelsManagerComponent);

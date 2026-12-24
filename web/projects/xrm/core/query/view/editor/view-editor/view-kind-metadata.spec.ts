@@ -1,11 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import {
-  EMPTY_VIEW_KIND_DRAFT, buildViewMetadata, draftFromMetadata, parseWipLimits,
+  EMPTY_VIEW_KIND_DRAFT, buildViewMetadata, draftFromMetadata, parseWipLimits, withLimit,
 } from './view-kind-metadata';
 
 describe('view kind metadata (U13)', () => {
-  it('list carries no metadata', () => {
-    expect(buildViewMetadata('list', EMPTY_VIEW_KIND_DRAFT, { stale: true })).toEqual({ ok: true, metadata: {} });
+  // regression: saving a view here lost its conditions, its order and a board's totals.
+  it('keeps what this page does not show, and drops what belongs to another kind', () => {
+    const filters = [{ field: 'stage', op: 'eq', value: 'open' }];
+    expect(buildViewMetadata('list', EMPTY_VIEW_KIND_DRAFT, { filters, sort: '-name' })).toEqual({ ok: true, metadata: { filters, sort: '-name' } });
+    const board = { ...EMPTY_VIEW_KIND_DRAFT, stateField: 'stage' };
+    const stored = { state_field: 'status', wip_limits: { open: 3 }, sum_field: 'amount', filters };
+    expect(buildViewMetadata('kanban', board, stored)).toEqual({ ok: true, metadata: { state_field: 'stage', sum_field: 'amount', filters } });
+    expect(buildViewMetadata('list', board, stored, 'kanban')).toEqual({ ok: true, metadata: { filters } });
+  });
+
+  it('changes the most cards of one column', () => {
+    expect(withLimit({ open: 5 }, 'done', '3')).toBe('open=5, done=3');
+    expect(withLimit({ open: 5, done: 3 }, 'open', '')).toBe('done=3');
   });
 
   it('chart round-trips its stored metadata through the editor draft', () => {

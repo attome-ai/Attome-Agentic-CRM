@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { LangService, TranslatePipe, ApiError } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import {
   Block, BlockKind, ContentAdminService, PageDetail, PageStats, PageSummary,
 } from '../../../services/content-admin.service';
@@ -48,9 +49,11 @@ type LibraryTarget = 'canvas' | { columnsBlockId: string; columnIndex: number };
 @Component({
   selector: 'attome-content-page-editor',
   standalone: true,
-  imports: [ShippedNamePipe, TranslatePipe, FormsModule, RouterLink, ContentPageTreeComponent, ContentBlockViewComponent, SeoPanelComponent],
+  imports: [
+    ContentBlockViewComponent, ContentPageTreeComponent, FormsModule, MessageComponent, RouterLink, SeoPanelComponent, ShippedNamePipe, TranslatePipe,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  styleUrls: ['../../../../styles/admin-page.css', './content-page-editor.component.css'],
+  styleUrl: './content-page-editor.component.css',
   templateUrl: './content-page-editor.component.html',
 })
 export class ContentPageEditorComponent {
@@ -143,7 +146,7 @@ export class ContentPageEditorComponent {
         this.loading.set(false);
       },
       error: (e: ApiError) => {
-        this.loadError.set(e.message);
+        this.loadError.set(this.lang.errorText(e));
         this.loading.set(false);
       },
     });
@@ -279,7 +282,7 @@ export class ContentPageEditorComponent {
       },
       error: (e: ApiError) => {
         this.saving.set(false);
-        this.saveError.set(e.message);
+        this.saveError.set(this.lang.errorText(e));
       },
     });
   }
@@ -303,13 +306,13 @@ export class ContentPageEditorComponent {
           },
           error: (e: ApiError) => {
             this.publishing.set(false);
-            this.saveError.set(e.message);
+            this.saveError.set(this.lang.errorText(e));
           },
         });
       },
       error: (e: ApiError) => {
         this.publishing.set(false);
-        this.saveError.set(e.message);
+        this.saveError.set(this.lang.errorText(e));
       },
     });
   }
@@ -339,7 +342,7 @@ export class ContentPageEditorComponent {
     this.relatedError.set(null);
     this.svc.relatedPages(p.id).subscribe({
       next: related => this.relatedSelectedPages.set(related),
-      error: (e: ApiError) => this.relatedError.set(e.message),
+      error: (e: ApiError) => this.relatedError.set(this.lang.errorText(e)),
     });
   }
 
@@ -361,7 +364,7 @@ export class ContentPageEditorComponent {
       },
       error: (e: ApiError) => {
         this.savingSettings.set(false);
-        this.settingsError.set(e.message);
+        this.settingsError.set(this.lang.errorText(e));
       },
     });
   }
@@ -381,7 +384,7 @@ export class ContentPageEditorComponent {
       },
       error: (e: ApiError) => {
         this.savingReviewBy.set(false);
-        this.reviewByError.set(e.message);
+        this.reviewByError.set(this.lang.errorText(e));
       },
     });
   }
@@ -398,7 +401,7 @@ export class ContentPageEditorComponent {
     this.relatedSearchDebounce = setTimeout(() => {
       this.svc.searchPages(p.content_space_id, query).subscribe({
         next: results => this.relatedSearchResults.set(results.filter(r => r.id !== p.id)),
-        error: (e: ApiError) => this.relatedError.set(e.message),
+        error: (e: ApiError) => this.relatedError.set(this.lang.errorText(e)),
       });
     }, 250);
   }
@@ -424,7 +427,7 @@ export class ContentPageEditorComponent {
       },
       error: (e: ApiError) => {
         this.savingRelated.set(false);
-        this.relatedError.set(e.message);
+        this.relatedError.set(this.lang.errorText(e));
       },
     });
   }

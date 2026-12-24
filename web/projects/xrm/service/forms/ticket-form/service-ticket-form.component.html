@@ -1,31 +1,45 @@
-<xrm-base-form [form]="this" [formGroup]="form()" idPrefix="service-ticket">
-  <!-- U14 — the ticket's SLA status; renders nothing for a ticket with no SLA. -->
-  <xrm-sla-badge xrmHeaderMeta [ticket]="ticketData()" />
+<xrm-base-form [form]="this" [formGroup]="form()" idPrefix="service-ticket" [(outcome)]="outcome">
+  <!-- How much time is left; nothing for a ticket without a time target. -->
+  <xrm-sla-badge xrmRecordMark [ticket]="savedValues()" [clock]="clock()" />
 
-  <ng-container ngProjectAs="[xrmOperations]">
-    @if (id(); as ticketId) {
-      <!-- U14 — reloads the record after an action; locked while there are unsaved edits. -->
-      <xrm-ticket-sla-actions [ticketId]="ticketId" [locked]="dirty()" (changed)="reload()" />
+  <ng-container ngProjectAs="[xrmMoreActions]">
+    @if (offers().pause) {
+      <button type="button" role="menuitem" data-testid="sla-pause" [disabled]="busy()" (click)="askingReason.set(true)">
+        <i class="las la-stopwatch" aria-hidden="true"></i>{{ 'serviceSla.action.pause' | translate }}
+      </button>
+    }
+    @if (offers().resume) {
+      <button type="button" role="menuitem" data-testid="sla-resume" [disabled]="busy()" (click)="resume()">
+        <i class="las la-play-circle" aria-hidden="true"></i>{{ 'serviceSla.action.resume' | translate }}
+      </button>
+    }
+    @if (offers().set) {
+      <button type="button" role="menuitem" data-testid="sla-apply" [disabled]="busy()" (click)="setTarget()">
+        <i class="las la-flag" aria-hidden="true"></i>{{ (savedValues()['sla_policy_id'] ? 'serviceSla.action.applyAgain' : 'serviceSla.action.apply') | translate }}
+      </button>
     }
   </ng-container>
 
-  <ng-template xrmTab="details">
-    @if (id(); as ticketId) {
-      <!-- AI7-T6 — the ticket's hand-off, when it has one. -->
-      <xrm-service-handoff-card [ticketId]="ticketId" />
+  <ng-container ngProjectAs="[xrmOperations]">
+    <xrm-pause-clock [open]="askingReason()" (closed)="pause($event)" />
+    @if (noDueTime(); as why) {
+      <div class="notice" data-tone="warning" role="status" data-testid="sla-unresolved">
+        <i class="las la-exclamation-triangle" aria-hidden="true"></i>
+        <p>{{ why }}</p>
+        @if (reading()) {
+          <button type="button" class="btn btn-sm" data-testid="sla-recalculate" [disabled]="busy()" (click)="recalculate()">{{ 'serviceSla.action.recalculate' | translate }}</button>
+        }
+      </div>
     }
-    <section class="xf-section">
-      <div class="xf-section-header">
-        <div class="xf-section-icon"><i class="las la-list-alt"></i></div>
-        <div class="xf-section-meta"><h2 class="xf-section-title">{{ 'formPages.details' | translate }}</h2></div>
-      </div>
-      <div class="xf-section-body">
-        <div class="xf-grid-2">
-          @for (field of fieldsIn(['ticket_number', 'title', 'description', 'requester_id', 'channel', 'category', 'ticket_type', 'priority', 'status', 'assignee_id', 'queue_id', 'parent_ticket_id', 'linked_project_id', 'resolution_code', 'csat_score', 'sla_policy_id', 'resolution_due_at', 'sla_breached', 'sla_warned', 'escalation_level', 'escalated_at', 'resolved_at', 'severity', 'impact', 'root_cause', 'contributing_factors', 'detected_at', 'mitigated_at', 'major', 'work_queue_ref', 'claimed_at']); track field.id) {
-            <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
-          }
-        </div>
-      </div>
-    </section>
+    <!-- AI7-T6: who handed the ticket to whom, and why, while it is waiting or being worked on. -->
+    @if (id(); as ticketId) { <xrm-service-handoff-card [ticketId]="ticketId" (changed)="handedOver()" /> }
+  </ng-container>
+
+  <ng-template xrmTab="details">
+    <xrm-form-section [form]="this" heading="ticketForm.request" [names]="request()" />
+    <xrm-form-section [form]="this" heading="ticketForm.work" [names]="work" />
+    <xrm-form-section [form]="this" heading="ticketForm.incident" [names]="incident()" />
+    <xrm-form-section [form]="this" heading="ticketForm.solution" [names]="solution()" />
+    @if (isEdit()) { <xrm-form-section [form]="this" heading="ticketForm.target" [names]="target" /> }
   </ng-template>
 </xrm-base-form>

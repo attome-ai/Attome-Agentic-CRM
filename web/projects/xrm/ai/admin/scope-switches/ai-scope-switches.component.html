@@ -1,8 +1,7 @@
-<section class="ss">
-  <h2>{{ 'aiSwitches.title' | translate }}</h2>
-  <p class="ss-muted">{{ 'aiSwitches.intro' | translate }}</p>
+<section class="page-stack ss">
+  <base-page-header [heading]="'aiSwitches.title' | translate" [lead]="'aiSwitches.intro' | translate" />
   @if (error(); as message) {
-    <p class="ss-error" role="alert">{{ message }}</p>
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
   }
 
   <form class="ss-form" (submit)="$event.preventDefault(); switchOff()">
@@ -20,7 +19,7 @@
   </form>
 
   @if (switches().length === 0) {
-    <p class="ss-muted">{{ 'aiSwitches.none' | translate }}</p>
+    <base-message kind="empty" [heading]="'aiSwitches.none' | translate" />
   } @else {
     <ul class="ss-list">
       @for (s of switches(); track s.scope_kind + '/' + s.scope_key) {

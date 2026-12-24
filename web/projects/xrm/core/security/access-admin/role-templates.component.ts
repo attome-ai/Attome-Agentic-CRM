@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@ang
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 
 import {
   ACCESS_LEVELS,
@@ -21,21 +22,15 @@ import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
   selector: 'xrm-role-templates',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ShippedNamePipe, FormsModule, RouterLink, TranslatePipe],
-  styleUrls: ['../../../styles/admin-page.css'],
+  imports: [FormsModule, MessageComponent, PageHeaderComponent, RouterLink, ShippedNamePipe, TranslatePipe],
   template: `
-    <div class="page-header">
-      <div>
-        <h2>{{ 'roleTemplates.title' | translate }}</h2>
-        <p class="subtitle">{{ 'roleTemplates.subtitle' | translate }}</p>
-      </div>
-    </div>
+    <base-page-header [heading]="'roleTemplates.title' | translate" [lead]="'roleTemplates.subtitle' | translate" />
 
-    @if (error()) { <p class="error-msg" role="alert">{{ error() }}</p> }
+    @if (error()) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ error() }}</p> }
     @if (installed(); as r) {
       <p class="state-msg" role="status">
         {{ 'roleTemplates.installed' | translate: { name: r.name } }}
-        <a class="cell-link" [routerLink]="['/xrm/core/role/form']" [queryParams]="{ id: r.role_id }">{{ 'roleTemplates.open' | translate }}</a>
+        <a class="cell-link" [routerLink]="['/xrm/entity/role/form']" [queryParams]="{ id: r.role_id }">{{ 'roleTemplates.open' | translate }}</a>
       </p>
       @if (r.skipped.length > 0) {
         <p class="warn-msg">{{ 'roleTemplates.skipped' | translate: { items: r.skipped.join(', ') } }}</p>
@@ -43,13 +38,13 @@ import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
     }
 
     @if (loading()) {
-      <p class="state-msg">{{ 'roleTemplates.loading' | translate }}</p>
+      <base-message kind="loading" />
     } @else if (templates().length === 0) {
-      <div class="empty-state"><p>{{ 'roleTemplates.empty' | translate }}</p></div>
+      <base-message kind="empty" [heading]="'roleTemplates.empty' | translate" />
     } @else {
       @for (t of templates(); track t.key) {
         <div class="card">
-          <h3>{{ templateName(t) }} <span class="badge">{{ t.module | shippedName }}</span></h3>
+          <h2>{{ templateName(t) }} <span class="badge">{{ t.module | shippedName }}</span></h2>
           <p class="cell-muted">{{ t.description | shippedName }}</p>
           <p class="hint">{{ 'roleTemplates.privileges' | translate: { count: t.privileges.length } }}</p>
           @if (t.entity_access.length > 0) {
@@ -103,7 +98,7 @@ export class RoleTemplatesComponent implements OnInit {
   ngOnInit(): void {
     this.svc.listRoleTemplates().subscribe({
       next:  ts => { this.templates.set(ts); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 
@@ -126,7 +121,7 @@ export class RoleTemplatesComponent implements OnInit {
     this.installed.set(null);
     this.svc.installRoleTemplate(t.key, this.names()[t.key]?.trim() || null).subscribe({
       next:  r => { this.busy.set(null); this.installed.set(r); },
-      error: (e: ApiError) => { this.busy.set(null); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(null); this.error.set(this.lang.errorText(e)); },
     });
   }
 }

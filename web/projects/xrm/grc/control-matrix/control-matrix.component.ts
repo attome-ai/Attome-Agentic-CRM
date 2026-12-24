@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { forkJoin } from 'rxjs';
 import { TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import { EntityService } from '@attome/xrm/core/entity';
 
 interface AxisItem {
@@ -27,7 +28,7 @@ interface AxisItem {
   selector: 'attome-grc-control-matrix',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [MessageComponent, TranslatePipe],
   templateUrl: './control-matrix.component.html',
   styleUrl: './control-matrix.component.css',
 })

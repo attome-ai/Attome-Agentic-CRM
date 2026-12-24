@@ -25,6 +25,7 @@ mod approval_policy_admin;
 pub mod approval_process;
 /// Z10-T6: the `queue:<uuid>` approver resolver.
 pub mod approval_queue_resolver;
+mod approval_words;
 /// Y7-T7: the change feed's AsyncAPI document.
 pub mod asyncapi;
 /// audit-10-10 Phase 6 items 6.1-6.3 — self-service record history and my-
@@ -167,6 +168,7 @@ pub mod extension_kinds;
 /// this crate's own authorization path instead of growing a second one. Every
 /// other item in the module stays `pub(crate)`/`pub(super)`.
 pub mod features_admin;
+mod field_access;
 /// Solution 7 Phase 2 (D-788) — the structure-change executors (rename in
 /// place, real delete with the recovery archive, in-place type conversion,
 /// choice values) shared by the admin routes and the changeset applier.
@@ -215,6 +217,9 @@ pub mod model_health;
 /// every registered `MyWorkProvider`. `pub` only for `openapi_fragment`/
 /// `routes`, same shape as `omnichannel_metrics` below.
 pub mod my_work;
+/// The person's own open activities as a `MyWorkProvider`. `pub` for the same
+/// reason `my_work_approvals` is.
+pub mod my_work_activities;
 /// Dashboard 10/10 Phase 6 — the Approvals `MyWorkProvider`. `pub` so
 /// `crates/server/src/boot.rs` can register it via
 /// `EngineSystem::builder(...).register_my_work_provider(...)`.
@@ -222,6 +227,8 @@ pub mod my_work_approvals;
 /// Dashboard 10/10 Phase 6 — the Decisions `MyWorkProvider` (`dashboard_decision`
 /// rows still `proposed`). `pub` for the same reason `my_work_approvals` is.
 pub mod my_work_decisions;
+/// The names a work list shows instead of codes and ids.
+mod my_work_names;
 /// Dashboard 10/10 Phase 6 — the Project work `MyWorkProvider` (change
 /// requests, timesheets and the caller's own work items). `pub` for the same
 /// reason `my_work_approvals` is.
@@ -245,6 +252,7 @@ mod openapi;
 pub mod ownership_change;
 /// T3-T2: a custom component to host, and installed packages' files.
 pub mod package_files;
+mod page_access;
 mod profiler_admin;
 /// L2-T2: the data-quality dimensions.
 pub mod quality;
@@ -266,6 +274,8 @@ pub mod quality_fixes;
 /// `run_sweep`, which `crates/server/src/jobs.rs` calls; everything else
 /// stays module-private, same shape as `duplicates_match`.
 pub mod quality_score;
+/// `POST /api/v1/names`: names for the ids a page holds.
+mod record_names;
 /// `pub` only for `execute_stored_query` and the wire types it names, which
 /// `attome-ai`'s `query.execute` calls so a model-selected stored query runs
 /// through this crate's own gate, scoping, pool, and timeout instead of a

@@ -4,3 +4,5 @@
  */
 export * from './plan';
 export * from './plan-form.component';
+export * from './plan-related.component';
+export * from './plan-section.component';

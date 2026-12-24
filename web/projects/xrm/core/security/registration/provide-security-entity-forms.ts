@@ -4,7 +4,6 @@ import { userAccountStateActions } from './services/user-account-state.actions';
 import { OrganizationFormComponent } from './organization/form/organization-form/organization-form.component';
 import { TeamFormComponent } from './team/form/team-form/team-form.component';
 import { PrivilegeFormComponent } from './privilege/form/privilege-form/privilege-form.component';
-import { CoreRoleFormComponent } from './forms/role-form/core-role-form.component';
 import { CoreSystemuserMmTeamFormComponent } from './forms/systemuser-mm-team-form/core-systemuser-mm-team-form.component';
 import { CoreSystemuserMmPrivilegeFormComponent } from './forms/systemuser-mm-privilege-form/core-systemuser-mm-privilege-form.component';
 
@@ -41,7 +40,7 @@ export function registerSecurityEntityForms(registry: EntityRouteRegistry): void
   registry.register('organization', { formComponent: OrganizationFormComponent });
   registry.register('team', { formComponent: TeamFormComponent });
   registry.register('privilege', { formComponent: PrivilegeFormComponent });
-  registry.register('role', { formComponent: CoreRoleFormComponent });
+  // `role` has its own tabbed page, routed ahead of the entity wildcard (`entity/role/form`).
   // The two user junction tables are managed through the User form's
   // relationship grids; they still get their own form (SYSTEM-CHANGES.md
   // Topic 14: every entity has one), a scaffold to be designed later (D-773).

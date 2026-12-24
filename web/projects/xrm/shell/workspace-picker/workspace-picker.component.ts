@@ -54,15 +54,15 @@ let nextId = 0;
           <input class="wp-name" [id]="nameId" type="text" maxlength="100"
                  [placeholder]="'workspaces.picker.name' | translate"
                  [value]="draftName()" (input)="draftName.set($any($event.target).value)" />
-          <button type="button" class="wp-create" (click)="create()"
+          <button type="button" class="btn btn-sm wp-create" (click)="create()"
                   [disabled]="busy() || !draftName().trim()">
             {{ 'workspaces.picker.create' | translate }}
           </button>
-          <button type="button" class="wp-cancel" (click)="creating.set(false)">
+          <button type="button" class="btn-quiet wp-cancel" (click)="creating.set(false)">
             {{ 'workspaces.picker.cancel' | translate }}
           </button>
         } @else {
-          <button type="button" class="wp-new" (click)="creating.set(true)"
+          <button type="button" class="icon-btn wp-new" (click)="creating.set(true)"
                   [attr.aria-label]="'workspaces.picker.new' | translate"
                   [title]="'workspaces.picker.new' | translate">
             <i class="las la-plus" aria-hidden="true"></i>
@@ -75,14 +75,10 @@ let nextId = 0;
     }
   `,
   styles: [`
-    .wp { display: flex; align-items: center; gap: 0.375rem; font-size: 0.8125rem; }
-    .wp-inside .wp-icon { color: var(--color-warning, #b45309); }
+    .wp { display: flex; align-items: center; gap: 0.375rem; font-size: var(--text-label); }
+    .wp-inside .wp-icon { color: var(--color-warning); }
     .wp-select, .wp-name { max-inline-size: 12rem; }
     .wp-text { color: var(--color-text-secondary); }
-    .wp button, .wp-name { min-block-size: 2.25rem; padding-inline: 0.625rem; border: 1px solid var(--color-border);
-      border-radius: 0.5rem; background: transparent; color: inherit; font: inherit; }
-    .wp button { cursor: pointer; }
-    .wp button:hover:not(:disabled) { background: var(--color-bg-alt); }
   `],
 })
 export class WorkspacePickerComponent {

@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { ApiError, SdkService, TranslatePipe, type Page } from '@attome/base';
+import { ApiError, LangService, type Page, SdkService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 
 /** `mcp_client::McpServerView`. */
 export interface McpServer {
@@ -33,11 +34,12 @@ export const MCP_TIERS = ['read', 'reversible', 'consequential'] as const;
   selector:        'xrm-ai-mcp-servers',
   standalone:      true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:         [TranslatePipe],
+  imports: [MessageComponent, PageHeaderComponent, TranslatePipe],
   templateUrl:     './mcp-servers.component.html',
   styleUrls:       ['./mcp-servers.component.css'],
 })
 export class AiMcpServersComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
 
   readonly tiers   = MCP_TIERS;
@@ -55,7 +57,7 @@ export class AiMcpServersComponent implements OnInit {
   load(): void {
     this.sdk.get<Page<McpServer>>('/api/v1/admin/mcp-servers').subscribe({
       next: page => this.servers.set(page.items ?? []),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -77,14 +79,14 @@ export class AiMcpServersComponent implements OnInit {
         this.newName.set(''); this.newUrl.set(''); this.newToken.set(''); this.newExternal.set(false);
         this.load();
       },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 
   loadTools(server: McpServer): void {
     this.sdk.get<Page<McpTool>>(`/api/v1/admin/mcp-servers/${encodeURIComponent(server.id)}/tools`).subscribe({
       next: page => this.tools.set({ ...this.tools(), [server.id]: page.items ?? [] }),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -97,7 +99,7 @@ export class AiMcpServersComponent implements OnInit {
         this.tools.set({ ...this.tools(), [server.id]: page.items ?? [] });
         this.load();
       },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 
@@ -107,7 +109,7 @@ export class AiMcpServersComponent implements OnInit {
       { body: { risk, enabled } },
     ).subscribe({
       next: () => this.loadTools(server),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 }

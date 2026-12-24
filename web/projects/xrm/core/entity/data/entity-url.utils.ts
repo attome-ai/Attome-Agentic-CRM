@@ -84,6 +84,37 @@ export function resolveEntityUrlPath(
   };
 }
 
+/** What a record address asks for: a record type's list, or one record's form. */
+export interface RecordAddress {
+  /** The record type's address, as `resolveEntityUrlPath` reads it. */
+  urlPath: string;
+  action: 'list' | 'form';
+  /** The record; none on a list and for a new record. */
+  id: string | null;
+}
+
+const RECORD_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/**
+ * Reads the segments after `/xrm/`, or `null` when they name no records:
+ *   entity/account/list          -> the list
+ *   entity/account               -> the list
+ *   entity/account/form          -> the form, of the record in `?id=` if any
+ *   entity/account/{record id}   -> that record's form, `form/` before it or not
+ */
+export function readRecordAddress(
+  segments: readonly string[], queryId: string | null = null,
+): RecordAddress | null {
+  const last = segments.at(-1) ?? '';
+  const before = segments.slice(0, -1);
+  const at = (path: readonly string[], action: 'list' | 'form', id: string | null): RecordAddress | null =>
+    path.length ? { urlPath: `xrm/${path.join('/')}`, action, id } : null;
+  if (last === 'list') return at(before, 'list', null);
+  if (last === 'form') return at(before, 'form', queryId);
+  if (RECORD_ID.test(last)) return at(before.at(-1) === 'form' ? before.slice(0, -1) : before, 'form', last);
+  return segments.length === 2 && segments[0] === 'entity' ? at(segments, 'list', null) : null;
+}
+
 /**
  * Returns true when an entity's logical name corresponds to the given URL path.
  *   entityMatchesUrlPath('entity_info', 'xrm/entity/entity_info') → true

@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { pageProviders } from '../testing/page-providers';
 import { PageListItem, TargetListItem, WebcrawlAdminService } from './services/webcrawl-admin.service';
 import { WebcrawlPageListComponent } from './webcrawl-page/list/webcrawl-page-list/webcrawl-page-list.component';
 import { WebcrawlTargetListComponent } from './webcrawl-target/list/webcrawl-target-list/webcrawl-target-list.component';
@@ -61,6 +62,7 @@ describe('webcrawl live crawl views', () => {
     navigate.mockReset();
     TestBed.configureTestingModule({
       providers: [
+        ...pageProviders({}),
         { provide: WebcrawlAdminService, useValue: svc },
         { provide: Router, useValue: { navigate } },
       ],

@@ -133,6 +133,8 @@ pub struct LedgerSummary {
     pub changeset_id: Uuid,
     #[serde(rename = "ref")]
     pub changeset_ref: String,
+    /// What the changeset is called.
+    pub title: String,
     pub layer: String,
     pub scope: String,
     pub seq: i32,
@@ -156,6 +158,7 @@ impl From<LedgerRow> for LedgerSummary {
             id: r.id,
             changeset_id: r.changeset_id,
             changeset_ref: r.changeset_ref,
+            title: r.document["title"].as_str().unwrap_or_default().to_owned(),
             layer: r.layer,
             scope: r.scope,
             seq: r.seq,

@@ -1,70 +1,48 @@
 import { TestBed } from '@angular/core/testing';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { of } from 'rxjs';
-import { LangService } from '@attome/base';
-import { AvailableView, QueryService, ViewAdminService } from '@attome/xrm/core/query/data';
+import { describe, expect, it } from 'vitest';
+import { TestList, listProviders, openedList, testColumn, testField, testView } from '../../../../testing/list';
 import { CalendarViewComponent } from './calendar-view.component';
 
-const CALENDAR_VIEW: AvailableView = {
-  id: 'view-1', name: 'Appointments', icon: 'las la-table', is_default: true,
-  kind: 'calendar', scope: 'system', is_mine: false,
-  view_metadata: { start_field: 'start_date', end_field: 'end_date', color_field: 'priority' },
-};
-
 describe('CalendarViewComponent', () => {
-  let listAvailable: ReturnType<typeof vi.fn>;
-  let execute: ReturnType<typeof vi.fn>;
+  function create(list: TestList) {
+    const { asked, providers } = listProviders(list);
+    TestBed.configureTestingModule({ imports: [CalendarViewComponent], providers });
+    const query = openedList();
+    const fixture = TestBed.createComponent(CalendarViewComponent);
+    fixture.componentRef.setInput('query', query);
+    fixture.componentInstance.month.set('2026-08');
+    fixture.detectChanges();
+    return { fixture, calendar: fixture.componentInstance, asked, el: fixture.nativeElement as HTMLElement };
+  }
+  const VIEW = testView({ kind: 'calendar', view_metadata: { start_field: 'start_date', end_field: 'end_date', color_field: 'priority' } });
+  const LIST: TestList = {
+    views: [VIEW], fields: [testField('start_date', 'date'), testField('end_date', 'date')], columns: [testColumn('name')],
+    rows: [
+      { id: 'r1', name: 'Kickoff', start_date: '2026-08-15', end_date: '2026-08-15' },
+      { id: 'r2', name: 'Fair', start_date: '2026-07-01', end_date: '2026-08-20' },
+    ],
+  };
 
-  beforeEach(() => {
-    listAvailable = vi.fn().mockReturnValue(of([CALENDAR_VIEW]));
-    execute = vi.fn().mockReturnValue(of({
-      metadata: { query_id: 'q-1', view_id: 'view-1', record_no: null, entity_logical_name: null, can_edit_query: false },
-      data: {
-        columns: [
-          { name: 'name', display_name: 'Name', data_type: 'text', is_visible: true, is_sortable: true, is_searchable: true, is_clickable: false, route_template: '' },
-        ],
-        records: [{ id: 'r-1', name: 'Kickoff', start_date: '2026-08-15', end_date: '2026-08-15', priority: 'high' }],
-        total: 1, page: 1, page_size: 500, total_pages: 1,
-      },
-    }));
-
-    TestBed.configureTestingModule({
-      imports: [CalendarViewComponent],
-      providers: [
-        { provide: ViewAdminService, useValue: { listAvailable } },
-        { provide: QueryService, useValue: { execute } },
-        { provide: LangService, useValue: { translate: (key: string) => key } },
-      ],
-    });
-    TestBed.overrideComponent(CalendarViewComponent, { set: { template: '' } });
+  it('asks only for what goes on in the weeks it shows', () => {
+    const { fixture, calendar, asked } = create(LIST);
+    expect(asked.mock.lastCall?.slice(1)).toEqual([500, [{ field: 'end_date', op: 'gte', value: '2026-07-26' }, { field: 'start_date', op: 'lt', value: '2026-09-06' }]]);
+    calendar.month.set('2026-09');
+    fixture.detectChanges();
+    expect(asked.mock.lastCall?.[2]?.[0]).toEqual({ field: 'end_date', op: 'gte', value: '2026-08-30' });
   });
 
-  it("resolves the entity's calendar-kind view and places an event on its start day", async () => {
-    const fixture = TestBed.createComponent(CalendarViewComponent);
-    fixture.componentInstance.monthAnchor.set(new Date(2026, 7, 1)); // August 2026
-    fixture.componentRef.setInput('entityName', 'appointment');
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    expect(listAvailable).toHaveBeenCalledWith('appointment');
-    expect(execute).toHaveBeenCalledWith(expect.objectContaining({ view_id: 'view-1' }));
-
-    const weeks = fixture.componentInstance.weeks();
-    const day15 = weeks.flat().find(d => d.date.getFullYear() === 2026 && d.date.getMonth() === 7 && d.date.getDate() === 15);
-    expect(day15?.events.map(e => e.id)).toEqual(['r-1']);
+  // regression: what had begun before the month stood nowhere on it.
+  it('shows each record once, with how long it goes on', () => {
+    const { calendar, el } = create(LIST);
+    expect(calendar.entries().map(({ id, day, note }) => [id, day, note])).toEqual([
+      ['r2', '2026-07-26', 'recordList.calendar.until 20 Aug'], ['r1', '2026-08-15', undefined],
+    ]);
+    expect([...el.querySelectorAll('a')].some(link => link.getAttribute('href') === '/xrm/entity/deal/form?id=r1')).toBe(true);
   });
 
-  it('sends an overlap filter bounded to the visible 6-week grid, not an unbounded scan', async () => {
-    const fixture = TestBed.createComponent(CalendarViewComponent);
-    fixture.componentInstance.monthAnchor.set(new Date(2026, 7, 1));
-    fixture.componentRef.setInput('entityName', 'appointment');
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    const call = execute.mock.calls[0][0];
-    expect(call.filters).toHaveLength(2);
-    expect(call.filters[0].field).toBe('end_date');
-    expect(call.filters[1].field).toBe('start_date');
-    expect(call.page_size).toBeLessThanOrEqual(500);
+  it('says so when its view is not finished', () => {
+    const { el, asked } = create({ ...LIST, views: [testView({ kind: 'calendar', view_metadata: {} })] });
+    expect(el.textContent).toContain('recordList.calendar.unfinished');
+    expect(asked).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,6 @@
 //! Local-register email verification (P-account-lifecycle) — backs `POST
-//! /api/v1/auth/verify-email/request` and `POST /api/v1/auth/verify-email/confirm`.
+//! /api/v1/auth/verify-email/request` (a new link for one that expired) and
+//! `POST /api/v1/auth/verify-email/confirm`.
 //! Same public_id/secret bearer shape as `reset.rs`, against
 //! `email_verification_token` (migration 0022). Enforcement of
 //! `email_verified` (rejecting login when `auth.require_verified_email` is on)
@@ -85,6 +86,37 @@ pub async fn request_in_tx(
         email,
         bearer: format!("{public_id}.{secret}"),
     })
+}
+
+/// A new token for the active password account behind `email` whose address is
+/// not confirmed yet. `Ok(None)` covers "no such account" and "already
+/// confirmed"; a caller must answer both like a hit, and both do the same
+/// hashing work, so nothing tells them apart (same discipline as
+/// `reset::request_in_tx`).
+pub async fn request_for_email_in_tx(
+    tx: &mut attome_db::Tx<'_>,
+    email: &str,
+    ttl_hours: u64,
+    ring: &PepperRing,
+) -> Result<Option<(Uuid, IssuedVerification)>, AppError> {
+    let user_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM user_account
+         WHERE email = $1
+           AND is_active = true
+           AND email_verified = false
+           AND password_hash IS NOT NULL
+           AND principal_kind = 0",
+    )
+    .bind(crate::email_identity::normalize_email(email))
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    let Some(user_id) = user_id else {
+        let _ = hash_peppered_secret(ring, &generate_secret());
+        return Ok(None);
+    };
+    let issued = request_in_tx(tx, user_id, ttl_hours, ring).await?;
+    Ok(Some((user_id, issued)))
 }
 
 /// Verifies a presented token and flips `user_account.email_verified` to

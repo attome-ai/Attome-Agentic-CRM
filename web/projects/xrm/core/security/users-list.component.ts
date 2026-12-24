@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ApiError, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 
 import { SecurityAdminService, UserListItem } from './security-admin.service';
 
@@ -8,21 +9,19 @@ import { SecurityAdminService, UserListItem } from './security-admin.service';
   selector: 'xrm-users-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe],
-  styleUrls: ['../../styles/admin-page.css'],
+  imports: [FormsModule, MessageComponent, PageHeaderComponent, TranslatePipe],
   template: `
-    <div class="page-header">
-      <div><h2>{{ 'usersList.title' | translate }}</h2><p class="subtitle">{{ 'usersList.subtitle' | translate }}</p></div>
-      <button class="btn-ghost" (click)="load()"><i class="las la-sync"></i> {{ 'usersList.refresh' | translate }}</button>
-    </div>
+    <base-page-header [heading]="'usersList.title' | translate" [lead]="'usersList.subtitle' | translate">
+      <button class="btn" (click)="load()"><i class="las la-sync"></i> {{ 'usersList.refresh' | translate }}</button>
+    </base-page-header>
     <div class="create-panel">
       <div class="field"><label for="users-filter">{{ 'usersList.searchUsers' | translate }}</label>
         <input id="users-filter" [(ngModel)]="filter" [placeholder]="'usersList.filterPlaceholder' | translate" autocomplete="off">
       </div>
     </div>
-    @if (loading()) { <p class="state-msg">{{ 'usersList.loading' | translate }}</p> }
-    @else if (error()) { <p class="error-msg">{{ error() }}</p> }
-    @else if (filteredUsers().length === 0) { <div class="empty-state"><p>{{ 'usersList.empty' | translate }}</p></div> }
+    @if (loading()) { <base-message kind="loading" /> }
+    @else if (error()) { <base-message kind="error" [text]="error()" (retry)="load()" /> }
+    @else if (filteredUsers().length === 0) { <base-message kind="empty" [heading]="'usersList.empty' | translate" /> }
     @else {
       <div class="table-wrap"><table>
         <thead><tr><th>{{ 'usersList.colName' | translate }}</th><th>{{ 'usersList.colEmail' | translate }}</th><th>{{ 'usersList.colStatus' | translate }}</th><th>{{ 'usersList.colId' | translate }}</th></tr></thead>
@@ -35,6 +34,7 @@ import { SecurityAdminService, UserListItem } from './security-admin.service';
   `,
 })
 export class UsersListComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(SecurityAdminService);
   readonly users = signal<UserListItem[]>([]);
   readonly loading = signal(true);
@@ -73,7 +73,7 @@ export class UsersListComponent implements OnInit {
           this.loading.set(false);
         }
       },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 }

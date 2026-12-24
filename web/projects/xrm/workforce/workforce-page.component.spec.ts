@@ -4,7 +4,7 @@ import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkforceApiService } from './workforce-api.service';
 import type { ScheduleDetail } from './workforce-api.service';
-import { WorkforcePageComponent, kpiText, lastDays, writeErrorKey } from './workforce-page.component';
+import { WorkforcePageComponent, kpiText, lastDays, tabNamed, writeErrorKey } from './workforce-page.component';
 
 const DETAIL: ScheduleDetail = {
   id: 's-1',
@@ -59,19 +59,26 @@ describe('WorkforcePageComponent (G17-T13)', () => {
     const el: HTMLElement = fixture.nativeElement;
     (el.querySelector('[data-schedule="s-1"]') as HTMLButtonElement).click();
     fixture.detectChanges();
-    const publish = () => {
-      (el.querySelector('[data-testid="workforce-publish"]') as HTMLButtonElement).click();
+    const press = (testId: string) => {
+      (document.querySelector(`[data-testid="${testId}"]`) as HTMLButtonElement).click();
       fixture.detectChanges();
     };
-    publish();
+    press('workforce-publish');
     expect(api['publish']).not.toHaveBeenCalled();
-    publish();
+    press('workforce-publish-confirm');
     expect(api['publish']).toHaveBeenCalledWith('s-1', 4);
     expect(el.querySelector('[data-testid="workforce-error"]')?.textContent).toContain('xrm.workforce.conflict');
   });
 });
 
 describe('workforce KPIs (G17-T12)', () => {
+  // regression: a measure's link led to /xrm/workforce/<tab>, an address with no page.
+  it('opens the tab a measure names, and only one there is', () => {
+    expect(tabNamed('swaps')).toBe('swaps');
+    expect(tabNamed('forecast')).toBeNull();
+    expect(tabNamed(undefined)).toBeNull();
+  });
+
   it('shows hours for overtime, a percentage otherwise, and a dash when unmeasured', () => {
     expect(kpiText({ key: 'overtime', value: 2.5, target: null, drill: '' })).toBe('2.5 h');
     expect(kpiText({ key: 'coverage', value: 75, target: 100, drill: '' })).toBe('75%');

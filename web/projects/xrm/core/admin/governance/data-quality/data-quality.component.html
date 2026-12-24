@@ -1,12 +1,7 @@
 <xrm-governance-nav />
 
-<div class="page-header">
-  <div>
-    <h2>{{ 'governance.quality.title' | translate }}</h2>
-    <p class="subtitle">{{ 'governance.quality.subtitle' | translate }}</p>
-  </div>
-  <div class="gov-actions">
-    <label class="gov-visually-hidden" for="dq-entity">{{ 'governance.common.entity' | translate }}</label>
+<base-page-header [heading]="'governance.quality.title' | translate" [lead]="'governance.quality.subtitle' | translate">
+  <label class="gov-visually-hidden" for="dq-entity">{{ 'governance.common.entity' | translate }}</label>
     <input
       id="dq-entity"
       class="mono-input"
@@ -16,15 +11,14 @@
       (ngModelChange)="entityFilter.set($event)"
       (keyup.enter)="refresh()"
     />
-    <button type="button" class="btn-ghost" (click)="refresh()" [disabled]="scoresLoading() || issuesLoading()">
+    <button type="button" class="btn" (click)="refresh()" [disabled]="scoresLoading() || issuesLoading()">
       <i class="las la-sync" aria-hidden="true"></i> {{ 'governance.common.refresh' | translate }}
     </button>
-  </div>
-</div>
+</base-page-header>
 
 <div class="dq-tabs" role="tablist" [attr.aria-label]="'governance.quality.tabsLabel' | translate">
   @for (t of tabs; track t) {
-    <button type="button" role="tab" class="dq-tab" [class.dq-tab--active]="tab() === t"
+    <button type="button" role="tab"
             [attr.aria-selected]="tab() === t" [attr.data-tab]="t" (click)="setTab(t)">
       {{ 'governance.quality.tabs.' + t | translate }}
     </button>
@@ -34,7 +28,7 @@
 @if (tab() === 'overview') {
 <!-- ── Scores ─────────────────────────────────────────────────────────── -->
 <section class="card" aria-labelledby="dq-scores-title">
-  <h3 id="dq-scores-title">{{ 'governance.quality.scoresTitle' | translate }}</h3>
+  <h2 id="dq-scores-title">{{ 'governance.quality.scoresTitle' | translate }}</h2>
   @if (dimensionCards().length > 0) {
     <div class="dq-cards" data-dimension-cards>
       @for (c of dimensionCards(); track c.dimension) {
@@ -47,11 +41,11 @@
     </div>
   }
   @if (scoresLoading()) {
-    <p class="state-msg">{{ 'governance.common.loading' | translate }}</p>
+    <base-message kind="loading" />
   } @else if (scoresError()) {
     <p class="error-msg" role="alert">{{ scoresError() }}</p>
   } @else if (scores().length === 0) {
-    <div class="empty-state"><p>{{ 'governance.quality.noScores' | translate }}</p></div>
+    <base-message kind="empty" [heading]="'governance.quality.noScores' | translate" />
   } @else {
     <div class="table-wrap">
       <table>
@@ -85,7 +79,7 @@
                 <span class="hint">({{ 'governance.quality.sample' | translate: { count: s.sample_size } }})</span>
               </td>
               <td class="cell-mono">{{ s.period }}</td>
-              <td class="cell-muted">{{ s.computed_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}</td>
+              <td class="cell-muted">{{ s.computed_at | moment }}</td>
               <td class="actions">
                 @if (canTrend(s)) {
                   <button type="button" class="btn-sm" (click)="toggleTrend(s)" [attr.aria-expanded]="isTrendOpen(s)">
@@ -97,7 +91,7 @@
             @if (isTrendOpen(s)) {
               <tr class="dq-trend-row">
                 <td colspan="7">
-                  <h4>{{ 'governance.quality.trendTitle' | translate: { entity: s.entity_logicalname, dimension: ('governance.quality.dimensions.' + s.dimension | translate) } }}</h4>
+                  <h3>{{ 'governance.quality.trendTitle' | translate: { entity: s.entity_logicalname, dimension: ('governance.quality.dimensions.' + s.dimension | translate) } }}</h3>
                   @if (trendLoading()) {
                     <p class="state-msg">{{ 'governance.common.loading' | translate }}</p>
                   } @else if (trendError()) {
@@ -146,12 +140,12 @@
 </section>
 
 <section class="card" aria-labelledby="dq-attention-title">
-  <h3 id="dq-attention-title">{{ 'governance.quality.attentionTitle' | translate }}</h3>
+  <h2 id="dq-attention-title">{{ 'governance.quality.attentionTitle' | translate }}</h2>
   <div class="dq-attention">
     <div>
-      <h4>{{ 'governance.quality.belowTarget' | translate }}</h4>
+      <h3>{{ 'governance.quality.belowTarget' | translate }}</h3>
       @if (belowTarget().length === 0) {
-        <p class="state-msg">{{ 'governance.quality.noneBelowTarget' | translate }}</p>
+        <p class="muted">{{ 'governance.quality.noneBelowTarget' | translate }}</p>
       } @else {
         <ul class="dq-list" data-below-target>
           @for (b of belowTarget(); track b.entity) {
@@ -164,9 +158,9 @@
       }
     </div>
     <div>
-      <h4>{{ 'governance.quality.worstFields' | translate }}</h4>
+      <h3>{{ 'governance.quality.worstFields' | translate }}</h3>
       @if (worstFields().length === 0) {
-        <p class="state-msg">{{ 'governance.quality.noOpenIssues' | translate }}</p>
+        <p class="muted">{{ 'governance.quality.noOpenIssues' | translate }}</p>
       } @else {
         <ul class="dq-list" data-worst-fields>
           @for (w of worstFields(); track w.field) {
@@ -191,10 +185,10 @@
 <!-- ── Issues ─────────────────────────────────────────────────────────── -->
 <section class="card" aria-labelledby="dq-issues-title">
   <div class="section-header">
-    <h3 id="dq-issues-title">
+    <h2 id="dq-issues-title">
       {{ 'governance.quality.issuesTitle' | translate }}
       <span class="count">{{ issuesTotal() | localNumber }}</span>
-    </h3>
+    </h2>
     <div class="gov-filters">
       <label for="dq-status">{{ 'governance.quality.status' | translate }}</label>
       <select id="dq-status" [ngModel]="issueStatus()" (ngModelChange)="setIssueStatus($event)">
@@ -218,11 +212,11 @@
   </p>
 
   @if (issuesLoading()) {
-    <p class="state-msg">{{ 'governance.common.loading' | translate }}</p>
+    <base-message kind="loading" />
   } @else if (issuesError()) {
     <p class="error-msg" role="alert">{{ issuesError() }}</p>
   } @else if (issues().length === 0) {
-    <div class="empty-state"><p>{{ 'governance.quality.noIssues' | translate }}</p></div>
+    <base-message kind="empty" [heading]="'governance.quality.noIssues' | translate" />
   } @else {
     <div class="table-wrap">
       <table>
@@ -251,9 +245,9 @@
                 }
               </td>
               <td>{{ i.detail }}</td>
-              <td class="cell-muted">{{ i.detected_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}</td>
+              <td class="cell-muted">{{ i.detected_at | moment }}</td>
               <td>
-                <span class="badge">{{ 'governance.quality.statuses.' + i.status | translate }}</span>
+                <base-status [state]="i.status" />
               </td>
               <td class="actions">
                 @if (i.status !== 'resolved') {
@@ -294,11 +288,11 @@
 
     @if (issuesPages() > 1) {
       <nav class="gov-pager" [attr.aria-label]="'governance.common.pagination' | translate">
-        <button type="button" class="btn-ghost" (click)="goToIssuesPage(issuesPage() - 1)" [disabled]="issuesPage() <= 1">
+        <button type="button" class="btn" (click)="goToIssuesPage(issuesPage() - 1)" [disabled]="issuesPage() <= 1">
           {{ 'governance.common.previous' | translate }}
         </button>
         <span>{{ 'governance.common.pageOf' | translate: { page: issuesPage(), pages: issuesPages() } }}</span>
-        <button type="button" class="btn-ghost" (click)="goToIssuesPage(issuesPage() + 1)" [disabled]="issuesPage() >= issuesPages()">
+        <button type="button" class="btn" (click)="goToIssuesPage(issuesPage() + 1)" [disabled]="issuesPage() >= issuesPages()">
           {{ 'governance.common.next' | translate }}
         </button>
       </nav>

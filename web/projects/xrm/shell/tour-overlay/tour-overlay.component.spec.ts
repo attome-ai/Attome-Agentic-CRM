@@ -68,7 +68,7 @@ describe('TourOverlayComponent (B14-T1)', () => {
 
   it('closing skips the tour', () => {
     const { fixture, tours, root } = render();
-    root.querySelector<HTMLButtonElement>('.to-close')!.click();
+    root.querySelector<HTMLButtonElement>('[aria-label="tour.skip"]')!.click();
     fixture.detectChanges();
     expect(tours.finish).toHaveBeenCalled();
     expect(root.querySelector('[data-tour-bubble]')).toBeNull();

@@ -1,40 +1,28 @@
-<button type="button" class="fh-trigger" [attr.aria-label]="label()" [title]="label()"
-        [attr.aria-expanded]="open()" (click)="toggle()" data-testid="field-history-toggle">
-  <i class="las la-history" aria-hidden="true"></i>
-</button>
-
-@if (open()) {
-  <div class="fh-panel" role="dialog" [attr.aria-label]="label()">
-    @if (loading()) {
-      <p class="fh-muted">{{ 'fieldInput.loading' | translate }}</p>
-    } @else if (failed()) {
-      <p class="fh-muted" role="alert">{{ 'fieldInput.historyFailed' | translate }}</p>
-    } @else if (!entries().length) {
-      <p class="fh-muted">{{ 'fieldInput.historyEmpty' | translate }}</p>
-    } @else {
-      <ul class="fh-list">
-        @for (entry of entries(); track entry.auditId) {
-          <li class="fh-entry" data-testid="field-history-entry">
-            <div class="fh-meta">
-              <span>{{ entry.changedOn | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}</span>
-              @if (entry.who) { <span class="fh-who">{{ entry.who }}</span> }
-            </div>
+<base-popover [label]="label()" icon="las la-history" iconOnly buttonClass="icon-btn icon-btn-small" align="start"
+              testId="field-history-toggle" (opened)="load()">
+  @if (loading()) {
+    <base-message kind="loading" [rows]="2" />
+  } @else if (failed()) {
+    <base-message kind="error" [text]="'fieldInput.historyFailed' | translate" (retry)="load()" />
+  } @else {
+    <ul class="row-list">
+      @for (entry of entries(); track entry.auditId) {
+        <li data-testid="field-history-entry">
+          <span class="row-text">
             @if (entry.masked) {
-              <div class="fh-values fh-muted">{{ 'fieldInput.historyMasked' | translate }}</div>
+              <span class="muted">{{ 'fieldInput.historyMasked' | translate }}</span>
             } @else {
-              <div class="fh-values">
-                <span class="fh-old">{{ entry.oldText ?? '—' }}</span>
-                <i class="las la-arrow-right fh-arrow" aria-hidden="true"></i>
-                <span class="fh-new">{{ entry.newText ?? '—' }}</span>
-              </div>
-              <button type="button" class="fh-restore" (click)="restore(entry)"
-                      data-testid="field-history-restore">
-                {{ 'fieldInput.historyRestore' | translate }}
-              </button>
+              <span class="change"><del dir="auto">{{ entry.oldText ?? '—' }}</del> <i class="las la-arrow-right flip-rtl" aria-hidden="true"></i> <span dir="auto">{{ entry.newText ?? '—' }}</span></span>
             }
-          </li>
-        }
-      </ul>
-    }
-  </div>
-}
+            <span class="row-note">{{ entry.changedOn | moment }}@if (entry.who) { · {{ entry.who }} }</span>
+            @if (!entry.masked) {
+              <button type="button" class="btn-link" data-testid="field-history-restore" (click)="restore(entry)">{{ 'fieldInput.historyRestore' | translate }}</button>
+            }
+          </span>
+        </li>
+      } @empty {
+        <li class="muted">{{ 'fieldInput.historyEmpty' | translate }}</li>
+      }
+    </ul>
+  }
+</base-popover>

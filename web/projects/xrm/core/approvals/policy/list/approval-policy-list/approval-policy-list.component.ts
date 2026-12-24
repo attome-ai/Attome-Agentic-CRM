@@ -1,191 +1,217 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
-import { FormsModule } from '@angular/forms';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { TranslatePipe, ApiError } from '@attome/base';
-
+import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
 import {
-  ApprovalPolicy, ApprovalStep, OnTimeout, StepMode, ApprovalsAdminService,
-} from '../../../services/approvals-admin.service';
+  CellDirective, ComboComponent, ComboOption, DataColumn, DataTableComponent, MenuComponent, ModalComponent, PageHeaderComponent,
+  RowActionsDirective,
+} from '@attome/base/ui';
+import { APPROVAL_KINDS, ApprovalWords, RecordNames } from '@attome/xrm/core/shipped-names';
+import { Observable } from 'rxjs';
+import { ApprovalPolicy, ApprovalStep, ApprovalsAdminService, OnTimeout, StepMode } from '../../../services/approvals-admin.service';
+import { ApproversComponent, approverName } from '../../approvers.component';
 
-/** One editable step row in the form below — string fields for the two
- *  numeric inputs so an empty box doesn't have to fight `ngModel`'s number
- *  coercion; converted to `ApprovalStep` in `buildPlan()`. */
-interface StepDraft {
-  mode:        StepMode;
-  threshold:   string;
-  approvers:   string; // comma-separated tokens, e.g. "user:<uuid>, role:<uuid>"
-  sla_minutes: string;
-  on_timeout:  OnTimeout;
+/** The minutes in each unit a time limit is given in, the largest first. */
+const UNITS = { days: 1440, hours: 60, minutes: 1 } as const;
+type Unit = keyof typeof UNITS;
+
+/** One step as the form holds it. */
+export interface StepDraft {
+  /** The step as it was stored, so what the form does not show is kept. */
+  stored: ApprovalStep | null;
+  approvers: readonly string[];
+  mode: StepMode;
+  /** How many have to approve, with the mode `n_of_m`. */
+  threshold: number;
+  /** The time to decide; none means no limit. */
+  time: number | null;
+  unit: Unit;
+  onTimeout: OnTimeout;
 }
 
-function emptyStep(): StepDraft {
-  return { mode: 'any', threshold: '', approvers: '', sla_minutes: '', on_timeout: 'escalate' };
+/** A stored step as the form shows it; without one, an empty step. */
+export function draftOf(step: ApprovalStep | null): StepDraft {
+  const minutes = step?.sla_minutes ?? null;
+  const unit = (Object.keys(UNITS) as Unit[]).find(one => minutes !== null && minutes % UNITS[one] === 0) ?? 'days';
+  return {
+    stored: step,
+    approvers: step?.approvers ?? [],
+    mode: step?.mode ?? 'any',
+    threshold: step?.threshold ?? 2,
+    time: minutes === null ? null : minutes / UNITS[unit],
+    unit,
+    onTimeout: step?.on_timeout ?? 'escalate',
+  };
+}
+
+/** The step to store for a draft. */
+export function stepOf(draft: StepDraft): ApprovalStep {
+  return {
+    ...draft.stored,
+    mode: draft.mode,
+    threshold: draft.mode === 'n_of_m' ? draft.threshold : null,
+    approvers: [...draft.approvers],
+    sla_minutes: draft.time ? Math.round(draft.time * UNITS[draft.unit]) : null,
+    on_timeout: draft.onTimeout,
+  };
 }
 
 /**
- * D-421 / M10 (Approval & Governance) — the policy editor named in this
- * module's checklist. Lists every `approval_policy` row and lets an
- * admin create/edit one's plan through a small structured step builder
- * (mode/threshold/approvers/SLA/on_timeout per step) rather than a raw JSON
- * textarea — `approvers` stays free-text (comma-separated tokens) because
- * only `"user:<uuid>"`/`"role:<uuid>"` resolve today
- * (`attome_audit::approval::validate_approver_token`); the server rejects an
- * unsupported token shape at save time, and any validation error message is
- * surfaced as-is.
- *
- * Same conventions as `approval-queue-list.component.ts`: inline template
- * would be file-local, but this one is expressed as separate `.html`/`.css`
- * files to match the sibling component's own layout; signals + `ApiService`
- * error-kind contract throughout.
+ * The rules that make something wait for an approval (D-421): what they
+ * apply to, and the steps with who approves, how many of them, and what
+ * happens when nobody decides in time.
  */
 @Component({
-  selector:   'xrm-approval-policy-list',
+  selector: 'xrm-approval-policy-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [TranslatePipe, DatePipe, FormsModule, RouterLink],
-  styleUrls:  ['../../../../../styles/admin-page.css', './approval-policy-list.component.css'],
+  imports: [
+    ApproversComponent, CellDirective, ComboComponent, DataTableComponent, MenuComponent, ModalComponent, PageHeaderComponent, RouterLink,
+    RowActionsDirective, TranslatePipe,
+  ],
   templateUrl: './approval-policy-list.component.html',
+  styles: `
+    .policy-step { display: grid; gap: .75rem; margin: 0; }
+    .policy-step legend { padding-inline: .25rem; font-weight: 600; }
+    .policy-add-step { justify-self: start; }
+  `,
 })
 export class ApprovalPolicyListComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(ApprovalsAdminService);
+  private readonly dialogs = inject(DialogService);
+  private readonly names = inject(RecordNames);
+  readonly words = inject(ApprovalWords);
 
-  readonly items    = signal<ApprovalPolicy[]>([]);
-  readonly loading  = signal(true);
-  readonly error    = signal<string | null>(null);
-  readonly busyId   = signal<string | null>(null);
-
-  readonly editing  = signal<ApprovalPolicy | null>(null);
+  readonly items = signal<ApprovalPolicy[]>([]);
+  readonly loading = signal(true);
+  /** Why the list could not be loaded. */
+  readonly error = signal<string | null>(null);
+  /** What went wrong with an action on a row. */
+  readonly failed = signal('');
+  /** What keeps the form from being saved. */
+  readonly problem = signal('');
+  readonly saving = signal(false);
   readonly formOpen = signal(false);
+  readonly editing = signal<ApprovalPolicy | null>(null);
 
-  name       = '';
-  actionType = '';
-  condition  = '';
-  isActive   = true;
-  steps      = signal<StepDraft[]>([emptyStep()]);
+  readonly name = signal('');
+  readonly action = signal<string | null>(null);
+  readonly condition = signal('');
+  readonly active = signal(true);
+  readonly steps = signal<StepDraft[]>([draftOf(null)]);
+  readonly modes: readonly StepMode[] = ['any', 'all', 'n_of_m'];
+  readonly units: readonly Unit[] = ['minutes', 'hours', 'days'];
+  readonly ways: readonly OnTimeout[] = ['escalate', 'auto_approve', 'auto_reject'];
+
+  readonly columns = computed<DataColumn<ApprovalPolicy>[]>(() => {
+    const t = (key: string) => this.lang.translate(`approvalPolicies.${key}`);
+    return [
+      { key: 'what', label: t('what'), value: row => this.words.of(row.action_type), note: row => row.name },
+      { key: 'approvers', label: t('who'), value: row => this.summary(row), sortable: false, wideOnly: true },
+      { key: 'state', label: t('state'), kind: 'status', value: row => t(row.is_active ? 'on' : 'off'), tone: row => row.is_active ? 'good' : 'neutral' },
+      { key: 'updated_at', label: t('changed'), kind: 'day', wideOnly: true },
+    ];
+  });
+
+  /** What can be made to wait, by name; a rule there already is one is left out. */
+  readonly kinds = computed<ComboOption[]>(() => {
+    const taken = new Set(this.items().map(item => item.action_type));
+    return APPROVAL_KINDS
+      .filter(kind => !taken.has(kind))
+      .map(kind => ({ value: kind, label: this.words.of(kind) }))
+      .sort((a, b) => a.label.localeCompare(b.label, this.lang.intlLocale()));
+  });
 
   ngOnInit(): void { this.load(); }
 
   load(): void {
     this.loading.set(true);
     this.error.set(null);
-    this.svc.listPolicies().subscribe({
-      next:  res => { this.items.set(res.items); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+    this.svc.listPolicies(1, 200).subscribe({
+      next: page => { this.items.set(page.items); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 
-  openCreate(): void {
-    this.editing.set(null);
-    this.name = '';
-    this.actionType = '';
-    this.condition = '';
-    this.isActive = true;
-    this.steps.set([emptyStep()]);
+  /** "Huda Salem, then everybody with the role Finance manager". */
+  summary(policy: ApprovalPolicy): string {
+    return policy.plan.steps
+      .map(step => step.approvers.map(token => approverName(token, this.names, this.lang)).join(', '))
+      .join(` ${this.lang.translate('approvalPolicies.then')} `);
+  }
+
+  edit(policy: ApprovalPolicy | null): void {
+    this.editing.set(policy);
+    this.name.set(policy?.name ?? '');
+    this.action.set(policy?.action_type ?? null);
+    this.condition.set(policy?.condition ?? '');
+    this.active.set(policy?.is_active ?? true);
+    this.steps.set(policy?.plan.steps.length ? policy.plan.steps.map(draftOf) : [draftOf(null)]);
+    this.problem.set('');
     this.formOpen.set(true);
   }
 
-  openEdit(p: ApprovalPolicy): void {
-    this.editing.set(p);
-    this.name = p.name;
-    this.actionType = p.action_type;
-    this.condition = p.condition ?? '';
-    this.isActive = p.is_active;
-    this.steps.set(
-      p.plan.steps.map((s: ApprovalStep): StepDraft => ({
-        mode: s.mode,
-        threshold: s.threshold != null ? String(s.threshold) : '',
-        approvers: s.approvers.join(', '),
-        sla_minutes: s.sla_minutes != null ? String(s.sla_minutes) : '',
-        on_timeout: s.on_timeout,
-      })),
-    );
-    this.formOpen.set(true);
+  change(index: number, part: Partial<StepDraft>): void {
+    if ('time' in part && !((part.time ?? 0) > 0)) part = { ...part, time: null };
+    this.steps.update(steps => steps.map((step, i) => i === index ? { ...step, ...part } : step));
   }
 
-  closeForm(): void {
-    this.formOpen.set(false);
-    this.error.set(null);
-  }
+  addStep(): void { this.steps.update(steps => [...steps, draftOf(null)]); }
 
-  addStep(): void {
-    this.steps.update(s => [...s, emptyStep()]);
-  }
-
-  removeStep(index: number): void {
-    this.steps.update(s => s.filter((_, i) => i !== index));
-  }
-
-  private buildPlan(): { steps: ApprovalStep[] } | null {
-    const steps: ApprovalStep[] = [];
-    for (const draft of this.steps()) {
-      const approvers = draft.approvers
-        .split(',')
-        .map(t => t.trim())
-        .filter(t => t.length > 0);
-      if (approvers.length === 0) {
-        this.error.set('every step needs at least one approver token');
-        return null;
-      }
-      steps.push({
-        mode: draft.mode,
-        threshold: draft.mode === 'n_of_m' && draft.threshold.trim() !== ''
-          ? Number(draft.threshold) : null,
-        approvers,
-        sla_minutes: draft.sla_minutes.trim() !== '' ? Number(draft.sla_minutes) : null,
-        on_timeout: draft.on_timeout,
-      });
-    }
-    if (steps.length === 0) {
-      this.error.set('a plan needs at least one step');
-      return null;
-    }
-    return { steps };
-  }
+  removeStep(index: number): void { this.steps.update(steps => steps.filter((_, i) => i !== index)); }
 
   save(): void {
-    const plan = this.buildPlan();
-    if (!plan) return;
-    if (!this.name.trim()) { this.error.set('name is required'); return; }
-
+    if (this.saving()) return;
+    const missing = this.missing();
+    this.problem.set(missing ? this.lang.translate(`approvalPolicies.${missing}`) : '');
+    if (missing) return;
+    const action = this.action() ?? '';
+    const body = {
+      name: this.name().trim() || this.words.of(action),
+      is_active: this.active(),
+      condition: this.condition().trim() || null,
+      plan: { steps: this.steps().map(stepOf) },
+    };
     const editing = this.editing();
-    if (editing) {
-      this.busyId.set(editing.id);
-      this.svc.updatePolicy(editing.id, {
-        name: this.name.trim(),
-        is_active: this.isActive,
-        condition: this.condition.trim() || null,
-        plan,
-        row_version: editing.row_version,
-      }).subscribe({
-        next: () => { this.busyId.set(null); this.formOpen.set(false); this.load(); },
-        error: (e: ApiError) => { this.busyId.set(null); this.error.set(e.message); },
-      });
-    } else {
-      if (!this.actionType.trim()) { this.error.set('action_type is required'); return; }
-      this.busyId.set('new');
-      this.svc.createPolicy({
-        name: this.name.trim(),
-        is_active: this.isActive,
-        action_type: this.actionType.trim(),
-        condition: this.condition.trim() || null,
-        plan,
-      }).subscribe({
-        next: () => { this.busyId.set(null); this.formOpen.set(false); this.load(); },
-        error: (e: ApiError) => { this.busyId.set(null); this.error.set(e.message); },
-      });
-    }
-  }
-
-  remove(p: ApprovalPolicy): void {
-    this.busyId.set(p.id);
-    this.svc.deletePolicy(p.id).subscribe({
-      next:  () => { this.busyId.set(null); this.load(); },
-      error: (e: ApiError) => { this.busyId.set(null); this.error.set(e.message); },
+    this.saving.set(true);
+    const saved: Observable<ApprovalPolicy> = editing
+      ? this.svc.updatePolicy(editing.id, { ...body, row_version: editing.row_version })
+      : this.svc.createPolicy({ ...body, action_type: action });
+    saved.subscribe({
+      next: () => { this.saving.set(false); this.formOpen.set(false); this.load(); },
+      error: (e: ApiError) => { this.saving.set(false); this.problem.set(this.lang.errorText(e)); },
     });
   }
 
-  stepCount(p: ApprovalPolicy): number {
-    return p.plan.steps.length;
+  turn(policy: ApprovalPolicy): void {
+    this.act(this.svc.updatePolicy(policy.id, { is_active: !policy.is_active, row_version: policy.row_version }));
+  }
+
+  async remove(policy: ApprovalPolicy): Promise<void> {
+    const sure = await this.dialogs.confirm({
+      title: this.lang.translate('approvalPolicies.deleteHeading', { what: this.words.of(policy.action_type) }),
+      message: this.lang.translate('approvalPolicies.deleteSure'),
+      confirmText: this.lang.translate('approvalPolicies.delete'),
+      variant: 'danger',
+    });
+    if (sure) this.act(this.svc.deletePolicy(policy.id));
+  }
+
+  /** What the form still needs, as the key of the text that asks for it. */
+  private missing(): string | null {
+    if (!this.action()) return 'needsWhat';
+    const steps = this.steps();
+    if (steps.some(step => !step.approvers.length)) return 'needsWho';
+    if (steps.some(step => step.mode === 'n_of_m' && !(step.threshold >= 1))) return 'needsCount';
+    return null;
+  }
+
+  private act(request: Observable<unknown>): void {
+    this.failed.set('');
+    request.subscribe({
+      next: () => this.load(),
+      error: (e: ApiError) => this.failed.set(this.lang.errorText(e)),
+    });
   }
 }

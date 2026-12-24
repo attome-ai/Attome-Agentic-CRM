@@ -57,6 +57,8 @@ pub struct LineRollup {
     pub fulfilment_order_id: Uuid,
     pub order_line_ref: Option<String>,
     pub product_ref: Option<Uuid>,
+    pub product_name: Option<String>,
+    pub product_name_ar: Option<String>,
     pub ordered: f64,
     pub shipped: f64,
     pub delivered: f64,
@@ -73,18 +75,21 @@ pub struct OrderFulfilment {
     pub lines: Vec<LineRollup>,
 }
 
-type LineRow = (
-    Uuid,
-    Uuid,
-    Option<String>,
-    Option<Uuid>,
-    Option<f64>,
-    Option<f64>,
-    Option<f64>,
-    Option<f64>,
-    Option<DateTime<Utc>>,
-    Option<String>,
-);
+#[derive(sqlx::FromRow)]
+struct LineRow {
+    id: Uuid,
+    fulfilment_order_id: Uuid,
+    order_line_ref: Option<String>,
+    product_ref: Option<Uuid>,
+    product_name: Option<String>,
+    product_name_ar: Option<String>,
+    ordered: Option<f64>,
+    shipped: Option<f64>,
+    delivered: Option<f64>,
+    backordered: Option<f64>,
+    promised_date: Option<DateTime<Utc>>,
+    status: Option<String>,
+}
 
 type ShipmentRow = (
     Uuid,
@@ -101,13 +106,17 @@ pub async fn order_fulfilment(
     order: Uuid,
 ) -> Result<OrderFulfilment, AppError> {
     let rows: Vec<LineRow> = sqlx::query_as(
-        "SELECT l.id, f.id, l.order_line_ref, l.product_ref, l.quantity::float8, \
-                l.quantity_shipped::float8, l.quantity_delivered::float8, \
-                l.quantity_backordered::float8, COALESCE(l.expected_date, f.promised_date), \
-                f.status::text \
+        "SELECT l.id, f.id AS fulfilment_order_id, l.order_line_ref, l.product_ref, \
+                p.name AS product_name, to_jsonb(p) ->> 'name_ar' AS product_name_ar, \
+                l.quantity::float8 AS ordered, l.quantity_shipped::float8 AS shipped, \
+                l.quantity_delivered::float8 AS delivered, \
+                l.quantity_backordered::float8 AS backordered, \
+                COALESCE(l.expected_date, f.promised_date) AS promised_date, \
+                f.status::text AS status \
            FROM fulfilment_order f \
            JOIN fulfilment_order_line l ON l.fulfilment_order_ref = f.id \
                 AND (l.is_active IS NULL OR l.is_active = true) \
+           LEFT JOIN product p ON p.id = l.product_ref \
           WHERE f.order_ref = $1 AND (f.is_active IS NULL OR f.is_active = true) \
           ORDER BY f.created_at, l.created_at, l.id LIMIT $2",
     )
@@ -116,7 +125,7 @@ pub async fn order_fulfilment(
     .fetch_all(&state.base.db)
     .await
     .map_err(AppError::internal)?;
-    let line_ids: Vec<Uuid> = rows.iter().map(|r| r.0).collect();
+    let line_ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
     let shipments: Vec<ShipmentRow> = if line_ids.is_empty() {
         Vec::new()
     } else {
@@ -146,34 +155,21 @@ pub async fn order_fulfilment(
     }
     let lines = rows
         .into_iter()
-        .map(
-            |(
-                id,
-                fo,
-                order_line,
-                product,
-                qty,
-                shipped,
-                delivered,
-                backordered,
-                promised,
-                status,
-            )| {
-                LineRollup {
-                    line_id: id,
-                    fulfilment_order_id: fo,
-                    order_line_ref: order_line,
-                    product_ref: product,
-                    ordered: qty.unwrap_or(0.0),
-                    shipped: shipped.unwrap_or(0.0),
-                    delivered: delivered.unwrap_or(0.0),
-                    backordered: backordered.unwrap_or(0.0),
-                    promised_date: promised,
-                    status,
-                    shipments: by_line.remove(&id).unwrap_or_default(),
-                }
-            },
-        )
+        .map(|row| LineRollup {
+            line_id: row.id,
+            fulfilment_order_id: row.fulfilment_order_id,
+            order_line_ref: row.order_line_ref,
+            product_ref: row.product_ref,
+            product_name: row.product_name,
+            product_name_ar: row.product_name_ar,
+            ordered: row.ordered.unwrap_or(0.0),
+            shipped: row.shipped.unwrap_or(0.0),
+            delivered: row.delivered.unwrap_or(0.0),
+            backordered: row.backordered.unwrap_or(0.0),
+            promised_date: row.promised_date,
+            status: row.status,
+            shipments: by_line.remove(&row.id).unwrap_or_default(),
+        })
         .collect();
     Ok(OrderFulfilment {
         order_id: order,

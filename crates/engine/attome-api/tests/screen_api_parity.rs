@@ -276,17 +276,38 @@ async fn status_of(app: &axum::Router, cookie: &str, uri: &str) -> StatusCode {
 async fn sidebar_hides_entity_without_read() {
     let system = skip_if_no_db!(test_system().await);
     let (user, cookie) = seed_user(&system, false).await;
-    grant(&system, user, &["team.read"]).await;
+    grant(&system, user, &["team.read", "team.update"]).await;
     let app = full_app(system);
 
     let routes = menu_routes(&app, &cookie).await;
     assert!(
         routes.iter().any(|r| r == "/xrm/entity/team/list"),
-        "team.read shows the Teams list: {routes:?}"
+        "who looks after the teams finds their list: {routes:?}"
     );
     assert!(
         !routes.iter().any(|r| r == "/xrm/entity/role/list"),
         "no role.read hides the Roles list: {routes:?}"
+    );
+}
+
+// regression: anyone who could read the team names saw administration groups.
+#[tokio::test]
+async fn reading_a_record_type_brings_no_administration() {
+    let system = skip_if_no_db!(test_system().await);
+    let (user, cookie) = seed_user(&system, false).await;
+    grant(&system, user, &["team.read"]).await;
+    let app = full_app(system);
+
+    let routes = menu_routes(&app, &cookie).await;
+    assert!(
+        !routes
+            .iter()
+            .any(|r| r == "/xrm/entity/team/list" || r.starts_with("/xrm/admin/")),
+        "{routes:?}"
+    );
+    assert_eq!(
+        status_of(&app, &cookie, "/api/v1/team").await,
+        StatusCode::OK
     );
 }
 

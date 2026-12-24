@@ -3,7 +3,8 @@ import {
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { TranslatePipe, ApiError } from '@attome/base';
+import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { StatusComponent } from '@attome/base/ui';
 import { ContentAdminService, PageSummary } from '../../../services/content-admin.service';
 
 /**
@@ -19,12 +20,13 @@ import { ContentAdminService, PageSummary } from '../../../services/content-admi
 @Component({
   selector: 'attome-content-page-tree',
   standalone: true,
-  imports: [TranslatePipe, FormsModule, NgTemplateOutlet],
+  imports: [FormsModule, NgTemplateOutlet, StatusComponent, TranslatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./content-page-tree.component.css'],
   templateUrl: './content-page-tree.component.html',
 })
 export class ContentPageTreeComponent {
+  private readonly lang = inject(LangService);
   /** Every list/search this tree performs is scoped to this space. */
   readonly spaceId = input.required<string>();
   /** Currently-open page, if any — highlighted in the tree. */
@@ -96,7 +98,7 @@ export class ContentPageTreeComponent {
       if (!query) return;
       this.svc.searchPages(this.spaceId(), query).subscribe({
         next: results => this.searchResults.set(results),
-        error: (e: ApiError) => this.error.set(e.message),
+        error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
       });
     }, 250);
   }
@@ -114,7 +116,7 @@ export class ContentPageTreeComponent {
         this.loadingParents.delete(parentId);
       },
       error: (e: ApiError) => {
-        this.error.set(e.message);
+        this.error.set(this.lang.errorText(e));
         this.loadingParents.delete(parentId);
       },
     });
@@ -154,7 +156,7 @@ export class ContentPageTreeComponent {
         this.refreshLevel(targetId.trim() || null);
         this.treeChanged.emit();
       },
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -166,7 +168,7 @@ export class ContentPageTreeComponent {
         this.refreshLevel(page.parent_page_id);
         this.treeChanged.emit();
       },
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 }

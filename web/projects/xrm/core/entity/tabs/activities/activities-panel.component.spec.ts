@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
-import { LangService } from '@attome/base';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EntityService } from '@attome/xrm/core/entity/data';
+import { pageProviders } from '../../../../testing/page-providers';
 import { VideoMeetingService } from './video-meeting';
 import {
   ActivitiesPanelComponent, ActivityRow, CallLog, callBody, isOverdue, nextStepBody, sortActivities,
@@ -41,7 +41,7 @@ describe('sortActivities / isOverdue', () => {
 describe('callBody / nextStepBody (D14-T2)', () => {
   const log: CallLog = {
     subject: 'Discovery call', direction: 'inbound', minutes: 12, notes: '  budget agreed ',
-    outcome: 'interested', nextSubject: 'Send proposal', nextDue: '2026-11-02T10:00',
+    outcome: 'interested', nextSubject: 'Send proposal', nextDue: '2026-11-02T10:00:00.000Z',
   };
 
   it('builds a phone call on the record with only the given extras', () => {
@@ -60,7 +60,7 @@ describe('callBody / nextStepBody (D14-T2)', () => {
     const task = nextStepBody(log, 'account', 'r-1')!;
     expect(task['activity_type']).toBe('task');
     expect(task['subject']).toBe('Send proposal');
-    expect(typeof task['due_at']).toBe('string');
+    expect(task['due_at']).toBe('2026-11-02T10:00:00.000Z');
     expect(nextStepBody({ ...log, nextSubject: ' ' }, 'account', 'r-1')).toBeNull();
   });
 });
@@ -82,9 +82,9 @@ describe('ActivitiesPanelComponent', () => {
     TestBed.configureTestingModule({
       imports: [ActivitiesPanelComponent],
       providers: [
+        ...pageProviders({}),
         { provide: EntityService, useValue: svc },
         { provide: VideoMeetingService, useValue: { create: vi.fn() } },
-        { provide: LangService, useValue: { translate: (key: string) => key } },
       ],
     });
   });

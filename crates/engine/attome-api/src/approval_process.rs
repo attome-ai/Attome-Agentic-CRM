@@ -44,6 +44,8 @@ use serde_json::Value;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::record_names::LocaleQuery;
+
 /// One approval process.
 #[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
 pub struct ApprovalProcess {
@@ -760,10 +762,22 @@ pub fn routes() -> Router<EngineState> {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ChangedAttribute {
     pub attribute: String,
+    /// What the field is called, in the reader's language.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// The field's type, such as `date` or `choice`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub field_type: Option<String>,
     /// The value when the request was opened.
     pub from: Value,
     /// The value approval writes.
     pub to: Value,
+    /// `from` in words, when it is stored as a code or an id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_text: Option<String>,
+    /// `to` in words, when it is stored as a code or an id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to_text: Option<String>,
 }
 
 /// M9-T4: one decision on a request.
@@ -825,21 +839,34 @@ pub struct ApprovalHistoryItem {
     pub changed_attributes: Vec<String>,
 }
 
-/// The attribute changes of a held change's payload, by name.
+/// The attribute changes of a held change's payload, by name. An agent's
+/// request keeps them under its target, as `before` and `after`.
 pub(crate) fn changes_of(payload: &Value) -> Vec<ChangedAttribute> {
-    let Some(changes) = payload.get("changes").and_then(Value::as_object) else {
+    let target = payload.get("target");
+    let Some(changes) = payload
+        .get("changes")
+        .or_else(|| target?.get("after"))
+        .and_then(Value::as_object)
+    else {
         return Vec::new();
     };
-    let previous = payload.get("previous").and_then(Value::as_object);
+    let previous = payload
+        .get("previous")
+        .or_else(|| target?.get("before"))
+        .and_then(Value::as_object);
     let mut out: Vec<ChangedAttribute> = changes
         .iter()
         .map(|(attribute, to)| ChangedAttribute {
             attribute: attribute.clone(),
+            label: None,
+            field_type: None,
             from: previous
                 .and_then(|p| p.get(attribute))
                 .cloned()
                 .unwrap_or(Value::Null),
             to: to.clone(),
+            from_text: None,
+            to_text: None,
         })
         .collect();
     out.sort_by(|a, b| a.attribute.cmp(&b.attribute));
@@ -850,18 +877,20 @@ fn text_of(payload: &Value, key: &str) -> Option<String> {
     payload.get(key).and_then(Value::as_str).map(str::to_owned)
 }
 
-/// Display names of `ids`.
-async fn user_names(
-    state: &EngineState,
-    ids: &[Uuid],
-) -> Result<std::collections::HashMap<Uuid, String>, AppError> {
-    let rows: Vec<(Uuid, String)> =
-        sqlx::query_as("SELECT id, user_name FROM user_account WHERE id = ANY($1)")
-            .bind(ids)
-            .fetch_all(&state.base.db)
-            .await
-            .map_err(AppError::internal)?;
-    Ok(rows.into_iter().collect())
+/// The record an agent's request is about, which its payload names.
+fn target_of(payload: &Value) -> Option<(String, Uuid)> {
+    let target = payload.get("target")?;
+    let id = target.get("record_id")?.as_str()?.parse().ok()?;
+    Some((text_of(target, "entity")?, id))
+}
+
+/// The record a request is about: the one it was made for, else the one an
+/// agent's payload names.
+pub(crate) fn record_of(request: &attome_approval::ApprovalRequest) -> Option<(String, Uuid)> {
+    match (&request.regarding_entity, request.regarding_id) {
+        (Some(entity), Some(id)) => Some((entity.clone(), id)),
+        _ => target_of(&request.payload),
+    }
 }
 
 /// Whether the caller may read the record `entity`/`record_id`.
@@ -896,7 +925,7 @@ async fn may_read_record(
     tag = "approvals",
     operation_id = "get_approval_request_detail",
     description = "The approval request page (M9-T4): what is asked, by whom, why, the attribute changes it carries, every decision so far, and whether the caller may decide now. Visible to an administrator, the requester, anyone who decided it, an eligible approver, and anyone who may read the record it is about.",
-    params(("id" = Uuid, Path, description = "The approval request")),
+    params(("id" = Uuid, Path, description = "The approval request"), LocaleQuery),
     responses(
         (status = 200, description = "The request", body = ApprovalDetail),
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
@@ -908,10 +937,11 @@ async fn get_request(
     State(state): State<EngineState>,
     ctx: Authorized<SelfService>,
     Path(id): Path<Uuid>,
+    Query(query): Query<LocaleQuery>,
 ) -> Result<Json<ApprovalDetail>, AppError> {
     let request = attome_approval::get(&state.base.db, id).await?;
     let decisions: Vec<DecisionEntry> = sqlx::query_as(
-        "SELECT g.approver_id, u.user_name AS approver_name, g.decided_by, g.step, \
+        "SELECT g.approver_id, COALESCE(NULLIF(btrim(u.user_name), ''), u.email) AS approver_name, g.decided_by, g.step, \
                 g.decision, g.comment, g.decided_at \
            FROM approval_grant g \
            LEFT JOIN user_account u ON u.id = g.approver_id \
@@ -940,16 +970,29 @@ async fn get_request(
     if !visible {
         return Err(AppError::NotFound);
     }
-    let names = user_names(&state, &[request.requested_by]).await?;
+    let names = crate::my_work_names::people(&state, &[request.requested_by]).await?;
     let step_count = request
         .plan
         .as_ref()
         .map_or(1, |p| i32::try_from(p.steps.len()).unwrap_or(i32::MAX));
+    let (regarding_entity, regarding_id) = record_of(&request).unzip();
+    let mut changes = changes_of(&request.payload);
+    if let Some(entity) = &regarding_entity {
+        crate::approval_words::describe(
+            &state,
+            &ctx,
+            entity,
+            query.locale.as_deref(),
+            &mut changes,
+        )
+        .await;
+    }
     Ok(Json(ApprovalDetail {
         id: request.id,
         title: text_of(&request.payload, "process_name"),
-        reason: text_of(&request.payload, "reason"),
-        changes: changes_of(&request.payload),
+        reason: text_of(&request.payload, "reason")
+            .or_else(|| text_of(&request.payload, "agent_rationale")),
+        changes,
         action_type: request.action_type,
         status: request.status.to_string(),
         step: request.step,
@@ -960,8 +1003,8 @@ async fn get_request(
         expires_at: request.expires_at,
         executed_at: request.executed_at,
         row_version: request.row_version,
-        regarding_entity: request.regarding_entity,
-        regarding_id: request.regarding_id,
+        regarding_entity,
+        regarding_id,
         payload: request.payload,
         can_decide,
         decisions,
@@ -1029,7 +1072,7 @@ async fn list_regarding(
     let mut requesters: Vec<Uuid> = rows.iter().map(|r| r.requested_by).collect();
     requesters.sort_unstable();
     requesters.dedup();
-    let names = user_names(&state, &requesters).await?;
+    let names = crate::my_work_names::people(&state, &requesters).await?;
     let items = rows
         .into_iter()
         .map(|r| ApprovalHistoryItem {
@@ -1091,6 +1134,24 @@ mod tests {
         assert_eq!(changes[1].from, serde_json::json!("15"));
         assert_eq!(changes[1].to, serde_json::json!(25));
         assert!(changes_of(&serde_json::json!({ "process_id": "x" })).is_empty());
+    }
+
+    #[test]
+    fn an_agents_request_shows_its_changes_and_the_record_they_are_for() {
+        let id = Uuid::now_v7();
+        let payload = serde_json::json!({
+            "action_id": "record.update",
+            "target": {
+                "entity": "account", "record_id": id, "row_version": 3,
+                "before": { "credit_limit": 100 }, "after": { "credit_limit": 200 },
+            },
+        });
+        let changes = changes_of(&payload);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].from, serde_json::json!(100));
+        assert_eq!(changes[0].to, serde_json::json!(200));
+        assert_eq!(target_of(&payload), Some(("account".to_owned(), id)));
+        assert_eq!(target_of(&serde_json::json!({ "target": {} })), None);
     }
 
     #[test]

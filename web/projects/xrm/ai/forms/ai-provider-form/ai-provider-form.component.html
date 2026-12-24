@@ -72,7 +72,7 @@
               <i class="las la-exclamation-circle"></i> {{ modelsError() }}
             </div>
           }
-          <button type="button" class="xf-btn xf-btn-secondary"
+          <button type="button" class="btn"
                   [disabled]="fetchingModels()" (click)="fetchModels()">
             @if (fetchingModels()) {
               <i class="las la-circle-notch" style="animation:xf-spin .9s linear infinite"></i>
@@ -125,7 +125,7 @@
                   </p>
                 }
               }
-              <button type="button" class="xf-btn xf-btn-primary"
+              <button type="button" class="btn-primary"
                       [disabled]="!canAddModels()" (click)="addSelectedModels()">
                 @if (addingModels()) {
                   <i class="las la-circle-notch" style="animation:xf-spin .9s linear infinite"></i>

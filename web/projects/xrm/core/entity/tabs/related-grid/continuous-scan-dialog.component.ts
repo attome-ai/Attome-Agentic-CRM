@@ -2,9 +2,9 @@ import {
   ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, computed, inject, input, output,
   signal, viewChild,
 } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
 import { ScanService } from '@attome/base/scan';
+import { ModalComponent } from '@attome/base/ui';
 import { Subscription } from 'rxjs';
 
 import { EntityService } from '@attome/xrm/core/entity/data';
@@ -33,61 +33,39 @@ export interface ScanLineLink { field: string; value: string; }
   selector: 'xrm-continuous-scan-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe],
+  imports: [ModalComponent, TranslatePipe],
   template: `
-    <div class="cs-backdrop" aria-hidden="true"></div>
-    <div class="cs-dialog" role="dialog" aria-modal="true" aria-labelledby="cs-title" data-testid="continuous-scan">
-      <header class="cs-head">
-        <h3 id="cs-title">{{ 'relatedGrid.scan.title' | translate }}</h3>
-        <span class="cs-count" role="status" aria-live="polite" data-testid="scan-count">
-          {{ 'relatedGrid.scan.count' | translate: { count: accepted() } }}
-        </span>
-      </header>
-      <video #video class="cs-video" playsinline muted></video>
-      <form class="cs-form" (ngSubmit)="typedIn()">
-        <label for="cs-value">{{ 'relatedGrid.scan.typeOrScan' | translate }}</label>
-        <input id="cs-value" name="value" dir="ltr" autocomplete="off" [ngModel]="typed()" (ngModelChange)="typed.set($event)" />
-      </form>
-      @if (duplicate(); as d) {
-        <div class="cs-duplicate" role="alert" data-testid="scan-duplicate">
-          <p>{{ 'relatedGrid.scan.duplicate' | translate: { value: d } }}</p>
-          <button type="button" data-testid="scan-add-again" (click)="addAgain()">{{ 'relatedGrid.scan.addAgain' | translate }}</button>
-          <button type="button" (click)="skip()">{{ 'relatedGrid.scan.skip' | translate }}</button>
-        </div>
-      }
-      @if (error(); as e) { <p class="cs-error" role="alert">{{ e }}</p> }
-      <ul class="cs-lines">
-        @for (l of lines(); track l.value) {
-          <li><bdi dir="ltr">{{ l.value }}</bdi> <span class="cs-times">× {{ l.count }}</span></li>
+    <base-modal [open]="true" [heading]="'relatedGrid.scan.title' | translate" [lead]="'relatedGrid.scan.count' | translate: { count: accepted() }" testId="continuous-scan" (closed)="close()">
+      <div class="field-stack">
+        <video #video playsinline muted></video>
+        <label class="field">
+          <span>{{ 'relatedGrid.scan.typeOrScan' | translate }}</span>
+          <input #code dir="ltr" autocomplete="off" (keydown.enter)="$event.preventDefault(); typedIn(code)">
+        </label>
+        @if (duplicate(); as again) {
+          <div class="notice" data-tone="warning" role="alert" data-testid="scan-duplicate">
+            <i class="las la-exclamation-triangle" aria-hidden="true"></i>
+            <p>{{ 'relatedGrid.scan.duplicate' | translate: { value: again } }}</p>
+            <button type="button" class="btn btn-sm" data-testid="scan-add-again" (click)="addAgain()">{{ 'relatedGrid.scan.addAgain' | translate }}</button>
+            <button type="button" class="btn btn-sm" (click)="skip()">{{ 'relatedGrid.scan.skip' | translate }}</button>
+          </div>
         }
-      </ul>
-      <p class="cs-hint">{{ 'relatedGrid.scan.written' | translate: { count: written(), pending: pendingCount() } }}</p>
-      <footer class="cs-foot">
-        <button type="button" class="dialog-button dialog-button-primary" data-testid="scan-close" (click)="close()">
-          {{ 'relatedGrid.scan.done' | translate }}
-        </button>
-      </footer>
-    </div>
+        @if (error(); as why) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ why }}</p> }
+        @if (lines().length) {
+          <ul class="row-list">
+            @for (line of lines(); track line.value) { <li><bdi class="row-text" dir="ltr">{{ line.value }}</bdi><span class="count">{{ line.count }}</span></li> }
+          </ul>
+        }
+        <p class="hint" role="status" aria-live="polite" data-testid="scan-count">{{ 'relatedGrid.scan.written' | translate: { count: written(), pending: pendingCount() } }}</p>
+      </div>
+      <button modalActions type="button" class="btn-primary" data-testid="scan-close" (click)="close()">{{ 'relatedGrid.scan.done' | translate }}</button>
+    </base-modal>
   `,
-  styles: [`
-    .cs-backdrop { position: fixed; inset: 0; background: var(--color-overlay, rgba(0,0,0,.35)); z-index: 1000; }
-    .cs-dialog { position: fixed; inset-block-start: 5vh; inset-inline: 0; margin-inline: auto; z-index: 1001;
-                 inline-size: min(28rem, 94vw); max-block-size: 90vh; overflow: auto; display: grid; gap: .5rem;
-                 padding: 1rem; background: var(--color-bg, #fff); border-radius: 10px; }
-    .cs-head { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
-    .cs-head h3 { margin: 0; }
-    .cs-count { font-weight: 700; }
-    .cs-video { inline-size: 100%; border-radius: 6px; background: var(--color-media-bg, #000); }
-    .cs-form { display: grid; gap: .25rem; }
-    .cs-duplicate { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .5rem;
-                    border-radius: 6px; background: var(--color-warning-bg, #fff4e0); }
-    .cs-duplicate p { flex-basis: 100%; margin: 0; }
-    .cs-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: .125rem; max-block-size: 10rem; overflow: auto; }
-    .cs-times { color: var(--color-text-secondary, #666); }
-    .cs-hint { margin: 0; font-size: .8125rem; color: var(--color-text-secondary, #666); }
-    .cs-error { color: var(--color-danger, #c53030); margin: 0; }
-    .cs-foot { display: flex; justify-content: flex-end; }
-  `],
+  styles: `
+    video { inline-size: 100%; border-radius: var(--radius); background: var(--color-surface-muted); }
+    .row-list { max-block-size: 12rem; margin-inline: -1rem; overflow: auto; }
+    .row-list > li { padding-block: .375rem; }
+  `,
 })
 export class ContinuousScanDialogComponent {
   private readonly scanner = inject(ScanService);
@@ -109,7 +87,6 @@ export class ContinuousScanDialogComponent {
   readonly written = signal(0);
   readonly duplicate = signal<string | null>(null);
   readonly error = signal<string | null>(null);
-  readonly typed = signal('');
   private readonly pending = signal<Record<string, unknown>[]>([]);
   readonly pendingCount = computed(() => this.pending().length);
   private last: { value: string; at: number } | null = null;
@@ -138,9 +115,9 @@ export class ContinuousScanDialogComponent {
     this.accept(value);
   }
 
-  protected typedIn(): void {
-    this.onScan(this.typed());
-    this.typed.set('');
+  protected typedIn(code: HTMLInputElement): void {
+    this.onScan(code.value);
+    code.value = '';
   }
 
   protected addAgain(): void {

@@ -1,58 +1,79 @@
-<div class="page-header">
-  <div>
-    <h2>{{ 'serviceTriage.title' | translate }}</h2>
-    <p class="subtitle">{{ 'serviceTriage.subtitle' | translate }}</p>
-  </div>
-  <div class="btn-row">
-    <button class="btn-secondary" type="button" (click)="reload()">{{ 'serviceTriage.reload' | translate }}</button>
-  </div>
-</div>
+<div class="page-stack">
+  <base-page-header [heading]="'serviceTriage.title' | translate" [lead]="'serviceTriage.subtitle' | translate">
+    <button type="button" class="btn" [disabled]="loading()" (click)="reload()">
+      <i class="las la-sync" aria-hidden="true"></i>{{ 'serviceTriage.reload' | translate }}
+    </button>
+  </base-page-header>
 
-@if (error(); as message) {
-  <p class="error-msg" role="alert">{{ message }}</p>
-}
+  @if (refused(); as message) {
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+  }
+  @if (made(); as records) {
+    <div class="notice" data-tone="good" role="status" data-testid="triage-made">
+      <i class="las la-check-circle" aria-hidden="true"></i>
+      <p>{{ 'serviceTriage.made' | translate: { count: records.length, n: records.length } }}</p>
+      @if (records.length === 1) {
+        <a [routerLink]="formOf(records[0].entity)" [queryParams]="{ id: records[0].id }">{{ 'serviceTriage.openMade' | translate }}</a>
+      }
+    </div>
+  }
 
-@if (loading() && items().length === 0) {
-  <p class="state-msg">{{ 'serviceTriage.loading' | translate }}</p>
-} @else {
-  <div class="triage-board" data-testid="triage-board">
-    @for (status of statuses; track status) {
-      <section class="triage-column" [attr.data-status]="status" [attr.aria-label]="('serviceTriage.status.' + status) | translate">
-        <h3>
-          {{ ('serviceTriage.status.' + status) | translate }}
-          <span class="badge badge-other">{{ columns()[status].length }}</span>
-        </h3>
-        @for (item of columns()[status]; track item.id) {
-          <article class="triage-card" data-testid="triage-card" [attr.data-id]="item.id">
-            <strong>{{ item.title }}</strong>
-            @if (item.reference) { <span class="hint">{{ item.reference }}</span> }
-            @if (item.priority) { <span class="badge badge-other">{{ item.priority }}</span> }
-            @if (item.category) { <span class="hint">{{ item.category }}</span> }
-            <div class="btn-row">
-              @if (canAccept(item)) {
-                <button class="btn-primary" type="button" data-testid="triage-accept"
-                        [disabled]="busy() === item.id" (click)="accept(item)">{{ 'serviceTriage.accept' | translate }}</button>
-              }
-              @if (canReject(item)) {
-                <button class="btn-secondary" type="button" data-testid="triage-reject"
-                        [disabled]="busy() === item.id" (click)="reject(item)">{{ 'serviceTriage.reject' | translate }}</button>
-              }
-              @if (canConvert(item)) {
-                <select [attr.aria-label]="'serviceTriage.convertWith' | translate"
-                        (change)="chooseMap(item, $any($event.target).value)">
-                  @for (map of maps(); track map.id) {
-                    <option [value]="map.id">{{ map.name }}</option>
-                  }
-                </select>
-                <button class="btn-secondary" type="button" data-testid="triage-convert"
-                        [disabled]="busy() === item.id" (click)="convert(item)">{{ 'serviceTriage.convert' | translate }}</button>
-              }
+  @if (error()) {
+    <base-message kind="error" [text]="error()" (retry)="reload()" />
+  } @else if (items(); as all) {
+    @if (all.length) {
+      <div class="lanes" data-testid="triage-board">
+        @for (status of statuses; track status) {
+          <section class="lane" [attr.data-status]="status" [attr.aria-labelledby]="'lane-' + status">
+            <div class="lane-head">
+              <h2 [id]="'lane-' + status">{{ ('serviceTriage.status.' + status) | translate }}</h2>
+              <span class="count">{{ columns()[status].length }}</span>
             </div>
-          </article>
-        } @empty {
-          <p class="hint">{{ 'serviceTriage.empty' | translate }}</p>
+            @for (item of columns()[status]; track item.id) {
+              <article class="lane-card" data-testid="triage-card" [attr.data-id]="item.id">
+                <a class="cell-link" dir="auto" [routerLink]="request" [queryParams]="{ id: item.id }">{{ item.title }}</a>
+                <span class="row-note">
+                  @if (item.reference) { <bdi>{{ item.reference }}</bdi> · }
+                  @if (item.category) { {{ item.category | shippedName }} · }
+                  {{ item.created_at | ago }}
+                </span>
+                @if (item.priority) { <base-status [state]="item.priority" /> }
+                @if (waits(item)) {
+                  <div class="lane-foot">
+                    @if (canAccept(item)) {
+                      <button type="button" class="btn btn-sm" data-testid="triage-accept" [disabled]="busy() === item.id" (click)="accept(item)">
+                        {{ 'serviceTriage.accept' | translate }}
+                      </button>
+                    }
+                    @if (maps().length === 1) {
+                      <button type="button" class="btn btn-sm" data-testid="triage-convert" [title]="maps()[0].name" [disabled]="busy() === item.id" (click)="convert(item, maps()[0])">
+                        {{ 'serviceTriage.convert' | translate }}
+                      </button>
+                    } @else if (maps().length) {
+                      <base-menu [label]="'serviceTriage.convert' | translate" buttonClass="btn btn-sm" testId="triage-convert" [disabled]="busy() === item.id">
+                        @for (map of maps(); track map.id) {
+                          <button type="button" role="menuitem" data-testid="triage-map" (click)="convert(item, map)">{{ map.name }}</button>
+                        }
+                      </base-menu>
+                    }
+                    <button type="button" class="btn-text" data-testid="triage-reject" [disabled]="busy() === item.id" (click)="reject(item)">
+                      {{ 'serviceTriage.reject' | translate }}
+                    </button>
+                  </div>
+                }
+              </article>
+            } @empty {
+              <p class="muted">{{ 'serviceTriage.empty' | translate }}</p>
+            }
+          </section>
         }
-      </section>
+      </div>
+    } @else {
+      <base-message kind="empty" [heading]="'serviceTriage.none' | translate" [text]="'serviceTriage.noneText' | translate">
+        <a class="btn btn-primary" routerLink="/xrm/service/new-request">{{ 'serviceTriage.newRequest' | translate }}</a>
+      </base-message>
     }
-  </div>
-}
+  } @else {
+    <base-message kind="loading" />
+  }
+</div>

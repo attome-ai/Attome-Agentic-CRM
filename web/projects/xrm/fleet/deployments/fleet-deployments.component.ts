@@ -5,6 +5,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { LangService, LocalDatePipe, LocalNumberPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, StatusComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import { FleetService } from '../data/fleet.service';
 import { fleetErrorText } from '../data/fleet-error-text';
@@ -24,8 +25,8 @@ import {
   selector: 'attome-fleet-deployments',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, RouterLink, LocalDatePipe, LocalNumberPipe, TranslatePipe],
-  styleUrls: ['../../styles/admin-page.css', '../fleet.css', './fleet-deployments.component.css'],
+  imports: [FormsModule, LocalDatePipe, LocalNumberPipe, MessageComponent, RouterLink, StatusComponent, TranslatePipe],
+  styleUrls: ['../fleet.css', './fleet-deployments.component.css'],
   templateUrl: './fleet-deployments.component.html',
 })
 export class FleetDeploymentsComponent implements OnInit {

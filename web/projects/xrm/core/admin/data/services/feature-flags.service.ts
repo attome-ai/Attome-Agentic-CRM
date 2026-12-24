@@ -4,16 +4,22 @@ import { map, tap } from 'rxjs/operators';
 import { SdkService } from '@attome/base';
 
 /**
- * Mirrors `attome_core::FeatureFlagPolicy` (M95, D-430). Keys of
- * `user_overrides` are stringified user UUIDs; keys of `role_overrides` are
- * privilege-key strings. `percentage` (0-100) narrows `deployment: true` to a
- * deterministic hash-of-user-id rollout bucket of that size.
+ * Mirrors `attome_core::FeatureFlagPolicy` (M95, D-430, T6-T1). A person's own
+ * rule counts first (`user_overrides`, by user id), then their teams', their
+ * units' and their privileges', then `deployment`, for a `percentage` of the
+ * people when there is one. The last change of `schedule` whose time has come
+ * counts instead of `deployment` and `percentage`.
  */
 export interface FeatureFlagPolicy {
   deployment: boolean;
   user_overrides: Record<string, boolean>;
   role_overrides: Record<string, boolean>;
   percentage: number | null;
+  team_overrides?: Record<string, boolean>;
+  unit_overrides?: Record<string, boolean>;
+  owner?: string | null;
+  expires_on?: string | null;
+  schedule?: { at: string; deployment: boolean; percentage?: number | null }[];
 }
 
 /** Mirrors `attome-api::features_admin::FeatureFlagView`. */

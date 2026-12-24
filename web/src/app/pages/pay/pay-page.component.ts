@@ -1,11 +1,14 @@
 import { DOCUMENT } from '@angular/common';
 import {
-  ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, inject, input, signal, viewChild,
+  ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnInit, booleanAttribute, computed, inject, input, signal, viewChild,
 } from '@angular/core';
-import { LangService, SdkService, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PublicPageComponent } from '@attome/base/ui';
 
-/** `GET /api/v1/pay/{token}`: what the payer is asked to pay. */
+/** `GET /api/v1/pay/{token}`: what the payer is asked to pay, or what they paid. */
 export interface PayView {
+  /** `paid` for a month after the payment. */
+  status: 'open' | 'paid';
   amount: string;
   currency: string;
   invoice_number: string | null;
@@ -28,20 +31,9 @@ export interface CheckoutStarted {
   widget: CheckoutWidget | null;
 }
 
-/** Currencies with three decimals (ISO 4217), as the server rounds them. */
-const THREE_DECIMALS = new Set(['KWD', 'BHD', 'OMR', 'JOD', 'IQD', 'LYD', 'TND']);
-
-/** An amount (decimal text) for `locale`, with the currency's decimals. */
-export function formatPayAmount(amount: string, currency: string, locale: string): string {
-  const value = Number(amount);
-  if (!Number.isFinite(value)) return `${amount} ${currency}`;
-  const digits = THREE_DECIMALS.has(currency.toUpperCase()) ? 3 : 2;
-  return new Intl.NumberFormat(locale, {
-    style: 'currency', currency, minimumFractionDigits: digits, maximumFractionDigits: digits,
-  }).format(value);
-}
-
-type Stage = 'loading' | 'ready' | 'starting' | 'widget' | 'missing' | 'failed';
+/** Back from the gateway, the page asks this often whether the payment arrived. */
+const ASK_EVERY = 3000;
+const ASK_TIMES = 20;
 
 /**
  * The hosted payment page (roadmap F5-T15) at `/pay/:token`: public, no
@@ -51,140 +43,167 @@ type Stage = 'loading' | 'ready' | 'starting' | 'widget' | 'missing' | 'failed';
  * embedded here (HyperPay). Card details are only ever typed on the
  * gateway's page or form, never into an Attome field.
  *
- * Its language starts from the link's (the payer's browser) with a toggle;
- * the page takes the language's direction, and logical CSS only.
+ * The gateway sends the payer back to `/pay/:token/return`. What it adds to
+ * that address proves nothing, so the page asks the server, which knows from
+ * the gateway itself, and says "paid" only when the server does. Until then
+ * it does not simply ask for the money again.
  */
 @Component({
   selector: 'app-pay-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [MessageComponent, PublicPageComponent, TranslatePipe],
   template: `
-    <main class="pay" [attr.dir]="dir()" [attr.lang]="lang.current()">
-      <section class="pay-card" aria-labelledby="pay-title">
-        <div class="pay-head">
-          <h1 id="pay-title">{{ 'pay.title' | translate }}</h1>
-          <button type="button" class="pay-lang" (click)="toggleLanguage()">
-            {{ 'pay.otherLanguage' | translate }}
-          </button>
-        </div>
-        @switch (stage()) {
-          @case ('loading') { <p class="pay-muted" role="status">{{ 'pay.loading' | translate }}</p> }
-          @case ('missing') { <p class="pay-error" role="alert">{{ 'pay.notFound' | translate }}</p> }
-          @default {
-            @if (view(); as v) {
-              <dl class="pay-facts">
-                @if (v.seller_name) {
-                  <div><dt>{{ 'pay.seller' | translate }}</dt><dd><bdi>{{ v.seller_name }}</bdi></dd></div>
-                }
-                @if (v.invoice_number) {
-                  <div><dt>{{ 'pay.invoice' | translate }}</dt><dd><bdi>{{ v.invoice_number }}</bdi></dd></div>
-                }
-                <div class="pay-amount">
-                  <dt>{{ 'pay.amount' | translate }}</dt>
-                  <dd class="num">{{ amount() }}</dd>
-                </div>
-              </dl>
-              @if (stage() === 'failed') {
-                <p class="pay-error" role="alert">{{ 'pay.failed' | translate }}</p>
-              }
-              @if (stage() !== 'widget') {
-                <button type="button" class="pay-button" [disabled]="stage() === 'starting'" (click)="pay()">
-                  {{ (stage() === 'starting' ? 'pay.starting' : 'pay.pay') | translate }}
-                </button>
-                <p class="pay-muted">{{ 'pay.secure' | translate }}</p>
-              }
+    <base-public-page [name]="view()?.seller_name">
+      @if (over()) {
+        <base-message kind="empty" icon="las la-unlink" [heading]="'pay.missingTitle' | translate" [text]="'pay.notFound' | translate" data-testid="pay-missing" />
+      } @else if (view(); as shown) {
+        @if (shown.status === 'paid') {
+          <base-message kind="empty" icon="las la-check-circle" [heading]="'pay.paid' | translate" [text]="paidText()" data-testid="pay-paid" />
+        } @else if (waiting()) {
+          <h1 class="page-title">{{ 'pay.waiting' | translate }}</h1>
+          <p class="page-lead" role="status" data-testid="pay-waiting"><i class="las la-circle-notch spin" aria-hidden="true"></i> {{ 'pay.waitingText' | translate }}</p>
+        } @else {
+          <h1 class="page-title">{{ shown.invoice_number ? ('pay.invoiceTitle' | translate: { number: shown.invoice_number }) : ('pay.title' | translate) }}</h1>
+          @if (shown.seller_name) { <p class="page-lead">{{ 'pay.toSeller' | translate: { seller: shown.seller_name } }}</p> }
+          <p class="amount" data-testid="pay-amount">{{ amount() }}</p>
+          @if (unheard()) {
+            <p class="notice" data-tone="warning" role="alert" data-testid="pay-unheard"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ 'pay.unheard' | translate }}</p>
+            <div class="public-form">
+              <button type="button" class="btn-primary" data-testid="pay-check" (click)="ask(1)">{{ 'pay.check' | translate }}</button>
+              <button type="button" class="btn" data-testid="pay-again" (click)="unheard.set(false)">{{ 'pay.again' | translate }}</button>
+            </div>
+          } @else if (!embedded()) {
+            @if (failed()) {
+              <p class="notice" data-tone="danger" role="alert" data-testid="pay-failed"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ 'pay.failed' | translate }}</p>
             }
+            <div class="public-form">
+              <button type="button" class="btn-primary" data-testid="pay-button" [disabled]="starting()" (click)="pay()">
+                {{ starting() ? ('pay.starting' | translate) : ('pay.payAmount' | translate: { amount: amount() }) }}
+              </button>
+            </div>
+            <p class="public-note"><i class="las la-lock" aria-hidden="true"></i> {{ 'pay.secure' | translate }}</p>
           }
         }
-        <div #widgetHost class="pay-widget"></div>
-      </section>
-    </main>
+      } @else if (error(); as message) {
+        <base-message kind="error" [text]="message" (retry)="ask(0)" />
+      } @else {
+        <base-message kind="loading" [heading]="'pay.loading' | translate" [rows]="3" />
+      }
+      <div #widgetHost></div>
+    </base-public-page>
   `,
-  styles: [`
-    :host { display: block; min-block-size: 100vh; background: var(--color-bg-secondary, #f6f7f9); }
-    .pay { display: flex; justify-content: center; padding-block: 3rem; padding-inline: 1rem; }
-    .pay-card { inline-size: 100%; max-inline-size: 28rem; background: var(--color-bg, #fff);
-      border: 1px solid var(--color-border, #e3e5e8); border-radius: 0.75rem;
-      padding-block: 1.5rem; padding-inline: 1.5rem; display: flex; flex-direction: column; gap: 1rem; }
-    .pay-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
-    .pay-head h1 { margin-block: 0; font-size: 1.25rem; }
-    .pay-lang { background: none; border: none; color: var(--color-accent, #2563eb); cursor: pointer; }
-    .pay-facts { margin-block: 0; display: flex; flex-direction: column; gap: 0.5rem; }
-    .pay-facts div { display: flex; justify-content: space-between; gap: 1rem; }
-    .pay-facts dt { color: var(--color-text-secondary, #5b616b); }
-    .pay-facts dd { margin-inline-start: 0; text-align: end; }
-    .pay-amount dd { font-size: 1.5rem; font-weight: 600; }
-    .num { font-variant-numeric: tabular-nums; unicode-bidi: isolate; }
-    .pay-button { padding-block: 0.75rem; padding-inline: 1rem; border: none; border-radius: 0.5rem;
-      background: var(--color-accent, #2563eb); color: var(--color-on-accent, #fff); font-size: 1rem; cursor: pointer; }
-    .pay-button[disabled] { opacity: 0.6; cursor: progress; }
-    .pay-muted { margin-block: 0; color: var(--color-text-secondary, #5b616b); font-size: 0.8125rem; }
-    .pay-error { margin-block: 0; color: var(--color-danger, #b42318); }
-  `],
+  styles: `
+    .amount { margin-block-start: 1.25rem; font-size: 1.75rem; line-height: 2.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .notice { margin-block-start: 1rem; }
+  `,
 })
 export class PayPageComponent implements OnInit {
   private readonly sdk = inject(SdkService);
-  protected readonly lang = inject(LangService);
+  private readonly lang = inject(LangService);
   private readonly doc = inject(DOCUMENT);
+  private readonly format = inject(LocalFormat);
 
   /** The link's `{public_id}.{secret}`, from the route. */
   readonly token = input.required<string>();
+  /** The payer comes back from the gateway. */
+  readonly returned = input(false, { transform: booleanAttribute });
 
-  readonly stage = signal<Stage>('loading');
   readonly view = signal<PayView | null>(null);
-  readonly dir = computed(() => (this.lang.isRtl() ? 'rtl' : 'ltr'));
+  /** The link is unknown, wrong, expired or cancelled; the page never says which. */
+  readonly over = signal(false);
+  readonly error = signal<string | null>(null);
+  readonly starting = signal(false);
+  readonly failed = signal(false);
+  readonly embedded = signal(false);
+  /** Asking the server whether the payment arrived. */
+  readonly waiting = signal(false);
+  /** Nothing was heard of the payment: it may still arrive. */
+  readonly unheard = signal(false);
+
   readonly amount = computed(() => {
-    const v = this.view();
-    return v ? formatPayAmount(v.amount, v.currency, this.lang.intlLocale()) : '';
+    const view = this.view();
+    return view ? this.format.money(view.amount, view.currency, true) : '';
+  });
+  protected readonly paidText = computed(() => {
+    const number = this.view()?.invoice_number;
+    return this.lang.translate(number ? 'pay.paidInvoice' : 'pay.paidText', { amount: this.amount(), number: number ?? '' });
   });
 
   private readonly widgetHost = viewChild<ElementRef<HTMLElement>>('widgetHost');
+  private next: ReturnType<typeof setTimeout> | undefined;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.next));
+  }
 
   ngOnInit(): void {
-    this.sdk.get<PayView>(`/api/v1/pay/${encodeURIComponent(this.token())}`).subscribe({
+    this.ask(this.returned() ? ASK_TIMES : 0);
+  }
+
+  private path(): string {
+    return `/api/v1/pay/${encodeURIComponent(this.token())}`;
+  }
+
+  /** Reads the link; `times` more when the payment it should show has not arrived. */
+  ask(times: number): void {
+    this.error.set(null);
+    this.waiting.set(times > 0);
+    this.sdk.get<PayView>(this.path()).subscribe({
       next: view => {
         this.view.set(view);
-        if (view.locale && view.locale !== this.lang.current()) {
-          void this.lang.set(view.locale);
-        }
-        this.stage.set('ready');
+        if (view.status === 'paid' || !this.returned()) this.waiting.set(false);
+        else this.askAgain(times);
       },
-      // Every miss is the same 404: the link is unknown, wrong, expired, used
-      // or cancelled, and the page never says which.
-      error: () => this.stage.set('missing'),
+      error: (e: ApiError) => {
+        if (e.status === 404) this.over.set(true);
+        else if (times > 0 && this.view()) this.askAgain(times);
+        else this.error.set(this.lang.errorText(e));
+      },
     });
   }
 
-  toggleLanguage(): void {
-    void this.lang.toggle();
+  private askAgain(times: number): void {
+    if (times > 1) {
+      this.next = setTimeout(() => this.ask(times - 1), ASK_EVERY);
+      return;
+    }
+    this.waiting.set(false);
+    this.unheard.set(true);
   }
 
   pay(): void {
-    this.stage.set('starting');
-    this.sdk.post<CheckoutStarted>(`/api/v1/pay/${encodeURIComponent(this.token())}/checkout`, { body: {} }).subscribe({
+    this.starting.set(true);
+    this.failed.set(false);
+    this.sdk.post<CheckoutStarted>(`${this.path()}/checkout`, { body: {} }).subscribe({
       next: started => {
-        if (started.redirect_url) {
-          this.doc.location.assign(started.redirect_url);
-        } else if (started.widget) {
-          this.mountWidget(started.widget);
-        } else {
-          this.stage.set('failed');
-        }
+        // The button stays off while the browser leaves for the gateway.
+        if (started.redirect_url) this.doc.location.assign(started.redirect_url);
+        else if (started.widget) this.mountWidget(started.widget);
+        else this.refused();
       },
-      error: () => this.stage.set('failed'),
+      error: (e: ApiError) => {
+        this.refused();
+        // Somebody else may have paid it meanwhile.
+        if (e.status === 404) this.ask(0);
+      },
     });
+  }
+
+  private refused(): void {
+    this.starting.set(false);
+    this.failed.set(true);
   }
 
   /** The gateway's form and script, the card fields being the gateway's. */
   private mountWidget(widget: CheckoutWidget): void {
     const host = this.widgetHost()?.nativeElement;
     if (!host || !widget.script_url.startsWith('https://')) {
-      this.stage.set('failed');
+      this.refused();
       return;
     }
     const form = this.doc.createElement('form');
-    form.action = `${this.doc.location.origin}/pay/return`;
+    form.action = `${this.doc.location.origin}/pay/${encodeURIComponent(this.token())}/return`;
     form.className = 'paymentWidgets';
     form.setAttribute('data-brands', widget.brands);
     const script = this.doc.createElement('script');
@@ -194,6 +213,6 @@ export class PayPageComponent implements OnInit {
       script.crossOrigin = 'anonymous';
     }
     host.replaceChildren(form, script);
-    this.stage.set('widget');
+    this.embedded.set(true);
   }
 }

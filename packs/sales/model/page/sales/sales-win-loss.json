@@ -53,7 +53,7 @@
             {
               "do": "navigate",
               "on": "select",
-              "target": "/xrm/opportunity/{id}"
+              "target": "/xrm/entity/opportunity/form?id={id}"
             }
           ],
           "id": "lost",

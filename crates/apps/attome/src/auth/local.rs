@@ -117,6 +117,12 @@ fn reset_throttle_key(email: &str) -> String {
     email_throttle_key(email, "reset")
 }
 
+/// The same for requests of a new confirmation link: its own bucket, so asking
+/// for one does not use up the resets.
+fn verification_throttle_key(email: &str) -> String {
+    email_throttle_key(email, "verify-email")
+}
+
 /// The `sub` of a pending-MFA token, read from the payload segment WITHOUT
 /// verifying the signature — and that is fine for what it is used for. This
 /// value only selects a throttle bucket; it never authenticates anything
@@ -261,48 +267,7 @@ pub(super) async fn register(
             &state.pepper_ring(),
         )
         .await?;
-        let link = format!(
-            "{}/verify-email?token={}",
-            state.config.frontend_url(),
-            issued.bearer
-        );
-        let brand =
-            attome_core::theme_store::email_brand(&state.db, &state.config.frontend_url()).await;
-        let (subject, text_body, html_body) =
-            attome_email::templates::email_verification(&link, &brand);
-        let delivery_id = Uuid::now_v7();
-        attome_email::delivery::record_queued_in_tx(
-            &mut tx,
-            delivery_id,
-            attome_email::delivery::EmailDeliveryKind::EmailVerification,
-            &issued.email,
-            &subject,
-            Some(user_id),
-            None,
-            None,
-        )
-        .await
-        .map_err(AppError::internal)?;
-        attome_jobs::enqueue_in_tx(
-            &mut tx,
-            EngineJob::SendEmail(Box::new(EmailMessage {
-                to: issued.email,
-                subject,
-                text_body,
-                html_body: Some(html_body),
-                delivery_id: Some(delivery_id),
-                from_override: None,
-                message_id: None,
-                in_reply_to: None,
-                references: None,
-                communication_id: None,
-                attachments: Vec::new(),
-                stream: Default::default(),
-                list_unsubscribe: None,
-            })),
-        )
-        .await
-        .map_err(AppError::internal)?;
+        queue_verification_email(&state, &mut tx, user_id, issued).await?;
     }
     // Audit plan 3.4 (D-541 rule 1): a self-registered account is an identity
     // event, written in the registration's own transaction (D-062). The new
@@ -1637,6 +1602,138 @@ pub(super) async fn reset_confirm(
     Ok((StatusCode::OK, Json(Ack { ok: true })).into_response())
 }
 
+/// Queues the email that carries a confirmation link, in the token's own
+/// transaction, so no usable token is committed without its delivery work.
+async fn queue_verification_email(
+    state: &AppState,
+    tx: &mut attome_db::Tx<'_>,
+    user_id: Uuid,
+    issued: verification::IssuedVerification,
+) -> Result<(), AppError> {
+    let link = format!(
+        "{}/verify-email?token={}",
+        state.config.frontend_url(),
+        issued.bearer
+    );
+    let brand =
+        attome_core::theme_store::email_brand(&state.db, &state.config.frontend_url()).await;
+    let (subject, text_body, html_body) =
+        attome_email::templates::email_verification(&link, &brand);
+    let delivery_id = Uuid::now_v7();
+    attome_email::delivery::record_queued_in_tx(
+        tx,
+        delivery_id,
+        attome_email::delivery::EmailDeliveryKind::EmailVerification,
+        &issued.email,
+        &subject,
+        Some(user_id),
+        None,
+        None,
+    )
+    .await
+    .map_err(AppError::internal)?;
+    attome_jobs::enqueue_in_tx(
+        tx,
+        EngineJob::SendEmail(Box::new(EmailMessage {
+            to: issued.email,
+            subject,
+            text_body,
+            html_body: Some(html_body),
+            delivery_id: Some(delivery_id),
+            from_override: None,
+            message_id: None,
+            in_reply_to: None,
+            references: None,
+            communication_id: None,
+            attachments: Vec::new(),
+            stream: Default::default(),
+            list_unsubscribe: None,
+        })),
+    )
+    .await
+    .map_err(AppError::internal)
+}
+
+/// Request a new confirmation link
+///
+/// For someone whose link has expired. Always responds 200, whether or not the
+/// address has an account that still needs confirming; only then is an email
+/// sent. Bypass-listed, and held to the `password_reset` budget per IP and to
+/// its own budget per address.
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/verify-email/request",
+    tag = "auth",
+    request_body = ResetRequestBody,
+    extensions(("x-audit" = json!(x_audit(&[(AuditCategory::Security, AuditOperation::Update)])))),
+    responses(
+        (status = 200, description = "Success"),
+        (status = 422, description = "Request failed validation", body = ErrorResponse),
+    ),
+)]
+pub(super) async fn verify_email_request(
+    State(state): State<AppState>,
+    Extension(auditor): Extension<SecurityAuditor>,
+    Json(body): Json<ResetRequestBody>,
+) -> Result<Response, AppError> {
+    if !state.config.email.enabled {
+        return Err(AppError::FeatureUnavailable);
+    }
+    let sent = || -> Result<Response, AppError> {
+        Ok((StatusCode::OK, Json(Ack { ok: true })).into_response())
+    };
+    // Counted before any lookup, and a throttled request gets the same 200,
+    // so the budget says nothing about the address.
+    if enforce_account_budget(
+        &state.redis_coordination,
+        &verification_throttle_key(&body.email),
+        RESET_REQUESTS_PER_ACCOUNT_RPM,
+        "verify_email_request",
+    )
+    .await?
+    .is_some()
+        || attome_security::accounts::is_reserved_service_email(&body.email)
+    {
+        return sent();
+    }
+
+    let mut tx = attome_db::tx::begin(&state.db).await?;
+    if let Some((user_id, issued)) = verification::request_for_email_in_tx(
+        &mut tx,
+        &body.email,
+        EMAIL_VERIFICATION_TOKEN_EXPIRY_HOURS,
+        &state.pepper_ring(),
+    )
+    .await?
+    {
+        queue_verification_email(&state, &mut tx, user_id, issued).await?;
+        // Only a known account gets an event; the requester is not signed in,
+        // so the actor is nil (as for a password reset request).
+        let organization_ref: Option<Uuid> =
+            sqlx::query_scalar("SELECT organization_ref FROM user_account WHERE id = $1")
+                .bind(user_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(AppError::internal)?
+                .flatten();
+        let mut event = SecurityEvent::new(
+            MandatoryCategory::Security,
+            AuditOperation::Update,
+            Uuid::nil(),
+            "user_account",
+            Some(user_id),
+        )
+        .named("email_verification requested")
+        .outcome(AuditOutcome::Succeeded);
+        if let Some(org) = organization_ref {
+            event = event.organization(org);
+        }
+        write_security_event(&mut tx, &auditor.service(), event).await?;
+    }
+    tx.commit().await.map_err(AppError::internal)?;
+    sent()
+}
+
 /// Confirm an email address
 ///
 /// Confirms a presented email-verification token, flipping
@@ -1688,6 +1785,7 @@ pub(super) async fn verify_email_confirm(
     mfa_code_verify,
     reset_request,
     reset_confirm,
+    verify_email_request,
     verify_email_confirm
 ))]
 struct ApiDocFragment;

@@ -4,7 +4,7 @@
     <p class="subtitle">{{ 'fleet.deployments.subtitle' | translate }}</p>
   </div>
   <div class="fleet-header-actions">
-    <button type="button" class="btn-ghost" (click)="syncAll()" [disabled]="syncingAll()">
+    <button type="button" class="btn" (click)="syncAll()" [disabled]="syncingAll()">
       <i class="las la-sync" aria-hidden="true"></i> {{ 'fleet.deployments.syncAll' | translate }}
     </button>
     <button type="button" class="btn-primary" (click)="openForm()" [disabled]="formOpen()">
@@ -19,7 +19,7 @@
   <p class="fleet-status" role="status">{{ notice() }}</p>
 }
 @if (error()) {
-  <p class="error-msg" role="alert">{{ error() }}</p>
+  <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ error() }}</p>
 }
 
 @if (formOpen()) {
@@ -102,7 +102,7 @@
         <button type="submit" class="btn-primary" [disabled]="!canRegister() || saving()">
           {{ (saving() ? 'fleet.common.saving' : 'fleet.deployments.registerSubmit') | translate }}
         </button>
-        <button type="button" class="btn-ghost" (click)="closeForm()" [disabled]="saving()">
+        <button type="button" class="btn" (click)="closeForm()" [disabled]="saving()">
           {{ 'fleet.common.cancel' | translate }}
         </button>
       </div>
@@ -124,9 +124,9 @@
     <span class="count">{{ total() | localNumber }}</span>
   </h3>
   @if (loading()) {
-    <p class="state-msg" role="status">{{ 'fleet.common.loading' | translate }}</p>
+    <base-message kind="loading" [rows]="2" />
   } @else if (deployments().length === 0 && !error()) {
-    <div class="empty-state"><p>{{ 'fleet.deployments.empty' | translate }}</p></div>
+    <base-message kind="empty" [heading]="'fleet.deployments.empty' | translate" />
   } @else if (deployments().length > 0) {
     <div class="table-wrap">
       <table>
@@ -163,7 +163,7 @@
                   <span class="fleet-muted">{{ 'fleet.common.unknown' | translate }}</span>
                 }
                 @if (d.observation?.schema_version !== null && d.observation?.schema_version !== undefined) {
-                  <div class="fleet-muted">{{ 'fleet.deployments.schemaShort' | translate: { version: d.observation?.schema_version } }}</div>
+                  <div class="fleet-muted">{{ 'fleet.deployments.schemaShort' | translate: { version: d.observation.schema_version } }}</div>
                 }
               </td>
               <td>
@@ -175,13 +175,13 @@
               </td>
               <td>
                 @if (d.observation?.open_items !== null && d.observation?.open_items !== undefined) {
-                  {{ (d.observation?.open_items ?? 0) | localNumber }}
+                  {{ d.observation.open_items | localNumber }}
                 } @else {
                   <span class="fleet-muted">{{ 'fleet.common.unknown' | translate }}</span>
                 }
               </td>
               <td>
-                <span [class]="'fleet-pill ' + driftTone(d.drift.status)">{{ text('drift', d.drift.status) }}</span>
+                <base-status [state]="d.drift.status" [label]="text('drift', d.drift.status)" />
                 @if (d.drift.fields.length > 0) {
                   <div class="fleet-muted">
                     @for (f of d.drift.fields; track f; let last = $last) {
@@ -213,9 +213,9 @@
     </div>
     @if (pages() > 1) {
       <nav class="fleet-pager" [attr.aria-label]="'fleet.pager.label' | translate">
-        <button type="button" class="btn-ghost" (click)="previous()" [disabled]="!hasPrevious()">{{ 'fleet.pager.previous' | translate }}</button>
+        <button type="button" class="btn" (click)="previous()" [disabled]="!hasPrevious()">{{ 'fleet.pager.previous' | translate }}</button>
         <span>{{ 'fleet.pager.pageOf' | translate: { page: page(), pages: pages() } }}</span>
-        <button type="button" class="btn-ghost" (click)="next()" [disabled]="!hasNext()">{{ 'fleet.pager.next' | translate }}</button>
+        <button type="button" class="btn" (click)="next()" [disabled]="!hasNext()">{{ 'fleet.pager.next' | translate }}</button>
       </nav>
     }
   }

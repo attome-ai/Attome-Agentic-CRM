@@ -953,6 +953,38 @@ async fn publish_refuses_a_widget_whose_query_cannot_be_pinned() {
     assert_eq!(versions, 0, "a refused publish writes no version");
 }
 
+/// regression: a dashboard that was approved and not published yet could only
+/// be archived; nobody could change it any more.
+#[tokio::test]
+async fn an_approved_dashboard_can_be_changed_again() {
+    let state = skip_if_no_db!(common::test_state().await);
+    let db = common::pool(&state).clone();
+    common::seed_once(&state).await;
+    let actor = Uuid::now_v7();
+    let id = insert_dashboard(&db, "Approved too early", None).await;
+    let draft = attome_dashboard::lifecycle::do_start_revision(&state, id, 0, actor).await;
+    assert!(
+        matches!(draft, Err(attome_types::AppError::Conflict(_))),
+        "a draft is changed as it is"
+    );
+    let version = attome_dashboard::lifecycle::do_submit_for_review(&state, id, 0, actor)
+        .await
+        .expect("draft -> review");
+    let version = attome_dashboard::lifecycle::do_approve(&state, id, version, actor)
+        .await
+        .expect("review -> approved");
+    attome_dashboard::lifecycle::do_start_revision(&state, id, version, actor)
+        .await
+        .expect("approved -> draft");
+    let status: String =
+        sqlx::query_scalar("SELECT lifecycle_status FROM attome_dashboard WHERE id = $1")
+            .bind(id)
+            .fetch_one(&db)
+            .await
+            .expect("read the status");
+    assert_eq!(status, "draft");
+}
+
 /// D-521 — viewers keep the published snapshot while the working copy is
 /// edited, a new revision goes live only when it is published, and restore
 /// and activate change the working copy and the live pointer respectively.

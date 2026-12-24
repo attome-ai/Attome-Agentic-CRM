@@ -240,7 +240,7 @@ impl PaymentGateway for MoyasarGateway {
                 "currency": request.currency.to_ascii_uppercase(),
                 "description": request.description,
                 "success_url": request.return_url,
-                "back_url": request.return_url,
+                "back_url": request.back_url,
                 "metadata": {
                     KEY_METADATA: request.idempotency_key,
                     "attome_reference": request.reference,

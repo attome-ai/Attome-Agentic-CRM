@@ -1,0 +1,23 @@
+@if (error(); as message) {
+  <base-message kind="error" [text]="message" (retry)="reload()" />
+} @else if (loading()) {
+  <base-message kind="loading" [rows]="2" />
+} @else if (!items().length) {
+  <base-message kind="empty" icon="las la-check-circle" [heading]="'approvalHistory.none' | translate" />
+} @else {
+  <ul class="row-list">
+    @for (r of items(); track r.id) {
+      <li [attr.data-request]="r.id">
+        <div class="row-text">
+          <a class="cell-link" [routerLink]="['/xrm/my-work/approvals', r.id]">{{ words.of(r.action_type, r.title) }}</a>
+          <span class="row-note">{{ 'approvalHistory.asked' | translate: { who: r.requested_by_name ?? '', when: (r.requested_at | moment) } }}</span>
+          @if (fields(r); as names) { <span class="row-note">{{ names }}</span> }
+        </div>
+        <base-status [state]="r.status" [attr.data-status]="r.status" />
+      </li>
+    }
+  </ul>
+  @if (total() > items().length) {
+    <p class="muted">{{ 'approvalHistory.more' | translate: { shown: items().length, total: total() } }}</p>
+  }
+}

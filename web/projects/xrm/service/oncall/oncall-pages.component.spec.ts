@@ -1,11 +1,9 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService, UserPreferencesService } from '@attome/base';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { pageProviders } from '../../testing/page-providers';
 import { OnCallPage, OncallPagesComponent } from './oncall-pages.component';
-import { sdkFromApi } from '../../testing/sdk-from-api';
 
 const PAGES: OnCallPage[] = [
   { id: 'p1', ticket_id: 't1', subject: 'Major incident: payments down', paged_at: '2026-11-01T10:00:00Z', acknowledged_at: null },
@@ -13,29 +11,28 @@ const PAGES: OnCallPage[] = [
 ];
 
 describe('OncallPagesComponent (H7-T2)', () => {
-  it('acknowledges an open page from the list', () => {
-    const get = vi.fn((_: string, _params?: unknown) => of({ items: PAGES }));
-    const post = vi.fn((_: string, _body: unknown) => of({ ...PAGES[0], acknowledged_at: '2026-11-01T10:02:00Z' }));
-    TestBed.configureTestingModule({
-      imports: [OncallPagesComponent],
-      providers: [
-        { provide: SdkService, useValue: sdkFromApi({ get, post }) },
-        { provide: LangService, useValue: { translate: (k: string) => k, current: signal('ar'), intlLocale: () => 'ar-SA' } },
-        { provide: UserPreferencesService, useValue: { timezone: () => 'UTC', calendar: () => null, digits: () => null } },
-      ],
-    });
+  function create(pages: OnCallPage[]) {
+    const get = vi.fn((..._: unknown[]) => of({ items: pages }));
+    const post = vi.fn((..._: unknown[]) => of({ ...PAGES[0], acknowledged_at: '2026-11-01T10:02:00Z' }));
+    TestBed.configureTestingModule({ imports: [OncallPagesComponent], providers: pageProviders({ get, post }) });
     const fixture = TestBed.createComponent(OncallPagesComponent);
     fixture.componentRef.setInput('focus', 'p1');
     fixture.detectChanges();
-    const el = fixture.nativeElement as HTMLElement;
+    return { fixture, el: fixture.nativeElement as HTMLElement, post };
+  }
+
+  it('answers an open alert from the list and marks the one that was opened', () => {
+    const { fixture, el, post } = create(PAGES);
     const items = el.querySelectorAll('[data-testid="op-list"] li');
     expect(items.length).toBe(2);
-    expect(items[0].classList.contains('op-focus')).toBe(true);
-    const button = items[0].querySelector('button') as HTMLButtonElement;
-    button.click();
+    expect(items[0].getAttribute('aria-current')).toBe('true');
+    items[0].querySelector('button')?.click();
     fixture.detectChanges();
-    expect(post).toHaveBeenCalledWith('/api/v1/service/oncall/pages/p1/acknowledge', {});
+    expect(post.mock.calls[0].slice(0, 2)).toEqual(['/api/v1/service/oncall/pages/p1/acknowledge', {}]);
     expect(el.querySelectorAll('[data-testid="op-list"] button').length).toBe(0);
-    expect(el.textContent).toContain('oncallCalendar.pages.acknowledged');
+  });
+
+  it('takes no room without an alert', () => {
+    expect(create([]).el.textContent?.trim()).toBe('');
   });
 });

@@ -4,7 +4,7 @@
     <p class="subtitle">{{ 'fleet.rollouts.subtitle' | translate }}</p>
   </div>
   <div class="fleet-header-actions">
-    <button type="button" class="btn-ghost" (click)="load()" [disabled]="loading()">
+    <button type="button" class="btn" (click)="load()" [disabled]="loading()">
       <i class="las la-sync" aria-hidden="true"></i> {{ 'fleet.common.refresh' | translate }}
     </button>
     <a class="btn-primary fleet-link-button" routerLink="/xrm/fleet/publish">
@@ -19,11 +19,11 @@
     <span class="count">{{ total() | localNumber }}</span>
   </h3>
   @if (loading()) {
-    <p class="state-msg" role="status">{{ 'fleet.common.loading' | translate }}</p>
+    <base-message kind="loading" [rows]="2" />
   } @else if (error()) {
-    <p class="error-msg" role="alert">{{ error() }}</p>
+    <base-message kind="error" [text]="error()" (retry)="load()" />
   } @else if (rollouts().length === 0) {
-    <div class="empty-state"><p>{{ 'fleet.rollouts.empty' | translate }}</p></div>
+    <base-message kind="empty" [heading]="'fleet.rollouts.empty' | translate" />
   } @else {
     <div class="table-wrap">
       <table>
@@ -40,7 +40,7 @@
           @for (r of rollouts(); track r.id) {
             <tr>
               <td><a class="cell-link" [routerLink]="['/xrm/fleet/rollouts', r.id]">{{ r.title }}</a></td>
-              <td><span [class]="'fleet-pill ' + tone(r.status)">{{ text('rollout', r.status) }}</span></td>
+              <td><base-status [state]="r.status" [label]="text('rollout', r.status)" /></td>
               <td>{{ waveText(r) }}</td>
               <td>{{ r.changesets.length | localNumber }}</td>
               <td class="cell-muted">{{ r.created_at | localDate: dateFmt }}</td>
@@ -51,9 +51,9 @@
     </div>
     @if (pages() > 1) {
       <nav class="fleet-pager" [attr.aria-label]="'fleet.pager.label' | translate">
-        <button type="button" class="btn-ghost" (click)="previous()" [disabled]="page() <= 1">{{ 'fleet.pager.previous' | translate }}</button>
+        <button type="button" class="btn" (click)="previous()" [disabled]="page() <= 1">{{ 'fleet.pager.previous' | translate }}</button>
         <span>{{ 'fleet.pager.pageOf' | translate: { page: page(), pages: pages() } }}</span>
-        <button type="button" class="btn-ghost" (click)="next()" [disabled]="page() >= pages()">{{ 'fleet.pager.next' | translate }}</button>
+        <button type="button" class="btn" (click)="next()" [disabled]="page() >= pages()">{{ 'fleet.pager.next' | translate }}</button>
       </nav>
     }
   }

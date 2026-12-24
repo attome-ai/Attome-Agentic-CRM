@@ -4,6 +4,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import type { Observable } from 'rxjs';
 import { LangService, LocalDatePipe, LocalNumberPipe, SdkService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 
 /** One planned line's move (F11-T6 `LineChange`). */
@@ -97,10 +98,9 @@ export class RevrecChangeService {
   selector: 'xrm-revrec-change-preview',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, LocalNumberPipe, TranslatePipe],
+  imports: [LocalDatePipe, LocalNumberPipe, MessageComponent, PageHeaderComponent, TranslatePipe],
   styleUrls: ['./revrec-change-preview.component.css'],
   templateUrl: './revrec-change-preview.component.html',
-  host: { '[attr.dir]': "lang.isRtl() ? 'rtl' : 'ltr'" },
 })
 export class RevrecChangePreviewComponent implements OnInit {
   readonly changeId = input.required<string>();

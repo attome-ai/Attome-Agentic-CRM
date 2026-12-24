@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { ApiError, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 
 import { AiWorkShareService, DoneBy, ProcessShare, ShareDay, ShareEvent } from './ai-work-share.service';
 
@@ -40,22 +41,21 @@ export function dayBar(day: ShareDay): number {
   selector: 'xrm-ai-work-share',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, LocalDatePipe, RouterLink, TranslatePipe],
+  imports: [FormsModule, MessageComponent, MomentPipe, PageHeaderComponent, RouterLink, TranslatePipe],
   template: `
-    <section class="aws">
-      <h2>{{ 'aiWorkShare.title' | translate }}</h2>
-      <p class="aws-muted">{{ 'aiWorkShare.intro' | translate }}</p>
+    <section class="page-stack aws">
+      <base-page-header [heading]="'aiWorkShare.title' | translate" [lead]="'aiWorkShare.intro' | translate" />
       <form class="aws-range" (ngSubmit)="load()">
         <label>{{ 'aiWorkShare.from' | translate }} <input type="date" name="from" [(ngModel)]="from" /></label>
         <label>{{ 'aiWorkShare.to' | translate }} <input type="date" name="to" [(ngModel)]="to" /></label>
         <button type="submit">{{ 'aiWorkShare.show' | translate }}</button>
       </form>
-      @if (error(); as message) { <p class="aws-error" role="alert">{{ message }}</p> }
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
 
       @for (p of processes(); track p.process_key) {
         <article class="aws-process" [attr.data-process]="p.process_key">
           <header class="aws-head">
-            <h3>{{ label(p) }}</h3>
+            <h2>{{ label(p) }}</h2>
             <strong class="aws-share" data-share>
               @if (p.share !== null) {
                 {{ 'aiWorkShare.share' | translate: { pct: num(sharePercent(p.share) ?? 0) } }}
@@ -75,10 +75,10 @@ export function dayBar(day: ShareDay): number {
                 <li>
                   <span class="aws-day" dir="ltr">{{ d.day }}</span>
                   <span class="aws-bar" aria-hidden="true"><span [style.inline-size.%]="dayBar(d)"></span></span>
-                  <button type="button" class="aws-link" (click)="open(p, d.day, 'agent')">
+                  <button type="button" class="btn-link" (click)="open(p, d.day, 'agent')">
                     {{ 'aiWorkShare.byAgent' | translate: { count: num(d.done_by_agent) } }}
                   </button>
-                  <button type="button" class="aws-link" (click)="open(p, d.day, 'person')">
+                  <button type="button" class="btn-link" (click)="open(p, d.day, 'person')">
                     {{ 'aiWorkShare.byPerson' | translate: { count: num(d.done_by_person) } }}
                   </button>
                 </li>
@@ -87,20 +87,20 @@ export function dayBar(day: ShareDay): number {
           }
         </article>
       } @empty {
-        @if (loaded()) { <p class="aws-muted" data-empty>{{ 'aiWorkShare.none' | translate }}</p> }
+        @if (loaded()) { <base-message kind="empty" [heading]="'aiWorkShare.none' | translate" data-empty /> }
       }
 
       @if (eventsFor(); as at) {
         <aside class="aws-events" [attr.aria-label]="'aiWorkShare.events' | translate">
           <div class="aws-head">
-            <h3>{{ 'aiWorkShare.eventsOf' | translate: { day: at.day, by: ('aiWorkShare.by.' + at.by | translate) } }}</h3>
+            <h2>{{ 'aiWorkShare.eventsOf' | translate: { day: at.day, by: ('aiWorkShare.by.' + at.by | translate) } }}</h2>
             <button type="button" (click)="closeEvents()">{{ 'aiWorkShare.close' | translate }}</button>
           </div>
           <ul>
             @for (e of events(); track e.id) {
               <li>
                 <a [routerLink]="['/xrm', e.entity, e.record_id]" dir="ltr">{{ e.entity }} {{ e.record_id }}</a>
-                <span class="aws-muted">{{ e.at | localDate: { dateStyle: 'short', timeStyle: 'short' } }}</span>
+                <span class="aws-muted">{{ e.at | moment }}</span>
               </li>
             } @empty {
               <li class="aws-muted">{{ 'aiWorkShare.noEvents' | translate }}</li>
@@ -116,21 +116,20 @@ export function dayBar(day: ShareDay): number {
   styles: [`
     :host { display: block; padding-block: 1rem; padding-inline: 1rem; }
     .aws { display: flex; flex-direction: column; gap: 0.75rem; max-inline-size: 64rem; }
-    .aws h2 { margin-block: 0; font-size: 1.125rem; }
+    .aws h2 { margin-block: 0; font-size: var(--text-section); }
     .aws-range { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; }
     .aws-range label { display: flex; flex-direction: column; gap: 0.25rem; }
-    .aws-process, .aws-events { border: 1px solid var(--color-border); border-radius: 0.5rem;
+    .aws-process, .aws-events { border: 1px solid var(--color-border); border-radius: var(--radius);
       padding-block: 0.75rem; padding-inline: 0.75rem; display: flex; flex-direction: column; gap: 0.5rem; }
     .aws-head { display: flex; align-items: center; gap: 0.75rem; }
-    .aws-head h3 { flex: 1 1 auto; margin-block: 0; font-size: 1rem; }
+    .aws-head h3 { flex: 1 1 auto; margin-block: 0; font-size: var(--text-section); }
     .aws-counts { margin-block: 0; }
     .aws-days, .aws-events ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
     .aws-days li, .aws-events li { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
     .aws-day { min-inline-size: 7rem; }
     .aws-bar { inline-size: 8rem; block-size: 0.5rem; background: var(--color-bg-alt); border-radius: 0.25rem; overflow: hidden; }
     .aws-bar span { display: block; block-size: 100%; background: var(--color-primary); }
-    .aws-link { background: none; border: none; padding: 0; color: var(--color-primary); cursor: pointer; font: inherit; }
-    .aws-muted { color: var(--color-text-secondary); font-size: 0.8125rem; }
+    .aws-muted { color: var(--color-text-secondary); font-size: var(--text-label); }
     .aws-error { color: var(--color-danger); }
   `],
 })

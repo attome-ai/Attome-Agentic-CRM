@@ -8,7 +8,6 @@ export {
   AGEING_BUCKETS, BillingService,
   type AccountStatement, type AgeingRow, type AgeingTotals, type CurrencyStatement, type StatementEntry,
 } from './data/billing.service';
-export { formatAmount, minorUnits } from './data/money';
 export { registerBillingEntityForms } from './provide-billing-entity-forms';
 // F3-T14: a subscription's lines over time, as of a date.
 export {

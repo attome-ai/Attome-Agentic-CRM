@@ -8,7 +8,7 @@
   display: inline-block;
   inline-size: 80px;
   block-size: 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background: var(--color-border);
   overflow: hidden;
 }
@@ -16,12 +16,12 @@
 .dq-bar__fill {
   display: block;
   block-size: 100%;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
 }
 
-.dq-bar__fill--good { background: var(--color-success, #16a34a); }
-.dq-bar__fill--fair { background: var(--color-warning, #d97706); }
-.dq-bar__fill--poor { background: var(--color-danger, #dc2626); }
+.dq-bar__fill--good { background: var(--color-success); }
+.dq-bar__fill--fair { background: var(--color-warning); }
+.dq-bar__fill--poor { background: var(--color-danger); }
 
 .dq-trend-row td {
   background: color-mix(in srgb, var(--color-accent) 4%, transparent);
@@ -68,22 +68,6 @@
   border-block-end: 1px solid var(--color-border);
 }
 
-.dq-tab {
-  padding-block: 8px;
-  padding-inline: 14px;
-  border: 0;
-  border-block-end: 2px solid transparent;
-  background: none;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-}
-
-.dq-tab--active {
-  border-block-end-color: var(--color-accent);
-  color: var(--color-text-primary);
-  font-weight: 600;
-}
-
 .dq-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
@@ -98,15 +82,15 @@
   padding: 12px;
   border: 1px solid var(--color-border);
   border-inline-start-width: 4px;
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
 
-.dq-card--good { border-inline-start-color: var(--color-success, #16a34a); }
-.dq-card--fair { border-inline-start-color: var(--color-warning, #d97706); }
-.dq-card--poor { border-inline-start-color: var(--color-danger, #dc2626); }
+.dq-card--good { border-inline-start-color: var(--color-success); }
+.dq-card--fair { border-inline-start-color: var(--color-warning); }
+.dq-card--poor { border-inline-start-color: var(--color-danger); }
 
 .dq-card__label { color: var(--color-text-secondary); }
-.dq-card__value { font-size: 1.5rem; font-weight: 600; }
+.dq-card__value { font-size: var(--text-title); font-weight: 600; }
 
 .dq-attention {
   display: grid;

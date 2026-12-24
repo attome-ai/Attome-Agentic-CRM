@@ -1,73 +1,55 @@
-<section class="us">
-  <h2>{{ 'usagePage.title' | translate }}</h2>
-  @if (error(); as message) {
-    <p class="us-error" role="alert">{{ message }}</p>
+<section class="page-stack">
+  <base-page-header [heading]="'usagePage.title' | translate" [lead]="'usagePage.lead' | translate" />
+
+  @for (one of trouble(); track one) {
+    <p class="notice" [attr.data-tone]="one === 'sameDisk' || one === 'none' ? 'warning' : 'danger'" [attr.data-trouble]="one">
+      <i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'usagePage.trouble.' + one | translate }}</p>
   }
-  @if (usage(); as u) {
-    <dl class="us-figures">
-      <div>
-        <dt>{{ 'usagePage.usersActive' | translate }}</dt>
-        <dd data-figure="active">{{ u.users_active }}</dd>
-      </div>
-      <div>
-        <dt>{{ 'usagePage.usersRecent' | translate }}</dt>
-        <dd data-figure="recent">{{ u.users_signed_in_30d }}</dd>
-      </div>
-      <div>
-        <dt>{{ 'usagePage.contract' | translate }}</dt>
-        <dd dir="auto">{{ u.contract_reference ?? ('usagePage.noContract' | translate) }}</dd>
-      </div>
-    </dl>
-    <h3>{{ 'usagePage.modules' | translate }} ({{ u.modules_on.length }})</h3>
-    <ul class="us-modules">
-      @for (m of u.modules_on; track m) {
-        <li><code dir="ltr">{{ m }}</code></li>
+
+  @if (usage.problem()) {
+    <base-message kind="error" [text]="usage.error()" (retry)="turn.set(turn() + 1)" />
+  } @else if (usage.value(); as used) {
+    <div class="figures">
+      <div class="figure" data-figure="active"><span class="figure-name">{{ 'usagePage.active' | translate }}</span><span class="figure-value">{{ format.number(used.users_active) }}</span></div>
+      <div class="figure" data-figure="recent"><span class="figure-name">{{ 'usagePage.recent' | translate }}</span><span class="figure-value">{{ format.number(used.users_signed_in_30d) }}</span></div>
+      <div class="figure" data-figure="modules"><span class="figure-name">{{ 'usagePage.modules' | translate }}</span><span class="figure-value">{{ format.number(used.modules_on.length) }}</span></div>
+      @if (used.contract_reference; as contract) {
+        <div class="figure"><span class="figure-name">{{ 'usagePage.contract' | translate }}</span><span class="figure-value" dir="auto">{{ contract }}</span></div>
       }
-    </ul>
-    <p class="us-muted">{{ 'usagePage.note' | translate }}</p>
+    </div>
+  } @else { <base-message kind="loading" [rows]="2" /> }
+
+  @if (backup.value(); as kept) {
+    <section class="card" data-testid="backups">
+      <h2>{{ 'usagePage.backups' | translate }}</h2>
+      @if (!kept.runs_here) {
+        <p>{{ 'usagePage.elsewhere' | translate }}</p>
+      } @else {
+        <dl class="facts">
+          <dt>{{ 'usagePage.latest' | translate }}</dt>
+          <dd>
+            @if (kept.latest; as latest) {
+              {{ latest.taken_at ? format.moment(latest.taken_at) : latest.name }}, {{ format.bytes(latest.size_bytes) }}
+              @if (latest.files !== null) { <span class="row-note">{{ 'usagePage.files' | translate: { count: latest.files, n: format.number(latest.files) } }}</span> }
+            } @else { {{ 'usagePage.noBackup' | translate }} }
+          </dd>
+          @if (kept.enabled) { <dt>{{ 'usagePage.every' | translate }}</dt><dd>{{ 'usagePage.everyDay' | translate: { time: hour(kept.hour) } }}</dd> }
+          <dt>{{ 'usagePage.kept' | translate }}</dt><dd>{{ 'usagePage.keptOf' | translate: { n: format.number(kept.archives), most: format.number(kept.keep) } }}</dd>
+          <dt>{{ 'usagePage.folder' | translate }}</dt><dd><span dir="ltr">{{ kept.dir }}</span> <base-copy [text]="kept.dir" /></dd>
+          @if (kept.last_drill; as drill) {
+            <dt>{{ 'usagePage.drill' | translate }}</dt>
+            <dd data-testid="drill"><base-status [state]="drill.passed ? 'passed' : 'failed'" /> {{ format.day(drill.at) }}
+              @if (!drill.passed) { <span class="row-note" dir="auto">{{ drill.detail }}</span> }</dd>
+          }
+        </dl>
+      }
+    </section>
   }
-  @if (backup(); as b) {
-    <h3>{{ 'usagePage.backup' | translate }}</h3>
-    @if (!b.runs_here) {
-      <p class="us-muted">{{ 'usagePage.backupElsewhere' | translate }}</p>
-    } @else if (!b.enabled) {
-      <p class="us-error" role="alert" data-backup="off">{{ 'usagePage.backupOff' | translate }}</p>
-    } @else {
-      @if (b.same_disk) {
-        <p class="us-warning" role="status" data-backup="same-disk">{{ 'usagePage.backupSameDisk' | translate }}</p>
-      }
-      @if (backupLate(b)) {
-        <p class="us-error" role="alert" data-backup="late">{{ 'usagePage.backupLate' | translate }}</p>
-      }
-      <dl class="us-figures">
-        <div>
-          <dt>{{ 'usagePage.backupDir' | translate }}</dt>
-          <dd dir="ltr"><code>{{ b.dir }}</code></dd>
-        </div>
-        <div>
-          <dt>{{ 'usagePage.backupLatest' | translate }}</dt>
-          <dd dir="ltr" data-backup="latest">{{ b.latest?.name ?? '—' }}</dd>
-        </div>
-        <div>
-          <dt>{{ 'usagePage.backupKept' | translate }}</dt>
-          <dd>{{ b.archives }} / {{ b.keep }}</dd>
-        </div>
-        @if (b.last_drill; as drill) {
-          <div>
-            <dt>{{ 'usagePage.backupDrill' | translate }}</dt>
-            <dd [class.us-error]="!drill.passed" data-backup="drill">
-              {{ (drill.passed ? 'usagePage.drillPassed' : 'usagePage.drillFailed') | translate }}
-              <span class="us-muted" dir="ltr">{{ drill.at.slice(0, 10) }}</span>
-            </dd>
-          </div>
-        }
-        @if (b.latest?.files !== null && b.latest?.files !== undefined) {
-          <div>
-            <dt>{{ 'usagePage.backupFiles' | translate }}</dt>
-            <dd>{{ b.latest?.files }}</dd>
-          </div>
-        }
-      </dl>
-    }
+
+  @if (modules().length) {
+    <section class="card">
+      <h2>{{ 'usagePage.modules' | translate }}</h2>
+      <ul class="chip-list" data-testid="modules">@for (name of modules(); track name) { <li class="chip">{{ name }}</li> }</ul>
+    </section>
   }
 </section>

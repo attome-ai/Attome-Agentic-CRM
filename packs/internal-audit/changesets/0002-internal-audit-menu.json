@@ -1,0 +1,135 @@
+{
+  "author": "packs",
+  "checksum": "sha256:bb1a7f90dc62ef490b3cf1f65ec9ee8425c6a3d50667a0b73250ea04ea5ffcc3",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: audit engagements, findings and follow-ups are in Administration, Compliance.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-8108-7367-b861-a72e757f9d4b",
+  "layer": "product",
+  "name": "internal-audit-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 10,
+          "entity": null,
+          "icon": "las la-briefcase",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Administration",
+            "Compliance",
+            "Internal audit",
+            "Audit engagements"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/audit_engagement/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Administration/Compliance/Internal audit/Audit engagements"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 20,
+          "entity": null,
+          "icon": "las la-file-alt",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Administration",
+            "Compliance",
+            "Internal audit",
+            "Workpapers"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/audit_workpaper/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Administration/Compliance/Internal audit/Workpapers"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 30,
+          "entity": null,
+          "icon": "las la-search",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Administration",
+            "Compliance",
+            "Internal audit",
+            "Audit findings"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/audit_finding/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "path": "Administration/Compliance/Internal audit/Audit findings"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 40,
+          "entity": null,
+          "icon": "las la-redo",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Administration",
+            "Compliance",
+            "Internal audit",
+            "Audit follow-ups"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/audit_follow_up/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "path": "Administration/Compliance/Internal audit/Audit follow-ups"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "internal-audit",
+  "seq": 2,
+  "title": "Pack: its pages in the new menu"
+}

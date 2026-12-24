@@ -1,416 +1,221 @@
-@let d = draft();
-@let current = rule();
-<section class="bre" [attr.aria-label]="(isNew() ? 'businessRules.editor.newTitle' : 'businessRules.editor.editTitle') | translate">
-  <header class="bre-head">
-    <div>
-      <h2>{{ (isNew() ? 'businessRules.editor.newTitle' : 'businessRules.editor.editTitle') | translate }}</h2>
-      <div class="bre-badges">
-        @if (isLegacy()) {
-          <span class="bre-badge bre-badge-legacy">{{ 'businessRules.badge.legacy' | translate: { kind: current?.kind ?? '' } }}</span>
-        }
-        @if (current && !current.is_active) {
-          <span class="bre-badge bre-badge-off">{{ 'businessRules.badge.inactive' | translate }}</span>
-        }
-        @if (current?.version) {
-          <span class="bre-badge">{{ 'businessRules.badge.version' | translate: { version: current?.version } }}</span>
-        }
-      </div>
-    </div>
-    <button type="button" class="bre-btn bre-ghost" (click)="close()">{{ 'businessRules.action.close' | translate }}</button>
-  </header>
+<div class="page-stack">
+  <base-page-header [heading]="heading()" [crumb]="'businessRules.title' | translate" crumbLink="/xrm/admin/rules">
+    @if (rule(); as saved) { <base-status titleNote [label]="'businessRules.state.' + stateOf(saved) | translate" [tone]="toneOf(saved)" /> }
+    @if (!formula()) {
+      <button type="button" class="btn" data-testid="rule-check" [disabled]="busy() || !draft().entity || !draft().name" (click)="check()">{{ 'businessRules.rule.check' | translate }}</button>
+    }
+    <button type="submit" form="rule" class="btn-primary" data-testid="rule-save" [disabled]="!ready()">{{ 'businessRules.rule.save' | translate }}</button>
+  </base-page-header>
 
-  @if (current?.disabled_reason; as reason) {
-    <p class="bre-banner bre-banner-warn" role="status">
-      <i class="las la-exclamation-triangle" aria-hidden="true"></i>
-      {{ 'businessRules.editor.turnedOff' | translate: { reason: reason } }}
-    </p>
+  @if (rule()?.disabled_reason; as why) {
+    <p class="notice" data-tone="warning" role="status"><i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'businessRules.rule.stopped' | translate: { why } }}</p>
   }
-  @if (current?.applies_to_nobody) {
-    <p class="bre-banner bre-banner-warn" role="status">
-      <i class="las la-user-lock" aria-hidden="true"></i>
-      {{ 'businessRules.editor.appliesToNobody' | translate }}
-    </p>
+  @if (rule()?.applies_to_nobody) {
+    <p class="notice" data-tone="warning" role="status"><i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'businessRules.rule.forNobody' | translate }}</p>
   }
-  @if (current?.load_error; as loadError) {
-    <p class="bre-banner bre-banner-error" role="alert">
-      <i class="las la-exclamation-circle" aria-hidden="true"></i>
-      {{ 'businessRules.editor.loadError' | translate: { reason: loadError } }}
-    </p>
+  @if (rule()?.load_error; as why) {
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ 'businessRules.rule.unreadable' | translate: { why } }}</p>
   }
   @if (conflict()) {
-    <div class="bre-banner bre-banner-error" role="alert" data-testid="rule-conflict">
+    <div class="notice" data-tone="danger" role="alert" data-testid="rule-conflict">
+      <i class="las la-exclamation-circle" aria-hidden="true"></i><p>{{ 'businessRules.rule.conflict' | translate }}</p>
+      <button type="button" class="btn btn-sm" (click)="reload()">{{ 'businessRules.rule.reload' | translate }}</button>
+    </div>
+  }
+  @if (fault(); as text) {
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p>
+  }
+  @if (faults().length) {
+    <div class="notice" data-tone="danger" role="alert" data-testid="rule-issues">
+      <i class="las la-exclamation-circle" aria-hidden="true"></i>
+      <ul>@for (one of faults(); track $index) { <li><strong>{{ placeOf(one.path) }}:</strong> <span dir="auto">{{ one.message }}</span></li> }</ul>
+    </div>
+  }
+  @if (done(); as text) {
+    <p class="notice" [attr.data-tone]="text.tone" role="status" data-testid="rule-done">
+      <i [class]="text.tone === 'good' ? 'las la-check-circle' : 'las la-exclamation-triangle'" aria-hidden="true"></i>{{ text.words }}
+    </p>
+  }
+  @if (warnings().length) {
+    <div class="notice" data-tone="warning" role="status" data-testid="rule-warnings">
       <i class="las la-exclamation-triangle" aria-hidden="true"></i>
-      <span>{{ 'businessRules.editor.conflict' | translate }}</span>
-      <button type="button" class="bre-btn bre-ghost" (click)="reload()">{{ 'businessRules.action.reload' | translate }}</button>
+      <ul>@for (one of warnings(); track $index) { <li>{{ warningText(one) }}</li> }</ul>
     </div>
-  }
-  @if (error()) {
-    <p class="bre-banner bre-banner-error" role="alert">
-      <i class="las la-exclamation-circle" aria-hidden="true"></i> {{ error() }}
-    </p>
-  }
-  @if (notice()) {
-    <p class="bre-banner bre-banner-ok" role="status">
-      <i class="las la-check" aria-hidden="true"></i> {{ notice() | translate: { version: current?.version ?? 0 } }}
-    </p>
   }
 
-  @if (legacy(); as l) {
-    <!-- A kept legacy kind (Topic 15 #6): the expression form. -->
-    <div class="bre-grid">
-      <label>{{ 'businessRules.editor.entity' | translate }}
-        <input type="text" [value]="d.entity" disabled />
-      </label>
-      <label>{{ 'businessRules.editor.name' | translate }}
-        <input type="text" [value]="d.name" disabled />
-      </label>
-      <label>{{ 'businessRules.legacy.targetField' | translate }}
-        <input type="text" [value]="l.target_field" (input)="patchLegacy({ target_field: $any($event.target).value })" />
-      </label>
-      <label>{{ 'businessRules.legacy.severity' | translate }}
-        <select (change)="patchLegacy({ severity: $any($event.target).value })">
-          <option value="error" [selected]="l.severity === 'error'">{{ 'businessRules.severity.error' | translate }}</option>
-          <option value="warning" [selected]="l.severity === 'warning'">{{ 'businessRules.severity.warning' | translate }}</option>
-        </select>
-      </label>
-      <div class="bre-block bre-wide">{{ 'businessRules.legacy.expression' | translate }}
-        <xrm-expression-editor [entity]="entityName()" [rows]="3" [value]="l.expression"
-                               [label]="'businessRules.legacy.expression' | translate"
-                               (valueChange)="patchLegacy({ expression: $event })" />
-      </div>
-      <label class="bre-wide">{{ 'businessRules.legacy.message' | translate }}
-        <input type="text" [value]="l.message" (input)="patchLegacy({ message: $any($event.target).value })" />
-      </label>
-      <label>{{ 'businessRules.editor.displayOrder' | translate }}
-        <input type="number" [value]="l.display_order" (input)="patchLegacy({ display_order: +$any($event.target).value || 0 })" />
-      </label>
-      <label class="bre-switch">
-        <input type="checkbox" [checked]="l.is_active" (change)="patchLegacy({ is_active: $any($event.target).checked })" />
-        {{ 'businessRules.editor.active' | translate }}
-      </label>
-    </div>
-  } @else {
-    <!-- ── Identity ─────────────────────────────────────────────────── -->
-    <div class="bre-grid">
-      <label>{{ 'businessRules.editor.entity' | translate }}
-        <select [disabled]="!isNew()" (change)="setEntity($any($event.target).value)">
-          <option value="" [selected]="d.entity === ''">{{ 'businessRules.editor.pickEntity' | translate }}</option>
-          @for (e of entities(); track e.id) {
-            <option [value]="e.logicalname" [selected]="e.logicalname === d.entity">{{ e.name }} ({{ e.logicalname }})</option>
-          }
-        </select>
-      </label>
-      <label>{{ 'businessRules.editor.name' | translate }}
-        <input type="text" maxlength="128" dir="ltr" [value]="d.name" [disabled]="!isNew()"
-               (input)="patch({ name: $any($event.target).value })" />
-      </label>
-      <label>{{ 'businessRules.editor.displayName' | translate }}
-        <input type="text" maxlength="200" [value]="d.display_name"
-               (input)="patch({ display_name: $any($event.target).value })" />
-      </label>
-      <label>{{ 'businessRules.editor.displayOrder' | translate }}
-        <input type="number" [value]="d.display_order"
-               (input)="patch({ display_order: +$any($event.target).value || 0 })" />
-      </label>
-      <label class="bre-wide">{{ 'businessRules.editor.description' | translate }}
-        <textarea rows="2" [value]="d.description" (input)="patch({ description: $any($event.target).value })"></textarea>
-      </label>
-      <label class="bre-switch">
-        <input type="checkbox" [checked]="d.is_active" (change)="patch({ is_active: $any($event.target).checked })" />
-        {{ 'businessRules.editor.active' | translate }}
-      </label>
-    </div>
-    @if (attributesError()) {
-      <p class="bre-banner bre-banner-error" role="alert">{{ 'businessRules.editor.attributesFailed' | translate }}</p>
-    }
-
-    <!-- ── Applies to ───────────────────────────────────────────────── -->
-    <fieldset class="bre-section">
-      <legend>{{ 'businessRules.audience.title' | translate }}</legend>
-      <div class="bre-radios">
-        <label class="bre-radio">
-          <input type="radio" name="bre-applies-to" value="all" [checked]="d.applies_to === 'all'"
-                 (change)="patch({ applies_to: 'all' })" />
-          {{ 'businessRules.audience.all' | translate }}
-        </label>
-        <label class="bre-radio">
-          <input type="radio" name="bre-applies-to" value="roles" [checked]="d.applies_to === 'roles'"
-                 (change)="patch({ applies_to: 'roles' })" />
-          {{ 'businessRules.audience.roles' | translate }}
-        </label>
-      </div>
-      @if (d.applies_to === 'roles') {
-        <div class="bre-roles">
-          <div class="bre-role-group" role="group" [attr.aria-label]="'businessRules.audience.staffRoles' | translate">
-            <h4>{{ 'businessRules.audience.staffRoles' | translate }}</h4>
-            @for (r of staffRoles(); track r.id) {
-              <label class="bre-check">
-                <input type="checkbox" [checked]="hasRole(r.id, false)" (change)="toggleRole(r.id, false)" />
-                {{ r.name }}
+  <div class="with-aside">
+    <form id="rule" class="page-stack" (submit)="$event.preventDefault(); save()">
+      <section class="card field-stack">
+        <h2>{{ 'businessRules.rule.about' | translate }}</h2>
+        @if (!formula()) {
+          <div class="form-row-2">
+            <label class="field"><span>{{ 'businessRules.rule.name' | translate }}</span>
+              <input type="text" required maxlength="200" dir="auto" data-testid="rule-name" [value]="draft().display_name" (input)="rename($any($event.target).value)" />
+            </label>
+            @if (rule()) {
+              <div class="field"><span class="field-label">{{ 'businessRules.rule.type' | translate }}</span><span>{{ draft().entity | entityName }}</span></div>
+            } @else {
+              <div class="field"><label for="rule-type">{{ 'businessRules.rule.type' | translate }}</label>
+                <xrm-type-picker inputId="rule-type" required [value]="draft().entity" (valueChange)="setEntity($event ?? '')" />
+                <span class="hint">{{ 'businessRules.rule.typeHint' | translate }}</span>
+              </div>
+              <label class="field" data-advanced><span>{{ 'businessRules.rule.apiName' | translate }}</span>
+                <input type="text" class="mono-input" dir="ltr" maxlength="63" autocomplete="off" spellcheck="false" data-testid="rule-api-name" [value]="draft().name"
+                       (input)="named.set(true); patch({ name: $any($event.target).value })" />
+                <span class="hint">{{ 'businessRules.rule.apiNameHint' | translate }}</span>
               </label>
-            } @empty {
-              <p class="bre-hint">{{ 'businessRules.audience.noStaffRoles' | translate }}</p>
             }
           </div>
-          @for (g of portalGroups(); track g.portal) {
-            <div class="bre-role-group" role="group"
-                 [attr.aria-label]="'businessRules.audience.portalRoles' | translate: { portal: g.portal }">
-              <h4>{{ 'businessRules.audience.portalRoles' | translate: { portal: g.portal } }}</h4>
-              @for (r of g.roles; track r.id) {
-                <label class="bre-check">
-                  <input type="checkbox" [checked]="hasRole(r.id, true)" (change)="toggleRole(r.id, true)" />
-                  {{ r.name }}
-                </label>
-              }
-            </div>
-          }
-        </div>
-      }
-    </fieldset>
-
-    <!-- ── Condition ────────────────────────────────────────────────── -->
-    <div class="bre-section">
-      <xrm-condition-group [group]="d.condition" [fields]="conditionFields()" [entity]="entityName()" [issuePaths]="issuePaths()"
-                           (groupChange)="setCondition($event)" />
-    </div>
-
-    <!-- ── Policies ─────────────────────────────────────────────────── -->
-    <fieldset class="bre-section">
-      <legend>{{ 'businessRules.policy.title' | translate }}</legend>
-      <p class="bre-hint">{{ 'businessRules.policy.hint' | translate }}</p>
-      <ol class="bre-policies">
-        @for (p of d.policies; track $index; let i = $index; let first = $first; let last = $last) {
-          <li class="bre-policy" [class.bre-has-issue]="policyHasIssue(i)">
-            <div class="bre-policy-row">
-              <select [attr.aria-label]="'businessRules.policy.type' | translate"
-                      (change)="setPolicyType(i, $any($event.target).value)">
-                @for (t of policyTypes; track t) {
-                  <option [value]="t" [selected]="t === p.type">{{ ('businessRules.policy.types.' + t) | translate }}</option>
-                }
-              </select>
-
-              <select [attr.aria-label]="'businessRules.policy.field' | translate"
-                      (change)="updatePolicy(i, { field: $any($event.target).value || undefined })">
-                @if (p.type === 'error') {
-                  <option value="" [selected]="!p.field">{{ 'businessRules.policy.noField' | translate }}</option>
-                }
-                @for (f of policyFields(); track f.name) {
-                  @if (p.type !== 'set_value' || !f.formula) {
-                    <option [value]="f.name" [selected]="f.name === p.field">{{ f.label }}</option>
-                  }
-                }
-              </select>
-
-              <div class="bre-policy-move">
-                <button type="button" class="bre-icon" [disabled]="first" (click)="movePolicy(i, -1)"
-                        [attr.aria-label]="'businessRules.policy.moveUp' | translate">
-                  <i class="las la-arrow-up" aria-hidden="true"></i>
-                </button>
-                <button type="button" class="bre-icon" [disabled]="last" (click)="movePolicy(i, 1)"
-                        [attr.aria-label]="'businessRules.policy.moveDown' | translate">
-                  <i class="las la-arrow-down" aria-hidden="true"></i>
-                </button>
-                <button type="button" class="bre-icon bre-danger-icon" (click)="removePolicy(i)"
-                        [attr.aria-label]="'businessRules.policy.remove' | translate">
-                  <i class="las la-trash-alt" aria-hidden="true"></i>
-                </button>
-              </div>
-            </div>
-
-            @if (p.type === 'error') {
-              <div class="bre-policy-row">
-                <input type="text" maxlength="500" class="bre-grow" [value]="p.message ?? ''"
-                       [attr.aria-label]="'businessRules.policy.message' | translate"
-                       [placeholder]="'businessRules.policy.message' | translate"
-                       (input)="updatePolicy(i, { message: $any($event.target).value })" />
-                <select [attr.aria-label]="'businessRules.policy.severity' | translate"
-                        (change)="updatePolicy(i, { severity: $any($event.target).value })">
-                  <option value="error" [selected]="(p.severity ?? 'error') === 'error'">{{ 'businessRules.severity.error' | translate }}</option>
-                  <option value="warning" [selected]="p.severity === 'warning'">{{ 'businessRules.severity.warning' | translate }}</option>
-                </select>
-              </div>
-            }
-            @if (p.type === 'set_value') {
-              <div class="bre-policy-row">
-                <select [attr.aria-label]="'businessRules.policy.source' | translate"
-                        (change)="setValueSource(i, $any($event.target).value)">
-                  <option value="literal" [selected]="p.expression === undefined">{{ 'businessRules.policy.literal' | translate }}</option>
-                  <option value="expression" [selected]="p.expression !== undefined">{{ 'businessRules.policy.expression' | translate }}</option>
-                </select>
-                @if (p.expression !== undefined) {
-                  <xrm-expression-editor class="bre-grow" [entity]="entityName()" [rows]="2" [preview]="false"
-                                         [value]="p.expression ?? ''"
-                                         [label]="'businessRules.policy.expression' | translate"
-                                         (valueChange)="updatePolicy(i, { expression: $event })" />
-                } @else {
-                  <input type="text" class="bre-grow" [value]="policyValueText(p)"
-                         [attr.aria-label]="'businessRules.policy.value' | translate"
-                         [placeholder]="'businessRules.policy.value' | translate"
-                         (change)="setPolicyValue(i, $any($event.target).value)" />
-                }
-                <select [attr.aria-label]="'businessRules.policy.mode' | translate"
-                        (change)="updatePolicy(i, { mode: $any($event.target).value })">
-                  <option value="always" [selected]="(p.mode ?? 'always') === 'always'">{{ 'businessRules.policy.modeAlways' | translate }}</option>
-                  <option value="default" [selected]="p.mode === 'default'">{{ 'businessRules.policy.modeDefault' | translate }}</option>
-                </select>
-              </div>
-            }
-          </li>
-        } @empty {
-          <li class="bre-hint">{{ 'businessRules.policy.empty' | translate }}</li>
-        }
-      </ol>
-      <div class="bre-add-row">
-        @for (t of policyTypes; track t) {
-          <button type="button" class="bre-btn bre-ghost bre-small" (click)="addPolicy(t)" [disabled]="!d.entity">
-            <i class="las la-plus" aria-hidden="true"></i> {{ ('businessRules.policy.add.' + t) | translate }}
-          </button>
-        }
-      </div>
-    </fieldset>
-
-    <!-- ── Issues and warnings (section 6.4: warnings never block) ──── -->
-    @if (localIssues().length) {
-      <ul class="bre-issues" role="alert" data-testid="rule-local-issues">
-        @for (key of localIssues(); track key) {
-          <li><i class="las la-exclamation-circle" aria-hidden="true"></i> {{ key | translate }}</li>
-        }
-      </ul>
-    }
-    @if (issues().length) {
-      <ul class="bre-issues" role="alert" data-testid="rule-issues">
-        @for (issue of issues(); track $index) {
-          <li>
-            <code dir="ltr">{{ issue.path }}</code>
-            @if (issue.message) { — {{ issue.message }} }
-          </li>
-        }
-      </ul>
-    }
-    @if (validated() === true && !issues().length) {
-      <p class="bre-banner bre-banner-ok" role="status">{{ 'businessRules.notice.valid' | translate }}</p>
-    }
-    @if (warnings().length) {
-      <ul class="bre-warnings" role="status" data-testid="rule-warnings">
-        @for (w of warnings(); track $index) {
-          <li><i class="las la-exclamation-triangle" aria-hidden="true"></i> {{ warningText(w) }}</li>
-        }
-      </ul>
-    }
-  }
-
-  <!-- ── Actions ──────────────────────────────────────────────────────── -->
-  <div class="bre-actions">
-    <button type="button" class="bre-btn bre-primary" [disabled]="!canSave()" (click)="save()">
-      {{ (saving() ? 'businessRules.action.saving' : 'businessRules.action.save') | translate }}
-    </button>
-    @if (!isLegacy()) {
-      <button type="button" class="bre-btn bre-ghost" [disabled]="validating() || !d.entity || !d.name.trim()" (click)="validate()">
-        {{ (validating() ? 'businessRules.action.validating' : 'businessRules.action.validate') | translate }}
-      </button>
-    }
-    @if (!isNew()) {
-      <button type="button" class="bre-btn bre-ghost" [disabled]="publishing()" (click)="publish()">
-        {{ (publishing() ? 'businessRules.action.publishing' : 'businessRules.action.publish') | translate }}
-      </button>
-      <button type="button" class="bre-btn bre-danger" [disabled]="retiring()" (click)="retire()">
-        {{ 'businessRules.action.retire' | translate }}
-      </button>
-    }
-    <button type="button" class="bre-btn bre-ghost" (click)="close()">{{ 'businessRules.action.cancel' | translate }}</button>
-  </div>
-
-  <!-- ── Test (the saved rule, no save, no side effects) ──────────────── -->
-  @if (!isNew()) {
-    <section class="bre-test" [attr.aria-label]="'businessRules.test.title' | translate">
-      <h3>{{ 'businessRules.test.title' | translate }}</h3>
-      <p class="bre-hint">{{ 'businessRules.test.hint' | translate }}</p>
-      <div class="bre-grid">
-        <label>{{ 'businessRules.test.audience' | translate }}
-          <select (change)="testMode.set($any($event.target).value)">
-            @for (m of ['unscoped', 'staff', 'portal', 'integration', 'system']; track m) {
-              <option [value]="m" [selected]="m === testMode()">{{ ('businessRules.test.mode.' + m) | translate }}</option>
-            }
-          </select>
-        </label>
-        @if (testMode() === 'portal') {
-          <label>{{ 'businessRules.test.portalRole' | translate }}
-            <select (change)="testPortalRoleId.set($any($event.target).value)">
-              <option value="" [selected]="!testPortalRoleId()">{{ 'businessRules.test.pickRole' | translate }}</option>
-              @for (r of portalRoles(); track r.id) {
-                <option [value]="r.id" [selected]="r.id === testPortalRoleId()">{{ r.portal }} — {{ r.name }}</option>
-              }
-            </select>
+          <label class="field"><span>{{ 'businessRules.rule.description' | translate }}</span>
+            <textarea rows="2" dir="auto" [value]="draft().description" (input)="patch({ description: $any($event.target).value })"></textarea>
           </label>
+        } @else {
+          <p class="muted">{{ 'businessRules.kinds.' + rule()?.kind | translate }}</p>
         }
-      </div>
-      @if (testMode() === 'staff' || testMode() === 'integration') {
-        <div class="bre-role-group" role="group" [attr.aria-label]="'businessRules.test.staffRoles' | translate">
-          @for (r of staffRoles(); track r.id) {
-            <label class="bre-check">
-              <input type="checkbox" [checked]="testRoleIds().includes(r.id)" (change)="toggleTestRole(r.id)" />
-              {{ r.name }}
+        <label class="field order" data-advanced><span>{{ 'businessRules.rule.order' | translate }}</span>
+          <input type="number" step="1" [value]="draft().display_order" (input)="patch({ display_order: +$any($event.target).value || 0 })" />
+          <span class="hint">{{ 'businessRules.rule.orderHint' | translate }}</span>
+        </label>
+        <label class="checkbox-row"><input type="checkbox" role="switch" data-testid="rule-on" [checked]="draft().is_active" (change)="patch({ is_active: $any($event.target).checked })" />{{ 'businessRules.rule.on' | translate }}</label>
+        @if (noFields()) { <p class="field-error" role="alert">{{ 'businessRules.rule.noFields' | translate }}</p> }
+      </section>
+
+      @if (formula(); as one) {
+        <section class="card field-stack" data-testid="rule-formula">
+          <h2>{{ 'businessRules.formula.title' | translate }}</h2>
+          <div class="form-row-2">
+            <label class="field"><span>{{ 'businessRules.formula.field' | translate }}</span>
+              <select (change)="patchFormula({ target_field: $any($event.target).value })">
+                <option value="" [selected]="!one.target_field">{{ 'businessRules.then.whole' | translate }}</option>
+                @for (field of fields(); track field.name) { <option [value]="field.name" [selected]="field.name === one.target_field">{{ field.label }}</option> }
+              </select>
             </label>
+            <label class="field"><span>{{ 'businessRules.then.severity' | translate }}</span>
+              <select (change)="patchFormula({ severity: $any($event.target).value })">
+                @for (how of severities; track how) { <option [value]="how" [selected]="how === one.severity">{{ 'businessRules.severity.' + how | translate }}</option> }
+              </select>
+            </label>
+          </div>
+          <div class="field"><span class="field-label">{{ 'businessRules.formula.holds' | translate }}</span>
+            <xrm-expression-editor [entity]="draft().entity" [rows]="3" [value]="one.expression" [label]="'businessRules.formula.holds' | translate" (valueChange)="patchFormula({ expression: $event })" />
+          </div>
+          <label class="field"><span>{{ 'businessRules.formula.message' | translate }}</span>
+            <input type="text" dir="auto" [value]="one.message" (input)="patchFormula({ message: $any($event.target).value })" />
+          </label>
+        </section>
+      } @else {
+        <section class="card field-stack">
+          <h2>{{ 'businessRules.audience.title' | translate }}</h2>
+          <fieldset class="choice-cards">
+            <legend class="visually-hidden">{{ 'businessRules.audience.title' | translate }}</legend>
+            @for (whom of audiences; track whom) {
+              <label>
+                <input type="radio" name="rule-for" [value]="whom" [checked]="draft().applies_to === whom" (change)="patch({ applies_to: whom })" />
+                <span>{{ 'businessRules.audience.' + whom | translate }}</span><span class="hint">{{ 'businessRules.audience.' + whom + 'Hint' | translate }}</span>
+              </label>
+            }
+          </fieldset>
+          @if (draft().applies_to === 'roles') {
+            <fieldset class="bare">
+              <legend>{{ 'businessRules.audience.staff' | translate }}</legend>
+              <div class="roles">
+                @for (role of staffRoles(); track role.id) {
+                  <label class="checkbox-row"><input type="checkbox" [value]="role.id" [checked]="draft().role_ids.includes(role.id)" (change)="toggleRole(role.id)" />{{ role.name | shippedName: 'role' }}</label>
+                } @empty { <p class="muted">{{ 'businessRules.audience.noStaff' | translate }}</p> }
+              </div>
+            </fieldset>
+            @for (group of portalGroups(); track group.portal) {
+              <fieldset class="bare">
+                <legend>{{ 'businessRules.audience.portal' | translate: { portal: group.portal } }}</legend>
+                <div class="roles">
+                  @for (role of group.roles; track role.id) {
+                    <label class="checkbox-row"><input type="checkbox" [value]="role.id" [checked]="draft().portal_role_ids.includes(role.id)" (change)="togglePortalRole(role.id)" />{{ role.name }}</label>
+                  }
+                </div>
+              </fieldset>
+            }
           }
-        </div>
-      }
-      <label class="bre-block">{{ 'businessRules.test.record' | translate }}
-        <textarea rows="4" dir="ltr" class="bre-mono" [value]="testRecord()"
-                  (input)="testRecord.set($any($event.target).value)"></textarea>
-      </label>
-      <button type="button" class="bre-btn bre-ghost" [disabled]="testing()" (click)="runTest()">
-        <i class="las la-play" aria-hidden="true"></i>
-        {{ (testing() ? 'businessRules.test.running' : 'businessRules.test.run') | translate }}
-      </button>
-      @if (testError()) {
-        <p class="bre-banner bre-banner-error" role="alert">{{ testError() }}</p>
-      }
-      @if (testResult(); as r) {
-        <div class="bre-test-result" role="status" data-testid="rule-test-result">
-          <p>
-            <strong>{{ 'businessRules.test.applies' | translate }}</strong>
-            {{ (r.applies ? 'businessRules.condition.yes' : 'businessRules.condition.no') | translate }}
-            · <strong>{{ 'businessRules.test.condition' | translate }}</strong>
-            {{ ('businessRules.test.outcome.' + r.condition) | translate }}
-          </p>
-          @if (r.policies_fired.length) {
-            <p><strong>{{ 'businessRules.test.fired' | translate }}</strong></p>
-            <ul>
-              @for (o of r.policies_fired; track o) { <li>{{ firedPolicyText(o) }}</li> }
-            </ul>
-          }
-          @if (r.locks.length) {
-            <ul>
-              @for (l of r.locks; track l.field) {
-                <li><i class="las la-lock" aria-hidden="true"></i> {{ fieldLabel(l.field) }} — {{ ('businessRules.policy.types.' + l.effect) | translate }}</li>
-              }
-            </ul>
-          }
-          @if (r.errors.length) {
-            <ul>
-              @for (e of r.errors; track $index) {
-                <li>
-                  <i class="las la-exclamation-circle" aria-hidden="true"></i>
-                  @if (e.field) { {{ fieldLabel(e.field) }}: }
-                  {{ e.message }} ({{ ('businessRules.severity.' + e.severity) | translate }})
+        </section>
+
+        <section class="card field-stack">
+          <h2>{{ 'businessRules.when.title' | translate }}</h2>
+          <xrm-condition-group [group]="draft().condition" [fields]="readable()" [entity]="draft().entity" [issuePaths]="wrongPlaces()" (groupChange)="patch({ condition: $event })" />
+        </section>
+
+        <section class="card field-stack">
+          <h2>{{ 'businessRules.then.title' | translate }}</h2>
+          @if (draft().policies.length) {
+            @if (draft().policies.length > 1) { <p class="hint">{{ 'businessRules.then.hint' | translate }}</p> }
+            <ol class="effects" data-testid="rule-effects">
+              @for (effect of draft().policies; track $index; let at = $index; let first = $first; let last = $last) {
+                @let held = fieldOf(effect.field);
+                <li [attr.data-effect]="effect.type" [attr.data-wrong]="isWrong(at) ? '' : null">
+                  <div class="line">
+                    <strong>{{ 'businessRules.then.types.' + effect.type | translate }}</strong>
+                    @if (isOnField(effect.type)) {
+                      <select data-part="field" [attr.aria-label]="'businessRules.then.field' | translate" (change)="setField(at, $any($event.target).value)">
+                        @if (effect.type === 'error') { <option value="" [selected]="!effect.field">{{ 'businessRules.then.whole' | translate }}</option> }
+                        @else if (!held) { <option [value]="effect.field ?? ''" selected>{{ effect.field || ('conditions.choose' | translate) }}</option> }
+                        @for (field of fieldsFor(effect.type); track field.name) { <option [value]="field.name" [selected]="field.name === effect.field">{{ field.label }}</option> }
+                      </select>
+                    } @else {
+                      <input type="text" dir="auto" maxlength="100" [attr.aria-label]="'businessRules.then.tag' | translate" [placeholder]="'businessRules.then.tag' | translate"
+                             [value]="effect.value ?? ''" (input)="change(at, { value: $any($event.target).value })" />
+                    }
+                    <span class="actions">
+                      <button type="button" class="icon-btn" [disabled]="first" [attr.aria-label]="'businessRules.then.up' | translate" (click)="move(at, -1)"><i class="las la-arrow-up" aria-hidden="true"></i></button>
+                      <button type="button" class="icon-btn" [disabled]="last" [attr.aria-label]="'businessRules.then.down' | translate" (click)="move(at, 1)"><i class="las la-arrow-down" aria-hidden="true"></i></button>
+                      <button type="button" class="icon-btn" [attr.aria-label]="'businessRules.then.remove' | translate" (click)="remove(at)"><i class="las la-times" aria-hidden="true"></i></button>
+                    </span>
+                  </div>
+                  @if (effect.type === 'set_value') {
+                    <div class="line">
+                      <select [attr.aria-label]="'businessRules.then.source' | translate" (change)="setSource(at, $any($event.target).value)">
+                        <option value="literal" [selected]="effect.expression === undefined">{{ 'businessRules.then.literal' | translate }}</option>
+                        <option value="formula" [selected]="effect.expression !== undefined">{{ 'businessRules.then.formula' | translate }}</option>
+                      </select>
+                      @if (effect.expression !== undefined) {
+                        <xrm-expression-editor [entity]="draft().entity" [rows]="2" [preview]="false" [value]="effect.expression" [label]="'businessRules.then.formula' | translate"
+                                               (valueChange)="change(at, { expression: $event })" />
+                      } @else {
+                        <xrm-rule-value [field]="held" [value]="effect.value" [many]="held?.kind === 'multi_choice'" [label]="'businessRules.then.value' | translate" (changed)="setValue(at, $event)" />
+                      }
+                      <select [attr.aria-label]="'businessRules.then.mode' | translate" (change)="change(at, { mode: $any($event.target).value })">
+                        <option value="always" [selected]="effect.mode !== 'default'">{{ 'businessRules.then.always' | translate }}</option>
+                        <option value="default" [selected]="effect.mode === 'default'">{{ 'businessRules.then.fresh' | translate }}</option>
+                      </select>
+                    </div>
+                  }
+                  @if (effect.type === 'allowed_values') {
+                    <xrm-rule-value [field]="held" many [value]="effect.value" [label]="'businessRules.then.allowed' | translate" (changed)="change(at, { value: $event ?? [] })" />
+                  }
+                  @if (effect.type === 'error' || effect.type === 'required' || effect.type === 'allowed_values') {
+                    <div class="line">
+                      <input type="text" class="grows" dir="auto" maxlength="500" data-part="message" [attr.aria-label]="'businessRules.then.message' | translate" [placeholder]="'businessRules.then.messageHint' | translate"
+                             [value]="effect.message ?? ''" (input)="change(at, { message: $any($event.target).value })" />
+                      @if (effect.type === 'error') {
+                        <select [attr.aria-label]="'businessRules.then.severity' | translate" (change)="change(at, { severity: $any($event.target).value })">
+                          @for (how of severities; track how) { <option [value]="how" [selected]="how === (effect.severity ?? 'error')">{{ 'businessRules.severity.' + how | translate }}</option> }
+                        </select>
+                      }
+                    </div>
+                  }
                 </li>
               }
-            </ul>
-          }
-          @for (entry of r.set_values | keyvalue; track entry.key) {
-            <p class="bre-mono" dir="ltr">{{ entry.key }} = {{ testValueText(entry.value) }}</p>
-          }
-          @if (r.error) { <p class="bre-banner bre-banner-error">{{ r.error }}</p> }
-          @if (r.trace.length) {
-            <details>
-              <summary>{{ 'businessRules.test.trace' | translate: { count: r.trace.length } }}</summary>
-              @for (t of r.trace; track $index) {
-                <div class="bre-trace" dir="ltr"><code>{{ t.expr }}</code> = {{ t.value }}</div>
+            </ol>
+          } @else { <p class="muted">{{ 'businessRules.then.empty' | translate }}</p> }
+          <div>
+            <base-menu [label]="'businessRules.then.add' | translate" icon="las la-plus" buttonClass="btn btn-sm" testId="add-effect" [disabled]="!draft().entity">
+              @for (type of effects; track type) {
+                <button type="button" role="menuitem" [attr.data-add-effect]="type" [disabled]="isOnField(type) && !fieldsFor(type).length" (click)="add(type)">{{ 'businessRules.then.types.' + type | translate }}</button>
               }
-            </details>
-          }
-        </div>
+            </base-menu>
+          </div>
+          @for (key of missing(); track key) { <p class="field-error" data-testid="rule-missing">{{ key | translate }}</p> }
+        </section>
       }
-    </section>
-  }
-</section>
+    </form>
+
+    <xrm-rule-trial [rule]="rule()" [changed]="dirty()" [staffRoles]="staffRoles()" [portalRoles]="portalRoles()" [fields]="fields()" />
+  </div>
+</div>

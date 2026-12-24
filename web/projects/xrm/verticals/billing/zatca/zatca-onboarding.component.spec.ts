@@ -1,11 +1,11 @@
 import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService } from '@attome/base';
+import { LangService } from '@attome/base';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { EinvoiceDevice, ZatcaOnboardingComponent, canOnboard } from './zatca-onboarding.component';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
+import { pageProviders } from '../../../testing/page-providers';
 
 const DEVICES: EinvoiceDevice[] = [
   {
@@ -26,10 +26,10 @@ describe('ZatcaOnboardingComponent (AG2-T4)', () => {
     TestBed.configureTestingModule({
       imports: [ZatcaOnboardingComponent],
       providers: [
-        { provide: SdkService, useValue: sdkFromApi({ get, post }) },
+        ...pageProviders({ get, post }),
         {
           provide: LangService,
-          useValue: { translate: (k: string) => k, current, isRtl: computed(() => current() === 'ar') },
+          useValue: { translate: (k: string) => k, current, isRtl: computed(() => current() === 'ar'), intlLocale: () => 'en-GB' },
         },
       ],
     });
@@ -42,9 +42,11 @@ describe('ZatcaOnboardingComponent (AG2-T4)', () => {
     const { fixture, get } = create();
     expect(get).toHaveBeenCalledWith('/api/v1/einvoice/devices');
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('li[data-device="d1"] .zob-badge')?.getAttribute('data-status')).toBe('active');
-    expect(el.querySelector('li[data-device="d1"] form')).toBeNull();
-    expect(el.querySelector('li[data-device="d2"] form')).not.toBeNull();
+    expect(el.querySelector('tbody tr:first-child base-status')?.getAttribute('data-status')).toBe('active');
+    expect(el.querySelector('[data-onboard="d1"]')).toBeNull();
+    expect(el.querySelector('[data-onboard="d2"]')).not.toBeNull();
+    // The form is not in the way until it is asked for.
+    expect(el.querySelector('form')).toBeNull();
     expect(el.textContent).toContain('Invalid-OTP');
     expect(canOnboard(DEVICES[1])).toBe(true);
     expect(canOnboard(DEVICES[0])).toBe(false);
@@ -52,10 +54,13 @@ describe('ZatcaOnboardingComponent (AG2-T4)', () => {
 
   it('sends the OTP to onboard a device', () => {
     const { fixture, post } = create();
-    const input = (fixture.nativeElement as HTMLElement).querySelector('li[data-device="d2"] input') as HTMLInputElement;
+    const el = fixture.nativeElement as HTMLElement;
+    el.querySelector<HTMLButtonElement>('[data-onboard="d2"]')!.click();
+    fixture.detectChanges();
+    const input = el.querySelector<HTMLInputElement>('#device-otp-form input')!;
     input.value = '12 3345';
     input.dispatchEvent(new Event('input'));
-    fixture.componentInstance.onboard(DEVICES[1]);
+    el.querySelector<HTMLFormElement>('#device-otp-form')!.dispatchEvent(new Event('submit'));
     expect(post).toHaveBeenCalledWith('/api/v1/einvoice/devices/d2/onboard', { otp: '123345' });
   });
 

@@ -1,70 +1,66 @@
-import { TranslatePipe } from '@attome/base';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
+import { LocalFormat, TranslatePipe } from '@attome/base';
 import { Prediction, PredictionsService } from '@attome/xrm/core/admin/data';
 
+/** How many of the reasons behind a prediction are named. */
+const REASONS = 3;
+
 /**
- * M36 Phase 0+1 (Predictive Intelligence, D-473) — the record form's
- * "prediction" banner, same shape/precedent as `DuplicateBannerComponent`:
- * renders nothing until `GET /api/v1/predictions?regarding_entity=&
- * regarding_id=` returns at least one prediction for this record. No
- * `Admin` gate server-side (only the caller's own `{entity}.read`), so this
- * is safe to mount on every entity's form — Phase 1 only ever writes
- * predictions for `service_ticket`, so it renders nothing on every other
- * entity's form today, exactly as `entity_data_grid`/other generic surfaces
- * already do for entities they have no data for.
- *
- * `recordId` is `null` on a not-yet-saved (create-mode) record — same
- * "nothing to look up yet" posture `DuplicateBannerComponent` takes.
+ * M36 Phase 0+1 (Predictive Intelligence, D-473): what is likely to become of
+ * this record, from its newest prediction
+ * (`GET /api/v1/predictions?regarding_entity=&regarding_id=`), with the
+ * fields that speak for it. Draws nothing until there is one. The server
+ * asks for the caller's own read right on the record, so everybody who may
+ * open the record sees it.
  */
 @Component({
-  imports: [TranslatePipe],
   selector: 'xrm-prediction-banner',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  styleUrls: ['./prediction-banner.component.css'],
-  templateUrl: './prediction-banner.component.html',
+  imports: [TranslatePipe],
+  template: `
+    @if (!dismissed() && latest(); as prediction) {
+      <div class="notice" role="note" data-testid="prediction" [attr.data-tone]="prediction.label === 'breach' ? 'warning' : 'info'">
+        <i class="las la-chart-line" aria-hidden="true"></i>
+        <p>
+          {{ (prediction.label === 'breach' ? 'prediction.breach' : 'prediction.onTrack') | translate: { chance: chance() } }}
+          @if (reasons(); as names) { {{ 'prediction.because' | translate: { fields: names } }} }
+          @if (prediction.resolved) { {{ 'prediction.known' | translate }} }
+        </p>
+        <button type="button" class="icon-btn" [attr.aria-label]="'ui.close' | translate" (click)="dismissed.set(true)"><i class="las la-times" aria-hidden="true"></i></button>
+      </div>
+    }
+  `,
+  styles: ':host { display: contents; }',
 })
 export class PredictionBannerComponent {
-  private readonly svc = inject(PredictionsService);
+  private readonly api = inject(PredictionsService);
+  private readonly format = inject(LocalFormat);
 
   readonly entity = input.required<string>();
   readonly recordId = input<string | null>(null);
+  /** What a field is called, for the reasons. */
+  readonly labelOf = input<(field: string) => string>(field => field);
 
-  readonly predictions = signal<Prediction[]>([]);
   readonly dismissed = signal(false);
-
-  /** The single most recent prediction — the banner shows one score, not a
-   *  history (a per-record detail view is future work, same scope cut
-   *  `DuplicateBannerComponent`'s own list-of-candidates keeps simple). */
-  readonly latest = computed<Prediction | null>(() => this.predictions()[0] ?? null);
-
-  readonly scorePercent = computed(() => {
-    const p = this.latest();
-    return p ? `${Math.round(p.score * 100)}%` : '';
-  });
-
-  readonly topContributions = computed(() => {
-    const p = this.latest();
-    return (p?.explanation ?? []).slice(0, 3);
-  });
+  readonly latest = signal<Prediction | null>(null);
+  protected readonly chance = computed(() => this.format.percent(this.latest()?.score ?? 0, 0));
+  protected readonly reasons = computed(() =>
+    (this.latest()?.explanation ?? []).slice(0, REASONS).map(reason => this.labelOf()(reason.key)).join(', '));
 
   constructor() {
-    effect(() => {
+    effect(onCleanup => {
       const entity = this.entity();
       const recordId = this.recordId();
       this.dismissed.set(false);
-      if (!recordId) {
-        this.predictions.set([]);
-        return;
-      }
-      // Best-effort: a lookup failure (e.g. an entity this build never
-      // scores, or a transient error) just hides the banner rather than
-      // surfacing a second error state on top of the form's own — same
-      // posture `DuplicateBannerComponent` takes.
-      this.svc.forRecord(entity, recordId, 1).subscribe({
-        next: page => this.predictions.set(page.items),
-        error: () => this.predictions.set([]),
+      this.latest.set(null);
+      if (!recordId) return;
+      // A record type nobody predicts for, or a failure: the record is shown without it.
+      const sub = this.api.forRecord(entity, recordId, 1).subscribe({
+        next: page => this.latest.set(page.items[0] ?? null),
+        error: () => this.latest.set(null),
       });
+      onCleanup(() => sub.unsubscribe());
     });
   }
 }

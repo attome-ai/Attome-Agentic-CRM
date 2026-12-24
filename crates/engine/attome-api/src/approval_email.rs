@@ -26,7 +26,10 @@
 //! whose step started within the last day are emailed, so turning it on
 //! does not mail an old backlog.
 
+use std::collections::HashMap;
+
 use attome_core::EngineState;
+use attome_server::security::SecurityContext;
 use attome_types::{AppError, ErrorResponse};
 use axum::{Json, Router, extract::State, routing::post};
 use chrono::{DateTime, Utc};
@@ -115,37 +118,61 @@ pub async fn issue_link_in_tx(
     Ok(format!("{public_id}.{secret}"))
 }
 
+/// What a request is about, as one approver reads it.
+struct Asked {
+    /// What is asked, with the record it is for: `Purchase request: PR-104`.
+    title: String,
+    /// The name of that record.
+    about: Option<String>,
+    changes: Vec<ChangedAttribute>,
+}
+
+/// Reads what `request` asks for with the names `reader` may see.
+async fn asked(
+    state: &EngineState,
+    reader: &SecurityContext,
+    request: &attome_approval::ApprovalRequest,
+    locale: Option<&str>,
+) -> Asked {
+    let mut title = crate::my_work_names::request_title(request);
+    let mut about = None;
+    let mut changes = crate::approval_process::changes_of(&request.payload);
+    if let Some((entity, id)) = crate::approval_process::record_of(request) {
+        crate::approval_words::describe(state, reader, &entity, locale, &mut changes).await;
+        about = crate::my_work_names::subjects(state, reader, [(entity, id)])
+            .await
+            .into_values()
+            .find_map(|record| record.name);
+    }
+    if let Some(name) = &about {
+        title.push_str(": ");
+        title.push_str(name);
+    }
+    Asked {
+        title,
+        about,
+        changes,
+    }
+}
+
 /// The mail text for one approver.
-fn mail_body(request: &attome_approval::ApprovalRequest, requester: &str, link: &str) -> String {
-    let title = request
-        .payload
-        .get("process_name")
-        .and_then(Value::as_str)
-        .unwrap_or(&request.action_type);
-    let mut body = format!("{requester} asks for your approval: {title}.");
+fn mail_body(
+    request: &attome_approval::ApprovalRequest,
+    asked: &Asked,
+    requester: &str,
+    link: &str,
+) -> String {
+    let mut body = format!("{requester} asks for your approval: {}.", asked.title);
     if let Some(reason) = request.payload.get("reason").and_then(Value::as_str) {
         body.push_str(&format!(" Why: {reason}."));
     }
-    for change in crate::approval_process::changes_of(&request.payload) {
-        body.push_str(&format!(
-            " {}: {} → {}.",
-            change.attribute,
-            show(&change.from),
-            show(&change.to)
-        ));
+    for change in &asked.changes {
+        body.push_str(&format!(" {}.", crate::approval_words::sentence(change)));
     }
     body.push_str(&format!(
         " Open the request to approve or reject it: {link} (the link works once, for you only)."
     ));
     body
-}
-
-fn show(v: &Value) -> String {
-    match v {
-        Value::Null => "—".to_owned(),
-        Value::String(s) => s.clone(),
-        other => other.to_string(),
-    }
 }
 
 /// M9-T3: mails the approvers of every pending request step not mailed yet.
@@ -195,12 +222,14 @@ async fn mail_step(state: &EngineState, request_id: Uuid) -> Result<usize, AppEr
     let (_, _, allowed, _) =
         attome_audit::approval::resolve_step_approvers(state, step, &request).await?;
     let mut approvers = Vec::new();
+    let mut readings: HashMap<Uuid, Asked> = HashMap::new();
     for user_id in allowed.into_iter().take(MAX_APPROVERS) {
         let Ok(ctx) = state.base.security.resolve(user_id).await else {
             continue;
         };
         if crate::my_work_approvals::is_eligible(state, &ctx, &request).await? {
             approvers.push(user_id);
+            readings.insert(user_id, asked(state, &ctx, &request, None).await);
         }
     }
     let recipients: Vec<(Uuid, String)> = sqlx::query_as(
@@ -211,13 +240,10 @@ async fn mail_step(state: &EngineState, request_id: Uuid) -> Result<usize, AppEr
     .fetch_all(&state.base.db)
     .await
     .map_err(AppError::internal)?;
-    let requester: Option<String> =
-        sqlx::query_scalar("SELECT user_name FROM user_account WHERE id = $1")
-            .bind(request.requested_by)
-            .fetch_optional(&state.base.db)
-            .await
-            .map_err(AppError::internal)?;
-    let requester = requester.unwrap_or_else(|| "Someone".to_owned());
+    let requester = crate::my_work_names::people(state, &[request.requested_by])
+        .await?
+        .remove(&request.requested_by)
+        .unwrap_or_else(|| "Someone".to_owned());
 
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
     // One sweep per step, whichever node gets here first.
@@ -241,16 +267,12 @@ async fn mail_step(state: &EngineState, request_id: Uuid) -> Result<usize, AppEr
     let mut pushes: Vec<(Uuid, attome_notification::push::PushMessage)> =
         Vec::with_capacity(recipients.len());
     for (user_id, email) in &recipients {
+        let Some(asked) = readings.get(user_id) else {
+            continue;
+        };
         let bearer = issue_link_in_tx(&mut tx, state, &request, *user_id).await?;
         let link = format!("{frontend}/approval-link#{bearer}");
-        let subject = format!(
-            "Approval needed: {}",
-            request
-                .payload
-                .get("process_name")
-                .and_then(Value::as_str)
-                .unwrap_or(&request.action_type)
-        );
+        let subject = format!("Approval needed: {}", asked.title);
         pushes.push((
             *user_id,
             attome_notification::push::PushMessage {
@@ -262,7 +284,7 @@ async fn mail_step(state: &EngineState, request_id: Uuid) -> Result<usize, AppEr
         ));
         let (subject, text_body, html_body) = attome_email::templates::generic_notification(
             &subject,
-            &mail_body(&request, &requester, &link),
+            &mail_body(&request, asked, &requester, &link),
         );
         let delivery_id = Uuid::now_v7();
         attome_email::delivery::record_queued_in_tx(
@@ -316,6 +338,9 @@ async fn mail_step(state: &EngineState, request_id: Uuid) -> Result<usize, AppEr
 pub struct LinkBody {
     /// The token from the emailed link.
     pub token: String,
+    /// The reader's language, such as `ar-SA`.
+    #[serde(default)]
+    pub locale: Option<String>,
 }
 
 /// A decision through a link.
@@ -335,6 +360,8 @@ pub struct LinkView {
     pub request_id: Uuid,
     pub action_type: String,
     pub title: Option<String>,
+    /// The name of the record the request is about.
+    pub about: Option<String>,
     pub status: String,
     pub requested_by_name: Option<String>,
     pub requested_at: DateTime<Utc>,
@@ -440,12 +467,11 @@ async fn read_link(
     Json(body): Json<LinkBody>,
 ) -> Result<Json<LinkView>, AppError> {
     let (row, request) = resolve_link(&state, &body.token).await?;
-    let requester: Option<String> =
-        sqlx::query_scalar("SELECT user_name FROM user_account WHERE id = $1")
-            .bind(request.requested_by)
-            .fetch_optional(&state.base.db)
-            .await
-            .map_err(AppError::internal)?;
+    let requester = crate::my_work_names::people(&state, &[request.requested_by])
+        .await?
+        .remove(&request.requested_by);
+    let reader = state.base.security.resolve(row.approver_id).await?;
+    let asked = asked(&state, &reader, &request, body.locale.as_deref()).await;
     let text = |key: &str| {
         request
             .payload
@@ -456,8 +482,9 @@ async fn read_link(
     Ok(Json(LinkView {
         request_id: request.id,
         title: text("process_name"),
-        reason: text("reason"),
-        changes: crate::approval_process::changes_of(&request.payload),
+        about: asked.about,
+        reason: text("reason").or_else(|| text("agent_rationale")),
+        changes: asked.changes,
         decide_here: decide_here(&state, &request.action_type),
         action_type: request.action_type,
         status: request.status.to_string(),

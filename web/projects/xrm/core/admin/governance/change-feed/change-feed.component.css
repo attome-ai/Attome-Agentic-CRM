@@ -11,7 +11,7 @@
 }
 
 .cf-ref {
-  font-size: 12px;
+  font-size: var(--text-note);
   word-break: break-all;
 }
 

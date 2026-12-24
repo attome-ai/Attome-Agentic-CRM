@@ -1,13 +1,5 @@
-<div class="pg">
-  <header class="pg__header">
-    <div class="pg__header-icon"><i class="las la-flask"></i></div>
-    <div>
-      <h1>{{ 'pages.aiPlayground' | translate }}</h1>
-      <p class="pg__hint">
-        {{ 'pages.sendAMessageToAnAgents' | translate }}
-      </p>
-    </div>
-  </header>
+<div class="page-stack pg">
+  <base-page-header [heading]="'pages.aiPlayground' | translate" [lead]="'pages.sendAMessageToAnAgents' | translate" />
 
   <div class="pg__card">
     <div class="pg__toolbar">
@@ -21,14 +13,14 @@
         </select>
       </div>
       @if (turns().length > 0) {
-        <button type="button" class="pg__ghost-btn" (click)="clear()">
+        <button type="button" class="btn btn-sm" (click)="clear()">
           <i class="las la-trash-alt"></i> {{ 'pages.clear' | translate }}
         </button>
       }
     </div>
 
     @if (agentsLoaded() && agents().length === 0) {
-      <p class="pg__empty">{{ 'pages.noAiAgentsFoundYetCreate' | translate }}</p>
+      <p class="muted">{{ 'pages.noAiAgentsFoundYetCreate' | translate }}</p>
     } @else {
       <div class="pg__transcript">
         @if (turns().length === 0 && !busy()) {

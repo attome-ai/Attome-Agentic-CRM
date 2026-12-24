@@ -1,4 +1,5 @@
-import { TranslatePipe } from '@attome/base';
+import { LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { EntityService } from '@attome/xrm/core/entity/data';
@@ -50,11 +51,12 @@ export interface PurposeStatus {
   selector: 'xrm-consent-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, CommonModule, RelatedGridComponent],
+  imports: [CommonModule, MessageComponent, RelatedGridComponent, TranslatePipe],
   styleUrls: ['./consent-panel.component.css'],
   templateUrl: './consent-panel.component.html',
 })
 export class ConsentPanelComponent {
+  private readonly lang = inject(LangService);
   readonly entityName = input.required<string>();
   readonly recordId = input.required<string>();
 
@@ -113,7 +115,7 @@ export class ConsentPanelComponent {
       },
       error: err => {
         this.loading.set(false);
-        this.errorMessage.set(err?.message || 'Failed to load consent purposes.');
+        this.errorMessage.set(this.lang.errorText(err));
       },
     });
   }
@@ -141,7 +143,7 @@ export class ConsentPanelComponent {
       },
       error: err => {
         this.loading.set(false);
-        this.errorMessage.set(err?.message || 'Failed to load consent history.');
+        this.errorMessage.set(this.lang.errorText(err));
       },
     });
   }
@@ -162,7 +164,7 @@ export class ConsentPanelComponent {
       },
       error: err => {
         this.withdrawing.set(null);
-        this.errorMessage.set(err?.message || 'Failed to withdraw consent.');
+        this.errorMessage.set(this.lang.errorText(err));
       },
     });
   }

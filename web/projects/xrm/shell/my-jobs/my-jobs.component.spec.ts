@@ -1,11 +1,9 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService } from '@attome/base';
 import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MY_JOBS_REFRESH_MS, MyJob, MyJobsComponent } from './my-jobs.component';
-import { sdkFromApi } from '../../testing/sdk-from-api';
+import { pageProviders } from '../../testing/page-providers';
 
 const RUNNING: MyJob = {
   id: 'j1', name: 'Import contacts', status: 'running', done: 400, total: 1000,
@@ -25,13 +23,7 @@ describe('MyJobsComponent (M12-T4)', () => {
       get: vi.fn(() => of({ items, total: items.length, page: 1, page_size: 50 })),
       post: vi.fn(() => of({ ...RUNNING, cancel_requested: true })),
     };
-    TestBed.configureTestingModule({
-      imports: [MyJobsComponent],
-      providers: [
-        { provide: SdkService, useValue: sdkFromApi(api) },
-        { provide: LangService, useValue: { translate: (k: string) => k, current: signal('en'), intlLocale: signal('en-US'), errorText: () => 'error' } },
-      ],
-    });
+    TestBed.configureTestingModule({ imports: [MyJobsComponent], providers: pageProviders(api) });
     const fixture = TestBed.createComponent(MyJobsComponent);
     fixture.detectChanges();
     return { fixture, root: fixture.nativeElement as HTMLElement, api };

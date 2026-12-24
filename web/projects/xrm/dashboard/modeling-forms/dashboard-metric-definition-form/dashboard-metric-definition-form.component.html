@@ -50,7 +50,7 @@
             }
           </span>
           @if (canCertify()) {
-            <button type="button" class="xmd-certify" data-testid="certify-button" [disabled]="certifying()"
+            <button type="button" class="btn" data-testid="certify-button" [disabled]="certifying()"
                     (click)="setCertified(!certified())">
               {{ (certified() ? 'metricForm.withdraw' : 'metricForm.certify') | translate }}
             </button>

@@ -2,7 +2,7 @@
   <p class="ci-intro">{{ 'importJob.intro' | translate }}</p>
 
   @if (error(); as message) {
-    <p class="error-msg" role="alert" data-testid="import-error">{{ message }}</p>
+    <p class="notice" data-tone="danger" role="alert" data-testid="import-error"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
   }
   <p class="ci-notice" role="status" data-testid="import-notice">{{ notice() }}</p>
 
@@ -15,7 +15,7 @@
         <input type="text" data-testid="import-entity" [value]="entity()"
                (input)="entity.set($any($event.target).value)" (keydown.enter)="loadEntity()" />
       </label>
-      <button type="button" class="btn-ghost" data-testid="import-entity-load"
+      <button type="button" class="btn" data-testid="import-entity-load"
               [disabled]="!entity().trim()" (click)="loadEntity()">
         {{ 'importJob.entityLoad' | translate }}
       </button>
@@ -141,10 +141,10 @@
             <span class="ci-hint">{{ reason | translate }}</span>
           }
         } @else {
-          <button type="button" class="btn-ghost" data-testid="import-propose" (click)="propose()">
+          <button type="button" class="btn" data-testid="import-propose" (click)="propose()">
             {{ 'importJob.propose' | translate }}
           </button>
-          <button type="button" class="btn btn-secondary" data-testid="import-recheck" (click)="recheck()">
+          <button type="button" class="btn" data-testid="import-recheck" (click)="recheck()">
             {{ 'importJob.recheck' | translate }}
           </button>
         }
@@ -208,17 +208,17 @@
             <button type="button" class="btn btn-primary" data-testid="import-apply" (click)="apply()">
               {{ 'importJob.apply' | translate }}
             </button>
-            <button type="button" class="btn-ghost" data-testid="import-cancel" (click)="cancel()">
+            <button type="button" class="btn" data-testid="import-cancel" (click)="cancel()">
               {{ 'importJob.cancel' | translate }}
             </button>
           }
           @if (phase() === 'done' || phase() === 'failed') {
-            <button type="button" class="btn btn-secondary" data-testid="import-undo" (click)="undo()">
+            <button type="button" class="btn" data-testid="import-undo" (click)="undo()">
               {{ 'importJob.undo' | translate }}
             </button>
           }
           @if ((counts().invalid ?? 0) > 0 && errorFileUrl(); as url) {
-            <a class="btn-ghost" data-testid="import-error-file" [href]="url" download>
+            <a class="btn" data-testid="import-error-file" [href]="url" download>
               {{ 'importJob.errorFile' | translate }}
             </a>
           }
@@ -253,7 +253,7 @@
           @for (r of recent(); track r.id) {
             <tr>
               <td dir="auto">{{ r.file_name }}</td>
-              <td>{{ ('importJob.jobStatus.' + r.status) | translate }}</td>
+              <td><base-status [state]="r.status" [label]="('importJob.jobStatus.' + r.status) | translate" /></td>
               <td>{{ r.created_at }}</td>
             </tr>
           }

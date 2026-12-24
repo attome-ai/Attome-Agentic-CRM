@@ -111,8 +111,9 @@ async fn notify_on_crossing(state: &EngineState, metric_id: Uuid) -> Result<(), 
             subject: Some(subject.clone()),
             body_html: None,
             body_text: Some(body.clone()),
-            route: Some(format!(
-                "/xrm/entity/dashboard_metric_definition/{metric_id}"
+            route: Some(attome_core::links::record(
+                "dashboard_metric_definition",
+                metric_id,
             )),
             variables: std::collections::HashMap::new(),
             priority: if band == SnapshotStatus::OffTrack {

@@ -1,0 +1,44 @@
+<base-public-page size="wide">
+  @if (done(); as status) {
+    <base-message kind="empty" [icon]="status === 'rejected' ? 'las la-times-circle' : 'las la-check-circle'" [heading]="'approvalLink.done.' + status | translate"
+                  [text]="'approvalLink.close' | translate" data-testid="link-done" />
+  } @else if (closed(); as why) {
+    <base-message kind="empty" [icon]="why === 'used' ? 'las la-check-circle' : 'las la-unlink'" [heading]="'approvalLink.' + why + '.heading' | translate"
+                  [text]="'approvalLink.' + why + '.text' | translate" data-testid="link-closed">
+      <a class="btn-primary" routerLink="/xrm/my-work/approvals">{{ 'approvalLink.mine' | translate }}</a>
+    </base-message>
+  } @else if (view(); as v) {
+    <h1 class="page-title">{{ words.about(v.action_type, v.about, v.title) }}</h1>
+    <p class="page-lead">{{ 'approvalHistory.asked' | translate: { who: v.requested_by_name ?? ('names.person' | translate), when: (v.requested_at | moment) } }}</p>
+    <div class="public-form">
+      @if (error(); as message) {
+        <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+      }
+      @if (v.reason) { <blockquote class="quoted" dir="auto">{{ v.reason }}</blockquote> }
+      @if (v.changes.length) { <xrm-change-table [changes]="v.changes" /> }
+      @if (v.decide_here) {
+        <label class="field">
+          <span>{{ 'approvalRequest.comment' | translate }}</span>
+          <textarea rows="3" data-testid="link-comment" [attr.maxlength]="commentMax" [value]="comment()" (input)="comment.set($any($event.target).value)"></textarea>
+          <span class="hint">{{ 'work.reasonHint' | translate }}</span>
+        </label>
+        <div class="btn-row">
+          <button type="button" class="btn-primary" data-testid="link-approve" [disabled]="busy()" (click)="decide('approve')">{{ 'work.approve' | translate }}</button>
+          <button type="button" class="btn" data-testid="link-reject" [disabled]="busy()" (click)="decide('reject')">{{ 'work.decline' | translate }}</button>
+        </div>
+      } @else {
+        <p class="muted">{{ 'approvalLink.signIn' | translate }}</p>
+        <div class="btn-row">
+          <a class="btn-primary" data-testid="link-open" [routerLink]="['/xrm/my-work/approvals', v.request_id]">{{ 'approvalLink.open' | translate }}</a>
+        </div>
+      }
+    </div>
+  } @else if (error(); as message) {
+    <base-message kind="error" [text]="message" (retry)="load()" />
+  } @else {
+    <base-message kind="loading" />
+  }
+  @if (view(); as v) {
+    @if (v.decide_here && !done() && !closed()) { <span publicFoot>{{ 'approvalLink.once' | translate: { date: (v.link_expires_at | moment) } }}</span> }
+  }
+</base-public-page>

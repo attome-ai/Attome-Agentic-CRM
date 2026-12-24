@@ -5,27 +5,27 @@
   align-items: center;
   gap: 0.3rem;
   padding: 0.1rem 0.55rem;
-  border-radius: 999px;
-  border: 1px solid var(--layer-border, var(--color-border, #24324d));
-  background: var(--layer-bg, transparent);
-  color: var(--layer-fg, var(--color-text-secondary, #9fb0cc));
-  font-size: 0.75rem;
+  border-radius: var(--radius-round);
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--layer-fg, var(--color-text-secondary));
+  font-size: var(--text-note);
   font-weight: 600;
   line-height: 1.4;
   white-space: nowrap;
 }
 .xrm-owner-layer i { font-size: 0.95em; flex: none; }
 
-.xrm-owner-layer--platform { --layer-fg: color-mix(in srgb, var(--color-info, #5aa9ff) 55%, var(--color-text-primary, #111827)); }
-.xrm-owner-layer--product  { --layer-fg: var(--color-accent, #b08cff); }
-.xrm-owner-layer--project  { --layer-fg: var(--color-success, #3ecf8e); }
-.xrm-owner-layer--customer { --layer-fg: color-mix(in srgb, var(--color-warning, #f5a524) 55%, var(--color-text-primary, #111827)); }
+.xrm-owner-layer--platform { --layer-fg: color-mix(in srgb, var(--color-info) 55%, var(--color-text-primary)); }
+.xrm-owner-layer--product  { --layer-fg: var(--color-accent); }
+.xrm-owner-layer--project  { --layer-fg: var(--color-success); }
+.xrm-owner-layer--customer { --layer-fg: color-mix(in srgb, var(--color-warning) 55%, var(--color-text-primary)); }
 
 .xrm-owner-layer.is-locked { border-style: dashed; }
 
 .xrm-owner-layer-note {
-  font-size: 0.8rem;
-  color: var(--color-text-secondary, #9fb0cc);
+  font-size: var(--text-label);
+  color: var(--color-text-secondary);
   text-align: start;
 }
 

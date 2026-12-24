@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
-import { LangService, TranslatePipe } from '@attome/base';
+import { LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { StatusComponent } from '@attome/base/ui';
 
 import { JourneyService, PersonRun } from './journey.service';
 
@@ -15,7 +15,7 @@ import { JourneyService, PersonRun } from './journey.service';
   selector: 'xrm-person-path',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, TranslatePipe],
+  imports: [MomentPipe, StatusComponent, TranslatePipe],
   template: `
     <section class="pp" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" aria-labelledby="pp-title" data-testid="pp">
       <h5 id="pp-title">{{ 'journeyEditor.replayTitle' | translate }}</h5>
@@ -26,9 +26,9 @@ import { JourneyService, PersonRun } from './journey.service';
           <p data-testid="pp-step">
             <span dir="ltr">{{ index() + 1 }} / {{ r.steps.length }}</span>
             <bdi>{{ step.node_id }}</bdi>
-            <span class="pp-status">{{ step.status }}</span>
+            <base-status [state]="step.status" />
             @if (step.started_at) {
-              <span dir="ltr" class="pp-at">{{ step.started_at | date: 'yyyy-MM-dd HH:mm' }}</span>
+              <span dir="ltr" class="pp-at">{{ step.started_at | moment }}</span>
             }
           </p>
           @for (b of blocksHere(); track b.at) {
@@ -45,12 +45,12 @@ import { JourneyService, PersonRun } from './journey.service';
           <p class="pp-end">{{ 'journeyEditor.endedWith' | translate }} <bdi>{{ r.end_reason ?? r.status }}</bdi></p>
         }
       } @else if (loaded()) {
-        <p>{{ 'journeyEditor.noRuns' | translate }}</p>
+        <p class="muted">{{ 'journeyEditor.noRuns' | translate }}</p>
       }
     </section>
   `,
   styles: [`
-    .pp { display: grid; gap: .25rem; font-size: 12px; }
+    .pp { display: grid; gap: .25rem; font-size: var(--text-note); }
     .pp p { margin: 0; display: flex; flex-wrap: wrap; gap: .5rem; }
     .pp-status, .pp-at, .pp-end { color: var(--color-text-secondary); }
     .pp-block { color: var(--color-warning); }

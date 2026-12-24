@@ -5135,6 +5135,20 @@ async fn drive(fx: &Fx, key: &str) -> Option<(Request<Body>, Option<StatusCode>)
                 "password": PASSWORD,
             })),
         ),
+        "POST /api/v1/auth/verify-email/request" => {
+            let (user, email) = seed_user(&fx.base, "verify-email-request").await;
+            sqlx::query("UPDATE user_account SET email_verified = false WHERE id = $1")
+                .bind(user)
+                .execute(&fx.base.db)
+                .await
+                .expect("leave the address unconfirmed");
+            request(
+                "POST",
+                "/api/v1/auth/verify-email/request",
+                None,
+                Some(json!({"email": email})),
+            )
+        }
         "POST /api/v1/auth/verify-email/confirm" => {
             let (user, _) = seed_user(&fx.base, "verify-email").await;
             let issued =

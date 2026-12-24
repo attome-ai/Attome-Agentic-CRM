@@ -61,7 +61,7 @@ export function earlierNodes(doc: GraphDoc, kinds: readonly GraphNodeKind[], id:
   template: `
     <section class="mp" data-testid="mapping-panel" [attr.aria-label]="'workflowDesigner.mapping.title' | translate">
       <h4>{{ 'workflowDesigner.mapping.inputs' | translate }}</h4>
-      @if (inputs().length === 0) { <p class="mp-muted">{{ 'workflowDesigner.mapping.noInputs' | translate }}</p> }
+      @if (inputs().length === 0) { <p class="muted">{{ 'workflowDesigner.mapping.noInputs' | translate }}</p> }
       <ul class="mp-list">
         @for (i of inputs(); track i.port.name) {
           <li class="mp-input" data-testid="mp-input-row" [attr.data-port]="i.port.name">
@@ -78,7 +78,7 @@ export function earlierNodes(doc: GraphDoc, kinds: readonly GraphNodeKind[], id:
               <span class="mp-source" data-testid="mp-source">
                 <bdi dir="ltr">{{ s.edge.from_node }}.{{ s.edge.from_port }}</bdi>
                 @if (!readonly()) {
-                  <button type="button" class="mp-remove" data-testid="mp-remove"
+                  <button type="button" class="icon-btn" data-testid="mp-remove"
                           [attr.aria-label]="'workflowDesigner.mapping.remove' | translate: { from: s.edge.from_node + '.' + s.edge.from_port }"
                           (click)="disconnect.emit(s.index)">×</button>
                 }
@@ -115,29 +115,28 @@ export function earlierNodes(doc: GraphDoc, kinds: readonly GraphNodeKind[], id:
           </ul>
         </div>
       } @empty {
-        <p class="mp-muted">{{ 'workflowDesigner.mapping.noEarlier' | translate }}</p>
+        <p class="muted">{{ 'workflowDesigner.mapping.noEarlier' | translate }}</p>
       }
     </section>
   `,
   styles: [`
-    .mp { display: grid; gap: .375rem; border-block-start: 1px solid var(--color-border, #ddd); padding-block-start: .5rem; font-size: .8125rem; }
-    .mp h4 { margin: 0; font-size: .8125rem; }
+    .mp { display: grid; gap: .375rem; border-block-start: 1px solid var(--color-border); padding-block-start: .5rem; font-size: var(--text-label); }
+    .mp h4 { margin: 0; font-size: var(--text-label); }
     .mp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
     .mp-input { display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; }
-    .mp-target, .mp-output { display: inline-flex; gap: .375rem; align-items: center; border: 1px solid var(--color-border, #ccc);
-                             border-radius: 6px; background: var(--color-bg, #fff); padding: .125rem .375rem; font-size: .75rem; color: inherit; }
+    .mp-target, .mp-output { display: inline-flex; gap: .375rem; align-items: center; border: 1px solid var(--color-border);
+                             border-radius: var(--radius); background: var(--color-bg); padding: .125rem .375rem; font-size: var(--text-note); color: inherit; }
     .mp-output { cursor: grab; }
-    .mp-armed { border-color: var(--color-primary, #2b6cb0); box-shadow: 0 0 0 2px var(--color-primary-bg, #dbe8f7); }
-    .mp-ok { border-color: var(--color-success, #2f855a); background: var(--color-success-bg, #e6f4ea); }
+    .mp-armed { border-color: var(--color-primary); box-shadow: 0 0 0 2px var(--color-accent-soft); }
+    .mp-ok { border-color: var(--color-success); background: var(--color-success-soft); }
     .mp-no { opacity: .55; }
-    .mp-type { font-family: ui-monospace, monospace; font-size: .625rem; color: var(--color-text-secondary, #777); }
-    .mp-source { display: inline-flex; gap: .25rem; align-items: center; font-family: ui-monospace, monospace; font-size: .7rem;
-                 background: var(--color-bg-alt, #eef2f7); border-radius: 999px; padding-inline: .375rem; }
-    .mp-remove { border: none; background: none; cursor: pointer; padding: 0; color: inherit; }
+    .mp-type { font-family: ui-monospace, monospace; font-size: var(--text-note); color: var(--color-text-secondary); }
+    .mp-source { display: inline-flex; gap: .25rem; align-items: center; font-family: ui-monospace, monospace; font-size: var(--text-note);
+                 background: var(--color-bg-alt); border-radius: var(--radius-round); padding-inline: .375rem; }
     .mp-node-name { margin: 0; }
-    .mp-id { font-family: ui-monospace, monospace; font-size: .7rem; color: var(--color-text-secondary, #777); }
-    .mp-muted { color: var(--color-text-secondary, #666); font-size: .75rem; margin: 0; }
-    .mp-status { margin: 0; min-block-size: 1rem; font-size: .75rem; color: var(--color-text-secondary, #555); }
+    .mp-id { font-family: ui-monospace, monospace; font-size: var(--text-note); color: var(--color-text-secondary); }
+    .mp-muted { color: var(--color-text-secondary); font-size: var(--text-note); margin: 0; }
+    .mp-status { margin: 0; min-block-size: 1rem; font-size: var(--text-note); color: var(--color-text-secondary); }
   `],
 })
 export class MappingPanelComponent {

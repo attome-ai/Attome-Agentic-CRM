@@ -9,11 +9,11 @@
   </div>
 
   @if (loading()) {
-    <p class="control-matrix__hint">{{ 'grc.controlMatrix.loading' | translate }}</p>
+    <base-message kind="loading" [rows]="2" />
   } @else if (error(); as errorKey) {
     <p class="control-matrix__error">{{ errorKey | translate }}</p>
   } @else if (controls().length === 0 || requirements().length === 0) {
-    <p class="control-matrix__hint">{{ 'grc.controlMatrix.empty' | translate }}</p>
+    <p class="muted">{{ 'grc.controlMatrix.empty' | translate }}</p>
   } @else {
     <div class="control-matrix__scroll">
       <table class="control-matrix__table">

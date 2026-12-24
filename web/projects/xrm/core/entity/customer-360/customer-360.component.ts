@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ApiError, SdkService, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import type { QueryExecResponse } from '@attome/xrm/core/query/data';
 
 import { logicalToUrlPath } from '@attome/xrm/core/entity/data';
@@ -111,7 +112,7 @@ export const SECTION_ROWS = 5;
   selector: 'xrm-customer-360',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, RouterLink, TranslatePipe],
+  imports: [LocalDatePipe, MessageComponent, RouterLink, TranslatePipe],
   template: `
     <section class="c360">
       <header class="c360-head">
@@ -125,7 +126,7 @@ export const SECTION_ROWS = 5;
         </button>
       </header>
       @if (summary(); as text) { <p class="c360-summary" dir="auto" data-summary>{{ text }}</p> }
-      @if (error(); as message) { <p class="c360-error" role="alert">{{ message }}</p> }
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
 
       @for (s of sections(); track s.key) {
         @if (state(s.key).status !== 'hidden') {
@@ -134,7 +135,7 @@ export const SECTION_ROWS = 5;
               {{ 'customer360.sections.' + s.key | translate }}
               @if (state(s.key).status === 'ready') { <span class="c360-count">{{ state(s.key).total }}</span> }
             </summary>
-            @if (state(s.key).status === 'loading') { <p class="c360-muted">{{ 'customer360.loading' | translate }}</p> }
+            @if (state(s.key).status === 'loading') { <base-message kind="loading" [rows]="2" /> }
             @if (state(s.key).status === 'ready') {
               <ul>
                 @for (r of state(s.key).rows; track r.id) {
@@ -164,13 +165,13 @@ export const SECTION_ROWS = 5;
     :host { display: block; }
     .c360 { display: flex; flex-direction: column; gap: 0.5rem; }
     .c360-head { display: flex; align-items: center; gap: 0.75rem; }
-    .c360-head h3 { margin-block: 0; font-size: 1rem; flex: 1 1 auto; }
+    .c360-head h3 { margin-block: 0; font-size: var(--text-section); flex: 1 1 auto; }
     .c360-summary { white-space: pre-wrap; margin-block: 0; text-align: start; }
     .c360-section { border-block-end: 1px solid var(--color-border); padding-block: 0.375rem; }
     .c360-section summary { cursor: pointer; font-weight: 600; display: flex; gap: 0.5rem; align-items: center; }
     .c360-section ul { list-style: none; margin-block: 0.375rem 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
     .c360-count { color: var(--color-text-secondary); font-weight: 400; }
-    .c360-muted { color: var(--color-text-secondary); font-size: 0.8125rem; }
+    .c360-muted { color: var(--color-text-secondary); font-size: var(--text-label); }
     .c360-error { color: var(--color-danger); }
   `],
 })

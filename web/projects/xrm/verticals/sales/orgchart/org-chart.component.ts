@@ -3,6 +3,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { PageHeaderComponent } from '@attome/base/ui';
 import { entityFormRoute } from '@attome/xrm/core/entity';
 import { catchError, of } from 'rxjs';
 
@@ -126,15 +127,12 @@ interface Move {
   selector: 'xrm-sales-org-chart',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslatePipe],
+  imports: [PageHeaderComponent, RouterLink, TranslatePipe],
   template: `
-    <section class="oc" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" aria-labelledby="oc-title" data-testid="oc">
-      <header class="oc-head">
-        <h2 id="oc-title">{{ 'salesOrgChart.title' | translate }}
-          @for (c of companies(); track c.id) { <span class="oc-company">{{ c.name }}</span> }
-        </h2>
-        <div class="oc-tools">
-          <label>{{ 'salesOrgChart.search' | translate }}
+    <section class="page-stack oc" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" aria-labelledby="oc-title" data-testid="oc">
+      <base-page-header [heading]="'salesOrgChart.title' | translate">
+        <ng-container titleNote>@for (c of companies(); track c.id) { <span class="oc-company">{{ c.name }}</span> }</ng-container>
+<label>{{ 'salesOrgChart.search' | translate }}
             <input type="search" data-testid="oc-search" [value]="query()" (input)="query.set(text($event))"></label>
           <label class="oc-check"><input type="checkbox" data-testid="oc-group" [checked]="group()" (change)="toggleGroup()">
             {{ 'salesOrgChart.group' | translate }}</label>
@@ -142,9 +140,8 @@ interface Move {
           <span dir="ltr" data-testid="oc-zoom">{{ zoomPercent() }}%</span>
           <button type="button" (click)="zoomBy(0.1)" [attr.aria-label]="'salesOrgChart.zoomIn' | translate">+</button>
           <a [routerLink]="newContact" [queryParams]="{ account_ref: id() }" data-testid="oc-add">{{ 'salesOrgChart.addPerson' | translate }}</a>
-        </div>
-      </header>
-      @if (error(); as message) { <p class="oc-error" role="alert">{{ message }}</p> }
+      </base-page-header>
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
       @if (undo(); as move) {
         <div class="oc-undo" role="status" data-testid="oc-undo">
           {{ 'salesOrgChart.moved' | translate }} <strong>{{ move.name }}</strong>
@@ -178,7 +175,7 @@ interface Move {
       </div>
 
       @if (unplaced().length) {
-        <h3>{{ 'salesOrgChart.unplaced' | translate }}</h3>
+        <h2>{{ 'salesOrgChart.unplaced' | translate }}</h2>
         <div class="oc-unplaced" data-testid="oc-unplaced">
           @for (n of unplaced(); track n.id) {
             <article class="oc-card oc-static" draggable="true" [class.oc-former]="n.is_former_employee"
@@ -192,27 +189,27 @@ interface Move {
     </section>
   `,
   styles: [`
-    .oc { display: grid; gap: var(--space-3, .75rem); }
-    .oc-head, .oc-tools { display: flex; flex-wrap: wrap; gap: var(--space-2, .5rem); align-items: center; justify-content: space-between; }
-    .oc-company { margin-inline-start: .5rem; color: var(--color-text-secondary, #666); font-size: .875em; }
-    .oc-canvas { overflow: auto; border: 1px solid var(--color-border, #ddd); border-radius: 6px; padding: var(--space-3, .75rem); }
+    .oc { display: grid; gap: .75rem; }
+    .oc-head, .oc-tools { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; }
+    .oc-company { margin-inline-start: .5rem; color: var(--color-text-secondary); font-size: .875em; }
+    .oc-canvas { overflow: auto; border: 1px solid var(--color-border); border-radius: var(--radius); padding: .75rem; }
     .oc-plane { position: relative; inline-size: var(--oc-w); block-size: var(--oc-h);
                 transform: scale(var(--oc-zoom, 1)); transform-origin: top center; }
     .oc-lines { position: absolute; inset-block-start: 0; inset-inline-start: 0; inline-size: var(--oc-w); block-size: var(--oc-h); }
-    .oc-lines path { fill: none; stroke: var(--color-border, #bbb); stroke-width: 1.5; }
+    .oc-lines path { fill: none; stroke: var(--color-border); stroke-width: 1.5; }
     .oc-card { position: absolute; inset-block-start: var(--oc-y); inset-inline-start: var(--oc-x);
                inline-size: 180px; min-block-size: 72px; box-sizing: border-box; padding: .375rem .5rem;
-               display: grid; gap: 2px; font-size: .8125rem; cursor: grab;
-               background: var(--color-bg, #fff); border: 1px solid var(--color-border, #ccc); border-radius: 6px; }
+               display: grid; gap: 2px; font-size: var(--text-label); cursor: grab;
+               background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius); }
     .oc-card.oc-static { position: static; }
     .oc-card.oc-former { opacity: .55; }
-    .oc-card.oc-hit { outline: 2px solid var(--color-primary, #2b6cb0); }
-    .oc-dept { color: var(--color-text-secondary, #666); }
-    .oc-more { justify-self: start; font-size: .75rem; }
-    .oc-unplaced { display: flex; flex-wrap: wrap; gap: var(--space-2, .5rem); }
-    .oc-undo { display: flex; gap: .5rem; align-items: center; padding: .5rem .75rem; border-radius: 6px;
-               background: var(--color-bg-alt, #f4f4f4); }
-    .oc-error { color: var(--color-danger, #c53030); }
+    .oc-card.oc-hit { outline: 2px solid var(--color-primary); }
+    .oc-dept { color: var(--color-text-secondary); }
+    .oc-more { justify-self: start; font-size: var(--text-note); }
+    .oc-unplaced { display: flex; flex-wrap: wrap; gap: .5rem; }
+    .oc-undo { display: flex; gap: .5rem; align-items: center; padding: .5rem .75rem; border-radius: var(--radius);
+               background: var(--color-bg-alt); }
+    .oc-error { color: var(--color-danger); }
   `],
 })
 export class OrgChartComponent {

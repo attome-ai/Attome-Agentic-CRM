@@ -131,7 +131,7 @@ pub fn notice(portal_name: &str, headline: &str, body: &str) -> (String, String,
 mod tests {
     use super::*;
 
-    const LINK: &str = "https://portal.example.com/acme/reset-password?token=a&b=\"c\"";
+    const LINK: &str = "https://portal.example.com/p/acme/reset-password?token=a&b=\"c\"";
 
     #[test]
     fn every_template_names_the_portal() {
@@ -170,7 +170,7 @@ mod tests {
         let (_, text, html) = password_reset("Acme", LINK);
         assert!(text.contains(LINK), "raw URL in the text body");
         assert!(
-            html.contains("href=\"https://portal.example.com/acme/reset-password?token=a&amp;b=&quot;c&quot;\""),
+            html.contains("href=\"https://portal.example.com/p/acme/reset-password?token=a&amp;b=&quot;c&quot;\""),
             "{html}"
         );
     }

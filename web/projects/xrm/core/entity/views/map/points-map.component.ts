@@ -55,14 +55,13 @@ export interface MapPoint {
   imports:    [TranslatePipe],
   template: `
     @if (failed()) {
-      <p class="pm-error" role="alert">{{ 'entityViews.map.loadFailed' | translate }}</p>
+      <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ 'entityViews.map.loadFailed' | translate }}</p>
     }
     <div #canvas class="pm-canvas" role="region" [attr.aria-label]="label() | translate"></div>
   `,
   styles: [`
     :host { display: block; }
-    .pm-canvas { block-size: 28rem; inline-size: 100%; border: 1px solid var(--color-border); border-radius: 6px; }
-    .pm-error { color: var(--color-danger); margin: 0; }
+    .pm-canvas { block-size: var(--map-height, 28rem); inline-size: 100%; border: 1px solid var(--color-border); border-radius: var(--radius-card); overflow: hidden; }
   `],
 })
 export class PointsMapComponent {

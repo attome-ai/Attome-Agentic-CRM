@@ -397,7 +397,7 @@ pub async fn fire(
                 index + 1,
                 step.action.as_str().replace('_', " ")
             ),
-            format!("/xrm/service_ticket/{ticket_id}"),
+            attome_core::links::record("service_ticket", ticket_id),
         )
         .await;
     }

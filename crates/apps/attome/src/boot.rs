@@ -1947,10 +1947,11 @@ pub fn register_engines(
         // M36 Phase 0+1 (Predictive Intelligence, D-473); Y4-T3: compiled
         // out of a build without the `predict` feature.
         .apply(crate::predict_glue::register)
-        // Dashboard 10/10 Phase 6 — the Approvals `MyWorkProvider`, listed by
-        // `GET /api/v1/my-work/*`. Project/Decisions providers the plan also
-        // names are follow-up work, not yet implemented.
+        // What waits for the signed-in person, listed by `GET /api/v1/my-work`:
+        // their approvals and their own open activities, then the work other
+        // engines own.
         .register_my_work_provider(attome_api::my_work_approvals::ApprovalsMyWorkProvider)
+        .register_my_work_provider(attome_api::my_work_activities::ActivitiesMyWorkProvider)
         // Dashboard 10/10 Phase 6 — the Service work `MyWorkProvider`.
         .register_my_work_provider(attome_api::my_work_service::ServiceMyWorkProvider)
         // Dashboard 10/10 Phase 6 — the Workflow `MyWorkProvider`

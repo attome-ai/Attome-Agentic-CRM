@@ -1,0 +1,55 @@
+<header class="ni-head">
+  @if (item().author; as author) { <xrm-record-name [id]="author" avatar /> }
+  @else { <span class="ni-product"><span class="avatar" aria-hidden="true"><i class="las la-cog"></i></span>{{ 'recordHistory.system' | translate }}</span> }
+  <time class="row-note" [attr.datetime]="item().at">{{ item().at | moment }}</time>
+  @if (resolved()) {
+    <span class="badge" data-tone="good" data-testid="note-resolved"><i class="las la-check-circle" aria-hidden="true"></i>{{ 'notes.resolved' | translate }}</span>
+  }
+  <base-menu class="ni-menu" [label]="(isNote() ? 'notes.noteActions' : 'notes.replyActions') | translate" icon="las la-ellipsis-h" iconOnly buttonClass="icon-btn"
+             [testId]="isNote() ? 'note-menu' : 'reply-menu'">
+    @if (mayChange()) {
+      <button type="button" role="menuitem" data-testid="note-edit" (click)="edit.emit()"><i class="las la-pen" aria-hidden="true"></i>{{ 'notes.edit' | translate }}</button>
+    }
+    <button type="button" role="menuitem" data-testid="note-copy" (click)="copy()"><i class="las la-copy" aria-hidden="true"></i>{{ 'notes.copy' | translate }}</button>
+    <button type="button" role="menuitem" data-testid="note-earlier" (click)="thread.toggleHistory()">
+      <i class="las la-history" aria-hidden="true"></i>{{ (thread.showHistory() ? 'notes.hideEarlier' : 'notes.earlier') | translate }}
+    </button>
+    @if (isNote() && mayChange()) {
+      <button type="button" role="menuitem" data-testid="note-resolve" (click)="thread.toggleResolved()">
+        <i [class]="resolved() ? 'las la-undo' : 'las la-check-circle'" aria-hidden="true"></i>{{ (resolved() ? 'notes.reopen' : 'notes.resolve') | translate }}
+      </button>
+    }
+    @if (mayDelete()) {
+      <button type="button" role="menuitem" class="danger" data-testid="note-delete" (click)="remove.emit()"><i class="las la-trash" aria-hidden="true"></i>{{ 'notes.delete' | translate }}</button>
+    }
+  </base-menu>
+</header>
+
+@if (editing()) {
+  @if (title()) {
+    <label class="field">
+      <span>{{ 'notes.title' | translate }}</span>
+      <input type="text" dir="auto" maxlength="200" data-testid="note-title" [value]="newTitle()" (input)="newTitle.set($any($event.target).value)" />
+    </label>
+  }
+  <xrm-note-composer cancels testId="note-edit-text" [label]="(isNote() ? 'notes.write' : 'notes.writeReply') | translate" [action]="'notes.saveChange' | translate"
+                     [text]="item().text" [attached]="item().attachments" [busy]="busy()" [progress]="progress()" [problem]="problem()"
+                     (saved)="save.emit({ draft: $event, title: newTitle().trim() })" (cancelled)="cancelled.emit()" />
+} @else {
+  @if (title(); as heading) { <h3 dir="auto">{{ heading }}</h3> }
+  <xrm-note-text [text]="item().text" />
+  @if (item().attachments.length) {
+    <div class="btn-row-inline">
+      @for (file of item().attachments; track $index) {
+        <button type="button" class="btn btn-sm" data-testid="note-open-file" (click)="openFile.emit(file)">
+          <i [class]="icon(file.name)" aria-hidden="true"></i><span class="ni-file" dir="auto">{{ file.name }}</span>
+          @if (file.size_bytes) { <span class="cell-muted">{{ file.size_bytes | bytes }}</span> }
+        </button>
+      }
+    </div>
+  }
+}
+<xrm-note-thread #thread [item]="stands()" (changed)="changed.emit()">
+  <ng-content />
+  <xrm-translate-text [text]="item().text" />
+</xrm-note-thread>

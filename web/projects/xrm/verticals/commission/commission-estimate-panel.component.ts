@@ -39,7 +39,7 @@ export interface CommissionEstimate {
     :host { display: block; }
     .ce { display: flex; flex-direction: column; gap: 0.5rem; padding-block: 0.75rem;
       border-block-start: 1px solid var(--color-border); }
-    .ce h3 { margin-block: 0; font-size: 1rem; }
+    .ce h3 { margin-block: 0; font-size: var(--text-section); }
     .ce dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 0.75rem; margin: 0; }
     .ce dd { margin: 0; }
   `],

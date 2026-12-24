@@ -1,10 +1,10 @@
 import {
   ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, inject, signal,
 } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { ApiError, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 
 import { TargetListItem, WebcrawlAdminService } from '../../../services/webcrawl-admin.service';
 
@@ -18,11 +18,12 @@ const RUNNING_STATUSES = ['pending', 'crawling'];
   selector:   'attome-webcrawl-target-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [FormsModule, RouterLink, DatePipe, TranslatePipe],
-  styleUrls:  ['../../../../styles/admin-page.css', '../../../webcrawl.css', './webcrawl-target-list.component.css'],
+  imports: [FormsModule, MessageComponent, MomentPipe, PageHeaderComponent, RouterLink, TranslatePipe],
+  styleUrl: '../../../webcrawl.css',
   templateUrl: './webcrawl-target-list.component.html',
 })
 export class WebcrawlTargetListComponent implements OnInit, OnDestroy {
+  private readonly lang = inject(LangService);
   private readonly svc    = inject(WebcrawlAdminService);
   private readonly router = inject(Router);
 
@@ -51,11 +52,11 @@ export class WebcrawlTargetListComponent implements OnInit, OnDestroy {
 
   isRunning(t: TargetListItem): boolean { return RUNNING_STATUSES.includes(t.status); }
 
-  private load(): void {
+  load(): void {
     this.loading.set(true);
     this.svc.listTargets().subscribe({
       next:  ts => { this.targets.set(ts); this.loading.set(false); this.scheduleNextPoll(); },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 
@@ -82,7 +83,7 @@ export class WebcrawlTargetListComponent implements OnInit, OnDestroy {
         void this.router.navigate(['/xrm/admin/webcrawl/targets', t.id]);
       },
       error: (e: ApiError) => {
-        this.formError.set(e.message);
+        this.formError.set(this.lang.errorText(e));
         this.starting.set(false);
       },
     });
@@ -95,7 +96,7 @@ export class WebcrawlTargetListComponent implements OnInit, OnDestroy {
         this.pollsLeft = MAX_POLLS;
         this.scheduleNextPoll();
       },
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -103,7 +104,7 @@ export class WebcrawlTargetListComponent implements OnInit, OnDestroy {
     if (!confirm(`Delete the crawl of "${t.url}"? This removes its crawled pages too.`)) return;
     this.svc.deleteTarget(t.id).subscribe({
       next:  () => this.targets.update(ts => ts.filter(x => x.id !== t.id)),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 

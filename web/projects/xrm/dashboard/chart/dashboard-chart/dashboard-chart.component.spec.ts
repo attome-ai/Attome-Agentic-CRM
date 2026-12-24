@@ -1,111 +1,155 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { describe, expect, it, vi } from 'vitest';
-import { ATTOME_CONFIG, provideAttomeI18n } from '@attome/base';
-import { provideXrmI18n } from '@attome/xrm/core/i18n';
-import { xrmEn } from '@attome/xrm/core/i18n-en';
+import { TestBed } from '@angular/core/testing';
+import { describe, expect, it } from 'vitest';
+import { pageProviders } from '../../../testing/page-providers';
 import { ChartBucket, ChartCategory, ChartKind, ChartSeries, DashboardChartComponent } from './dashboard-chart.component';
 
-// Dashboard 10/10 Phase 4.1 (R-28) — the chart primitive: text alternative,
-// keyboard-operable marks, a table view, and no arithmetic of its own.
+const point = (category: string, value: number, part: Partial<ChartBucket> = {}): ChartBucket =>
+  ({ trackKey: category, label: category, value, key: { kind: 'value', value: category }, ...part });
+const named = (...names: string[]): ChartCategory[] => names.map(name => ({ trackKey: name, label: name }));
+const one = (...points: (ChartBucket | null)[]): ChartSeries[] => [{ trackKey: 'total', name: '', color: 'var(--chart-1)', points }];
 
-const categories: ChartCategory[] = [
-  { trackKey: 'open', label: 'open' },
-  { trackKey: 'won', label: 'won' },
-];
-
-function point(category: string, value: number): ChartBucket {
-  return { trackKey: category, label: category, value, key: { kind: 'value', value: category } };
-}
-
-const oneSeries: ChartSeries[] = [{ trackKey: 'total', name: '', color: '#000', points: [point('open', 117), point('won', 4)] }];
-
-function render(kind: ChartKind, options: { interactive?: boolean; series?: ChartSeries[] } = {}): {
-  fixture: ComponentFixture<DashboardChartComponent>;
-  host: HTMLElement;
-  selected: ChartBucket[];
-} {
-  TestBed.configureTestingModule({
-    imports: [DashboardChartComponent],
-    providers: [{ provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } }, provideAttomeI18n(), provideXrmI18n(xrmEn)],
-  });
+/** Without an observer of its size a chart is 320 by 180. */
+function render(kind: ChartKind, inputs: Record<string, unknown> = {}) {
+  TestBed.configureTestingModule({ imports: [DashboardChartComponent], providers: pageProviders({}) });
   const fixture = TestBed.createComponent(DashboardChartComponent);
-  fixture.componentRef.setInput('kind', kind);
-  fixture.componentRef.setInput('title', 'Deals');
-  fixture.componentRef.setInput('categories', categories);
-  fixture.componentRef.setInput('series', options.series ?? oneSeries);
-  fixture.componentRef.setInput('interactive', options.interactive ?? false);
-  const selected: ChartBucket[] = [];
-  fixture.componentInstance.selected.subscribe(b => selected.push(b));
+  const given = { kind, title: 'Deals', categories: named('Open', 'Won'), series: one(point('Open', 117), point('Won', 4)), ...inputs };
+  for (const [name, value] of Object.entries(given)) fixture.componentRef.setInput(name, value);
+  const selected: string[] = [];
+  fixture.componentInstance.selected.subscribe(bucket => selected.push(bucket.label));
   fixture.detectChanges();
-  return { fixture, host: fixture.nativeElement as HTMLElement, selected };
+  const host = fixture.nativeElement as HTMLElement;
+  const texts = (selector: string) => [...host.querySelectorAll(selector)].map(node => node.textContent?.trim().replace(/\u00a0/g, ' '));
+  return { fixture, host, chart: fixture.componentInstance, selected, texts, asTable: () => { host.querySelector<HTMLElement>('[data-as-table]')!.click(); fixture.detectChanges(); } };
 }
 
 describe('DashboardChartComponent', () => {
-  it('a non-interactive chart is one image whose label summarises the data', async () => {
-    const { host, fixture } = render('bar');
+  it('is one picture whose name sums the values up', () => {
+    const { host, texts } = render('bar');
+
     const svg = host.querySelector('svg')!;
     expect(svg.getAttribute('role')).toBe('img');
-    // The summary is an ICU message; its formatter loads lazily.
-    await vi.waitFor(() => expect(fixture.componentInstance.summary()).toContain('2 values'));
-    expect(fixture.componentInstance.summary()).toContain('Deals');
-    // messageformat isolates each parameter with direction marks.
-    expect(fixture.componentInstance.summary().replace(/[\u200e\u200f\u2066-\u2069]/g, '')).toContain('highest open (117)');
-    expect(host.querySelectorAll('rect[role="button"]').length).toBe(0);
-    expect(host.querySelectorAll('rect').length).toBe(2);
+    expect(svg.getAttribute('aria-label')).toBe('dashboard.chart.summary Deals 2 2 Open 117 Won 4');
+    expect(host.querySelectorAll('[role="button"]')).toHaveLength(0);
+    // Few bars carry their values themselves, and their names stand in full.
+    expect(texts('.xch-value')).toEqual(['117', '4']);
+    expect(texts('.xch-axis')).toEqual(['0', '50', '100', '150', 'Open', 'Won']);
   });
 
-  it('an interactive chart exposes each value as a labelled button operable by keyboard', () => {
+  it('lets every value be reached and opened by the keyboard, on more than the mark itself', () => {
     const { host, selected } = render('bar', { interactive: true });
-    expect(host.querySelector('svg')!.getAttribute('role')).toBe('group');
-    const marks = host.querySelectorAll<SVGRectElement>('rect[role="button"]');
-    expect(marks.length).toBe(2);
-    expect(marks[0].getAttribute('tabindex')).toBe('0');
-    expect(marks[0].getAttribute('aria-label')).toBe('open: 117');
-    marks[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
-    marks[0].dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
-    expect(selected.map(b => b.label)).toEqual(['won', 'open']);
+
+    expect(host.querySelector('svg')?.getAttribute('role')).toBe('group');
+    const places = host.querySelectorAll<SVGRectElement>('.xch-hit[role="button"]');
+    expect([...places].map(place => place.getAttribute('aria-label'))).toEqual(['Open: 117', 'Won: 4']);
+    // The smallest bar can be hit as easily as the tallest.
+    expect(places[1].getAttribute('height')).toBe(places[0].getAttribute('height'));
+    places[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    places[0].dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+    expect(selected).toEqual(['Won', 'Open']);
   });
 
-  it('shows a tooltip on focus and draws an axis with category labels', () => {
-    const { host, fixture } = render('line', { interactive: true });
-    host.querySelector<SVGCircleElement>('circle[role="button"]')!.dispatchEvent(new FocusEvent('focus'));
+  it('tells the values where the pointer or the keyboard is', () => {
+    const { fixture, host } = render('line', { interactive: true });
+    expect(host.querySelector('[data-tip]')).toBeNull();
+    host.querySelector('circle.xch-hit')!.dispatchEvent(new FocusEvent('focus'));
     fixture.detectChanges();
-    expect(host.querySelector('.xch-tooltip')?.textContent).toContain('117');
-    const labels = [...host.querySelectorAll('.xch-axis-label')].map(t => t.textContent?.trim());
-    expect(labels).toContain('open');
-    expect(labels).toContain('0');
+
+    expect(host.querySelector('[data-tip]')?.textContent).toContain('Open');
+    expect(host.querySelector('[data-tip] strong')?.textContent).toBe('117');
+    expect(host.querySelector('.xch-cross')).not.toBeNull();
   });
 
-  it('the table alternative lists every value, and its values drill when the chart does', () => {
-    const { host, fixture, selected } = render('donut', { interactive: true });
-    host.querySelector<HTMLButtonElement>('.xch-toggle')!.click();
+  // regression: long names were cut in half or left out.
+  it('gives each bar a row of its own when the names do not fit side by side', () => {
+    const { host, chart, texts, selected } = render('bar', {
+      interactive: true, categories: named('Refrigeration and cooling units', 'Won'), series: one(point('Refrigeration and cooling units', 200), point('Won', 50)),
+    });
+
+    expect(host.querySelector('svg')).toBeNull();
+    expect(texts('.xch-row .xch-name')).toEqual(['Refrigeration and cooling units', 'Won']);
+    expect(chart.rows().map(row => row.percent)).toEqual([100, 25]);
+    host.querySelectorAll<HTMLElement>('.xch-row')[1].click();
+    expect(selected).toEqual(['Won']);
+  });
+
+  it('leaves names of a scale out rather than turning the chart', () => {
+    const months = Array.from({ length: 24 }, (_, at) => ({ trackKey: `${at}`, label: `Month number ${at}`, short: `M${at}`, scale: true }));
+    const { host, texts } = render('bar', { categories: months, series: one(...months.map((month, at) => point(month.label, at))) });
+
+    expect(host.querySelector('.xch-rows')).toBeNull();
+    const shown = texts('.xch-axis').filter(text => text?.startsWith('M'));
+    expect(shown[0]).toBe('M0');
+    expect(shown.length).toBeLessThan(12);
+  });
+
+  it('shows the parts of a whole with their share, and the whole in the middle', () => {
+    const { fixture, host, texts } = render('donut', { categories: [...named('Open', 'Won'), { trackKey: 'rest', label: 'Other', rest: true }], series: one(point('Open', 60), point('Won', 30), point('Other', 10)) });
+
+    expect(texts('.xch-share')).toEqual(['60%', '30%', '10%']);
+    expect(texts('.xch-middle strong')).toEqual(['100']);
+    const slices = [...host.querySelectorAll<SVGPathElement>('.xch-slice')];
+    expect(slices.map(slice => slice.style.fill)).toEqual(['var(--chart-1)', 'var(--chart-2)', 'var(--chart-rest)']);
+
+    slices[1].dispatchEvent(new MouseEvent('mouseenter'));
     fixture.detectChanges();
-    const table = host.querySelector('table')!;
-    expect(table.textContent).toContain('open');
-    expect(table.textContent).toContain('117');
-    table.querySelectorAll<HTMLButtonElement>('button')[1].click();
-    expect(selected.map(b => b.label)).toEqual(['won']);
-    expect(host.querySelector('.xch-toggle')!.getAttribute('aria-pressed')).toBe('true');
+    expect(texts('.xch-middle strong')).toEqual(['30%']);
+    expect(texts('.xch-middle span')).toEqual(['Won']);
   });
 
-  it('a series with no value for a category shows a dash, not a zero', () => {
-    const series: ChartSeries[] = [
-      { trackKey: 'a', name: 'North', color: '#000', points: [point('open', 2), null] },
-      { trackKey: 'b', name: 'South', color: '#111', points: [point('open', 3), point('won', 5)] },
-    ];
-    const { host, fixture } = render('bar', { series });
-    expect(host.querySelectorAll('rect').length).toBe(3);
-    expect(host.querySelector('.xch-legend')?.textContent).toContain('South');
-    fixture.componentInstance.toggleTable();
+  it('writes amounts with their currency, and shares as per cent', () => {
+    const amounts = render('donut', { series: one(point('Open', 1200, { currency: 'SAR' })) });
+    expect(amounts.texts('.xch-amount')).toEqual(['SAR 1,200']);
+
+    TestBed.resetTestingModule();
+    expect(render('bar', { unit: 'percent', series: one(point('Open', 62.5), point('Won', 37.5)) }).texts('.xch-value')).toEqual(['62.5%', '37.5%']);
+  });
+
+  it('writes large numbers short on the axis, and in full at the pointer', () => {
+    const { fixture, chart, texts } = render('bar', { series: one(point('Open', 125_000), point('Won', 50_000)) });
+    expect(texts('.xch-axis').slice(0, 2)).toEqual(['0', '50K']);
+
+    chart.at.set(0);
     fixture.detectChanges();
-    const rows = host.querySelectorAll('tbody tr');
-    expect(rows[1].textContent).toContain('—');
+    expect(texts('[data-tip] strong')).toEqual(['125,000']);
   });
 
-  it('a funnel renders its stages in server order', () => {
-    const { host } = render('funnel');
-    const labels = [...host.querySelectorAll('.xch-funnel-label')].map(l => l.textContent);
-    expect(labels).toEqual(['open', 'won']);
-    expect(host.querySelector('.xch-funnel')!.getAttribute('role')).toBe('img');
+  it('draws the limit with its number', () => {
+    const { host, texts } = render('bar', { threshold: 100 });
+
+    expect(host.querySelector('.xch-limit')).not.toBeNull();
+    expect(texts('.xch-axis')).toContain('dashboard.chart.limit 100');
+  });
+
+  it('gives the same values as a table, where they open too', () => {
+    const { host, texts, asTable, selected } = render('donut', { interactive: true });
+    asTable();
+
+    expect(texts('tbody tr').map(row => row?.replace(/\s+/g, ' '))).toEqual(['Open 117', 'Won 4'].map(row => row.replace(' ', '')));
+    host.querySelectorAll<HTMLElement>('td button')[1].click();
+    expect(selected).toEqual(['Won']);
+    expect(host.querySelector('[data-as-table]')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('has no bar and a dash where a series has no value', () => {
+    const { host, texts, asTable } = render('bar', { series: [
+      { trackKey: 'a', name: 'North', color: 'var(--chart-1)', points: [point('Open', 2), null] },
+      { trackKey: 'b', name: 'South', color: 'var(--chart-2)', points: [point('Open', 3), point('Won', 5)] },
+    ] });
+
+    expect(host.querySelectorAll('.xch-bar')).toHaveLength(3);
+    expect(texts('.xch-legend li')).toEqual(['North', 'South']);
+    asTable();
+    expect(texts('tbody td')).toEqual(['2', '3', '—', '5']);
+  });
+
+  it('shows the steps of a funnel in the order they came', () => {
+    const { host, texts } = render('funnel', { categories: named('Won', 'Open'), series: one(point('Won', 4), point('Open', 117)) });
+
+    expect(texts('.xch-row .xch-name')).toEqual(['Won', 'Open']);
+    expect(host.querySelector('.xch-rows')?.getAttribute('role')).toBe('img');
+  });
+
+  it('says so when a kind needs more numbers than there are', () => {
+    expect(render('scatter').host.textContent).toContain('dashboard.chart.needsMeasures');
   });
 });

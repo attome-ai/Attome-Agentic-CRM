@@ -13802,7 +13802,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Why the file was refused: `incomplete`, `too_large`, `type_not_allowed`,\n`type_mismatch`, `not_an_image` or `blocked` (the virus check)."
           },
           "status": {
             "type": "string"

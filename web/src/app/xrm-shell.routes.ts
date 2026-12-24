@@ -3,6 +3,7 @@ import { CanActivateChildFn, CanActivateFn, Router, Routes } from '@angular/rout
 import { allLayerCatalogsReady, authGuard, layerCatalogsReady, provideLayerCatalog } from '@attome/base';
 import { provideXrmI18n } from '@attome/xrm/core/i18n';
 import { provideXrmEntityFormLoaders } from './attome-metadata-form-loaders';
+import { keepsUnsavedWork } from './unsaved-work.guard';
 import { rendersWithFirstCatalog } from './xrm-shell.load';
 
 /**
@@ -57,309 +58,781 @@ export const xrmShellRoutes: Routes = [
     canActivateChild: [restOfXrmCatalog],
     children: [
       {
-        // Listed BEFORE the empty-path block below: Angular resolves a
-        // route array's children in order and takes the first structural
-        // match, so 'admin' (a literal prefix) must be tried before the
-        // empty-path sibling whose own last child is a bare '**' wildcard —
-        // otherwise the empty-path block matches first (an empty prefix
-        // always matches) and its wildcard child swallows 'admin/**' too
-        // (e.g. '/xrm/admin/sidebar' was resolving as an entity lookup for
-        // a bogus 'admin' logicalname instead of ever reaching here).
-        path: 'admin',
+        // One shell for every signed-in page, so going between the work areas
+        // and Administration keeps the menu and the top bar on screen.
+        path: '',
         loadComponent: () => import('@attome/xrm/shell').then(m => m.ShellComponent),
         children: [
-          { path: '', pathMatch: 'full', redirectTo: 'console' },
           {
-            path: 'entities',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin').then(m => m.EntityManagerComponent),
-          },
-          {
-            // Singular + `?id=`, matching the entity form convention this
-            // screen edits the metadata for (`/xrm/core/systemuser/form?id=…`).
-            // `withComponentInputBinding()` (app.config.ts) binds query params
-            // to component inputs just as it does route params, so
-            // EntityEditorComponent's `id` input is populated either way — the
-            // change here is the URL shape, not the wiring.
-            path: 'entity',
-            // Without an id there is nothing to edit: the list picks one.
-            canActivate: [authGuard, needsId('/xrm/admin/entities')],
-            loadComponent: () => import('@attome/xrm/core/admin').then(m => m.EntityEditorComponent),
-          },
-          {
-            // Every entity's editor URL was `/xrm/admin/entities/:id` until
-            // this rename, and those are in bookmarks and in the browser
-            // history of anyone who used the old Item Manager. A functional
-            // `redirectTo` is the only form that can move a *path* parameter
-            // into a *query* parameter — the string form cannot express that.
-            path: 'entities/:id',
-            redirectTo: ({ params }) =>
-              inject(Router).createUrlTree(['/xrm/admin/entity'], {
-                queryParams: { id: params['id'] },
-              }),
-          },
-          {
-            path: 'queries',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/query').then(m => m.QueryListComponent),
-          },
-          {
-            // A14-T3: before `queries/:id`, which would take `builder` for an id.
-            path: 'queries/builder',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/query').then(m => m.QueryBuilderComponent),
-          },
-          {
-            path: 'queries/:id',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/query').then(m => m.QueryEditorComponent),
-          },
-          {
-            path: 'views',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/query').then(m => m.ViewListComponent),
-          },
-          {
-            path: 'views/:id',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/query').then(m => m.ViewEditorComponent),
-          },
-          {
-            path: 'sidebar',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin').then(m => m.SidebarManagerComponent),
-          },
-          {
-            path: 'settings',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin').then(m => m.SystemSettingsComponent),
-          },
-          {
-            // U10-T3: the admin console, areas, search and setting history.
-            path: 'console',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin').then(m => m.AdminConsoleComponent),
-          },
-          {
-            // AB6-T9: capabilities and each outbound service's breaker.
-            path: 'dependencies',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin').then(m => m.DependenciesComponent),
-          },
-          {
-            // Z3-T10: per-cache numbers and purge.
-            path: 'caches',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin').then(m => m.CachesComponent),
-          },
-          {
-            // AE2-T4: each extension's runs, with their logs.
-            path: 'extensions',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin').then(m => m.ExtensionsComponent),
-          },
-          {
-            // Z1-T14. Their sidebar rows are seeded server-side (sidebar_seed.rs).
-            path: 'secrets',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin').then(m => m.SecretsInventoryComponent),
-          },
-          {
-            // A31-T5: entity settings, data protection and the comparison.
-            path: 'entity-settings',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin').then(m => m.EntitySettingsComponent),
-          },
-          {
-            // M10-T4: every pending timer.
-            path: 'timers',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/entity').then(m => m.PendingTimersComponent),
-          },
-          {
-            path: 'config-starts',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin').then(m => m.ConfigStartsComponent),
-          },
-          {
-            // D-404 / M83 Phase 1.
-            path: 'calendars',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin').then(m => m.CalendarManagerComponent),
-          },
-          {
-            // M45 Phase 2 (D-472).
-            path: 'rules',
-            providers: [provideLayerCatalog(
-              () => import('@attome/xrm/core/admin').then(m => m.businessRulesEn),
-              () => import('@attome/xrm/core/admin').then(m => m.businessRulesAr),
-            )],
-            canActivate: [authGuard, layerCatalogsReady],
-            loadComponent: () => import('@attome/xrm/core/admin').then(m => m.RulesManagerComponent),
-          },
-          {
-            // M17 (Data Migration, D-433) — source -> mapping -> dry run ->
-            // approve -> run -> report, over the existing staged-import
-            // mechanism and this module's migration-project/run admin API.
-            path: 'migration',
-            providers: [provideLayerCatalog(
-              () => import('@attome/xrm/migration').then(m => m.migrationEn),
-              () => import('@attome/xrm/migration').then(m => m.migrationAr),
-            )],
-            canActivate: [authGuard, layerCatalogsReady],
-            loadComponent: () => import('@attome/xrm/migration').then(m => m.MigrationWizardComponent),
-          },
-          {
-            // A24-T3: a migration project's model mapping.
-            path: 'migration/projects/:id/mapping',
-            providers: [provideLayerCatalog(
-              () => import('@attome/xrm/migration').then(m => m.migrationEn),
-              () => import('@attome/xrm/migration').then(m => m.migrationAr),
-            )],
-            canActivate: [authGuard, layerCatalogsReady],
-            loadComponent: () => import('@attome/xrm/migration').then(m => m.MappingComponent),
-          },
-          {
-            // T1-T1 — the Develop start screen.
-            path: 'develop',
-            providers: [provideLayerCatalog(
-              () => import('@attome/xrm/core/admin').then(m => m.dataModelEn),
-              () => import('@attome/xrm/core/admin').then(m => m.dataModelAr),
-            )],
-            canActivate: [authGuard, layerCatalogsReady],
-            loadComponent: () => import('@attome/xrm/core/admin').then(m => m.DevelopStartComponent),
-          },
-          {
-            // AD4-T2 — review and publish a whole draft app.
-            path: 'develop/review/:id',
-            providers: [provideLayerCatalog(
-              () => import('@attome/xrm/core/admin').then(m => m.dataModelEn),
-              () => import('@attome/xrm/core/admin').then(m => m.dataModelAr),
-            )],
-            canActivate: [authGuard, layerCatalogsReady],
-            loadComponent: () => import('@attome/xrm/core/admin').then(m => m.AppReviewComponent),
-          },
-          {
-            // A1-T14 — the data model as a diagram.
-            path: 'data-model',
-            providers: [provideLayerCatalog(
-              () => import('@attome/xrm/core/admin').then(m => m.dataModelEn),
-              () => import('@attome/xrm/core/admin').then(m => m.dataModelAr),
-            )],
-            canActivate: [authGuard, layerCatalogsReady],
-            loadComponent: () => import('@attome/xrm/core/admin').then(m => m.DataModelDiagramComponent),
-          },
-          {
-            // D-432 / M13 — the duplicate-candidate steward queue.
-            path: 'duplicates',
-            providers: [provideLayerCatalog(
-              () => import('@attome/xrm/core/admin').then(m => m.duplicatesManagerEn),
-              () => import('@attome/xrm/core/admin').then(m => m.duplicatesManagerAr),
-            )],
-            canActivate: [authGuard, layerCatalogsReady],
-            loadComponent: () => import('@attome/xrm/core/admin').then(m => m.DuplicatesManagerComponent),
-          },
-          // Basic Units U19 — governance screens over existing admin-only
-          // routes (M14 data quality, M18 data catalog, M89 change feed),
-          // and U8's state-model editor (M07). Their own entry point, so the
-          // `core/admin` chunk every other admin page loads does not grow.
-          {
-            path: 'data/quality',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.DataQualityComponent),
-          },
-          {
-            path: 'data/catalog',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.DataCatalogComponent),
-          },
-          {
-            path: 'changes',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.ChangeFeedComponent),
-          },
-          {
-            path: 'state-models',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.StateModelsManagerComponent),
-          },
-          {
-            // A21-T3 — the apps, and the app designer on the shared canvas (`new` starts one).
-            path: 'apps',
-            providers: [provideLayerCatalog(
-              () => import('@attome/xrm/core/admin/app-designer').then(m => m.appDesignerEn),
-              () => import('@attome/xrm/core/admin/app-designer').then(m => m.appDesignerAr),
-            )],
-            canActivate: [authGuard, layerCatalogsReady],
-            loadComponent: () => import('@attome/xrm/core/admin/app-designer').then(m => m.AppListComponent),
-          },
-          {
-            path: 'apps/:id/design',
-            providers: [provideLayerCatalog(
-              () => import('@attome/xrm/core/admin/app-designer').then(m => m.appDesignerEn),
-              () => import('@attome/xrm/core/admin/app-designer').then(m => m.appDesignerAr),
-            )],
-            canActivate: [authGuard, layerCatalogsReady],
-            loadComponent: () => import('@attome/xrm/core/admin/app-designer').then(m => m.AppDesignerComponent),
-          },
-          {
-            // A12-T3 — the form designer on the shared canvas.
-            path: 'forms/:id/design',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/form-designer').then(m => m.FormDesignerComponent),
-          },
-          {
-            // T2-T3 — the page designer on the shared canvas.
-            path: 'pages/:id/design',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/page-designer').then(m => m.PageDesignerComponent),
-          },
-          {
-            // L5-T7 — the lineage canvas (`?node=<key>` deep-links a walk).
-            path: 'lineage',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.LineageComponent),
-          },
-          {
-            // L3-T7 — the domain tree, its roles and its policy register.
-            path: 'governance-domains',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.GovernanceDomainsComponent),
-          },
-          {
-            // L3-T7 — the steward's inbox (works at phone width).
-            path: 'governance-inbox',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.StewardInboxComponent),
-          },
-          {
-            // L3-T7 — accountability coverage and domain scorecards.
-            path: 'governance-coverage',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.GovernanceCoverageComponent),
-          },
-          {
-            // L1-T9 — master data: the cross-reference search and the held queue.
-            path: 'master-data',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.MasterDataPageComponent),
-          },
-          {
-            // Solution 7 Phase 2 (D-788, design §10) — the release report.
-            // `:id` is bound to the detail page's `id` input
-            // (`withComponentInputBinding()`); the post-apply notification
-            // links to `/admin/release-reports/{id}`, which app.routes.ts
-            // redirects here. The sidebar is seeded server-side, so it has
-            // no entry from this file.
-            path: 'release-reports',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/release-reports').then(m => m.ReleaseReportListComponent),
-          },
-          {
-            // Y8-T12 — the published metadata versions and the rollback.
-            path: 'metadata-versions',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/metadata-versions').then(m => m.MetadataVersionsComponent),
+            // Ahead of the entity wildcard at the end of this list, which would
+            // otherwise read `admin/...` as a record type.
+            path: 'admin',
+            children: [
+              { path: '', pathMatch: 'full', redirectTo: 'console' },
+              {
+                path: 'entities',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin').then(m => m.EntityManagerComponent),
+              },
+              {
+                // Singular + `?id=`, matching the entity form convention this
+                // screen edits the metadata for (`/xrm/entity/user_account/form?id=…`).
+                // `withComponentInputBinding()` (app.config.ts) binds query params
+                // to component inputs just as it does route params, so
+                // EntityEditorComponent's `id` input is populated either way — the
+                // change here is the URL shape, not the wiring.
+                path: 'entity',
+                // Without an id there is nothing to edit: the list picks one.
+                canActivate: [authGuard, needsId('/xrm/admin/entities')],
+                loadComponent: () => import('@attome/xrm/core/admin').then(m => m.EntityEditorComponent),
+              },
+              {
+                // Every entity's editor URL was `/xrm/admin/entities/:id` until
+                // this rename, and those are in bookmarks and in the browser
+                // history of anyone who used the old Item Manager. A functional
+                // `redirectTo` is the only form that can move a *path* parameter
+                // into a *query* parameter — the string form cannot express that.
+                path: 'entities/:id',
+                redirectTo: ({ params }) =>
+                  inject(Router).createUrlTree(['/xrm/admin/entity'], {
+                    queryParams: { id: params['id'] },
+                  }),
+              },
+              {
+                path: 'queries',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/query').then(m => m.QueryListComponent),
+              },
+              {
+                // A14-T3: before `queries/:id`, which would take `builder` for an id.
+                path: 'queries/builder',
+                canActivate: [authGuard],
+                canDeactivate: [keepsUnsavedWork],
+                loadComponent: () => import('@attome/xrm/core/query').then(m => m.QueryBuilderComponent),
+              },
+              {
+                path: 'queries/:id',
+                canActivate: [authGuard],
+                canDeactivate: [keepsUnsavedWork],
+                loadComponent: () => import('@attome/xrm/core/query').then(m => m.QueryEditorComponent),
+              },
+              {
+                path: 'views',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/query').then(m => m.ViewListComponent),
+              },
+              {
+                path: 'views/:id',
+                canActivate: [authGuard],
+                canDeactivate: [keepsUnsavedWork],
+                loadComponent: () => import('@attome/xrm/core/query').then(m => m.ViewEditorComponent),
+              },
+              {
+                path: 'sidebar',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin').then(m => m.SidebarManagerComponent),
+              },
+              {
+                path: 'settings',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin').then(m => m.SystemSettingsComponent),
+              },
+              {
+                // U10-T3: the admin console, areas, search and setting history.
+                path: 'console',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin').then(m => m.AdminConsoleComponent),
+              },
+              {
+                // AB6-T9: capabilities and each outbound service's breaker.
+                path: 'dependencies',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin').then(m => m.DependenciesComponent),
+              },
+              {
+                // Z3-T10: per-cache numbers and purge.
+                path: 'caches',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin').then(m => m.CachesComponent),
+              },
+              {
+                // AE2-T4: each extension's runs, with their logs.
+                path: 'extensions',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin').then(m => m.ExtensionsComponent),
+              },
+              {
+                // Z1-T14. Their sidebar rows are seeded server-side (sidebar_seed.rs).
+                path: 'secrets',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin').then(m => m.SecretsInventoryComponent),
+              },
+              {
+                // A31-T5: entity settings, data protection and the comparison.
+                path: 'entity-settings',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin').then(m => m.EntitySettingsComponent),
+              },
+              {
+                // M10-T4: every pending timer.
+                path: 'timers',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/entity').then(m => m.PendingTimersPageComponent),
+              },
+              {
+                path: 'config-starts',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin').then(m => m.ConfigStartsComponent),
+              },
+              {
+                // D-404 / M83 Phase 1.
+                path: 'calendars',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin').then(m => m.CalendarManagerComponent),
+              },
+              {
+                // M45 Phase 2 (D-472).
+                path: 'rules',
+                providers: [provideLayerCatalog(
+                  () => import('@attome/xrm/core/admin').then(m => m.businessRulesEn),
+                  () => import('@attome/xrm/core/admin').then(m => m.businessRulesAr),
+                )],
+                canActivate: [authGuard, layerCatalogsReady],
+                canDeactivate: [keepsUnsavedWork],
+                runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+                loadComponent: () => import('@attome/xrm/core/admin').then(m => m.RulesManagerComponent),
+              },
+              {
+                // M17 (Data Migration, D-433) — source -> mapping -> dry run ->
+                // approve -> run -> report, over the existing staged-import
+                // mechanism and this module's migration-project/run admin API.
+                path: 'migration',
+                providers: [provideLayerCatalog(
+                  () => import('@attome/xrm/migration').then(m => m.migrationEn),
+                  () => import('@attome/xrm/migration').then(m => m.migrationAr),
+                )],
+                canActivate: [authGuard, layerCatalogsReady],
+                loadComponent: () => import('@attome/xrm/migration').then(m => m.MigrationWizardComponent),
+              },
+              {
+                // A24-T3: a migration project's model mapping.
+                path: 'migration/projects/:id/mapping',
+                providers: [provideLayerCatalog(
+                  () => import('@attome/xrm/migration').then(m => m.migrationEn),
+                  () => import('@attome/xrm/migration').then(m => m.migrationAr),
+                )],
+                canActivate: [authGuard, layerCatalogsReady],
+                loadComponent: () => import('@attome/xrm/migration').then(m => m.MappingComponent),
+              },
+              {
+                // T1-T1 — the Develop start screen.
+                path: 'develop',
+                providers: [provideLayerCatalog(
+                  () => import('@attome/xrm/core/admin').then(m => m.dataModelEn),
+                  () => import('@attome/xrm/core/admin').then(m => m.dataModelAr),
+                )],
+                canActivate: [authGuard, layerCatalogsReady],
+                loadComponent: () => import('@attome/xrm/core/admin').then(m => m.DevelopStartComponent),
+              },
+              {
+                // AD4-T2 — review and publish a whole draft app.
+                path: 'develop/review/:id',
+                providers: [provideLayerCatalog(
+                  () => import('@attome/xrm/core/admin').then(m => m.dataModelEn),
+                  () => import('@attome/xrm/core/admin').then(m => m.dataModelAr),
+                )],
+                canActivate: [authGuard, layerCatalogsReady],
+                loadComponent: () => import('@attome/xrm/core/admin').then(m => m.AppReviewComponent),
+              },
+              {
+                // A1-T14 — the data model as a diagram.
+                path: 'data-model',
+                providers: [provideLayerCatalog(
+                  () => import('@attome/xrm/core/admin').then(m => m.dataModelEn),
+                  () => import('@attome/xrm/core/admin').then(m => m.dataModelAr),
+                )],
+                canActivate: [authGuard, layerCatalogsReady],
+                loadComponent: () => import('@attome/xrm/core/admin').then(m => m.DataModelDiagramComponent),
+              },
+              {
+                // D-432 / M13 — the duplicate-candidate steward queue.
+                path: 'duplicates',
+                providers: [provideLayerCatalog(
+                  () => import('@attome/xrm/core/admin').then(m => m.duplicatesManagerEn),
+                  () => import('@attome/xrm/core/admin').then(m => m.duplicatesManagerAr),
+                )],
+                canActivate: [authGuard, layerCatalogsReady],
+                loadComponent: () => import('@attome/xrm/core/admin').then(m => m.DuplicatesManagerComponent),
+              },
+              // Basic Units U19 — governance screens over existing admin-only
+              // routes (M14 data quality, M18 data catalog, M89 change feed),
+              // and U8's state-model editor (M07). Their own entry point, so the
+              // `core/admin` chunk every other admin page loads does not grow.
+              {
+                path: 'data/quality',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.DataQualityComponent),
+              },
+              {
+                path: 'data/catalog',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.DataCatalogComponent),
+              },
+              {
+                path: 'changes',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.ChangeFeedComponent),
+              },
+              {
+                path: 'state-models',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.StateModelsManagerComponent),
+              },
+              {
+                // A21-T3 — the apps, and the app designer on the shared canvas (`new` starts one).
+                path: 'apps',
+                providers: [provideLayerCatalog(
+                  () => import('@attome/xrm/core/admin/app-designer').then(m => m.appDesignerEn),
+                  () => import('@attome/xrm/core/admin/app-designer').then(m => m.appDesignerAr),
+                )],
+                canActivate: [authGuard, layerCatalogsReady],
+                loadComponent: () => import('@attome/xrm/core/admin/app-designer').then(m => m.AppListComponent),
+              },
+              {
+                path: 'apps/:id/design',
+                providers: [provideLayerCatalog(
+                  () => import('@attome/xrm/core/admin/app-designer').then(m => m.appDesignerEn),
+                  () => import('@attome/xrm/core/admin/app-designer').then(m => m.appDesignerAr),
+                )],
+                canActivate: [authGuard, layerCatalogsReady],
+                canDeactivate: [keepsUnsavedWork],
+                loadComponent: () => import('@attome/xrm/core/admin/app-designer').then(m => m.AppDesignerComponent),
+              },
+              {
+                path: 'forms',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/form-designer').then(m => m.FormListComponent),
+              },
+              {
+                // A12-T3 — the form designer (`new?entity=<id>` starts one).
+                path: 'forms/:id/design',
+                canActivate: [authGuard],
+                canDeactivate: [keepsUnsavedWork],
+                loadComponent: () => import('@attome/xrm/core/form-designer').then(m => m.FormDesignerComponent),
+              },
+              {
+                path: 'pages',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/page-designer').then(m => m.PageListComponent),
+              },
+              {
+                // T2-T3 — the page designer (`new` starts one, `?use=custom|record|portal`).
+                path: 'pages/:id/design',
+                canActivate: [authGuard],
+                canDeactivate: [keepsUnsavedWork],
+                loadComponent: () => import('@attome/xrm/core/page-designer').then(m => m.PageDesignerComponent),
+              },
+              {
+                // L5-T7 — the lineage canvas (`?node=<key>` deep-links a walk).
+                path: 'lineage',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.LineageComponent),
+              },
+              {
+                // L3-T7 — the domain tree, its roles and its policy register.
+                path: 'governance-domains',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.GovernanceDomainsComponent),
+              },
+              {
+                // L3-T7 — the steward's inbox (works at phone width).
+                path: 'governance-inbox',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.StewardInboxComponent),
+              },
+              {
+                // L3-T7 — accountability coverage and domain scorecards.
+                path: 'governance-coverage',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.GovernanceCoverageComponent),
+              },
+              {
+                // L1-T9 — master data: the cross-reference search and the held queue.
+                path: 'master-data',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.MasterDataPageComponent),
+              },
+              {
+                // Solution 7 Phase 2 (D-788, design §10) — the release report.
+                // `:id` is bound to the detail page's `id` input
+                // (`withComponentInputBinding()`); the post-apply notification
+                // links to `/admin/release-reports/{id}`, which app.routes.ts
+                // redirects here. The sidebar is seeded server-side, so it has
+                // no entry from this file.
+                path: 'release-reports',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/release-reports').then(m => m.ReleaseReportListComponent),
+              },
+              {
+                // Y8-T12 — the published metadata versions and the rollback.
+                path: 'metadata-versions',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/metadata-versions').then(m => m.MetadataVersionsComponent),
+              },
+              {
+                // A22-T5 — promotion history, approvals waiting, and a plan of
+                // uploaded changesets against this deployment.
+                path: 'environments',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/environments').then(m => m.EnvironmentsComponent),
+              },
+              {
+                // S10-T1 — API usage per key and route, and per-key quotas.
+                path: 'api-usage',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/api-usage').then(m => m.ApiUsageComponent),
+              },
+              {
+                path: 'release-reports/:id',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/release-reports').then(m => m.ReleaseReportDetailComponent),
+              },
+              {
+                // The search lab (`/xrm/search/lab`). Under `search/` rather than
+                // `admin/` on purpose: it runs as the logged-in caller against live
+                // data and shows exactly what that caller can see, so it is a
+                // diagnostic for whoever is using search — not an admin surface
+                // with elevated reach. It has none.
+                path: 'search/lab',
+                providers: [provideLayerCatalog(
+                  () => import('@attome/xrm/search').then(m => m.searchLabEn),
+                  () => import('@attome/xrm/search').then(m => m.searchLabAr),
+                )],
+                canActivate: [authGuard, layerCatalogsReady],
+                loadComponent: () => import('@attome/xrm/search').then(m => m.SearchLabComponent),
+              },
+              {
+                // A25-T11: the search page, grouped results with facets, asking in
+                // words and saved searches, as the logged-in caller.
+                path: 'search',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/search').then(m => m.SearchPageComponent),
+              },
+              {
+                // D-489 — the authors' knowledge-gap queue. An admin surface
+                // (routes are `Authorized<Admin>` on the backend), so it sits in
+                // this `/xrm/admin/...` group rather than beside the search lab.
+                path: 'knowledge/gaps',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/search').then(m => m.GapQueueComponent),
+              },
+              {
+                // A25-T11: search administration (attribute modes, synonyms, stop
+                // words, pins, size and quality). The routes are administrators'.
+                path: 'search/settings',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/search').then(m => m.SearchSettingsComponent),
+              },
+              {
+                // Chatbot plan C8 — per-collection knowledge coverage. Admin-only
+                // on the backend (`Authorized<Admin>`), beside the gap queue.
+                path: 'knowledge/coverage',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/search').then(m => m.KnowledgeCoverageComponent),
+              },
+              {
+                // Chatbot plan C8 — the draft review queue. No route of its own:
+                // it reads and writes `knowledge_data_item` through the generic
+                // entity API, so the entity's own permissions decide.
+                path: 'knowledge/drafts',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/search').then(m => m.DraftQueueComponent),
+              },
+              {
+                path: 'security/field-profiles',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/security').then(m => m.FieldSecurityProfilesComponent),
+              },
+              {
+                path: 'security',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/security').then(m => m.SecurityAdminOverviewComponent),
+              },
+              {
+                path: 'security/role-entity-access',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/security').then(m => m.RoleEntityAccessComponent),
+              },
+              {
+                // Q10-T12: permission sets, conflict rules and role templates.
+                path: 'security/permission-sets',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/security/access-admin').then(m => m.PermissionSetsComponent),
+              },
+              {
+                path: 'security/role-conflicts',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/security/access-admin').then(m => m.RoleConflictsComponent),
+              },
+              {
+                path: 'security/role-templates',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/security/access-admin').then(m => m.RoleTemplatesComponent),
+              },
+              {
+                // Q5-T10: who has which second factor.
+                path: 'security/mfa-coverage',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/security').then(m => m.MfaCoverageComponent),
+              },
+              {
+                // Q8-T9: live sessions per person or role, and ending them.
+                path: 'security/sessions',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/security').then(m => m.SessionsAdminComponent),
+              },
+              {
+                // Q1-T14: sign-in providers added on screen.
+                path: 'security/oidc-providers',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/security').then(m => m.OidcProvidersComponent),
+              },
+              {
+                path: 'security/oidc-providers/:id',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/security').then(m => m.OidcProviderFormComponent),
+              },
+              {
+                path: 'security/users/list',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/security').then(m => m.UsersListComponent),
+              },
+              {
+                path: 'security/users',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/security').then(m => m.UserAccessComponent),
+              },
+              {
+                path: 'security/organizations',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/security').then(m => m.OrganizationsListComponent),
+              },
+              {
+                // Q11-T1: access review campaigns and decisions.
+                path: 'security/access-reviews',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/security').then(m => m.AccessReviewsComponent),
+              },
+              {
+                path: 'security/record-shares',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/security').then(m => m.RecordSharesComponent),
+              },
+              {
+                // Web portal administration (web portal plan Phase 13 step 6,
+                // G-8/G-14): portals, users, roles and grants, erasure, export.
+                path: 'portals',
+                providers: [provideLayerCatalog(
+                  () => import('@attome/xrm/portal').then(m => m.portalAdminEn),
+                  () => import('@attome/xrm/portal').then(m => m.portalAdminAr),
+                )],
+                canActivate: [authGuard, layerCatalogsReady],
+                loadComponent: () => import('@attome/xrm/portal').then(m => m.PortalAdminComponent),
+              },
+              {
+                path: 's2s/clients',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/s2s').then(m => m.S2sClientListComponent),
+              },
+              {
+                path: 's2s/clients/:id',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/s2s').then(m => m.S2sClientEditorComponent),
+              },
+              {
+                // M19 gap list — the dedicated audit search surface
+                // (`GET /api/v1/admin/audit/search`/`/export`), same
+                // "own standalone admin page, not a per-entity list override"
+                // shape as s2s/clients above.
+                path: 'audit/search',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/audit').then(m => m.AuditSearchComponent),
+              },
+              {
+                // Workflows are browsed through the generic entity list now
+                // (workflow_definition is a registered entity — see
+                // `attome_workflow::seed`), so the old bespoke admin list is gone.
+                // Kept as a redirect rather than deleted outright: the sidebar
+                // seed's previous URL, bookmarks, and the definition editor's
+                // breadcrumb all pointed here.
+                path: 'workflow/definitions',
+                pathMatch: 'full',
+                redirectTo: '/xrm/entity/workflow_definition/list',
+              },
+              {
+                path: 'workflow/definitions/new',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/workflow').then(m => m.WorkflowCreatePageComponent),
+              },
+              {
+                path: 'workflow/templates',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/workflow').then(m => m.WorkflowTemplateGalleryComponent),
+              },
+              {
+                path: 'workflow/definitions/:definitionId/versions/:versionId/design',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/workflow').then(m => m.WorkflowDesignerComponent),
+              },
+              {
+                path: 'workflow/definitions/:definitionId/versions/:versionId',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/workflow').then(m => m.WorkflowGraphEditorComponent),
+              },
+              {
+                path: 'workflow/instances',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/workflow').then(m => m.WorkflowInstanceListComponent),
+              },
+              {
+                path: 'workflow/instances/:id/graph',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/workflow').then(m => m.WorkflowRunViewComponent),
+              },
+              {
+                path: 'workflow/instances/:id',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/workflow').then(m => m.WorkflowInstanceDetailComponent),
+              },
+              {
+                // D-365 — Web Crawling for Knowledge Base.
+                path: 'webcrawl/targets',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/webcrawl').then(m => m.WebcrawlTargetListComponent),
+              },
+              {
+                // No `:id` — auto-selects the most-recently-crawled target
+                // (see WebcrawlPageListComponent), reached from the "Website"
+                // sidebar link.
+                path: 'webcrawl/website',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/webcrawl').then(m => m.WebcrawlPageListComponent),
+              },
+              {
+                path: 'webcrawl/targets/:id',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/webcrawl').then(m => m.WebcrawlPageListComponent),
+              },
+              {
+                // Content Management (D-NNN) — page-builder CMS.
+                path: 'content/pages',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/content').then(m => m.ContentPageListComponent),
+              },
+              {
+                path: 'content/pages/:id',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/content').then(m => m.ContentPageEditorComponent),
+              },
+              {
+                // E13-T12: search topics and robots.txt.
+                path: 'content/seo',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/content').then(m => m.SeoTopicsPageComponent),
+              },
+              {
+                // D-778: Module Management. The `license/` URL is kept because
+                // sidebar items and bookmarks point at it; licence upload and
+                // usage pages are gone.
+                path: 'license/modules',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.ModuleManagementComponent),
+              },
+              {
+                // B13-T9: the deployment's brand theme.
+                path: 'branding',
+                canActivate: [authGuard],
+                canDeactivate: [keepsUnsavedWork],
+                loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.BrandingComponent),
+              },
+              {
+                // A20-T3: every label's translation and status, by language.
+                path: 'translations',
+                canActivate: [authGuard],
+                canDeactivate: [keepsUnsavedWork],
+                loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.LabelWorkbenchComponent),
+              },
+              {
+                // AA13-T11: service levels and the deployment's own targets.
+                path: 'slo',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.SloComponent),
+              },
+              {
+                // AA9-T8: every limit, its recent use, and raising a runtime one.
+                path: 'limits',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.LimitsComponent),
+              },
+              {
+                // X12-T3: the first-run wizard: country, language and calendar.
+                path: 'first-run',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.FirstRunComponent),
+              },
+              {
+                // Q20-T5: temporary rate-limit bans, and lifting one.
+                path: 'rate-limit-bans',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.RateLimitBansComponent),
+              },
+              {
+                // Y7-T6: change-feed consumers and how far behind each is.
+                path: 'events-monitor',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.EventsMonitorComponent),
+              },
+              {
+                // A26-T5: derived entities — define, preview, resume.
+                path: 'derived-entities',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/derived-entities').then(m => m.DerivedEntitiesComponent),
+              },
+              {
+                // Z15-T15: customer tests — write, run and read results.
+                path: 'customer-tests',
+                canActivate: [authGuard],
+                canDeactivate: [keepsUnsavedWork],
+                runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+                loadComponent: () => import('@attome/xrm/core/admin/customer-tests').then(m => m.CustomerTestListComponent),
+              },
+              {
+                // Y11-T15: where an item's settings come from, and resetting a customisation.
+                path: 'metadata-layers',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/metadata-layers').then(m => m.LayerStackComponent),
+              },
+              {
+                // Y11-T15: upgrade conflicts, resolved by the builder.
+                path: 'metadata-conflicts',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/metadata-layers').then(m => m.MetadataConflictsComponent),
+              },
+              {
+                // A30-T3: this deployment's environment variable values.
+                path: 'env-variables',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.EnvVariablesComponent),
+              },
+              {
+                // U4-T4: nodes by health and a page of charts per area.
+                path: 'ops',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.OpsOverviewComponent),
+              },
+              {
+                // U4-T4: the built-in metrics store, drawn over time.
+                path: 'ops/metrics',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.OpsMetricsComponent),
+              },
+              {
+                // AA1-T7: per-route latency on this node.
+                path: 'license/latency',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.LatencyComponent),
+              },
+              {
+                // U11-T1: modules on, users and the contract reference.
+                path: 'license/usage',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.UsageComponent),
+              },
+              {
+                // M95/D-430 — Feature Flags, alongside Module Management.
+                path: 'license/features',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.FeatureFlagsAdminComponent),
+              },
+              {
+                path: 'profiler',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/profiler').then(m => m.ProfilerComponent),
+              },
+              {
+                path: 'jobs/failed',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/jobs').then(m => m.FailedJobsComponent),
+              },
+              {
+                // J5-T3: WhatsApp numbers and their templates.
+                path: 'whatsapp',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/integration').then(m => m.WhatsAppSetupComponent),
+              },
+              {
+                path: 'webhooks',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/integration').then(m => m.WebhookSubscriptionsComponent),
+              },
+              {
+                // M12-T3: every schedule in one place.
+                path: 'jobs/schedules',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/jobs').then(m => m.SchedulesComponent),
+              },
+              {
+                // AA10-T8: every long-running operation, with its controls.
+                path: 'jobs/operations',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/jobs').then(m => m.OperationsComponent),
+              },
+              {
+                path: 'jobs/dead-letters',
+                canActivate: [authGuard],
+                loadComponent: () => import('@attome/xrm/core/jobs').then(m => m.DeadLetterInboxComponent),
+              },
+              {
+                path: 'approvals',
+                canActivate: [authGuard],
+                loadComponent: () =>
+                  import('@attome/xrm/core/approvals').then(m => m.ApprovalQueueListComponent),
+              },
+              {
+                // D-421 / M10 (Approval & Governance)
+                path: 'approvals/policies',
+                canActivate: [authGuard],
+                loadComponent: () =>
+                  import('@attome/xrm/core/approvals').then(m => m.ApprovalPolicyListComponent),
+              },
+              {
+                path: 'data-protection/dsr',
+                canActivate: [authGuard],
+                loadComponent: () =>
+                  import('@attome/xrm/core/data-protection').then(m => m.DsrRequestListComponent),
+              },
+              {
+                path: 'data-protection/legal-holds',
+                canActivate: [authGuard],
+                loadComponent: () =>
+                  import('@attome/xrm/core/data-protection').then(m => m.LegalHoldListComponent),
+              },
+              {
+                // M15 (Data Governance, D-413) — the accountability register.
+                path: 'data-protection/domains',
+                canActivate: [authGuard],
+                loadComponent: () =>
+                  import('@attome/xrm/core/data-protection').then(m => m.DomainListComponent),
+              },
+              {
+                // `:id` is bound to `DomainReportComponent`'s `id` input via
+                // `withComponentInputBinding()` (app.config.ts).
+                path: 'data-protection/domains/:id',
+                canActivate: [authGuard],
+                loadComponent: () =>
+                  import('@attome/xrm/core/data-protection').then(m => m.DomainReportComponent),
+              },
+            ],
           },
           {
             // D22-T12 — a call: player, transcript, highlights, coaching.
@@ -375,287 +848,20 @@ export const xrmShellRoutes: Routes = [
             loadComponent: () => import('@attome/xrm/ledger/revrec').then(m => m.RevrecChangePreviewComponent),
           },
           {
-            // A22-T5 — promotion history, approvals waiting, and a plan of
-            // uploaded changesets against this deployment.
-            path: 'environments',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/environments').then(m => m.EnvironmentsComponent),
-          },
-          {
-            // S10-T1 — API usage per key and route, and per-key quotas.
-            path: 'api-usage',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/api-usage').then(m => m.ApiUsageComponent),
-          },
-          {
-            path: 'release-reports/:id',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/release-reports').then(m => m.ReleaseReportDetailComponent),
-          },
-          {
-            // The search lab (`/xrm/search/lab`). Under `search/` rather than
-            // `admin/` on purpose: it runs as the logged-in caller against live
-            // data and shows exactly what that caller can see, so it is a
-            // diagnostic for whoever is using search — not an admin surface
-            // with elevated reach. It has none.
-            path: 'search/lab',
-            providers: [provideLayerCatalog(
-              () => import('@attome/xrm/search').then(m => m.searchLabEn),
-              () => import('@attome/xrm/search').then(m => m.searchLabAr),
-            )],
-            canActivate: [authGuard, layerCatalogsReady],
-            loadComponent: () => import('@attome/xrm/search').then(m => m.SearchLabComponent),
-          },
-          {
-            // A25-T11: the search page, grouped results with facets, asking in
-            // words and saved searches, as the logged-in caller.
-            path: 'search',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/search').then(m => m.SearchPageComponent),
-          },
-          {
-            // D-489 — the authors' knowledge-gap queue. An admin surface
-            // (routes are `Authorized<Admin>` on the backend), so it sits in
-            // this `/xrm/admin/...` group rather than beside the search lab.
-            path: 'knowledge/gaps',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/search').then(m => m.GapQueueComponent),
-          },
-          {
-            // A25-T11: search administration (attribute modes, synonyms, stop
-            // words, pins, size and quality). The routes are administrators'.
-            path: 'search/settings',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/search').then(m => m.SearchSettingsComponent),
-          },
-          {
-            // Chatbot plan C8 — per-collection knowledge coverage. Admin-only
-            // on the backend (`Authorized<Admin>`), beside the gap queue.
-            path: 'knowledge/coverage',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/search').then(m => m.KnowledgeCoverageComponent),
-          },
-          {
-            // Chatbot plan C8 — the draft review queue. No route of its own:
-            // it reads and writes `knowledge_data_item` through the generic
-            // entity API, so the entity's own permissions decide.
-            path: 'knowledge/drafts',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/search').then(m => m.DraftQueueComponent),
-          },
-          {
-            path: 'security/whoami',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/access').then(m => m.MyAccessComponent),
-          },
-          {
-            path: 'security/mfa',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/access').then(m => m.MfaSettingsComponent),
-          },
-          {
-            path: 'security/field-profiles',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/security').then(m => m.FieldSecurityProfilesComponent),
-          },
-          {
-            path: 'security',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/security').then(m => m.SecurityAdminOverviewComponent),
-          },
-          {
-            path: 'security/role-entity-access',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/security').then(m => m.RoleEntityAccessComponent),
-          },
-          {
-            // Q10-T12: permission sets, conflict rules and role templates.
-            path: 'security/permission-sets',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/security/access-admin').then(m => m.PermissionSetsComponent),
-          },
-          {
-            path: 'security/role-conflicts',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/security/access-admin').then(m => m.RoleConflictsComponent),
-          },
-          {
-            path: 'security/role-templates',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/security/access-admin').then(m => m.RoleTemplatesComponent),
-          },
-          {
-            // Q5-T10: who has which second factor.
-            path: 'security/mfa-coverage',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/security').then(m => m.MfaCoverageComponent),
-          },
-          {
-            // Q8-T9: live sessions per person or role, and ending them.
-            path: 'security/sessions',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/security').then(m => m.SessionsAdminComponent),
-          },
-          {
-            // Q1-T14: sign-in providers added on screen.
-            path: 'security/oidc-providers',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/security').then(m => m.OidcProvidersComponent),
-          },
-          {
-            path: 'security/oidc-providers/:id',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/security').then(m => m.OidcProviderFormComponent),
-          },
-          {
-            path: 'security/users/list',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/security').then(m => m.UsersListComponent),
-          },
-          {
-            path: 'security/users',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/security').then(m => m.UserAccessComponent),
-          },
-          {
-            path: 'security/organizations',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/security').then(m => m.OrganizationsListComponent),
-          },
-          {
-            // Q11-T1: access review campaigns and decisions.
-            path: 'security/access-reviews',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/security').then(m => m.AccessReviewsComponent),
-          },
-          {
-            path: 'security/record-shares',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/security').then(m => m.RecordSharesComponent),
-          },
-          {
-            // Web portal administration (web portal plan Phase 13 step 6,
-            // G-8/G-14): portals, users, roles and grants, erasure, export.
-            path: 'portals',
-            providers: [provideLayerCatalog(
-              () => import('@attome/xrm/portal').then(m => m.portalAdminEn),
-              () => import('@attome/xrm/portal').then(m => m.portalAdminAr),
-            )],
-            canActivate: [authGuard, layerCatalogsReady],
-            loadComponent: () => import('@attome/xrm/portal').then(m => m.PortalAdminComponent),
-          },
-          {
-            path: 's2s/clients',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/s2s').then(m => m.S2sClientListComponent),
-          },
-          {
-            path: 's2s/clients/:id',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/s2s').then(m => m.S2sClientEditorComponent),
-          },
-          {
-            // M19 gap list — the dedicated audit search surface
-            // (`GET /api/v1/admin/audit/search`/`/export`), same
-            // "own standalone admin page, not a per-entity list override"
-            // shape as s2s/clients above.
-            path: 'audit/search',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/audit').then(m => m.AuditSearchComponent),
-          },
-          {
-            // Workflows are browsed through the generic entity list now
-            // (workflow_definition is a registered entity — see
-            // `attome_workflow::seed`), so the old bespoke admin list is gone.
-            // Kept as a redirect rather than deleted outright: the sidebar
-            // seed's previous URL, bookmarks, and the definition editor's
-            // breadcrumb all pointed here.
-            path: 'workflow/definitions',
-            pathMatch: 'full',
-            redirectTo: '/xrm/workflow/definition/list',
-          },
-          {
-            path: 'workflow/definitions/new',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/workflow').then(m => m.WorkflowCreatePageComponent),
-          },
-          {
-            path: 'workflow/templates',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/workflow').then(m => m.WorkflowTemplateGalleryComponent),
-          },
-          {
-            path: 'workflow/definitions/:definitionId/versions/:versionId/design',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/workflow').then(m => m.WorkflowDesignerComponent),
-          },
-          {
-            path: 'workflow/definitions/:definitionId/versions/:versionId',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/workflow').then(m => m.WorkflowGraphEditorComponent),
-          },
-          {
-            path: 'workflow/instances',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/workflow').then(m => m.WorkflowInstanceListComponent),
-          },
-          {
-            path: 'workflow/instances/:id/graph',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/workflow').then(m => m.WorkflowRunViewComponent),
-          },
-          {
-            path: 'workflow/instances/:id',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/workflow').then(m => m.WorkflowInstanceDetailComponent),
-          },
-          {
-            // Project Management (merry-splashing-whistle.md) — the bespoke
-            // tabbed Project detail page; every other entity in the module
-            // uses the generic list/form routes below.
-            //
-            // MUST be 'project/console/:id', not 'project/:id': the
-            // `attome_project` entity's own generic list/form resolve to
-            // /xrm/project/list and /xrm/project/form (single-segment
-            // logicalname -> single-segment URL, entity-url.utils.ts), and
-            // those are matched by the wildcard '**' route at the bottom of
-            // this array. A two-segment 'project/:id' sibling, checked
-            // BEFORE that wildcard (first-structural-match order, per this
-            // file's header comment), would intercept /xrm/project/list and
-            // /xrm/project/form themselves (segments ['project','list'] /
-            // ['project','form'] both satisfy 'project/:id' with id='list'/
-            // 'form') and render the detail page for a bogus project id
-            // instead of ever reaching the generic list/form. Three segments
-            // sidesteps this the same way 'workflow/instances/:id' above
-            // sidesteps colliding with 'workflow/definition/list' — 'console'
-            // can never equal 'list'/'form'.
-            path: 'project/console/:id',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/project').then(m => m.ProjectDetailPageComponent),
-          },
-          {
-            // M72 Resource Management — the capacity heat grid. Not
-            // entity-backed (no `resources` entity to collide with the
-            // '**' generic list/form wildcard below), so a single segment is
-            // safe here, unlike 'project/console/:id' above.
+            // M72: how full each person's weeks are.
             path: 'resources/capacity',
             canActivate: [authGuard],
             loadComponent: () => import('@attome/xrm/project').then(m => m.ResourceCapacityPageComponent),
           },
           {
-            // V3-T1: my week's timesheet as a grid. A literal path, ahead of
-            // the '**' wildcard like the list below.
+            // V3-T1: a week's hours. Ahead of the '**' route, like the list below.
             path: 'project/timesheet/week',
             canActivate: [authGuard],
             loadComponent: () => import('@attome/xrm/project').then(m => m.TimesheetGridComponent),
           },
           {
-            // Timesheets (M69 §4) — a bespoke list with Submit/Approve/Reject
-            // actions (`attome-project`'s timesheet.rs), not the generic
-            // `project_timesheet` list/form the '**' wildcard below would
-            // otherwise resolve 'project/timesheet/list' to (same
-            // "logicalname -> URL" collision 'project/console/:id' above
-            // avoids) — this literal route MUST sit ahead of that wildcard.
+            // Everybody's timesheets, to be approved or rejected; the plain list of
+            // the record type stays at /xrm/entity/project_timesheet.
             path: 'project/timesheet/list',
             canActivate: [authGuard],
             loadComponent: () => import('@attome/xrm/project').then(m => m.ProjectTimesheetListComponent),
@@ -723,12 +929,6 @@ export const xrmShellRoutes: Routes = [
             loadComponent: () => import('@attome/xrm/verticals/sales/dialer').then(m => m.DialerPanelComponent),
           },
           {
-            // C8-T1: the shared inbox.
-            path: 'service/inbox',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/service/inbox').then(m => m.InboxComponent),
-          },
-          {
             // G5-T1: the agent's workspace: home, session tabs, context.
             path: 'service/workspace',
             canActivate: [authGuard],
@@ -765,264 +965,35 @@ export const xrmShellRoutes: Routes = [
             loadComponent: () => import('@attome/xrm/service').then(m => m.ServiceHandoffsListComponent),
           },
           {
-            // D-365 — Web Crawling for Knowledge Base.
-            path: 'webcrawl/targets',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/webcrawl').then(m => m.WebcrawlTargetListComponent),
-          },
-          {
-            // No `:id` — auto-selects the most-recently-crawled target
-            // (see WebcrawlPageListComponent), reached from the "Website"
-            // sidebar link.
-            path: 'webcrawl/website',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/webcrawl').then(m => m.WebcrawlPageListComponent),
-          },
-          {
-            path: 'webcrawl/targets/:id',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/webcrawl').then(m => m.WebcrawlPageListComponent),
-          },
-          {
-            // Content Management (D-NNN) — page-builder CMS.
-            path: 'content/pages',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/content').then(m => m.ContentPageListComponent),
-          },
-          {
-            path: 'content/pages/:id',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/content').then(m => m.ContentPageEditorComponent),
-          },
-          {
-            // E13-T12: search topics and robots.txt.
-            path: 'content/seo',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/content').then(m => m.SeoTopicsPageComponent),
-          },
-          {
-            // D-778: Module Management. The `license/` URL is kept because
-            // sidebar items and bookmarks point at it; licence upload and
-            // usage pages are gone.
-            path: 'license/modules',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.ModuleManagementComponent),
-          },
-          {
-            // B13-T9: the deployment's brand theme.
-            path: 'branding',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.BrandingComponent),
-          },
-          {
-            // A20-T3: every label's translation and status, by language.
-            path: 'translations',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.LabelWorkbenchComponent),
-          },
-          {
-            // AA13-T11: service levels and the deployment's own targets.
-            path: 'slo',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.SloComponent),
-          },
-          {
-            // AA9-T8: every limit, its recent use, and raising a runtime one.
-            path: 'limits',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.LimitsComponent),
-          },
-          {
-            // X12-T3: the first-run wizard: country, language and calendar.
-            path: 'first-run',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.FirstRunComponent),
-          },
-          {
-            // Q20-T5: temporary rate-limit bans, and lifting one.
-            path: 'rate-limit-bans',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.RateLimitBansComponent),
-          },
-          {
-            // Y7-T6: change-feed consumers and how far behind each is.
-            path: 'events-monitor',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.EventsMonitorComponent),
-          },
-          {
-            // A26-T5: derived entities — define, preview, resume.
-            path: 'derived-entities',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/derived-entities').then(m => m.DerivedEntitiesComponent),
-          },
-          {
-            // Z15-T15: customer tests — write, run and read results.
-            path: 'customer-tests',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/customer-tests').then(m => m.CustomerTestListComponent),
-          },
-          {
-            // Y11-T15: where an item's settings come from, and resetting a customisation.
-            path: 'metadata-layers',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/metadata-layers').then(m => m.LayerStackComponent),
-          },
-          {
-            // Y11-T15: upgrade conflicts, resolved by the builder.
-            path: 'metadata-conflicts',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/metadata-layers').then(m => m.MetadataConflictsComponent),
-          },
-          {
-            // A30-T3: this deployment's environment variable values.
-            path: 'env-variables',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.EnvVariablesComponent),
-          },
-          {
-            // U4-T4: nodes by health and a page of charts per area.
-            path: 'ops',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.OpsOverviewComponent),
-          },
-          {
-            // U4-T4: the built-in metrics store, drawn over time.
-            path: 'ops/metrics',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.OpsMetricsComponent),
-          },
-          {
-            // AA1-T7: per-route latency on this node.
-            path: 'license/latency',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.LatencyComponent),
-          },
-          {
-            // U11-T1: modules on, users and the contract reference.
-            path: 'license/usage',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.UsageComponent),
-          },
-          {
-            // M95/D-430 — Feature Flags, alongside Module Management.
-            path: 'license/features',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/admin/modules').then(m => m.FeatureFlagsAdminComponent),
-          },
-          {
-            path: 'profiler',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/profiler').then(m => m.ProfilerComponent),
-          },
-          {
-            path: 'jobs/failed',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/jobs').then(m => m.FailedJobsListComponent),
-          },
-          {
-            // J5-T3: WhatsApp numbers and their templates.
-            path: 'whatsapp',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/integration').then(m => m.WhatsAppSetupComponent),
-          },
-          {
-            path: 'webhooks',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/integration').then(m => m.WebhookSubscriptionsComponent),
-          },
-          {
-            // M12-T3: every schedule in one place.
-            path: 'jobs/schedules',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/jobs').then(m => m.SchedulesComponent),
-          },
-          {
-            // AA10-T8: every long-running operation, with its controls.
-            path: 'jobs/operations',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/jobs').then(m => m.OperationsComponent),
-          },
-          {
-            path: 'jobs/dead-letters',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/core/jobs').then(m => m.DeadLetterInboxComponent),
-          },
-          {
-            path: 'approvals',
-            canActivate: [authGuard],
-            loadComponent: () =>
-              import('@attome/xrm/core/approvals').then(m => m.ApprovalQueueListComponent),
-          },
-          {
-            // M9-T4: one request: what is asked, by whom, why, and the decision.
-            path: 'approvals/requests/:id',
-            canActivate: [authGuard],
-            loadComponent: () =>
-              import('@attome/xrm/core/approvals').then(m => m.ApprovalRequestPageComponent),
-          },
-          {
-            // D-421 / M10 (Approval & Governance)
-            path: 'approvals/policies',
-            canActivate: [authGuard],
-            loadComponent: () =>
-              import('@attome/xrm/core/approvals').then(m => m.ApprovalPolicyListComponent),
-          },
-          {
-            path: 'data-protection/dsr',
-            canActivate: [authGuard],
-            loadComponent: () =>
-              import('@attome/xrm/core/data-protection').then(m => m.DsrRequestListComponent),
-          },
-          {
-            path: 'data-protection/legal-holds',
-            canActivate: [authGuard],
-            loadComponent: () =>
-              import('@attome/xrm/core/data-protection').then(m => m.LegalHoldListComponent),
-          },
-          {
-            // M15 (Data Governance, D-413) — the accountability register.
-            path: 'data-protection/domains',
-            canActivate: [authGuard],
-            loadComponent: () =>
-              import('@attome/xrm/core/data-protection').then(m => m.DomainListComponent),
-          },
-          {
-            // `:id` is bound to `DomainReportComponent`'s `id` input via
-            // `withComponentInputBinding()` (app.config.ts).
-            path: 'data-protection/domains/:id',
-            canActivate: [authGuard],
-            loadComponent: () =>
-              import('@attome/xrm/core/data-protection').then(m => m.DomainReportComponent),
-          },
-        ],
-      },
-      {
-        // Comes AFTER 'admin' above (see that block's comment on ordering).
-        // An empty path always matches, so this block is only reached once
-        // 'admin' has already failed to match the current URL.
-        path: '',
-        loadComponent: () => import('@attome/xrm/shell').then(m => m.ShellComponent),
-        children: [
-          {
             path: 'dashboard',
             canActivate: [authGuard],
             loadComponent: () => import('@attome/xrm/shell').then(m => m.DashboardComponent),
           },
           {
-            // U15 — the approver's own inbox (any signed-in user), reached
-            // from the profile menu. Two literal segments, listed ahead of
-            // the entity wildcard below (same ordering rule as 'modules/:module').
-            path: 'my-work/approvals',
+            // Everything that waits for the signed-in person, soonest first.
+            path: 'my-work',
             canActivate: [authGuard],
-            loadComponent: () =>
-              import('@attome/xrm/core/approvals').then(m => m.MyApprovalsPageComponent),
+            loadComponent: () => import('@attome/xrm/shell/my-work').then(m => m.MyWorkPageComponent),
           },
           {
-            // The shared inbox lives under admin; its natural address would
-            // otherwise reach the entity wildcard below.
+            // The same list with only the approvals (any signed-in user).
+            path: 'my-work/approvals',
+            data: { show: 'approvals' },
+            canActivate: [authGuard],
+            loadComponent: () => import('@attome/xrm/shell/my-work').then(m => m.MyWorkPageComponent),
+          },
+          {
+            // M9-T4: one request: what is asked, by whom, why, and the decision.
+            path: 'my-work/approvals/:id',
+            canActivate: [authGuard],
+            loadComponent: () =>
+              import('@attome/xrm/core/approvals').then(m => m.ApprovalRequestPageComponent),
+          },
+          {
+            // C8-T1: the shared inbox.
             path: 'service/inbox',
-            redirectTo: '/xrm/admin/service/inbox',
+            canActivate: [authGuard],
+            loadComponent: () => import('@attome/xrm/service/inbox').then(m => m.InboxComponent),
           },
           {
             // T7-T4 — acceptance scripts any signed-in user runs. Literal
@@ -1058,6 +1029,12 @@ export const xrmShellRoutes: Routes = [
             loadComponent: () => import('@attome/xrm/core/entity').then(m => m.FollowingListComponent),
           },
           {
+            // R4-T1: the notice a custodian of a legal hold is emailed.
+            path: 'legal-holds/:id',
+            canActivate: [authGuard],
+            loadComponent: () => import('@attome/xrm/shell/legal-hold').then(m => m.LegalHoldNoticeComponent),
+          },
+          {
             // B4-T4 — every record carrying a tag, across entities. Literal
             // segment, ahead of the entity wildcard below.
             path: 'tags/:tagId',
@@ -1079,6 +1056,25 @@ export const xrmShellRoutes: Routes = [
             canActivate: [authGuard],
             loadComponent: () =>
               import('@attome/xrm/shell/settings-page').then(m => m.PersonalSettingsPageComponent),
+          },
+          {
+            path: 'me/favourites',
+            canActivate: [authGuard],
+            loadComponent: () => import('@attome/xrm/shell/favourites-page').then(m => m.FavouritesPageComponent),
+          },
+          {
+            path: 'me/access',
+            canActivate: [authGuard],
+            loadComponent: () => import('@attome/xrm/core/access').then(m => m.MyAccessComponent),
+          },
+          {
+            // How the signed-in person signs in: linked providers, the second
+            // step, passkeys, their sessions and API keys. `/settings/security`,
+            // the server's return address, redirects here.
+            path: 'me/security',
+            canActivate: [authGuard],
+            loadComponent: () =>
+              import('./pages/security-settings/security-settings.component').then(m => m.SecuritySettingsComponent),
           },
           {
             // Q13-T2 — who has seen or acted as the signed-in person, and
@@ -1192,14 +1188,14 @@ export const xrmShellRoutes: Routes = [
             loadComponent: () => import('@attome/xrm/marketing/forms').then(m => m.FormBuilderComponent),
           },
           {
-            // E2-T1: the email designer: saved designs, or one (`new` for a fresh one).
+            // E2-T1: the emails that campaigns and journeys send, and the designer of one (`new` for a fresh one).
             path: 'marketing/email-designer',
             providers: [provideLayerCatalog(
               () => import('@attome/xrm/marketing/email-designer').then(m => m.emailDesignerEn),
               () => import('@attome/xrm/marketing/email-designer').then(m => m.emailDesignerAr),
             )],
             canActivate: [authGuard, layerCatalogsReady],
-            loadComponent: () => import('@attome/xrm/marketing/email-designer').then(m => m.EmailDesignerComponent),
+            loadComponent: () => import('@attome/xrm/marketing/email-designer').then(m => m.EmailDesignListComponent),
           },
           {
             path: 'marketing/email-designer/:id',
@@ -1208,6 +1204,7 @@ export const xrmShellRoutes: Routes = [
               () => import('@attome/xrm/marketing/email-designer').then(m => m.emailDesignerAr),
             )],
             canActivate: [authGuard, layerCatalogsReady],
+            canDeactivate: [keepsUnsavedWork],
             loadComponent: () => import('@attome/xrm/marketing/email-designer').then(m => m.EmailDesignerComponent),
           },
           {
@@ -1327,26 +1324,10 @@ export const xrmShellRoutes: Routes = [
             loadComponent: () => import('@attome/xrm/dashboard').then(m => m.DashboardViewerComponent),
           },
           {
-            // M26 Phase 2 backlog, completed — the visual drag-and-drop
-            // page editor (`?pageId=&dashboardId=`), reached from the
-            // Dashboard Editor's Pages tab. A page/section/widget canvas has
-            // no business rendering through the generic entity form any
-            // more than the read-only viewer above does, so it gets its own
-            // literal route the same way, ahead of the entity wildcard.
-            path: 'dashboard/page/editor',
-            canActivate: [authGuard],
-            // `@attome/xrm/dashboard/registration`, not the `@attome/xrm/dashboard`
-            // barrel — `PageEditorComponent` moved there (R-10 step 3): it *is*
-            // the `dashboard_page` form override, so registration is its
-            // rightful home. `loadChildren`, not `loadComponent`, so the
-            // editor's leave-with-unsaved-work guard ships in that chunk too.
-            loadChildren: () =>
-              import('@attome/xrm/dashboard/registration').then(m => m.PAGE_EDITOR_ROUTES),
-          },
-          {
-            // P5-T1 — the dashboard designer on the shared canvas.
+            // P5-T1 — the dashboard designer; `?page=` opens one of its pages.
             path: 'dashboard/:id/design',
             canActivate: [authGuard],
+            canDeactivate: [keepsUnsavedWork],
             loadComponent: () =>
               import('@attome/xrm/dashboard/designer').then(m => m.DashboardDesignerComponent),
           },
@@ -1365,6 +1346,8 @@ export const xrmShellRoutes: Routes = [
             // A6-T4: dependent values (the cities of a region) and their impact.
             path: 'model/dependencies',
             canActivate: [authGuard],
+            canDeactivate: [keepsUnsavedWork],
+            runGuardsAndResolvers: 'paramsOrQueryParamsChange',
             loadComponent: () =>
               import('@attome/xrm/model').then(m => m.DependencyEditorComponent),
           },
@@ -1372,6 +1355,8 @@ export const xrmShellRoutes: Routes = [
             // A5-T4: shared option sets (values, labels, colours, retirement).
             path: 'model/option-sets',
             canActivate: [authGuard],
+            canDeactivate: [keepsUnsavedWork],
+            runGuardsAndResolvers: 'paramsOrQueryParamsChange',
             loadComponent: () =>
               import('@attome/xrm/model').then(m => m.OptionSetEditorComponent),
           },
@@ -1379,6 +1364,7 @@ export const xrmShellRoutes: Routes = [
             // N10-T4: the prompt editor (overrides, rollout, try-on).
             path: 'model/prompts',
             canActivate: [authGuard],
+            canDeactivate: [keepsUnsavedWork],
             loadComponent: () =>
               import('@attome/xrm/model').then(m => m.PromptEditorComponent),
           },
@@ -1416,25 +1402,17 @@ export const xrmShellRoutes: Routes = [
               import('@attome/xrm/dashboard').then(m => m.DashboardTemplateGalleryComponent),
           },
           {
-            // M27 Phase 1 (KPI & Metrics, D-407) — the scorecard admin page:
-            // live status + trend + on-demand compute for every metric
-            // (`metric.rs`'s bespoke routes, which the generic entity engine
-            // can't express). Editing a definition/target itself is plain
-            // field CRUD and stays on the generic
-            // 'metric/definition/list'|'form' / 'metric/target/list'|'form'
-            // paths below (the wildcard) — this is an addition, not an
-            // override, so it needs its own literal path ahead of the
-            // wildcard, same reasoning as 'dashboard/view' above.
+            // The scorecards, one scorecard (`?id=`) and every metric, ahead of
+            // the entity wildcard. A metric's values and their calculation open
+            // beside the list; its definition is a record like any other.
             path: 'metric/scorecard',
             canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/report').then(m => m.MetricListComponent),
+            loadComponent: () => import('@attome/xrm/dashboard').then(m => m.ScorecardsComponent),
           },
           {
-            // P9-T15: one scorecard (`?id=`) and the metric catalogue, ahead
-            // of the entity wildcard like 'metric/scorecard' above.
             path: 'metric/scorecards/view',
             canActivate: [authGuard, needsId('/xrm/metric/scorecard')],
-            loadComponent: () => import('@attome/xrm/dashboard').then(m => m.MetricScorecardComponent),
+            loadComponent: () => import('@attome/xrm/dashboard').then(m => m.ScorecardComponent),
           },
           {
             path: 'metric/catalogue',
@@ -1458,13 +1436,10 @@ export const xrmShellRoutes: Routes = [
             loadComponent: () => import('@attome/xrm/core/entity/tabs').then(m => m.DocumentsPageComponent),
           },
           {
-            // D-369/D-371/D-372: the unified Role form (General/Privilege
-            // Grants/Record Access/Assignments/Notes). role IS a
-            // registered entity (D-372), so 'core/role/list' below resolves
-            // generically through the wildcard — but this tabbed form
-            // replaces the generic one, so (like 'dashboard/view' above) it
-            // needs its own literal route here, ahead of the wildcard.
-            path: 'core/role/form',
+            // D-369/D-371/D-372: a role's own tabbed form (what it may do,
+            // record access, who has it) in place of the general one, ahead of
+            // the entity wildcard, which still opens the list of roles.
+            path: 'entity/role/form',
             canActivate: [authGuard],
             loadComponent: () => import('@attome/xrm/core/security').then(m => m.RoleFormComponent),
           },
@@ -1505,6 +1480,9 @@ export const xrmShellRoutes: Routes = [
             // be a leaf) and would otherwise swallow 'dashboard' above it.
             path: '**',
             canActivate: [authGuard],
+            canDeactivate: [keepsUnsavedWork],
+            // Another record is the same address with another `?id=`: it counts as leaving.
+            runGuardsAndResolvers: 'paramsOrQueryParamsChange',
             loadComponent: () => import('@attome/xrm/core/entity/dispatcher').then(m => m.EntityRouterComponent),
           },
         ],

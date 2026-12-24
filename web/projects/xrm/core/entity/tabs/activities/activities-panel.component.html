@@ -41,7 +41,7 @@
         <option value="inbound">{{ 'activitiesPanel.inbound' | translate }}</option>
       </select>
     }
-    <button type="submit" class="act-btn act-btn-primary" [disabled]="!canAdd()"
+    <button type="submit" class="btn btn-sm btn-primary" [disabled]="!canAdd()"
             data-testid="activities-add">
       <i class="las la-plus" aria-hidden="true"></i>
       {{ (saving() ? 'activitiesPanel.adding' : 'activitiesPanel.add') | translate }}
@@ -50,7 +50,7 @@
 
   <div class="act-quick">
     @if (!logOpen()) {
-      <button type="button" class="act-btn" (click)="openLog()" data-testid="activities-log-call">
+      <button type="button" class="btn btn-sm" (click)="openLog()" data-testid="activities-log-call">
         <i class="las la-phone" aria-hidden="true"></i>
         {{ 'activitiesPanel.logCall' | translate }}
       </button>
@@ -85,12 +85,12 @@
         <input class="act-input" type="datetime-local" name="nextDue" [(ngModel)]="log.nextDue"
                [attr.aria-label]="'activitiesPanel.nextDue' | translate" />
         <span class="act-log-actions">
-          <button type="submit" class="act-btn act-btn-primary" [disabled]="saving()"
+          <button type="submit" class="btn btn-sm btn-primary" [disabled]="saving()"
                   data-testid="activities-log-save">
             <i class="las la-check" aria-hidden="true"></i>
             {{ 'activitiesPanel.logSave' | translate }}
           </button>
-          <button type="button" class="act-btn" (click)="closeLog()">
+          <button type="button" class="btn btn-sm" (click)="closeLog()">
             {{ 'activitiesPanel.cancel' | translate }}
           </button>
         </span>
@@ -99,11 +99,11 @@
   </div>
 
   @if (errorMessage(); as msg) {
-    <p class="act-error" role="alert">{{ msg }}</p>
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ msg }}</p>
   }
 
   @if (loading()) {
-    <p class="act-hint">{{ 'activitiesPanel.loading' | translate }}</p>
+    <base-message kind="loading" [rows]="2" />
   } @else {
     <ul class="act-list" data-testid="activities-list">
       @for (row of sorted(); track row.id) {
@@ -115,7 +115,7 @@
           <span class="act-subject-text">{{ row.subject }}</span>
           <span class="act-due">
             @if (row.due_at) {
-              {{ row.due_at | date: 'medium' }}
+              {{ row.due_at | moment }}
             }
             @if (overdue(row)) {
               <span class="act-badge" data-testid="activities-overdue">
@@ -124,17 +124,17 @@
               </span>
             }
           </span>
-          <span class="act-status">{{ ('activitiesPanel.status.' + row.status) | translate }}</span>
+          <base-status [state]="row.status" />
           <span class="act-actions">
             @if (joinUrl(row); as url) {
-              <a class="act-btn act-btn-primary" [href]="url" target="_blank" rel="noopener noreferrer"
+              <a class="btn btn-sm btn-primary" [href]="url" target="_blank" rel="noopener noreferrer"
                  data-testid="activities-join">
                 <i class="las la-file-video" aria-hidden="true"></i>
                 {{ 'activitiesPanel.join' | translate }}
               </a>
             }
             @if (row.status === 'open') {
-              <button type="button" class="act-btn" [disabled]="busyId() !== null" (click)="complete(row)"
+              <button type="button" class="btn btn-sm" [disabled]="busyId() !== null" (click)="complete(row)"
                       data-testid="activities-complete">
                 <i class="las la-check" aria-hidden="true"></i>
                 {{ 'activitiesPanel.complete' | translate }}

@@ -26,11 +26,13 @@
 //! is the only authority on those routes.
 
 use attome_auth::signed_link;
-use attome_calendar::availability::{Interval, SlotRequest, free_slots};
+use attome_calendar::availability::{Interval, SlotRequest, free_slots, free_time};
+use attome_calendar::{BusinessCalendar, gregorian};
 use attome_core::EngineState;
 use attome_security::SecurityContextExt;
 use attome_types::AppError;
 use chrono::{DateTime, Duration, Utc};
+use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::{IntoParams, ToSchema};
@@ -42,8 +44,8 @@ const LINK_DOMAIN: &str = "attome-sales/booking";
 const LINK_DAYS: i64 = 365;
 /// Most team members a page considers.
 const MAX_MEMBERS: i64 = 20;
-/// Most slots one answer lists.
-const MAX_SLOTS: usize = 200;
+/// Most slots one answer lists: a month of quarter hours.
+const MAX_SLOTS: usize = 1000;
 /// Longest window one slot request covers.
 const MAX_WINDOW_DAYS: i64 = 31;
 const MAX_HORIZON_DAYS: i64 = 365;
@@ -151,6 +153,41 @@ pub struct Slot {
     pub end: DateTime<Utc>,
 }
 
+/// Times that can be booked, and how far they reach.
+#[derive(Debug, PartialEq, Eq, Serialize, ToSchema)]
+pub struct FreeTimes {
+    pub slots: Vec<Slot>,
+    /// Every free time before this one is in `slots`; ask with `from` at it
+    /// for those after it.
+    pub complete_until: DateTime<Utc>,
+    /// The page takes no meeting that ends after this.
+    pub bookable_until: DateTime<Utc>,
+}
+
+/// `slots` as the free times of `window`, at `now`. Pure.
+pub fn free_times(
+    rules: &Rules,
+    now: DateTime<Utc>,
+    window: Option<Interval>,
+    slots: Vec<Interval>,
+) -> FreeTimes {
+    let bookable_until = now + rules.horizon;
+    let complete_until = match (window, slots.last()) {
+        // Cut short: the next ones start after the last of these.
+        (_, Some((start, _))) if slots.len() >= MAX_SLOTS => *start + Duration::seconds(1),
+        (Some((_, to)), _) => to,
+        (None, _) => bookable_until,
+    };
+    FreeTimes {
+        slots: slots
+            .into_iter()
+            .map(|(start, end)| Slot { start, end })
+            .collect(),
+        complete_until,
+        bookable_until,
+    }
+}
+
 /// A booking page as the public sees it.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PublicBookingPage {
@@ -163,7 +200,8 @@ pub struct PublicBookingPage {
     pub video_provider: Option<String>,
     /// Where an in-person meeting is, or the number a phone meeting uses.
     pub location: Option<String>,
-    pub slots: Vec<Slot>,
+    #[serde(flatten)]
+    pub times: FreeTimes,
 }
 
 /// The window to list.
@@ -187,6 +225,19 @@ pub struct BookRequest {
     pub notes: Option<String>,
     /// The challenge answer, when the deployment uses one.
     pub captcha_token: Option<String>,
+    #[serde(flatten)]
+    pub reader: ReaderOf,
+}
+
+/// How the visitor reads times, for the email about their meeting.
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+pub struct ReaderOf {
+    /// Their time zone (`Asia/Riyadh`); UTC when it is missing or unknown.
+    #[serde(default)]
+    pub time_zone: Option<String>,
+    /// The language they read the page in, `en` or `ar`.
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 /// A booking made.
@@ -214,6 +265,8 @@ pub struct ManagedBooking {
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct RescheduleRequest {
     pub start: DateTime<Utc>,
+    #[serde(flatten)]
+    pub reader: ReaderOf,
 }
 
 // ── Reading ─────────────────────────────────────────────────────────────────
@@ -339,6 +392,25 @@ async fn member_busy(
     Ok(Some(busy))
 }
 
+/// `user`'s working calendar and what keeps them busy around `[from, to)`;
+/// none when either cannot be read.
+async fn member_time(
+    state: &EngineState,
+    user: Uuid,
+    rules: &Rules,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+    except: Option<(Uuid, Option<Uuid>)>,
+) -> Result<Option<(BusinessCalendar, Vec<Interval>)>, AppError> {
+    let Ok(loaded) = attome_core::calendar::load_calendar_for_user(&state.base.db, user).await?
+    else {
+        return Ok(None);
+    };
+    // The buffer reaches outside the window: look that far for busy time.
+    let busy = member_busy(state, user, from - rules.buffer, to + rules.buffer, except).await?;
+    Ok(busy.map(|busy| (loaded.calendar, busy)))
+}
+
 /// `user`'s free slots in `[from, to)`.
 async fn member_slots(
     state: &EngineState,
@@ -346,28 +418,20 @@ async fn member_slots(
     rules: &Rules,
     from: DateTime<Utc>,
     to: DateTime<Utc>,
-    limit: usize,
     except: Option<(Uuid, Option<Uuid>)>,
 ) -> Result<Vec<Interval>, AppError> {
-    let Ok(loaded) = attome_core::calendar::load_calendar_for_user(&state.base.db, user).await?
-    else {
-        return Ok(Vec::new());
-    };
-    // The buffer reaches outside the window: look that far for busy time.
-    let Some(busy) =
-        member_busy(state, user, from - rules.buffer, to + rules.buffer, except).await?
-    else {
+    let Some((calendar, busy)) = member_time(state, user, rules, from, to, except).await? else {
         return Ok(Vec::new());
     };
     free_slots(
-        &[(&loaded.calendar, busy.as_slice())],
+        &[(&calendar, busy.as_slice())],
         &SlotRequest {
             from,
             to,
             duration: rules.duration,
             buffer: rules.buffer,
             step: rules.step,
-            limit,
+            limit: MAX_SLOTS,
         },
     )
     .map_err(AppError::internal)
@@ -382,8 +446,12 @@ async fn free_at(
     except: Option<(Uuid, Option<Uuid>)>,
 ) -> Result<bool, AppError> {
     let end = start + rules.duration;
-    let slots = member_slots(state, user, rules, start, end, 1, except).await?;
-    Ok(slots.first() == Some(&(start, end)))
+    let Some((calendar, busy)) = member_time(state, user, rules, start, end, except).await? else {
+        return Ok(false);
+    };
+    let free = free_time(&[(&calendar, busy.as_slice())], start, end, rules.buffer)
+        .map_err(AppError::internal)?;
+    Ok(free == [(start, end)])
 }
 
 /// The public page: its name and the times someone on the team is free.
@@ -394,10 +462,12 @@ pub async fn public_page(
 ) -> Result<PublicBookingPage, AppError> {
     let page = page_by_slug(state, slug).await?.ok_or(AppError::NotFound)?;
     let rules = page.rules();
+    let now = Utc::now();
+    let window = window(&rules, now, query.from, query.to);
     let mut per_member = Vec::new();
-    if let Some((from, to)) = window(&rules, Utc::now(), query.from, query.to) {
+    if let Some((from, to)) = window {
         for user in members(state, &page).await? {
-            per_member.push(member_slots(state, user, &rules, from, to, MAX_SLOTS, None).await?);
+            per_member.push(member_slots(state, user, &rules, from, to, None).await?);
         }
     }
     Ok(PublicBookingPage {
@@ -407,11 +477,32 @@ pub async fn public_page(
         meeting_type: page.meeting_type,
         video_provider: page.video_provider,
         location: page.location,
-        slots: merge_slots(per_member, MAX_SLOTS)
-            .into_iter()
-            .map(|(start, end)| Slot { start, end })
-            .collect(),
+        times: free_times(&rules, now, window, merge_slots(per_member, MAX_SLOTS)),
     })
+}
+
+/// The times a booking can move to: those the person it is with is free.
+pub async fn managed_times(
+    state: &EngineState,
+    token: &str,
+    query: &SlotQuery,
+) -> Result<FreeTimes, AppError> {
+    let row = booking_for(state, token).await?;
+    not_started(&row)?;
+    let page = page_by_id(state, row.page_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let rules = page.rules();
+    let now = Utc::now();
+    let window = window(&rules, now, query.from, query.to);
+    let slots = match window {
+        Some((from, to)) => {
+            let except = Some((row.id, row.activity_id));
+            member_slots(state, row.user_id, &rules, from, to, except).await?
+        }
+        None => Vec::new(),
+    };
+    Ok(free_times(&rules, now, window, slots))
 }
 
 // ── Booking ─────────────────────────────────────────────────────────────────
@@ -730,15 +821,135 @@ fn token_booking(state: &EngineState, token: &str) -> Result<Option<Uuid>, AppEr
     .and_then(|subject| Uuid::parse_str(&subject).ok()))
 }
 
+/// Whoever booked, as their email is written to them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Reader {
+    zone: Tz,
+    lang: &'static str,
+}
+
+impl Reader {
+    /// UTC and English for whatever the page did not say. Pure.
+    fn new(of: &ReaderOf) -> Self {
+        let arabic = of
+            .language
+            .as_deref()
+            .is_some_and(|l| l.trim().starts_with("ar"));
+        Self {
+            zone: of
+                .time_zone
+                .as_deref()
+                .and_then(|zone| zone.trim().parse().ok())
+                .unwrap_or(Tz::UTC),
+            lang: if arabic { "ar" } else { "en" },
+        }
+    }
+
+    fn arabic(self) -> bool {
+        self.lang == "ar"
+    }
+
+    /// "Tuesday 3 November 2026, 09:00 to 09:30 (Asia/Riyadh time)". Pure.
+    fn when(self, start: DateTime<Utc>, end: DateTime<Utc>) -> String {
+        let start = start.with_timezone(&self.zone);
+        let day = gregorian::long_day(start.date_naive(), self.lang);
+        let (from, to) = (
+            start.format("%H:%M"),
+            end.with_timezone(&self.zone).format("%H:%M"),
+        );
+        if self.arabic() {
+            format!("{day}، من {from} إلى {to} (بتوقيت {})", self.zone)
+        } else {
+            format!("{day}, {from} to {to} ({} time)", self.zone)
+        }
+    }
+}
+
+/// An email about a booking: its subject and its text, for `reader`.
+struct Letter {
+    subject: String,
+    text: String,
+}
+
+/// The meeting is booked. Pure.
+fn booked_letter(
+    reader: Reader,
+    page: &str,
+    name: &str,
+    when: &str,
+    place: Option<&str>,
+    url: &str,
+) -> Letter {
+    let place = place.map(|p| format!("\n{p}")).unwrap_or_default();
+    if reader.arabic() {
+        Letter {
+            subject: format!("تم الحجز: {page}"),
+            text: format!(
+                "مرحبًا {name}،\n\nتم حجز اجتماعك «{page}» يوم {when}.{place}\n\n\
+                 لاختيار وقت آخر أو للإلغاء: {url}"
+            ),
+        }
+    } else {
+        Letter {
+            subject: format!("Booked: {page}"),
+            text: format!(
+                "Hello {name},\n\nYour meeting \"{page}\" is booked for {when}.{place}\n\n\
+                 To choose another time or cancel: {url}"
+            ),
+        }
+    }
+}
+
+/// The meeting has a new time. Pure.
+fn moved_letter(reader: Reader, page: &str, name: &str, when: &str, url: &str) -> Letter {
+    if reader.arabic() {
+        Letter {
+            subject: format!("موعد جديد: {page}"),
+            text: format!(
+                "مرحبًا {name}،\n\nأصبح موعد اجتماعك «{page}» يوم {when}.\n\n\
+                 لاختيار وقت آخر أو للإلغاء: {url}"
+            ),
+        }
+    } else {
+        Letter {
+            subject: format!("New time: {page}"),
+            text: format!(
+                "Hello {name},\n\nYour meeting \"{page}\" is now on {when}.\n\n\
+                 To choose another time or cancel: {url}"
+            ),
+        }
+    }
+}
+
+/// The meeting is cancelled. Pure.
+fn cancelled_letter(reader: Reader, page: &str, name: &str, when: &str) -> Letter {
+    if reader.arabic() {
+        Letter {
+            subject: format!("تم الإلغاء: {page}"),
+            text: format!("مرحبًا {name}،\n\nأُلغي اجتماعك «{page}» الذي كان يوم {when}."),
+        }
+    } else {
+        Letter {
+            subject: format!("Cancelled: {page}"),
+            text: format!("Hello {name},\n\nYour meeting \"{page}\" on {when} is cancelled."),
+        }
+    }
+}
+
 /// The confirmation, reschedule or cancellation email to the prospect,
 /// queued in one transaction with its delivery row.
 async fn notify(
     state: &EngineState,
     to: &str,
-    subject: String,
-    text: String,
+    reader: Reader,
+    Letter { subject, text }: Letter,
 ) -> Result<(), AppError> {
-    let html = format!("<p>{}</p>", escape(&text).replace('\n', "<br>"));
+    let html = format!(
+        "<p lang=\"{}\" dir=\"{}\">{}</p>",
+        reader.lang,
+        if reader.arabic() { "rtl" } else { "ltr" },
+        escape(&text).replace('\n', "<br>")
+    );
     let delivery_id = Uuid::now_v7();
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
     attome_email::delivery::record_queued_in_tx(
@@ -800,14 +1011,6 @@ fn manage_url(state: &EngineState, token: &str) -> String {
     )
 }
 
-fn when(start: DateTime<Utc>, end: DateTime<Utc>) -> String {
-    format!(
-        "{} to {} UTC",
-        start.format("%A %-d %B %Y, %H:%M"),
-        end.format("%H:%M")
-    )
-}
-
 /// Books a meeting on the page. Rate limits and the challenge are the
 /// caller's (the public route's).
 pub async fn book(state: &EngineState, slug: &str, req: &BookRequest) -> Result<Booked, AppError> {
@@ -866,20 +1069,16 @@ pub async fn book(state: &EngineState, slug: &str, req: &BookRequest) -> Result<
         .await
         .map_err(AppError::internal)?;
     let token = manage_token(state, booking_id)?;
-    notify(
-        state,
-        &email,
-        format!("Booked: {}", page.name),
-        format!(
-            "Hello {name},\n\nYour meeting \"{}\" is booked for {}.{}\n\n\
-             To reschedule or cancel: {}",
-            page.name,
-            when(start, end),
-            place.map(|p| format!("\n{p}")).unwrap_or_default(),
-            manage_url(state, &token)
-        ),
-    )
-    .await?;
+    let reader = Reader::new(&req.reader);
+    let letter = booked_letter(
+        reader,
+        &page.name,
+        &name,
+        &reader.when(start, end),
+        place.as_deref(),
+        &manage_url(state, &token),
+    );
+    notify(state, &email, reader, letter).await?;
     tracing::info!(%booking_id, page = %page.id, %member, "booking: meeting booked");
     Ok(Booked {
         booking_id,
@@ -976,7 +1175,11 @@ fn not_started(row: &BookingRow) -> Result<(), AppError> {
 }
 
 /// Cancels the booking and its meeting.
-pub async fn cancel(state: &EngineState, token: &str) -> Result<ManagedBooking, AppError> {
+pub async fn cancel(
+    state: &EngineState,
+    token: &str,
+    reader: &ReaderOf,
+) -> Result<ManagedBooking, AppError> {
     let mut row = booking_for(state, token).await?;
     not_started(&row)?;
     let changed = sqlx::query(
@@ -995,18 +1198,10 @@ pub async fn cancel(state: &EngineState, token: &str) -> Result<ManagedBooking, 
         tracing::warn!(booking = %row.id, %error, "booking: cancelled, but the meeting was not");
     }
     let page = shaped(state, &row).await?;
-    notify(
-        state,
-        &row.email,
-        format!("Cancelled: {}", page.page_name),
-        format!(
-            "Hello {},\n\nYour meeting \"{}\" on {} is cancelled.",
-            row.name,
-            page.page_name,
-            when(row.starts_at, row.ends_at)
-        ),
-    )
-    .await?;
+    let reader = Reader::new(reader);
+    let when = reader.when(row.starts_at, row.ends_at);
+    let letter = cancelled_letter(reader, &page.page_name, &row.name, &when);
+    notify(state, &row.email, reader, letter).await?;
     Ok(page)
 }
 
@@ -1059,19 +1254,15 @@ pub async fn reschedule(
     row.starts_at = start;
     row.ends_at = end;
     update_meeting(state, &row, json!({ "due_at": start.to_rfc3339() })).await?;
-    notify(
-        state,
-        &row.email,
-        format!("Rescheduled: {}", page.name),
-        format!(
-            "Hello {},\n\nYour meeting \"{}\" is now on {}.\n\nTo change it again: {}",
-            row.name,
-            page.name,
-            when(start, end),
-            manage_url(state, token)
-        ),
-    )
-    .await?;
+    let reader = Reader::new(&req.reader);
+    let letter = moved_letter(
+        reader,
+        &page.name,
+        &row.name,
+        &reader.when(start, end),
+        &manage_url(state, token),
+    );
+    notify(state, &row.email, reader, letter).await?;
     shaped(state, &row).await
 }
 
@@ -1155,6 +1346,80 @@ mod tests {
     }
 
     #[test]
+    fn free_times_say_how_far_they_reach() {
+        let rules = page().rules();
+        let now = at("2026-11-01T08:00:00Z");
+        let slot = |i: i64| {
+            let start = at("2026-11-02T09:00:00Z") + Duration::minutes(i);
+            (start, start + Duration::minutes(30))
+        };
+        let asked = (at("2026-11-02T00:00:00Z"), at("2026-11-05T00:00:00Z"));
+        let some = free_times(&rules, now, Some(asked), vec![slot(0), slot(30)]);
+        assert_eq!(some.slots.len(), 2);
+        assert_eq!(some.complete_until, asked.1);
+        assert_eq!(some.bookable_until, at("2026-11-15T08:00:00Z"));
+        // Nothing is left to ask for once the horizon is reached.
+        let none = free_times(&rules, now, None, Vec::new());
+        assert_eq!(none.complete_until, none.bookable_until);
+        // Cut short: the rest starts after the last one listed.
+        let full: Vec<Interval> = (0..MAX_SLOTS as i64).map(slot).collect();
+        let last = full[MAX_SLOTS - 1].0;
+        let cut = free_times(&rules, now, Some(asked), full);
+        assert_eq!(cut.complete_until, last + Duration::seconds(1));
+    }
+
+    // regression: the emails named the meeting's time in UTC only.
+    #[test]
+    fn letters_name_the_time_as_the_visitor_reads_it() {
+        let (start, end) = (at("2026-11-03T06:00:00Z"), at("2026-11-03T06:30:00Z"));
+        let of = |zone: &str, language: &str| {
+            Reader::new(&ReaderOf {
+                time_zone: Some(zone.into()),
+                language: Some(language.into()),
+            })
+        };
+        let english = of("Asia/Riyadh", "en");
+        assert_eq!(
+            english.when(start, end),
+            "Tuesday 3 November 2026, 09:00 to 09:30 (Asia/Riyadh time)"
+        );
+        let arabic = of("Asia/Riyadh", "ar-SA");
+        assert_eq!(
+            arabic.when(start, end),
+            "الثلاثاء 3 نوفمبر 2026، من 09:00 إلى 09:30 (بتوقيت Asia/Riyadh)"
+        );
+        // Late in the evening it is the next day further east.
+        assert!(
+            of("Asia/Tokyo", "en")
+                .when(at("2026-11-03T16:00:00Z"), at("2026-11-03T16:30:00Z"))
+                .starts_with("Wednesday 4 November")
+        );
+        assert_eq!(of("Mars/Base", "fr"), Reader::new(&ReaderOf::default()));
+
+        let when = english.when(start, end);
+        let letter = booked_letter(
+            english,
+            "Intro call",
+            "Sara",
+            &when,
+            Some("https://meet"),
+            "u",
+        );
+        assert_eq!(letter.subject, "Booked: Intro call");
+        assert!(letter.text.contains(&when) && letter.text.contains("https://meet"));
+        assert!(
+            moved_letter(arabic, "ا", "ب", "ج", "u")
+                .text
+                .contains("أصبح")
+        );
+        assert!(
+            cancelled_letter(english, "Intro call", "Sara", &when)
+                .text
+                .contains("cancelled")
+        );
+    }
+
+    #[test]
     fn booking_slots_merge_and_round_robin() {
         let s = |h: u32| {
             let start = at(&format!("2026-11-02T{h:02}:00:00Z"));
@@ -1189,6 +1454,7 @@ mod tests {
             phone: Some("  ".into()),
             notes: None,
             captcha_token: None,
+            reader: ReaderOf::default(),
         };
         let (name, email, phone, notes) = validate(&req("sara@example.sa")).unwrap();
         assert_eq!(

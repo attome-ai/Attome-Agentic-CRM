@@ -323,9 +323,10 @@ pub async fn do_reject(
     Ok(new_version)
 }
 
-/// D-521 — starts a new revision of a published dashboard: the working copy
-/// returns to `draft` so it can be edited and reviewed again, while
-/// `published_version_id` — what viewers see — is left exactly as it is.
+/// D-521 — starts a new revision of a published dashboard, or of one that was
+/// approved and not published yet: the working copy returns to `draft` so it
+/// can be edited and reviewed again, while `published_version_id` — what
+/// viewers see — is left exactly as it is.
 ///
 /// The `dashboard.start_revision` event is written in the same transaction
 /// (D-062, audit plan 3.6).
@@ -340,10 +341,10 @@ pub async fn do_start_revision(
         &mut tx,
         dashboard_id,
         expected_row_version,
-        &["published"],
+        &["approved", "published"],
         "draft",
         false,
-        "only a published dashboard can start a new revision",
+        "only an approved or published dashboard can start a new revision",
     )
     .await?;
     attome_audit::write_business_event_in_tx(
@@ -1682,10 +1683,10 @@ async fn unpublish(
     }))
 }
 
-/// Start revising a published dashboard
+/// Start revising a dashboard
 ///
-/// Returns the published working copy to draft for editing; viewers keep seeing the published
-/// version. Dashboard editors only. Audited.
+/// Returns an approved or published working copy to draft for editing; viewers keep seeing the
+/// published version. Dashboard editors only. Audited.
 #[utoipa::path(
     post,
     path = "/api/v1/attome-dashboard/{id}/start-revision",
@@ -1698,7 +1699,7 @@ async fn unpublish(
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
         (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
         (status = 404, description = "No such dashboard", body = ErrorResponse),
-        (status = 409, description = "Not published, or row_version is stale", body = ErrorResponse),
+        (status = 409, description = "Neither approved nor published, or row_version is stale", body = ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
 )]

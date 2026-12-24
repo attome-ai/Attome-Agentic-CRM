@@ -1,13 +1,14 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
-import { LangService, TranslatePipe } from '@attome/base';
+import { TranslatePipe } from '@attome/base';
 import {
   FieldInputComponent, XrmBaseFormComponent, EngineFormBase, XrmTabDirective, recordTabDefs,
 } from '@attome/xrm/core/entity';
 import type { XrmFormTabDef } from '@attome/xrm/core/entity';
-import type { FieldSchema } from '@attome/xrm';
 
 /**
+ * The form of a `service_order_guide` record.
+ *
  * Hand-coded form for `service_order_guide`, scaffolded from changesets/platform/0040-attome-service.json's attributes
  * (SYSTEM-CHANGES.md Topic 14: every entity has its own form on the shared
  * base form, D-773). The bundle JSON remains the source of truth for the
@@ -18,23 +19,14 @@ import type { FieldSchema } from '@attome/xrm';
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ReactiveFormsModule, TranslatePipe, XrmBaseFormComponent, XrmTabDirective, FieldInputComponent],
-  styleUrls:  ['../../../styles/xrm-form.css', './service-order-guide-form.component.css'],
   templateUrl: './service-order-guide-form.component.html',
 })
 export class ServiceOrderGuideFormComponent extends EngineFormBase {
-  private readonly lang = inject(LangService);
-
   protected override defineTabs(): XrmFormTabDef[] {
     return [
       { id: 'details', label: this.lang.translate('xrmForm.tabs.details'), icon: 'las la-list-alt' },
       // D-773: the platform record tabs, rendered by <xrm-base-form>.
       ...recordTabDefs(this.name(), key => this.lang.translate(key)),
     ];
-  }
-
-  /** Looks up loaded schema fields by logicalname, in this form's fixed layout order. */
-  protected fieldsIn(names: string[]): FieldSchema[] {
-    const all = this.schema()?.fields ?? [];
-    return names.map(n => all.find(f => f.name === n)).filter((f): f is FieldSchema => !!f);
   }
 }

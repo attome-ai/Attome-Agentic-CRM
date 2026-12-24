@@ -1,6 +1,9 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { LocalDatePipe, TranslatePipe } from '@attome/base';
+import { LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { StatusComponent, type Tone } from '@attome/base/ui';
+
+import { checkName, timeWords } from '../words';
 
 /** `attome_ops::upgrade_check::Finding`. */
 export interface UpgradeFinding {
@@ -92,137 +95,101 @@ export function activeImpact(
     .map(i => ({ module: i.module, text: (lang === 'ar' ? i.ar : i.en) || i.en || i.ar }));
 }
 
+const VERDICTS: Record<UpgradeFinding['verdict'], Tone> = { pass: 'good', warn: 'warning', fail: 'danger' };
+
 /**
- * One upgrade (roadmap AB8-T8): the check results, the linked verification
- * evidence, the rehearsal's impact (schema changes, conflicts, customer
- * tests, the old-binary run), what changes for this deployment and the
- * rollback status.
+ * AB8-T8: one upgrade: when it ran, whether it can still be taken back, what
+ * changed for the modules in use here, the checks before it and what the
+ * rehearsal on a copy found.
  */
 @Component({
   selector: 'attome-ops-upgrade-detail',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslatePipe, LocalDatePipe],
+  imports: [RouterLink, StatusComponent, TranslatePipe],
+  host: { class: 'field-stack' },
   template: `
-    @let u = upgrade();
-    <article class="ud" data-testid="ud">
-      <h3>
-        <span dir="ltr">{{ u.from_version ?? '—' }} → {{ u.to_version ?? '—' }}</span>
-        · {{ 'ops.upgrades.status.' + u.status | translate }}
-      </h3>
-      <dl class="ud-facts">
-        <dt>{{ 'ops.upgrades.started' | translate }}</dt>
-        <dd>{{ u.started_at ? (u.started_at | localDate) : '—' }}</dd>
-        <dt>{{ 'ops.upgrades.finished' | translate }}</dt>
-        <dd>{{ u.finished_at ? (u.finished_at | localDate) : '—' }}</dd>
-        <dt>{{ 'ops.upgrades.safetyPoint' | translate }}</dt>
-        <dd dir="ltr">{{ u.safety_point ?? '—' }}</dd>
-        <dt>{{ 'ops.upgrades.rollback' | translate }}</dt>
-        <dd data-testid="ud-rollback">{{ 'ops.upgrades.rollbackState.' + rollback() | translate }}</dd>
-        <dt>{{ 'ops.upgrades.evidence' | translate }}</dt>
-        <dd>
-          @if (u.verification_evidence_id) {
-            <a [routerLink]="['/xrm/ops/drills', u.verification_evidence_id]" data-testid="ud-evidence">
-              {{ 'ops.upgrades.openEvidence' | translate }}
-            </a>
-          } @else {
-            {{ 'ops.upgrades.noEvidence' | translate }}
-          }
-        </dd>
-      </dl>
+    @let one = upgrade();
+    <dl class="facts">
+      @for (fact of facts(); track fact.key) { <dt>{{ 'ops.upgrades.' + fact.key | translate }}</dt><dd [attr.data-testid]="'ud-' + fact.key" [attr.dir]="fact.code ? 'ltr' : null">{{ fact.text }}</dd> }
+    </dl>
+    @if (one.verification_evidence_id) {
+      <p><a [routerLink]="['/xrm/ops/drills', one.verification_evidence_id]" data-testid="ud-evidence">{{ 'ops.upgrades.openEvidence' | translate }}</a></p>
+    }
 
-      <h4>{{ 'ops.upgrades.checks' | translate }}</h4>
-      @if (findings().length > 0) {
-        <ul class="ud-findings">
-          @for (f of findings(); track f.check) {
-            <li [attr.data-verdict]="f.verdict" data-testid="ud-finding">
-              <strong>{{ 'ops.upgrades.verdict.' + f.verdict | translate }}</strong>
-              <span dir="ltr">{{ f.check }}</span>
-              @if (f.detail) { <span class="ud-detail">{{ f.detail }}</span> }
-            </li>
-          }
+    <h3>{{ 'ops.upgrades.forYou' | translate }}</h3>
+    @if (impact().length) {
+      <ul data-testid="ud-impact">
+        @for (item of impact(); track $index) { <li data-testid="ud-impact-item"><strong>{{ item.name }}</strong>: {{ item.text }}</li> }
+      </ul>
+    } @else { <p class="muted">{{ 'ops.upgrades.noImpact' | translate }}</p> }
+
+    <h3>{{ 'ops.upgrades.checks' | translate }}</h3>
+    @if (findings().length) {
+      <ul class="row-list">
+        @for (finding of findings(); track finding.check) {
+          <li data-testid="ud-finding"><span class="row-text">{{ finding.name }}@if (finding.detail) { <span class="row-note">{{ finding.detail }}</span> }</span>
+            <base-status [label]="'ops.upgrades.verdict.' + finding.verdict | translate" [tone]="verdicts[finding.verdict]" /></li>
+        }
+      </ul>
+    } @else { <p class="muted">{{ 'ops.upgrades.noChecks' | translate }}</p> }
+
+    <h3>{{ 'ops.upgrades.rehearsal' | translate }}</h3>
+    @if (rehearsal(); as found) {
+      <ul class="row-list">
+        @if (found.old_binary; as old) {
+          <li data-testid="ud-old-binary" [attr.data-ok]="old.ok"><span class="row-text">{{ 'ops.upgrades.oldBinary' | translate }}@if (old.detail) { <span class="row-note">{{ old.detail }}</span> }</span>
+            <base-status [label]="'ops.upgrades.verdict.' + (old.ok ? 'pass' : 'fail') | translate" [tone]="old.ok ? 'good' : 'danger'" /></li>
+        }
+        @if (found.customer_tests; as tests) {
+          <li data-testid="ud-customer-tests"><span class="row-text">{{ 'ops.upgrades.customerTests' | translate }}@if (tests.failures?.length) { <span class="row-note" dir="ltr">{{ tests.failures?.join(', ') }}</span> }</span>
+            <base-status [label]="'ops.upgrades.testsPassed' | translate: { n: format.number(tests.passed ?? 0), all: format.number((tests.passed ?? 0) + (tests.failed ?? 0)) }" [tone]="tests.failed ? 'danger' : 'good'" /></li>
+        }
+      </ul>
+      @if (found.conflicts?.length) {
+        <h4>{{ 'ops.upgrades.conflicts' | translate }}</h4>
+        <ul data-testid="ud-conflicts">
+          @for (conflict of found.conflicts; track $index) { <li><code dir="ltr">{{ conflict.object ?? conflict.kind }}</code>@if (conflict.detail) {: {{ conflict.detail }}}</li> }
         </ul>
-      } @else {
-        <p>{{ 'ops.upgrades.noChecks' | translate }}</p>
       }
-
-      <h4>{{ 'ops.upgrades.rehearsal' | translate }}</h4>
-      @if (rehearsal(); as r) {
-        @if (r.old_binary; as old) {
-          <p data-testid="ud-old-binary" [attr.data-ok]="old.ok">
-            {{ (old.ok ? 'ops.upgrades.oldBinaryOk' : 'ops.upgrades.oldBinaryFailed') | translate }}
-            @if (old.detail) { · <span class="ud-detail">{{ old.detail }}</span> }
-          </p>
-        }
-        @if (r.customer_tests; as t) {
-          <p data-testid="ud-customer-tests">
-            {{ 'ops.upgrades.customerTests' | translate }}:
-            {{ t.passed ?? 0 }} {{ 'ops.upgrades.passed' | translate }},
-            {{ t.failed ?? 0 }} {{ 'ops.upgrades.failed' | translate }}
-          </p>
-          @if (t.failures?.length) {
-            <ul class="ud-list">
-              @for (name of t.failures; track name) { <li dir="ltr">{{ name }}</li> }
-            </ul>
-          }
-        }
-        @if (r.schema_changes?.length) {
-          <h5>{{ 'ops.upgrades.schemaChanges' | translate }}</h5>
-          <ul class="ud-list">
-            @for (c of r.schema_changes; track $index) { <li dir="ltr">{{ c }}</li> }
-          </ul>
-        }
-        @if (r.conflicts?.length) {
-          <h5>{{ 'ops.upgrades.conflicts' | translate }}</h5>
-          <ul class="ud-list" data-testid="ud-conflicts">
-            @for (c of r.conflicts; track $index) {
-              <li><span dir="ltr">{{ c.object ?? c.kind ?? '—' }}</span>@if (c.detail) { · {{ c.detail }} }</li>
-            }
-          </ul>
-        }
-      } @else {
-        <p>{{ 'ops.upgrades.noRehearsal' | translate }}</p>
+      @if (found.schema_changes?.length) {
+        <details>
+          <summary>{{ 'ops.upgrades.schemaChanges' | translate: { count: found.schema_changes?.length, n: format.number(found.schema_changes?.length) } }}</summary>
+          <ul>@for (change of found.schema_changes; track $index) { <li><code dir="ltr">{{ change }}</code></li> }</ul>
+        </details>
       }
-
-      <h4>{{ 'ops.upgrades.forYou' | translate }}</h4>
-      @if (impact().length > 0) {
-        <ul class="ud-list" data-testid="ud-impact">
-          @for (i of impact(); track $index) {
-            <li data-testid="ud-impact-item">
-              <strong>{{ i.module ? ('ops.upgrades.module' | translate) + ' ' + i.module : ('ops.upgrades.platform' | translate) }}</strong>:
-              {{ i.text }}
-            </li>
-          }
-        </ul>
-      } @else {
-        <p>{{ 'ops.upgrades.noImpact' | translate }}</p>
-      }
-    </article>
+    } @else { <p class="muted">{{ 'ops.upgrades.noRehearsal' | translate }}</p> }
   `,
-  styles: [`
-    .ud { padding-block: 0.5rem; }
-    .ud-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; }
-    .ud-facts dt { font-weight: 600; }
-    .ud-facts dd { margin: 0; }
-    .ud-findings { padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.25rem; }
-    .ud-findings li { display: flex; flex-wrap: wrap; gap: 0.5rem; padding-inline-start: 0.5rem; border-inline-start: 4px solid var(--color-success); }
-    .ud-findings li[data-verdict='warn'] { border-inline-start-color: var(--color-warning); }
-    .ud-findings li[data-verdict='fail'] { border-inline-start-color: var(--color-danger); }
-    .ud-detail { color: var(--color-text-muted); }
-    .ud-list { padding-inline-start: 1.25rem; }
-    [data-ok='false'] { color: var(--color-danger); }
-  `],
+  styles: 'p, ul { margin: 0; }',
 })
 export class UpgradeDetailComponent {
-  readonly upgrade = input.required<Upgrade>();
-  /** The modules switched on on this deployment. */
-  readonly enabledModules = input<ReadonlySet<string>>(new Set());
-  /** The user's language (`en` or `ar`). */
-  readonly lang = input<string>('en');
+  private readonly lang = inject(LangService);
+  protected readonly format = inject(LocalFormat);
 
-  readonly findings = computed(() => this.upgrade().check_report?.findings ?? []);
-  readonly rehearsal = computed(() => this.upgrade().check_report?.rehearsal ?? null);
-  readonly rollback = computed(() => rollbackState(this.upgrade()));
-  readonly impact = computed(() =>
-    activeImpact(this.upgrade().check_report?.impact, this.enabledModules(), this.lang()));
+  readonly upgrade = input.required<Upgrade>();
+  /** The modules switched on here. */
+  readonly enabledModules = input<ReadonlySet<string>>(new Set());
+
+  protected readonly verdicts = VERDICTS;
+  protected readonly facts = computed(() => {
+    const one = this.upgrade();
+    const took = one.started_at && one.finished_at ? (Date.parse(one.finished_at) - Date.parse(one.started_at)) / 1000 : null;
+    return [
+      { key: 'started', text: this.format.moment(one.started_at) },
+      { key: 'took', text: timeWords(took, this.format) },
+      { key: 'rollback', text: this.lang.translate(`ops.upgrades.rollbackState.${rollbackState(one)}`) },
+      { key: 'safetyPoint', text: one.safety_point ?? '', code: true },
+    ].filter(fact => fact.text);
+  });
+  protected readonly findings = computed(() =>
+    (this.upgrade().check_report?.findings ?? []).map(finding => ({ ...finding, name: checkName(finding.check, this.lang) })));
+  protected readonly rehearsal = computed(() => this.upgrade().check_report?.rehearsal ?? null);
+  protected readonly impact = computed(() =>
+    activeImpact(this.upgrade().check_report?.impact, this.enabledModules(), this.lang.current()).map(item => ({ text: item.text, name: this.moduleName(item.module) })));
+
+  private moduleName(module: string): string {
+    const key = module && module !== 'platform' ? `moduleName.${module}` : 'ops.upgrades.platform';
+    const words = this.lang.translate(key);
+    return words === key ? module : words;
+  }
 }

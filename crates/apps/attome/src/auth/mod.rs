@@ -123,6 +123,10 @@ pub fn public_routes(
         .route("/api/v1/auth/reset-request", post(local::reset_request))
         .route("/api/v1/auth/reset-confirm", post(local::reset_confirm))
         .route(
+            "/api/v1/auth/verify-email/request",
+            post(local::verify_email_request),
+        )
+        .route(
             "/api/v1/auth/verify-email/confirm",
             post(local::verify_email_confirm),
         )

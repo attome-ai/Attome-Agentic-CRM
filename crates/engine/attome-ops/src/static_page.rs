@@ -110,32 +110,16 @@ const HIJRI_MONTHS_AR: [&str; 12] = [
     "ذو القعدة",
     "ذو الحجة",
 ];
-const GREGORIAN_MONTHS_AR: [&str; 12] = [
-    "يناير",
-    "فبراير",
-    "مارس",
-    "أبريل",
-    "مايو",
-    "يونيو",
-    "يوليو",
-    "أغسطس",
-    "سبتمبر",
-    "أكتوبر",
-    "نوفمبر",
-    "ديسمبر",
-];
-
 /// A moment in Gregorian and Hijri, in English or Arabic, UTC. Pure.
 pub fn dual_date(at: DateTime<Utc>, arabic: bool) -> String {
     let day: NaiveDate = at.date_naive();
     let time = at.format("%H:%M UTC");
     let hijri = attome_calendar::hijri::to_hijri(day).ok();
-    let month = day.month0() as usize;
     if arabic {
         let gregorian = format!(
             "{} {} {}",
             day.day(),
-            GREGORIAN_MONTHS_AR[month],
+            attome_calendar::gregorian::month_name(day.month(), "ar").unwrap_or_default(),
             day.year()
         );
         match hijri {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { layoutGantt } from './project-gantt.component';
+import { ganttMarks, layoutGantt } from './project-gantt.component';
 import type { GanttView, WorkItemRollupRow } from '../../services/project.service';
 
 function item(id: string, start: string | null, due: string | null, critical = false): WorkItemRollupRow {
@@ -58,5 +58,23 @@ describe('layoutGantt (V1-T1)', () => {
 
   it('answers an empty layout with nothing dated', () => {
     expect(layoutGantt({ items: [item('c', null, null)], dependencies: [], baseline: null }).bars).toEqual([]);
+  });
+});
+
+describe('ganttMarks', () => {
+  const from = Date.parse('2027-03-03T00:00:00Z');
+
+  it('marks a short project by weeks, from Sunday', () => {
+    const marks = ganttMarks(from, 20);
+    expect(marks.map(m => m.day)).toEqual(['2027-03-07', '2027-03-14', '2027-03-21']);
+    expect(marks[0].at).toBeCloseTo(20);
+  });
+
+  it('marks a long one by months', () => {
+    expect(ganttMarks(from, 120).map(m => m.day)).toEqual(['2027-04-01', '2027-05-01', '2027-06-01']);
+  });
+
+  it('has nothing to mark without dates', () => {
+    expect(ganttMarks(0, 0)).toEqual([]);
   });
 });

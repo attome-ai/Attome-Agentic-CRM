@@ -2,10 +2,10 @@
   <h2 id="oc-title" class="oc-title">{{ 'offline.conflict.title' | translate }}</h2>
   <p class="oc-hint">{{ 'offline.conflict.hint' | translate }}</p>
   <div class="oc-bulk">
-    <button type="button" class="oc-btn" (click)="chooseAll('mine')" data-testid="offline-conflict-keep-mine">
+    <button type="button" class="btn" (click)="chooseAll('mine')" data-testid="offline-conflict-keep-mine">
       {{ 'offline.conflict.keep_mine' | translate }}
     </button>
-    <button type="button" class="oc-btn" (click)="chooseAll('server')" data-testid="offline-conflict-keep-server">
+    <button type="button" class="btn" (click)="chooseAll('server')" data-testid="offline-conflict-keep-server">
       {{ 'offline.conflict.keep_server' | translate }}
     </button>
   </div>
@@ -32,11 +32,11 @@
     }
   </div>
   <div class="oc-actions">
-    <button type="button" class="oc-btn oc-btn-primary" [disabled]="!ready() || saving()" (click)="save()"
+    <button type="button" class="btn btn-primary" [disabled]="!ready() || saving()" (click)="save()"
             data-testid="offline-conflict-save">
       {{ 'offline.conflict.save' | translate }}
     </button>
-    <button type="button" class="oc-btn" (click)="cancelled.emit()">
+    <button type="button" class="btn" (click)="cancelled.emit()">
       {{ 'offline.conflict.later' | translate }}
     </button>
   </div>

@@ -1,13 +1,12 @@
-<section class="au">
-  <h2>{{ 'aiPending.title' | translate }}</h2>
-  <p class="au-muted">{{ 'aiPending.intro' | translate }}</p>
+<section class="page-stack au">
+  <base-page-header [heading]="'aiPending.title' | translate" [lead]="'aiPending.intro' | translate" />
   @if (error(); as message) {
-    <p class="au-error" role="alert">{{ message }}</p>
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
   }
 
   @for (group of reviewGroups(); track group.session) {
     <div class="au-review" [attr.data-session]="group.session">
-      <h3>{{ 'aiPending.review.title' | translate }} ({{ group.items.length }})</h3>
+      <h2>{{ 'aiPending.review.title' | translate }} ({{ group.items.length }})</h2>
       <p class="au-muted">{{ 'aiPending.review.intro' | translate }}</p>
       <div class="au-actions">
         <button type="button" [disabled]="busy() === group.session"
@@ -37,14 +36,14 @@
   }
 
   @if (others().length === 0 && reviewGroups().length === 0) {
-    <p class="au-muted">{{ 'aiPending.none' | translate }}</p>
+    <base-message kind="empty" [heading]="'aiPending.none' | translate" />
   } @else if (others().length > 0) {
     <ul class="au-list">
       @for (a of others(); track a.id) {
         <li class="au-item" [class.au-pending]="a.status === 'pending'" [attr.data-id]="a.id">
           <span class="au-action"><code dir="ltr">{{ a.action_id }}</code></span>
           <span>{{ ('aiPending.by.' + a.initiator) | translate }}</span>
-          <span>{{ ('aiPending.status.' + a.status) | translate }}</span>
+          <base-status [state]="a.status" [label]="('aiPending.status.' + a.status) | translate" />
           @if (a.run_at) {
             <span class="au-muted">{{ 'aiPending.runsAt' | translate }} {{ a.run_at | localDate }}</span>
           }

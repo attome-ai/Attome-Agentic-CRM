@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ApiError, SdkService, AuthService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { ApiError, AuthService, LangService, LocalDatePipe, SdkService, TranslatePipe } from '@attome/base';
+import { PageHeaderComponent } from '@attome/base/ui';
 
 /** `whatsapp_templates::WhatsAppNumber`. */
 export interface WhatsAppNumber {
@@ -81,7 +82,7 @@ const EMPTY: NumberDraft = {
   selector: 'xrm-whatsapp-setup',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, LocalDatePipe, TranslatePipe],
+  imports: [FormsModule, LocalDatePipe, PageHeaderComponent, TranslatePipe],
   styles: [`
     .wa { display: grid; gap: 1rem; }
     .wa-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .5rem; }
@@ -91,11 +92,8 @@ const EMPTY: NumberDraft = {
     td, th { text-align: start; padding-block: .25rem; padding-inline: .4rem; vertical-align: top; }
   `],
   template: `
-    <section class="wa">
-      <header>
-        <h2>{{ 'whatsappSetup.title' | translate }}</h2>
-        <p class="wa-muted">{{ 'whatsappSetup.subtitle' | translate }}</p>
-      </header>
+    <section class="page-stack wa">
+      <base-page-header [heading]="'whatsappSetup.title' | translate" [lead]="'whatsappSetup.subtitle' | translate" />
       @if (error(); as e) { <p role="alert">{{ e }}</p> }
 
       <form class="wa-grid" data-testid="wa-connect" (ngSubmit)="connect()">
@@ -140,12 +138,12 @@ const EMPTY: NumberDraft = {
 
       @if (selected(); as n) {
         <section data-testid="wa-templates">
-          <h3>{{ 'whatsappSetup.templatesOf' | translate: { name: n.name } }}</h3>
+          <h2>{{ 'whatsappSetup.templatesOf' | translate: { name: n.name } }}</h2>
           @for (t of templates(); track t.id) {
             <article>
-              <h4><bdi dir="ltr">{{ t.name }}</bdi> · {{ t.language }} · {{ t.category }}</h4>
+              <h3><bdi dir="ltr">{{ t.name }}</bdi> · {{ t.language }} · {{ t.category }}</h3>
               @if (t.variables.length === 0) {
-                <p class="wa-muted">{{ 'whatsappSetup.noVariables' | translate }}</p>
+                <p class="muted">{{ 'whatsappSetup.noVariables' | translate }}</p>
               } @else {
                 <div class="wa-grid">
                   @for (v of t.variables; track v) {
@@ -158,7 +156,7 @@ const EMPTY: NumberDraft = {
               }
             </article>
           } @empty {
-            <p class="wa-muted">{{ 'whatsappSetup.noTemplates' | translate }}</p>
+            <p class="muted">{{ 'whatsappSetup.noTemplates' | translate }}</p>
           }
         </section>
       }
@@ -166,6 +164,7 @@ const EMPTY: NumberDraft = {
   `,
 })
 export class WhatsAppSetupComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
   private readonly auth = inject(AuthService);
 
@@ -184,7 +183,7 @@ export class WhatsAppSetupComponent implements OnInit {
   private load(): void {
     this.sdk.get<Page<WhatsAppNumber>>('/api/v1/admin/integrations/whatsapp/numbers').subscribe({
       next: p => this.numbers.set(p.items),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -195,7 +194,7 @@ export class WhatsAppSetupComponent implements OnInit {
     this.error.set(null);
     this.sdk.post('/api/v1/admin/integrations/systems', { body: systemBody(this.draft, principal) }).subscribe({
       next: () => { this.busy.set(false); this.draft = { ...EMPTY }; this.load(); },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 
@@ -204,7 +203,7 @@ export class WhatsAppSetupComponent implements OnInit {
     this.error.set(null);
     this.sdk.post<SyncResult>(`/api/v1/admin/integrations/whatsapp/${n.id}/templates/sync`, { body: {} }).subscribe({
       next: r => { this.busy.set(false); this.synced.set(r); this.load(); this.open(n); },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 
@@ -212,7 +211,7 @@ export class WhatsAppSetupComponent implements OnInit {
     this.selected.set(n);
     this.sdk.get<Page<WhatsAppTemplate>>(`/api/v1/admin/integrations/whatsapp/${n.id}/templates`).subscribe({
       next: p => this.templates.set(p.items),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -232,7 +231,7 @@ export class WhatsAppSetupComponent implements OnInit {
       { ifMatch: current.row_version },
     ).subscribe({
       next: saved => this.templates.update(ts => ts.map(x => x.id === saved.id ? saved : x)),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 }

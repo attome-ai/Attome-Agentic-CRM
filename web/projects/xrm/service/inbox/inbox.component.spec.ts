@@ -1,19 +1,23 @@
 import { Component, input, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { SdkService, AuthService, LangService } from '@attome/base';
+import { SdkService, AuthService } from '@attome/base';
 import { EntityService } from '@attome/xrm/core/entity';
 import { NotesPanelComponent } from '@attome/xrm/core/entity/tabs';
-import { PresenceComponent } from '@attome/xrm/service/workspace';
+import { PresenceComponent, RecordViewersComponent } from '@attome/xrm/service/workspace';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { pageProviders } from '../../testing/page-providers';
 import { InboxComponent, InboxRow, filterRows, toRow } from './inbox.component';
 import { sdkFromApi } from '../../testing/sdk-from-api';
 
 @Component({ selector: 'xrm-service-presence', standalone: true, template: '' })
-class FakePresence {
-  readonly entity = input<string | null>(null);
-  readonly recordId = input<string | null>(null);
+class FakePresence {}
+
+@Component({ selector: 'xrm-record-viewers', standalone: true, template: '' })
+class FakeViewers {
+  readonly entity = input.required<string>();
+  readonly recordId = input.required<string>();
 }
 
 @Component({ selector: 'xrm-notes-panel', standalone: true, template: '' })
@@ -42,7 +46,8 @@ describe('inbox helpers (C8-T1)', () => {
   it('titles a row from the record', () => {
     const c = { entity_name: 'lead', record_id: 'l1', messages: 1, last_message_at: 'x' };
     expect(toRow(c, { name: 'Sara' }, 1).title).toBe('Sara');
-    expect(toRow(c, {}, 1).title).toBe('l1');
+    // Never its id: the page has words for a record without a name.
+    expect(toRow(c, {}, 1).title).toBe('');
   });
 });
 
@@ -68,15 +73,15 @@ describe('InboxComponent (C8-T1)', () => {
     TestBed.configureTestingModule({
       imports: [InboxComponent],
       providers: [
+        ...pageProviders({}),
         { provide: SdkService, useValue: sdkFromApi(api) },
         { provide: EntityService, useValue: entities },
         { provide: AuthService, useValue: { userId: signal('u1') } },
-        { provide: LangService, useValue: { translate: (k: string) => k, current: signal('en'), errorText: () => 'failed' } },
       ],
     });
     TestBed.overrideComponent(InboxComponent, {
-      remove: { imports: [PresenceComponent, NotesPanelComponent] },
-      add: { imports: [FakePresence, FakeNotes] },
+      remove: { imports: [PresenceComponent, RecordViewersComponent, NotesPanelComponent] },
+      add: { imports: [FakePresence, FakeViewers, FakeNotes] },
     });
   });
 

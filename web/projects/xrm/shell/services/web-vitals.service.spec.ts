@@ -26,7 +26,7 @@ describe('WebVitals (AA12-T1)', () => {
   }
 
   it('groups a screen by its module under /xrm/, else its first segment', () => {
-    expect(vitalArea('/xrm/core/account/list')).toBe('core');
+    expect(vitalArea('/xrm/entity/account/list')).toBe('entity');
     expect(vitalArea('/xrm')).toBe('xrm');
     expect(vitalArea('/pricing')).toBe('pricing');
     expect(vitalArea('/')).toBe('home');
@@ -41,14 +41,14 @@ describe('WebVitals (AA12-T1)', () => {
       { duration: 480, interactionId: 8 },
       { duration: 900 },
     ]);
-    vitals.flush('/xrm/core/account/list');
+    vitals.flush('/xrm/entity/account/list');
     expect(sent(fetch)).toEqual([
-      { name: 'LCP', value: 1834, area: 'core' },
-      { name: 'INP', value: 480, area: 'core' },
+      { name: 'LCP', value: 1834, area: 'entity' },
+      { name: 'INP', value: 480, area: 'entity' },
     ]);
 
     fetch.mockClear();
-    vitals.flush('/xrm/core/account/list');
+    vitals.flush('/xrm/entity/account/list');
     expect(fetch).not.toHaveBeenCalled();
 
     vitals.recordInteractions([{ duration: 200, interactionId: 9 }]);

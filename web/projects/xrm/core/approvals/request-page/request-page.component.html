@@ -1,0 +1,135 @@
+<div class="page-stack">
+  @if (detail(); as d) {
+    <base-page-header [heading]="heading()" [crumb]="'work.source_approvals' | translate" crumbLink="/xrm/my-work/approvals">
+      <base-status titleNote [state]="d.status" [attr.data-status]="d.status" data-testid="rq-status" />
+      @if (isRequester(d) && d.status === 'pending') {
+        <button type="button" class="btn" data-testid="rq-recall" (click)="recall(d)" [disabled]="busy()">{{ 'approvalRequest.recall' | translate }}</button>
+      }
+    </base-page-header>
+    @if (error(); as message) {
+      <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+    }
+
+    <div class="with-aside">
+      <div>
+        <section class="card">
+          <h2>{{ 'approvalRequest.why' | translate }}</h2>
+          @if (d.reason) { <blockquote class="quoted" dir="auto">{{ d.reason }}</blockquote> }
+          @else { <p class="muted">{{ 'approvalRequest.noReason' | translate }}</p> }
+        </section>
+
+        @if (d.changes.length) {
+          <section class="card">
+            <h2>{{ 'approvalRequest.changes' | translate }}</h2>
+            <xrm-change-table [changes]="d.changes" />
+          </section>
+        }
+
+        @if (recommendations().length) {
+          <section class="card" data-testid="rq-recommendations">
+            <h2>{{ 'approvalRequest.recommendations' | translate }}</h2>
+            <ul class="timeline">
+              @for (r of recommendations(); track r.id) {
+                <li [attr.data-recommended]="r.recommended">
+                  <strong>{{ 'approvalRequest.recommended.' + r.recommended | translate }}</strong>
+                  <span dir="auto">{{ r.reasons }}</span>
+                  <span class="row-note">
+                    @if (r.agent_session) { {{ 'approvalRequest.byAgent' | translate }} } @else { <xrm-record-name [id]="r.recommended_by" /> }
+                    · {{ r.created_at | moment }}
+                  </span>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+
+        @if (isRequester(d) && d.status === 'recalled') {
+          <section class="card">
+            <h2>{{ 'approvalRequest.correct' | translate }}</h2>
+            @if (corrections().length) {
+              <div class="form-row-2">
+                @for (row of corrections(); track row.name) {
+                  <label class="field">
+                    <span>{{ row.label }}</span>
+                    <input type="text" dir="auto" [value]="corrected()[row.name] ?? row.value" (input)="correct(row.name, $any($event.target).value)" />
+                  </label>
+                }
+              </div>
+            } @else {
+              <label class="field">
+                <span>{{ 'approvalRequest.correctedPayload' | translate }}</span>
+                <textarea id="rq-payload" class="mono-input" rows="6" dir="ltr" [value]="payloadText()" (input)="payloadText.set($any($event.target).value)"></textarea>
+              </label>
+            }
+            <div class="btn-row">
+              <button type="button" class="btn-primary" data-testid="rq-resubmit" (click)="resubmit(d)" [disabled]="busy()">{{ 'approvalRequest.resubmit' | translate }}</button>
+            </div>
+          </section>
+        }
+
+        @if (d.can_decide && d.status === 'pending') {
+          <section class="card" data-testid="rq-decide">
+            <h2>{{ 'approvalRequest.yours' | translate }}</h2>
+            <label class="field">
+              <span>{{ 'approvalRequest.comment' | translate }}</span>
+              <textarea rows="3" data-testid="rq-comment" [attr.maxlength]="commentMax" [value]="comment()" (input)="comment.set($any($event.target).value)"></textarea>
+              <span class="hint">{{ 'work.reasonHint' | translate }}</span>
+            </label>
+            <div class="btn-row">
+              <button type="button" class="btn-primary" data-testid="rq-approve" (click)="decide('approve')" [disabled]="busy()">{{ 'work.approve' | translate }}</button>
+              <button type="button" class="btn" data-testid="rq-reject" (click)="decide('reject')" [disabled]="busy()">{{ 'work.decline' | translate }}</button>
+            </div>
+          </section>
+        }
+      </div>
+
+      <aside>
+        <section class="card">
+          <dl class="facts">
+            <dt>{{ 'approvalRequest.requestedBy' | translate }}</dt>
+            <dd><xrm-record-name [id]="d.requested_by" [name]="d.requested_by_name" /></dd>
+            <dt>{{ 'approvalRequest.asked' | translate }}</dt>
+            <dd>{{ d.requested_at | moment }}</dd>
+            @if (d.regarding_entity && d.regarding_id) {
+              <dt>{{ d.regarding_entity | entityName }}</dt>
+              <dd><xrm-record-name [entity]="d.regarding_entity" [id]="d.regarding_id" link data-testid="rq-record" /></dd>
+            }
+            <dt>{{ 'approvalRequest.step' | translate }}</dt>
+            <dd>{{ 'approvalRequest.stepOf' | translate: { step: d.step + 1, count: d.step_count } }}</dd>
+            @if (d.status === 'pending') {
+              <dt>{{ 'approvalRequest.expires' | translate }}</dt>
+              <dd>{{ d.expires_at | moment }}</dd>
+            }
+          </dl>
+        </section>
+        <section class="card">
+          <h2>{{ 'approvalRequest.history' | translate }}</h2>
+          <ol class="timeline">
+            @if (d.executed_at) {
+              <li><strong>{{ 'approvalRequest.executed' | translate }}</strong><span class="row-note">{{ d.executed_at | moment }}</span></li>
+            }
+            @for (g of decisions(); track g.approver_id + g.step) {
+              <li [attr.data-decision]="g.decision">
+                <strong>{{ 'approvalRequest.decision.' + g.decision | translate: { who: g.approver_name ?? '' } }}</strong>
+                @if (g.comment) { <span dir="auto">{{ g.comment }}</span> }
+                <span class="row-note">{{ g.decided_at | moment }}</span>
+              </li>
+            }
+            <li>
+              <strong>{{ 'approvalRequest.submitted' | translate: { who: d.requested_by_name ?? '' } }}</strong>
+              <span class="row-note">{{ d.requested_at | moment }}</span>
+            </li>
+          </ol>
+        </section>
+      </aside>
+    </div>
+  } @else if (missing()) {
+    <base-message kind="empty" icon="las la-check-circle" [heading]="'approvalRequest.gone' | translate" [text]="'approvalRequest.goneText' | translate">
+      <a class="btn-primary" routerLink="/xrm/my-work">{{ 'work.page' | translate }}</a>
+    </base-message>
+  } @else if (error(); as message) {
+    <base-message kind="error" [text]="message" (retry)="load()" />
+  } @else {
+    <base-message kind="loading" />
+  }
+</div>

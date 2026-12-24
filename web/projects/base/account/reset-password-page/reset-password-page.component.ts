@@ -2,14 +2,14 @@ import { ChangeDetectionStrategy, Component, ElementRef, inject, input, signal, 
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService, LangService, TranslatePipe } from '@attome/base';
 import type { ApiError } from '@attome/base';
+import { PublicPageComponent } from '@attome/base/ui';
 
 @Component({
   selector: 'base-reset-password-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslatePipe],
+  imports: [PublicPageComponent, RouterLink, TranslatePipe],
   templateUrl: './reset-password-page.component.html',
-  styleUrl: '../account-forms.css',
 })
 export class ResetPasswordPageComponent {
   private readonly auth   = inject(AuthService);

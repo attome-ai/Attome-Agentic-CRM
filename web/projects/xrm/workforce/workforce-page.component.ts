@@ -1,5 +1,7 @@
-import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
-import { ApiError, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, inject, input, OnInit, signal } from '@angular/core';
+import { ApiError, DayPipe, LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, ModalComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
+import { AppMissingComponent } from '@attome/xrm/core/generic/components';
 import { forkJoin } from 'rxjs';
 import { ScheduleGridComponent } from './schedule-grid/schedule-grid.component';
 import {
@@ -7,6 +9,13 @@ import {
 } from './workforce-api.service';
 
 export type WorkforceTab = 'schedules' | 'swaps' | 'intraday' | 'adherence' | 'kpis';
+
+const TABS: readonly WorkforceTab[] = ['schedules', 'swaps', 'intraday', 'adherence', 'kpis'];
+
+/** The tab an address names (`…?tab=swaps`), or null. Pure. */
+export function tabNamed(name: string | null | undefined): WorkforceTab | null {
+  return TABS.find(tab => tab === name) ?? null;
+}
 
 /** A KPI's value as shown: hours for overtime, a percentage otherwise. Pure. */
 export function kpiText(k: KpiRow): string {
@@ -39,20 +48,25 @@ export function writeErrorKey(error: Pick<ApiError, 'status'> | null | undefined
   selector: 'xrm-workforce-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, ScheduleGridComponent, TranslatePipe],
+  imports: [
+    AppMissingComponent, DayPipe, MessageComponent, ModalComponent, MomentPipe, PageHeaderComponent, ScheduleGridComponent, StatusComponent, TranslatePipe,
+  ],
   templateUrl: './workforce-page.component.html',
-  styleUrl: './workforce-page.component.css',
 })
 export class WorkforcePageComponent implements OnInit {
   private readonly api = inject(WorkforceApiService);
   private readonly lang = inject(LangService);
 
-  readonly tabs: readonly WorkforceTab[] = ['schedules', 'swaps', 'intraday', 'adherence', 'kpis'];
-  readonly tab = signal<WorkforceTab>('schedules');
+  /** `?group=` and `?tab=`: what a measure's link opens. */
+  readonly group = input<string>();
+  readonly tab = input<string>();
+
+  readonly tabs = TABS;
+  readonly shownTab = signal<WorkforceTab>('schedules');
 
   readonly groups = signal<PickOption[]>([]);
   readonly users = signal<PickOption[]>([]);
-  readonly group = signal<string>('');
+  readonly shownGroup = signal<string>('');
   readonly schedules = signal<ScheduleSummary[]>([]);
   readonly detail = signal<ScheduleDetail | null>(null);
   readonly swaps = signal<SwapRow[]>([]);
@@ -68,6 +82,8 @@ export class WorkforcePageComponent implements OnInit {
 
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
+  /** The app this page belongs to is not installed here. */
+  readonly missing = signal(false);
   readonly notice = signal<string | null>(null);
 
   private readonly names = computed(() => new Map(this.users().map(u => [u.id, u.label])));
@@ -79,10 +95,13 @@ export class WorkforcePageComponent implements OnInit {
       next: r => {
         this.groups.set(r.groups);
         this.users.set(r.users);
-        if (r.groups[0]) this.pickGroup(r.groups[0].id);
+        const start = r.groups.find(g => g.id === this.group()) ?? r.groups[0];
+        if (start) this.pickGroup(start.id);
+        const tab = tabNamed(this.tab());
+        if (tab) this.pickTab(tab);
       },
       error: (e: ApiError) => {
-        if (e.status === 404) this.error.set(this.lang.translate('appNotInstalled'));
+        if (e.status === 404) this.missing.set(true);
         else this.fail(e);
       },
     });
@@ -102,6 +121,11 @@ export class WorkforcePageComponent implements OnInit {
     return (id && this.names().get(id)) ?? id ?? '';
   }
 
+  /** The tab a measure's link names; none when it leads elsewhere. */
+  tabOf(drill: string): WorkforceTab | null {
+    return tabNamed(new URLSearchParams(drill.split('?')[1]).get('tab'));
+  }
+
   kpiKey(key: string): string {
     return `xrm.workforce.kpi.${key}`;
   }
@@ -111,21 +135,21 @@ export class WorkforcePageComponent implements OnInit {
   }
 
   pickTab(tab: WorkforceTab): void {
-    this.tab.set(tab);
+    this.shownTab.set(tab);
     this.error.set(null);
     if (tab === 'swaps') this.api.swaps().subscribe({ next: s => this.swaps.set(s), error: (e: ApiError) => this.fail(e) });
     if (tab === 'intraday') this.api.proposals().subscribe({ next: p => this.proposals.set(p), error: (e: ApiError) => this.fail(e) });
-    if (tab === 'adherence' && this.group()) {
-      this.api.live(this.group()).subscribe({ next: l => this.live.set(l), error: (e: ApiError) => this.fail(e) });
+    if (tab === 'adherence' && this.shownGroup()) {
+      this.api.live(this.shownGroup()).subscribe({ next: l => this.live.set(l), error: (e: ApiError) => this.fail(e) });
     }
-    if (tab === 'kpis' && this.group()) {
+    if (tab === 'kpis' && this.shownGroup()) {
       const { from, to } = lastDays(new Date(), 7);
-      this.api.kpis(this.group(), from, to).subscribe({ next: k => this.kpis.set(k), error: (e: ApiError) => this.fail(e) });
+      this.api.kpis(this.shownGroup(), from, to).subscribe({ next: k => this.kpis.set(k), error: (e: ApiError) => this.fail(e) });
     }
   }
 
   pickGroup(id: string): void {
-    this.group.set(id);
+    this.shownGroup.set(id);
     this.detail.set(null);
     this.api.schedules(id).subscribe({ next: s => this.schedules.set(s), error: (e: ApiError) => this.fail(e) });
   }
@@ -137,7 +161,7 @@ export class WorkforcePageComponent implements OnInit {
   }
 
   build(): void {
-    const group = this.group();
+    const group = this.shownGroup();
     if (!group || !this.buildFrom() || !this.buildTo()) {
       this.error.set(this.lang.translate('xrm.workforce.buildNeedsDates'));
       return;
@@ -151,10 +175,6 @@ export class WorkforcePageComponent implements OnInit {
   publish(): void {
     const d = this.detail();
     if (!d) return;
-    if (!this.confirmPublish()) {
-      this.confirmPublish.set(true);
-      return;
-    }
     this.confirmPublish.set(false);
     this.run(this.api.publish(d.id, d.row_version), () => {
       this.notice.set(this.lang.translate('xrm.workforce.published'));

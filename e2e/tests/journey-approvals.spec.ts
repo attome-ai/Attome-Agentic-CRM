@@ -11,7 +11,7 @@ import { type Call, ME, journeyApi } from '../helpers/journey-api';
  */
 const REQUESTER = '00000000-0000-7000-8000-00000000000a';
 const ID = '01a20a74-3fe9-7446-bfeb-0000000000a1';
-const PAGE = `/xrm/admin/approvals/requests/${ID}`;
+const PAGE = `/xrm/my-work/approvals/${ID}`;
 
 interface Decision {
   decision: string;
@@ -49,7 +49,7 @@ function approvalApi(requestedBy: string, canDecide: boolean, decisions: Decisio
       if ((call.body as { token?: string }).token !== 'emailed-token') return { status: 404, body: { code: 'not_found', status: 404 } };
       return {
         body: {
-          request_id: ID, action_type: request.action_type, title: request.title, status: request.status,
+          request_id: ID, action_type: request.action_type, title: request.title, about: null, status: request.status,
           requested_by_name: request.requested_by_name, requested_at: request.requested_at, reason: request.reason,
           changes: request.changes, decide_here: false, link_expires_at: '2026-11-24T09:00:00Z',
         },
@@ -81,25 +81,25 @@ test('the approver approves a request in the UI and its status changes', async (
   const decisions: Decision[] = [];
   await journeyApi(page, approvalApi(REQUESTER, true, decisions));
   await page.goto(PAGE);
-  const status = page.locator('.rq-status');
+  const status = page.getByTestId('rq-status');
   await expect(status).toHaveAttribute('data-status', 'pending');
   await expect(page.getByText('Raise the credit limit of Al Noor Trading')).toBeVisible();
 
-  await page.locator('#rq-comment').fill('Checked against the order book');
-  await page.locator('.rq-approve').click();
+  await page.getByTestId('rq-comment').fill('Checked against the order book');
+  await page.getByTestId('rq-approve').click();
 
   await expect(status).toHaveAttribute('data-status', 'approved');
   expect(decisions).toEqual([{ decision: 'approve', row_version: 0, comment: 'Checked against the order book' }]);
-  await expect(page.locator('.rq-approve')).toHaveCount(0);
-  await expect(page.locator('.rq-reject')).toHaveCount(0);
+  await expect(page.getByTestId('rq-approve')).toHaveCount(0);
+  await expect(page.getByTestId('rq-reject')).toHaveCount(0);
 });
 
 test('the approver can reject instead', async ({ page }) => {
   const decisions: Decision[] = [];
   await journeyApi(page, approvalApi(REQUESTER, true, decisions));
   await page.goto(PAGE);
-  await page.locator('.rq-reject').click();
-  await expect(page.locator('.rq-status')).toHaveAttribute('data-status', 'rejected');
+  await page.getByTestId('rq-reject').click();
+  await expect(page.getByTestId('rq-status')).toHaveAttribute('data-status', 'rejected');
   expect(decisions).toEqual([{ decision: 'reject', row_version: 0 }]);
 });
 
@@ -107,10 +107,10 @@ test('the requester is offered no decision on their own request', async ({ page 
   const decisions: Decision[] = [];
   await journeyApi(page, approvalApi(ME, false, decisions));
   await page.goto(PAGE);
-  await expect(page.locator('.rq-status')).toHaveAttribute('data-status', 'pending');
-  await expect(page.locator('.rq-approve')).toHaveCount(0);
-  await expect(page.locator('.rq-reject')).toHaveCount(0);
-  await expect(page.locator('[data-testid="rq-recall"]')).toBeVisible();
+  await expect(page.getByTestId('rq-status')).toHaveAttribute('data-status', 'pending');
+  await expect(page.getByTestId('rq-approve')).toHaveCount(0);
+  await expect(page.getByTestId('rq-reject')).toHaveCount(0);
+  await expect(page.getByTestId('rq-recall')).toBeVisible();
   expect(decisions).toEqual([]);
 });
 
@@ -119,11 +119,11 @@ test('an emailed link opens the request page, where it is approved', async ({ pa
   await journeyApi(page, approvalApi(REQUESTER, true, decisions));
   await page.goto('/approval-link#emailed-token');
   await expect(page.getByText('Raise the credit limit of Al Noor Trading')).toBeVisible();
-  await expect(page.locator('.al-approve')).toHaveCount(0);
-  await page.locator('.al-open').click();
+  await expect(page.getByTestId('link-approve')).toHaveCount(0);
+  await page.getByTestId('link-open').click();
   await expect(page).toHaveURL(new RegExp(PAGE));
-  await expect(page.locator('.rq-status')).toHaveAttribute('data-status', 'pending');
-  await page.locator('.rq-approve').click();
-  await expect(page.locator('.rq-status')).toHaveAttribute('data-status', 'approved');
+  await expect(page.getByTestId('rq-status')).toHaveAttribute('data-status', 'pending');
+  await page.getByTestId('rq-approve').click();
+  await expect(page.getByTestId('rq-status')).toHaveAttribute('data-status', 'approved');
   expect(decisions).toEqual([{ decision: 'approve', row_version: 0 }]);
 });

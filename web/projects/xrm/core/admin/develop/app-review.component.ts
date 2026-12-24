@@ -1,7 +1,12 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
-import { ApiError, SdkService, TranslatePipe, WORKSPACE_HEADER, WORKSPACE_ROUTES } from '@attome/base';
-
-import type { ChecklistItem } from './develop-start.component';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { type ApiError, LangService, LocalFormat, SdkService, TranslatePipe, WORKSPACE_HEADER, WORKSPACE_ROUTES } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
+import { MessageComponent, PageHeaderComponent, type Tone } from '@attome/base/ui';
+import { DefinitionKindPipe, changeParts } from '@attome/xrm/core/admin/data';
+import { EntityNames } from '@attome/xrm/core/shipped-names';
+import { type EntityChecklist, openItems } from './checklist';
+import { AppChecklistComponent } from './checklist.component';
 
 /** One planned operation (`PlannedOp` in the publish preview). */
 export interface ReviewOp {
@@ -19,12 +24,6 @@ export interface ReviewPreview {
   conflicts: unknown[];
   plan: { changesets: { phases: { operations: ReviewOp[] }[] }[]; applicable: boolean } | null;
   publishable: boolean;
-}
-
-export interface EntityChecklist {
-  entity: string;
-  ready: boolean;
-  items: ChecklistItem[];
 }
 
 export type OpKind = 'entities' | 'fields' | 'screens' | 'access' | 'processes' | 'labels' | 'other';
@@ -62,112 +61,119 @@ export function draftEntities(preview: ReviewPreview): string[] {
   return out;
 }
 
-/** What an operation changes, for its line. Pure. */
-export function opTarget(op: ReviewOp): string {
-  return Object.values(op.target).filter(v => typeof v === 'string').join(' · ');
-}
+/** Catalogue keys, spelled out so the catalogue coverage check sees each one. */
+const ACTIONS: Readonly<Record<string, readonly [key: string, tone: Tone]>> = {
+  create: ['dataModel.action_create', 'good'],
+  update: ['dataModel.action_update', 'info'],
+  retire: ['dataModel.action_retire', 'danger'],
+  blocked: ['dataModel.action_blocked', 'warning'],
+  noop: ['dataModel.action_noop', 'neutral'],
+};
 
 /**
- * AD4-T2 — one screen to review a whole draft app before it goes live: the
- * workspace's changes against live (the publish preview) grouped by kind,
- * the checklist (T1-T2) of every entity the draft touches, read inside the
- * workspace, and the publish. A builder's publish may wait for the owner's
- * review (T1-T3); the screen says so.
+ * AD4-T2: everything a workspace changes, reviewed on one page before it goes
+ * live: the changes against what people use now, grouped by what they are; what
+ * each record type it touches still needs (T1-T2), read inside the workspace;
+ * and the publish. A builder's publish may wait for the owner's review
+ * (T1-T3); the page says so.
  */
 @Component({
   selector: 'xrm-app-review',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
-  styleUrls: ['../../../styles/admin-page.css'],
-  styles: [`
-    .ar { display: grid; gap: 1rem; }
-    .ar-card { border: 1px solid var(--color-border, currentColor); border-radius: 8px; padding: 1rem; display: grid; gap: .5rem; }
-    .ar-list { list-style: none; padding: 0; margin: 0; display: grid; gap: .25rem; }
-    .ar-risky { font-weight: 600; }
-  `],
+  imports: [AppChecklistComponent, DefinitionKindPipe, MessageComponent, PageHeaderComponent, TranslatePipe],
   template: `
-    <section>
-      <header class="page-header">
-        <div>
-          <h2>{{ 'dataModel.reviewTitle' | translate }}</h2>
-          <p class="subtitle">{{ 'dataModel.reviewSubtitle' | translate }}</p>
+    <section class="page-stack">
+      <base-page-header [heading]="'dataModel.reviewTitle' | translate" [lead]="'dataModel.reviewSubtitle' | translate" [crumb]="'dataModel.developTitle' | translate" crumbLink="/xrm/admin/develop">
+        @if (preview() && !outcome()) {
+          <button type="button" class="btn-primary" data-testid="ar-publish-button" [disabled]="busy() || !preview()!.publishable" (click)="publish()">{{ 'dataModel.reviewPublish' | translate }}</button>
+        }
+      </base-page-header>
+
+      @if (outcome(); as done) {
+        <p class="notice" [attr.data-tone]="done === 'in_review' ? 'info' : 'good'" role="status" data-testid="ar-outcome">
+          <i [class]="done === 'in_review' ? 'las la-clock' : 'las la-check-circle'" aria-hidden="true"></i>{{ (done === 'in_review' ? 'dataModel.reviewWaiting' : 'dataModel.reviewPublished') | translate }}
+        </p>
+      }
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
+
+      @if (loadError(); as message) {
+        <base-message kind="error" [text]="message" (retry)="load(id())" />
+      } @else if (preview(); as p) {
+        @if (p.conflicts.length) {
+          <p class="notice" data-tone="danger" role="alert" data-testid="ar-conflicts"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ 'dataModel.reviewConflicts' | translate: { count: p.conflicts.length, n: format.number(p.conflicts.length) } }}</p>
+        }
+        @if (missing() && !outcome()) {
+          <p class="notice" data-tone="warning" data-testid="ar-missing"><i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'dataModel.reviewOpenWarning' | translate }}</p>
+        }
+        <div class="with-aside">
+          <div data-testid="ar-changes">
+            @for (group of groups(); track group.kind) {
+              <section class="card" [attr.data-kind]="group.kind">
+                <div class="section-header"><h2>{{ kindKey(group.kind) | translate }}</h2><span class="count">{{ format.number(group.ops.length) }}</span></div>
+                <ul class="row-list">
+                  @for (change of group.ops; track $index) {
+                    <li>
+                      <span class="row-text"><span dir="auto">{{ change.name }}</span>
+                        <span class="row-note">{{ change.kind | definitionKind }} @if (change.of) { · {{ change.of }} } @if (change.reason) { · {{ change.reason }} }</span></span>
+                      @if (change.risky) { <span class="badge" data-tone="warning">{{ 'dataModel.risky' | translate }}</span> }
+                      <span class="badge" [attr.data-tone]="actionOf(change.action)[1]">{{ actionOf(change.action)[0] | translate }}</span>
+                    </li>
+                  }
+                </ul>
+              </section>
+            } @empty {
+              <base-message kind="empty" [heading]="'dataModel.reviewNothing' | translate" />
+            }
+          </div>
+          @if (checklist().length) {
+            <aside>
+              <section class="card" data-testid="ar-checklist">
+                <h2>{{ 'dataModel.checklistTitle' | translate }}</h2>
+                <xrm-app-checklist [types]="checklist()" />
+              </section>
+            </aside>
+          }
         </div>
-      </header>
-      @if (error(); as e) { <p role="alert">{{ e }}</p> }
-      @if (preview(); as p) {
-        <div class="ar">
-          <article class="ar-card" data-testid="ar-changes">
-            <h3>{{ 'dataModel.reviewChanges' | translate: { n: p.operations } }}</h3>
-            @if (p.conflicts.length) {
-              <p role="alert" data-testid="ar-conflicts">{{ 'dataModel.reviewConflicts' | translate: { n: p.conflicts.length } }}</p>
-            }
-            @for (g of groups(); track g.kind) {
-              <h4>{{ kindKey(g.kind) | translate }} ({{ g.ops.length }})</h4>
-              <ul class="ar-list" [attr.data-kind]="g.kind">
-                @for (o of g.ops; track $index) {
-                  <li [class.ar-risky]="o.risky">
-                    <bdi dir="ltr">{{ o.op }}</bdi> — <bdi dir="ltr">{{ target(o) }}</bdi>
-                    @if (o.reason) { <span> ({{ o.reason }})</span> }
-                  </li>
-                }
-              </ul>
-            }
-            @if (!groups().length) { <p>{{ 'dataModel.reviewNothing' | translate }}</p> }
-          </article>
-          <article class="ar-card" data-testid="ar-checklist">
-            <h3>{{ 'dataModel.checklistTitle' | translate }}</h3>
-            <p>{{ (open() ? 'dataModel.checklistOpenItems' : 'dataModel.checklistReady') | translate: { n: open() } }}</p>
-            @for (e of checklist(); track e.entity) {
-              <h4><bdi dir="ltr">{{ e.entity }}</bdi></h4>
-              <ul class="ar-list">
-                @for (i of e.items; track i.area) {
-                  <li [attr.data-area]="i.area" [attr.data-done]="i.done">
-                    <i [class]="i.done ? 'las la-check' : 'las la-times'" aria-hidden="true"></i>
-                    {{ 'dataModel.area_' + i.area | translate }}: {{ i.detail }}
-                    @if (!i.done) { <a [href]="i.fix">{{ 'dataModel.fixIt' | translate }}</a> }
-                  </li>
-                }
-              </ul>
-            }
-          </article>
-          <article class="ar-card" data-testid="ar-publish">
-            @if (outcome(); as o) {
-              <p role="status" data-testid="ar-outcome">{{ (o === 'in_review' ? 'dataModel.reviewWaiting' : 'dataModel.reviewPublished') | translate }}</p>
-            } @else {
-              @if (open()) { <p>{{ 'dataModel.reviewOpenWarning' | translate }}</p> }
-              <button type="button" data-testid="ar-publish-button" (click)="publish()" [disabled]="busy() || !p.publishable">
-                {{ 'dataModel.reviewPublish' | translate }}</button>
-            }
-          </article>
-        </div>
+      } @else {
+        <base-message kind="loading" [rows]="6" />
       }
     </section>
   `,
 })
 export class AppReviewComponent {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
+  private readonly names = inject(EntityNames);
+  private readonly dialog = inject(DialogService);
+  private readonly destroyRef = inject(DestroyRef);
+  protected readonly format = inject(LocalFormat);
 
   /** The workspace holding the draft (route `develop/review/:id`). */
   readonly id = input('');
 
   readonly preview = signal<ReviewPreview | null>(null);
   readonly checklist = signal<EntityChecklist[]>([]);
+  readonly loadError = signal<string | null>(null);
   readonly error = signal<string | null>(null);
   readonly busy = signal(false);
   readonly outcome = signal<'published' | 'in_review' | null>(null);
 
   readonly groups = computed(() => {
-    const p = this.preview();
-    return p ? groupOps(p) : [];
+    const preview = this.preview();
+    return (preview ? groupOps(preview) : []).map(({ kind, ops }) => ({
+      kind,
+      ops: ops.filter(op => op.action !== 'noop').map(op => ({
+        ...changeParts(op, entity => this.names.label(entity)), action: op.action, reason: op.reason, risky: op.risky,
+      })),
+    })).filter(group => group.ops.length > 0);
   });
-  readonly open = computed(() =>
-    this.checklist().reduce((n, e) => n + e.items.filter(i => i.required && !i.done).length, 0));
+  readonly missing = computed(() => openItems({ entities: this.checklist() }));
 
   constructor() {
     effect(() => {
       const id = this.id();
-      if (id) this.load(id);
+      if (id) untracked(() => this.load(id));
     });
   }
 
@@ -175,13 +181,13 @@ export class AppReviewComponent {
     return `dataModel.kind_${kind}`;
   }
 
-  target(op: ReviewOp): string {
-    return opTarget(op);
+  actionOf(action: string): readonly [key: string, tone: Tone] {
+    return ACTIONS[action] ?? ACTIONS['update'];
   }
 
   load(id: string): void {
-    this.error.set(null);
-    this.sdk.get<ReviewPreview>(`${WORKSPACE_ROUTES}/${id}/publish`).subscribe({
+    this.loadError.set(null);
+    this.sdk.get<ReviewPreview>(`${WORKSPACE_ROUTES}/${id}/publish`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: p => {
         this.preview.set(p);
         const entities = draftEntities(p);
@@ -195,17 +201,25 @@ export class AppReviewComponent {
           headers: { [WORKSPACE_HEADER]: id },
         }).subscribe({
           next: c => this.checklist.set(c),
-          error: (e: ApiError) => this.error.set(e.message),
+          error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
         });
       },
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.loadError.set(this.lang.errorText(e)),
     });
   }
 
   /** Publishes; a builder's publish answers `in_review` (T1-T3). */
-  publish(): void {
+  async publish(): Promise<void> {
     const id = this.id();
-    if (!id) return;
+    const count = this.preview()?.operations ?? 0;
+    if (!id || this.busy()) return;
+    const sure = await this.dialog.confirm({
+      title: this.lang.translate('dataModel.publishAsk'),
+      message: this.lang.translate('dataModel.publishText', { count, n: this.format.number(count) }),
+      confirmText: this.lang.translate('dataModel.reviewPublish'),
+      variant: 'primary',
+    });
+    if (!sure) return;
     this.busy.set(true);
     this.error.set(null);
     this.sdk.post<{ status?: string }>(`${WORKSPACE_ROUTES}/${id}/publish`, { body: {} }).subscribe({
@@ -215,7 +229,7 @@ export class AppReviewComponent {
       },
       error: (e: ApiError) => {
         this.busy.set(false);
-        this.error.set(e.message);
+        this.error.set(this.lang.errorText(e));
       },
     });
   }

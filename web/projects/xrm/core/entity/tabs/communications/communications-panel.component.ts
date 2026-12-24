@@ -3,7 +3,8 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
-import { LocalDatePipe, TranslatePipe } from '@attome/base';
+import { MomentPipe, TranslatePipe } from '@attome/base';
+import { StatusComponent } from '@attome/base/ui';
 
 import { EntityService } from '@attome/xrm/core/entity/data';
 import { EmailComposerComponent } from './email-composer.component';
@@ -50,7 +51,7 @@ const CHANNEL_ICONS: Record<string, string> = {
   selector: 'xrm-communications-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, LocalDatePipe, EmailComposerComponent],
+  imports: [EmailComposerComponent, MomentPipe, StatusComponent, TranslatePipe],
   templateUrl: './communications-panel.component.html',
   styleUrl: './communications-panel.component.css',
 })

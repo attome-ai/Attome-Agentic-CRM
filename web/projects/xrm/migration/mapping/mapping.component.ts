@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, signal } from '@angular/core';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 
 import {
   AttributeMapping, CREATE_TYPES, EntityMapping, MapAction, MappingDoc, MigrationWave, ModelMapping, ModelMappingService,
@@ -20,7 +21,7 @@ import {
   selector: 'xrm-model-mapping',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [MessageComponent, TranslatePipe],
   templateUrl: './mapping.component.html',
   styleUrl: './mapping.component.css',
 })

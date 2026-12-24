@@ -1,143 +1,66 @@
-:host {
-  --sidebar-width:        240px;
-  --sidebar-collapsed:    70px;
-  --header-height:        56px;
-  display: block;
-  position: fixed;
-  inset: 0;
-  overflow: hidden;
-}
+:host { position: fixed; inset: 0; display: block; overflow: hidden; }
 
-.xrm-layout {
-  display: flex; flex-direction: row;
-  width: 100%; height: 100%; background: var(--color-bg); overflow: hidden;
-}
+.frame { display: flex; block-size: 100%; background: var(--color-bg); }
+.body { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
 
-/* ── Body ────────────────────────────────────────────────────── */
-.xrm-body { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
-
-/* ── Header (matches attome-root visual) ─────────────────────── */
-.xrm-header {
-  height: var(--header-height);
-  background: var(--color-bg-alt);
-  border-bottom: 1px solid var(--color-border);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-  flex-shrink: 0;
-}
+/* ── Top bar ─────────────────────────────────────────────────── */
 .xrm-nav {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 0 20px; height: 100%;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: .5rem;
+  block-size: var(--header-height);
+  padding-inline: 1.5rem;
+  border-block-end: 1px solid var(--color-border);
+  background: var(--color-bg-alt);
 }
-.header-left  { flex: 1; min-width: 0; }
-.header-search { display: block; max-width: 28rem; }
-.header-right { display: flex; align-items: center; gap: 8px; }
-/* AA14-T6: the deferred header tools' room (softphone, favourites, bell, profile). */
-.header-tools-placeholder { display: inline-block; inline-size: 152px; block-size: 32px; }
-
-/* Quick search trigger — text pill */
-.qs-trigger {
-  display: inline-flex; align-items: center; gap: 7px;
-  padding: 6px 12px;
+.space { flex: 1; }
+.search-open {
+  display: flex;
+  flex: 0 1 26.25rem;
+  align-items: center;
+  gap: .5rem;
+  min-inline-size: 10rem;
+  block-size: var(--control-height);
+  padding-inline: .75rem .5rem;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: transparent;
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
   color: var(--color-text-secondary);
-  font-size: 12px; font-weight: 600;
-  cursor: pointer; white-space: nowrap;
-  transition: background .15s, color .15s;
+  font: inherit;
+  text-align: start;
+  cursor: text;
 }
-.qs-trigger i { font-size: 14px; }
-.qs-trigger kbd {
-  background: var(--color-border); border-radius: 4px;
-  padding: 1px 5px; font-size: 10px;
+.search-open:hover { border-color: var(--color-accent); }
+.search-open > i { font-size: 1.0625rem; }
+.search-open > span { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+kbd {
+  padding: .0625rem .375rem;
+  border: 1px solid var(--color-border);
+  border-radius: .25rem;
+  background: var(--color-bg-alt);
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: var(--text-note);
 }
-.qs-trigger:hover {
-  background: color-mix(in srgb, var(--color-border) 55%, transparent);
-  color: var(--color-text-primary);
-}
+/* The room the bell, help and the person's menu take once they load, so nothing moves. */
+.tools-room { flex: none; inline-size: 7.5rem; }
+.place { flex: 1; min-inline-size: 0; overflow: hidden; font-size: 1.0625rem; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ── Main content ─────────────────────────────────────────────── */
-.xrm-main {
-  flex: 1; overflow-y: auto; background: var(--color-bg);
-  padding: 24px; color: var(--color-text-primary);
-}
-.xrm-main:focus { outline: none; }
+/* ── Page ────────────────────────────────────────────────────── */
+/* A designer fills the room there is and scrolls inside itself. */
+.xrm-main { flex: 1; min-block-size: 0; overflow-y: auto; padding: 1.5rem; }
 .xrm-main:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
-@media (max-width: 767px) {
-  .xrm-main { padding: 12px; }
-  .xrm-nav { padding: 0 8px; gap: 8px; }
-  .header-left { display: none; }
-  .header-right { flex: 1; min-width: 0; justify-content: flex-end; gap: 4px; }
-  .header-tools-placeholder { inline-size: 120px; }
-  /* Room for the everyday tools only: search, copilot, alerts and the
-     person's own menu. The rest stay a wider screen, or the sidebar, away. */
-  .qs-trigger { min-block-size: 2.5rem; min-inline-size: 2.5rem; justify-content: center; padding: 6px; }
-  .qs-trigger kbd, .qs-trigger span,
-  .header-right > xrm-workspace-picker, .header-right > xrm-changeset-indicator,
-  .header-right > xrm-softphone-launcher, .header-right > xrm-favourites { display: none; }
-}
-.xrm-main:has(xrm-page-editor) {
-  padding: 0;
-  overflow: hidden;
-}
-.xrm-main::-webkit-scrollbar { width: 6px; }
-.xrm-main::-webkit-scrollbar-thumb { background: var(--color-border); border-radius: 3px; }
+.xrm-main:has(xrm-designer) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.banners > * { display: block; margin-block-end: .75rem; }
+.banners > :empty { display: none; }
 
-/* ── Quick search overlay ────────────────────────────────────── */
-.qs-overlay {
-  position: fixed; inset: 0; background: rgba(0,0,0,0.55);
-  backdrop-filter: blur(4px); z-index: 1000;
-  display: flex; align-items: flex-start; justify-content: center; padding-top: 80px;
-}
-.qs-container {
-  width: 100%; max-width: 560px; background: var(--color-bg-alt);
-  border: 1px solid var(--color-border); border-radius: 12px; overflow: hidden;
-  box-shadow: 0 25px 50px rgba(0,0,0,0.5);
-}
-.qs-input-wrap {
-  display: flex; align-items: center;
-  padding: 0 16px; border-bottom: 1px solid var(--color-border); gap: 10px;
-}
-.qs-icon { font-size: 1.2rem; color: var(--color-text-secondary); flex-shrink: 0; }
-.qs-input {
-  flex: 1; background: transparent; border: none; outline: none;
-  color: var(--color-text-primary); font-size: 16px; padding: 18px 0; font-family: inherit;
-}
-.qs-input::placeholder { color: var(--color-text-secondary); }
-.qs-esc {
-  background: var(--color-border); color: var(--color-text-secondary);
-  border-radius: 4px; padding: 3px 7px; font-size: 11px; cursor: pointer; flex-shrink: 0;
-}
-.qs-results {
-  list-style: none; margin: 0; padding: 8px 0;
-  max-height: 380px; overflow-y: auto;
-}
-.qs-results::-webkit-scrollbar { width: 4px; }
-.qs-results::-webkit-scrollbar-thumb { background: var(--color-border); border-radius: 2px; }
-.qs-item {
-  display: flex; align-items: center; gap: 12px; padding: 10px 16px;
-  cursor: pointer; border-inline-start: 3px solid transparent; transition: background 0.12s;
-}
-.qs-item:hover, .qs-item.qs-active {
-  background: color-mix(in srgb, var(--color-accent), transparent 92%);
-  border-inline-start-color: var(--color-accent);
-}
-.qs-item-icon { font-size: 1.3rem; color: var(--color-accent); width: 24px; text-align: center; flex-shrink: 0; }
-.qs-item-body { flex: 1; display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
-.qs-item-name { font-size: 14px; font-weight: 500; color: var(--color-text-primary); }
-.qs-item-logical { font-size: 11px; color: var(--color-text-secondary); font-family: monospace; }
-.qs-arrow { font-size: 0.9rem; color: var(--color-text-secondary); opacity: 0; transition: opacity 0.12s; }
-.qs-item:hover .qs-arrow, .qs-item.qs-active .qs-arrow { opacity: 1; }
-.qs-empty { padding: 24px 16px; text-align: center; color: var(--color-text-secondary); font-size: 14px; }
+.keys { display: grid; gap: .625rem; }
+.keys > div { display: flex; align-items: center; gap: 1rem; }
+.keys dt { flex: none; min-inline-size: 7rem; }
 
-/* B10-T2: the `?` shortcut help. */
-.sc-overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-  background: rgb(0 0 0 / 0.35); z-index: 1000; }
-.sc-panel { background: var(--color-bg); color: var(--color-text-primary); border-radius: 8px;
-  padding-block: 1rem; padding-inline: 1.25rem; min-inline-size: min(28rem, 90vw); }
-.sc-panel h2 { margin-block: 0 0.75rem; font-size: 1.1rem; }
-.sc-panel dl { margin: 0; display: flex; flex-direction: column; gap: 0.5rem; }
-.sc-row { display: flex; gap: 1rem; align-items: center; }
-.sc-row dt { min-inline-size: 7rem; }
-.sc-row dd { margin: 0; }
-.sc-row kbd { border: 1px solid var(--color-border); border-radius: 4px; padding-inline: 0.375rem; font-size: 0.85rem; }
+@media (max-width: 720px) {
+  .xrm-nav { gap: .25rem; padding-inline: 1rem .5rem; }
+  .tools-room { inline-size: 2.75rem; }
+  .xrm-main { padding: 1rem; }
+}

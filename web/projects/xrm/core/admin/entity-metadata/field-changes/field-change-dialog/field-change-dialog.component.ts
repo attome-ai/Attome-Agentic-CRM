@@ -1,14 +1,11 @@
-import {
-  ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnDestroy, OnInit,
-  afterNextRender, computed, inject, input, output, signal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
 import { Observable } from 'rxjs';
-import { LangService, TranslatePipe, pushModal, trapFocus } from '@attome/base';
-import type { ApiError, ModalHandle } from '@attome/base';
+import { LangService, TranslatePipe } from '@attome/base';
+import type { ApiError } from '@attome/base';
+import { MessageComponent, ModalComponent } from '@attome/base/ui';
 import {
-  CONVERSION_DATE_FORMATS, FieldChangeService, conversionTargets, structureErrorText,
+  CONVERSION_DATE_FORMATS, FieldChangeService, conversionTargets, isApiName, structureErrorText,
   type AttributeMeta, type ConversionInput, type FieldChangeOutcome, type FieldChangeResult,
 } from '@attome/xrm/core/admin/data';
 import { ImpactPanelComponent } from '@attome/xrm/core/admin/governance';
@@ -16,9 +13,6 @@ import { FieldChangeResultComponent } from '../field-change-result/field-change-
 import { FieldRunStatusComponent } from '../field-run-status/field-run-status.component';
 
 export type FieldChangeMode = 'rename' | 'delete' | 'changeType' | 'choices';
-
-/** `^[a-z][a-z0-9_]*$`, at most 63 (a PostgreSQL identifier), as the rename route checks. */
-const FIELD_NAME = /^[a-z][a-z0-9_]{0,62}$/;
 
 /** `text = value` lines → the text→choice map, or `null` when a line is malformed. */
 export function parseChoiceMap(text: string): Record<string, string> | null {
@@ -54,7 +48,7 @@ export function splitList(text: string): string[] {
  *   shows how many values do not convert (they become empty and are kept in
  *   the archive).
  * - **Choices**: add a value (with its display name and place) or remove one
- *   (records keep it and show it empty; the check counts them).
+ *   (records keep it and show it empty; they are counted before it goes).
  *
  * A large table answers with a background run (`FieldRunStatusComponent`,
  * with Abandon for a failed run). A blocked change is a `409` that still
@@ -65,16 +59,13 @@ export function splitList(text: string): string[] {
   selector: 'attome-field-change-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe, FieldChangeResultComponent, FieldRunStatusComponent, ImpactPanelComponent],
-  styleUrls: ['../../../../../styles/admin-page.css', './field-change-dialog.component.css'],
+  imports: [FieldChangeResultComponent, FieldRunStatusComponent, ImpactPanelComponent, MessageComponent, ModalComponent, TranslatePipe],
   templateUrl: './field-change-dialog.component.html',
-  host: { '(document:keydown.escape)': 'onEscape()' },
 })
-export class FieldChangeDialogComponent implements OnInit, OnDestroy {
+export class FieldChangeDialogComponent implements OnInit {
   private readonly svc = inject(FieldChangeService);
   private readonly lang = inject(LangService);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly entityId = input.required<string>();
   readonly field = input.required<AttributeMeta>();
@@ -107,10 +98,8 @@ export class FieldChangeDialogComponent implements OnInit, OnDestroy {
   readonly newChoiceValue = signal('');
   readonly newChoiceLabel = signal('');
   readonly newChoiceAfter = signal('');
+  /** The choice somebody asked to remove; it goes only after they have seen what it does. */
   readonly removeValue = signal('');
-
-  private modal: ModalHandle | null = null;
-  private releaseTrap: (() => void) | null = null;
 
   /** L5-T7: the lineage impact the preview shows, for the changes it reports on. */
   readonly impactChange = computed(() => {
@@ -125,10 +114,17 @@ export class FieldChangeDialogComponent implements OnInit, OnDestroy {
     choices: 'fieldChange.dialog.titleChoices',
   })[this.mode()]);
 
+  readonly submitKey = computed(() => ({
+    rename: 'fieldChange.rename.submit',
+    delete: 'fieldChange.delete.submit',
+    changeType: 'fieldChange.changeType.submit',
+    choices: 'fieldChange.choices.add',
+  })[this.mode()]);
+
   /** The catalog key of what is wrong with the typed name, or `null`. */
   readonly renameIssue = computed(() => {
     const name = this.newName().trim().toLowerCase();
-    if (!FIELD_NAME.test(name)) return 'fieldChange.rename.invalid';
+    if (!isApiName(name)) return 'fieldChange.rename.invalid';
     if (name === this.field().logicalname) return 'fieldChange.rename.same';
     return null;
   });
@@ -158,7 +154,6 @@ export class FieldChangeDialogComponent implements OnInit, OnDestroy {
     return null;
   });
 
-  readonly isChoiceField = computed(() => this.field().field_type === 'choice');
   readonly addChoiceIssue = computed(() =>
     this.newChoiceValue().trim() && this.newChoiceLabel().trim() ? null : 'fieldChange.choices.required');
 
@@ -168,40 +163,41 @@ export class FieldChangeDialogComponent implements OnInit, OnDestroy {
     return r && !r.dry_run && r.run_id ? r.run_id : null;
   });
 
-  constructor() {
-    afterNextRender(() => {
-      const dialog = this.host.nativeElement.querySelector<HTMLElement>('.fcd-dialog');
-      if (!dialog) return;
-      this.modal = pushModal();
-      this.releaseTrap = trapFocus(dialog);
-      dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus();
-    });
-  }
+  /** Whether the main button may be pressed. */
+  readonly ready = computed(() => {
+    if (this.busy()) return false;
+    if (this.mode() === 'rename') return this.renameIssue() === null;
+    if (this.mode() === 'delete') return this.deleteReady() && this.deleteConfirmed();
+    if (this.mode() === 'changeType') return this.targets().length > 0 && this.conversionIssue() === null;
+    return this.addChoiceIssue() === null;
+  });
 
   ngOnInit(): void {
     const f = this.field();
     this.newName.set(f.logicalname);
     const raw: unknown = (f.options as { choices?: unknown } | null | undefined)?.choices;
     this.choices.set(Array.isArray(raw) ? raw.filter((c): c is string => typeof c === 'string') : []);
-    this.removeValue.set(this.choices()[0] ?? '');
     if (this.mode() === 'delete') this.checkDelete();
-  }
-
-  ngOnDestroy(): void {
-    this.releaseTrap?.();
-    this.modal?.release();
-  }
-
-  onEscape(): void {
-    if (this.modal && !this.modal.isTop()) return;
-    this.close();
   }
 
   close(): void {
     this.closed.emit(this.changed());
   }
 
-  typeKey(t: string): string { return `fieldTypes.${t}`; }
+  /** Tries the change without making it. */
+  check(): void {
+    if (this.mode() === 'rename') this.checkRename();
+    else if (this.mode() === 'delete') this.checkDelete();
+    else this.checkChangeType();
+  }
+
+  apply(): void {
+    if (!this.ready()) return;
+    if (this.mode() === 'rename') this.applyRename();
+    else if (this.mode() === 'delete') this.applyDelete();
+    else if (this.mode() === 'changeType') this.applyChangeType();
+    else this.addChoice();
+  }
 
   // ── Rename ──────────────────────────────────────────────────────────────
 
@@ -273,6 +269,11 @@ export class FieldChangeDialogComponent implements OnInit, OnDestroy {
     });
   }
 
+  askRemove(value: string): void {
+    this.removeValue.set(value);
+    this.checkRemoveChoice();
+  }
+
   checkRemoveChoice(): void {
     const value = this.removeValue();
     if (!value) return;
@@ -284,7 +285,7 @@ export class FieldChangeDialogComponent implements OnInit, OnDestroy {
     if (!value) return;
     this.run('apply', this.svc.removeChoice(this.entityId(), this.field().id, value, false), () => {
       this.choices.update(list => list.filter(c => c !== value));
-      this.removeValue.set(this.choices()[0] ?? '');
+      this.removeValue.set('');
     });
   }
 

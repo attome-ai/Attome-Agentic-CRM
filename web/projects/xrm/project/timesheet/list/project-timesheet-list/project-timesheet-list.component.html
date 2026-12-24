@@ -1,60 +1,42 @@
-<div class="ts-page">
-  <div class="ts-header">
-    <div>
-      <h2>{{ 'pages.timesheets' | translate }}</h2>
-      <p class="ts-subtitle">{{ 'pages.weeklyTimesheetsSubmitYourOwnApprove' | translate }}</p>
-    </div>
-    <div class="ts-filters">
-      @for (opt of statusOptions; track opt) {
-        <button type="button" class="ts-filter-btn" [class.ts-filter-active]="statusFilter() === opt" (click)="setStatusFilter(opt)">
-          {{ ('formPages.states.' + opt) | translate }}
-        </button>
-      }
-    </div>
+<div class="page-stack" data-testid="timesheets">
+  <base-page-header [heading]="'timesheets.title' | translate" [lead]="'timesheets.lead' | translate">
+    <a class="btn btn-primary" routerLink="/xrm/project/timesheet/week">{{ 'timesheetGrid.title' | translate }}</a>
+  </base-page-header>
+
+  <div class="prefix-tabs" role="group" [attr.aria-label]="'timesheets.status' | translate">
+    @for (state of states; track state) {
+      <button type="button" [attr.data-state]="state || 'all'" [attr.aria-pressed]="state === status()" (click)="narrow(state)">
+        {{ stateName(state) }} <span class="count">{{ format.number(count(state)) }}</span>
+      </button>
+    }
   </div>
 
-  @if (note()) { <p class="ts-note">{{ note() }}</p> }
-
-  @if (loading()) {
-    <p class="ts-state-msg">{{ 'pages.loadingTimesheets' | translate }}</p>
-  } @else if (error()) {
-    <p class="ts-state-msg ts-state-error">{{ error() }}</p>
-  } @else if (rows().length === 0) {
-    <p class="ts-state-msg">{{ 'pages.noTimesheetsMatchThisFilter' | translate }}</p>
-  } @else {
-    <div class="ts-table-wrap">
-      <table class="ts-table">
-        <thead>
-          <tr>
-            <th>{{ 'pages.weekStart' | translate }}</th>
-            <th>{{ 'formPages.user' | translate }}</th>
-            <th>{{ 'formPages.status' | translate }}</th>
-            <th>{{ 'pages.approvedBy' | translate }}</th>
-            <th>{{ 'pages.approvedAt' | translate }}</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (r of rows(); track r.id) {
-            <tr>
-              <td>{{ weekStart(r) ? (weekStart(r) | date:'mediumDate') : '—' }}</td>
-              <td class="ts-mono">{{ shortId(r.data['user_id']) }}</td>
-              <td><span class="ts-badge" [class]="'ts-badge-' + status(r)">{{ ('formPages.states.' + status(r)) | translate }}</span></td>
-              <td class="ts-mono">{{ shortId(r.data['approved_by']) }}</td>
-              <td>{{ approvedAt(r) ? (approvedAt(r) | date:'medium') : '—' }}</td>
-              <td class="ts-actions">
-                @if (status(r) === 'draft') {
-                  <button type="button" class="ts-btn ts-btn-primary" [disabled]="decidingId() === r.id" (click)="submit(r)">{{ 'pages.submit' | translate }}</button>
-                }
-                @if (status(r) === 'submitted') {
-                  <button type="button" class="ts-btn ts-btn-approve" [disabled]="decidingId() === r.id" (click)="approve(r)">{{ 'pages.approve' | translate }}</button>
-                  <button type="button" class="ts-btn ts-btn-reject" [disabled]="decidingId() === r.id" (click)="reject(r)">{{ 'pages.reject' | translate }}</button>
-                }
-              </td>
-            </tr>
-          }
-        </tbody>
-      </table>
-    </div>
+  @if (said(); as s) {
+    <p class="notice" [attr.data-tone]="s.tone" [attr.role]="s.tone === 'danger' ? 'alert' : 'status'" data-testid="timesheets-said">
+      <i class="las" [class.la-check-circle]="s.tone === 'good'" [class.la-exclamation-circle]="s.tone !== 'good'" aria-hidden="true"></i>{{ s.text }}
+    </p>
   }
+
+  <base-data-table [label]="'timesheets.title' | translate" [columns]="columns()" [rows]="rows()" [loading]="loading() && !rows()" [error]="error()" [searchable]="false"
+                   [pageSize]="pageSize" [emptyHeading]="'timesheets.empty' | translate" [emptyText]="(status() ? 'timesheets.emptyState' : 'timesheets.emptyText') | translate" (retry)="load()">
+    <ng-template [baseCell]="rows()" column="week" let-row>
+      <a class="cell-link" routerLink="/xrm/project/timesheet/week" [queryParams]="{ sheet: row.id }">{{ weekOf(row) }}</a>
+    </ng-template>
+    <ng-template [baseCell]="rows()" column="person" let-row><xrm-record-name [id]="row.person" avatar /></ng-template>
+    <ng-template [baseCell]="rows()" column="decidedBy" let-row>
+      @if (row.decidedBy) {
+        <xrm-record-name [id]="row.decidedBy" />
+        <span class="row-note">{{ format.day(row.decidedAt) }}</span>
+      }
+    </ng-template>
+    <ng-template [baseRowActions]="rows()" let-row>
+      @if (maySubmit(row)) {
+        <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="submit(row)" data-submit>{{ 'timesheets.submit' | translate }}</button>
+      } @else if (mayDecide(row)) {
+        <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="approve(row)" data-approve>{{ 'timesheetGrid.approve' | translate }}</button>
+        <button type="button" class="btn btn-sm btn-danger" [disabled]="busy()" (click)="reject(row)" data-reject>{{ 'timesheetGrid.reject' | translate }}</button>
+      }
+    </ng-template>
+  </base-data-table>
+  @if (total() > pageSize) { <base-pager [page]="page()" [pageSize]="pageSize" [total]="total()" (pageChange)="page.set($event)" /> }
 </div>

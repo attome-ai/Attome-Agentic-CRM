@@ -2,10 +2,10 @@
   @if (enabled() === false) {
     <p class="lg-note" data-testid="line-grid-off">{{ 'xrm.sales.lines.off' | translate }}</p>
   } @else if (lines() === null || enabled() === null) {
-    <p class="lg-note">{{ 'xrm.sales.lines.loading' | translate }}</p>
+    <base-message kind="loading" [rows]="2" />
   } @else {
     @if (error(); as message) {
-      <p class="lg-error" role="alert" data-testid="line-grid-error">{{ message }}</p>
+      <p class="notice" data-tone="danger" role="alert" data-testid="line-grid-error"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
     }
 
     <div class="lg-toolbar">
@@ -15,11 +15,11 @@
                [placeholder]="'xrm.sales.lines.addProduct' | translate" [disabled]="!priceList() || busy()"
                data-testid="line-grid-search" />
       </label>
-      <button type="button" class="lg-btn" (click)="syncToQuote()" [disabled]="busy()"
+      <button type="button" class="btn btn-sm" (click)="syncToQuote()" [disabled]="busy()"
               data-testid="line-grid-sync">{{ 'xrm.sales.lines.syncQuote' | translate }}</button>
     </div>
     @if (!priceList()) {
-      <p class="lg-note">{{ 'xrm.sales.lines.noPriceList' | translate }}</p>
+      <p class="muted">{{ 'xrm.sales.lines.noPriceList' | translate }}</p>
     }
     @if (results().length) {
       <ul class="lg-results" data-testid="line-grid-results">
@@ -72,7 +72,7 @@
               <td><span dir="ltr" data-field="total">{{ lineMoney(line) }}</span></td>
               <td>{{ ('xrm.sales.lines.kinds.' + (line.line_kind ?? 'one_time')) | translate }}</td>
               <td>
-                <button type="button" class="lg-btn" (click)="copy(line)" [disabled]="busy() || !line.product_ref"
+                <button type="button" class="btn btn-sm" (click)="copy(line)" [disabled]="busy() || !line.product_ref"
                         [attr.aria-label]="'xrm.sales.lines.copy' | translate">
                   <i class="las la-copy" aria-hidden="true"></i>
                 </button>
@@ -97,9 +97,9 @@
            data-testid="line-grid-conflict">
         <p id="lg-conflict-title">{{ 'xrm.sales.lines.conflict' | translate }}</p>
         <div class="lg-actions">
-          <button type="button" class="lg-btn lg-primary" (click)="keepOpportunityLines()" [disabled]="busy()"
+          <button type="button" class="btn btn-sm btn-primary" (click)="keepOpportunityLines()" [disabled]="busy()"
                   data-testid="line-grid-keep">{{ 'xrm.sales.lines.keepOpportunity' | translate }}</button>
-          <button type="button" class="lg-btn" (click)="takeQuoteLines()" [disabled]="busy()"
+          <button type="button" class="btn btn-sm" (click)="takeQuoteLines()" [disabled]="busy()"
                   data-testid="line-grid-take">{{ 'xrm.sales.lines.takeQuote' | translate }}</button>
         </div>
       </div>

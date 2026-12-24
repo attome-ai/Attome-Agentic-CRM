@@ -60,12 +60,12 @@
 }
 
 @if (loading()) {
-  <p class="state-msg">{{ 'formPages.loading' | translate }}</p>
+  <base-message kind="loading" />
 } @else if (error()) {
-  <p class="error-msg">{{ error() }}</p>
+  <base-message kind="error" [text]="error()" (retry)="ngOnInit()" />
 } @else if (!activeTargetId()) {
   <div class="empty-state">
-    <p>{{ 'pages.noWebsitesHaveBeenCrawledYet' | translate }}</p>
+    <base-message kind="empty" [heading]="'pages.noWebsitesHaveBeenCrawledYet' | translate" />
     <a class="btn-sm" routerLink="/xrm/admin/webcrawl/targets">
       <i class="las la-globe"></i> {{ 'pages.goToWebCrawling' | translate }}
     </a>
@@ -109,7 +109,7 @@
               </span>
             </td>
             <td class="cell-muted">{{ formatSize(p.size_bytes) }}</td>
-            <td><span class="badge" [class]="'status-' + p.status">{{ p.status }}</span></td>
+            <td><base-status [state]="p.status" /></td>
             <td class="cell-muted">{{ p.language ?? '' }}</td>
           </tr>
         }

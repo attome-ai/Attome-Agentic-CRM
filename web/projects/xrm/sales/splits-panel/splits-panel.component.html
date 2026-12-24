@@ -2,11 +2,11 @@
   @if (on() === false) {
     <p class="sp-note" data-testid="splits-panel-off">{{ 'xrm.sales.splits.off' | translate }}</p>
   } @else if (on() === null) {
-    <p class="sp-note">{{ 'xrm.sales.splits.loading' | translate }}</p>
+    <base-message kind="loading" [rows]="2" />
   } @else {
     <h3 class="sp-title">{{ 'xrm.sales.splits.title' | translate }}</h3>
     @if (error(); as message) {
-      <p class="sp-error" role="alert" data-testid="splits-panel-error">{{ message }}</p>
+      <p class="notice" data-tone="danger" role="alert" data-testid="splits-panel-error"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
     }
     @if (notice(); as message) {
       <p class="sp-note" role="status" data-testid="splits-panel-notice">{{ message }}</p>
@@ -51,7 +51,7 @@
               <td dir="ltr">{{ row.amount ?? '' }}</td>
             }
             <td>
-              <button type="button" class="sp-btn" (click)="removeRow(i)"
+              <button type="button" class="btn btn-sm" (click)="removeRow(i)"
                       [attr.aria-label]="'xrm.sales.splits.remove' | translate">
                 <i class="las la-trash" aria-hidden="true"></i>
               </button>
@@ -78,9 +78,9 @@
     }
 
     <div class="sp-actions">
-      <button type="button" class="sp-btn" (click)="addRow()" [disabled]="busy() || members().length === 0"
+      <button type="button" class="btn btn-sm" (click)="addRow()" [disabled]="busy() || members().length === 0"
               data-testid="splits-panel-add">{{ 'xrm.sales.splits.add' | translate }}</button>
-      <button type="button" class="sp-btn sp-primary" (click)="save()" [disabled]="busy()"
+      <button type="button" class="btn btn-sm btn-primary" (click)="save()" [disabled]="busy()"
               data-testid="splits-panel-save">{{ 'xrm.sales.splits.save' | translate }}</button>
     </div>
   }

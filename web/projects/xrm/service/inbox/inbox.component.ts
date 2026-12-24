@@ -1,9 +1,13 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { ApiError, SdkService, AuthService, LangService, TranslatePipe } from '@attome/base';
+import { RouterLink } from '@angular/router';
+import { AgoPipe, ApiError, SdkService, AuthService, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
+import { MenuService } from '@attome/xrm/core/admin/data';
 import { EntityService } from '@attome/xrm/core/entity';
 import { NotesPanelComponent } from '@attome/xrm/core/entity/tabs';
-import { PresenceComponent } from '@attome/xrm/service/workspace';
-import { catchError, forkJoin, map, of } from 'rxjs';
+import { RecordNameComponent } from '@attome/xrm/core/shipped-names';
+import { PresenceComponent, RecordViewersComponent } from '@attome/xrm/service/workspace';
+import { catchError, forkJoin, map, of, switchMap } from 'rxjs';
 
 /** One shared mailbox (`GET /api/v1/service/inbox/mailboxes`). */
 export interface InboxMailbox {
@@ -39,6 +43,8 @@ export interface InboxRow {
 /** The ticket statuses an agent sets from the inbox. */
 export const TICKET_STATUSES = ['new', 'open', 'in_progress', 'waiting_on_customer', 'resolved', 'closed'] as const;
 const DONE = new Set(['resolved', 'closed']);
+/** Where a mailbox is connected. */
+const MAILBOXES = '/xrm/entity/integration_system/list';
 
 export type InboxFilter = 'open' | 'mine' | 'all';
 
@@ -57,7 +63,7 @@ export function toRow(c: InboxConversation, data: Record<string, unknown>, rowVe
   return {
     entity: c.entity_name,
     id: c.record_id,
-    title: text('title') ?? text('name') ?? text('full_name') ?? text('email') ?? c.record_id,
+    title: text('title') ?? text('name') ?? text('full_name') ?? text('email') ?? '',
     status: text('status'),
     assignee: text('assignee_id'),
     messages: c.messages,
@@ -78,90 +84,24 @@ export function toRow(c: InboxConversation, data: Record<string, unknown>, rowVe
   selector: 'xrm-service-inbox',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, PresenceComponent, NotesPanelComponent],
-  template: `
-    <section class="ib" aria-labelledby="ib-title">
-      <header class="ib-head">
-        <h2 id="ib-title">{{ 'serviceInbox.title' | translate }}</h2>
-        <label>{{ 'serviceInbox.mailbox' | translate }}
-          <select data-testid="ib-mailbox" [value]="mailbox() ?? ''" (change)="selectMailbox(value($event))">
-            @for (m of mailboxes(); track m.id) { <option [value]="m.id">{{ m.name }}</option> }
-          </select>
-        </label>
-        <div class="ib-filters" role="group" [attr.aria-label]="'serviceInbox.filter' | translate">
-          @for (f of filters; track f) {
-            <button type="button" [attr.aria-pressed]="filter() === f" [attr.data-filter]="f" (click)="filter.set(f)">
-              {{ 'serviceInbox.filters.' + f | translate }}</button>
-          }
-        </div>
-      </header>
-      @if (error(); as message) { <p class="ib-error" role="alert">{{ message }}</p> }
-      @if (!mailboxes().length && loaded()) { <p class="ib-muted">{{ 'serviceInbox.noMailboxes' | translate }}</p> }
-
-      <div class="ib-body">
-        <ul class="ib-list" [attr.aria-label]="'serviceInbox.conversations' | translate">
-          @for (r of shown(); track r.entity + r.id) {
-            <li>
-              <button type="button" class="ib-item" data-testid="ib-row" [class.ib-active]="selected()?.id === r.id" (click)="select(r)">
-                <strong>{{ r.title }}</strong>
-                <span class="ib-meta">
-                  {{ 'serviceInbox.entity.' + r.entity | translate }}
-                  @if (r.status) { · {{ 'serviceInbox.status.' + r.status | translate }} }
-                  · {{ r.messages }} {{ 'serviceInbox.messages' | translate }}
-                </span>
-              </button>
-            </li>
-          } @empty {
-            <li class="ib-muted">{{ 'serviceInbox.empty' | translate }}</li>
-          }
-        </ul>
-
-        @if (selected(); as s) {
-          <article class="ib-detail" data-testid="ib-detail">
-            <h3>{{ s.title }}</h3>
-            <xrm-service-presence [entity]="s.entity" [recordId]="s.id" />
-            @if (s.entity === 'service_ticket') {
-              <div class="ib-actions">
-                <label>{{ 'serviceInbox.statusLabel' | translate }}
-                  <select data-testid="ib-status" [value]="s.status ?? ''" [disabled]="busy()" (change)="setStatus(s, value($event))">
-                    @for (st of statuses; track st) { <option [value]="st">{{ 'serviceInbox.status.' + st | translate }}</option> }
-                  </select>
-                </label>
-                <button type="button" data-testid="ib-assign" [disabled]="busy() || s.assignee === me()" (click)="assignToMe(s)">
-                  {{ 'serviceInbox.assignToMe' | translate }}</button>
-              </div>
-            } @else {
-              <button type="button" data-testid="ib-convert" [disabled]="busy()" (click)="convert(s)">
-                {{ 'serviceInbox.convert' | translate }}</button>
-            }
-            @if (notice(); as n) { <p role="status">{{ n | translate }}</p> }
-            <xrm-notes-panel [entityName]="s.entity" [recordId]="s.id" />
-          </article>
-        }
-      </div>
-    </section>
+  imports: [
+    AgoPipe, MessageComponent, NotesPanelComponent, PageHeaderComponent, PresenceComponent, RecordNameComponent, RecordViewersComponent, RouterLink, StatusComponent, TranslatePipe,
+  ],
+  templateUrl: './inbox.component.html',
+  styles: `
+    .inbox-line { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; }
+    .inbox-title { font-weight: 600; overflow-wrap: anywhere; }
+    .inbox-detail { display: grid; align-content: start; gap: 1rem; padding: 1rem; }
+    .inbox-back { display: none; }
+    @media (max-width: 720px) { .inbox-back { display: inline-grid; } }
   `,
-  styles: [`
-    .ib { display: flex; flex-direction: column; gap: var(--space-3, 12px); }
-    .ib-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3, 12px); }
-    .ib-filters { display: flex; gap: var(--space-1, 4px); }
-    .ib-filters [aria-pressed="true"] { font-weight: 600; }
-    .ib-body { display: grid; grid-template-columns: minmax(16rem, 1fr) 2fr; gap: var(--space-3, 12px); }
-    .ib-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1, 4px); }
-    .ib-item { inline-size: 100%; text-align: start; display: flex; flex-direction: column; background: none; border: 1px solid var(--color-border); padding: var(--space-2, 8px); cursor: pointer; }
-    .ib-active { border-color: var(--color-primary); }
-    .ib-meta, .ib-muted { color: var(--color-text-secondary); }
-    .ib-detail { display: flex; flex-direction: column; gap: var(--space-2, 8px); }
-    .ib-actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2, 8px); }
-    .ib-error { color: var(--color-danger); margin: 0; }
-    @media (max-width: 48rem) { .ib-body { grid-template-columns: 1fr; } }
-  `],
 })
 export class InboxComponent {
   private readonly sdk = inject(SdkService);
   private readonly entities = inject(EntityService);
   private readonly auth = inject(AuthService);
   private readonly lang = inject(LangService);
+  private readonly menu = inject(MenuService);
 
   readonly filters: readonly InboxFilter[] = ['open', 'mine', 'all'];
   readonly statuses = TICKET_STATUSES;
@@ -172,19 +112,32 @@ export class InboxComponent {
   readonly selected = signal<InboxRow | null>(null);
   readonly busy = signal(false);
   readonly loaded = signal(false);
+  /** Why the conversations could not be loaded. */
+  readonly listError = signal<string | null>(null);
   readonly error = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
   readonly me = computed(() => this.auth.userId());
   readonly shown = computed(() => filterRows(this.rows(), this.filter(), this.me()));
+  /** Whether this person may set a mailbox up: the connections are in their menu. */
+  readonly canSetUp = computed(() => this.menu.pages().some(page => page.route === MAILBOXES));
+  readonly setUpPage = MAILBOXES;
 
   constructor() {
+    this.start();
+  }
+
+  /** The mailboxes, then the first one's conversations. */
+  start(): void {
+    this.listError.set(null);
+    this.loaded.set(false);
     this.sdk.get<Page<InboxMailbox>>('/api/v1/service/inbox/mailboxes').subscribe({
       next: page => {
         this.mailboxes.set(page.items);
-        this.loaded.set(true);
-        if (page.items.length) this.selectMailbox(page.items[0].id);
+        const open = page.items.find(m => m.id === this.mailbox()) ?? page.items[0];
+        if (open) this.selectMailbox(open.id);
+        else this.loaded.set(true);
       },
-      error: (e: ApiError) => this.fail(e),
+      error: (e: ApiError) => { this.listError.set(this.lang.errorText(e)); this.loaded.set(true); },
     });
   }
 
@@ -198,9 +151,10 @@ export class InboxComponent {
     this.load();
   }
 
-  select(row: InboxRow): void {
+  select(row: InboxRow | null): void {
     this.selected.set(row);
     this.notice.set(null);
+    this.error.set(null);
   }
 
   setStatus(row: InboxRow, status: string): void {
@@ -252,21 +206,16 @@ export class InboxComponent {
   private load(): void {
     const mailbox = this.mailbox();
     if (!mailbox) return;
-    this.error.set(null);
-    this.sdk.get<Page<InboxConversation>>('/api/v1/service/inbox', { query: { mailbox, page_size: '50' } }).subscribe({
-      next: page => {
-        if (!page.items.length) {
-          this.rows.set([]);
-          return;
-        }
-        // Each record through the generic API: one the agent may not read
-        // is left out.
-        forkJoin(page.items.map(c => this.entities.get(c.entity_name, c.record_id).pipe(
-          map(r => toRow(c, r.data as Record<string, unknown>, r.row_version)),
-          catchError(() => of(null)),
-        ))).subscribe(rows => this.rows.set(rows.filter((r): r is InboxRow => r !== null)));
-      },
-      error: (e: ApiError) => this.fail(e),
+    this.loaded.set(false);
+    this.sdk.get<Page<InboxConversation>>('/api/v1/service/inbox', { query: { mailbox, page_size: '50' } }).pipe(
+      // Each record through the generic API: one the agent may not read is left out.
+      switchMap(page => page.items.length ? forkJoin(page.items.map(c => this.entities.get(c.entity_name, c.record_id).pipe(
+        map(r => toRow(c, r.data as Record<string, unknown>, r.row_version)),
+        catchError(() => of(null)),
+      ))) : of([])),
+    ).subscribe({
+      next: rows => { this.rows.set(rows.filter((r): r is InboxRow => r !== null)); this.loaded.set(true); },
+      error: (e: ApiError) => { this.listError.set(this.lang.errorText(e)); this.loaded.set(true); },
     });
   }
 

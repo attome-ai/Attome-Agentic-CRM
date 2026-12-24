@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import { forkJoin } from 'rxjs';
 import {
   ConvertMode, DuplicateMatch, LeadConvertApiService, LeadConvertBody, LeadConverted, LeadConvertPreview, LeadHead,
@@ -49,7 +50,7 @@ export function valueLines(values: Record<string, unknown>): { field: string; va
   selector: 'xrm-sales-lead-convert',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslatePipe],
+  imports: [MessageComponent, RouterLink, TranslatePipe],
   templateUrl: './lead-convert.component.html',
   styleUrl: './lead-convert.component.css',
 })

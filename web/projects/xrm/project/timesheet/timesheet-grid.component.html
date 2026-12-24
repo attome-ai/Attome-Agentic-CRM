@@ -1,0 +1,94 @@
+<div class="page-stack" data-timesheet-grid>
+  <base-page-header [heading]="heading()" [crumb]="sheet() ? ('timesheets.title' | translate) : ''" crumbLink="/xrm/project/timesheet/list">
+    @if (current(); as s) { <base-status titleNote [state]="s.status" [attr.data-timesheet-status]="s.status" /> }
+    @if (canDecide()) {
+      <button type="button" class="btn" [disabled]="busy()" (click)="reject()" data-reject>{{ 'timesheetGrid.reject' | translate }}</button>
+      <button type="button" class="btn btn-primary" [disabled]="busy()" (click)="approve()" data-approve>{{ 'timesheetGrid.approve' | translate }}</button>
+    } @else if (editable()) {
+      <button type="button" class="btn btn-primary" [disabled]="busy() || waiting() > 0 || !current()?.id || !total()" (click)="submit()" data-submit>{{ 'timesheetGrid.submit' | translate }}</button>
+    }
+  </base-page-header>
+
+  @if (said() ?? note(); as s) {
+    <p class="notice" [attr.data-tone]="s.tone" [attr.role]="s.tone === 'danger' ? 'alert' : 'status'" data-testid="ts-said">
+      <i class="las" [class.la-check-circle]="s.tone === 'good'" [class.la-info-circle]="s.tone === 'info'" [class.la-exclamation-circle]="s.tone === 'danger' || s.tone === 'warning'" aria-hidden="true"></i>{{ s.text }}
+    </p>
+  }
+
+  @if (error()) {
+    <base-message kind="error" [text]="error()" (retry)="load()" />
+  } @else if (current()) {
+    <div class="card">
+      @if (sheet()) {
+        <div class="section-header"><h2>{{ format.days(days()[0], days()[6]) }}</h2></div>
+      } @else {
+        <base-period-bar unit="week" [heading]="format.days(days()[0], days()[6])" [current]="start() === thisWeek" [loading]="loading()" (moved)="shift($event)" (now)="show(thisWeek)">
+          <span class="muted period-end" role="status" data-testid="ts-saving">
+            @if (waiting()) { {{ 'xrmForm.saving' | translate }} } @else if (saved()) { {{ 'xrmForm.saved' | translate }} }
+          </span>
+        </base-period-bar>
+      }
+
+      @if (!ready()) {
+        <base-message kind="loading" />
+      } @else if (items().length) {
+        <div class="table-wrap">
+          <table class="keeps-first">
+            <caption class="visually-hidden">{{ heading() }}</caption>
+            <thead>
+              <tr>
+                <th scope="col">{{ 'timesheetGrid.workItem' | translate }}</th>
+                @for (day of days(); track day) {
+                  <th scope="col" class="num" [attr.data-day]="day" [attr.aria-current]="day === today ? 'date' : null">
+                    {{ format.weekday(day) }}
+                    @if (away().has(day)) { <span class="badge" data-away>{{ 'timesheetGrid.onLeave' | translate }}</span> }
+                  </th>
+                }
+                <th scope="col" class="num">{{ 'timesheetGrid.total' | translate }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (item of items(); track item) {
+                <tr [attr.data-row]="item">
+                  <th scope="row"><xrm-record-name [entity]="workItem" [id]="item" link /></th>
+                  @for (day of days(); track day) {
+                    <td class="num" [attr.data-today]="day === today ? '' : null">
+                      @if (editable() && (!away().has(day) || at(item, day))) {
+                        <input #box type="number" class="ts-hours" min="0" [max]="maxHours" step="0.25" inputmode="decimal" [value]="at(item, day) ?? ''"
+                               [attr.aria-label]="'timesheetGrid.cellLabel' | translate: { item: nameOf(item), day: format.weekday(day) }"
+                               [attr.data-cell]="item + '|' + day" (change)="take(item, day, box)" (keydown.enter)="down($event)" />
+                      } @else if (at(item, day); as hours) { {{ amount(hours) }} }
+                    </td>
+                  }
+                  <td class="num" [attr.data-row-total]="item">{{ amount(itemTotal(item)) }}</td>
+                </tr>
+              }
+            </tbody>
+            <tfoot>
+              <tr>
+                <th scope="row">{{ 'timesheetGrid.total' | translate }}</th>
+                @for (day of days(); track day) { <td class="num" [attr.data-today]="day === today ? '' : null">{{ dayTotal(day) ? amount(dayTotal(day)) : '' }}</td> }
+                <td class="num" data-week-total>{{ amount(total()) }}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      } @else {
+        <base-message kind="empty" icon="las la-clock" [heading]="'timesheetGrid.empty' | translate" [text]="editable() ? ('timesheetGrid.emptyText' | translate) : ''" />
+      }
+
+      @if (editable()) {
+        <div class="btn-row">
+          <!-- A new, empty one after each work item it added. -->
+          @for (round of [items().length]; track round) {
+            <xrm-record-picker class="ts-item" [entity]="workItem" testId="ts-add" [label]="'timesheetGrid.addWorkItem' | translate"
+                               [placeholder]="'timesheetGrid.addWorkItem' | translate" (chosen)="add($event)" />
+          }
+          <button type="button" class="btn" [disabled]="busy()" (click)="repeat()" data-testid="ts-repeat">{{ 'timesheetGrid.repeat' | translate }}</button>
+        </div>
+      }
+    </div>
+  } @else {
+    <base-message kind="loading" />
+  }
+</div>

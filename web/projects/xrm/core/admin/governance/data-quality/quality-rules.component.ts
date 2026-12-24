@@ -3,7 +3,8 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { LocalNumberPipe, TranslatePipe } from '@attome/base';
+import { LangService, LocalNumberPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import {
   DataQualityService, RULE_DIMENSIONS, RULE_SEVERITIES, type QualityRule,
@@ -37,8 +38,8 @@ const EMPTY: RuleDraft = {
   selector: 'xrm-quality-rules',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, LocalNumberPipe, TranslatePipe],
-  styleUrls: ['../../../../styles/admin-page.css', '../governance.css', './data-quality.component.css'],
+  imports: [FormsModule, LocalNumberPipe, MessageComponent, TranslatePipe],
+  styleUrls: ['../governance.css', './data-quality.component.css'],
   template: `
     <section class="card" aria-labelledby="dq-rules-title">
       <div class="section-header">
@@ -84,17 +85,17 @@ const EMPTY: RuleDraft = {
             <button type="submit" class="btn-primary" [disabled]="saving() || !d.entity.trim() || !d.expression.trim()">
               {{ 'governance.quality.rules.save' | translate }}
             </button>
-            <button type="button" class="btn-ghost" (click)="cancel()">{{ 'governance.quality.rules.cancel' | translate }}</button>
+            <button type="button" class="btn" (click)="cancel()">{{ 'governance.quality.rules.cancel' | translate }}</button>
           </div>
         </form>
       }
 
       @if (loading()) {
-        <p class="state-msg">{{ 'governance.common.loading' | translate }}</p>
+        <base-message kind="loading" [rows]="2" />
       } @else if (error()) {
-        <p class="error-msg" role="alert">{{ error() }}</p>
+        <base-message kind="error" [text]="error()" (retry)="load()" />
       } @else if (rules().length === 0) {
-        <div class="empty-state"><p>{{ 'governance.quality.rules.none' | translate }}</p></div>
+        <base-message kind="empty" [heading]="'governance.quality.rules.none' | translate" />
       } @else {
         <div class="table-wrap">
           <table>
@@ -138,6 +139,7 @@ const EMPTY: RuleDraft = {
   `,
 })
 export class QualityRulesComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(DataQualityService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -163,7 +165,7 @@ export class QualityRulesComponent implements OnInit {
     this.error.set(null);
     this.svc.listRules(this.entity().trim() || undefined).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: items => { this.rules.set(items); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 
@@ -194,7 +196,7 @@ export class QualityRulesComponent implements OnInit {
       next: () => { this.saving.set(false); this.draft.set(null); this.load(); },
       error: (e: ApiError) => {
         this.saving.set(false);
-        this.formError.set(e.status === 409 ? 'governance.quality.rules.conflict' : e.message);
+        this.formError.set(e.status === 409 ? 'governance.quality.rules.conflict' : this.lang.errorText(e));
       },
     };
     if (d.id) {
@@ -214,7 +216,7 @@ export class QualityRulesComponent implements OnInit {
     this.saving.set(true);
     this.svc.deleteRule(rule.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => { this.saving.set(false); this.load(); },
-      error: (e: ApiError) => { this.saving.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => { this.saving.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 }

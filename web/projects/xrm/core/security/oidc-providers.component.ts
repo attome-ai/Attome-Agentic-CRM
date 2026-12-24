@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 
 import { OidcProviderItem, SecurityAdminService } from './security-admin.service';
 
@@ -13,19 +14,15 @@ import { OidcProviderItem, SecurityAdminService } from './security-admin.service
   selector: 'xrm-oidc-providers',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslatePipe],
-  styleUrls: ['../../styles/admin-page.css'],
+  imports: [MessageComponent, PageHeaderComponent, RouterLink, TranslatePipe],
   template: `
-    <div class="page-header">
-      <div><h2>{{ 'oidcAdmin.title' | translate }}</h2><p class="subtitle">{{ 'oidcAdmin.subtitle' | translate }}</p></div>
-      <div class="btn-row-inline">
-        <button type="button" class="btn-ghost" (click)="load()"><i class="las la-sync"></i> {{ 'oidcAdmin.refresh' | translate }}</button>
+    <base-page-header [heading]="'oidcAdmin.title' | translate" [lead]="'oidcAdmin.subtitle' | translate">
+      <button type="button" class="btn" (click)="load()"><i class="las la-sync"></i> {{ 'oidcAdmin.refresh' | translate }}</button>
         <a class="btn-primary" routerLink="new" data-testid="oidc-new">{{ 'oidcAdmin.add' | translate }}</a>
-      </div>
-    </div>
-    @if (loading()) { <p class="state-msg">{{ 'oidcAdmin.loading' | translate }}</p> }
-    @else if (error()) { <p class="error-msg" role="alert">{{ error() }}</p> }
-    @else if (providers().length === 0) { <div class="empty-state"><p>{{ 'oidcAdmin.empty' | translate }}</p></div> }
+    </base-page-header>
+    @if (loading()) { <base-message kind="loading" /> }
+    @else if (error()) { <base-message kind="error" [text]="error()" (retry)="load()" /> }
+    @else if (providers().length === 0) { <base-message kind="empty" [heading]="'oidcAdmin.empty' | translate" /> }
     @else {
       <div class="table-wrap"><table>
         <thead><tr>

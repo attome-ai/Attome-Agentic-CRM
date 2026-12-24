@@ -1,120 +1,103 @@
-<div class="xdv-widget">
-  <div class="xdv-widget-title">
-    <span>{{ widget().data['name'] || widget().data['widget_type'] }}</span>
-    @if (canExplain()) {
-      <button type="button" class="xdv-widget-inspect"
-              [attr.aria-label]="('dashboard.explain.inspect' | translate) + ': ' + (widget().data['name'] || widget().data['widget_type'])"
-              [title]="'dashboard.explain.inspect' | translate" (click)="explainOpen.set(true)">
-        <i class="las la-info-circle"></i>
-      </button>
-    }
-  </div>
+<div class="xdv-widget" [class.card]="renderKind() !== 'divider'">
+  @if (renderKind() !== 'divider' && (widgetName() || canExplain())) {
+    <header>
+      <h2 dir="auto" [title]="widgetName()">{{ widgetName() }}</h2>
+      @if (canExplain()) {
+        <button type="button" class="icon-btn icon-btn-small" data-explain
+                [attr.aria-label]="'dashboard.explain.inspect' | translate: { name: widgetName() }"
+                [title]="'dashboard.explain.title' | translate" (click)="explain()">
+          <i class="las la-info-circle" aria-hidden="true"></i>
+        </button>
+      }
+    </header>
+  }
 
-  @if (loading() && !data()) {
-    <div class="xdv-widget-status" role="status">
-      <i class="las la-circle-notch" style="animation:xf-spin .9s linear infinite"></i>
-    </div>
-  } @else if (error()) {
-    <div class="xdv-widget-status xdv-widget-error" role="alert">
-      <i class="las la-exclamation-triangle"></i> {{ error() }}
+  @if (waiting()) {
+    <base-message kind="loading" [rows]="2" />
+  } @else if (error(); as fault) {
+    <div class="notice" data-tone="danger" role="alert">
+      <i class="las la-exclamation-circle" aria-hidden="true"></i><p>{{ fault }}</p>
+      <button type="button" class="btn btn-sm" data-retry (click)="fetch()">{{ 'ui.tryAgain' | translate }}</button>
     </div>
   } @else if (data(); as d) {
     @switch (renderKind()) {
-      @case ('unsupported') {
-        <div class="xdv-widget-status xdv-widget-empty">{{ 'dashboard.viewer.unsupportedWidget' | translate }}</div>
-      }
-      @case ('divider') {
-        <hr class="xdv-widget-divider" />
-      }
-      @case ('text') {
-        <div class="xdv-widget-text">{{ textContent() }}</div>
-      }
+      @case ('divider') { <hr /> }
+      @case ('text') { <div class="widget-text" dir="auto">{{ textContent() }}</div> }
       @case ('declarative') {
         @if (declarativeConfig(); as cfg) {
-          <xrm-declarative-widget-renderer [config]="cfg" [rows]="rows()" [loading]="loading()" [error]="error()" />
+          <xrm-declarative-widget-renderer class="card-table" [config]="cfg" [rows]="rows()" />
         } @else {
-          <div class="xdv-widget-status xdv-widget-error">
-            <i class="las la-exclamation-triangle"></i> {{ 'dashboard.viewer.invalidWidgetConfig' | translate }}
-          </div>
+          <p class="muted">{{ 'dashboard.viewer.invalidWidgetConfig' | translate }}</p>
         }
       }
       @case ('kpi_scorecard') {
-        <ul class="xdv-kpi-list">
+        <ul class="row-list">
           @for (m of kpiMetrics(); track m.metric_id) {
-            <li class="xdv-kpi-item">
-              <span class="xdv-kpi-name">{{ m.name || m.key }}</span>
-              @if (kpiStatusKey(m); as statusKey) {
-                <span class="xdv-cell-muted">{{ statusKey | translate }}</span>
-              } @else {
-                <span class="xdv-kpi-value">{{ formatValue(m.current?.actual) }} {{ m.unit || '' }}</span>
+            <li>
+              <span class="row-text"><span>{{ (m.name || m.key) | shippedName }}</span>
+                @if (kpiMissing(m); as why) { <span class="row-note">{{ why }}</span> }
+              </span>
+              @if (!kpiMissing(m)) {
+                @if (tone(m.current?.status); as colour) {
+                  <span class="badge" [attr.data-tone]="colour">{{ 'metricViews.status.' + m.current?.status | translate }}</span>
+                }
+                <strong class="num">{{ words.metric(m.current?.actual, m.unit) }}</strong>
               }
             </li>
           }
         </ul>
-        <p class="xdv-widget-footnote">{{ 'dashboard.viewer.kpiServiceScoped' | translate }}</p>
       }
       @case ('kpi_trendline') {
         @for (m of kpiMetrics(); track m.metric_id) {
-          @if (kpiStatusKey(m); as statusKey) {
-            <div class="xdv-widget-status xdv-widget-empty">{{ statusKey | translate }}</div>
+          @if (kpiMissing(m); as why) {
+            <p class="muted">{{ why }}</p>
           } @else {
-            <div class="xdv-kpi-value">{{ formatValue(m.current?.actual) }} {{ m.unit || '' }}</div>
+            <strong class="widget-number">{{ words.metric(m.current?.actual, m.unit) }}</strong>
             @if (kpiTrends().get(m.metric_id); as trend) {
-              <attome-dashboard-chart kind="line" [title]="m.name || m.key || ''" [categories]="trend.categories" [series]="trend.series" />
+              <attome-dashboard-chart kind="line" [title]="(m.name || m.key) | shippedName" [categories]="trend.categories" [series]="trend.series"
+                                      [unit]="trend.percent ? 'percent' : null" />
             }
           }
         }
-        <p class="xdv-widget-footnote">{{ 'dashboard.viewer.kpiServiceScoped' | translate }}</p>
       }
       @case ('scalar') {
         @if (canDrill()) {
-          <button type="button" class="xdv-widget-scalar xdv-crossfilter" (click)="onScalarClick()">{{ formatValue(scalar()) }}</button>
+          <button type="button" class="btn-link widget-number" data-open-records (click)="onScalarClick()">{{ scalar() }}</button>
         } @else {
-          <div class="xdv-widget-scalar">{{ formatValue(scalar()) }}</div>
+          <strong class="widget-number">{{ scalar() }}</strong>
         }
       }
       @case ('timeline') {
         @if (timeline(); as t) {
-          <ol class="xdv-timeline" data-testid="timeline">
-            @for (b of t.bars; track $index) {
-              <li class="xdv-timeline-row">
-                <span class="xdv-timeline-label" dir="auto">{{ b.label }}</span>
-                <span class="xdv-timeline-track">
-                  <span class="xdv-timeline-bar" [style.margin-inline-start.%]="b.offset" [style.inline-size.%]="b.length"
-                        [title]="formatDate(b.start) + ' – ' + formatDate(b.end)"></span>
-                </span>
+          <ol class="bars" data-testid="timeline">
+            @for (bar of t.bars; track $index) {
+              <li [title]="barDays(bar)">
+                <span dir="auto">{{ barName(bar) }}</span>
+                <span class="bar-track"><span [style.margin-inline-start.%]="bar.offset" [style.inline-size.%]="bar.length"></span></span>
               </li>
             }
           </ol>
-          <p class="xdv-widget-footnote">{{ formatDate(t.from) }} – {{ formatDate(t.to) }}</p>
+          <p class="muted">{{ barDays({ start: t.from, end: t.to }) }}</p>
         } @else {
-          <div class="xdv-widget-status xdv-widget-empty">{{ 'dashboard.viewer.noRowsReturned' | translate }}</div>
+          <p class="muted">{{ 'dashboard.viewer.noRowsReturned' | translate }}</p>
         }
       }
       @case ('cohort_grid') {
-        @if (cohort(); as g) {
-          <div class="xdv-cohort-scroll">
-            <table class="xdv-cohort" data-testid="cohort-grid">
+        @if (cohort(); as grid) {
+          <div class="card-table">
+            <table class="keeps-first" data-testid="cohort-grid">
               <thead>
                 <tr>
-                  <th scope="col"></th>
-                  @for (p of g.periods; track p) {
-                    <th scope="col" dir="auto">{{ cohortKey(p) }}</th>
-                  }
+                  <td></td>
+                  @for (period of grid.periods; track period) { <th scope="col" class="num" dir="auto">{{ cohortKey(period) }}</th> }
                 </tr>
               </thead>
               <tbody>
-                @for (r of g.rows; track r.cohort) {
+                @for (row of grid.rows; track row.cohort) {
                   <tr>
-                    <th scope="row" dir="auto">{{ cohortKey(r.cohort) }}</th>
-                    @for (c of r.cells; track $index) {
-                      @if (c === null) {
-                        <td></td>
-                      } @else {
-                        <td [style.background-color]="'color-mix(in srgb, var(--color-primary) ' + g.shade(c) + '%, transparent)'">
-                          {{ cohortValue(c) }}
-                        </td>
-                      }
+                    <th scope="row" dir="auto">{{ cohortKey(row.cohort) }}</th>
+                    @for (value of row.cells; track $index) {
+                      <td class="num" [style.background-color]="value === null ? null : cohortShade(grid.shade(value))">{{ value === null ? '' : format.number(value) }}</td>
                     }
                   </tr>
                 }
@@ -122,35 +105,25 @@
             </table>
           </div>
         } @else {
-          <div class="xdv-widget-status xdv-widget-empty">{{ 'dashboard.viewer.noRowsReturned' | translate }}</div>
+          <p class="muted">{{ 'dashboard.viewer.noRowsReturned' | translate }}</p>
         }
       }
       @case ('table') {
-        @if (rows().length === 0) {
-          <div class="xdv-widget-status xdv-widget-empty">{{ 'dashboard.viewer.noRowsReturned' | translate }}</div>
+        @if (records().length === 0) {
+          <p class="muted">{{ 'dashboard.viewer.noRowsReturned' | translate }}</p>
         } @else {
-          <div class="xdv-widget-table-wrap">
-            <table class="xdv-widget-table">
+          <div class="card-table">
+            <table>
               <thead>
                 <tr>
-                  @for (c of columns(); track c.name) { <th>{{ c.display_name }}</th> }
+                  @for (column of columns(); track column.name) { <th scope="col" [class.num]="column.figure">{{ column.label }}</th> }
                 </tr>
               </thead>
               <tbody>
-                @for (r of rows(); track $index) {
+                @for (record of records(); track $index) {
                   <tr>
-                    @for (c of columns(); track c.name) {
-                      <td>
-                        @if (c.resolvedRouteTemplate) {
-                          @if (cellLink(c, r); as link) {
-                            <a class="xdv-cell-link" [routerLink]="link">{{ r[c.name] }}</a>
-                          } @else {
-                            {{ r[c.name] }}
-                          }
-                        } @else {
-                          {{ r[c.name] }}
-                        }
-                      </td>
+                    @for (column of columns(); track column.name; let first = $first) {
+                      <td [class.num]="column.figure"><xrm-list-cell [entity]="entity() ?? ''" [record]="record" [column]="column" [opens]="first && !!entity()" /></td>
                     }
                   </tr>
                 }
@@ -162,50 +135,37 @@
       @default {
         @if (chartKind(); as kind) {
           @if (chartCategories().length === 0) {
-            <div class="xdv-widget-status xdv-widget-empty">{{ 'dashboard.viewer.noRowsReturned' | translate }}</div>
+            <p class="muted">{{ 'dashboard.viewer.noRowsReturned' | translate }}</p>
           } @else {
-            <attome-dashboard-chart [kind]="kind" [title]="widgetName()" [categories]="chartCategories()"
-                                 [series]="chartSeries()" [threshold]="threshold()" [interactive]="interactive()"
-                                 (selected)="onBucketClick($event)" />
+            <attome-dashboard-chart [kind]="kind" [title]="widgetName()" [categories]="chartCategories()" [series]="chartSeries()"
+                                    [threshold]="threshold()" [unit]="percent() ? 'percent' : null" [interactive]="interactive()" (selected)="onBucketClick($event)" />
           }
         } @else {
-          <div class="xdv-widget-status xdv-widget-empty">{{ 'dashboard.viewer.unsupportedWidget' | translate }}</div>
+          <p class="muted">{{ 'dashboard.viewer.unsupportedWidget' | translate }}</p>
         }
       }
     }
-    <p class="xdv-widget-footnote">
-      @if (truncated()) { <span>{{ 'dashboard.viewer.truncated' | translate }}</span> }
-      @if (d.data_class !== 'none') { <span>{{ 'dashboard.viewer.asOf' | translate: { time: asOf() } }}</span> }
-    </p>
+    @if (truncated() || mixed() || asOf() || d.data_class === 'kpi') {
+      <p class="widget-notes">
+        @if (d.data_class === 'kpi') { <span>{{ 'dashboard.viewer.kpiServiceScoped' | translate }}</span> }
+        @if (mixed()) { <span data-mixed><i class="las la-exclamation-triangle" aria-hidden="true"></i> {{ 'dashboard.viewer.mixedCurrencies' | translate }}</span> }
+        @if (truncated()) { <span>{{ 'dashboard.viewer.truncated' | translate }}</span> }
+        @if (asOf(); as time) { <span data-as-of>{{ 'dashboard.viewer.asOf' | translate: { time } }}</span> }
+      </p>
+    }
   } @else {
-    <div class="xdv-widget-status xdv-widget-empty">{{ 'dashboard.viewer.noDataSource' | translate }}</div>
+    <p class="muted">{{ 'dashboard.viewer.noDataSource' | translate }}</p>
   }
 </div>
 
 @if (drill(); as target) {
   <xrm-widget-records-drawer
-    [dashboardId]="dashboardId()!"
-    [widgetId]="widget().id"
-    [widgetName]="widgetName()"
-    [bucketLabel]="target.label"
-    [bucketKey]="target.bucket"
-    [seriesKey]="target.series"
-    [parameters]="parameters()"
-    [crossFilters]="crossFilters()"
-    [preview]="preview()"
-    [canCrossFilter]="canCrossFilter()"
-    [canDrillDown]="canDrillDown()"
-    [canCompare]="canCompare()"
-    (closed)="drill.set(null)"
-    (crossFilter)="crossFilterFromDrill()" />
+    [dashboardId]="dashboardId()!" [widgetId]="widget().id" [widgetName]="widgetName()"
+    [bucketLabel]="target.label" [bucketKey]="target.bucket" [seriesKey]="target.series" [inputs]="target.inputs"
+    [levels]="levels()" [measure]="measure()" [currency]="currency()" [canCrossFilter]="canCrossFilter()" [canCompare]="canCompare()"
+    (closed)="drill.set(null)" (crossFilter)="crossFilterFromDrill()" />
 }
-@if (explainOpen()) {
-  <xrm-widget-explain-panel
-    [dashboardId]="dashboardId()!"
-    [widgetId]="widget().id"
-    [widgetName]="widgetName()"
-    [parameters]="parameters()"
-    [crossFilters]="crossFilters()"
-    [preview]="preview()"
-    (closed)="explainOpen.set(false)" />
+@if (explained(); as inputs) {
+  <xrm-widget-explain-panel [dashboardId]="dashboardId()!" [widgetId]="widget().id" [widgetName]="widgetName()" [inputs]="inputs"
+                            (closed)="explained.set(null)" />
 }

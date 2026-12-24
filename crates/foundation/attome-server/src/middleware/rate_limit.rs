@@ -100,6 +100,12 @@ pub const RATE_LIMIT_CATEGORIES: &[(&str, &str, &str)] = &[
         "/api/v1/auth/verify-email/confirm",
         "password_reset",
     ),
+    // Sends an email to the address it names, like reset-request.
+    (
+        "POST",
+        "/api/v1/auth/verify-email/request",
+        "password_reset",
+    ),
     ("POST", "/api/v1/query/execute", "expensive_query"),
     // item 26 remediation: each presigned PUT hands out quarantine-storage
     // write capacity the object-store layer itself cannot bound (see
@@ -160,6 +166,11 @@ pub const RATE_LIMIT_CATEGORIES: &[(&str, &str, &str)] = &[
     ("GET", "/api/v1/booking/{slug}", "portal_status"),
     ("POST", "/api/v1/booking/{slug}", "consent_capture"),
     ("GET", "/api/v1/booking/manage/{token}", "portal_status"),
+    (
+        "GET",
+        "/api/v1/booking/manage/{token}/times",
+        "portal_status",
+    ),
     (
         "POST",
         "/api/v1/booking/manage/{token}/cancel",
@@ -739,6 +750,10 @@ mod tests {
         );
         assert_eq!(
             category_for("POST", "/api/v1/auth/verify-email/confirm"),
+            "password_reset"
+        );
+        assert_eq!(
+            category_for("POST", "/api/v1/auth/verify-email/request"),
             "password_reset"
         );
     }

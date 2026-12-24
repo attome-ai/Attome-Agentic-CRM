@@ -1,134 +1,60 @@
-<!-- ── Header ──────────────────────────────────────────────────────────── -->
-<div class="em-header">
-  <div>
-    <h1 class="em-title">{{ 'pages.itemManager' | translate }}</h1>
-    <p class="em-subtitle">{{ 'pages.youHaveItems' | translate: { entities: entities().length } }}</p>
-  </div>
-  <!-- U8/U19 — the governance screens (`@attome/xrm/core/admin/governance`)
-       have no sidebar row of their own; this is their way in from the
-       metadata admin. -->
-  <nav class="em-governance" [attr.aria-label]="'governance.nav.label' | translate">
-    <a routerLink="/xrm/admin/data/catalog">{{ 'governance.nav.catalog' | translate }}</a>
-    <a routerLink="/xrm/admin/data/quality">{{ 'governance.nav.quality' | translate }}</a>
-    <a routerLink="/xrm/admin/state-models">{{ 'governance.nav.stateModels' | translate }}</a>
-    <a routerLink="/xrm/admin/changes">{{ 'governance.nav.changes' | translate }}</a>
-  </nav>
-</div>
+<section class="page-stack">
+  <base-page-header [heading]="'recordTypes.title' | translate" [lead]="'recordTypes.lead' | translate">
+    <a class="btn" routerLink="/xrm/admin/data-model"><i class="las la-project-diagram" aria-hidden="true"></i>{{ 'recordTypes.map' | translate }}</a>
+  </base-page-header>
 
-<!-- ── Search + Filters ─────────────────────────────────────────────────── -->
-<div class="em-controls">
-  <div class="em-search-wrap">
-    <i class="las la-search em-search-icon"></i>
-    <input class="em-search" [(ngModel)]="search"
-           [placeholder]="'pages.searchForAnItem' | translate" autocomplete="off">
+  <div class="filter-bar">
+    <input type="search" class="search" [value]="query()" (input)="query.set($any($event.target).value)" data-testid="type-search"
+           [placeholder]="'recordTypes.search' | translate" [attr.aria-label]="'recordTypes.search' | translate" />
+    <select [attr.aria-label]="'recordTypes.area' | translate" data-testid="type-area" (change)="area.set($any($event.target).value)">
+      <option value="" [selected]="!area()">{{ 'recordTypes.allAreas' | translate }}</option>
+      @for (name of areas(); track name) { <option [value]="name" [selected]="name === area()">{{ name }}</option> }
+      <option value="-" [selected]="area() === '-'">{{ 'recordTypes.noArea' | translate }}</option>
+    </select>
   </div>
 
-  <div class="em-filters">
-    <button class="em-filter-btn" [class.active]="activePrefix() === ''"
-            (click)="activePrefix.set('')">
-      {{ 'pages.showAll' | translate }}
-    </button>
-    @for (p of prefixes(); track p) {
-      <button class="em-filter-btn" [class.active]="activePrefix() === p"
-              (click)="activePrefix.set(p)">
-        <i [class]="prefixIcon(p)"></i>
-        {{ prefixLabel(p) }}
-      </button>
-    }
-  </div>
-</div>
-
-<!-- ── List ─────────────────────────────────────────────────────────────── -->
-@if (loading()) {
-  <div class="em-state-wrap">
-    <i class="las la-circle-notch em-state-icon em-spinning"></i>
-    <p>{{ 'pages.loadingYourItems' | translate }}</p>
-  </div>
-} @else if (error()) {
-  <div class="em-state-wrap em-error-state">
-    <i class="las la-exclamation-circle em-state-icon"></i>
-    <p>{{ error() }}</p>
-  </div>
-} @else if (filtered().length === 0) {
-  <div class="em-state-wrap">
-    <i class="las la-search em-state-icon"></i>
-    <p>{{ 'pages.noItemsMatchYourSearch' | translate }}</p>
-    <button class="btn-ghost" (click)="clearSearch()">{{ 'pages.clearSearch' | translate }}</button>
-  </div>
-} @else {
-  <div class="em-list">
-    @for (e of filtered(); track e.id) {
-      <div class="em-card">
-        <div class="em-icon-bubble">
-          <i [class]="entityIcon(e)"></i>
-        </div>
-
-        <a [routerLink]="['/xrm/admin/entity']" [queryParams]="{ id: e.id }"
-           class="em-card-name">{{ e.name }}</a>
-        <xrm-owner-layer-badge [layer]="e.owner_layer" />
-
-        <div class="em-actions">
-          <a [routerLink]="['/xrm/admin/entity']" [queryParams]="{ id: e.id }"
-             class="em-btn em-btn-edit">
-            <i class="las la-eye"></i>
-            {{ 'pages.view' | translate }}
-          </a>
-          @if (devTools()?.available) {
-            <button class="em-btn" (click)="openScaffold(e, 'form')"
-                    [title]="'pages.devOnlyGenerateAFormComponent' | translate">
-              <i class="las la-edit"></i>
-              {{ 'pages.addForm' | translate }}
-            </button>
-            <button class="em-btn" (click)="openScaffold(e, 'list')"
-                    [title]="'pages.devOnlyGenerateAListComponent' | translate">
-              <i class="las la-table"></i>
-              {{ 'pages.addList' | translate }}
-            </button>
-          }
-        </div>
-
-        <!-- ── Scaffold panel (dev-only) ─────────────────────────────── -->
-        @if (scaffoldTarget()?.entity?.id === e.id) {
-          <div class="em-scaffold-panel">
-            <h4>
-              <i class="las la-magic"></i>
-              {{ 'pages.generateComponentFor' | translate: { kind: (scaffoldTarget()!.kind === 'form' ? 'form' : 'list') } }} <code>{{ e.logicalname }}</code>
-            </h4>
-            <div class="field">
-              <label [for]="'scaffold-path-' + e.id">
-                {{ 'pages.destinationFolder' | translate }}
-                <span class="hint">
-                  {{ 'pages.absolutePathMustBeInside' | translate: { angular_root: devTools()!.angular_root } }}
-                </span>
-              </label>
-              <input [id]="'scaffold-path-' + e.id" [(ngModel)]="scaffoldPath"
-                     autocomplete="off" class="mono-input" spellcheck="false">
-            </div>
-            <p class="hint">
-              {{ 'pages.writesThreeFiles' | translate }}<code>.ts</code>, <code>.html</code>, <code>.css</code>{{ 'pages.autoRegisteredIn' | translate }} <code>provide-xrm-forms.ts</code> {{ 'pages.onlyUnder' | translate }}
-              <code>{{ devTools()!.suggested_dir }}</code>{{ 'pages.reviewRebuildAndCommitThem' | translate }}
-            </p>
-            @if (scaffoldError()) { <p class="error-msg">{{ scaffoldError() }}</p> }
-            @if (scaffoldDone(); as done) {
-              <div class="em-scaffold-done">
-                <p><i class="las la-check-circle"></i> {{ 'pages.created' | translate }}</p>
-                <ul>@for (f of done.files; track f) { <li><code>{{ f }}</code></li> }</ul>
-                <p>
-                  {{ done.registry_updated
-                      ? ('pages.registeredInProvideXrmFormsTs' | translate)
-                      : 'Not auto-registered: ' + (done.registry_note ?? ('pages.unknownReason' | translate)) }}
-                </p>
-              </div>
-            }
-            <div class="btn-row">
-              <button class="btn-primary" (click)="runScaffold()" [disabled]="scaffolding()">
-                {{ scaffolding() ? ('pages.generating' | translate) : ('pages.generate' | translate) }}
-              </button>
-              <button class="btn-ghost" (click)="closeScaffold()">{{ 'pages.close' | translate }}</button>
-            </div>
-          </div>
+  <base-data-table [columns]="columns()" [rows]="shown()" [error]="error()" [searchable]="false" sort="name" [label]="'recordTypes.title' | translate" testId="record-types"
+                   [emptyHeading]="'ui.nothingFound' | translate" (retry)="load()">
+    <button emptyAction type="button" class="btn" (click)="clear()">{{ 'ui.clearSearch' | translate }}</button>
+    <ng-template [baseCell]="shown()" column="owner_layer" let-row><xrm-owner-layer-badge [layer]="row.owner_layer" /></ng-template>
+    <ng-template [baseRowActions]="shown()" let-row>
+      <base-menu [label]="'ui.actions' | translate" icon="las la-ellipsis-h" iconOnly buttonClass="icon-btn">
+        <a role="menuitem" routerLink="/xrm/admin/entity" [queryParams]="{ id: row.id }"><i class="las la-list-alt" aria-hidden="true"></i>{{ 'recordTypes.open' | translate }}</a>
+        <a role="menuitem" [routerLink]="['/xrm/entity', row.logicalname, 'list']"><i class="las la-table" aria-hidden="true"></i>{{ 'recordTypes.records' | translate }}</a>
+        <a role="menuitem" routerLink="/xrm/admin/entity-settings" [queryParams]="{ entity: row.logicalname }"><i class="las la-cog" aria-hidden="true"></i>{{ 'recordTypes.settings' | translate }}</a>
+        @if (devTools()?.available) {
+          <hr role="separator" />
+          <button type="button" role="menuitem" (click)="openMake(row, 'form')"><i class="las la-code" aria-hidden="true"></i>{{ 'recordTypes.makeForm' | translate }}</button>
+          <button type="button" role="menuitem" (click)="openMake(row, 'list')"><i class="las la-code" aria-hidden="true"></i>{{ 'recordTypes.makeList' | translate }}</button>
         }
+      </base-menu>
+    </ng-template>
+  </base-data-table>
+</section>
+
+<base-modal side [open]="making() !== null" [heading]="(making()?.kind === 'list' ? 'recordTypes.makeList' : 'recordTypes.makeForm') | translate" [lead]="making()?.entity?.name"
+            testId="make-component" (closed)="making.set(null)">
+  <form id="make-component" class="field-stack" (submit)="$event.preventDefault(); make()">
+    @if (makeError(); as message) {
+      <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+    }
+    @if (made(); as done) {
+      <div class="notice" data-tone="good" role="status">
+        <i class="las la-check-circle" aria-hidden="true"></i>
+        <div>
+          {{ (done.registry_updated ? 'recordTypes.made' : 'recordTypes.madeNotRegistered') | translate }}
+          <ul>@for (file of done.files; track file) { <li><code dir="ltr">{{ file }}</code></li> }</ul>
+        </div>
       </div>
     }
-  </div>
-}
+    <label class="field">
+      <span>{{ 'recordTypes.folder' | translate }}</span>
+      <input type="text" class="mono-input" dir="ltr" required autocomplete="off" spellcheck="false" [value]="folder()" (input)="folder.set($any($event.target).value)" />
+      <span class="hint">{{ 'recordTypes.folderHint' | translate: { root: devTools()?.angular_root ?? '' } }}</span>
+    </label>
+  </form>
+  <ng-container modalActions>
+    <button type="button" class="btn" (click)="making.set(null)">{{ (made() ? 'ui.close' : 'work.keep') | translate }}</button>
+    <button type="submit" form="make-component" class="btn-primary" [disabled]="busy() || !folder().trim()">{{ 'recordTypes.make' | translate }}</button>
+  </ng-container>
+</base-modal>

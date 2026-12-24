@@ -51,11 +51,13 @@ pub const EXACT_BYPASS_PATHS: &[&str] = &[
     "/api/v1/auth/google/config",
     "/api/v1/auth/logout",
     "/api/v1/auth/refresh",
-    // P-account-lifecycle: all three are called by someone who, by
+    // P-account-lifecycle: all four are called by someone who, by
     // definition, has no valid session yet (forgot their password, or is
-    // confirming an emailed link before ever logging in).
+    // confirming an emailed link, or asking for a new one, before ever
+    // logging in).
     "/api/v1/auth/reset-request",
     "/api/v1/auth/reset-confirm",
+    "/api/v1/auth/verify-email/request",
     "/api/v1/auth/verify-email/confirm",
     // M9-T3: an emailed approval link, opened by an approver who need not
     // be signed in; the single-use token in the body is the credential, and
@@ -335,14 +337,16 @@ fn is_voice_callback_path(path: &str) -> bool {
 }
 
 /// D20-T2: `/api/v1/booking/{slug}` and the manage link's
-/// `/api/v1/booking/manage/{token}[/cancel|/reschedule]`, nothing else.
+/// `/api/v1/booking/manage/{token}[/times|/cancel|/reschedule]`, nothing else.
 fn is_booking_path(path: &str) -> bool {
     let Some(rest) = path.strip_prefix("/api/v1/booking/") else {
         return false;
     };
     match rest.split('/').collect::<Vec<_>>().as_slice() {
         [slug] => !slug.is_empty(),
-        ["manage", token] | ["manage", token, "cancel" | "reschedule"] => !token.is_empty(),
+        ["manage", token] | ["manage", token, "times" | "cancel" | "reschedule"] => {
+            !token.is_empty()
+        }
         _ => false,
     }
 }
@@ -673,6 +677,7 @@ mod tests {
         assert!(!is_bypass("/api/v1/voice/events/a/b"));
         assert!(is_bypass("/api/v1/booking/intro-call"));
         assert!(is_bypass("/api/v1/booking/manage/abc.def"));
+        assert!(is_bypass("/api/v1/booking/manage/abc.def/times"));
         assert!(is_bypass("/api/v1/booking/manage/abc.def/cancel"));
         assert!(is_bypass("/api/v1/booking/manage/abc.def/reschedule"));
         assert!(!is_bypass("/api/v1/booking/manage/abc.def/delete"));

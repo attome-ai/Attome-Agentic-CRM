@@ -1,105 +1,132 @@
-<div class="page-header">
-  <div>
-    <h2>{{ 'serviceWorkspace.title' | translate }}</h2>
+<div class="page-stack">
+  <base-page-header [heading]="'serviceWorkspace.title' | translate" [lead]="'serviceWorkspace.lead' | translate">
     <!-- G5-T3: my presence. -->
     <xrm-service-presence />
-  </div>
-  <nav class="btn-row" [attr.aria-label]="'serviceWorkspace.quickActions' | translate">
-    <a class="btn-secondary" routerLink="/xrm/service/new-request">{{ 'serviceWorkspace.newRequest' | translate }}</a>
-    <a class="btn-secondary" routerLink="/xrm/service/catalog">{{ 'serviceWorkspace.catalog' | translate }}</a>
-    <a class="btn-secondary" routerLink="/xrm/service/triage">{{ 'serviceWorkspace.triage' | translate }}</a>
-  </nav>
-</div>
+    <a class="btn" routerLink="/xrm/service/triage">{{ 'serviceWorkspace.triage' | translate }}</a>
+    <a class="btn" routerLink="/xrm/service/catalog">{{ 'serviceWorkspace.catalog' | translate }}</a>
+    <a class="btn btn-primary" routerLink="/xrm/service/new-request"><i class="las la-plus" aria-hidden="true"></i>{{ 'serviceWorkspace.newRequest' | translate }}</a>
+  </base-page-header>
 
-<!-- J10-T2: work the unified router offers me. -->
-<xrm-service-offer-toast (accepted)="open($event.entity, $event.recordId, $event.title)" />
+  <!-- J10-T2: work the unified router offers me. -->
+  <xrm-service-offer-toast (accepted)="open($event.entity, $event.recordId, $event.title)" />
 
-@if (error(); as message) {
-  <p class="error-msg" role="alert">{{ message }}</p>
-}
-
-<div class="ws-tabs" role="tablist">
-  <button type="button" role="tab" data-testid="ws-home" [attr.aria-selected]="active() === null" (click)="select(null)">
-    {{ 'serviceWorkspace.home' | translate }}
-  </button>
-  @for (tab of tabs(); track tab.key) {
-    <span class="ws-tab" [class.active]="active() === tab.key">
-      <button type="button" role="tab" data-testid="ws-tab" [attr.aria-selected]="active() === tab.key" (click)="select(tab.key)">
-        {{ tab.title }}
+  <div role="tablist" [attr.aria-label]="'serviceWorkspace.sessions' | translate">
+    <button type="button" role="tab" id="ws-tab-home" aria-controls="ws-panel" data-testid="ws-home" [attr.aria-selected]="active() === null" (click)="select(null)">
+      {{ 'serviceWorkspace.home' | translate }}
+    </button>
+    @for (tab of tabs(); track tab.key) {
+      <button type="button" role="tab" aria-controls="ws-panel" data-testid="ws-tab" [id]="'ws-tab-' + tab.key" [attr.aria-selected]="active() === tab.key"
+              [attr.title]="tab.title" (click)="select(tab.key)">
+        <span class="ws-tab-title" dir="auto">{{ tab.title || ('names.unnamed' | translate) }}</span>
+        @if (tab.draft.body.trim()) { <i class="las la-pen" role="img" [attr.aria-label]="'serviceWorkspace.unsent' | translate"></i> }
       </button>
-      <button type="button" class="ws-close" data-testid="ws-close" [attr.aria-label]="'serviceWorkspace.close' | translate" (click)="close(tab.key)">×</button>
-    </span>
-  }
-</div>
+    }
+  </div>
 
-@if (activeTab(); as tab) {
-  <div class="ws-session" data-testid="ws-session">
-    <section class="card ws-main">
-      @if (activeRecord(); as record) {
-        <h3>{{ field(record, 'title') || tab.title }}</h3>
-        @if (field(record, 'ticket_number') || field(record, 'reference'); as number) { <p class="hint">{{ number }}</p> }
-        <p>{{ field(record, 'description') }}</p>
-        <label class="field">
-          <span>{{ 'serviceWorkspace.note' | translate }}</span>
-          <textarea rows="4" data-testid="ws-draft" [value]="tab.draft" (input)="setDraft(tab.key, $any($event.target).value)"></textarea>
-        </label>
-        <!-- G5-T2: reply by email or add a note, with reply templates. -->
-        <xrm-service-composer [entity]="tab.entity" [recordId]="tab.recordId"
-                              [defaultTo]="field(record, 'requester_email') || field(record, 'email')" />
-        <a class="btn-secondary" [routerLink]="['/xrm', tab.entity, tab.recordId]">{{ 'serviceWorkspace.openRecord' | translate }}</a>
-      } @else {
-        <p class="state-msg">{{ 'serviceWorkspace.loading' | translate }}</p>
-      }
-    </section>
-    <aside class="card ws-context" [attr.aria-label]="'serviceWorkspace.context' | translate">
-      <h3>{{ 'serviceWorkspace.context' | translate }}</h3>
-      <!-- G5-T3: colleagues on this record. -->
-      <xrm-service-presence [entity]="tab.entity" [recordId]="tab.recordId" />
-      @if (activeRecord(); as record) {
-        @if (tab.entity === 'service_ticket') {
-          <xrm-sla-badge [ticket]="record.data" />
-          <!-- G1-T3: the case summary, kept current by the server. -->
-          <xrm-service-case-summary [entity]="tab.entity" [recordId]="tab.recordId" />
+  <div role="tabpanel" id="ws-panel" class="page-stack" [attr.aria-labelledby]="'ws-tab-' + (active() ?? 'home')">
+    @if (activeTab(); as tab) {
+      <div class="with-aside" data-testid="ws-session">
+        <div>
+          <section class="card" aria-labelledby="ws-case">
+            <div class="section-header">
+              <h2 id="ws-case" dir="auto">{{ tab.title || ('names.unnamed' | translate) }}</h2>
+              <div class="btn-row">
+                <a class="btn btn-sm" [routerLink]="formOf(tab.entity)" [queryParams]="{ id: tab.recordId }">{{ 'serviceWorkspace.openRecord' | translate }}</a>
+                <button type="button" class="btn btn-sm" data-testid="ws-close" (click)="close(tab.key)">{{ 'serviceWorkspace.close' | translate }}</button>
+              </div>
+            </div>
+            @if (activeCase(); as found) {
+              <p class="ws-line">
+                @if (found.data['ticket_number'] || found.data['reference']; as number) { <bdi class="cell-muted">{{ number }}</bdi> }
+                @if (found.data['status']; as status) { <base-status [state]="$any(status)" /> }
+                @if (tab.entity === 'service_ticket') { <xrm-sla-badge [ticket]="found.data" /> }
+              </p>
+              @if (description(); as field) { <xrm-field-value [field]="field" [value]="found.data[field.name]" [row]="found.data" /> }
+              @else { <p class="muted">{{ 'serviceWorkspace.noDescription' | translate }}</p> }
+            } @else if (failed()[tab.key]; as why) {
+              <base-message kind="error" [text]="why" (retry)="read(tab)" />
+            } @else {
+              <base-message kind="loading" [rows]="3" />
+            }
+          </section>
+          @if (activeCase(); as found) {
+            <section class="card" aria-labelledby="ws-reply">
+              <h2 id="ws-reply">{{ 'composer.title' | translate }}</h2>
+              <!-- G5-T2: reply by email or add a note, with reply templates. -->
+              <xrm-service-composer [entity]="tab.entity" [recordId]="tab.recordId" [defaultTo]="found.email" [defaultSubject]="tab.title"
+                                    [draft]="tab.draft" (draftChange)="keep(tab.key, $event)" (sent)="read(tab)" />
+            </section>
+          }
+        </div>
+        @if (activeCase(); as found) {
+          <aside [attr.aria-label]="'serviceWorkspace.context' | translate">
+            <xrm-record-viewers [entity]="tab.entity" [recordId]="tab.recordId" />
+            @if (facts().length) {
+              <section class="card" aria-labelledby="ws-facts">
+                <h2 id="ws-facts">{{ 'serviceWorkspace.context' | translate }}</h2>
+                <dl class="facts">
+                  @for (field of facts(); track field.name) {
+                    <dt>{{ field.display_name || field.name }}</dt>
+                    <dd><xrm-field-value [field]="field" [value]="found.data[field.name]" [row]="found.data" /></dd>
+                  }
+                </dl>
+              </section>
+            }
+            <!-- G1-T3: the case summary, kept current by the server. -->
+            @if (tab.entity === 'service_ticket') { <xrm-service-case-summary [entity]="tab.entity" [recordId]="tab.recordId" /> }
+            <!-- G11-T2: articles for this case, with feedback. -->
+            <xrm-article-suggest [text]="caseText()" />
+          </aside>
         }
-        <dl>
-          <dt>{{ 'serviceWorkspace.status' | translate }}</dt><dd>{{ field(record, 'status') }}</dd>
-          <dt>{{ 'serviceWorkspace.priority' | translate }}</dt><dd>{{ field(record, 'priority') }}</dd>
-          <dt>{{ 'serviceWorkspace.requester' | translate }}</dt><dd>{{ field(record, 'requester_id') }}</dd>
-        </dl>
-        <!-- G11-T2: articles for this case, with feedback. -->
-        <xrm-article-suggest [text]="caseText(record)" />
-      }
-    </aside>
+      </div>
+    } @else {
+      <div class="ws-home" data-testid="ws-home-panel">
+        <section class="card" aria-labelledby="ws-mine">
+          <h2 id="ws-mine">{{ 'serviceWorkspace.myWork' | translate }}</h2>
+          @if (workFailed(); as why) {
+            <base-message kind="error" [text]="why" (retry)="readWork()" />
+          } @else if (work(); as items) {
+            <ul class="pick-list">
+              @for (item of items; track item.record_id) {
+                <li>
+                  <button type="button" data-testid="ws-work" (click)="open(item.source_entity, item.record_id, item.title)">
+                    <strong dir="auto">{{ item.title || ('names.unnamed' | translate) }}</strong>
+                    <span class="ws-line">
+                      <base-status [state]="item.state" />
+                      @if (item.due_date; as due) { <span class="row-note">{{ 'serviceWorkspace.due' | translate: { day: (due | day) } }}</span> }
+                    </span>
+                  </button>
+                </li>
+              } @empty { <li class="muted ws-none">{{ 'serviceWorkspace.noWork' | translate }}</li> }
+            </ul>
+          } @else { <base-message kind="loading" [rows]="3" /> }
+        </section>
+        <section class="card" aria-labelledby="ws-talks">
+          <h2 id="ws-talks">{{ 'serviceWorkspace.conversations' | translate }}</h2>
+          @if (conversations(); as items) {
+            <ul class="pick-list">
+              @for (c of items; track c.id) {
+                <li>
+                  <button type="button" data-testid="ws-conversation" (click)="open('service_work_request', c.id, c.title)">
+                    <strong dir="auto">{{ c.title || ('names.unnamed' | translate) }}</strong>
+                    @if (c.reference) { <bdi class="row-note">{{ c.reference }}</bdi> }
+                  </button>
+                </li>
+              } @empty { <li class="muted ws-none">{{ 'serviceWorkspace.noConversations' | translate }}</li> }
+            </ul>
+          } @else { <base-message kind="loading" [rows]="3" /> }
+        </section>
+        <section class="card" aria-labelledby="ws-queues">
+          <h2 id="ws-queues">{{ 'serviceWorkspace.queues' | translate }}</h2>
+          @if (queues(); as items) {
+            <ul class="pick-list">
+              @for (q of items; track q.id) {
+                <li><a routerLink="/xrm/service/queues" [queryParams]="{ queue: q.id }"><strong dir="auto">{{ q.name || ('names.unnamed' | translate) }}</strong></a></li>
+              } @empty { <li class="muted ws-none">{{ 'serviceWorkspace.noQueues' | translate }}</li> }
+            </ul>
+          } @else { <base-message kind="loading" [rows]="3" /> }
+        </section>
+      </div>
+    }
   </div>
-} @else {
-  <div class="ws-home" data-testid="ws-home-panel">
-    <section class="card">
-      <h3>{{ 'serviceWorkspace.myWork' | translate }}</h3>
-      @for (item of work(); track item.record_id) {
-        <button type="button" class="ws-item" data-testid="ws-work" (click)="open(item.source_entity, item.record_id, item.title)">
-          <strong>{{ item.title }}</strong> <span class="hint">{{ item.state }}</span>
-        </button>
-      } @empty {
-        <p class="hint">{{ 'serviceWorkspace.noWork' | translate }}</p>
-      }
-    </section>
-    <section class="card">
-      <h3>{{ 'serviceWorkspace.conversations' | translate }}</h3>
-      @for (c of conversations(); track c.id) {
-        <button type="button" class="ws-item" data-testid="ws-conversation" (click)="open('service_work_request', c.id, c.title)">
-          <strong>{{ c.title }}</strong> @if (c.reference) { <span class="hint">{{ c.reference }}</span> }
-        </button>
-      } @empty {
-        <p class="hint">{{ 'serviceWorkspace.noConversations' | translate }}</p>
-      }
-    </section>
-    <section class="card">
-      <h3>{{ 'serviceWorkspace.queues' | translate }}</h3>
-      @for (q of queues(); track q.id) {
-        <a class="ws-item" [routerLink]="['/xrm', 'service_work_queue', q.id]">{{ q.name }}</a>
-      } @empty {
-        <p class="hint">{{ 'serviceWorkspace.noQueues' | translate }}</p>
-      }
-    </section>
-  </div>
-}
+</div>

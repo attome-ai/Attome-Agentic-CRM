@@ -45,10 +45,10 @@ describe('ArticleSuggestComponent', () => {
     expect(all('article-suggestion').length).toBe(2);
   });
 
-  it('asks nothing for a too-short text', () => {
+  it('asks nothing for a too-short text, and takes no room without an article', () => {
     const { el } = render('hi');
     expect(api.get).not.toHaveBeenCalled();
-    expect(el.querySelector('[data-testid="article-none"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="articles"]')).toBeNull();
   });
 
   it('records helpful and not-helpful, and says when an item takes no feedback', () => {

@@ -1,12 +1,10 @@
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { SdkService, LangService } from '@attome/base';
-import { EntityService } from '@attome/xrm/core/entity';
 import { of } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { SequenceBuilderComponent, logicalNameOf, starterGraph } from './sequence-builder.component';
 import type { SequenceSummary } from './sequence-builder.component';
-import { sdkFromApi } from '../../testing/sdk-from-api';
+import { pageProviders } from '../../testing/page-providers';
 
 const LIST = '01900000-0000-7000-8000-0000000000c1';
 
@@ -17,24 +15,12 @@ const SEQUENCES: SequenceSummary[] = [
 
 describe('sequence builder (D17-T2)', () => {
   let api: { get: ReturnType<typeof vi.fn>; post: ReturnType<typeof vi.fn> };
-  let entities: { list: ReturnType<typeof vi.fn> };
-  let router: { navigate: ReturnType<typeof vi.fn> };
+  let navigate: MockInstance<Router['navigate']>;
 
   beforeEach(() => {
     api = { get: vi.fn(() => of({ items: SEQUENCES })), post: vi.fn() };
-    entities = {
-      list: vi.fn(() => of({ data: [{ id: LIST, data: { name: 'Riyadh leads' } }], meta: { total: 1 } })),
-    };
-    router = { navigate: vi.fn(() => Promise.resolve(true)) };
-    TestBed.configureTestingModule({
-      imports: [SequenceBuilderComponent],
-      providers: [
-        { provide: SdkService, useValue: sdkFromApi(api) },
-        { provide: EntityService, useValue: entities },
-        { provide: Router, useValue: router },
-        { provide: LangService, useValue: { intlLocale: () => 'en-US', translate: (key: string) => key } },
-      ],
-    });
+    TestBed.configureTestingModule({ imports: [SequenceBuilderComponent], providers: pageProviders(api) });
+    navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
   });
 
   function render() {
@@ -60,7 +46,6 @@ describe('sequence builder (D17-T2)', () => {
     api.post.mockReturnValue(of({ enrolled: 12, skipped_active: 1, skipped_missing: 0 }));
     const { fixture, q } = render();
     expect(api.get).toHaveBeenCalledWith('/api/v1/workflow/sequences', { page_size: '200' });
-    expect(q('[data-testid="sequence-enrol"]')).toBeNull();
 
     q<HTMLButtonElement>('[data-sequence="intro"]')!.click();
     fixture.detectChanges();
@@ -73,7 +58,8 @@ describe('sequence builder (D17-T2)', () => {
     fixture.detectChanges();
     expect(api.post).toHaveBeenCalledWith('/api/v1/workflow/sequences/intro/enrolments', { list_id: LIST });
     expect(q('[data-testid="sequence-outcome"]')).not.toBeNull();
-    expect(api.get).toHaveBeenCalledTimes(2);
+    expect(fixture.componentInstance.current()).toBeNull();
+    expect(api.get.mock.calls.filter(([url]) => url === '/api/v1/workflow/sequences')).toHaveLength(2);
   });
 
   it('starts a new sequence and opens its first version in the editor', () => {
@@ -81,11 +67,12 @@ describe('sequence builder (D17-T2)', () => {
       .mockReturnValueOnce(of({ id: 'def-1' }))
       .mockReturnValueOnce(of({ id: 'ver-1', definition_id: 'def-1' }));
     const { fixture, q } = render();
+    q('[data-testid="sequence-new"]')!.click();
     fixture.componentInstance.newName.set('Intro Gulf');
     fixture.detectChanges();
     q<HTMLInputElement>('[data-exit="stage_change"]')!.click();
     fixture.detectChanges();
-    q<HTMLButtonElement>('[data-testid="sequence-create"]')!.click();
+    q<HTMLFormElement>('#sequence-form')!.dispatchEvent(new Event('submit'));
 
     expect(api.post).toHaveBeenNthCalledWith(1, '/api/v1/workflow/definitions', {
       logicalname: 'intro_gulf', name: 'Intro Gulf', kind: 'sequence',
@@ -93,7 +80,7 @@ describe('sequence builder (D17-T2)', () => {
     const [path, body] = api.post.mock.calls[1];
     expect(path).toBe('/api/v1/workflow/definitions/def-1/versions');
     expect(body.graph.settings.sequence.exit_on).toEqual(['reply', 'meeting']);
-    expect(router.navigate).toHaveBeenCalledWith(['/xrm/workflow/definitions', 'def-1', 'versions', 'ver-1']);
+    expect(navigate).toHaveBeenCalledWith(['/xrm/admin/workflow/definitions', 'def-1', 'versions', 'ver-1']);
   });
 
   it('cannot start a sequence without a name or an exit', () => {

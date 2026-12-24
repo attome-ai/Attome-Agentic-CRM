@@ -145,6 +145,7 @@ async fn build_test_system() -> Option<EngineSystem> {
     let system = EngineSystem::builder(state)
         .register(attome_security::model::SecurityModel)
         .register_my_work_provider(ApprovalsMyWorkProvider)
+        .register_my_work_provider(attome_api::my_work_activities::ActivitiesMyWorkProvider)
         .register_my_work_provider(ServiceMyWorkProvider)
         .register_my_work_provider(WorkflowMyWorkProvider)
         .register_my_work_provider(attome_api::my_work_project::ProjectMyWorkProvider)
@@ -451,6 +452,11 @@ fn an_eligible_approver_sees_the_pending_request_with_actions() {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0]["record_id"], request_id.to_string());
         assert_eq!(items[0]["provider"], "approvals");
+        // Words and a name, never the action's code or an id.
+        assert_eq!(items[0]["title"], "Role grant");
+        assert_eq!(items[0]["kind"], "security.role_grant");
+        assert!(items[0]["asked_by"].is_string(), "{:?}", items[0]);
+        assert!(items[0]["since"].is_string(), "{:?}", items[0]);
         let actions = items[0]["actions"].as_array().expect("actions array");
         assert_eq!(actions.len(), 2, "approve + reject");
         assert!(actions.iter().any(|a| a["key"] == "approve"
@@ -1296,6 +1302,25 @@ fn a_waiting_workflow_shows_up_and_can_be_decided() {
             "expected an approve action pointed at the request's own decide route, got {actions:?}"
         );
 
+        // regression: the same request stood in a list of everything twice,
+        // once as an approval and once as the workflow waiting on it.
+        let resp = app
+            .clone()
+            .oneshot(plain_request(
+                "GET",
+                "/api/v1/my-work".to_string(),
+                &approver_cookie,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let everything = body_json(resp).await;
+        let items = everything["items"].as_array().expect("items array");
+        assert_eq!(items.len(), 1, "{everything}");
+        assert_eq!(items[0]["provider"], "approvals");
+        assert_eq!(everything["counts"]["approvals"], 1);
+        assert!(everything["counts"].get("workflow").is_none());
+
         // Decided through the non-admin HTTP route, not around it: an approval
         // whose action another engine carries out (this workflow node) must
         // decide cleanly with nothing dispatched, and returns `executed: null`.
@@ -1546,5 +1571,80 @@ fn a_proposed_decision_shows_up_for_a_decider() {
             actions[0]["route"],
             format!("/api/v1/decisions/{decision_id}/approve")
         );
+    })
+}
+
+/// The caller's own open activities are listed, the soonest due first, each
+/// with what finishes it; a finished one, a cancelled one and somebody
+/// else's are not.
+#[test]
+fn own_open_activities_are_listed_until_they_are_finished() {
+    attome_testkit::run_shared(async {
+        let system = skip_if_no_db!(test_system().await);
+        let (caller_id, caller_cookie) = seed_user(&system, true).await;
+        let (other_id, _) = seed_user(&system, true).await;
+        let db = system.state().base.db.clone();
+        let mut ids = Vec::new();
+        for (subject, status, owner, due_in_hours) in [
+            ("Visit next week", "open", caller_id, 7 * 24),
+            ("Call this afternoon", "open", caller_id, 3),
+            ("Already done", "completed", caller_id, 1),
+            ("Called off", "cancelled", caller_id, 1),
+            ("Not mine", "open", other_id, 1),
+        ] {
+            let id = Uuid::now_v7();
+            sqlx::query(
+                "INSERT INTO activity \
+                     (id, subject, activity_type, status, priority, owner_ref, due_at, is_active) \
+                 VALUES ($1, $2, 'phone_call', $3, 'normal', $4, \
+                         NOW() + make_interval(hours => $5), true)",
+            )
+            .bind(id)
+            .bind(subject)
+            .bind(status)
+            .bind(owner)
+            .bind(due_in_hours)
+            .execute(&db)
+            .await
+            .expect("insert throwaway activity");
+            ids.push(id);
+        }
+        let app = full_app(system);
+
+        let resp = app
+            .clone()
+            .oneshot(plain_request(
+                "GET",
+                "/api/v1/my-work/activities".to_string(),
+                &caller_cookie,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let page = body_json(resp).await;
+        let items = page["items"].as_array().expect("items array");
+        let titles: Vec<&str> = items.iter().filter_map(|i| i["title"].as_str()).collect();
+        assert_eq!(titles, ["Call this afternoon", "Visit next week"]);
+        assert_eq!(items[0]["kind"], "phone_call");
+        assert!(items[0]["row_version"].is_number());
+        assert_eq!(items[0]["actions"][0]["key"], "complete");
+        assert_eq!(items[0]["actions"][0]["method"], "PATCH");
+        assert_eq!(
+            items[0]["actions"][0]["route"],
+            format!("/api/v1/activity/{}", ids[1])
+        );
+
+        // A finished one offers nothing any more.
+        let resp = app
+            .clone()
+            .oneshot(plain_request(
+                "GET",
+                format!("/api/v1/my-work/activities/{}/actions", ids[2]),
+                &caller_cookie,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(body_json(resp).await.as_array().unwrap().is_empty());
     })
 }

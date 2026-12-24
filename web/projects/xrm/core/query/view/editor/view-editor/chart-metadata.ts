@@ -20,7 +20,7 @@ export const CHART_TYPES: readonly ChartType[] = [
 ];
 export const CHART_AGGREGATIONS: readonly ChartAggregation[] =
   ['count', 'count_distinct', 'sum', 'avg', 'min', 'max', 'median'];
-export const CHART_DATE_BUCKETS: readonly ChartDateBucket[] = ['day', 'week', 'month', 'quarter', 'year'];
+export const CHART_DATE_BUCKETS: readonly ChartDateBucket[] = ['day', 'week', 'month', 'quarter', 'year', 'hijri_month', 'hijri_year'];
 export const CHART_SORTS: readonly ChartSort[] = ['x_asc', 'x_desc', 'value_asc', 'value_desc'];
 
 /** Backend bounds (`chart_view_metadata.rs`). */

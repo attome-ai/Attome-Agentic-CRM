@@ -789,6 +789,16 @@ async fn load_view(state: &EngineState, envelope: Uuid) -> Result<EnvelopeView, 
 
 // ── The signer's routes ─────────────────────────────────────────────────────
 
+/// A document as its signer reads it.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct SignerDocument {
+    pub document_id: Uuid,
+    pub name: String,
+    pub sha256: String,
+    /// The file that was sent, to read before signing; valid for 15 minutes.
+    pub download_url: String,
+}
+
 /// What a signer sees.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct SignerView {
@@ -798,7 +808,7 @@ pub struct SignerView {
     pub signer_status: String,
     /// It is this signer's turn.
     pub may_sign: bool,
-    pub documents: Vec<EnvelopeDocument>,
+    pub documents: Vec<SignerDocument>,
 }
 
 /// A signer's action.
@@ -849,6 +859,38 @@ async fn signer_envelope(
         .ok_or(AppError::NotFound)
 }
 
+/// How long a signer's download links last.
+const DOWNLOAD_TTL: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+/// An envelope's documents, each with a link to the file that was sent.
+async fn signer_documents(
+    state: &EngineState,
+    envelope: Uuid,
+) -> Result<Vec<SignerDocument>, AppError> {
+    let rows: Vec<(Uuid, String, String, String)> = sqlx::query_as(
+        "SELECT document_id, name, sha256, file_key FROM esign_document \
+          WHERE envelope_id = $1 ORDER BY position",
+    )
+    .bind(envelope)
+    .fetch_all(&state.base.db)
+    .await
+    .map_err(AppError::internal)?;
+    let mut documents = Vec::with_capacity(rows.len());
+    for (document_id, name, sha256, file_key) in rows {
+        let download_url =
+            attome_storage::presign_download(&state.base.storage, &file_key, DOWNLOAD_TTL)
+                .await
+                .map_err(AppError::internal)?;
+        documents.push(SignerDocument {
+            document_id,
+            name,
+            sha256,
+            download_url,
+        });
+    }
+    Ok(documents)
+}
+
 /// What the signer behind `token` sees.
 pub async fn signer_view(state: &EngineState, token: &str) -> Result<SignerView, AppError> {
     let signer = signer_of(state, token)?;
@@ -872,7 +914,7 @@ pub async fn signer_view(state: &EngineState, token: &str) -> Result<SignerView,
         signer_name: name,
         signer_status: status,
         may_sign: view.status == "sent" && may_sign(signer, &states),
-        documents: view.documents,
+        documents: signer_documents(state, envelope).await?,
     })
 }
 
@@ -1275,7 +1317,8 @@ async fn post_void(
 
 /// Open a signing link
 ///
-/// What the signer is asked to sign. No session; the link's signed token is the credential.
+/// What the signer is asked to sign, each document with a 15-minute download link. No session; the
+/// link's signed token is the credential.
 #[utoipa::path(
     get,
     path = "/api/v1/esign/sign/{token}",
@@ -1358,6 +1401,7 @@ pub(crate) fn routes() -> Router<EngineState> {
         EnvelopeDocument,
         EnvelopeSigner,
         EnvelopeEvent,
+        SignerDocument,
         SignerView,
         SignerAction,
         SignerActionDone

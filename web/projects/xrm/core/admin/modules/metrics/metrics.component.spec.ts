@@ -1,46 +1,50 @@
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService } from '@attome/base';
+import { provideRouter, withComponentInputBinding } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { OpsMetricsComponent, polyline } from './metrics.component';
-import { sdkFromApi } from '../../../../testing/sdk-from-api';
+import { pageProviders } from '../../../../testing/page-providers';
+import { OpsMetricsComponent } from './metrics.component';
 
-describe('OpsMetricsComponent (U4-T4)', () => {
-  it('lists metric names and draws the chosen one', () => {
-    const get = vi.fn((path: string) => {
-      if (path.endsWith('/names')) return of({ items: ['pool_size', 'http_requests_total'] });
-      if (path.endsWith('/catalogue')) {
-        return of({ items: [{ name: 'pool_size', kind: 'gauge', unit: 'connections', en: 'Pool size.', ar: 'حجم المجمع.' }] });
-      }
-      return of({ items: [{ at: '2026-10-14T10:00:00Z', value: 1 }, { at: '2026-10-14T10:01:00Z', value: 3 }] });
-    });
+const METRICS = [
+  { name: 'pool_size', kind: 'gauge', unit: 'connections', en: 'Open connections.', ar: 'الاتصالات المفتوحة.' },
+  { name: 'axum_http_requests_total', kind: 'counter', unit: 'requests', en: 'Requests, by route.', ar: 'الطلبات، حسب المسار.' },
+  { name: 'never_read', kind: 'gauge', unit: 'items', en: 'Never read.', ar: 'لم يُقرأ.' },
+];
+
+describe('OpsMetricsComponent', () => {
+  async function open(url: string, names: string[]) {
+    const get = vi.fn((path: string, _query?: Record<string, unknown>) =>
+      of({ items: path.endsWith('/catalogue') ? METRICS : path.endsWith('/names') ? names : [] as unknown[] }));
     TestBed.configureTestingModule({
-      imports: [OpsMetricsComponent],
-      providers: [
-        { provide: SdkService, useValue: sdkFromApi({ get }) },
-        { provide: LangService, useValue: { translate: (key: string) => key, current: () => 'en' } },
-      ],
+      providers: [...pageProviders({ get }), provideRouter([{ path: 'metrics', component: OpsMetricsComponent }], withComponentInputBinding())],
     });
-    const fixture = TestBed.createComponent(OpsMetricsComponent);
-    fixture.detectChanges();
-    expect(fixture.componentInstance.names()).toEqual(['pool_size', 'http_requests_total']);
-    fixture.componentInstance.choose('pool_size');
-    fixture.detectChanges();
-    const [path, params] = get.mock.calls[2] as unknown as [string, Record<string, string>];
-    expect(path).toBe('/api/v1/admin/ops/metrics/query');
-    expect(params['name']).toBe('pool_size');
-    expect(params['step']).toBe('60');
-    expect(fixture.nativeElement.querySelector('[data-chart] polyline')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('[data-summary]')?.textContent).toContain('max 3');
-    expect(fixture.nativeElement.querySelector('[data-meaning]')?.textContent).toContain('Pool size. (connections)');
+    const harness = await RouterTestingHarness.create(url);
+    const settle = async () => { await harness.fixture.whenStable(); harness.detectChanges(); };
+    await settle();
+    const asked = () => get.mock.calls.filter(([path]) => path.endsWith('/query')).map(([, query]) => [query?.['name'], query?.['step']]);
+    return { page: harness.routeNativeElement as HTMLElement, asked, settle };
+  }
+
+  it('opens with the requests of the last hour and offers only metrics with a reading', async () => {
+    const { page, asked, settle } = await open('/metrics', ['pool_size', 'axum_http_requests_total']);
+    expect(asked()).toEqual([['axum_http_requests_total', 60]]);
+    page.querySelector<HTMLInputElement>('[role="combobox"]')?.click();
+    await settle();
+    expect([...page.querySelectorAll('[role="option"]')].map(option => option.getAttribute('data-value'))).toEqual(['pool_size', 'axum_http_requests_total']);
+    page.querySelector<HTMLElement>('[data-range="week"]')?.click();
+    await settle();
+    expect(asked().at(-1)).toEqual(['axum_http_requests_total', 3600]);
+    expect(page.querySelector('[data-range="week"]')?.getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('scales points into the box', () => {
-    expect(polyline([], 100, 50)).toBe('');
-    expect(polyline([
-      { at: '2026-10-14T10:00:00Z', value: 0 },
-      { at: '2026-10-14T10:01:00Z', value: 10 },
-    ], 100, 50)).toBe('0.0,50.0 100.0,0.0');
+  it('reads the metric and the time from its address', async () => {
+    const { asked } = await open('/metrics?metric=pool_size&range=day', ['pool_size', 'axum_http_requests_total']);
+    expect(asked()).toEqual([['pool_size', 600]]);
+  });
+
+  it('says where the readings come from when there are none', async () => {
+    expect((await open('/metrics', [])).page.textContent).toContain('metricsPage.noneText');
   });
 });

@@ -33,7 +33,7 @@ export { CONDITION_OPERATORS } from './security-admin.service';
 // was removed 2026-08-19: it was a strict subset of this form's Privilege
 // Grants tab, same API, no cross-role view worth keeping.) The list itself
 // is no longer a custom component: role is a registered entity (D-372), so
-// EntityRouterComponent's generic list serves `/xrm/core/role/list`; this
+// EntityRouterComponent's generic list serves `/xrm/entity/role/list`; this
 // form stays a literal route override (`core/role/form`) ahead of that
 // wildcard, same idiom as `dashboard/form`.
 export { RoleFormComponent }            from './role-form.component';

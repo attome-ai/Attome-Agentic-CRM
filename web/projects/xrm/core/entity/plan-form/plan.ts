@@ -14,19 +14,35 @@ export interface PlanField {
   ai?: boolean;
 }
 
-/** One section of a plan. */
-export interface PlanSection {
+/** What a tab, a section or a list is called. */
+export interface Labelled {
   label: string;
+  /** Its name in Arabic; absent when `label` serves both. */
+  label_ar?: string;
+}
+
+/** A list of the records that point at the one on the form. */
+export interface PlanRelated extends Partial<Labelled> {
+  /** The listed records' type, by its API name. */
+  entity: string;
+  /** The field of theirs that holds the form's record. */
+  via: string;
+  // Without a label it is called what the record type is called.
+}
+
+/** One section of a plan. */
+export interface PlanSection extends Labelled {
   /** The columns its fields are laid out in, 1 to 4. */
   columns?: number;
   /** D24-T11: `any_filled`: shown only while one of its fields has a value. */
   visible_when?: 'any_filled';
   fields: PlanField[];
+  /** The lists under its fields. */
+  related?: PlanRelated[];
 }
 
 /** One tab of a plan: the next `sections` of its sections. */
-export interface PlanTab {
-  label: string;
+export interface PlanTab extends Labelled {
   sections: number;
 }
 
@@ -54,20 +70,26 @@ export function isLabelKey(label: string): boolean {
   return /^[a-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(label);
 }
 
+/** What `named` is called in `lang`; `translate` reads a catalog key. Pure. */
+export function labelIn(named: Partial<Labelled>, lang: string, translate: (key: string) => string): string {
+  const label = lang === 'ar' && named.label_ar?.trim() ? named.label_ar : named.label ?? '';
+  return isLabelKey(label) ? translate(label) : label;
+}
+
 /**
  * The plan's tabs, each with its sections; a plan without tabs is one
- * "Details" tab holding every section. `label` translates a catalog key.
+ * "Details" tab holding every section. `label` says what a tab is called.
  * Pure.
  */
-export function layOut(plan: FormPlanShape, label: (text: string) => string): LaidOutTab[] {
+export function layOut(plan: FormPlanShape, label: (named: Labelled) => string): LaidOutTab[] {
   const tabs = plan.tabs ?? [];
   if (!tabs.length) {
-    return [{ id: 'plan-0', label: label('xrmForm.tabs.details'), sections: plan.sections }];
+    return [{ id: 'plan-0', label: label({ label: 'xrmForm.tabs.details' }), sections: plan.sections }];
   }
   const out: LaidOutTab[] = [];
   let next = 0;
   tabs.forEach((tab, index) => {
-    out.push({ id: `plan-${index}`, label: label(tab.label), sections: plan.sections.slice(next, next + tab.sections) });
+    out.push({ id: `plan-${index}`, label: label(tab), sections: plan.sections.slice(next, next + tab.sections) });
     next += tab.sections;
   });
   return out;
@@ -119,9 +141,10 @@ export function isFilled(value: unknown): boolean {
   return true;
 }
 
-/** Whether a section shows for `values`: always, or (`any_filled`) while one of its fields has a value. Pure. */
+/** Whether a section shows for `values`: always, or (`any_filled`) while one of its fields has a value;
+ * a section of lists alone has no field to wait for. Pure. */
 export function sectionShown(section: PlanSection, values: Readonly<Record<string, unknown>>): boolean {
-  if (section.visible_when !== 'any_filled') return true;
+  if (section.visible_when !== 'any_filled' || !section.fields.length) return true;
   return section.fields.some(field => isFilled(values[field.attribute]));
 }
 

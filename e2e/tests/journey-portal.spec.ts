@@ -91,7 +91,7 @@ test('a portal user signs in, accepts the terms and submits a request', async ({
   await page.locator('#pl-login').fill(LOGIN);
   await page.locator('#pl-password').fill('wrong');
   await page.locator('[data-sign-in]').click();
-  await expect(page.locator('[data-testid="portal-login"] .pl-error')).toBeVisible();
+  await expect(page.locator('[data-testid="portal-login"] [role="alert"]')).toBeVisible();
   expect(state.signedIn).toBe(false);
   await page.locator('#pl-password').fill(PASSWORD);
   await page.locator('[data-sign-in]').click();

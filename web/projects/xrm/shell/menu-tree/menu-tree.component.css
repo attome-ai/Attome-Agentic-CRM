@@ -1,0 +1,48 @@
+:host { display: block; }
+
+ul { margin: 0; padding: 0; list-style: none; }
+.areas { display: grid; gap: .125rem; }
+
+/* An area: its icon, its name, and a mark that says it opens. */
+.area, .leaf {
+  display: flex;
+  align-items: center;
+  inline-size: 100%;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+.area { gap: .625rem; min-block-size: 2.375rem; padding-inline: .625rem; font-weight: 500; }
+.area > i:first-child { flex: none; inline-size: 1.25rem; color: var(--color-text-secondary); font-size: 1.1875rem; text-align: center; }
+.name { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fold { flex: none; color: var(--color-text-secondary); font-size: .75rem; transition: transform .12s; }
+[aria-expanded='false'] > .fold { transform: rotate(-90deg); }
+:host-context([dir='rtl']) [aria-expanded='false'] > .fold { transform: rotate(90deg); }
+
+:is(.area, .leaf):hover:not(.page, .off) { background: var(--color-surface-muted); }
+.holds, .holds > i:first-child { color: var(--color-accent-hover); }
+.holds { font-weight: 600; }
+.page, .page > i:first-child { background: var(--color-accent-soft); color: var(--color-accent-hover); }
+.page { font-weight: 600; }
+.off { color: var(--color-text-secondary); opacity: .6; cursor: default; }
+
+/* The pages line up under the area's name. */
+.pages { display: grid; gap: .0625rem; margin-block: .125rem .375rem; }
+.leaf { min-block-size: 2rem; padding-inline: 2.5rem .625rem; color: var(--color-text-secondary); }
+.leaf.page { color: var(--color-accent-hover); }
+.group { font-weight: 600; }
+.deep .leaf { padding-inline-start: 3.25rem; }
+
+/* Icons only: the name shows on pointing. */
+.strip .area { justify-content: center; padding-inline: 0; }
+.strip .area > :is(.name, .fold) { display: none; }
+
+@media (max-width: 720px) {
+  .area { min-block-size: 2.75rem; }
+  .leaf { min-block-size: 2.75rem; }
+}

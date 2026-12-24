@@ -72,7 +72,7 @@ export type AddTeamMemberBody = ApiComponents['schemas']['AddTeamMemberBody'];
 export type TeamRoleItem = ApiComponents['schemas']['TeamRoleItem'];
 
 // D-133 (3): BusinessUnit-tier membership. Organization records themselves
-// are managed via the generic entity route (/xrm/core/organization/list);
+// are managed via the generic entity route (/xrm/entity/organization/list);
 // this is only the user<->org membership edge.
 export type OrganizationItem = ApiComponents['schemas']['OrganizationItem'];
 export type OrganizationMemberItem = ApiComponents['schemas']['OrganizationMemberItem'];

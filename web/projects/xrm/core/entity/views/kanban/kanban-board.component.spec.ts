@@ -1,171 +1,117 @@
 import { TestBed } from '@angular/core/testing';
+import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { of } from 'rxjs';
-import { LangService } from '@attome/base';
-import type { EntitySchema } from '@attome/xrm';
-import { AvailableView, QueryService, ViewAdminService } from '@attome/xrm/core/query/data';
-import { EntityService } from '@attome/xrm/core/entity';
+import { TestList, listProviders, openedList, testChoice, testColumn, testField, testView } from '../../../../testing/list';
 import { KanbanBoardComponent } from './kanban-board.component';
 
-const KANBAN_VIEW: AvailableView = {
-  id: 'view-1', name: 'Pipeline Board', icon: 'las la-table', is_default: true,
-  kind: 'kanban', scope: 'system', is_mine: false,
-  view_metadata: { state_field: 'status', wip_limits: { in_progress: 1 } },
-};
-
-const SCHEMA: EntitySchema = {
-  id: 'e-1', name: 'deal', plural_name: 'deals',
-  fields: [{
-    id: 'f-status', entity_id: 'e-1', name: 'status', display_name: 'Status', field_type: 'choice',
-    options: { choices: ['open', 'in_progress', 'won'], multi: false }, sort_order: 0, is_required: true,
-  }],
-  relationships: [],
+const DAY = 86_400_000;
+const daysAgo = (days: number) => new Date(Date.now() - days * DAY).toISOString();
+const BOARD: TestList = {
+  views: [testView({
+    kind: 'kanban',
+    view_metadata: {
+      state_field: 'status', wip_limits: { in_progress: 1 }, sum_field: 'amount', weighted_field: 'weighted', state_entered_field: 'entered_at',
+      stalled_after_days: { open: 14, in_progress: 30 }, flag_field: 'pushes',
+    },
+  })],
+  fields: [testField('name'), testChoice('status', ['open', 'in_progress', 'won']), testField('amount', 'currency'), testField('weighted', 'currency')],
+  columns: [testColumn('name'), testColumn('status', 'choice')],
+  rows: [
+    { id: 'r1', name: 'Acme deal', status: 'open', amount: '100', amount_currency: 'SAR', weighted: 10, weighted_currency: 'SAR', entered_at: daysAgo(20), pushes: 2 },
+    { id: 'r2', name: 'Beta deal', status: 'open', amount: 50, amount_currency: 'USD', entered_at: daysAgo(3), pushes: 0 },
+    { id: 'r3', name: 'Gamma deal', status: 'in_progress', amount: 70, amount_currency: 'SAR', entered_at: daysAgo(20) },
+    { id: 'r4', name: 'Delta deal', status: 'in_progress' },
+    { id: 'r5', name: 'Old deal', status: 'waiting' },
+  ],
 };
 
 describe('KanbanBoardComponent', () => {
-  let listAvailable: ReturnType<typeof vi.fn>;
-  let getSchema: ReturnType<typeof vi.fn>;
-  let execute: ReturnType<typeof vi.fn>;
-  let listTransitions: ReturnType<typeof vi.fn>;
-  let transition: ReturnType<typeof vi.fn>;
+  const entities = {
+    listTransitions: vi.fn((..._args: unknown[]) => of({ items: [{ to_state: 'in_progress' }] }) as unknown),
+    transition: vi.fn((..._args: unknown[]) => of({}) as unknown),
+  };
+  beforeEach(() => vi.clearAllMocks());
 
-  beforeEach(() => {
-    listAvailable = vi.fn().mockReturnValue(of([KANBAN_VIEW]));
-    getSchema = vi.fn().mockReturnValue(of(SCHEMA));
-    execute = vi.fn().mockReturnValue(of({
-      metadata: { query_id: 'q-1', view_id: 'view-1', record_no: null, entity_logical_name: null, can_edit_query: false },
-      data: {
-        columns: [
-          { name: 'name', display_name: 'Name', data_type: 'text', is_visible: true, is_sortable: true, is_searchable: true, is_clickable: false, route_template: '' },
-          { name: 'status', display_name: 'Status', data_type: 'choice', is_visible: true, is_sortable: false, is_searchable: false, is_clickable: false, route_template: '' },
-        ],
-        records: [
-          { id: 'r-1', name: 'Acme deal', status: 'open' },
-          { id: 'r-2', name: 'Widgets deal', status: 'in_progress' },
-        ],
-        total: 2, page: 1, page_size: 500, total_pages: 1,
-      },
-    }));
-    listTransitions = vi.fn().mockReturnValue(of({
-      items: [{ to_state: 'in_progress', name: 'Start', display_order: 0 }],
-      page: 1, page_size: 1, total: 1, total_pages: 1,
-    }));
-    transition = vi.fn().mockReturnValue(of({ record_id: 'r-1', from_state: 'open', to_state: 'in_progress', row_version: 2 }));
+  function create(list: TestList = BOARD, canAdd = false) {
+    const { asked, providers } = listProviders(list, entities);
+    TestBed.configureTestingModule({ imports: [KanbanBoardComponent], providers });
+    const query = openedList();
+    const fixture = TestBed.createComponent(KanbanBoardComponent);
+    fixture.componentRef.setInput('query', query);
+    fixture.componentRef.setInput('canAdd', canAdd);
+    fixture.detectChanges();
+    const board = fixture.componentInstance;
+    const el = fixture.nativeElement as HTMLElement;
+    const column = (value: string) => board.columns().find(each => each.value === value)!;
+    const card = (id: string) => board.records()!.find(record => record.id === id)!;
+    return { fixture, board, el, asked, column, card };
+  }
 
-    TestBed.configureTestingModule({
-      imports: [KanbanBoardComponent],
-      providers: [
-        { provide: ViewAdminService, useValue: { listAvailable } },
-        { provide: QueryService, useValue: { execute } },
-        { provide: EntityService, useValue: { getSchema, listTransitions, transition } },
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
-      ],
-    });
-    TestBed.overrideComponent(KanbanBoardComponent, { set: { template: '' } });
+  it('has a column for every state in its order, and one for a state nobody uses any more', () => {
+    const { board } = create();
+    expect(board.columns().map(({ value, cards }) => [value, cards.map(each => each.record.id)])).toEqual([
+      ['open', ['r1', 'r2']], ['in_progress', ['r3', 'r4']], ['won', []], ['waiting', ['r5']],
+    ]);
   });
 
-  it('groups records into columns by the choice field, in schema order', async () => {
-    const fixture = TestBed.createComponent(KanbanBoardComponent);
-    fixture.componentRef.setInput('entityName', 'deal');
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    const cols = fixture.componentInstance.columns();
-    expect(cols.map(c => c.value)).toEqual(['open', 'in_progress', 'won']);
-    expect(cols[0].cards.map(c => c.id)).toEqual(['r-1']);
-    expect(cols[1].cards.map(c => c.id)).toEqual(['r-2']);
-    expect(cols[2].cards).toEqual([]);
+  it('adds up the amounts per currency, and says which cards stand still or were put off (D5-T2)', () => {
+    const { board, column } = create();
+    expect(column('open').total).toMatch(/100.* \+ .*50/);
+    expect(column('open').weighted).toContain('10');
+    expect(column('won').total).toBe('');
+    expect(column('open').cards.map(({ stalledDays, flag }) => [stalledDays, flag])).toEqual([[20, 2], [null, null]]);
+    // Twenty days are within what this state allows.
+    expect(column('in_progress').cards[0].stalledDays).toBeNull();
+    expect(['open', 'in_progress'].map(value => board.isOverWip(column(value)))).toEqual([false, true]);
   });
 
-  it('flags a column over its configured WIP limit, advisory only', async () => {
-    const fixture = TestBed.createComponent(KanbanBoardComponent);
-    fixture.componentRef.setInput('entityName', 'deal');
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    const inProgress = fixture.componentInstance.columns().find(c => c.value === 'in_progress')!;
-    expect(inProgress.wipLimit).toBe(1);
-    expect(fixture.componentInstance.isOverWip(inProgress)).toBe(false); // exactly at limit, not over
+  it('asks where a card may go when it is picked up, and takes it only there', () => {
+    const { board, column, card } = create();
+    const drop = (value: string) => board.dropOn(column(value), new Event('drop'));
+    board.lift(card('r1'));
+    expect(entities.listTransitions).toHaveBeenCalledWith('deal', 'r1');
+    expect(['in_progress', 'won'].map(value => board.isDropTarget(column(value)))).toEqual([true, false]);
+    // negative: a state that was not offered is never asked for.
+    drop('won');
+    expect(entities.transition).not.toHaveBeenCalled();
+    board.lift(card('r1'));
+    drop('in_progress');
+    expect(entities.transition).toHaveBeenCalledWith('deal', 'r1', { to_state: 'in_progress' });
   });
 
-  it('drag start fetches transitions and only those states become drop targets', async () => {
-    const fixture = TestBed.createComponent(KanbanBoardComponent);
-    fixture.componentRef.setInput('entityName', 'deal');
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    const card = fixture.componentInstance.columns()[0].cards[0];
-    const dragEvent = { dataTransfer: { setData: vi.fn() } } as unknown as DragEvent;
-    fixture.componentInstance.onDragStart(card, dragEvent);
-
-    expect(listTransitions).toHaveBeenCalledWith('deal', 'r-1');
-    const allowed = fixture.componentInstance.draggingAllowedStates();
-    expect(allowed).toEqual(new Set(['in_progress']));
-
-    const wonColumn = fixture.componentInstance.columns().find(c => c.value === 'won')!;
-    const inProgressColumn = fixture.componentInstance.columns().find(c => c.value === 'in_progress')!;
-    expect(fixture.componentInstance.isDropTarget(wonColumn)).toBe(false);
-    expect(fixture.componentInstance.isDropTarget(inProgressColumn)).toBe(true);
+  it('shows a card where it was put, reads the list again, and puts it back when it was refused', () => {
+    const { board, column, card, asked } = create();
+    const before = asked.mock.calls.length;
+    board.move(card('r1'), 'in_progress');
+    TestBed.tick();
+    expect(asked.mock.calls.length).toBe(before + 1);
+    entities.transition.mockReturnValueOnce(throwError(() => ({ kind: 'forbidden' })));
+    board.move(card('r2'), 'won');
+    expect(column('won').cards).toEqual([]);
+    expect(board.refused()).toEqual({ text: 'words for the error', id: 'r2' });
   });
 
-  it('totals each column and marks stalled and flagged cards (D5-T2)', async () => {
-    const entered = new Date(Date.now() - 20 * 24 * 60 * 60 * 1000).toISOString();
-    listAvailable.mockReturnValue(of([{
-      ...KANBAN_VIEW,
-      view_metadata: {
-        state_field: 'status', sum_field: 'amount', weighted_field: 'weighted',
-        state_entered_field: 'entered_at', stalled_after_days: { open: 14, in_progress: 30 },
-        flag_field: 'pushes',
-      },
-    }]));
-    execute.mockReturnValue(of({
-      metadata: { query_id: 'q-1', view_id: 'view-1', record_no: null, entity_logical_name: null, can_edit_query: false },
-      data: {
-        columns: [
-          { name: 'name', display_name: 'Name', data_type: 'text', is_visible: true, is_sortable: true, is_searchable: true, is_clickable: false, route_template: '' },
-        ],
-        records: [
-          { id: 'r-1', name: 'A', status: 'open', amount: '100', weighted: 10, entered_at: entered, pushes: 2 },
-          { id: 'r-2', name: 'B', status: 'open', amount: 50, weighted: null, entered_at: entered, pushes: 0 },
-          { id: 'r-3', name: 'C', status: 'in_progress', amount: 70, weighted: 35, entered_at: entered, pushes: null },
-        ],
-        total: 3, page: 1, page_size: 500, total_pages: 1,
-      },
-    }));
-    const fixture = TestBed.createComponent(KanbanBoardComponent);
-    fixture.componentRef.setInput('entityName', 'deal');
+  // regression: a card moved by dragging only, so a keyboard could not move one.
+  it('moves a card from its menu too', () => {
+    const { fixture, el } = create();
+    const menu = el.querySelector<HTMLElement>('[data-record-id="r1"] [data-testid="card-move"]')!;
+    menu.click();
     fixture.detectChanges();
-    await fixture.whenStable();
-
-    const [open, inProgress, won] = fixture.componentInstance.columns();
-    expect(open.total).toBe(150);
-    expect(open.weighted).toBe(10);
-    expect(inProgress.total).toBe(70);
-    expect(won.total).toBe(0);
-    expect(open.cards[0].stalledDays).toBe(20);
-    expect(open.cards[0].flag).toBe(2);
-    expect(open.cards[1].flag).toBeNull();
-    // 20 days is within in_progress's 30-day limit.
-    expect(inProgress.cards[0].stalledDays).toBeNull();
+    el.querySelector<HTMLElement>('[data-record-id="r1"] [data-to="in_progress"]')!.click();
+    expect(entities.transition).toHaveBeenCalledWith('deal', 'r1', { to_state: 'in_progress' });
   });
 
-  it('drop never calls the transition endpoint for a column that was not offered', async () => {
-    const fixture = TestBed.createComponent(KanbanBoardComponent);
-    fixture.componentRef.setInput('entityName', 'deal');
-    fixture.detectChanges();
-    await fixture.whenStable();
+  it('adds a record in the state of its column', () => {
+    const { board, el } = create(BOARD, true);
+    const added: Record<string, string>[] = [];
+    board.add.subscribe(values => added.push(values));
+    el.querySelectorAll<HTMLElement>('[data-testid="board-add"]')[0].click();
+    expect(added).toEqual([{ status: 'open' }]);
+  });
 
-    const card = fixture.componentInstance.columns()[0].cards[0];
-    fixture.componentInstance.onDragStart(card, { dataTransfer: { setData: vi.fn() } } as unknown as DragEvent);
-
-    const wonColumn = fixture.componentInstance.columns().find(c => c.value === 'won')!;
-    const preventDefault = vi.fn();
-    fixture.componentInstance.onDrop(wonColumn, { preventDefault } as unknown as DragEvent);
-
-    expect(transition).not.toHaveBeenCalled();
-
-    const inProgressColumn = fixture.componentInstance.columns().find(c => c.value === 'in_progress')!;
-    fixture.componentInstance.onDrop(inProgressColumn, { preventDefault } as unknown as DragEvent);
-    expect(transition).toHaveBeenCalledWith('deal', 'r-1', { to_state: 'in_progress' });
+  it('says when there are more cards than it draws, or no states to sort them by', () => {
+    expect(create({ ...BOARD, total: 900 }).el.textContent).toContain('recordList.board.cut');
+    TestBed.resetTestingModule();
+    expect(create({ ...BOARD, views: [testView({ kind: 'kanban', view_metadata: {} })] }).el.textContent).toContain('recordList.board.unfinished');
   });
 });

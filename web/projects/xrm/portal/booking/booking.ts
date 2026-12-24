@@ -1,9 +1,22 @@
-import { firstValueFrom } from 'rxjs';
-import { SdkService } from '@attome/base';
-import { solvePow } from '@attome/base/pow';
+import type { ComboOption } from '@attome/base/ui';
+
+/** A time that can be booked. */
+export interface Slot {
+  start: string;
+  end: string;
+}
+
+/** Times that can be booked, and how far they reach. */
+export interface FreeTimes {
+  slots: Slot[];
+  /** Every free time before this one is in `slots`; those after it are asked for with `from`. */
+  complete_until: string;
+  /** Nothing can be booked after this. */
+  bookable_until: string;
+}
 
 /** `GET /api/v1/booking/{slug}`. */
-export interface BookingPageView {
+export interface BookingPageView extends FreeTimes {
   name: string;
   description: string | null;
   duration_minutes: number;
@@ -13,7 +26,13 @@ export interface BookingPageView {
   video_provider: string | null;
   /** Where an in-person meeting is, or the number a phone meeting uses. */
   location: string | null;
-  slots: { start: string; end: string }[];
+}
+
+/** A booking made (`POST /api/v1/booking/{slug}`). */
+export interface Booked extends Slot {
+  booking_id: string;
+  /** The token of the page that changes or cancels it. */
+  manage_token: string;
 }
 
 /** `GET /api/v1/booking/manage/{token}` and the cancel/reschedule answers. */
@@ -27,36 +46,43 @@ export interface ManagedBooking {
 
 /** One day's slots, labelled in the reader's language and time zone. */
 export interface SlotDay {
+  /** `YYYY-MM-DD`. */
   key: string;
   label: string;
-  slots: { start: string; end: string; label: string }[];
+  slots: (Slot & { label: string })[];
 }
 
 /**
  * Slots grouped by the day they start on in `timeZone`, in order, each with
  * its start time as text. Pure.
  */
-export function groupByDay(
-  slots: readonly { start: string; end: string }[],
-  locale: string,
-  timeZone?: string,
-): SlotDay[] {
-  const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+export function groupByDay(slots: readonly Slot[], locale: string, timeZone?: string): SlotDay[] {
   const dayLabel = new Intl.DateTimeFormat(locale, { timeZone, weekday: 'long', day: 'numeric', month: 'long' });
   const time = new Intl.DateTimeFormat(locale, { timeZone, hour: '2-digit', minute: '2-digit' });
   const days: SlotDay[] = [];
   for (const s of [...slots].sort((a, b) => Date.parse(a.start) - Date.parse(b.start))) {
     const at = new Date(s.start);
     if (Number.isNaN(at.getTime())) continue;
-    const key = dayKey.format(at);
-    let day = days.find(d => d.key === key);
-    if (!day) {
+    const key = dayIn(at, timeZone);
+    let day = days.at(-1);
+    if (day?.key !== key) {
       day = { key, label: dayLabel.format(at), slots: [] };
       days.push(day);
     }
     day.slots.push({ start: s.start, end: s.end, label: time.format(at) });
   }
   return days;
+}
+
+/** The day an instant falls on in a time zone, `YYYY-MM-DD`. Pure. */
+export function dayIn(at: Date, timeZone?: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+}
+
+/** A time zone as something to choose: its place first, then the part of the world it is in. Pure. */
+export function zoneChoice(zone: string): ComboOption {
+  const [place, ...around] = zone.replaceAll('_', ' ').split('/').reverse();
+  return { value: zone, label: place, note: around.reverse().join(', ') || null };
 }
 
 /** Zones the visitor may show times in, the browser's own first. Pure. */
@@ -82,21 +108,4 @@ export function meetingTime(start: string, end: string, locale: string, timeZone
   });
   const to = new Intl.DateTimeFormat(locale, { timeZone, hour: '2-digit', minute: '2-digit' });
   return `${from.format(new Date(start))} – ${to.format(new Date(end))}`;
-}
-
-/**
- * The challenge answer when the deployment asks for proof-of-work, else
- * none: no challenge in force answers 404 and the booking goes without.
- */
-export async function challengeToken(sdk: SdkService): Promise<string | undefined> {
-  let challenge: { challenge: string; nonce: string; difficulty: number };
-  try {
-    challenge = await firstValueFrom(sdk.get<{ challenge: string; nonce: string; difficulty: number }>(
-      '/api/v1/auth/challenge',
-    ));
-  } catch {
-    return undefined;
-  }
-  const answer = await solvePow(challenge.nonce, challenge.difficulty);
-  return `${challenge.challenge}:${answer}`;
 }

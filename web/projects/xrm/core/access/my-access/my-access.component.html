@@ -1,45 +1,27 @@
-<div class="page-header">
-  <div>
-    <h2>{{ 'pages.myAccess' | translate }}</h2>
-    <p class="subtitle">{{ 'pages.whatTheCurrentSessionIsAuthorized' | translate }}</p>
-  </div>
-</div>
+<div class="page-stack">
+  <base-page-header [heading]="'myAccess.title' | translate" [lead]="'myAccess.lead' | translate" />
 
-@if (loading()) {
-  <p class="state-msg">{{ 'pages.checkingYourAccess' | translate }}</p>
-} @else if (error()) {
-  <p class="error-msg">{{ error() }}</p>
-} @else if (ctx(); as c) {
-  <div class="card">
-    <h3>{{ 'pages.session' | translate }}</h3>
-    <p>{{ 'pages.userId' | translate }} <span class="cell-mono">{{ c.user_id }}</span></p>
-    <p>
-      {{ 'pages.admin' | translate }}
-      @if (c.is_admin) {
-        <span class="badge badge-boolean">{{ 'pages.yesSystemAdmin' | translate }}</span>
-      } @else {
-        <span class="badge">No</span>
-      }
-    </p>
-  </div>
-
-  <div class="card">
-    <h3>{{ 'pages.privileges' | translate }} <span class="count">{{ c.privileges.length }}</span></h3>
-    @if (c.privileges.length === 0) {
-      <p class="state-msg">{{ 'pages.noPrivilegesHeldAndNotAn' | translate }}</p>
-    } @else {
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>{{ 'pages.key' | translate }}</th></tr></thead>
-          <tbody>
-            @for (p of c.privileges; track p) {
-              <tr><td class="cell-mono">{{ p }}</td></tr>
-            }
-          </tbody>
-        </table>
-      </div>
+  @if (error(); as message) {
+    <base-message kind="error" [text]="message" (retry)="load()" />
+  } @else if (ctx(); as c) {
+    @if (c.is_admin) {
+      <p class="notice"><i class="las la-user-shield" aria-hidden="true"></i>{{ 'myAccess.administrator' | translate }}</p>
     }
-  </div>
-
-  <xrm-my-sessions />
-}
+    @if (areas().length) {
+      <div class="areas">
+        @for (area of areas(); track area.name) {
+          <section class="card">
+            <h2>{{ area.name }}</h2>
+            <ul>
+              @for (permission of area.permissions; track permission.key) { <li [attr.title]="permission.key">{{ permission.name }}</li> }
+            </ul>
+          </section>
+        }
+      </div>
+    } @else if (!c.is_admin) {
+      <base-message kind="empty" icon="las la-lock" [heading]="'myAccess.none' | translate" [text]="'myAccess.noneHint' | translate" />
+    }
+  } @else {
+    <base-message kind="loading" />
+  }
+</div>

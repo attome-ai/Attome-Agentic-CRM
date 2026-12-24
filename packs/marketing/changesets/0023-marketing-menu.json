@@ -1,0 +1,381 @@
+{
+  "author": "packs",
+  "checksum": "sha256:faee87e0cb52a4cc2841efb3ddea0b20108b97f8d3dcd3fbd826b166be8bce62",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: campaigns, journeys, lists, forms, events and posts have their place in Marketing, beside email designs, tracking and deliverability.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-4670-7573-b8b4-0753b5379f4b",
+  "layer": "product",
+  "name": "marketing-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 110,
+          "entity": null,
+          "icon": "las la-bullhorn",
+          "is_container": false,
+          "is_customized": false,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Marketing"
+          ],
+          "privileges": [],
+          "route": null
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Marketing"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 10,
+          "entity": null,
+          "icon": "las la-bullhorn",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "marketing",
+          "path": [
+            "Marketing",
+            "Campaigns"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/campaign/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Marketing/Campaigns"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 30,
+          "entity": null,
+          "icon": "las la-route",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "marketing",
+          "path": [
+            "Marketing",
+            "Journeys"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/marketing_journey/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "path": "Marketing/Journeys"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 40,
+          "entity": null,
+          "icon": "las la-list-ul",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "marketing",
+          "path": [
+            "Marketing",
+            "Marketing lists"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/marketing_list/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "path": "Marketing/Marketing lists"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 50,
+          "entity": null,
+          "icon": "las la-envelope-open-text",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "marketing",
+          "path": [
+            "Marketing",
+            "Email designs"
+          ],
+          "privileges": [],
+          "route": "/xrm/marketing/email-designer"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 5,
+      "target": {
+        "path": "Marketing/Email designs"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 60,
+          "entity": null,
+          "icon": "las la-wpforms",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "marketing",
+          "path": [
+            "Marketing",
+            "Forms"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/marketing_form/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 6,
+      "target": {
+        "path": "Marketing/Forms"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 70,
+          "entity": null,
+          "icon": "las la-calendar-day",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "marketing",
+          "path": [
+            "Marketing",
+            "Marketing events"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/marketing_event/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 7,
+      "target": {
+        "path": "Marketing/Marketing events"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 80,
+          "entity": null,
+          "icon": "las la-share-alt",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "marketing",
+          "path": [
+            "Marketing",
+            "Social posts"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/marketing_social_post/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 8,
+      "target": {
+        "path": "Marketing/Social posts"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 90,
+          "entity": null,
+          "icon": "las la-globe",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "marketing",
+          "path": [
+            "Marketing",
+            "Website tracking"
+          ],
+          "privileges": [],
+          "route": "/xrm/marketing/tracking"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 9,
+      "target": {
+        "path": "Marketing/Website tracking"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 100,
+          "entity": null,
+          "icon": "las la-check-circle",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "marketing",
+          "path": [
+            "Marketing",
+            "Deliverability"
+          ],
+          "privileges": [],
+          "route": "/xrm/marketing/deliverability"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 10,
+      "target": {
+        "path": "Marketing/Deliverability"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 10,
+          "entity": null,
+          "icon": "las la-stream",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "marketing",
+          "path": [
+            "Marketing",
+            "Nurture",
+            "Programmes"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/marketing_nurture_program/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 11,
+      "target": {
+        "path": "Marketing/Nurture/Programmes"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 20,
+          "entity": null,
+          "icon": "las la-project-diagram",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "marketing",
+          "path": [
+            "Marketing",
+            "Nurture",
+            "Tracks"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/marketing_nurture_track/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 12,
+      "target": {
+        "path": "Marketing/Nurture/Tracks"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 30,
+          "entity": null,
+          "icon": "las la-file-alt",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "marketing",
+          "path": [
+            "Marketing",
+            "Nurture",
+            "Content"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/marketing_nurture_content/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 13,
+      "target": {
+        "path": "Marketing/Nurture/Content"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 14,
+      "target": {
+        "path": "Nurture"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 15,
+      "target": {
+        "path": "Marketing/Email Designs"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "marketing",
+  "seq": 23,
+  "title": "Pack: its pages in the new menu"
+}

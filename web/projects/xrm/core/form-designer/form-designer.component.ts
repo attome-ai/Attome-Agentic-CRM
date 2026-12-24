@@ -1,404 +1,541 @@
+import { Location } from '@angular/common';
 import {
   ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked, viewChild,
 } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
-import { CanvasComponent, valueAt } from '@attome/xrm/canvas';
-import type { EditCommand } from '@attome/xrm/canvas';
-import { AdminService } from '@attome/xrm/core/admin/data';
-import type { AttributeMeta } from '@attome/xrm/core/admin/data';
-import { FormRendererComponent, ModelService } from '@attome/xrm/model';
-import type { FormPlan, ModelCommand } from '@attome/xrm/model';
+import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { ApiError, LangService, newId, SdkService, TranslatePipe, UnsavedWork } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
+import type { EntitySchema, FieldSchema } from '@attome/xrm';
+import {
+  CanvasComponent, DesignChecksComponent, DesignerComponent, PartDirective, PartSettingsComponent, PartsComponent, ToolListComponent, designError,
+} from '@attome/xrm/canvas';
+import type { CanvasNode, DesignCheck, DesignDevice, PartField, Tool } from '@attome/xrm/canvas';
+import { AdminService, fieldTypeIcon } from '@attome/xrm/core/admin/data';
+import type { AttributeMeta, EntityDetail } from '@attome/xrm/core/admin/data';
+import { PlanSectionComponent, gridClass } from '@attome/xrm/core/entity/plan-form';
+import type { PlanRelated } from '@attome/xrm/core/entity/plan-form';
+import { RecordNames } from '@attome/xrm/core/shipped-names';
+import { ModelService } from '@attome/xrm/model';
+import type { ModelCommand } from '@attome/xrm/model';
 
 import {
-  DesignDoc, DesignNode, FormCheck, FormDoc, allSections, checkForm, fromDesign, previewFieldType, toDesign,
+  DesignDoc, DesignNode, FormCheck, FormDoc, MOST_COLUMNS, checkForm, fits, fromDesign, placedFields, toDesign,
 } from './form-doc';
+import { ChosenForms, FormUse, opensRecords } from './form-use.service';
 
-type Device = 'desktop' | 'phone';
+type Language = 'en' | 'ar';
+/** A lookup of another record type that points at this one. */
+type Link = EntityDetail['referenced_by'][number];
+
+/** Field types that take a whole row of the form. */
+const WIDE: ReadonlySet<string> = new Set(['file', 'rich_text']);
 
 /**
- * A12-T3 — the form designer, at `/xrm/admin/forms/:id/design`: a form's
- * draft on the shared canvas (Y14-T1) as tabs, sections, fields and related
- * lists. Add a tab, a section, one of the entity's fields or a related list
- * into what is selected; drag to reorder or move between sections; the
- * property panel edits labels and columns. Beside it, the checks (every tab
- * and section labelled, every field still the entity's, nothing twice;
- * above 150 fields or 8 related lists, slow) and a preview through the form
- * renderer at a desktop or phone width, left to right or right to left.
- * Saving writes the draft (`POST /api/v1/admin/model/form/{id}/commands`)
- * against its content hash; publishing makes it the form people see.
- * `?entity=<id>` starts a new form for that entity.
+ * A12-T3 — the form designer, at `/xrm/admin/forms/:id/design` (`new` with
+ * `?entity=<id>` starts one): a record form as people see it, its tabs,
+ * sections, fields and lists moved and named in place. The record type's
+ * other fields, tabs and sections, and the lists of records that point at it
+ * are on the left; the settings of the chosen part, what is left to fix, and
+ * which form records open with are on the right.
+ *
+ * Save writes the draft (`POST /api/v1/admin/model/form/{id}/commands`)
+ * against its content hash; Publish saves first. A record type's first form
+ * is named after it, which makes it the form its records open with where the
+ * web app has none built in; any published form can be chosen instead
+ * (`forms.runtime_entities`).
  */
 @Component({
   selector: 'xrm-form-designer',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe, CanvasComponent, FormRendererComponent],
-  template: `
-    <section class="fd" data-testid="form-designer">
-      <header class="fd-head">
-        <h2>{{ 'formDesigner.title' | translate }} <bdi>{{ name() }}</bdi></h2>
-        <div class="fd-actions">
-          @if (saved(); as v) { <span class="fd-muted" role="status">{{ 'formDesigner.saved' | translate: { version: v } }}</span> }
-          <button type="button" data-testid="fd-publish" [disabled]="busy() || !hash()" (click)="publish()">{{ 'formDesigner.publish' | translate }}</button>
-        </div>
-      </header>
-      @if (error(); as e) { <p class="fd-error" role="alert">{{ e }}</p> }
-
-      @if (initial(); as doc) {
-        <div class="fd-layout">
-          <nav class="fd-palette" [attr.aria-label]="'formDesigner.palette' | translate">
-            <h3>{{ 'formDesigner.layout' | translate }}</h3>
-            <button type="button" class="fd-tool" data-add="tab" (click)="addTab()">{{ 'formDesigner.addTab' | translate }}</button>
-            <button type="button" class="fd-tool" data-add="section" (click)="addSection()">{{ 'formDesigner.addSection' | translate }}</button>
-            <h3>{{ 'formDesigner.fields' | translate }}</h3>
-            @for (a of available(); track a.id) {
-              <button type="button" class="fd-tool" [attr.data-field]="a.logicalname" (click)="addField(a)">{{ a.name }}</button>
-            } @empty {
-              <p class="fd-muted">{{ 'formDesigner.allPlaced' | translate }}</p>
-            }
-            <h3>{{ 'formDesigner.related' | translate }}</h3>
-            <input dir="ltr" [attr.aria-label]="'formDesigner.relatedEntity' | translate" [ngModel]="relatedEntity()"
-                   (ngModelChange)="relatedEntity.set($event)" data-testid="fd-related-entity" />
-            <button type="button" class="fd-tool" data-add="related" [disabled]="!relatedEntity().trim()" (click)="addRelated()">
-              {{ 'formDesigner.addRelated' | translate }}
-            </button>
-          </nav>
-
-          <div class="fd-main">
-            <ng-template #node let-n let-path="path">
-              <span class="fd-type">{{ 'formDesigner.types.' + n.type | translate }}</span>
-              <span dir="auto">{{ nodeLabel(n) }}</span>
-            </ng-template>
-            <xrm-canvas [doc]="doc" rootPath="/root" [nodeTemplate]="node" (changed)="onChanged($event)"
-                        (save)="save()" (selectionChange)="onSelect($event)" />
-          </div>
-
-          <aside class="fd-side">
-            <section class="fd-panel" data-testid="fd-checks">
-              <h3>{{ 'formDesigner.checks' | translate }}</h3>
-              @for (c of checks(); track $index) {
-                <p [class]="'fd-check fd-check--' + c.kind" [attr.data-check]="c.key">{{ 'formDesigner.check.' + c.key | translate: c.args ?? {} }}</p>
-              } @empty {
-                <p class="fd-muted">{{ 'formDesigner.allGood' | translate }}</p>
-              }
-            </section>
-            <section class="fd-panel">
-              <h3>{{ 'formDesigner.preview' | translate }}</h3>
-              <label>{{ 'formDesigner.size' | translate }}
-                <select [ngModel]="device()" (ngModelChange)="device.set($event)">
-                  <option value="desktop">{{ 'formDesigner.desktop' | translate }}</option>
-                  <option value="phone">{{ 'formDesigner.phone' | translate }}</option>
-                </select>
-              </label>
-              <label>{{ 'formDesigner.language' | translate }}
-                <select [ngModel]="language()" (ngModelChange)="language.set($event)">
-                  <option value="en">{{ 'pages.english' | translate }}</option>
-                  <option value="ar">العربية</option>
-                </select>
-              </label>
-              @if (previewPlan(); as plan) {
-                <div [class]="'fd-preview fd-preview--' + device()" [attr.dir]="language() === 'ar' ? 'rtl' : 'ltr'"
-                     [attr.lang]="language()" data-testid="fd-preview">
-                  <xrm-form-renderer [previewPlan]="plan" />
-                </div>
-              }
-            </section>
-          </aside>
-        </div>
-      } @else if (!error()) {
-        <p class="fd-muted">{{ 'formDesigner.loading' | translate }}</p>
-      }
-    </section>
-  `,
-  styles: [`
-    .fd { display: grid; gap: .75rem; }
-    .fd-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; }
-    .fd-head h2 { margin: 0; }
-    .fd-actions { display: flex; gap: .5rem; align-items: center; }
-    .fd-layout { display: grid; grid-template-columns: 12rem minmax(0, 1fr) minmax(16rem, 26rem); gap: .75rem; align-items: start; }
-    @media (max-width: 64rem) { .fd-layout { grid-template-columns: minmax(0, 1fr); } }
-    .fd-palette { display: grid; gap: .25rem; max-block-size: 40rem; overflow: auto; }
-    .fd-palette h3, .fd-panel h3 { margin: 0; font-size: .875rem; }
-    .fd-tool { text-align: start; }
-    .fd-main, .fd-side { display: grid; gap: .75rem; min-inline-size: 0; }
-    .fd-type { font-family: ui-monospace, monospace; font-size: .75rem; color: var(--color-text-secondary, #666); }
-    .fd-panel { border: 1px solid var(--color-border, #ddd); border-radius: 8px; padding: .75rem; display: grid; gap: .5rem; }
-    .fd-panel label { display: grid; gap: .25rem; font-size: .8125rem; }
-    .fd-check { margin: 0; font-size: .8125rem; }
-    .fd-check--performance { color: var(--color-warning, #8a5a00); }
-    .fd-check--accessibility, .fd-check--layout { color: var(--color-danger, #c53030); }
-    .fd-error { color: var(--color-danger, #c53030); }
-    .fd-muted { color: var(--color-text-secondary, #666); margin: 0; }
-    .fd-preview { border: 1px dashed var(--color-border, #ccc); border-radius: 8px; overflow: auto; max-block-size: 40rem; padding: .5rem; }
-    .fd-preview--phone { max-inline-size: 375px; }
-  `],
+  imports: [
+    CanvasComponent, DesignChecksComponent, DesignerComponent, MessageComponent, PartDirective, PartSettingsComponent, PartsComponent, PlanSectionComponent,
+    ReactiveFormsModule, RouterLink, ToolListComponent, TranslatePipe,
+  ],
+  templateUrl: './form-designer.component.html',
+  styleUrl: './form-designer.component.css',
 })
 export class FormDesignerComponent {
   private readonly model = inject(ModelService);
   private readonly admin = inject(AdminService);
+  private readonly sdk = inject(SdkService);
   private readonly lang = inject(LangService);
-  private readonly canvas = viewChild(CanvasComponent);
+  private readonly names = inject(RecordNames);
+  private readonly forms = inject(FormUse);
+  private readonly location = inject(Location);
 
-  /** The form object (route parameter). */
+  /** The form (route parameter); `new` starts one. */
   readonly id = input.required<string>();
-  /** A new form's entity id (`?entity=`). */
+  /** The record type a new form is for (`?entity=<id>`). */
   readonly entity = input<string | null>(null);
+  /** What a new form is called (`?called=`); without it, it becomes its record type's own form. */
+  readonly called = input<string | null>(null);
 
+  protected readonly canvas = viewChild(CanvasComponent);
+  protected readonly devices: readonly DesignDevice[] = ['desktop', 'phone'];
+  protected readonly device = signal<DesignDevice>('desktop');
+  protected readonly language = signal<Language | null>(null);
+  protected readonly preview = signal<boolean | null>(false);
+  protected readonly palettes = ['fields', 'layout', 'lists'] as const;
+  protected readonly palette = signal<(typeof this.palettes)[number]>('fields');
+  protected readonly direction = computed(() => (this.language() === 'ar' ? 'rtl' : 'ltr'));
+  protected readonly fits = fits;
+
+  /** The form's own id; a new one has it from the start. */
+  private objectId = '';
   readonly initial = signal<DesignDoc | null>(null);
   readonly current = signal<DesignDoc | null>(null);
-  /** The stored document, for what the tree does not carry (entity, kind, targeting). */
-  readonly base = signal<FormDoc | null>(null);
-  readonly attributes = signal<readonly AttributeMeta[]>([]);
-  readonly entityName = signal('');
-  readonly name = signal('');
-  readonly hash = signal('');
-  readonly saved = signal<number | null>(null);
-  readonly error = signal<string | null>(null);
-  readonly busy = signal(false);
-  readonly selectedPath = signal<string | null>(null);
-  readonly relatedEntity = signal('');
-  readonly device = signal<Device>('desktop');
-  readonly language = signal<'en' | 'ar'>('en');
+  /** The stored document, for what the tree does not carry (record type, kind, targeting). */
+  private readonly base = signal<FormDoc | null>(null);
+  private readonly hash = signal('');
+  private readonly savedName = signal('');
+  protected readonly name = signal('');
+  protected readonly state = signal<string | null>(null);
+  protected readonly version = signal<number | null>(null);
+  protected readonly busy = signal(false);
+  protected readonly error = signal<string | null>(null);
+  protected readonly notice = signal<string | null>(null);
+  /** There is no such form, and no record type to start one for. */
+  protected readonly missing = signal(false);
 
-  private readonly attributeNames = computed(
-    () => new Map(this.attributes().map(a => [a.id, a.name || a.logicalname] as const)));
+  private readonly detail = signal<EntityDetail | null>(null);
+  private readonly schemas = signal<Partial<Record<Language, EntitySchema>>>({});
+  private readonly chosenForms = signal<ChosenForms | null>(null);
+  /** Whether it was published before: only then can records open with it. */
+  protected readonly published = signal(false);
 
-  /** The form as the tree stands, and how many nodes are misplaced. */
-  readonly draft = computed(() => {
-    const design = this.current();
-    const base = this.base();
-    return design && base ? fromDesign(design, base) : null;
+  // ── What the record type has ─────────────────────────────────
+
+  protected readonly entityId = computed(() => this.base()?.entity ?? '');
+  protected readonly entityName = computed(() => this.detail()?.logicalname ?? '');
+  protected readonly typeName = computed(() => (this.entityName() ? this.names.type(this.entityName())?.name ?? this.detail()?.name ?? '' : ''));
+  /** Whether the record type's fields are here, so that one which is not among them is gone. */
+  protected readonly known = computed(() => !!this.detail());
+  private readonly attributes = computed(() => new Map((this.detail()?.attributes ?? []).filter(a => a.is_active).map(a => [a.id, a] as const)));
+  private readonly links = computed<readonly Link[]>(() => this.detail()?.referenced_by ?? []);
+  /** The fields as the record form gets them, in the language shown. */
+  private readonly schemaFields = computed(() => {
+    const schema = this.schemas()[this.language() ?? 'en'] ?? this.schemas().en ?? this.schemas().ar;
+    return new Map((schema?.fields ?? []).map(f => [f.id, f] as const));
   });
 
-  readonly checks = computed<FormCheck[]>(() => {
-    const draft = this.draft();
-    return draft ? checkForm(draft.doc, this.attributeNames(), draft.misplaced) : [];
+  protected fieldName(id: string | undefined): string {
+    const field = this.attributes().get(id ?? '');
+    return field ? this.schemaFields().get(field.id)?.display_name || field.name || field.logicalname : '';
+  }
+
+  // ── The form ─────────────────────────────────────────────────
+
+  /** Its tabs; `null` for a form without. */
+  protected readonly tabs = computed(() => {
+    const parts = this.current()?.root.children ?? [];
+    return parts.some(part => part.type === 'tab') ? parts : null;
   });
+  private readonly pickedTab = signal(0);
+  protected readonly openTab = computed(() => Math.min(this.pickedTab(), Math.max(0, (this.tabs()?.length ?? 1) - 1)));
+  protected readonly openPath = computed(() => (this.tabs() ? `/root/children/${this.openTab()}` : null));
 
-  /** The entity's fields not yet on the form. */
-  readonly available = computed(() => {
-    const placed = new Set(allSections(this.draft()?.doc ?? { entity: '' }).flatMap(s => s.fields ?? []));
-    return this.attributes().filter(a => a.is_active !== false && !placed.has(a.id));
-  });
-
-  /** The draft as the form renderer draws it. */
-  readonly previewPlan = computed<FormPlan | null>(() => {
-    const draft = this.draft();
-    const entity = this.entityName();
-    if (!draft || !entity) return null;
-    const byId = new Map(this.attributes().map(a => [a.id, a] as const));
-    const section = (s: { label: string; columns?: number; fields?: string[] }) => ({
-      label: s.label,
-      columns: s.columns ?? 1,
-      fields: (s.fields ?? []).flatMap(id => {
-        const a = byId.get(id);
-        return a ? [{
-          attribute: a.logicalname, label: a.name || a.logicalname,
-          field_type: previewFieldType(a.field_type), required: a.is_required,
-        }] : [];
-      }),
-    });
-    const doc = draft.doc;
-    return {
-      id: this.id(), name: this.name(), entity, form_kind: doc.form_kind ?? 'main',
-      sections: allSections(doc).map(section),
-      tabs: doc.tabs?.map(t => ({ label: t.label, sections: t.sections.length })),
-    };
-  });
-
-  constructor() {
-    effect(() => {
-      const id = this.id();
-      const entity = this.entity();
-      untracked(() => this.load(id, entity));
-    });
+  /** What a tab, a section or a list is called in the language shown. */
+  protected partName(node: DesignNode): string {
+    const props = node.props ?? {};
+    const arabic = typeof props['label_ar'] === 'string' ? props['label_ar'].trim() : '';
+    if (this.language() === 'ar' && arabic) return arabic;
+    return typeof props['label'] === 'string' ? props['label'].trim() : '';
   }
 
-  onChanged(doc: unknown): void {
-    this.current.set(doc as DesignDoc);
+  /** The link a list follows. */
+  private linkOf(node: DesignNode): Link | undefined {
+    return this.links().find(link => (node.via ? link.attribute_id === node.via : link.entity_id === node.entity));
   }
 
-  onSelect(paths: string[]): void {
-    this.selectedPath.set(paths.at(-1) ?? null);
+  private linkName(link: Link): string {
+    return this.names.type(link.entity)?.name ?? link.entity_name;
   }
 
-  nodeLabel(n: DesignNode): string {
-    if (n.type === 'field') return this.attributeNames().get(n.attribute ?? '') ?? n.attribute ?? '';
-    if (n.type === 'related') return `${String(n.props?.['label'] ?? '')} (${n.entity ?? ''})`;
-    return String(n.props?.['label'] ?? '');
+  protected listName(node: DesignNode): string {
+    const link = this.linkOf(node);
+    return this.partName(node) || (link ? this.linkName(link) : '');
   }
 
-  addTab(): void {
-    const doc = this.current();
-    if (!doc) return;
-    const roots = doc.root.children ?? [];
-    const label = this.lang.translate('formDesigner.newTab');
-    if (roots.length && !roots.some(n => n.type === 'tab')) {
-      // A form with sections becomes a tabbed one: its sections go into the first tab.
-      this.exec({ op: 'set', path: '/root/children', value: [
-        { type: 'tab', props: { label }, children: roots },
-      ] }, '/root/children/0');
-      return;
+  /** What any part is called, for the settings, for screen readers and as a place to move to. */
+  protected readonly nameOf = (node: CanvasNode): string => {
+    const part = node as DesignNode;
+    switch (part.type) {
+      case 'field': return this.fieldName(part.attribute) || this.lang.translate('formDesigner.fieldGone');
+      case 'related': return this.listName(part);
+      case 'form': return this.heading();
+      default: return this.partName(part) || this.lang.translate('names.unnamed');
     }
-    this.exec({ op: 'add', path: '/root/children/-', value: { type: 'tab', props: { label }, children: [] } },
-      `/root/children/${roots.length}`);
+  };
+
+  /** A field that needs the full width, and every list, take a row of their own; lists come after the fields. */
+  protected readonly placeOf = (node: CanvasNode): string => {
+    const part = node as DesignNode;
+    if (part.type === 'related') return 'grid-column: 1 / -1; order: 1';
+    const field = this.attributes().get(part.attribute ?? '');
+    const many = !!(field?.options as { multi?: boolean } | null | undefined)?.multi;
+    return field && (WIDE.has(field.field_type) || many) ? 'grid-column: 1 / -1' : '';
+  };
+
+  protected fieldOf(node: DesignNode): AttributeMeta | undefined {
+    return this.attributes().get(node.attribute ?? '');
   }
 
-  addSection(): void {
-    const doc = this.current();
-    if (!doc) return;
-    const list = this.sectionList();
-    const length = (valueAt(doc, list) as unknown[]).length;
-    const section: DesignNode = { type: 'section', props: { label: this.lang.translate('formDesigner.newSection'), columns: 1 }, children: [] };
-    this.exec({ op: 'add', path: `${list}/-`, value: section }, `${list}/${length}`);
+  protected iconOf(type: string): string {
+    return fieldTypeIcon(type);
   }
 
-  addField(a: AttributeMeta): void {
-    this.addLeaf({ type: 'field', attribute: a.id });
+  protected gridOf(node: DesignNode): string {
+    return gridClass(Number(node.props?.['columns'] ?? 1));
   }
 
-  addRelated(): void {
-    const entity = this.relatedEntity().trim();
-    if (!entity) return;
-    this.addLeaf({ type: 'related', entity, props: { label: '' } });
-    this.relatedEntity.set('');
+  protected sectionNote(node: DesignNode): string {
+    const columns = Number(node.props?.['columns'] ?? 1);
+    return [
+      this.lang.translate('formDesigner.columnsOf', { count: columns }),
+      ...(node.props?.['when'] === 'any_filled' ? [this.lang.translate('formDesigner.whenFilled')] : []),
+    ].join(' · ');
   }
 
-  /** Saves the draft: the tree written back as the form's tabs or sections. */
-  save(): void {
-    const draft = this.draft();
-    const base = this.base();
-    if (!draft || !base) return;
+  // ── What can be added ────────────────────────────────────────
+
+  private readonly placed = computed(() => {
+    const design = this.current();
+    return design ? placedFields(design) : new Set<string>();
+  });
+  protected readonly fieldTools = computed<Tool[]>(() => [...this.attributes().values()].filter(a => !this.placed().has(a.id)).map(a => ({
+    key: a.logicalname, label: this.fieldName(a.id), icon: fieldTypeIcon(a.field_type), note: this.lang.translate(`fieldTypes.${a.field_type}`),
+    make: () => ({ type: 'field', attribute: a.id }),
+  })));
+  protected readonly layoutTools = computed<Tool[]>(() => [
+    {
+      key: 'section', label: this.lang.translate('formDesigner.section'), icon: 'las la-columns',
+      note: this.lang.translate('formDesigner.sectionNote'), make: () => this.newSection(),
+    },
+    {
+      key: 'tab', label: this.lang.translate('formDesigner.tab'), icon: 'las la-folder',
+      note: this.lang.translate('formDesigner.tabNote'), make: () => this.newTab(), add: () => this.addTab(),
+    },
+  ]);
+  protected readonly listTools = computed<Tool[]>(() => this.links().map(link => ({
+    key: `${link.entity}.${link.attribute}`, label: this.linkName(link), icon: 'las la-list',
+    note: this.lang.translate('formDesigner.through', { field: link.attribute_name || link.attribute }),
+    make: () => ({ type: 'related', entity: link.entity_id, via: link.attribute_id, props: { label: '', label_ar: '' } }),
+  })));
+
+  private newSection(): DesignNode {
+    return { type: 'section', props: { label: this.lang.translate('formDesigner.newSection'), label_ar: '', columns: 2, when: 'always' }, children: [] };
+  }
+
+  private newTab(): DesignNode {
+    return { type: 'tab', props: { label: this.lang.translate('formDesigner.newTab'), label_ar: '' }, children: [this.newSection()] };
+  }
+
+  /** One more tab. On a form without tabs, what is on it becomes the first of two. */
+  protected addTab(event?: Event): boolean {
+    event?.stopPropagation();
+    const parts = this.current()?.root.children ?? [];
+    const canvas = this.canvas();
+    if (!canvas) return false;
+    if (this.tabs() || !parts.length) {
+      const path = `/root/children/${parts.length}`;
+      return canvas.exec({ op: 'add', path, value: this.newTab() }, path);
+    }
+    const said = this.lang.translate('xrmForm.tabs.details');
+    const first: DesignNode = { type: 'tab', key: 'xrmForm.tabs.details', said, props: { label: said, label_ar: '' }, children: [...parts] };
+    return canvas.exec({ op: 'set', path: '/root/children', value: [first, this.newTab()] }, '/root/children/1');
+  }
+
+  protected chooseTab(index: number, event: Event): void {
+    event.stopPropagation();
+    this.pickedTab.set(index);
+    this.canvas()?.select(`/root/children/${index}`);
+  }
+
+  /** While something is dragged over a tab, that tab opens. */
+  protected peek(index: number): void {
+    this.pickedTab.set(index);
+  }
+
+  /** The tab holding what was chosen opens. */
+  protected follow(paths: string[]): void {
+    const tab = this.tabs() && paths.at(-1)?.match(/^\/root\/children\/(\d+)/);
+    if (tab) this.pickedTab.set(Number(tab[1]));
+  }
+
+  protected onChanged(doc: unknown): void {
+    this.current.set(doc as DesignDoc);
+    this.notice.set(null);
+  }
+
+  // ── Settings of the chosen part ──────────────────────────────
+
+  protected readonly part = computed(() => (this.canvas()?.focus()?.node as DesignNode | undefined) ?? null);
+  protected readonly partNote = computed(() => {
+    const part = this.part();
+    if (part?.type === 'related') {
+      const link = this.linkOf(part);
+      return link ? this.lang.translate('formDesigner.listOf', { type: this.linkName(link), field: link.attribute_name || link.attribute }) : '';
+    }
+    return part && part.type !== 'form' && part.type !== 'field' ? this.lang.translate(`formDesigner.${part.type}`) : '';
+  });
+  protected readonly partFields = computed<PartField[]>(() => {
+    const part = this.part();
+    if (!part || part.type === 'field') return [];
+    const say = (key: string, args?: Record<string, string | number>): string => this.lang.translate(`formDesigner.${key}`, args);
+    const link = part.type === 'related' ? this.linkOf(part) : undefined;
+    const fields: PartField[] = [
+      { key: 'label', label: say('name'), ...(link ? { hint: say('listNameHint', { type: this.linkName(link) }) } : {}) },
+      { key: 'label_ar', label: say('nameArabic'), hint: say('nameArabicHint') },
+    ];
+    if (part.type !== 'section') return fields;
+    return [
+      ...fields,
+      { key: 'columns', label: say('columns'), kind: 'choice', choices: Array.from({ length: MOST_COLUMNS }, (_, i) => ({ value: i + 1, label: say('columnsOf', { count: i + 1 }) })) },
+      { key: 'when', label: say('when'), kind: 'choice', choices: [{ value: 'always', label: say('whenAlways') }, { value: 'any_filled', label: say('whenFilled') }] },
+    ];
+  });
+
+  // ── What is left to fix ──────────────────────────────────────
+
+  protected readonly checks = computed<FormCheck[]>(() => {
+    const design = this.current();
+    if (!design || !this.detail()) return [];
+    const kind = this.base()?.form_kind ?? 'main';
+    return checkForm(design, {
+      fields: new Map([...this.attributes().values()].map(a => [a.id, { name: this.fieldName(a.id), required: a.is_required }] as const)),
+      links: new Set(this.links().flatMap(link => [link.attribute_id, link.entity_id])),
+      filled: kind === 'main' || kind === 'quick_create',
+    });
+  });
+
+  protected readonly left = computed(() => this.checks().map(({ key, level, args, path }): DesignCheck => ({
+    key, level, words: this.lang.translate(`formDesigner.check.${key}`, args), ...(path ? { show: () => this.canvas()?.select(path) } : {}),
+  })));
+
+  // ── Which form people see ────────────────────────────────────
+
+  /** Named after its record type: its name is what makes it that type's form, so it stays. */
+  protected readonly isOwn = computed(() => !!this.entityName() && this.name() === this.entityName());
+  protected readonly use = computed<'this' | 'chosen' | 'soon' | 'other' | null>(() => {
+    const entity = this.entityName();
+    const chosen = this.chosenForms();
+    const builtIn = entity ? this.forms.builtIn(entity) : undefined;
+    if (!chosen || builtIn === undefined || (this.base()?.form_kind ?? 'main') !== 'main') return null;
+    const form = { id: this.objectId, name: this.savedName(), entity, published: this.published() };
+    if (opensRecords(form, chosen, builtIn)) return chosen[entity] ? 'chosen' : 'this';
+    return opensRecords({ ...form, published: true }, chosen, builtIn) ? 'soon' : 'other';
+  });
+
+  protected useThis(form: boolean): void {
     this.busy.set(true);
     this.error.set(null);
+    this.forms.choose(this.entityName(), form ? this.objectId : null).subscribe({
+      next: chosen => { this.chosenForms.set(chosen); this.busy.set(false); },
+      error: (e: ApiError) => this.failed(e),
+    });
+  }
+
+  // ── Heading ──────────────────────────────────────────────────
+
+  protected readonly heading = computed(() => (this.isOwn()
+    ? this.lang.translate('formDesigner.formOf', { type: this.typeName() })
+    : this.name()));
+  protected readonly lead = computed(() => {
+    const kind = this.lang.translate(`formDesigner.kind.${this.base()?.form_kind ?? 'main'}`);
+    return this.isOwn() ? kind : [kind, this.typeName()].filter(Boolean).join(' · ');
+  });
+
+  // ── Preview ──────────────────────────────────────────────────
+
+  /** The sections shown: those of the open tab, with the fields and lists the record form would draw. */
+  protected readonly shownSections = computed(() => {
+    const parts = this.current()?.root.children ?? [];
+    const sections = this.tabs() ? parts[this.openTab()]?.children ?? [] : parts;
+    const fields = this.schemaFields();
+    return sections.map(section => ({
+      heading: this.partName(section),
+      columns: Number(section.props?.['columns'] ?? 1),
+      fields: (section.children ?? []).flatMap(part => fields.get(part.attribute ?? '') ?? []),
+      lists: (section.children ?? []).flatMap((part): PlanRelated[] => {
+        const link = part.type === 'related' ? this.linkOf(part) : undefined;
+        return link ? [{ entity: link.entity, via: link.attribute, label: this.listName(part) }] : [];
+      }),
+    }));
+  });
+  /** Something to type into; nothing in it is saved. */
+  protected readonly trial = computed(() => new FormGroup(Object.fromEntries(
+    [...this.schemaFields().values()].map((f: FieldSchema) => [f.name, new FormControl<unknown>(f.field_type === 'bool' ? false : null)]),
+  )));
+
+  // ── Saving ───────────────────────────────────────────────────
+
+  private readonly renamed = computed(() => !!this.hash() && this.name().trim() !== this.savedName());
+  private readonly changed = computed(() => (this.canvas()?.stack().dirty() ?? false) || this.renamed());
+  protected readonly dirty = computed(() => this.changed() || !this.hash());
+
+  constructor() {
+    inject(UnsavedWork).watch(() => this.changed());
+    effect(() => {
+      const id = this.id();
+      untracked(() => this.load(id));
+    });
+    // The fields' names in the language shown.
+    effect(() => {
+      const entity = this.entityName();
+      const language = this.language();
+      if (entity && language) untracked(() => this.loadSchema(entity, language));
+    });
+  }
+
+  protected rename(event: Event): void {
+    this.name.set((event.target as HTMLInputElement).value);
+  }
+
+  save(then?: () => void): void {
+    const design = this.current();
+    const base = this.base();
+    const stack = this.canvas()?.stack();
+    if (!design || !base || this.busy()) return;
+    const doc = fromDesign(design, base);
     const isNew = !this.hash();
-    const doc = draft.doc;
-    const commands: ModelCommand[] = isNew
-      ? Object.entries(doc).map(([k, v]) => ({ op: 'set' as const, path: `/${k}`, value: v }))
-      : [
-        ...(doc.tabs
-          ? [{ op: 'set' as const, path: '/tabs', value: doc.tabs }]
-          : [{ op: 'set' as const, path: '/sections', value: doc.sections ?? [] }]),
-        ...(doc.tabs && base.sections ? [{ op: 'remove' as const, path: '/sections' }] : []),
-        ...(!doc.tabs && base.tabs ? [{ op: 'remove' as const, path: '/tabs' }] : []),
-      ];
-    this.model.saveDraft('form', this.id(), this.hash(), isNew ? this.name() || 'form' : null, commands).subscribe({
+    const name = this.name().trim() || this.entityName();
+    const count = stack?.pending().length ?? 0;
+    this.busy.set(true);
+    this.error.set(null);
+    this.notice.set(null);
+    this.model.saveDraft('form', this.objectId, this.hash(), isNew || this.renamed() ? name : null, commandsOf(doc, base, isNew)).subscribe({
       next: saved => {
-        this.busy.set(false);
-        this.hash.set(saved.content_hash);
-        this.saved.set(saved.version_no);
+        stack?.saved(count);
         this.base.set(doc);
-      },
-      error: (e: ApiError) => {
+        this.hash.set(saved.content_hash);
+        this.version.set(saved.version_no);
+        this.name.set(name);
+        this.savedName.set(name);
+        this.state.set('draft');
         this.busy.set(false);
-        this.error.set(e.status === 409 ? this.lang.translate('formDesigner.conflict') : this.lang.errorText(e));
+        // A reload opens the form that was just made, not another new one.
+        if (isNew) this.location.replaceState(`/xrm/admin/forms/${this.objectId}/design`);
+        then?.();
       },
+      error: (e: ApiError) => this.failed(e),
     });
   }
 
   publish(): void {
-    this.busy.set(true);
-    this.error.set(null);
-    this.model.publish('form', this.id()).subscribe({
-      next: () => this.busy.set(false),
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
-    });
-  }
-
-  private exec(command: EditCommand, select?: string): void {
-    this.canvas()?.exec(command, select);
-  }
-
-  /** Adds a field or related list into the selected section (or the one holding the selection, or the last). */
-  private addLeaf(node: DesignNode): void {
-    const doc = this.current();
-    if (!doc) return;
-    const section = this.sectionPath(doc);
-    if (!section) {
-      this.error.set(this.lang.translate('formDesigner.needSection'));
+    const broken = this.checks().find(check => check.level === 'error');
+    if (broken) {
+      this.error.set(this.lang.translate('canvas.fixFirst'));
+      if (broken.path) this.canvas()?.select(broken.path);
       return;
     }
-    const list = `${section}/children`;
-    const length = (valueAt(doc, list) as unknown[]).length;
-    this.exec({ op: 'add', path: `${list}/-`, value: node }, `${list}/${length}`);
+    if (this.dirty()) this.save(() => this.publishSaved());
+    else this.publishSaved();
   }
 
-  /** The section a new field goes into. */
-  private sectionPath(doc: DesignDoc): string | null {
-    let path = this.selectedPath();
-    while (path && path !== '/root') {
-      const node = this.nodeAt(doc, path);
-      if (node?.type === 'section') return path;
-      path = path.slice(0, path.lastIndexOf('/children/'));
-    }
-    const last = (nodes: DesignNode[] | undefined, at: string): string | null => {
-      const list = nodes ?? [];
-      for (let i = list.length - 1; i >= 0; i--) {
-        const n = list[i];
-        const here = `${at}/${i}`;
-        if (n.type === 'section') return here;
-        if (n.type === 'tab') {
-          const inner = last(n.children, `${here}/children`);
-          if (inner) return inner;
-        }
-      }
-      return null;
-    };
-    return last(doc.root.children, '/root/children');
-  }
-
-  /** The list a new section goes into: the selected tab, the tab holding the selection, the last tab, or the form. */
-  private sectionList(): string {
-    const doc = this.current();
-    const roots = doc?.root.children ?? [];
-    if (!roots.some(n => n.type === 'tab')) return '/root/children';
-    const selected = this.selectedPath();
-    const match = selected?.match(/^\/root\/children\/(\d+)/);
-    const index = match ? Number(match[1]) : roots.length - 1;
-    return `/root/children/${index}/children`;
-  }
-
-  private nodeAt(doc: DesignDoc, path: string): DesignNode | null {
-    try {
-      return valueAt(doc, path) as DesignNode;
-    } catch {
-      return null;
-    }
-  }
-
-  private load(id: string, entity: string | null): void {
+  private publishSaved(): void {
+    this.busy.set(true);
     this.error.set(null);
+    this.model.publish('form', this.objectId).subscribe({
+      next: done => {
+        this.busy.set(false);
+        this.version.set(done.version_no);
+        this.state.set('published');
+        this.published.set(true);
+        this.forms.changed(this.entityName());
+        this.notice.set(this.lang.translate(this.use() === 'other' ? 'formDesigner.publishedUnseen' : 'formDesigner.publishedSeen'));
+      },
+      error: (e: ApiError) => this.failed(e),
+    });
+  }
+
+  private failed(e: ApiError): void {
+    this.busy.set(false);
+    this.error.set(designError(this.lang, e, !this.hash() || this.renamed()));
+  }
+
+  // ── Opening ──────────────────────────────────────────────────
+
+  protected load(id: string): void {
+    this.error.set(null);
+    this.missing.set(false);
+    this.initial.set(null);
+    this.language.set(this.lang.current() === 'ar' ? 'ar' : 'en');
+    if (id === 'new') {
+      this.start(newId());
+      return;
+    }
     this.model.object('form', id).subscribe({
-      next: v => {
-        const doc = v.doc as FormDoc;
-        this.name.set(v.name);
-        this.hash.set(v.content_hash);
-        this.start(doc);
+      next: form => {
+        this.objectId = id;
+        this.name.set(form.name);
+        this.savedName.set(form.name);
+        this.hash.set(form.content_hash);
+        this.version.set(form.version_no);
+        this.state.set(form.state);
+        this.published.set(form.state === 'published' || form.version_no > 1);
+        this.open(form.doc as FormDoc);
       },
       error: (e: ApiError) => {
-        if (e.status === 404 && entity) {
-          // A new form for `entity`: one empty section; the first save creates it.
-          this.hash.set('');
-          this.start({ entity, form_kind: 'main', sections: [{ label: this.lang.translate('formDesigner.newSection'), fields: [] }] });
-        } else {
-          this.error.set(e.status === 404 ? this.lang.translate('formDesigner.noEntity') : this.lang.errorText(e));
-        }
+        if (e.status === 404) this.start(id);
+        else this.error.set(this.lang.errorText(e));
       },
     });
   }
 
-  private start(doc: FormDoc): void {
-    const design = toDesign(doc);
+  /** A new form for the record type in the address, with one empty section. */
+  private start(id: string): void {
+    const entity = this.entity();
+    if (!entity) {
+      this.missing.set(true);
+      return;
+    }
+    this.objectId = id;
+    this.name.set(this.called() ?? '');
+    this.savedName.set('');
+    this.hash.set('');
+    this.version.set(null);
+    this.state.set('draft');
+    this.published.set(false);
+    this.open({ entity, form_kind: 'main', sections: [{ label: 'xrmForm.tabs.details', columns: 2, fields: [] }] });
+  }
+
+  private open(doc: FormDoc): void {
+    const design = toDesign(doc, key => this.lang.translate(key));
+    this.pickedTab.set(0);
+    this.schemas.set({});
     this.base.set(doc);
     this.initial.set(design);
     this.current.set(design);
     this.admin.getEntity(doc.entity).subscribe({
       next: detail => {
-        this.attributes.set(detail.attributes ?? []);
-        this.entityName.set(detail.logicalname);
+        this.detail.set(detail);
+        // The first form of a record type is named after it: that makes it the type's form.
+        if (!this.name()) this.name.set(detail.logicalname);
+        if (!this.savedName()) this.savedName.set(this.name());
+        this.forms.look(detail.logicalname);
+        this.forms.chosen().subscribe({ next: chosen => this.chosenForms.set(chosen), error: () => this.chosenForms.set(null) });
       },
       error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
+
+  private loadSchema(entity: string, language: Language): void {
+    if (this.schemas()[language]) return;
+    this.sdk.get<EntitySchema>(`/api/v1/schema/${encodeURIComponent(entity)}`, { query: { locale: language } }).subscribe({
+      next: schema => this.schemas.update(all => ({ ...all, [language]: schema })),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
+    });
+  }
+}
+
+/** The commands that turn the stored document into `doc`. */
+function commandsOf(doc: FormDoc, base: FormDoc, isNew: boolean): ModelCommand[] {
+  if (isNew) return Object.entries(doc).map(([key, value]) => ({ op: 'set' as const, path: `/${key}`, value }));
+  return [
+    ...(doc.tabs ? [{ op: 'set' as const, path: '/tabs', value: doc.tabs }] : [{ op: 'set' as const, path: '/sections', value: doc.sections ?? [] }]),
+    ...(doc.tabs && base.sections ? [{ op: 'remove' as const, path: '/sections' }] : []),
+    ...(!doc.tabs && base.tabs ? [{ op: 'remove' as const, path: '/tabs' }] : []),
+  ];
 }

@@ -13,22 +13,15 @@ import { TranslatePipe, WorkspaceState } from '@attome/base';
   imports: [TranslatePipe],
   template: `
     @if (state.active(); as w) {
-      <div class="wb" role="status" data-workspace-banner>
+      <div class="notice" data-tone="warning" role="status" data-workspace-banner>
         <i class="las la-layer-group" aria-hidden="true"></i>
-        <p class="wb-text">{{ 'workspaces.banner.inside' | translate: { name: w.name } }}</p>
-        <button type="button" class="wb-leave" (click)="leave()">
+        <p>{{ 'workspaces.banner.inside' | translate: { name: w.name } }}</p>
+        <button type="button" class="btn btn-sm" (click)="leave()">
           {{ 'workspaces.banner.leave' | translate }}
         </button>
       </div>
     }
   `,
-  styles: [`
-    .wb { display: flex; align-items: center; gap: 0.75rem; padding-block: 0.5rem; padding-inline: 1rem;
-      background: var(--color-warning-bg, var(--color-bg)); border-block-end: 2px solid var(--color-warning, #b45309);
-      font-size: 0.875rem; }
-    .wb-text { margin: 0; flex: 1; }
-    .wb-leave { margin-inline-start: auto; }
-  `],
 })
 export class WorkspaceBannerComponent {
   private readonly document = inject(DOCUMENT);

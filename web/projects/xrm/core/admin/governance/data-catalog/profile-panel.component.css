@@ -6,27 +6,27 @@
   border-radius: 3px;
   vertical-align: middle;
   overflow: hidden;
-  background: var(--color-bg-alt, #e8e8e8);
+  background: var(--color-bg-alt);
 }
 
 /* The filled part starts at the inline start, so it mirrors in Arabic. */
 .dp-fill::before {
   content: '';
   inline-size: var(--dp-fill);
-  background: var(--color-primary, #2b6cb0);
+  background: var(--color-primary);
 }
 
 .dp-value {
   display: inline-block;
   margin-inline-end: 6px;
-  font-size: 0.8125rem;
+  font-size: var(--text-label);
 }
 
 .dp-shape {
-  font-family: var(--font-mono, monospace);
+  font-family: monospace;
   padding-inline: 4px;
   border-radius: 3px;
-  background: var(--color-bg-alt, #f0f0f0);
+  background: var(--color-bg-alt);
 }
 
 .dp-detail {
@@ -42,10 +42,10 @@
   margin: 0;
 }
 
-.dp-facts dt { color: var(--color-text-secondary, #666); font-size: 0.75rem; }
+.dp-facts dt { color: var(--color-text-secondary); font-size: var(--text-note); }
 .dp-facts dd { margin: 0; }
 
-.dp-label { margin: 0; font-weight: 600; font-size: 0.8125rem; }
+.dp-label { margin: 0; font-weight: 600; font-size: var(--text-label); }
 
 .dp-shapes {
   list-style: none;
@@ -63,14 +63,14 @@
   gap: 2px;
   block-size: 64px;
   max-inline-size: 360px;
-  border-block-end: 1px solid var(--color-border, #ccc);
+  border-block-end: 1px solid var(--color-border);
 }
 
 .dp-bar {
   flex: 1;
   block-size: var(--dp-bar);
   min-block-size: 1px;
-  background: var(--color-primary, #2b6cb0);
+  background: var(--color-primary);
   border-start-start-radius: 2px;
   border-start-end-radius: 2px;
 }

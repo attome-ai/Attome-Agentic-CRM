@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
-import { LangService, TranslatePipe } from '@attome/base';
+import { DayPipe, LangService, TranslatePipe } from '@attome/base';
+import { StatusComponent } from '@attome/base/ui';
 
 import { HandoffPanelComponent } from './handoff-panel.component';
 import { NurtureHistory, NurtureService } from './nurture.service';
@@ -15,7 +15,7 @@ import { NurtureHistory, NurtureService } from './nurture.service';
   selector: 'xrm-nurture-history-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, HandoffPanelComponent, TranslatePipe],
+  imports: [DayPipe, HandoffPanelComponent, StatusComponent, TranslatePipe],
   template: `
     <section class="nh" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" aria-labelledby="nh-title" data-testid="nh">
       <h3 id="nh-title">{{ 'nurturePanel.title' | translate }}</h3>
@@ -33,7 +33,7 @@ import { NurtureHistory, NurtureService } from './nurture.service';
             @for (s of h.states; track s.program_id) {
               <li>
                 <bdi dir="ltr">{{ s.program_id }}</bdi>
-                <span>{{ 'nurturePanel.status.' + s.status | translate }}</span>
+                <base-status [state]="s.status" [label]="'nurturePanel.status.' + s.status | translate" />
                 @if (s.paused_reason) {
                   <span class="nh-muted">{{ 'nurturePanel.paused' | translate }}</span>
                 }
@@ -43,27 +43,27 @@ import { NurtureHistory, NurtureService } from './nurture.service';
         }
         <h4>{{ 'nurturePanel.contentSeen' | translate }}</h4>
         @if (h.content_seen.length === 0) {
-          <p class="nh-empty">{{ 'nurturePanel.nothingSeen' | translate }}</p>
+          <p class="muted">{{ 'nurturePanel.nothingSeen' | translate }}</p>
         } @else {
           <ul class="nh-list" data-testid="nh-seen">
             @for (c of h.content_seen; track c.content_kind + c.content_id) {
               <li>
                 <span>{{ c.content_kind }}</span>
                 <bdi dir="ltr">{{ c.content_id }}</bdi>
-                <span dir="ltr" class="nh-muted">{{ c.first_seen_at | date: 'yyyy-MM-dd' }}</span>
+                <span dir="ltr" class="nh-muted">{{ c.first_seen_at | day }}</span>
               </li>
             }
           </ul>
         }
         <h4>{{ 'nurturePanel.handoffs' | translate }}</h4>
         @if (h.handoffs.length === 0) {
-          <p class="nh-empty">{{ 'nurturePanel.noHandoffs' | translate }}</p>
+          <p class="muted">{{ 'nurturePanel.noHandoffs' | translate }}</p>
         } @else {
           <ul class="nh-list" data-testid="nh-handoffs">
             @for (x of h.handoffs; track x.id) {
               <li>
-                <span dir="ltr" class="nh-muted">{{ x.created_at | date: 'yyyy-MM-dd' }}</span>
-                <span>{{ 'nurturePanel.handoffStatus.' + x.status | translate }}</span>
+                <span dir="ltr" class="nh-muted">{{ x.created_at | day }}</span>
+                <base-status [state]="x.status" [label]="'nurturePanel.handoffStatus.' + x.status | translate" />
                 @if (x.return_reason) {
                   <bdi>{{ x.return_reason }}</bdi>
                 }
@@ -78,7 +78,7 @@ import { NurtureHistory, NurtureService } from './nurture.service';
     .nh { display: grid; gap: .5rem; padding-block: .5rem; }
     .nh-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
     .nh-list li { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; }
-    .nh-muted, .nh-empty { color: var(--color-text-secondary); font-size: .875rem; }
+    .nh-muted, .nh-empty { color: var(--color-text-secondary); font-size: var(--text-body); }
   `],
 })
 export class NurtureHistoryPanelComponent {

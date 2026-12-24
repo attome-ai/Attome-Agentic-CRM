@@ -1,9 +1,7 @@
-import {
-  ChangeDetectionStrategy, Component, computed, input, signal,
-} from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { ChangeDetectionStrategy, Component, computed, effect, input, output, signal, untracked } from '@angular/core';
 import { TranslatePipe } from '@attome/base';
 import { renderCode, type CodeKind } from '@attome/base/scan';
+import { ModalComponent } from '@attome/base/ui';
 import type { FieldSchema } from '@attome/xrm';
 
 /** The link a record's QR code carries: entity and id only, so it grants nothing. Pure. */
@@ -12,56 +10,58 @@ export function recordLink(origin: string, entity: string, id: string): string {
 }
 
 /**
- * B16-T11: "Show code" on a record's header. It draws a QR code of the
+ * B16-T11: "QR code" from a record's More menu. It draws a QR code of the
  * record's link (`/r/{entity}/{id}`; whoever scans it signs in and the
  * record's own access decides what they see), or a barcode of one of the
- * record's text or number values, as an SVG image that can be downloaded
- * or printed.
+ * record's text or number values, as an SVG picture to download or print.
  */
 @Component({
   selector: 'xrm-record-code',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe],
+  imports: [ModalComponent, TranslatePipe],
   template: `
-    <button type="button" class="xf-btn xf-btn-secondary" data-testid="record-code" [attr.aria-expanded]="open()"
-            (click)="toggle()">
-      <i class="las la-qrcode" aria-hidden="true"></i> {{ 'recordCode.show' | translate }}
-    </button>
-    @if (open()) {
-      <div class="rc-panel" role="dialog" [attr.aria-label]="'recordCode.title' | translate" data-testid="record-code-panel">
-        <label>{{ 'recordCode.what' | translate }}
-          <select [ngModel]="source()" (ngModelChange)="source.set($event); draw()">
-            <option value="">{{ 'recordCode.link' | translate }}</option>
-            @for (f of valueFields(); track f.name) {
-              <option [value]="f.name">{{ f.display_name || f.name }}</option>
-            }
-          </select>
-        </label>
-        @if (source()) {
-          <label>{{ 'recordCode.kind' | translate }}
-            <select [ngModel]="kind()" (ngModelChange)="kind.set($event); draw()">
-              @for (k of kinds; track k) { <option [value]="k">{{ 'recordCode.kinds.' + k | translate }}</option> }
+    <base-modal [open]="open()" [heading]="'recordCode.title' | translate" testId="record-code-panel" (closed)="closed.emit()">
+      <div class="field-stack">
+        @if (image(); as src) {
+          <img class="code" data-testid="record-code-image" [src]="src" [attr.alt]="'recordCode.alt' | translate" />
+        }
+        @if (failed()) {
+          <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ 'recordCode.cannot' | translate }}</p>
+        }
+        @if (!source()) { <p class="hint">{{ 'recordCode.linkHint' | translate }}</p> }
+        @if (valueFields().length) {
+          <label class="field">
+            <span>{{ 'recordCode.what' | translate }}</span>
+            <select (change)="source.set($any($event.target).value)">
+              <option value="" [selected]="!source()">{{ 'recordCode.link' | translate }}</option>
+              @for (field of valueFields(); track field.name) {
+                <option [value]="field.name" [selected]="field.name === source()">{{ field.display_name || field.name }}</option>
+              }
             </select>
           </label>
         }
-        @if (error(); as e) { <p class="rc-error" role="alert">{{ e | translate }}</p> }
-        @if (image(); as src) {
-          <img class="rc-image" data-testid="record-code-image" [src]="src" [attr.alt]="'recordCode.alt' | translate" />
-          <a class="xf-btn xf-btn-secondary" [href]="src" [attr.download]="fileName()">{{ 'recordCode.download' | translate }}</a>
+        @if (source()) {
+          <label class="field">
+            <span>{{ 'recordCode.kind' | translate }}</span>
+            <select (change)="kind.set($any($event.target).value)">
+              @for (option of kinds; track option) {
+                <option [value]="option" [selected]="option === kind()">{{ 'recordCode.kinds.' + option | translate }}</option>
+              }
+            </select>
+          </label>
         }
       </div>
-    }
+      <ng-container modalActions>
+        <button type="button" class="btn" (click)="closed.emit()">{{ 'ui.close' | translate }}</button>
+        @if (image(); as src) {
+          <a class="btn-primary" [href]="src" [attr.download]="fileName()">{{ 'recordCode.download' | translate }}</a>
+        }
+      </ng-container>
+    </base-modal>
   `,
-  styles: [`
-    :host { position: relative; display: inline-flex; }
-    .rc-panel { position: absolute; inset-block-start: 100%; inset-inline-end: 0; z-index: 20; inline-size: 16rem;
-                display: grid; gap: .5rem; padding: .75rem; background: var(--color-bg, #fff);
-                border: 1px solid var(--color-border, #ddd); border-radius: 8px; box-shadow: 0 6px 20px var(--color-shadow, rgba(0,0,0,.12)); }
-    .rc-panel label { display: grid; gap: .25rem; font-size: .8125rem; }
-    .rc-image { inline-size: 100%; background: var(--color-code-bg, #fff); }
-    .rc-error { color: var(--color-danger, #c53030); margin: 0; font-size: .8125rem; }
-  `],
+  // A camera reads dark on light only, so the code keeps its white paper in the dark look.
+  styles: '.code { align-self: center; inline-size: min(100%, 15rem); padding: .75rem; border-radius: var(--radius); background: var(--color-paper); }',
 })
 export class RecordCodeComponent {
   readonly entity = input.required<string>();
@@ -69,39 +69,40 @@ export class RecordCodeComponent {
   /** The record's fields and current values, for a barcode of a value. */
   readonly fields = input<readonly FieldSchema[]>([]);
   readonly values = input<Readonly<Record<string, unknown>>>({});
+  readonly open = input(false);
+  readonly closed = output<void>();
 
   readonly kinds: readonly CodeKind[] = ['qr', 'code128', 'ean13', 'datamatrix'];
-  readonly open = signal(false);
   /** `''` is the record's link; else a field name. */
   readonly source = signal('');
   readonly kind = signal<CodeKind>('code128');
   readonly image = signal<string | null>(null);
-  readonly error = signal<string | null>(null);
+  readonly failed = signal(false);
 
-  readonly valueFields = computed(() =>
-    this.fields().filter(f => (f.field_type === 'text' || f.field_type === 'number')
-      && this.values()[f.name] !== null && this.values()[f.name] !== undefined && this.values()[f.name] !== ''));
+  readonly valueFields = computed(() => this.fields().filter(({ name, field_type }) =>
+    (field_type === 'text' || field_type === 'number') && String(this.values()[name] ?? '') !== ''));
   readonly fileName = computed(() => `${this.entity()}-${this.source() || 'link'}.svg`);
 
-  toggle(): void {
-    this.open.update(o => !o);
-    if (this.open()) this.draw();
+  constructor() {
+    effect(() => {
+      if (!this.open()) return;
+      const field = this.source();
+      const kind = field ? this.kind() : 'qr';
+      const text = field
+        ? String(this.values()[field] ?? '')
+        : recordLink(globalThis.location?.origin ?? '', this.entity(), this.recordId());
+      untracked(() => void this.draw(kind, text));
+    });
   }
 
-  /** Draws the chosen code. */
-  async draw(): Promise<void> {
-    this.error.set(null);
-    const field = this.source();
-    const text = field
-      ? String(this.values()[field] ?? '')
-      : recordLink(typeof location !== 'undefined' ? location.origin : '', this.entity(), this.recordId());
-    const kind: CodeKind = field ? this.kind() : 'qr';
+  private async draw(kind: CodeKind, text: string): Promise<void> {
     try {
       const svg = await renderCode(kind, text);
       this.image.set(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+      this.failed.set(false);
     } catch {
       this.image.set(null);
-      this.error.set('recordCode.cannot');
+      this.failed.set(true);
     }
   }
 }

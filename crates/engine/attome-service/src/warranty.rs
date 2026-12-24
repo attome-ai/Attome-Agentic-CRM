@@ -372,7 +372,7 @@ pub async fn remind_expiring(state: &EngineState, today: NaiveDate) -> Result<u6
                 body_text: Some(format!(
                     "The warranty {name} ends on {end}. Work after that date is billed."
                 )),
-                route: Some(format!("/xrm/entity/entitlement/{id}")),
+                route: Some(attome_core::links::record("entitlement", id)),
                 variables: std::collections::HashMap::new(),
                 priority: "normal".to_string(),
                 escalate_after_minutes: None,

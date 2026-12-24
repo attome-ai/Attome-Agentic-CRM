@@ -1,5 +1,7 @@
 import { inject, Pipe, PipeTransform } from '@angular/core';
 import { LangService } from './lang.service';
+import { localeTag } from './local-date.pipe';
+import { UserPreferencesService } from './user-preferences.service';
 
 /**
  * P-i18n-a11y §4.2 — locale-aware number formatting (Intl.NumberFormat is
@@ -10,8 +12,9 @@ import { LangService } from './lang.service';
 @Pipe({ name: 'localNumber', pure: false, standalone: true })
 export class LocalNumberPipe implements PipeTransform {
   private readonly lang = inject(LangService);
+  private readonly prefs = inject(UserPreferencesService);
 
   transform(value: number, options?: Intl.NumberFormatOptions): string {
-    return new Intl.NumberFormat(this.lang.intlLocale(), options).format(value);
+    return new Intl.NumberFormat(localeTag(this.lang.intlLocale(), null, this.prefs.digits()), options).format(value);
   }
 }

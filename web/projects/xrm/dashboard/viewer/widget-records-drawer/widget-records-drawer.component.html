@@ -1,178 +1,89 @@
-<div class="xwr-backdrop" aria-hidden="true"></div>
-<section #panel class="xwr-panel" role="dialog" aria-modal="true" aria-labelledby="xwr-title" tabindex="-1"
-         [attr.dir]="rtl() ? 'rtl' : 'ltr'">
-  <header class="xwr-header">
-    <div>
-      <h2 id="xwr-title" class="xwr-title">{{ 'dashboard.records.title' | translate }}</h2>
-      <p class="xwr-subtitle">{{ widgetName() }}@if (bucketLabel()) { · {{ bucketLabel() }} }</p>
-    </div>
-    <button type="button" class="xwr-close" [attr.aria-label]="'dashboard.records.close' | translate" (click)="closed.emit()">
-      <i class="las la-times"></i>
-    </button>
-  </header>
-
-  @if (error()) {
-    <div class="xf-error-banner" role="alert"><i class="las la-exclamation-circle"></i> {{ error() }}</div>
-  }
-
-  @if (canCompare()) {
-    <div class="xwr-tabs" role="tablist">
-      <button type="button" role="tab" class="xwr-tab" [attr.aria-selected]="tab() === 'records'" (click)="tab.set('records')">
-        {{ 'dashboard.records.tabRecords' | translate }}
-      </button>
-      <button type="button" role="tab" class="xwr-tab" data-testid="compare-tab" [attr.aria-selected]="tab() === 'compare'" (click)="tab.set('compare')">
-        {{ 'dashboard.records.compare.tab' | translate }}
-      </button>
-    </div>
-  }
-
-  @if (tab() === 'compare') {
-    <div class="xwr-compare" data-testid="compare">
-      @for (which of ['a', 'b']; track which) {
-        <fieldset class="xwr-period">
-          <legend>{{ ('dashboard.records.compare.period_' + which) | translate }}</legend>
-          <label>{{ 'dashboard.records.compare.from' | translate }}
-            <input type="date" (change)="setPeriod($any(which), 'from', $any($event.target).value)" /></label>
-          <label>{{ 'dashboard.records.compare.to' | translate }}
-            <input type="date" (change)="setPeriod($any(which), 'to', $any($event.target).value)" /></label>
-        </fieldset>
-      }
-      <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm" data-testid="compare-run" (click)="runCompare()">
-        {{ 'dashboard.records.compare.run' | translate }}
-      </button>
-      @if (comparison(); as c) {
-        <p class="xwr-meta">{{ 'dashboard.records.compare.summary' | translate: { a: c.in_a, b: c.in_b, entered: c.entered_total, left: c.left_total } }}</p>
-        <h3 class="xwr-subhead">{{ 'dashboard.records.compare.entered' | translate }}</h3>
-        <ul class="xwr-ids" data-testid="compare-entered">
-          @for (id of c.entered; track id) { <li><button type="button" class="xwr-link" (click)="openRecordId(id)">{{ id }}</button></li> }
-        </ul>
-        <h3 class="xwr-subhead">{{ 'dashboard.records.compare.left' | translate }}</h3>
-        <ul class="xwr-ids" data-testid="compare-left">
-          @for (id of c.left; track id) { <li><button type="button" class="xwr-link" (click)="openRecordId(id)">{{ id }}</button></li> }
-        </ul>
-        @if (c.changed.length > 0) {
-          <h3 class="xwr-subhead">{{ 'dashboard.records.compare.changed' | translate }}</h3>
-          <ul class="xwr-ids">
-            @for (ch of c.changed; track ch.record_id) {
-              <li><button type="button" class="xwr-link" (click)="openRecordId(ch.record_id)">{{ ch.record_id }}</button>
-                <span dir="ltr">{{ ch.old_value }} → {{ ch.new_value }}</span></li>
-            }
-          </ul>
+<base-modal [open]="true" side wide testId="widget-records" [heading]="heading()" [lead]="total()" (closed)="closed.emit()">
+  <div class="panel">
+    @if (tabs().length > 1) {
+      <div role="tablist">
+        @for (one of tabs(); track one) {
+          <button type="button" role="tab" [attr.data-testid]="one + '-tab'" [attr.aria-selected]="tab() === one" (click)="tab.set(one)">
+            {{ 'dashboard.records.tabs.' + one | translate }}
+          </button>
         }
-      }
-    </div>
-  } @else if (response(); as res) {
-    @if (parityText(); as text) {
-      <div class="xwr-parity" role="status" data-testid="parity">{{ text }}</div>
+      </div>
     }
-    @if (level(); as lv) {
-      <nav class="xwr-crumbs" [attr.aria-label]="'dashboard.records.breadcrumb' | translate">
-        <button type="button" class="xwr-link" (click)="crumb(0)">{{ bucketLabel() || ('dashboard.records.title' | translate) }}</button>
-        @for (c of lv.breadcrumb; track $index; let i = $index) {
-          @if (i > 0) {
-            <span aria-hidden="true">›</span>
-            <button type="button" class="xwr-link" (click)="crumb(i)">{{ c.label ?? '—' }}</button>
-          }
-        }
-      </nav>
-      <ul class="xwr-levels" data-testid="drill-level">
-        @for (b of lv.buckets; track $index) {
-          <li><button type="button" class="xwr-link" (click)="drillDown(b.key)">{{ b.label ?? '—' }}</button>
-            <span dir="ltr">{{ b.value }}</span></li>
-        }
-      </ul>
-    }
-    <div class="xwr-context">
-      <p class="xwr-total">{{ 'dashboard.records.total' | translate: { total: res.records.total } }}</p>
-      @if (res.metric_parity; as parity) {
-        <p class="xwr-meta" data-parity>
-          @if (parity.snapshot_value === null || parity.snapshot_value === undefined) {
-            {{ 'dashboard.records.noSnapshot' | translate }}
-          } @else if (!parity.counts_records) {
-            {{ 'dashboard.records.snapshotValue' | translate: { value: parity.snapshot_value } }}
-          } @else if (parity.snapshot_value === parity.listed_total) {
-            {{ 'dashboard.records.snapshotMatches' | translate: { value: parity.snapshot_value } }}
-          } @else {
-            {{ 'dashboard.records.snapshotDiffers' | translate: { value: parity.snapshot_value, total: parity.listed_total } }}
-          }
-        </p>
-      }
-      @if (res.some_records_hidden) {
-        <p class="xwr-meta" data-hidden>{{ 'dashboard.records.someHidden' | translate }}</p>
-      }
-      <p class="xwr-meta">{{ 'dashboard.viewer.asOf' | translate: { time: asOf() } }} · {{ res.timezone }}</p>
-      @if (res.applied_filters.length > 0) {
-        <ul class="xwr-filters" [attr.aria-label]="'dashboard.explain.filters' | translate">
-          @for (f of res.applied_filters; track $index) {
-            <li><code>{{ f.filter.field }} {{ f.filter.op }} {{ filterValue(f.filter.value) }}</code>
-              <span class="xwr-origin">{{ f.origin.kind }}</span></li>
-          }
-        </ul>
-      }
-    </div>
-
-    <div class="xwr-actions">
-      @if (res.records.drill_filters) {
-        <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm" (click)="exportRecords('csv')">
-          <i class="las la-file-download"></i> {{ 'dashboard.records.exportCsv' | translate }}
-        </button>
-        <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm" (click)="exportRecords('xlsx')">
-          {{ 'dashboard.records.exportXlsx' | translate }}
-        </button>
-      }
-      @if (canDrillDown() && !level()) {
-        <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm" data-testid="drill-down" (click)="drillDown()">
-          {{ 'dashboard.records.drillDown' | translate }}
-        </button>
-      }
-      @if (res.drill_through) {
-        <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm" data-testid="drill-through" (click)="followThrough()">
-          {{ 'dashboard.records.openTarget' | translate }}
-        </button>
-      }
-      @if (canCrossFilter() && bucketKey()?.kind === 'value') {
-        <button type="button" class="xf-btn xf-btn-secondary xf-btn-sm" (click)="crossFilter.emit()">
-          <i class="las la-filter"></i> {{ 'dashboard.records.filterDashboard' | translate }}
-        </button>
-      }
-    </div>
-    @if (exportMessage(); as message) {
-      <p class="xwr-meta" role="status">{{ message }}</p>
+    @if (fault(); as text) {
+      <div class="notice" data-tone="danger" role="alert">
+        <i class="las la-exclamation-circle" aria-hidden="true"></i><p>{{ text }}</p>
+        <button type="button" class="btn btn-sm" (click)="load()">{{ 'ui.tryAgain' | translate }}</button>
+      </div>
     }
 
-    <div class="xwr-table-wrap">
-      <table class="xwr-table">
-        <thead>
-          <tr>
-            @for (c of res.records.columns; track c.name) { <th scope="col">{{ c.name }}</th> }
-          </tr>
-        </thead>
-        <tbody>
-          @for (r of rows(); track r['id']) {
-            <tr>
-              @for (c of res.records.columns; track c.name; let first = $first) {
-                <td>
-                  @if (first) {
-                    <button type="button" class="xwr-link" (click)="openRecord(r)">{{ cell(r, c.name) }}</button>
-                    @if (agentRun(r); as run) {
-                      <span class="xwr-agent" [attr.title]="run" data-testid="agent-changed">{{ 'dashboard.records.agentChanged' | translate }}</span>
-                    }
-                  } @else {
-                    {{ cell(r, c.name) }}
+    @if (tab() === 'compare') {
+      <xrm-widget-compare [dashboardId]="dashboardId()" [widgetId]="widgetId()" [inputs]="inputs()" [entity]="entity()" [type]="type"
+                          [clicked]="days()" [timeZone]="answer()?.timezone ?? null" [currency]="currency()" />
+    } @else if (tab() === 'levels' && bucketKey(); as key) {
+      <xrm-widget-levels [dashboardId]="dashboardId()" [widgetId]="widgetId()" [inputs]="inputs()" [type]="type" [levels]="levels()"
+                         [group]="key" [groupName]="bucketLabel()" [measure]="measure()" [currency]="currency()" />
+    } @else if (answer(); as shown) {
+      @if (shown.applied_filters.length) { <xrm-applied-filters [filters]="shown.applied_filters" [type]="type" /> }
+      @if (parity(); as why) {
+        <p class="notice" role="status" data-testid="parity"><i class="las la-info-circle" aria-hidden="true"></i>{{ why }}</p>
+      }
+      @if (recorded(); as text) { <p class="muted" data-parity>{{ text }}</p> }
+      @if (shown.some_records_hidden) { <p class="muted" data-hidden>{{ 'dashboard.records.someHidden' | translate }}</p> }
+
+      @if (canExport() || target() || canCrossFilter() && bucketKey()?.kind === 'value') {
+        <div class="actions">
+          @if (target(); as address) {
+            <button type="button" class="btn" data-testid="drill-through" (click)="follow(address)">
+              <i class="las la-external-link-alt" aria-hidden="true"></i>{{ 'dashboard.records.openTarget' | translate }}
+            </button>
+          }
+          @if (canCrossFilter() && bucketKey()?.kind === 'value') {
+            <button type="button" class="btn" data-testid="filter-dashboard" (click)="crossFilter.emit()">
+              <i class="las la-filter" aria-hidden="true"></i>{{ 'dashboard.records.filterDashboard' | translate }}
+            </button>
+          }
+          @if (canExport()) {
+            <base-menu testId="save-records" align="start" [icon]="files.busy() ? 'las la-circle-notch spin' : 'las la-download'"
+                       [disabled]="files.busy()" [label]="'recordList.export.title' | translate">
+              <button type="button" role="menuitem" data-export="xlsx" (click)="save('xlsx')">{{ 'recordList.export.xlsx' | translate }}</button>
+              <button type="button" role="menuitem" data-export="csv" (click)="save('csv')">{{ 'recordList.export.csv' | translate }}</button>
+            </base-menu>
+          }
+        </div>
+      }
+
+      @if (type.schema() === undefined) {
+        <base-message kind="loading" />
+      } @else {
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                @for (column of columns(); track column.name) { <th scope="col" [class.num]="column.figure">{{ column.label }}</th> }
+              </tr>
+            </thead>
+            <tbody>
+              @for (record of records(); track record.id) {
+                <tr>
+                  @for (column of columns(); track column.name; let first = $first) {
+                    <td [class.num]="column.figure">
+                      <xrm-list-cell [entity]="entity()" [record]="record" [column]="column" [opens]="first" />
+                      @if (first && byAgent().has(record.id)) {
+                        <span class="badge" data-tone="info" data-testid="agent-changed">{{ 'dashboard.records.agentChanged' | translate }}</span>
+                      }
+                    </td>
                   }
-                </td>
-              }
-            </tr>
-          }
-        </tbody>
-      </table>
-    </div>
-    @if (res.records.next_cursor) {
-      <button type="button" class="xf-btn xf-btn-secondary" [disabled]="loading()" (click)="loadMore()">
-        {{ 'dashboard.records.loadMore' | translate }}
-      </button>
+                </tr>
+              } @empty { <tr><td class="muted" [attr.colspan]="columns().length || 1">{{ 'dashboard.viewer.noRowsReturned' | translate }}</td></tr> }
+            </tbody>
+          </table>
+        </div>
+      }
+      @if (shown.records.next_cursor) {
+        <button type="button" class="btn more" data-testid="more-records" [disabled]="busy()" (click)="loadMore()">{{ 'dashboard.records.loadMore' | translate }}</button>
+      }
+    } @else if (busy()) {
+      <base-message kind="loading" />
     }
-  } @else if (loading()) {
-    <div class="xf-loading" role="status"><i class="las la-circle-notch" style="animation:xf-spin .9s linear infinite"></i></div>
-  }
-</section>
+  </div>
+</base-modal>

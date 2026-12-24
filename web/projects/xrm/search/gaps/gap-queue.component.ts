@@ -1,5 +1,5 @@
-import { TranslatePipe } from '@attome/base';
-import { DatePipe } from '@angular/common';
+import { ApiError, DayPipe, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { EntityService } from '@attome/xrm/core/entity';
 import type { ListFilter } from '@attome/xrm';
@@ -26,11 +26,12 @@ interface KnowledgeItemOption {
   selector: 'xrm-gap-queue',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, DatePipe],
+  imports: [DayPipe, MessageComponent, PageHeaderComponent, StatusComponent, TranslatePipe],
   templateUrl: './gap-queue.component.html',
   styleUrls: ['./gap-queue.component.css'],
 })
 export class GapQueueComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly knowledge = inject(KnowledgeService);
   private readonly entities = inject(EntityService);
 
@@ -85,8 +86,8 @@ export class GapQueueComponent implements OnInit {
         this.total.set(page.total);
         this.loading.set(false);
       },
-      error: (err: { message?: string }) => {
-        this.error.set(err?.message ?? 'Could not load the gap queue.');
+      error: (err: ApiError) => {
+        this.error.set(this.lang.errorText(err));
         this.loading.set(false);
       },
     });
@@ -162,8 +163,8 @@ export class GapQueueComponent implements OnInit {
         this.busy.set(null);
         this.load();
       },
-      error: (err: { message?: string }) => {
-        this.error.set(err?.message ?? 'Could not update the topic.');
+      error: (err: ApiError) => {
+        this.error.set(this.lang.errorText(err));
         this.busy.set(null);
       },
     });

@@ -406,10 +406,9 @@ async fn non_admin_gets_403_on_every_admin_sidebar_route() {
 /// Contrast case for the test above: `GET /api/v1/sidebar/get` (the live
 /// end-user nav tree) does NOT call `require_key` at all — a non-admin
 /// session must still get `200` back, just filtered to items it has no
-/// privilege gate on. "Sidebar Manager" is tagged with the `sidebar.manage`
-/// privilege by `sidebar_seed::seed`'s own `ensure_sidebar_privilege` call,
-/// so it must be absent from a non-admin's tree even though the endpoint
-/// itself is reachable.
+/// right to open. The menu editor needs `sidebar.manage` (`page_access`), so
+/// it must be absent from a non-admin's tree even though the endpoint itself
+/// is reachable.
 #[tokio::test]
 async fn sidebar_get_is_reachable_by_a_non_admin_but_hides_privilege_gated_items() {
     let system = skip_if_no_db!(test_system().await);
@@ -429,16 +428,16 @@ async fn sidebar_get_is_reachable_by_a_non_admin_but_hides_privilege_gated_items
         "the seeded sidebar tree must be non-empty"
     );
     assert!(
-        !tree_contains_name(nodes, "Sidebar Manager"),
+        !tree_contains_name(nodes, "Menu"),
         "a non-admin session with no sidebar.manage grant must not see the \
-         privilege-gated Sidebar Manager link"
+         menu editor"
     );
 }
 
 /// Basic Units P1 follow-up: the governance screens, the state-model editor
 /// and the change feed sit behind `system.admin`-only routes, so their seeded
 /// rows are linked to `system.admin` — present in an admin's tree, absent
-/// from a non-admin's. "My Approvals" is every signed-in user's own inbox and
+/// from a non-admin's. "My approvals" is every signed-in user's own inbox and
 /// must reach both.
 #[tokio::test]
 async fn basic_units_rows_are_admin_gated_except_my_approvals() {
@@ -448,13 +447,12 @@ async fn basic_units_rows_are_admin_gated_except_my_approvals() {
     let app = full_app(system);
 
     let admin_only = [
-        "Data Quality",
-        "Data Catalog",
-        "Change Feed",
-        "State Models",
-        // Web portal admin (Phase 13 step 6): `system.admin`-only routes.
-        "Web Portals",
-        "Portals",
+        "Administration",
+        "Data quality",
+        "Data catalog",
+        "Change feed",
+        "State models",
+        "Web portals",
     ];
 
     let resp = app
@@ -467,7 +465,7 @@ async fn basic_units_rows_are_admin_gated_except_my_approvals() {
     let admin_nodes = admin_tree
         .as_array()
         .expect("sidebar tree must be a JSON array");
-    for name in admin_only.iter().chain(std::iter::once(&"My Approvals")) {
+    for name in admin_only.iter().chain(std::iter::once(&"My approvals")) {
         assert!(
             tree_contains_name(admin_nodes, name),
             "an admin's sidebar must list the seeded '{name}' row"
@@ -491,8 +489,8 @@ async fn basic_units_rows_are_admin_gated_except_my_approvals() {
         );
     }
     assert!(
-        tree_contains_name(user_nodes, "My Approvals"),
-        "every signed-in user must see the My Approvals inbox"
+        tree_contains_name(user_nodes, "My approvals"),
+        "every signed-in user must see the My approvals inbox"
     );
 }
 

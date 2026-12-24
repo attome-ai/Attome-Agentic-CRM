@@ -1,7 +1,7 @@
 # Flow designer
 
 The flow designer edits a flow's draft version on the canvas
-(`/xrm/workflow/definitions/{id}/versions/{version}/design`; the classic
+(`/xrm/admin/workflow/definitions/{id}/versions/{version}/design`; the classic
 editor stays at the same address without `/design`, and each links to the
 other).
 
@@ -45,7 +45,7 @@ other).
   coverage runs the flow's test cases and shades the steps none reached. Either
   clears when the graph changes.
 - **A run on the graph.** A run's page links to Open on the graph
-  (`/xrm/workflow/instances/{id}/graph`): the flow as that version had it, each
+  (`/xrm/admin/workflow/instances/{id}/graph`): the flow as that version had it, each
   step marked by its state and the path taken lit, kept up to date while the run
   goes on. Selecting a step shows each of its runs (one a loop round): when, how
   long, the error, and what went in and came out, with credentials masked. Step

@@ -605,7 +605,7 @@ pub async fn run_backlog_sweep(
             subject: Some(format!("Queue {name} is backed up")),
             body_html: None,
             body_text: Some(format!("Queue {name}: {reason}.")),
-            route: Some(format!("/xrm/queue/{queue_id}")),
+            route: Some(format!("/xrm/service/queues?queue={queue_id}")),
             variables: std::collections::HashMap::new(),
             priority: "high".to_string(),
             escalate_after_minutes: None,

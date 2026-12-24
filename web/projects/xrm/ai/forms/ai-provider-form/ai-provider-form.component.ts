@@ -2,13 +2,12 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signa
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
 import { catchError, from, map, mergeMap, of, toArray } from 'rxjs';
-import { LangService, SdkService, TranslatePipe } from '@attome/base';
+import { SdkService, TranslatePipe } from '@attome/base';
 import type { ApiError } from '@attome/base';
 import {
   FieldInputComponent, XrmBaseFormComponent, EngineFormBase, XrmTabDirective, recordTabDefs,
 } from '@attome/xrm/core/entity';
 import type { EntityRecordResponse, XrmFormTabDef } from '@attome/xrm/core/entity';
-import type { FieldSchema } from '@attome/xrm';
 
 /** One model as the provider reported it — `attome_ai::provider_models::DiscoveredModel`. */
 interface DiscoveredModel {
@@ -30,16 +29,7 @@ interface SetCredentialResponse {
 }
 
 /**
- * Hand-coded form for `ai_provider`, scaffolded from changesets/platform/0012-attome-ai-provider.json's
- * "synthesized (no authored layout)" layout by scripts/bundle-to-form-component.mjs. Same
- * field-rendering approach as the generic dispatcher (<attome-field-input> per
- * schema field), but its own component/template — edit freely; re-running
- * the generator only overwrites this file with --force.
- *
- * Tab/section/field grouping below mirrors the bundle's layout at
- * generation time. The bundle JSON remains the source of truth for the
- * entity/fields themselves (schema, validation, choices) — only the form's
- * *presentation* moved to hand-written code.
+ * The form of a `ai_provider` record.
  *
  * Two things here are NOT ordinary schema fields, because neither can be:
  *
@@ -63,12 +53,11 @@ interface SetCredentialResponse {
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ReactiveFormsModule, TranslatePipe, XrmBaseFormComponent, XrmTabDirective, FieldInputComponent],
-  styleUrls:  ['../../../styles/xrm-form.css', './ai-provider-form.component.css'],
+  styleUrl: './ai-provider-form.component.css',
   templateUrl: './ai-provider-form.component.html',
 })
 export class AiProviderFormComponent extends EngineFormBase {
   private readonly sdk = inject(SdkService);
-  private readonly lang = inject(LangService);
   /** Not `destroyRef`: the base class already owns a private member of that name. */
   private readonly lifetime = inject(DestroyRef);
 
@@ -78,12 +67,6 @@ export class AiProviderFormComponent extends EngineFormBase {
       // D-773: the platform record tabs, rendered by <xrm-base-form>.
       ...recordTabDefs(this.name(), key => this.lang.translate(key)),
     ];
-  }
-
-  /** Looks up loaded schema fields by logicalname, in this form's fixed layout order. */
-  protected fieldsIn(names: string[]): FieldSchema[] {
-    const all = this.schema()?.fields ?? [];
-    return names.map(n => all.find(f => f.name === n)).filter((f): f is FieldSchema => !!f);
   }
 
   // ---- API key -----------------------------------------------------------
@@ -159,7 +142,7 @@ export class AiProviderFormComponent extends EngineFormBase {
         error: (err: ApiError) => {
           // The key stays in the input so the operator can retry; the record
           // itself may already have saved.
-          this.keyError.set(err.message || 'Could not save the API key.');
+          this.keyError.set(this.lang.errorText(err));
           this.savingKey.set(false);
           done?.(false);
         },
@@ -247,7 +230,7 @@ export class AiProviderFormComponent extends EngineFormBase {
       next: res => this.addedModelIds.set(
         new Set(res.data.map(r => String(r.data['provider_model_id'] ?? '')))),
       error: (err: ApiError) => this.addModelsError.set(
-        err.message || 'Could not check which models are already added.'),
+        this.lang.errorText(err)),
     });
   }
 
@@ -275,7 +258,7 @@ export class AiProviderFormComponent extends EngineFormBase {
         model_type:        /embed/i.test(m.id) ? 'embedding' : 'chat',
       }).pipe(
         map(() => ({ id: m.id, error: null as string | null })),
-        catchError((err: ApiError) => of({ id: m.id, error: err.message || 'failed' })),
+        catchError((err: ApiError) => of({ id: m.id, error: this.lang.errorText(err) })),
       ), 4),
       toArray(),
       takeUntilDestroyed(this.lifetime),

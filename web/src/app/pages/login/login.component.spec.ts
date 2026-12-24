@@ -3,6 +3,7 @@ import { Router, provideRouter } from '@angular/router';
 import {
   ApiError,
   AuthService,
+  BrandService,
   LangService,
   MfaChallenge,
   PASSKEY_BROWSER,
@@ -10,7 +11,7 @@ import {
 } from '@attome/base';
 import { Observable, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LoginComponent, asciiDigits } from './login.component';
+import { LoginComponent } from './login.component';
 
 /**
  * The XRM sign-in screen's MFA branch (D-069): a correct password does not
@@ -70,9 +71,10 @@ function configure(overrides: Record<string, unknown> = {}): ReturnType<typeof a
       provideRouter([]),
       { provide: AuthService,  useValue: auth },
       { provide: ThemeService, useValue: { isDark: () => false } },
+      { provide: BrandService, useValue: { name: () => 'Acme', logo: () => null } },
       // Identity translation — an assertion on the key proves which message
       // branch ran without pinning the English copy.
-      { provide: LangService,  useValue: { translate: (key: string) => key, errorText: (e: ApiError) => `errors.${e.kind}` } },
+      { provide: LangService,  useValue: { translate: (key: string) => key, current: () => 'en', errorText: (e: ApiError) => `errors.${e.kind}` } },
     ],
   });
   return auth;
@@ -155,6 +157,15 @@ describe('LoginComponent MFA challenge', () => {
     signIn(component);
 
     expect(navigate).toHaveBeenCalledWith('/xrm/entity/x?id=1');
+  });
+
+  // regression: a provider's failed sign-in ended on the sign-in page without a word.
+  it('says why a provider\'s sign-in did not work', async () => {
+    const auth = configure();
+    await TestBed.inject(Router).navigateByUrl('/?no_linked_account=1&returnUrl=%2Fxrm%2Ffeed');
+    const { fixture, component } = create(auth);
+    expect(component.error()).toBe('xrmLogin.provider.no_linked_account');
+    expect(text(fixture)).toContain('xrmLogin.provider.no_linked_account');
   });
 
   it('NGB-1.3 ignores an off-origin returnUrl and lands on the dashboard', async () => {
@@ -439,8 +450,6 @@ describe('LoginComponent second-factor prompts (Q5-T10)', () => {
   });
 
   it('sends a code typed in Arabic-Indic digits as ASCII, remembering the browser when asked', () => {
-    expect(asciiDigits('١٢٣٤٥٦')).toBe('123456');
-    expect(asciiDigits('۷۸۹')).toBe('789');
     const { component, fixture, auth } = mount({
       login: vi.fn((): Observable<unknown> => of({ ...CHALLENGE_REQUIRED, remember_device: true })),
     });

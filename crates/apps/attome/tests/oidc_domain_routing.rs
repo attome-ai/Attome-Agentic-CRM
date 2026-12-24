@@ -584,7 +584,7 @@ async fn tenant_outside_allowlist_is_refused() {
         let email = format!("{}@{domain}", unique_local_part());
         let res = sign_in(&app, &state, &idp, &provider, &email, tid).await;
         assert!(
-            location(&res).ends_with("/login?tenant_not_allowed=1"),
+            location(&res).ends_with("/xrm/login?tenant_not_allowed=1"),
             "{tid:?}: {}",
             location(&res)
         );
@@ -616,7 +616,7 @@ async fn a_provider_added_on_screen_signs_in_only_verified_domains() {
         let email = format!("{}@{domain}", unique_local_part());
         let res = sign_in(&app, &state, &idp, &provider, &email, None).await;
         assert!(
-            location(&res).ends_with("/login?domain_not_verified=1"),
+            location(&res).ends_with("/xrm/login?domain_not_verified=1"),
             "{domain}: {}",
             location(&res)
         );

@@ -29,7 +29,7 @@ export type RowIssues = Record<string, CellIssue>;
 /** The issue of one field's value, or `null`. Required is only checked when `checkRequired`. */
 export function fieldIssue(field: FieldSchema, value: unknown, checkRequired: boolean): CellIssue | null {
   if (isEmptyFieldValue(value)) {
-    return checkRequired && field.is_required ? { key: 'editableGrid.required', params: {} } : null;
+    return checkRequired && field.is_required ? { key: 'xrmForm.fieldError.required', params: {} } : null;
   }
   const check = Validators.compose(fieldValidators(field).filter(v => v !== Validators.required));
   const failure = check ? checkFailure(check(new FormControl(value))) : null;
@@ -60,12 +60,12 @@ export function rowIssues(
     for (const [name, messages] of outcome.errors) {
       const blocking = messages.find(m => m.severity === 'error');
       if (blocking && !out[name] && (isNew || name in changes)) {
-        out[name] = { key: 'editableGrid.ruleError', params: { rule: blocking.ruleName }, text: blocking.message };
+        out[name] = { key: 'recordList.grid.ruleError', params: { rule: blocking.ruleName }, text: blocking.message };
       }
     }
     for (const [name, lock] of outcome.locks) {
       if (name in changes && !out[name]) {
-        out[name] = { key: 'editableGrid.locked', params: { rule: lock.ruleName } };
+        out[name] = { key: 'recordList.grid.ruleLocks', params: { rule: lock.ruleName ?? '' } };
       }
     }
   }

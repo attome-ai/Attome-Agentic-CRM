@@ -684,7 +684,22 @@ pub fn validate_options(field_type: &FieldType, options: &Value) -> Result<(), A
     };
     match field_type {
         FieldType::Choice => {
-            let opts = serde_json::from_value::<ChoiceOptions>(options.clone())
+            let mut options = options.clone();
+            // A5-T1: a field that names an option set takes that set's values,
+            // so it brings none of its own.
+            if let Some(set) = options.get("option_set") {
+                if set.as_str().is_none_or(|name| name.trim().is_empty()) {
+                    return Err(AppError::Validation(
+                        "option_set is the name of an option set".into(),
+                    ));
+                }
+                if let Some(map) = options.as_object_mut() {
+                    map.entry("choices")
+                        .or_insert_with(|| Value::Array(Vec::new()));
+                    map.entry("multi").or_insert(Value::Bool(false));
+                }
+            }
+            let opts = serde_json::from_value::<ChoiceOptions>(options)
                 .map_err(|e| AppError::Validation(format!("invalid choice options: {e}")))?;
             validate_choice_styles(&opts)?;
         }
@@ -1865,6 +1880,20 @@ mod tests {
         let err =
             validate_options(&FieldType::Text, &json!({ "text_type": "password" })).unwrap_err();
         assert!(matches!(err, AppError::Validation(_)));
+    }
+
+    // regression: the documented `{"option_set": "<name>"}` was refused for
+    // having no choices of its own.
+    #[test]
+    fn a_choice_field_may_name_an_option_set() {
+        let ok = |options: Value| validate_options(&FieldType::Choice, &options).is_ok();
+        assert!(ok(serde_json::json!({ "option_set": "deal_stage" })));
+        assert!(ok(
+            serde_json::json!({ "option_set": "deal_stage", "multi": true })
+        ));
+        assert!(!ok(serde_json::json!({ "option_set": " " })));
+        assert!(!ok(serde_json::json!({ "option_set": 7 })));
+        assert!(!ok(serde_json::json!({ "multi": false })));
     }
 
     #[test]

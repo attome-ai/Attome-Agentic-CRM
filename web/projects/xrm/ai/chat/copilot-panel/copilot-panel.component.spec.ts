@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { LangService } from '@attome/base';
+import { SpeechService } from '@attome/base/native';
 import { NEVER, of, throwError, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatService } from '../services/chat.service';
@@ -29,6 +30,7 @@ const CONV = { conversation: { id: 'conv-1' }, governance: {} };
 describe('CopilotPanelComponent', () => {
   let chat: Record<string, ReturnType<typeof vi.fn>>;
   let sources: FakeSource[];
+  const speech = { available: () => true, listen: vi.fn(async (_lang: string): Promise<string | null> => 'سجل مكالمة') };
 
   beforeEach(() => {
     chat = {
@@ -50,7 +52,8 @@ describe('CopilotPanelComponent', () => {
       providers: [
         { provide: ChatService, useValue: chat },
         { provide: Router, useValue: { url: `/xrm/entity/contact/form?id=${RECORD}`, events: NEVER } },
-        { provide: LangService, useValue: { translate: (k: string) => k } },
+        { provide: LangService, useValue: { translate: (k: string) => k, current: () => 'ar' } },
+        { provide: SpeechService, useValue: speech },
         {
           provide: CHAT_EVENT_SOURCE,
           useValue: () => {
@@ -104,6 +107,20 @@ describe('CopilotPanelComponent', () => {
     expect(panel.draft()).toBe('which accounts have no owner?');
     agents.next([{ id: 'agent-1', name: 'Helper' }]);
     expect(chat['send']).toHaveBeenCalledWith('conv-1', 'which accounts have no owner?', expect.anything());
+  });
+
+  it('writes what somebody says behind the draft, and leaves sending to them (B17-T10)', async () => {
+    const panel = create();
+    panel.draft.set('Acme: ');
+    await panel.speak();
+    expect(speech.listen).toHaveBeenCalledWith('ar');
+    expect(panel.draft()).toBe('Acme: سجل مكالمة');
+    expect(chat['start']).not.toHaveBeenCalled();
+
+    speech.listen.mockResolvedValueOnce(null);
+    await panel.speak();
+    expect(panel.draft()).toBe('Acme: سجل مكالمة');
+    expect(panel.listening()).toBe(false);
   });
 
   it('sends no context when the user switches sharing off', () => {

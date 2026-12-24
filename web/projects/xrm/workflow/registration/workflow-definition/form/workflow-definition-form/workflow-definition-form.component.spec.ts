@@ -1,14 +1,13 @@
 import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import { Component, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
 import { EMPTY, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SdkService, ATTOME_CONFIG, LangService } from '@attome/base';
+import { ATTOME_CONFIG } from '@attome/base';
 import type { EntitySchema } from '@attome/xrm';
 import { EntityService, XrmBaseFormComponent, RecordTabPanelsComponent } from '@attome/xrm/core/entity';
 import { WorkflowDefinitionFormComponent } from './workflow-definition-form.component';
-import { sdkFromApi } from '../../../../../testing/sdk-from-api';
+import { pageProviders } from '../../../../../testing/page-providers';
 
 // Regression coverage for the audit's finding 2b (AUDIT-2026-09-20 §2) — the
 // second of the two templates that rendered `@if (error())` only, while
@@ -35,6 +34,14 @@ const SCHEMA: EntitySchema = {
 } as unknown as EntitySchema;
 
 const RECORD = { id: 'wf-1', data: { name: 'Onboarding', logicalname: 'onboarding' }, row_version: 2 };
+
+const DEFINITION = {
+  id: 'wf-1', name: 'Onboarding', logicalname: 'onboarding', owner_layer: null,
+  versions: [
+    { id: 'v2', version_number: 2, status: 'draft', published_at: null },
+    { id: 'v1', version_number: 1, status: 'published', published_at: '2026-12-01T08:00:00Z' },
+  ],
+};
 
 const ALERT = '[data-testid="version-conflict-alert"]';
 const RELOAD = '[data-testid="version-conflict-reload"]';
@@ -89,8 +96,10 @@ describe('WorkflowDefinitionFormComponent — version-conflict surfacing', () =>
     update: ReturnType<typeof vi.fn>;
     create: ReturnType<typeof vi.fn>;
   };
+  let api: Record<string, ReturnType<typeof vi.fn>>;
 
   beforeEach(() => {
+    api = { post: vi.fn().mockReturnValue(of({})), put: vi.fn().mockReturnValue(EMPTY), patch: vi.fn().mockReturnValue(EMPTY), delete: vi.fn().mockReturnValue(EMPTY) };
     svc = {
       getSchema: vi.fn().mockReturnValue(of(SCHEMA)),
       get: vi.fn().mockReturnValue(of(RECORD)),
@@ -101,23 +110,26 @@ describe('WorkflowDefinitionFormComponent — version-conflict surfacing', () =>
       imports: [WorkflowDefinitionFormComponent],
       providers: [
         { provide: EntityService, useValue: { ...inertEntityServiceMethods(), ...svc } },
-        // `loadVersions()` hits the workflow engine's own admin API on init.
-        // EMPTY, not a shape: the blanked side panels still run ngOnInit, and a
-        // stub that emits makes each one parse a response it never asked for.
-        { provide: SdkService, useValue: sdkFromApi({ get: vi.fn().mockReturnValue(EMPTY), post: vi.fn().mockReturnValue(EMPTY), put: vi.fn().mockReturnValue(EMPTY), patch: vi.fn().mockReturnValue(EMPTY), delete: vi.fn().mockReturnValue(EMPTY) }) },
-        { provide: Router, useValue: { navigate: vi.fn(), parseUrl: () => ({ queryParamMap: { get: () => null } }), url: '/' } },
+        // EMPTY, not a shape: what is around the form asks too, and a stub
+        // that emits makes it parse a response it never asked for.
+        ...pageProviders({ ...api, get: vi.fn((path: string) => path.startsWith('/api/v1/workflow/definitions/') ? of(DEFINITION) : EMPTY) }),
         { provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } },
-        { provide: LangService, useValue: { current: () => 'en', translate: (key: string) => key } },
       ],
     });
   });
 
-  function renderDirty() {
+  function render() {
     blankSidePanels();
     const fixture = TestBed.createComponent(WorkflowDefinitionFormComponent);
     fixture.componentRef.setInput('name', 'workflow_definition');
     fixture.componentRef.setInput('id', 'wf-1');
     fixture.detectChanges();
+    return fixture;
+  }
+
+  function renderDirty() {
+    const fixture = render();
+    fixture.componentInstance.edit();
     const control = fixture.componentInstance.form().get('name');
     control!.setValue('Onboarding v2');
     control!.markAsDirty();
@@ -180,6 +192,18 @@ describe('WorkflowDefinitionFormComponent — version-conflict surfacing', () =>
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector(ALERT)).toBeNull();
-    expect(fixture.nativeElement.textContent).toContain('Name is required.');
+    expect(fixture.nativeElement.textContent).toContain('words for the error');
+  });
+
+  it('leads to the designer of the draft, and publishes it', () => {
+    const fixture = render();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-testid="workflow-open"]')!.getAttribute('href')).toBe('/xrm/admin/workflow/definitions/wf-1/versions/v2');
+    // One draft at a time.
+    expect(el.querySelector('[data-testid="workflow-new-version"]')).toBeNull();
+    fixture.componentInstance.publish(fixture.componentInstance.versions()![0]);
+    fixture.detectChanges();
+    expect(api['post']).toHaveBeenCalledWith('/api/v1/workflow/definitions/wf-1/versions/v2/publish', {});
+    expect(el.querySelector('[data-testid="record-outcome"]')!.textContent).toContain('workflowForm.published');
   });
 });

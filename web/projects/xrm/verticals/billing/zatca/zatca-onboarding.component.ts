@@ -1,5 +1,8 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { ApiError, SdkService, LangService, TranslatePipe } from '@attome/base';
+import {
+  CellDirective, DataColumn, DataTableComponent, ModalComponent, PageHeaderComponent, RowActionsDirective, StatusComponent,
+} from '@attome/base/ui';
 
 /** `attome_einvoice::device::DeviceSummary`. */
 export interface EinvoiceDevice {
@@ -30,106 +33,112 @@ export function canOnboard(device: EinvoiceDevice): boolean {
 }
 
 /**
- * ZATCA e-invoicing devices (roadmap AG2-T4): the devices with their state,
- * a form to add one (its key and certificate request are made on the
- * server), and onboarding with the OTP the Fatoora portal shows. A failed
- * step shows ZATCA's reason and can be tried again with a new OTP. Text
- * from the catalogue, logical CSS only, the page in the language's
- * direction.
+ * ZATCA e-invoicing devices (roadmap AG2-T4): a table of them with their
+ * state. "Add a device" opens a panel (its key and certificate request are
+ * made on the server); a device that is not connected yet is connected with
+ * the one-time password the Fatoora portal shows. A failed step shows
+ * ZATCA's reason and can be tried again with a new password.
  */
 @Component({
   selector: 'xrm-zatca-onboarding',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [CellDirective, DataTableComponent, ModalComponent, PageHeaderComponent, RowActionsDirective, StatusComponent, TranslatePipe],
   template: `
-    <section class="zob" [attr.dir]="dir()" aria-labelledby="zob-title">
-      <h2 id="zob-title">{{ 'zatcaOnboarding.title' | translate }}</h2>
-      <p class="zob-muted">{{ 'zatcaOnboarding.intro' | translate }}</p>
-      @if (error(); as message) { <p class="zob-error" role="alert">{{ message }}</p> }
+    <section class="page-stack" [attr.dir]="dir()">
+      <base-page-header [heading]="'zatcaOnboarding.title' | translate" [lead]="'zatcaOnboarding.intro' | translate">
+        <button type="button" class="btn-primary" data-testid="device-new" (click)="open()"><i class="las la-plus" aria-hidden="true"></i>{{ 'zatcaOnboarding.add' | translate }}</button>
+      </base-page-header>
 
-      <ul class="zob-list">
-        @for (device of devices(); track device.id) {
-          <li [attr.data-device]="device.id">
-            <div class="zob-head">
-              <strong>{{ device.name }}</strong>
-              <span class="zob-badge" [attr.data-status]="device.status">{{ 'zatcaOnboarding.status.' + device.status | translate }}</span>
-              <small>{{ 'zatcaOnboarding.environment.' + device.environment | translate }}</small>
-              <small>{{ 'zatcaOnboarding.documents' | translate: { count: device.last_icv } }}</small>
-            </div>
-            @if (device.last_error) { <p class="zob-error">{{ device.last_error }}</p> }
-            @if (canOnboard(device)) {
-              <form class="zob-otp" (submit)="$event.preventDefault(); onboard(device)">
-                <label>{{ 'zatcaOnboarding.otp' | translate }}
-                  <input inputmode="numeric" autocomplete="one-time-code" maxlength="12"
-                         [value]="otp()[device.id] ?? ''" (input)="setOtp(device.id, $event)">
-                </label>
-                <button type="submit" [disabled]="busy() || !(otp()[device.id] ?? '').trim()">{{ 'zatcaOnboarding.onboard' | translate }}</button>
-              </form>
-            }
-          </li>
-        } @empty {
-          <li class="zob-muted">{{ 'zatcaOnboarding.none' | translate }}</li>
-        }
-      </ul>
-
-      <form class="zob-new" (submit)="$event.preventDefault(); create()">
-        <h3>{{ 'zatcaOnboarding.add' | translate }}</h3>
-        <label>{{ 'zatcaOnboarding.name' | translate }}
-          <input required maxlength="64" [value]="draft().name" (input)="edit('name', $event)">
-        </label>
-        <label>{{ 'zatcaOnboarding.environmentLabel' | translate }}
-          <select [value]="draft().environment" (change)="edit('environment', $event)">
-            <option value="sandbox">{{ 'zatcaOnboarding.environment.sandbox' | translate }}</option>
-            <option value="simulation">{{ 'zatcaOnboarding.environment.simulation' | translate }}</option>
-            <option value="production">{{ 'zatcaOnboarding.environment.production' | translate }}</option>
-          </select>
-        </label>
-        <label>{{ 'zatcaOnboarding.unit' | translate }}
-          <input required [value]="draft().organization_unit" (input)="edit('organization_unit', $event)">
-        </label>
-        <label>{{ 'zatcaOnboarding.location' | translate }}
-          <input required [value]="draft().location" (input)="edit('location', $event)">
-        </label>
-        <label>{{ 'zatcaOnboarding.industry' | translate }}
-          <input required [value]="draft().industry" (input)="edit('industry', $event)">
-        </label>
-        <label>{{ 'zatcaOnboarding.types' | translate }}
-          <select [value]="draft().invoice_types" (change)="edit('invoice_types', $event)">
-            <option value="1100">{{ 'zatcaOnboarding.typesBoth' | translate }}</option>
-            <option value="1000">{{ 'zatcaOnboarding.typesStandard' | translate }}</option>
-            <option value="0100">{{ 'zatcaOnboarding.typesSimplified' | translate }}</option>
-          </select>
-        </label>
-        <button type="submit" [disabled]="busy() || !ready()">{{ 'zatcaOnboarding.create' | translate }}</button>
-      </form>
+      <base-data-table [label]="'zatcaOnboarding.title' | translate" [columns]="columns()" [rows]="devices()" [error]="loadError()" (retry)="load()" testId="devices"
+                       [emptyHeading]="'zatcaOnboarding.none' | translate" [emptyText]="'zatcaOnboarding.noneText' | translate">
+        <button emptyAction type="button" class="btn" (click)="open()"><i class="las la-plus" aria-hidden="true"></i>{{ 'zatcaOnboarding.add' | translate }}</button>
+        <ng-template [baseCell]="devices()" column="status" let-device>
+          <span class="cell-body">
+            <base-status [state]="device.status" [label]="'zatcaOnboarding.status.' + device.status | translate" [attr.data-status]="device.status" />
+            @if (device.last_error) { <span class="cell-muted" dir="auto">{{ device.last_error }}</span> }
+          </span>
+        </ng-template>
+        <ng-template [baseRowActions]="devices()" let-device>
+          @if (canOnboard(device)) {
+            <button type="button" class="btn btn-sm" [attr.data-onboard]="device.id" (click)="start(device)">{{ 'zatcaOnboarding.onboard' | translate }}</button>
+          }
+        </ng-template>
+      </base-data-table>
     </section>
+
+    <base-modal side [open]="adding()" [heading]="'zatcaOnboarding.add' | translate" [lead]="'zatcaOnboarding.addLead' | translate" testId="device-form" (closed)="adding.set(false)">
+      <form id="device-form" class="field-stack" (submit)="$event.preventDefault(); create()">
+        @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
+        <label class="field"><span>{{ 'zatcaOnboarding.name' | translate }}</span>
+          <input required maxlength="64" dir="auto" [value]="draft().name" (input)="edit('name', $event)" />
+        </label>
+        <label class="field"><span>{{ 'zatcaOnboarding.environmentLabel' | translate }}</span>
+          <select (change)="edit('environment', $event)">
+            @for (e of environments; track e) { <option [value]="e" [selected]="e === draft().environment">{{ 'zatcaOnboarding.environment.' + e | translate }}</option> }
+          </select>
+          <span class="hint">{{ 'zatcaOnboarding.environmentHint' | translate }}</span>
+        </label>
+        <label class="field"><span>{{ 'zatcaOnboarding.unit' | translate }}</span>
+          <input required dir="auto" [value]="draft().organization_unit" (input)="edit('organization_unit', $event)" />
+        </label>
+        <label class="field"><span>{{ 'zatcaOnboarding.location' | translate }}</span>
+          <input required dir="auto" [value]="draft().location" (input)="edit('location', $event)" />
+          <span class="hint">{{ 'zatcaOnboarding.locationHint' | translate }}</span>
+        </label>
+        <label class="field"><span>{{ 'zatcaOnboarding.industry' | translate }}</span>
+          <input required dir="auto" [value]="draft().industry" (input)="edit('industry', $event)" />
+        </label>
+        <label class="field"><span>{{ 'zatcaOnboarding.types' | translate }}</span>
+          <select (change)="edit('invoice_types', $event)">
+            @for (t of types; track t.code) { <option [value]="t.code" [selected]="t.code === draft().invoice_types">{{ t.key | translate }}</option> }
+          </select>
+        </label>
+      </form>
+      <ng-container modalActions>
+        <button type="button" class="btn" (click)="adding.set(false)">{{ 'work.keep' | translate }}</button>
+        <button type="submit" form="device-form" class="btn-primary" [disabled]="busy() || !ready()">{{ 'zatcaOnboarding.create' | translate }}</button>
+      </ng-container>
+    </base-modal>
+
+    <base-modal [open]="!!connecting()" [heading]="'zatcaOnboarding.connect' | translate: { name: connecting()?.name ?? '' }" [lead]="'zatcaOnboarding.connectLead' | translate"
+                testId="device-otp" (closed)="connecting.set(null)">
+      @if (connecting(); as device) {
+        <form id="device-otp-form" class="field-stack" (submit)="$event.preventDefault(); onboard(device)">
+          @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
+          <label class="field"><span>{{ 'zatcaOnboarding.otp' | translate }}</span>
+            <input inputmode="numeric" autocomplete="one-time-code" maxlength="12" required dir="ltr" [value]="otp()" (input)="setOtp($event)" />
+          </label>
+        </form>
+      }
+      <ng-container modalActions>
+        <button type="button" class="btn" (click)="connecting.set(null)">{{ 'work.keep' | translate }}</button>
+        <button type="submit" form="device-otp-form" class="btn-primary" [disabled]="busy() || !otp()">{{ 'zatcaOnboarding.onboard' | translate }}</button>
+      </ng-container>
+    </base-modal>
   `,
-  styles: [`
-    :host { display: block; padding-block: 1rem; padding-inline: 1rem; }
-    .zob { display: flex; flex-direction: column; gap: 1rem; max-inline-size: 56rem; }
-    .zob h2 { margin-block: 0; font-size: 1.125rem; }
-    .zob-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
-    .zob-list li { padding-block: 0.5rem; border-block-end: 1px solid var(--color-border); }
-    .zob-head { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
-    .zob-badge { padding-inline: 0.5rem; border-radius: 0.75rem; background: var(--color-surface-alt, transparent); font-size: 0.75rem; }
-    .zob-badge[data-status="active"] { color: var(--color-success); }
-    .zob-badge[data-status="failed"] { color: var(--color-danger); }
-    .zob-otp, .zob-new { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; }
-    .zob-new h3 { flex-basis: 100%; margin-block: 0; font-size: 1rem; }
-    label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.8125rem; }
-    .zob-muted { color: var(--color-text-secondary); font-size: 0.8125rem; }
-    .zob-error { color: var(--color-danger); }
-  `],
 })
 export class ZatcaOnboardingComponent implements OnInit {
   private readonly sdk = inject(SdkService);
   private readonly lang = inject(LangService);
 
-  readonly devices = signal<EinvoiceDevice[]>([]);
+  readonly environments = ['sandbox', 'simulation', 'production'] as const;
+  readonly types = [
+    { code: '1100', key: 'zatcaOnboarding.typesBoth' },
+    { code: '1000', key: 'zatcaOnboarding.typesStandard' },
+    { code: '0100', key: 'zatcaOnboarding.typesSimplified' },
+  ] as const;
+
+  /** Null while they are read. */
+  readonly devices = signal<EinvoiceDevice[] | null>(null);
+  readonly loadError = signal<string | null>(null);
+  /** Why adding or connecting a device failed, shown in its own panel. */
   readonly error = signal<string | null>(null);
   readonly busy = signal(false);
-  readonly otp = signal<Record<string, string>>({});
+  readonly adding = signal(false);
+  /** The device being connected, and the password typed for it. */
+  readonly connecting = signal<EinvoiceDevice | null>(null);
+  readonly otp = signal('');
   readonly draft = signal<NewEinvoiceDevice>({
     name: '', environment: 'sandbox', organization_unit: '', location: '', industry: '', invoice_types: '1100',
   });
@@ -139,6 +148,16 @@ export class ZatcaOnboardingComponent implements OnInit {
     const d = this.draft();
     return [d.name, d.organization_unit, d.location, d.industry].every(v => v.trim().length > 0);
   });
+  readonly columns = computed<DataColumn<EinvoiceDevice>[]>(() => [
+    { key: 'name', label: this.lang.translate('zatcaOnboarding.name'), note: d => d.egs_serial },
+    { key: 'environment', label: this.lang.translate('zatcaOnboarding.environmentLabel'), value: d => this.lang.translate(`zatcaOnboarding.environment.${d.environment}`) },
+    {
+      key: 'invoice_types', label: this.lang.translate('zatcaOnboarding.types'), wideOnly: true,
+      value: d => this.lang.translate(this.types.find(t => t.code === d.invoice_types)?.key ?? this.types[0].key),
+    },
+    { key: 'last_icv', label: this.lang.translate('zatcaOnboarding.stamped'), kind: 'number' },
+    { key: 'status', label: this.lang.translate('zatcaOnboarding.state'), kind: 'status' },
+  ]);
   readonly canOnboard = canOnboard;
 
   ngOnInit(): void {
@@ -146,10 +165,22 @@ export class ZatcaOnboardingComponent implements OnInit {
   }
 
   load(): void {
+    this.loadError.set(null);
     this.sdk.get<{ items: EinvoiceDevice[] }>('/api/v1/einvoice/devices').subscribe({
       next: page => this.devices.set(page.items),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.loadError.set(this.lang.errorText(e)),
     });
+  }
+
+  open(): void {
+    this.error.set(null);
+    this.adding.set(true);
+  }
+
+  start(device: EinvoiceDevice): void {
+    this.error.set(null);
+    this.otp.set('');
+    this.connecting.set(device);
   }
 
   edit(field: keyof NewEinvoiceDevice, event: Event): void {
@@ -157,37 +188,37 @@ export class ZatcaOnboardingComponent implements OnInit {
     this.draft.update(d => ({ ...d, [field]: value }));
   }
 
-  setOtp(id: string, event: Event): void {
-    const value = (event.target as HTMLInputElement).value.replace(/\D/g, '');
-    this.otp.update(o => ({ ...o, [id]: value }));
+  setOtp(event: Event): void {
+    this.otp.set((event.target as HTMLInputElement).value.replace(/\D/g, ''));
   }
 
   create(): void {
-    if (!this.ready()) return;
+    if (!this.ready() || this.busy()) return;
     this.busy.set(true);
     this.error.set(null);
     this.sdk.post<EinvoiceDevice>('/api/v1/einvoice/devices', { body: this.draft() }).subscribe({
       next: () => {
         this.busy.set(false);
+        this.adding.set(false);
         this.draft.update(d => ({ ...d, name: '' }));
         this.load();
       },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 
   onboard(device: EinvoiceDevice): void {
-    const otp = (this.otp()[device.id] ?? '').trim();
-    if (!otp) return;
+    const otp = this.otp();
+    if (!otp || this.busy()) return;
     this.busy.set(true);
     this.error.set(null);
     this.sdk.post<EinvoiceDevice>(`/api/v1/einvoice/devices/${encodeURIComponent(device.id)}/onboard`, { body: { otp } }).subscribe({
       next: () => {
         this.busy.set(false);
-        this.otp.update(o => ({ ...o, [device.id]: '' }));
+        this.connecting.set(null);
         this.load();
       },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); this.load(); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); this.load(); },
     });
   }
 }

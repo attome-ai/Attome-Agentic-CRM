@@ -86,8 +86,8 @@ use serde_json::Value;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-/// Logicalname of the rule entity. Renders at `/xrm/core/autovalue/list` and
-/// `/xrm/core/autovalue/form?id=…` — the Angular shell maps
+/// Logicalname of the rule entity. Renders at `/xrm/entity/autovalue/list` and
+/// `/xrm/entity/autovalue/form?id=…` — the Angular shell maps
 /// `xrm_{module}_{entity}` to that path by replacing underscores with `/`.
 pub const AUTOVALUE_ENTITY: &str = "autovalue";
 

@@ -1,0 +1,83 @@
+<div class="page-stack">
+  <base-page-header [heading]="greeting()" [lead]="lead()">
+    @if (mayBuild()) {
+      <a class="btn" [routerLink]="dashboards"><i class="las la-chart-bar" aria-hidden="true"></i>{{ 'home.dashboards' | translate }}</a>
+    }
+  </base-page-header>
+
+  <ul class="figures home-figures" [attr.aria-label]="'home.figures' | translate">
+    @for (card of cards(); track card.id) {
+      <li>
+        <a class="figure" [routerLink]="card.route" [attr.data-figure]="card.id">
+          <span class="figure-name">{{ card.name }}</span>
+          @if (card.answer === 'loading') {
+            <span class="skeleton" aria-hidden="true"></span>
+          } @else if (card.answer === 'failed') {
+            <strong class="figure-value" aria-hidden="true">–</strong>
+            <span class="figure-note">{{ 'home.figureFailed' | translate }}</span>
+          } @else {
+            <strong class="figure-value">{{ card.answer.value }}</strong>
+            @if (card.answer.note) { <span class="figure-note">{{ card.answer.note }}</span> }
+            @if (card.answer.alarm) {
+              <span class="figure-note figure-alarm"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ card.answer.alarm }}</span>
+            }
+          }
+        </a>
+      </li>
+    }
+  </ul>
+
+  <div class="home-columns">
+    <section class="card home-card" aria-labelledby="home-today">
+      <h2 id="home-today">{{ 'home.today' | translate }}</h2>
+      @if (workFailed()) {
+        <base-message kind="error" [heading]="'work.loadFailed' | translate" (retry)="loadWork()" />
+      } @else if (items() === null) {
+        <base-message kind="loading" />
+      } @else {
+        @if (shownToday().length) {
+          <xrm-work-list data-testid="home-today-list" [items]="shownToday()" (done)="dropped($event)" />
+        } @else {
+          <base-message icon="las la-check-circle" [heading]="'home.nothingToday' | translate" [text]="'home.nothingTodayText' | translate" />
+        }
+        @if (comingUp().length) {
+          <h3 class="home-later">{{ 'home.comingUp' | translate }}</h3>
+          <xrm-work-list [items]="comingUp()" (done)="dropped($event)" />
+        }
+        <p class="home-foot"><a [routerLink]="myWork">{{ 'home.seeAll' | translate }}</a></p>
+      }
+    </section>
+
+    <div class="home-side">
+      @if (stages(); as chart) {
+        @if (chart.bars.length) {
+          <section class="card" aria-labelledby="home-stages">
+            <div class="section-header"><h2 id="home-stages">{{ 'home.byStage' | translate }}</h2><span class="muted">{{ chart.currency }}</span></div>
+            <dl class="bars">
+              @for (bar of chart.bars; track bar.stage) {
+                <div [title]="barText(bar, chart.currency)">
+                  <dt>{{ chart.names[bar.stage] }}</dt>
+                  <dd><span class="bar" [style.inline-size.%]="bar.length * 0.8" aria-hidden="true"></span>{{ short(bar.total) }}</dd>
+                </div>
+              }
+            </dl>
+          </section>
+        }
+      }
+      @if (recent().length) {
+        <section class="card" aria-labelledby="home-recent">
+          <h2 id="home-recent">{{ 'home.recent' | translate }}</h2>
+          <ul class="recent">
+            @for (item of recent(); track item.entity + item.record_id) {
+              <li>
+                <a [routerLink]="['/xrm/entity', item.entity, 'form']" [queryParams]="{ id: item.record_id }">
+                  <i [class]="item.icon" aria-hidden="true"></i><span dir="auto">{{ item.name }}</span>
+                </a>
+              </li>
+            }
+          </ul>
+        </section>
+      }
+    </div>
+  </div>
+</div>

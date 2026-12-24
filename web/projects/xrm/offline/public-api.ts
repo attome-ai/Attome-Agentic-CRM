@@ -1,7 +1,7 @@
 // @attome/xrm/offline — the device's offline data (B18-T6): an encrypted
 // store, the ordered queue of changes made offline, and the sync loop;
 // B18-T13: state models followed offline; B18-T9: conflicts and failures.
-export { IndexedDbBackend, MemoryBackend, OfflineStore, uuidv7 } from './offline-store';
+export { IndexedDbBackend, MemoryBackend, OfflineStore } from './offline-store';
 export type { KvBackend, StoreName } from './offline-store';
 export { OFFLINE_FILE_UPLOADER, OFFLINE_STORE, OfflineQueueService } from './offline-queue.service';
 export type { OfflineFileUploader, OfflineUploadResult } from './offline-queue.service';

@@ -1,0 +1,93 @@
+{
+  "author": "packs",
+  "checksum": "sha256:53b3adc288c5af9d797b158908ceeeb1cb6379d977e1557d798ae53bfbb68db0",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: names read like the rest of the menu.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-a048-71ea-92b3-9d3fc3b01152",
+  "layer": "product",
+  "name": "nonprofit-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 5,
+          "entity": null,
+          "icon": "las la-building",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Nonprofit",
+            "Waqf assets"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/npo_waqf_asset/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Nonprofit/Waqf assets"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 6,
+          "entity": null,
+          "icon": "las la-hands-helping",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Nonprofit",
+            "Aid cases"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/npo_aid_case/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Nonprofit/Aid cases"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 3,
+      "target": {
+        "path": "Nonprofit/Waqf Assets"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 4,
+      "target": {
+        "path": "Nonprofit/Aid Cases"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "nonprofit",
+  "seq": 3,
+  "title": "Pack: its pages in the new menu"
+}

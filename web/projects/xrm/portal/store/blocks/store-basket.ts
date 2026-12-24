@@ -1,31 +1,36 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, computed, signal } from '@angular/core';
 
 import type { CatalogueItem, GuestOrder } from '../store.service';
 
-/** One basket line: a product, how many, and its price with VAT for one. */
+/** One basket line: a product, how many, and its price for one. Prices are decimals in text. */
 export interface BasketLine {
   product_id: string;
   name: string;
   quantity: number;
-  /** A decimal in text. */
+  /** With VAT, as the shopper sees it. */
   unit: string;
+  /** Without VAT, as delivery is worked out. */
+  net: string;
   currency: string;
 }
 
-/** A decimal in text, in cents; 0 when it is not a number. Pure. */
-export function cents(value: string | null | undefined): number {
-  const n = Number(value ?? '');
-  return Number.isFinite(n) ? Math.round(n * 100) : 0;
+/** An order placed as a guest, and whether it is paid in cash on delivery. */
+export interface PlacedOrder extends GuestOrder {
+  cash: boolean;
 }
 
-/** Cents as a decimal with two places. Pure. */
-export function fromCents(value: number): string {
-  return (value / 100).toFixed(2);
+/** No currency counts in anything smaller than a thousandth. */
+const PARTS = 1000;
+
+/** `quantity` of something that costs `unit`, exactly. Pure. */
+export function lineTotal(unit: string | null | undefined, quantity: number): string {
+  const one = Number(unit ?? '');
+  return String((Number.isFinite(one) ? Math.round(one * PARTS) * quantity : 0) / PARTS);
 }
 
-/** The basket's total with VAT, to the cent. Pure. */
-export function basketTotal(lines: readonly BasketLine[]): string {
-  return fromCents(lines.reduce((sum, l) => sum + cents(l.unit) * l.quantity, 0));
+/** What the basket comes to: with VAT, or without it. Pure. */
+export function basketTotal(lines: readonly BasketLine[], price: 'unit' | 'net' = 'unit'): string {
+  return String(lines.reduce((sum, line) => sum + Math.round(Number(lineTotal(line[price], line.quantity)) * PARTS), 0) / PARTS);
 }
 
 /** The price a shopper sees for one: with VAT when the API gives it. Pure. */
@@ -43,8 +48,9 @@ export function shownPrice(item: CatalogueItem): string {
 @Injectable({ providedIn: 'root' })
 export class StoreBasket {
   readonly lines = signal<readonly BasketLine[]>([]);
+  readonly currency = computed(() => this.lines()[0]?.currency ?? null);
   /** The order placed last in this tab, for the order status block. */
-  readonly lastOrder = signal<GuestOrder | null>(null);
+  readonly lastOrder = signal<PlacedOrder | null>(null);
   private keyword: string | null = null;
 
   /** Switches to `keyword`'s basket, reading it back from the tab's storage. */
@@ -53,13 +59,17 @@ export class StoreBasket {
     this.keyword = keyword;
     const saved = this.read(`attome-store:${keyword}:basket`);
     this.lines.set(Array.isArray(saved) ? (saved as BasketLine[]) : []);
-    this.lastOrder.set(this.read(`attome-store:${keyword}:order`) as GuestOrder | null);
+    this.lastOrder.set(this.read(`attome-store:${keyword}:order`) as PlacedOrder | null);
+  }
+
+  /** How many of a product are in it. */
+  held(product: string): number {
+    return this.lines().find(line => line.product_id === product)?.quantity ?? 0;
   }
 
   add(item: CatalogueItem, name: string, quantity = 1): void {
-    const current = this.lines().find(l => l.product_id === item.product_id);
-    this.set(item.product_id, (current?.quantity ?? 0) + quantity, {
-      product_id: item.product_id, name, quantity: 0, unit: shownPrice(item), currency: item.currency,
+    this.set(item.product_id, this.held(item.product_id) + quantity, {
+      product_id: item.product_id, name, quantity: 0, unit: shownPrice(item), net: item.price, currency: item.currency,
     });
   }
 
@@ -73,9 +83,10 @@ export class StoreBasket {
     this.save();
   }
 
-  placed(order: GuestOrder): void {
+  placed(order: GuestOrder, cash: boolean): void {
+    const currency = order.currency ?? this.currency();
     this.lines.set([]);
-    this.lastOrder.set(order);
+    this.lastOrder.set({ ...order, currency, cash });
     this.save();
   }
 

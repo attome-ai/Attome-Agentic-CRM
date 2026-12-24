@@ -88,6 +88,22 @@ impl std::fmt::Debug for DashboardDefinition {
     }
 }
 
+/// Only somebody who may change a dashboard sees its draft; for everybody else
+/// there is none (404).
+pub async fn require_draft_access(
+    state: &EngineState,
+    ctx: &SecurityContext,
+    dashboard_id: Uuid,
+) -> Result<(), AppError> {
+    require_dashboard_access(state, ctx, dashboard_id, RecordAction::Read).await?;
+    require_dashboard_access(state, ctx, dashboard_id, RecordAction::Update)
+        .await
+        .map_err(|error| match error {
+            AppError::Forbidden => AppError::NotFound,
+            other => other,
+        })
+}
+
 /// Steps 1 and 2. A dashboard with nothing published is a 404 for a viewer.
 pub async fn load_definition(
     state: &EngineState,
@@ -95,14 +111,8 @@ pub async fn load_definition(
     dashboard_id: Uuid,
     preview: bool,
 ) -> Result<DashboardDefinition, AppError> {
-    require_dashboard_access(state, ctx, dashboard_id, RecordAction::Read).await?;
     if preview {
-        require_dashboard_access(state, ctx, dashboard_id, RecordAction::Update)
-            .await
-            .map_err(|error| match error {
-                AppError::Forbidden => AppError::NotFound,
-                other => other,
-            })?;
+        require_draft_access(state, ctx, dashboard_id).await?;
         let snapshot = crate::lifecycle::do_load_draft(&state.base.db, dashboard_id).await?;
         return Ok(DashboardDefinition {
             dashboard_id,
@@ -111,6 +121,7 @@ pub async fn load_definition(
             snapshot,
         });
     }
+    require_dashboard_access(state, ctx, dashboard_id, RecordAction::Read).await?;
     let published = crate::lifecycle::do_load_published(&state.base.db, dashboard_id).await?;
     let source = match published.state.as_str() {
         "published" => DefinitionSource::Published,
@@ -404,6 +415,7 @@ fn parse_parameter(decl: &ParameterDecl, raw: &Value) -> Result<Option<Parameter
         "date_range" => {
             let object = match raw {
                 Value::Object(map) => map.clone(),
+                Value::String(text) if text.trim().is_empty() => return Ok(None),
                 Value::String(text) => serde_json::from_str::<Value>(text)
                     .ok()
                     .and_then(|v| v.as_object().cloned())
@@ -471,7 +483,8 @@ fn parse_parameter(decl: &ParameterDecl, raw: &Value) -> Result<Option<Parameter
 
 /// Step 3. Unknown names and malformed values are 422s; an omitted value
 /// falls back to the declared default, and a default that does not parse is
-/// treated as unset (it was accepted as free text when it was saved).
+/// treated as unset (it was accepted as free text when it was saved). An
+/// empty text says that nothing is chosen, the default included.
 pub fn resolve_parameters(
     decls: &[ParameterDecl],
     inputs: &BTreeMap<String, Value>,
@@ -900,6 +913,13 @@ mod tests {
         ));
         assert!(!resolved.contains_key("broken_default"));
         assert!(!resolved.contains_key("owner"));
+
+        // regression: a date filter that has a default could not be emptied.
+        let emptied = BTreeMap::from([
+            ("amount".to_string(), json!("")),
+            ("period".to_string(), json!("")),
+        ]);
+        assert!(resolve_parameters(&decls, &emptied).unwrap().is_empty());
 
         for (name, bad) in [
             ("amount", json!("ten")),

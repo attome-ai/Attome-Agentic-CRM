@@ -1,69 +1,51 @@
-<section class="pe">
-  <h2>{{ 'promptEditor.title' | translate }}</h2>
-  <p class="pe-muted">{{ 'promptEditor.intro' | translate }}</p>
-  @if (error(); as message) {
-    <p class="pe-error" role="alert">{{ message }}</p>
-  }
-  <div class="pe-layout">
-    <ul class="pe-list">
-      @for (p of prompts(); track p.version) {
-        <li>
-          <button type="button" class="pe-item" [class.pe-active]="selected()?.version === p.version"
-                  [attr.data-prompt]="p.action_id" (click)="select(p)">
-            <code dir="ltr">{{ p.action_id }}</code>
-            <span class="pe-muted" dir="ltr">{{ p.version }}</span>
-            @if (overrides()[p.action_id]) {
-              <span class="pe-badge">{{ 'promptEditor.customised' | translate }}</span>
-            }
-          </button>
-        </li>
+<section class="page-stack">
+  <base-page-header [heading]="'promptEditor.title' | translate" [lead]="'promptEditor.lead' | translate" />
+  @if (done(); as name) { <p class="notice" data-tone="good" role="status"><i class="las la-check-circle" aria-hidden="true"></i>{{ 'promptEditor.saved' | translate: { name } }}</p> }
+  <base-data-table [columns]="columns()" [rows]="rows()" [error]="error()" [label]="'promptEditor.title' | translate" testId="prompts" sort="name" [selected]="open()?.action_id ?? null" (retry)="load()">
+    <ng-template [baseCell]="rows()" column="name" let-row>
+      <button type="button" class="btn-link" [attr.data-prompt]="row.id" (click)="show(row.id)">{{ row.name }}</button>
+    </ng-template>
+    <ng-template [baseCell]="rows()" column="state" let-row>
+      @switch (row.state) {
+        @case ('own') { <span class="cell-body"><base-status tone="accent" icon="las la-pen" [label]="'promptEditor.own' | translate" />@if (row.share < 100) { <span class="cell-muted">{{ 'promptEditor.forSome' | translate: { n: row.share } }}</span> }</span> }
+        @case ('waiting') { <base-status state="draft" [label]="'optionSets.draft' | translate" /> }
+        @default { <span class="muted">{{ 'promptEditor.shipped' | translate }}</span> }
       }
-    </ul>
-
-    @if (selected(); as p) {
-      <div class="pe-detail">
-        <h3>{{ 'promptEditor.locked' | translate }}</h3>
-        <pre class="pe-code" dir="ltr">{{ p.text }}</pre>
-
-        <h3>{{ 'promptEditor.yourSections' | translate }}</h3>
-        @for (section of draft().sections; track $index; let i = $index) {
-          <div class="pe-section">
-            <input #nm type="text" dir="ltr" [value]="section.name" [attr.aria-label]="'promptEditor.sectionName' | translate"
-                   (input)="setSection(i, { name: nm.value })" />
-            <textarea #tx rows="4" [value]="section.text" [attr.aria-label]="'promptEditor.sectionText' | translate"
-                      (input)="setSection(i, { text: tx.value })"></textarea>
-          </div>
-        }
-        <button type="button" (click)="addSection()">{{ 'promptEditor.addSection' | translate }}</button>
-
-        <label for="pe-share">{{ 'promptEditor.share' | translate }}</label>
-        <input #sh id="pe-share" type="number" min="1" max="100" [value]="draft().share" (input)="setShare(sh.value)" />
-
-        <div class="pe-actions">
-          <button type="button" [disabled]="busy()" (click)="save()">{{ 'promptEditor.save' | translate }}</button>
-          <button type="button" [disabled]="busy() || !draft().id" (click)="publish()">{{ 'promptEditor.publish' | translate }}</button>
-          @if (status(); as s) {
-            <span role="status">{{ ('promptEditor.' + s) | translate }}</span>
-          }
-        </div>
-
-        @if (canPreview()) {
-          <h3>{{ 'promptEditor.tryOn' | translate }}</h3>
-          <div class="pe-try">
-            <input #en type="text" dir="ltr" [attr.aria-label]="'promptEditor.entity' | translate"
-                   [placeholder]="'promptEditor.entity' | translate" (input)="previewEntity.set(en.value)" />
-            <input #rc type="text" dir="ltr" [attr.aria-label]="'promptEditor.record' | translate"
-                   [placeholder]="'promptEditor.record' | translate" (input)="previewRecord.set(rc.value)" />
-            <button type="button" (click)="tryOn()">{{ 'promptEditor.show' | translate }}</button>
-          </div>
-          @for (m of preview(); track $index) {
-            <div class="pe-message" [attr.data-role]="m.role">
-              <strong>{{ m.role }}</strong>
-              <pre class="pe-code">{{ m.content }}</pre>
-            </div>
-          }
-        }
-      </div>
-    }
-  </div>
+    </ng-template>
+  </base-data-table>
 </section>
+
+<base-modal side wide [open]="open() !== null" [heading]="nameOf(open()?.action_id ?? '')" [lead]="'promptEditor.how' | translate" testId="prompt-panel" (closed)="close()">
+  @if (open(); as prompt) {
+    <form id="prompt-form" class="field-stack" (submit)="$event.preventDefault(); save()">
+      @if (problem(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
+      @for (section of draft().sections; track $index; let i = $index) {
+        <div class="field"><span class="section-header"><label [for]="'prompt-text-' + i">{{ section.name }}</label>
+            <button type="button" class="btn-text" data-remove (click)="remove(i)">{{ 'promptEditor.remove' | translate }}</button></span>
+          <textarea rows="5" required maxlength="8000" dir="auto" [id]="'prompt-text-' + i" [attr.data-section]="i" [value]="section.text" (input)="write(i, $any($event.target).value)"></textarea></div>
+      } @empty { <p class="muted">{{ 'promptEditor.none' | translate }}</p> }
+      <div><button type="button" class="btn" data-testid="prompt-add" (click)="add()"><i class="las la-plus" aria-hidden="true"></i>{{ 'promptEditor.add' | translate }}</button></div>
+      @if (draft().sections.length) {
+        <label class="field"><span>{{ 'promptEditor.share' | translate }}</span>
+          <input type="number" class="share" min="1" max="100" required data-testid="prompt-share" [value]="draft().share" (input)="setShare($any($event.target).valueAsNumber)" />
+          <span class="hint">{{ 'promptEditor.shareHint' | translate }}</span></label>
+      }
+      <details><summary>{{ 'promptEditor.product' | translate }}</summary><pre dir="auto" tabindex="0">{{ prompt.text }}</pre></details>
+      @if (canTry()) {
+        <section class="field-stack">
+          <h3>{{ 'promptEditor.tryOn' | translate }}</h3>
+          <div class="field"><label for="prompt-record">{{ 'promptEditor.record' | translate }}</label>
+            <xrm-any-record-picker inputId="prompt-record" [(value)]="record" />
+            <span class="hint">{{ 'promptEditor.tryHint' | translate }}</span></div>
+          <div><button type="button" class="btn" data-testid="prompt-try" [disabled]="!record() || trying()" (click)="tryOn()">{{ 'promptEditor.show' | translate }}</button></div>
+          @for (message of preview(); track $index) {
+            <div [attr.data-role]="message.role"><strong>{{ 'promptEditor.role.' + message.role | translate }}</strong><pre dir="auto" tabindex="0">{{ message.content }}</pre></div>
+          }
+        </section>
+      }
+    </form>
+  }
+  <ng-container modalActions>
+    <button type="submit" form="prompt-form" class="btn-primary" data-testid="prompt-save" [disabled]="saving() || !(changed() || waiting())">{{ 'promptEditor.save' | translate }}</button>
+  </ng-container>
+</base-modal>

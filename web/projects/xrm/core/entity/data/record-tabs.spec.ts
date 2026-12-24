@@ -1,9 +1,8 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { LangService, UserPreferencesService } from '@attome/base';
-import { RecordTimelineService } from '@attome/xrm/core/entity/record-activity';
-import { of } from 'rxjs';
+import { NEVER } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
+import { pageProviders } from '../../../testing/page-providers';
 import { RecordTabPanelsComponent } from '../record-tabs/record-tab-panels.component';
 import { recordTabDefs, RECORD_TAB_IDS, withGoldenTab } from './record-tabs';
 import type { XrmFormTabDef } from '../base/xrm-form.base';
@@ -65,111 +64,72 @@ describe('recordTabDefs', () => {
   });
 });
 
-// Mounted without a record id, so no panel's heavy child component is
-// instantiated: this spec is about which panels render and how they are
-// wired to the tab strip, not about each panel's own behaviour (they have
-// their own specs).
 @Component({
+  selector: 'xrm-record-tabs-host',
   standalone: true,
   imports: [RecordTabPanelsComponent],
-  template: `<xrm-record-tab-panels [entityName]="'contact'" [recordId]="recordId()"
-               [tabs]="tabs()" [activeTab]="active()" idPrefix="demo" />`,
+  template: `<xrm-record-tab-panels [entityName]="'contact'" [recordId]="recordId()" [tabs]="tabs" [activeTab]="active()" idPrefix="demo" />`,
 })
 class HostComponent {
-  readonly recordId = signal<string | null>(null);
-  readonly tabs = signal<XrmFormTabDef[]>([
-    { id: 'details', label: 'Details', icon: '' },
-    ...recordTabDefs('contact', echo, ['documents', 'notes', 'relationships']),
-  ]);
-  readonly active = signal('notes');
-}
-
-function mount() {
-  TestBed.configureTestingModule({
-    imports: [HostComponent],
-    providers: [{ provide: LangService, useValue: { translate: (key: string) => key } }],
-  });
-  const fixture = TestBed.createComponent(HostComponent);
-  fixture.detectChanges();
-  return fixture;
-}
-
-describe('RecordTabPanelsComponent', () => {
-  it('renders a panel only for the record tabs present in `tabs`, wired to the prefixed tab ids', () => {
-    const fixture = mount();
-    const el: HTMLElement = fixture.nativeElement;
-    const panels = Array.from(el.querySelectorAll<HTMLElement>('[role="tabpanel"]'));
-    expect(panels.map(p => p.id)).toEqual(['demo-panel-documents', 'demo-panel-notes', 'demo-panel-relationships']);
-    expect(panels[1].getAttribute('aria-labelledby')).toBe('demo-tab-notes');
-    expect(el.querySelector('[data-testid="communications-tab"]')).toBeNull();
-    expect(el.querySelector('[data-testid="tags-tab"]')).toBeNull();
-  });
-
-  it('shows only the active panel', () => {
-    const fixture = mount();
-    const el: HTMLElement = fixture.nativeElement;
-    expect(el.querySelector<HTMLElement>('#demo-panel-notes')!.hidden).toBe(false);
-    expect(el.querySelector<HTMLElement>('#demo-panel-documents')!.hidden).toBe(true);
-    fixture.componentInstance.active.set('documents');
-    fixture.detectChanges();
-    expect(el.querySelector<HTMLElement>('#demo-panel-documents')!.hidden).toBe(false);
-    expect(el.querySelector<HTMLElement>('#demo-panel-notes')!.hidden).toBe(true);
-  });
-
-  it('asks for a save first while there is no record id', () => {
-    const fixture = mount();
-    const el: HTMLElement = fixture.nativeElement;
-    expect(el.querySelector('#demo-panel-notes .xf-hint')?.textContent).toContain('xrmForm.saveBeforeNotes');
-    expect(el.querySelector('#demo-panel-documents .xf-hint')?.textContent).toContain('xrmForm.saveBeforeDocuments');
-    expect(el.querySelector('#demo-panel-relationships .xf-hint')?.textContent)
-      .toContain('xrmForm.saveBeforeRelationships');
-  });
-});
-
-// U3 (D-601): the Timeline panel comes from the record-activity entry point,
-// loaded lazily the first time the tab is opened on a saved record.
-@Component({
-  selector: 'xrm-saved-record-tabs-host',
-  standalone: true,
-  imports: [RecordTabPanelsComponent],
-  template: `<xrm-record-tab-panels [entityName]="'contact'" [recordId]="'rec-1'"
-               [tabs]="tabs" [activeTab]="active()" idPrefix="demo" />`,
-})
-class SavedHostComponent {
-  // Only the two lazily loaded tabs: any other panel would mount its own
-  // data component against this saved record id.
-  readonly tabs = recordTabDefs('contact', echo, ['timeline', 'history']);
+  readonly recordId = signal<string | null>('rec-1');
+  readonly tabs: XrmFormTabDef[] = [
+    { id: 'details', label: 'Details', icon: '' }, ...recordTabDefs('contact', echo, ['documents', 'notes', 'timeline']),
+  ];
   readonly active = signal('details');
 }
 
-describe('RecordTabPanelsComponent record activity', () => {
-  it('loads the timeline panel only when its tab is opened', async () => {
-    const timeline = vi.fn().mockReturnValue(of({ items: [] }));
-    TestBed.configureTestingModule({
-      imports: [SavedHostComponent],
-      providers: [
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
-        { provide: UserPreferencesService, useValue: { timezone: () => null, calendar: () => null, digits: () => null } },
-        { provide: RecordTimelineService, useValue: {
-          timeline, history: vi.fn(),
-          // B1-T2/B1-T3: the panel also reads pins and the summary on open.
-          pinned: vi.fn().mockReturnValue(of({ items: [] })),
-          summary: vi.fn().mockReturnValue(of(null)),
-        } },
-      ],
-    });
-    const fixture = TestBed.createComponent(SavedHostComponent);
+describe('RecordTabPanelsComponent', () => {
+  function mount() {
+    const asked = vi.fn((_path: string) => NEVER);
+    TestBed.configureTestingModule({ imports: [HostComponent], providers: pageProviders({ get: asked, post: asked }) });
+    const fixture = TestBed.createComponent(HostComponent);
     fixture.detectChanges();
-    const el: HTMLElement = fixture.nativeElement;
-    expect(el.querySelector('[data-testid="record-timeline"]')).toBeNull();
-    expect(timeline).not.toHaveBeenCalled();
+    const el = fixture.nativeElement as HTMLElement;
+    const drawn = () => [...el.querySelectorAll<HTMLElement>('[role="tabpanel"]')].map(panel => (panel.hidden ? `(${panel.id})` : panel.id));
+    /** Opens a tab and waits for its code. */
+    const open = async (tab: string, part: string) => {
+      fixture.componentInstance.active.set(tab);
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(el.querySelector(`#demo-panel-${tab} ${part}`)).not.toBeNull();
+      }, { timeout: 4000 });
+    };
+    return { host: fixture.componentInstance, fixture, el, asked, drawn, open };
+  }
 
-    fixture.componentInstance.active.set('timeline');
+  it('asks for nothing its reader has not looked at', () => {
+    const { asked, drawn } = mount();
+    expect(drawn()).toEqual([]);
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('draws a tab once it is opened, and keeps what was typed in it', async () => {
+    const { el, drawn, open } = mount();
+    await open('notes', 'xrm-notes-panel');
+    expect(drawn()).toEqual(['demo-panel-notes']);
+    expect(el.querySelector('#demo-panel-notes')!.getAttribute('aria-labelledby')).toBe('demo-tab-notes');
+    await open('documents', 'attome-document-folder-browser');
+    expect(drawn()).toEqual(['demo-panel-documents', '(demo-panel-notes)']);
+  });
+
+  it('reads the timeline anew each time it is opened', async () => {
+    const { host, fixture, asked, drawn, open } = mount();
+    const reads = () => asked.mock.calls.filter(([path]) => path.endsWith('/contact/rec-1/timeline')).length;
+    await open('timeline', '[data-testid="record-timeline"]');
+    const first = reads();
+    expect(first).toBeGreaterThan(0);
+    host.active.set('details');
     fixture.detectChanges();
-    await vi.waitFor(() => {
-      fixture.detectChanges();
-      expect(el.querySelector('#demo-panel-timeline [data-testid="record-timeline"]')).not.toBeNull();
-    });
-    expect(timeline).toHaveBeenCalledWith('contact', 'rec-1', expect.objectContaining({ cursor: null }));
+    expect(drawn()).toEqual([]);
+    await open('timeline', '[data-testid="record-timeline"]');
+    expect(reads()).toBe(2 * first);
+  });
+
+  it('has nothing to show for a record that is not saved yet', () => {
+    const { host, fixture, drawn } = mount();
+    host.recordId.set(null);
+    host.active.set('notes');
+    fixture.detectChanges();
+    expect(drawn()).toEqual([]);
   });
 });

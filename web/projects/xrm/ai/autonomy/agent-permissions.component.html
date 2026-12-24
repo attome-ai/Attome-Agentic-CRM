@@ -2,7 +2,7 @@
   <h2>{{ 'aiPermissions.title' | translate }}</h2>
   <p class="au-muted">{{ 'aiPermissions.intro' | translate }}</p>
   @if (error(); as message) {
-    <p class="au-error" role="alert">{{ message }}</p>
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
   }
   <div class="au-actions">
     <button type="button" (click)="run()" [disabled]="busy()">{{ 'aiPermissions.run' | translate }}</button>
@@ -40,7 +40,7 @@
 
     <h3>{{ 'aiPermissions.cannotDo' | translate }}</h3>
     @if (r.summary.cannot_do.length === 0 && r.summary.unreadable_entities.length === 0) {
-      <p class="au-muted">{{ 'aiPermissions.nothing' | translate }}</p>
+      <p class="muted">{{ 'aiPermissions.nothing' | translate }}</p>
     } @else {
       <ul class="au-list" data-cannot>
         @for (a of r.summary.cannot_do; track a) {
@@ -54,7 +54,7 @@
 
     <h3>{{ 'aiPermissions.needsApproval' | translate }}</h3>
     @if (r.summary.needs_approval.length === 0) {
-      <p class="au-muted">{{ 'aiPermissions.nothing' | translate }}</p>
+      <p class="muted">{{ 'aiPermissions.nothing' | translate }}</p>
     } @else {
       <ul class="au-list" data-approval>
         @for (a of r.summary.needs_approval; track a) {

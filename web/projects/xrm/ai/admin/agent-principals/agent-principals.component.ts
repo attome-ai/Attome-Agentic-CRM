@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ApiError, AuthService, SdkService, TranslatePipe } from '@attome/base';
+import { ApiError, AuthService, LangService, SdkService, TranslatePipe } from '@attome/base';
 import type { Observable } from 'rxjs';
 
 /** One agent principal (`GET /api/v1/admin/agents`, AH3-T4). */
@@ -55,12 +55,11 @@ const AGENTS = '/api/v1/admin/agents';
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, TranslatePipe],
-  styleUrls: ['../../../styles/admin-page.css'],
   styles: [`
     .ap-grid { display: grid; gap: 1rem; }
-    .ap-card { border: 1px solid var(--color-border, currentColor); border-radius: 8px; padding: 1rem; display: grid; gap: .5rem; }
+    .ap-card { border: 1px solid var(--color-border); border-radius: var(--radius); padding: 1rem; display: grid; gap: .5rem; }
     .ap-row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-    .ap-badge { border-radius: 999px; padding-inline: .5rem; border: 1px solid currentColor; font-size: .85em; }
+    .ap-badge { border-radius: var(--radius-round); padding-inline: .5rem; border: 1px solid currentColor; font-size: .85em; }
     .ap-secret { font-family: monospace; word-break: break-all; }
   `],
   template: `
@@ -111,7 +110,7 @@ const AGENTS = '/api/v1/admin/agents';
             </div>
             <p>{{ 'agentPrincipals.sponsoredBy' | translate }} <bdi dir="ltr">{{ a.sponsor_user_ref }}</bdi></p>
             @if (a.entity_scope?.length) {
-              <p>{{ 'agentPrincipals.scopeIs' | translate }} <bdi dir="ltr">{{ a.entity_scope?.join(', ') }}</bdi></p>
+              <p>{{ 'agentPrincipals.scopeIs' | translate }} <bdi dir="ltr">{{ a.entity_scope.join(', ') }}</bdi></p>
             }
             <div class="ap-row">
               @for (m of moves(a); track m) {
@@ -132,12 +131,13 @@ const AGENTS = '/api/v1/admin/agents';
             }
           </article>
         }
-        @if (!agents().length) { <p>{{ 'agentPrincipals.none' | translate }}</p> }
+        @if (!agents().length) { <p class="muted">{{ 'agentPrincipals.none' | translate }}</p> }
       </div>
     </section>
   `,
 })
 export class AgentPrincipalsComponent {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
   private readonly auth = inject(AuthService);
 
@@ -161,7 +161,7 @@ export class AgentPrincipalsComponent {
   load(): void {
     this.sdk.get<Page<AgentPrincipal>>(AGENTS, { query: { page_size: 100 } }).subscribe({
       next: page => this.agents.set(page.items),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -195,7 +195,7 @@ export class AgentPrincipalsComponent {
       },
       error: (e: ApiError) => {
         this.busy.set(false);
-        this.error.set(e.message);
+        this.error.set(this.lang.errorText(e));
       },
     });
   }
@@ -220,7 +220,7 @@ export class AgentPrincipalsComponent {
       },
       error: (e: ApiError) => {
         this.busy.set(false);
-        this.error.set(e.message);
+        this.error.set(this.lang.errorText(e));
       },
     });
   }

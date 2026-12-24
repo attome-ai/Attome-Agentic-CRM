@@ -11,12 +11,12 @@ import { sdkFromApi } from '../../../../testing/sdk-from-api';
 describe('EmailComposerComponent (J1-T2)', () => {
   it('builds the compose request with a later time and the chosen files', () => {
     expect(splitAddresses('a@x.test; b@x.test , c@x.test')).toEqual(['a@x.test', 'b@x.test', 'c@x.test']);
-    const body = composeBody('a@x.test', ' Quote ', 'Hello', '2030-01-02T09:30', ['k1']);
+    const body = composeBody('a@x.test', ' Quote ', 'Hello', '2030-01-02T09:30:00.000Z', ['k1']);
     expect(body.to).toEqual(['a@x.test']);
     expect(body.subject).toBe('Quote');
     expect(body.attachments).toEqual(['k1']);
-    expect(body.send_at).toBe(new Date('2030-01-02T09:30').toISOString());
-    const now = composeBody('a@x.test', 'S', 'B', '', []);
+    expect(body.send_at).toBe('2030-01-02T09:30:00.000Z');
+    const now = composeBody('a@x.test', 'S', 'B', null, []);
     expect(now.send_at).toBeUndefined();
     expect(now.attachments).toBeUndefined();
   });

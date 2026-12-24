@@ -1,233 +1,173 @@
-import {
-  ChangeDetectionStrategy, Component, DestroyRef, Injectable, OnInit, computed, inject, signal,
-} from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import type { Observable } from 'rxjs';
-import { SdkService, LangService, LocalDatePipe, LocalNumberPipe, TranslatePipe } from '@attome/base';
-import type { ApiError, Page } from '@attome/base';
-import { ConfirmService } from '@attome/base/dialog';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { type ApiError, LangService, LocalFormat, type Page, SdkService, TranslatePipe } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
+import { CellDirective, type DataColumn, DataTableComponent, MessageComponent, ModalComponent, PageHeaderComponent, type Tone } from '@attome/base/ui';
+import { DefinitionKindPipe } from '@attome/xrm/core/admin/data';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { PERSON, RecordNames } from '@attome/xrm/core/shipped-names';
+import { type Observable, map } from 'rxjs';
 
-/** One recorded metadata version (`GET /api/v1/admin/metadata/versions`). */
+/** `model_admin::MetadataVersionView`. */
 export interface MetadataVersion {
   version: number;
   published_at: string;
   published_by: string | null;
   current: boolean;
+  /** How many servers moved to it. */
   nodes: number;
 }
 
-/** One node's switch to a version (`…/versions/{version}/nodes`). */
-export interface NodeSwitch {
-  node_id: string;
-  switched_at: string;
-}
+/** What going to a version would change; each item is `<kind>:<name>`. */
+export interface VersionPreview { added: string[]; removed: string[]; changed: string[] }
 
-/** What switching to a version would change (`…/versions/{version}/preview`). */
-export interface VersionPreview {
-  from: number | null;
-  to: number;
-  added: string[];
-  removed: string[];
-  changed: string[];
-}
-
-/** What a switch or rollback moved the pointer from and to. */
-export interface VersionSwitch {
-  from: number | null;
-  to: number;
-}
+/** One thing that would change. */
+export interface VersionChange { key: string; kind: string; name: string; how: 'added' | 'removed' | 'changed' }
 
 const BASE = '/api/v1/admin/metadata';
+const PAGE_SIZE = 20;
+const TONES: Record<VersionChange['how'], Tone> = { added: 'good', removed: 'danger', changed: 'info' };
 
-/**
- * Y8-T4/T10/T12 — the metadata version routes
- * (`crates/engine/attome-api/src/model_admin.rs`): the recorded versions,
- * each one's node switches, and the rollback to the version before the
- * current one.
- */
-@Injectable({ providedIn: 'root' })
-export class MetadataVersionsService {
-  private readonly sdk = inject(SdkService);
-
-  list(page = 1, pageSize = 20): Observable<Page<MetadataVersion>> {
-    return this.sdk.get<Page<MetadataVersion>>(
-      `${BASE}/versions`,
-      { query: {
-      page: String(page), page_size: String(pageSize),
-    } },
-    );
-  }
-
-  nodes(version: number): Observable<Page<NodeSwitch>> {
-    return this.sdk.get<Page<NodeSwitch>>(
-      `${BASE}/versions/${version}/nodes`,
-      { query: {
-      page: '1', page_size: '100',
-    } },
-    );
-  }
-
-  preview(version: number): Observable<VersionPreview> {
-    return this.sdk.get<VersionPreview>(`${BASE}/versions/${version}/preview`);
-  }
-
-  switchTo(version: number): Observable<VersionSwitch> {
-    return this.sdk.post<VersionSwitch>(`${BASE}/versions/${version}/switch`, { body: {} });
-  }
-
-  rollback(): Observable<VersionSwitch> {
-    return this.sdk.post<VersionSwitch>(`${BASE}/rollback`, { body: {} });
-  }
+/** A preview as lines, what goes away first. Pure. */
+export function changesOf(preview: VersionPreview): VersionChange[] {
+  return (['removed', 'changed', 'added'] as const).flatMap(how => preview[how].map(key => {
+    const at = key.indexOf(':');
+    return { key, how, kind: key.slice(0, Math.max(at, 0)), name: key.slice(at + 1) };
+  }));
 }
 
 /**
- * Y8-T12 — `/xrm/admin/metadata-versions`: the published metadata versions,
- * newest first, the current one marked, each with the nodes that switched to
- * it and when, and a Rollback button (after a confirmation) that points the
- * deployment back at the version before the current one; every node follows
- * on its next catch-up. A22-T4: opening an earlier version previews what a
- * switch to it would add, remove and change, and offers that switch.
+ * Y8-T12: every published version of the definitions, the one in use, and
+ * when each server moved to it. An older one opens with what going back to it
+ * would change (A22-T4), and can be put in use again.
  */
 @Component({
   selector: 'xrm-metadata-versions',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, LocalNumberPipe, TranslatePipe],
-  styleUrls: ['../../../styles/admin-page.css', './metadata-versions.component.css'],
-  templateUrl: './metadata-versions.component.html',
+  imports: [CellDirective, DataTableComponent, DefinitionKindPipe, MessageComponent, ModalComponent, PageHeaderComponent, TranslatePipe],
+  template: `
+    <section class="page-stack">
+      <base-page-header [heading]="'metadataVersions.title' | translate" [lead]="'metadataVersions.lead' | translate">
+        @if (total() > 1) { <button type="button" class="btn" data-testid="rollback" [disabled]="busy()" (click)="rollback()"><i class="las la-undo" aria-hidden="true"></i>{{ 'metadataVersions.rollback' | translate }}</button> }
+      </base-page-header>
+      @if (done(); as text) { <p class="notice" data-tone="good" role="status" data-testid="moved"><i class="las la-check-circle" aria-hidden="true"></i>{{ text }}</p> }
+      @if (failed(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
+      <base-data-table rowKey="version" testId="versions" [columns]="columns()" [rows]="versions.value()?.items" [error]="versions.error()" [total]="total()" [at]="page()" [pageSize]="pageSize" (turned)="page.set($event)"
+                       [label]="'metadataVersions.title' | translate" [emptyHeading]="'metadataVersions.none' | translate" (retry)="reload()">
+        <ng-template [baseCell]="versions.value()?.items" column="version" let-one>
+          <button type="button" class="btn-link" [attr.data-version]="one.version" (click)="open.set(one)">{{ nameOf(one) }}</button>
+        </ng-template>
+      </base-data-table>
+
+      <base-modal side wide testId="version" [open]="open() !== null" [heading]="heading()" (closed)="open.set(null)">
+        @if (open(); as one) {
+          @if (!one.current) {
+            <h3>{{ 'metadataVersions.wouldChange' | translate }}</h3>
+            @if (changes.error(); as text) { <base-message kind="error" [text]="text" (retry)="reload()" /> }
+            @else if (changes.value(); as list) {
+              <ul class="row-list" data-testid="changes">
+                @for (change of list; track change.how + change.key) {
+                  <li><span class="row-text"><span dir="auto">{{ change.name }}</span><span class="row-note">{{ change.kind | definitionKind }}</span></span>
+                    <span class="badge" [attr.data-tone]="tones[change.how]">{{ 'metadataVersions.how.' + change.how | translate }}</span></li>
+                } @empty { <li class="muted">{{ 'metadataVersions.same' | translate }}</li> }
+              </ul>
+            } @else { <base-message kind="loading" [rows]="3" /> }
+          }
+          <h3>{{ 'metadataVersions.servers' | translate }}</h3>
+          <base-data-table rowKey="node_id" testId="servers" [columns]="serverColumns()" [rows]="servers.value()" [error]="servers.error()" [label]="'metadataVersions.servers' | translate"
+                           [emptyHeading]="'metadataVersions.noServers' | translate" (retry)="reload()" />
+        }
+        <ng-container modalActions>
+          <button type="button" class="btn" (click)="open.set(null)">{{ 'ui.close' | translate }}</button>
+          @if (open() && !open()!.current) { <button type="button" class="btn btn-primary" data-testid="switch" [disabled]="busy()" (click)="use(open()!)">{{ 'metadataVersions.use' | translate }}</button> }
+        </ng-container>
+      </base-modal>
+    </section>
+  `,
 })
-export class MetadataVersionsComponent implements OnInit {
-  private readonly svc = inject(MetadataVersionsService);
-  private readonly confirm = inject(ConfirmService);
+export class MetadataVersionsComponent {
+  private readonly sdk = inject(SdkService);
   private readonly lang = inject(LangService);
-  private readonly destroyRef = inject(DestroyRef);
+  private readonly format = inject(LocalFormat);
+  private readonly names = inject(RecordNames);
+  private readonly dialog = inject(DialogService);
 
-  readonly dateFmt: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'medium' };
-  readonly pageSize = 20;
+  protected readonly pageSize = PAGE_SIZE;
+  protected readonly tones = TONES;
+  private readonly turn = signal(0);
+  protected readonly page = signal(1);
+  protected readonly versions = answerTo(() => ({ page: this.page(), turn: this.turn() }), ({ page }) =>
+    this.sdk.get<Page<MetadataVersion>>(`${BASE}/versions`, { query: { page: String(page), page_size: String(PAGE_SIZE) } }));
+  protected readonly total = computed(() => this.versions.value()?.total ?? 0);
+  protected readonly open = signal<MetadataVersion | null>(null);
+  private readonly opened = () => {
+    const one = this.open();
+    return one && { ...one, turn: this.turn() };
+  };
+  protected readonly changes = answerTo(() => {
+    const one = this.opened();
+    return one?.current ? null : one;
+  }, ({ version }) => this.sdk.get<VersionPreview>(`${BASE}/versions/${version}/preview`).pipe(map(changesOf)));
+  protected readonly servers = answerTo(this.opened, ({ version }) =>
+    this.sdk.get<Page<{ node_id: string; switched_at: string }>>(`${BASE}/versions/${version}/nodes`, { query: { page: '1', page_size: '100' } }).pipe(map(found => found.items)));
 
-  readonly versions = signal<MetadataVersion[]>([]);
-  readonly total = signal(0);
-  readonly page = signal(1);
-  readonly loading = signal(true);
-  readonly busy = signal(false);
-  readonly error = signal<string | null>(null);
-  readonly rolledBack = signal<VersionSwitch | null>(null);
-  /** The version whose nodes are shown, and those nodes. */
-  readonly opened = signal<number | null>(null);
-  readonly nodes = signal<NodeSwitch[]>([]);
-  readonly nodesLoading = signal(false);
-  /** What a switch to the opened version would change. */
-  readonly preview = signal<VersionPreview | null>(null);
-
-  readonly pages = computed(() => Math.max(1, Math.ceil(this.total() / this.pageSize)));
-  readonly current = computed(() => this.versions().find(v => v.current) ?? null);
-  /** A rollback needs a current version with one recorded before it. */
-  readonly canRollBack = computed(() => {
-    const cur = this.current();
-    return cur !== null && this.total() > 1 && !this.busy();
+  protected readonly busy = signal(false);
+  protected readonly done = signal<string | null>(null);
+  protected readonly failed = signal<string | null>(null);
+  protected readonly heading = computed(() => {
+    const one = this.open();
+    return one ? this.nameOf(one) : '';
   });
 
-  ngOnInit(): void {
-    this.load();
+  protected readonly columns = computed<DataColumn<MetadataVersion>[]>(() => {
+    const say = (key: string) => this.lang.translate(`metadataVersions.${key}`);
+    return [
+      { key: 'version', label: say('version'), sortable: false },
+      { key: 'current', label: say('state'), kind: 'status', value: one => one.current ? say('current') : null, tone: () => 'good', sortable: false },
+      { key: 'published_at', label: say('published'), kind: 'moment', sortable: false },
+      { key: 'published_by', label: say('by'), value: one => one.published_by ? this.names.record(PERSON, one.published_by) : say('platform'), sortable: false },
+      { key: 'nodes', label: say('servers'), kind: 'number', sortable: false },
+    ];
+  });
+  protected readonly serverColumns = computed<DataColumn<{ node_id: string; switched_at: string }>[]>(() => [
+    { key: 'node_id', label: this.lang.translate('metadataVersions.server'), kind: 'code' },
+    { key: 'switched_at', label: this.lang.translate('metadataVersions.since'), kind: 'moment' },
+  ]);
+
+  protected nameOf(one: MetadataVersion): string {
+    return this.lang.translate('metadataVersions.name', { n: this.format.number(one.version) });
   }
 
-  previous(): void {
-    if (this.page() <= 1 || this.loading()) return;
-    this.page.update(p => p - 1);
-    this.load();
+  protected reload(): void { this.turn.update(turn => turn + 1); }
+
+  protected async use(one: MetadataVersion): Promise<void> {
+    if (await this.sure('use', { name: this.nameOf(one) })) this.move(this.sdk.post<{ to: number }>(`${BASE}/versions/${one.version}/switch`, { body: {} }));
   }
 
-  next(): void {
-    if (this.page() >= this.pages() || this.loading()) return;
-    this.page.update(p => p + 1);
-    this.load();
+  protected async rollback(): Promise<void> {
+    if (await this.sure('rollback')) this.move(this.sdk.post<{ to: number }>(`${BASE}/rollback`, { body: {} }));
   }
 
-  toggle(version: number): void {
-    if (this.opened() === version) {
-      this.opened.set(null);
-      return;
-    }
-    this.opened.set(version);
-    this.nodes.set([]);
-    this.preview.set(null);
-    this.nodesLoading.set(true);
-    this.svc.preview(version).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: res => this.preview.set(res),
-      error: (err: ApiError) => this.error.set(this.lang.errorText(err)),
-    });
-    this.svc.nodes(version).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: res => { this.nodes.set(res.items); this.nodesLoading.set(false); },
-      error: (err: ApiError) => { this.nodesLoading.set(false); this.error.set(this.lang.errorText(err)); },
-    });
+  private sure(what: 'use' | 'rollback', values: Record<string, string> = {}): Promise<boolean> {
+    const say = (key: string) => this.lang.translate(`metadataVersions.${key}`, values);
+    return this.dialog.confirm({ title: say(`${what}Title`), message: say(`${what}Text`), confirmText: say(what) });
   }
 
-  /** A22-T4: moves the deployment to the previewed version, once confirmed. */
-  async switchTo(version: number): Promise<void> {
-    if (this.busy()) return;
-    const ok = await this.confirm.confirm({
-      title: this.lang.translate('metadataVersions.switchTitle'),
-      message: this.lang.translate('metadataVersions.switchConfirm', { version }),
-      confirmText: this.lang.translate('metadataVersions.switch'),
-      cancelText: this.lang.translate('metadataVersions.cancel'),
-      variant: 'warning',
-    });
-    if (!ok) return;
+  private move(call: Observable<{ to: number }>): void {
     this.busy.set(true);
-    this.error.set(null);
-    this.svc.switchTo(version).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: moved => {
+    this.done.set(null);
+    this.failed.set(null);
+    call.subscribe({
+      next: ({ to }) => {
         this.busy.set(false);
-        this.rolledBack.set(moved);
-        this.opened.set(null);
-        this.load();
+        this.open.set(null);
+        this.done.set(this.lang.translate('metadataVersions.moved', { n: this.format.number(to) }));
+        this.reload();
       },
-      error: (err: ApiError) => {
+      error: (e: ApiError) => {
         this.busy.set(false);
-        this.error.set(this.lang.errorText(err));
-      },
-    });
-  }
-
-  async rollback(): Promise<void> {
-    if (!this.canRollBack()) return;
-    const ok = await this.confirm.confirm({
-      title: this.lang.translate('metadataVersions.rollbackTitle'),
-      message: this.lang.translate('metadataVersions.rollbackConfirm', {
-        version: this.current()?.version ?? '',
-      }),
-      confirmText: this.lang.translate('metadataVersions.rollback'),
-      cancelText: this.lang.translate('metadataVersions.cancel'),
-      variant: 'warning',
-    });
-    if (!ok) return;
-    this.busy.set(true);
-    this.error.set(null);
-    this.svc.rollback().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: moved => {
-        this.busy.set(false);
-        this.rolledBack.set(moved);
-        this.opened.set(null);
-        this.load();
-      },
-      error: (err: ApiError) => {
-        this.busy.set(false);
-        this.error.set(this.lang.errorText(err));
-      },
-    });
-  }
-
-  private load(): void {
-    this.loading.set(true);
-    this.svc.list(this.page(), this.pageSize).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: res => {
-        this.versions.set(res.items);
-        this.total.set(res.total);
-        this.loading.set(false);
-      },
-      error: (err: ApiError) => {
-        this.loading.set(false);
-        this.error.set(this.lang.errorText(err));
+        this.open.set(null);
+        this.failed.set(this.lang.errorText(e));
       },
     });
   }

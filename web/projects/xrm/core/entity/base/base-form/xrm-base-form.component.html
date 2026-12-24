@@ -1,254 +1,203 @@
 @let f = form();
 @if (f.loading()) {
-  <div class="xf-loading" role="status">
-    <i class="las la-circle-notch xf-spin" aria-hidden="true"></i>
-    {{ 'xrmForm.loadingRecord' | translate }}
-  </div>
+  <base-message kind="loading" [heading]="'xrmForm.loadingRecord' | translate" [rows]="6" />
+} @else if (f.loadFailure(); as failure) {
+  @switch (failure.kind) {
+    @case ('not_found') {
+      <base-message kind="empty" icon="las la-search" data-testid="record-not-found" [heading]="'xrmForm.notFound' | translate" [text]="'xrmForm.notFoundText' | translate">
+        <a class="btn" [routerLink]="f.listLink()">{{ 'xrmForm.backToList' | translate }}</a>
+      </base-message>
+    }
+    @case ('forbidden') { <base-message kind="denied" /> }
+    @default { <base-message kind="error" [text]="lang.errorText(failure)" (retry)="f.retry()" /> }
+  }
 } @else if (f.schema(); as schema) {
-  <!-- novalidate: validation is the form group's; the browser's own popups must not block submit. -->
-  <form class="xf-page" novalidate (submit)="submit($event)">
-
-    <!-- ── Header ───────────────────────────────────────────────────── -->
-    <div class="xf-header">
+  <div class="xf-page page-stack" [attr.data-reading]="f.reading() || null" (keydown.control.s)="saveByKey($event)" (keydown.meta.s)="saveByKey($event)">
+    <header class="page-header record-head" [attr.data-editing]="atRest() ? null : ''">
       <div>
-        @if (customTitle()) {
-          <ng-content select="[xrmHeaderTitle]" />
-        } @else {
-          <div class="xf-breadcrumb">
-            <span class="xf-breadcrumb-link" role="link" tabindex="0"
-                  (click)="f.cancel()" (keydown.enter)="f.cancel()"
-                  (keydown.space)="f.cancel(); $event.preventDefault()"
-              >{{ schema.name }}</span>
-            <span class="xf-breadcrumb-sep">›</span>
-            <span>{{ (f.isEdit() ? 'xrmForm.editRecord' : 'xrmForm.newRecord') | translate }}</span>
-          </div>
-          <h1 class="xf-title" dir="auto">
-            @if (recordTitle(); as title) { {{ title }} }
-            @else { {{ (f.isEdit() ? 'xrmForm.edit' : 'xrmForm.new') | translate }} {{ schema.name }} }
+        <p class="page-crumb">
+          <a [routerLink]="f.listLink()">{{ schema.plural_name || schema.name }}</a>
+          <!-- A17-T5: where the record sits in its entity's tree. -->
+          @if (f.id(); as id) { <xrm-record-ancestors [entity]="f.name()" [recordId]="id" /> }
+        </p>
+        <div class="record-name">
+          <h1 class="page-title" dir="auto" data-testid="record-title">
+            {{ f.isEdit() ? f.title() || schema.name : ('xrmForm.newOf' | translate: { name: schema.name }) }}
           </h1>
-        }
-        <!-- A17-T5 — where the record sits in its entity's tree. -->
-        @if (f.isEdit() && f.id(); as treeRecordId) {
-          <xrm-record-ancestors [entity]="f.name()" [recordId]="treeRecordId" />
-        }
-        <ng-content select="[xrmHeaderMeta]" />
-        <!-- B4-T4 — the record's tags (shared, and the person's own). -->
-        @if (f.isEdit() && f.id(); as tagRecordId) {
-          <xrm-record-tags [entity]="f.name()" [recordId]="tagRecordId" />
-        }
-        <!-- M7-T2 — the record's stage process. -->
-        @if (hasStage()) {
-          <xrm-stage-bar [entityName]="f.name()" [values]="f.recordValue()" [arabic]="arabic()"
-                         [disabled]="readOnly()" (choose)="chooseStage($event)" />
-        }
-      </div>
-      <div class="xf-actions">
-        <ng-content select="[xrmHeaderActions]" />
-        <!-- U4 (D-602) — a reminder about this record, for the signed-in user. -->
-        @if (f.isEdit() && f.id(); as recordId) {
-          <xrm-remind-me [entity]="f.name()" [recordId]="recordId" />
-          <!-- C2-T2 — follow the record's changes. -->
-          <xrm-follow-button [entity]="f.name()" [recordId]="recordId" />
-          <!-- AE1-T5 — the custom actions this record can run. -->
-          <xrm-action-bar [entity]="f.name()" [recordId]="recordId" data-advanced />
-          <!-- B16-T11 — a QR code of the record's link, or a barcode of a value. -->
-          <xrm-record-code [entity]="f.name()" [recordId]="recordId" [fields]="schema.fields" [values]="f.recordValue()"
-                           data-advanced />
-          <!-- B7-T3 — a copy through the ordinary create. -->
-          @if (!readOnly()) {
-            <button type="button" class="xf-btn xf-btn-secondary" data-testid="entity-duplicate" data-advanced
-                    [disabled]="f.duplicating()" (click)="f.duplicate()">
-              <i class="las la-copy" aria-hidden="true"></i>
-              {{ 'xrmForm.duplicate' | translate }}
-            </button>
+          @if (state(); as field) {
+            <xrm-field-value data-testid="record-state" [field]="field" [value]="f.savedValues()[field.name]" [row]="f.savedValues()" />
           }
-          <!-- AC5-T5 — into the recycle bin; the only delete a phone has. -->
-          @if (!readOnly() && f.canDelete()) {
-            <button type="button" class="xf-btn xf-btn-danger" data-testid="entity-delete"
-                    [disabled]="f.deleting()" (click)="f.remove()">
-              <i class="las la-trash" aria-hidden="true"></i>
-              {{ 'xrmForm.delete' | translate }}
-            </button>
-          }
-          <!-- B8-T3 — the record's values as a new draft template (admins). -->
-          <xrm-save-as-template [entity]="f.name()" [recordId]="recordId" data-advanced />
-          <!-- U7 Phase A — admin-only Assign / Share (renders nothing otherwise);
-               a read-only form cannot be reassigned. -->
-          @if (!readOnly()) {
-            <xrm-record-access-actions variant="form" [entity]="f.name()" [recordIds]="accessRecordIds()"
-              (changed)="onAccessChanged()" data-advanced />
-          }
-        }
-        <button type="button" class="xf-btn xf-btn-secondary" (click)="f.cancel()">
-          {{ 'xrmForm.back' | translate }}
-        </button>
-        <!-- Three states: in flight (spinner), just saved (green tick,
-             holds until the next edit), and idle. Disabled whenever there
-             is nothing to save (EngineFormBase.canSave) or the form says so.
-             A read-only form has no Save at all. -->
-        @if (!readOnly()) {
-          <button type="submit" class="xf-btn xf-btn-primary"
-                  data-testid="entity-edit-submit"
-                  [class.xf-btn-saved]="f.justSaved()" [disabled]="!f.canSave() || saveDisabled()">
-            @if (f.saving()) {
-              <i class="las la-circle-notch xf-spin" aria-hidden="true"></i>
-              {{ 'xrmForm.saving' | translate }}
-            } @else if (f.justSaved()) {
-              <i class="las la-check-circle" aria-hidden="true"></i>
-              {{ 'xrmForm.saved' | translate }}
-            } @else {
-              <i class="las la-check" aria-hidden="true"></i>
-              {{ (saveLabel() ?? (f.isEdit() ? 'xrmForm.update' : 'xrmForm.create')) | translate }}
-            }
-          </button>
-        }
-      </div>
-    </div>
-
-    <!-- ── Body ─────────────────────────────────────────────────────── -->
-    <div class="xf-body">
-
-      <!-- Y8-T8 — the entity's design changed while the form was open. -->
-      @if (f.modelChanged()) {
-        <div class="xf-warning-banner" role="status" data-model-changed>
-          <span>{{ 'xrmForm.modelChanged' | translate }}</span>
-        </div>
-      }
-      <!-- A16-T4 — the record changed on the server while this form was open. -->
-      <xrm-record-changed-banner [entity]="f.name()" [recordId]="f.id()"
-                                 [rowVersion]="f.loadedVersion()" (reload)="f.reload()" />
-      <!-- D-432 / A15 — a save refused or warned as a likely duplicate, and open candidates. -->
-      <xrm-duplicate-banner-slot [entity]="f.name()" [recordId]="f.id()" [notice]="f.duplicateNotice()"
-                                 (saveWithReason)="f.saveWithDuplicateReason($event)" (changed)="f.reload()" />
-
-      <!-- M10-T4 — what is waiting to happen to this record; nothing when none. -->
-      @if (f.id()) {
-        <xrm-pending-timers [entity]="f.name()" [recordId]="f.id()" />
-      }
-
-      <!-- M36 (D-473) — renders nothing until the record has a live prediction. -->
-      <xrm-prediction-banner [entity]="f.name()" [recordId]="f.id()" />
-
-      <!-- A16-T3 — a save merged over attributes someone else changed. -->
-      @if (f.mergedOver().length) {
-        <div class="xf-warning-banner" role="status" data-merged-over>
-          <i class="las la-info-circle" aria-hidden="true"></i>
-          <span>{{ 'xrmForm.mergedOver' | translate: { fields: mergedFields() } }}</span>
-        </div>
-      }
-
-      <!-- One banner at a time: conflict, then error, then validation. -->
-      @if (f.conflict()) {
-        <div class="xf-error-banner xf-conflict-banner" role="alert"
-             data-testid="version-conflict-alert">
-          <i class="las la-exclamation-triangle" aria-hidden="true"></i>
-          <span class="xf-conflict-text">
-            {{ 'xrmForm.conflict' | translate }}
-          </span>
-          <button
-            type="button"
-            class="xf-btn xf-btn-secondary xf-conflict-reload"
-            data-testid="version-conflict-reload"
-            [disabled]="f.reloading()"
-            (click)="f.reload()"
-          >
-            {{ (f.reloading() ? 'xrmForm.reloading' : 'xrmForm.reload') | translate }}
-          </button>
-        </div>
-        <!-- A16-T3 — what changed, attribute by attribute; the typed values stay. -->
-        @if (f.conflictDetails(); as details) {
-          <xrm-conflict-dialog [details]="details" [mine]="f.form().getRawValue()" [labelOf]="labelOf"
-                               (resolve)="f.resolveConflict($event)" (cancelled)="f.dismissConflict()" />
-        }
-      } @else if (f.error()) {
-        <div class="xf-error-banner" role="alert">
-          <i class="las la-exclamation-circle" aria-hidden="true"></i>
-          @if (fieldFailures().length) {
-            <div data-testid="field-failures">
-              {{ 'xrmForm.fixFields' | translate }}
-              <ul class="xf-warning-list">
-                @for (failure of fieldFailures(); track failure.label) {
-                  <li><strong>{{ failure.label }}:</strong> {{ failure.message }}</li>
-                }
-              </ul>
-            </div>
-          } @else {
-            {{ f.error() }}
+          <ng-content select="[xrmRecordMark]" />
+          @if (f.savedValues()['is_active'] === false) { <span class="chip">{{ 'xrmForm.inactive' | translate }}</span> }
+          @if (f.justSaved()) {
+            <span class="chip" data-tone="good" data-testid="record-saved"><i class="las la-check" aria-hidden="true"></i>{{ 'xrmForm.saved' | translate }}</span>
           }
         </div>
-      } @else if (f.validationError()) {
-        <div class="xf-error-banner" role="alert" data-testid="entity-validation-alert">
-          <i class="las la-exclamation-circle" aria-hidden="true"></i>
-          {{ 'xrmForm.validationRequired' | translate }}
-        </div>
-      }
-
-      <!-- D-791 rule 6: warning-severity rule messages the last save returned.
-           The save went through; these never block. -->
-      @if (f.saveWarnings().length) {
-        <div class="xf-warning-banner" role="status" data-testid="rule-warnings">
-          <i class="las la-exclamation-triangle" aria-hidden="true"></i>
-          <div>
-            <p class="xf-warning-title">{{ 'fieldPolicy.savedWithWarnings' | translate }}</p>
-            <ul class="xf-warning-list">
-              @for (w of f.saveWarnings(); track $index) {
+        @if (atRest()) {
+          @if (facts().length) {
+            <ul class="record-facts" data-testid="record-facts">
+              @for (fact of facts(); track fact.field.name) {
                 <li>
-                  @if (w.field) { <strong>{{ f.label(w.field) }}:</strong> }
-                  {{ w.message }}
-                  <span class="xf-warning-rule">{{ 'fieldPolicy.byRule' | translate: { rule: w.rule_name } }}</span>
+                  @if (fact.named) { <span>{{ fact.field.display_name || fact.field.name }}</span> }
+                  <xrm-field-value [field]="fact.field" [value]="f.savedValues()[fact.field.name]" [row]="f.savedValues()" />
                 </li>
               }
             </ul>
-          </div>
-        </div>
-      }
-
-      <ng-content select="[xrmOperations]" />
-
-      <div class="xf-tabs" role="tablist" [attr.aria-label]="'xrmForm.sections' | translate: { name: schema.name }">
-        @for (tab of f.tabs(); track tab.id) {
-          <button type="button" class="xf-tab" role="tab"
-                  [id]="tabId(tab.id)"
-                  [attr.aria-selected]="f.activeTab() === tab.id"
-                  [attr.aria-controls]="panelId(tab.id)"
-                  [tabIndex]="f.activeTab() === tab.id ? 0 : -1"
-                  [class.xf-tab-active]="f.activeTab() === tab.id"
-                  (click)="f.selectTab(tab.id)" (keydown)="f.onTabKeydown($event)">
-            <i [class]="tab.icon" aria-hidden="true"></i>
-            {{ tab.label }}
-            <!-- The first tab holds the editable fields, so it carries the
-                 unsaved-changes marker. -->
-            @if ($first && f.dirty()) {
-              <span class="xf-tab-dot" aria-hidden="true" data-testid="unsaved-dot"></span>
-              <span class="xf-sr-only">{{ 'xrmForm.unsavedChanges' | translate }}</span>
-            }
-          </button>
+          }
+          <!-- B4-T4: the record's tags (shared, and the person's own). -->
+          @if (f.id(); as id) { <xrm-record-tags [entity]="f.name()" [recordId]="id" /> }
+        }
+        <ng-content select="[xrmHeaderMeta]" />
+      </div>
+      <div class="page-actions">
+        <ng-content select="[xrmHeaderActions]" />
+        @if (changeable()) {
+          @if (f.reading()) {
+            <button #editButton type="button" class="btn" data-testid="entity-edit" (click)="edit()">
+              <i class="las la-pen" aria-hidden="true"></i>{{ 'xrmForm.edit' | translate }}
+            </button>
+          } @else {
+            <button type="button" class="btn" data-testid="entity-edit-cancel" [disabled]="f.saving()" (click)="leave()">{{ 'xrmForm.cancel' | translate }}</button>
+          }
+          <!-- A form of its own may have something to save that is no field (a provider's key), also while its fields are only read. -->
+          @if (!f.reading() || f.canSave()) {
+            <button type="submit" class="btn-primary" data-testid="entity-edit-submit" [attr.form]="formId()" [disabled]="!f.canSave() || saveDisabled()">
+              @if (f.saving()) { <i class="las la-circle-notch spin" aria-hidden="true"></i>{{ 'xrmForm.saving' | translate }} }
+              @else { {{ (saveLabel() ?? 'xrmForm.save') | translate }} }
+            </button>
+          }
+        }
+        @if (f.id(); as id) {
+          <xrm-record-tools [entity]="f.name()" [recordId]="id" [fields]="schema.fields" [values]="f.savedValues()" [copyable]="copyable()"
+                            [assignable]="!readOnly()" [deletable]="!readOnly() && f.canDelete()" [busy]="f.duplicating() || f.deleting()"
+                            (duplicate)="f.duplicate()" (remove)="f.remove()" (changed)="readAgain()" (said)="outcome.set($event)">
+            <ng-content select="[xrmMoreActions]" />
+          </xrm-record-tools>
         }
       </div>
+    </header>
 
-      <!-- The platform record tabs (documents, notes, tags, timeline, …) the
-           form's defineTabs() declared. -->
-      @if (recordTabs()) {
-        <xrm-record-tab-panels
-          [entityName]="f.name()" [recordId]="f.id()" [tabs]="f.tabs()" [activeTab]="f.activeTab()"
-          [idPrefix]="idPrefix()" />
+    <!-- M7-T2: the record's stage process; choosing the next stage moves it. -->
+    @if (hasStage()) {
+      <xrm-stage-bar [entityName]="f.name()" [values]="f.recordValue()" [labelOf]="labelOf" [disabled]="!changeable()" (choose)="f.change('stage', $event)" />
+    }
+
+    @if (outcome(); as result) {
+      <div class="notice" data-testid="record-outcome" [attr.data-tone]="result.tone" [attr.role]="result.tone === 'danger' ? 'alert' : 'status'">
+        <i [class]="icons[result.tone]" aria-hidden="true"></i>
+        <p>{{ result.text }}</p>
+        <button type="button" class="icon-btn" [attr.aria-label]="'ui.close' | translate" (click)="outcome.set(null)"><i class="las la-times" aria-hidden="true"></i></button>
+      </div>
+    }
+    @if (f.viewOnly() && !readOnly()) {
+      <p class="notice" data-tone="info" data-testid="record-view-only">
+        <i class="las la-lock" aria-hidden="true"></i>{{ (f.isEdit() ? 'xrmForm.viewOnly' : 'xrmForm.createDenied') | translate }}
+      </p>
+    }
+    <!-- Y8-T8: the entity's design changed while the form was open. -->
+    @if (f.modelChanged()) {
+      <p class="notice" data-tone="warning" role="status" data-model-changed><i class="las la-info-circle" aria-hidden="true"></i>{{ 'xrmForm.modelChanged' | translate }}</p>
+    }
+    <!-- A16-T4: the record changed on the server while this form was open. -->
+    <xrm-record-changed-banner [entity]="f.name()" [recordId]="f.id()" [rowVersion]="f.loadedVersion()" (reload)="f.reload()" />
+    <!-- M36 (D-473): what is likely to become of it; nothing until there is a prediction. -->
+    <xrm-prediction-banner [entity]="f.name()" [recordId]="f.id()" [labelOf]="labelOf" />
+    <!-- D-432 / A15: a save refused or warned as a likely duplicate, and open candidates. -->
+    <xrm-duplicate-banner-slot [entity]="f.name()" [recordId]="f.id()" [notice]="f.duplicateNotice()"
+                               (saveWithReason)="f.saveWithDuplicateReason($event)" (changed)="f.reload()" />
+    <!-- A16-T3: a save merged over attributes someone else changed. -->
+    @if (f.mergedOver().length) {
+      <p class="notice" data-tone="info" role="status" data-merged-over>
+        <i class="las la-info-circle" aria-hidden="true"></i>{{ 'xrmForm.mergedOver' | translate: { fields: mergedFields() } }}
+      </p>
+    }
+
+    <!-- One message at a time: conflict, then error, then validation. -->
+    @if (f.conflict()) {
+      <div class="notice" data-tone="danger" role="alert" data-testid="version-conflict-alert">
+        <i class="las la-exclamation-triangle" aria-hidden="true"></i>
+        <p>{{ 'xrmForm.conflict' | translate }}</p>
+        <button type="button" class="btn btn-sm" data-testid="version-conflict-reload" [disabled]="f.reloading()" (click)="f.reload()">
+          {{ (f.reloading() ? 'xrmForm.reloading' : 'xrmForm.reload') | translate }}
+        </button>
+      </div>
+      <!-- A16-T3: what changed, attribute by attribute; the typed values stay. -->
+      @if (f.conflictDetails(); as details) {
+        <xrm-conflict-dialog [details]="details" [mine]="f.form().getRawValue()" [fields]="schema.fields" (resolve)="f.resolveConflict($event)" (cancelled)="f.dismissConflict()" />
       }
+    } @else if (f.error()) {
+      <div class="notice" data-tone="danger" role="alert" data-testid="record-error">
+        <i class="las la-exclamation-circle" aria-hidden="true"></i>
+        @if (fieldFailures().length) {
+          <div data-testid="field-failures">
+            {{ 'xrmForm.fixFields' | translate }}
+            <ul>
+              @for (failure of fieldFailures(); track failure.label) { <li><strong>{{ failure.label }}:</strong> {{ failure.message }}</li> }
+            </ul>
+          </div>
+        } @else { <p>{{ f.error() }}</p> }
+      </div>
+    } @else if (f.validationError()) {
+      <p class="notice" data-tone="danger" role="alert" data-testid="entity-validation-alert">
+        <i class="las la-exclamation-circle" aria-hidden="true"></i>{{ 'xrmForm.validationRequired' | translate }}
+      </p>
+    }
 
-      <!-- The form's own tabs (<ng-template xrmTab="…">), stamped only now
-           that the schema has loaded. -->
-      @for (t of tabPanels(); track t.xrmTab()) {
-        <div [id]="panelId(t.xrmTab())" class="xf-tab-panel" role="tabpanel"
-             [attr.aria-labelledby]="tabId(t.xrmTab())" [hidden]="f.activeTab() !== t.xrmTab()"
-             [attr.data-testid]="t.xrmTab() + '-panel'">
-          <ng-container [ngTemplateOutlet]="t.template" />
+    <!-- D-791 rule 6: what the rules warned about on the last save. It went through; these never block. -->
+    @if (f.saveWarnings().length) {
+      <div class="notice" data-tone="warning" role="status" data-testid="rule-warnings">
+        <i class="las la-exclamation-triangle" aria-hidden="true"></i>
+        <div>
+          {{ 'fieldPolicy.savedWithWarnings' | translate }}
+          <ul>
+            @for (warning of f.saveWarnings(); track $index) {
+              <li>
+                @if (warning.field) { <strong>{{ f.label(warning.field) }}:</strong> }
+                {{ warning.message }}
+                <span class="muted">{{ 'fieldPolicy.byRule' | translate: { rule: warning.rule_name } }}</span>
+              </li>
+            }
+          </ul>
+        </div>
+      </div>
+    }
+
+    <ng-content select="[xrmOperations]" />
+
+    <xrm-tab-strip [tabs]="tabs()" [active]="f.activeTab()" [idPrefix]="idPrefix()" [unsaved]="f.dirty()"
+                   [label]="'xrmForm.sections' | translate: { name: schema.name }" (chosen)="f.selectTab($event)" />
+
+    <!-- The form's own tabs (<ng-template xrmTab="…">), stamped only now that the schema has loaded.
+         novalidate: the checks are the form group's; the browser's own pop-ups must not stop a save. -->
+    <form novalidate [id]="formId()" (submit)="submit($event)">
+      @for (tab of tabPanels(); track tab.xrmTab()) {
+        <div class="xf-tab-panel" [id]="panelId(tab.xrmTab())" [attr.role]="tabs().length > 1 ? 'tabpanel' : null"
+             [attr.aria-labelledby]="tabs().length > 1 ? tabId(tab.xrmTab()) : null" [hidden]="f.activeTab() !== tab.xrmTab()"
+             [attr.data-testid]="tab.xrmTab() + '-panel'">
+          @if (!tab.lazy() || opened().has(tab.xrmTab())) { <ng-container [ngTemplateOutlet]="tab.template" /> }
+          <!-- Fields a customer added to the record type; a form in code does not know them. -->
+          @if ($first && f.addedFields().length) {
+            <section class="xf-section" data-testid="added-fields">
+              <div class="xf-section-header"><h2 class="xf-section-title">{{ 'xrmForm.addedFields' | translate }}</h2></div>
+              <div class="xf-section-body">
+                <div class="xf-grid-2">
+                  @for (field of f.addedFields(); track field.id) { <attome-field-input [field]="field" [entityName]="f.name()" [recordId]="f.id()" /> }
+                </div>
+              </div>
+            </section>
+          }
         </div>
       }
+    </form>
 
-    </div>
-  </form>
-} @else {
-  <div class="xf-error-banner" role="alert">
-    <i class="las la-exclamation-circle" aria-hidden="true"></i>
-    {{ 'xrmForm.schemaFailed' | translate: { name: f.name() } }}
+    <!-- What everything about the record has: files, notes, history and the rest of recordTabDefs(). -->
+    @if (recordTabs()) {
+      <xrm-record-tab-panels [entityName]="f.name()" [recordId]="f.id()" [tabs]="tabs()" [activeTab]="f.activeTab()" [idPrefix]="idPrefix()" />
+    }
+
+    @if (f.id(); as id) {
+      <!-- M10-T4: what is waiting to happen to this record; nothing when none. -->
+      <xrm-pending-timers [entity]="f.name()" [recordId]="id" />
+    }
   </div>
 }

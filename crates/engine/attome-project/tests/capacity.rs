@@ -161,6 +161,36 @@ async fn over_allocation_detection() {
     );
 }
 
+// regression: the platform's own accounts were listed as people to plan, and
+// somebody without a user name had no name at all.
+#[tokio::test]
+async fn lists_people_by_name_and_no_platform_account() {
+    let db = skip_if_no_db!(test_db().await);
+    ensure_seeded(&db).await;
+
+    let unnamed = Uuid::now_v7();
+    let machine = Uuid::now_v7();
+    for (id, email) in [
+        (unnamed, format!("capacity-{unnamed}@test.invalid")),
+        (machine, format!("capacity-{machine}@internal.attome")),
+    ] {
+        sqlx::query("INSERT INTO user_account (id, email, is_active) VALUES ($1, $2, true)")
+            .bind(id)
+            .bind(email)
+            .execute(&db)
+            .await
+            .expect("insert user_account");
+    }
+
+    let day = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
+    let rows = fetch_capacity_page(&db, day, day, None, None, 8.0, 1.0, 5000, 0)
+        .await
+        .expect("fetch_capacity_page");
+    let found = rows.iter().find(|r| r.id == unnamed).expect("the person");
+    assert_eq!(found.name, format!("capacity-{unnamed}@test.invalid"));
+    assert!(rows.iter().all(|r| r.id != machine));
+}
+
 /// A resource with zero allocations must never be reported over-allocated.
 #[tokio::test]
 async fn no_allocation_is_never_over_allocated() {

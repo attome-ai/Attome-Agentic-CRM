@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { FormPlanShape, defaultPlan, gridClass, isLabelKey, layOut, rejectionText, sectionShown } from './plan';
+import { FormPlanShape, defaultPlan, gridClass, isLabelKey, labelIn, layOut, rejectionText, sectionShown } from './plan';
 
 const plan = (tabs?: FormPlanShape['tabs']): FormPlanShape => ({
   id: 'f1',
@@ -40,14 +40,14 @@ describe('the default form', () => {
 
 describe('plan layout (A12-T5)', () => {
   it('puts every section on one Details tab when the plan has no tabs', () => {
-    const tabs = layOut(plan(), text => `t:${text}`);
+    const tabs = layOut(plan(), named => `t:${named.label}`);
     expect(tabs).toHaveLength(1);
     expect(tabs[0]).toMatchObject({ id: 'plan-0', label: 't:xrmForm.tabs.details' });
     expect(tabs[0].sections).toHaveLength(3);
   });
 
   it('gives each tab the next run of sections', () => {
-    const tabs = layOut(plan([{ label: 'Main', sections: 2 }, { label: 'More', sections: 1 }]), text => text);
+    const tabs = layOut(plan([{ label: 'Main', sections: 2 }, { label: 'More', sections: 1 }]), named => named.label);
     expect(tabs.map(t => [t.id, t.label, t.sections.map(s => s.label)])).toEqual([
       ['plan-0', 'Main', ['xrmForm.tabs.details', 'Notes']],
       ['plan-1', 'More', ['Enrichment']],
@@ -58,6 +58,16 @@ describe('plan layout (A12-T5)', () => {
     expect(isLabelKey('xrmForm.tabs.details')).toBe(true);
     expect(isLabelKey('Notes')).toBe(false);
     expect(isLabelKey('Deal amount.')).toBe(false);
+  });
+
+  it('calls a part by its Arabic name in Arabic, when it has one', () => {
+    const translate = (key: string) => `t:${key}`;
+    const lines = { label: 'Lines', label_ar: 'البنود' };
+    expect(labelIn(lines, 'ar', translate)).toBe('البنود');
+    expect(labelIn(lines, 'en', translate)).toBe('Lines');
+    expect(labelIn({ label: 'Lines', label_ar: ' ' }, 'ar', translate)).toBe('Lines');
+    expect(labelIn({ label: 'xrmForm.tabs.details' }, 'ar', translate)).toBe('t:xrmForm.tabs.details');
+    expect(labelIn({}, 'en', translate)).toBe('');
   });
 
   it('maps columns to the form grids', () => {
@@ -74,6 +84,9 @@ describe('plan layout (A12-T5)', () => {
     expect(sectionShown(section, { industry: '  ' })).toBe(false);
     expect(sectionShown(section, { industry: 'Retail' })).toBe(true);
     expect(sectionShown(plan().sections[0], {})).toBe(true);
+    // A section of lists alone has no field to wait for.
+    const lists = { label: 'Lines', visible_when: 'any_filled' as const, fields: [], related: [{ entity: 'quote_line', via: 'quote_ref' }] };
+    expect(sectionShown(lists, {})).toBe(true);
   });
 
   it('shows a refusal in the person language when the extension wrote one', () => {

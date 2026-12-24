@@ -232,7 +232,7 @@ async fn signup_request(
     .await?;
     match outcome {
         SignupRequest::Pending { bearer } => {
-            let link = link(&state, &portal, "verify-signup", &bearer);
+            let link = link(&state, &portal.keyword, "verify-signup", &bearer);
             email_link(
                 &mut tx,
                 attome_email::delivery::EmailDeliveryKind::EmailVerification,

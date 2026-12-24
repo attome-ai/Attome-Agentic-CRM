@@ -35,7 +35,7 @@ function input(overrides: Partial<ChartInput> = {}): ChartInput {
     rtl: false,
     textColor: '#111111',
     locale: 'en',
-    labels: { cumulativeShare: 'Running share', mean: 'Mean', upperLimit: 'Upper', lowerLimit: 'Lower' },
+    labels: { cumulativeShare: 'Running share', mean: 'Mean', upperLimit: 'Upper', lowerLimit: 'Lower', limit: 'Limit 6' },
     format: String,
     compact: String,
     ...overrides,

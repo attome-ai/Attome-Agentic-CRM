@@ -1,12 +1,12 @@
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService } from '@attome/base';
+import { RulesEvaluatorService } from '@attome/base';
 import { AdminService } from '@attome/xrm/core/admin/data';
 import { QueryService } from '@attome/xrm/core/query/data';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RollupEditorComponent, backfillRuns, exactAllowed, fits, resultType } from './rollup-editor.component';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
+import { pageProviders } from '../../../testing/page-providers';
 
 const field = (name: string, field_type: string, options: unknown = null) =>
   ({ id: name, entity_id: 'i', name, display_name: name, field_type, options, sort_order: 0, is_required: false });
@@ -52,16 +52,17 @@ describe('RollupEditorComponent (A10-T6)', () => {
     TestBed.configureTestingModule({
       imports: [RollupEditorComponent],
       providers: [
+        ...pageProviders({ get: vi.fn((path: string) => of(path.startsWith('/api/v1/schema/') ? INVOICE : { functions: [] })) }),
         { provide: AdminService, useValue: {
-          listEntities: () => of([{ id: 'i', logicalname: 'invoice', name: 'Invoice' }]),
+          getEntity: () => of({ id: 'a', logicalname: 'account', referenced_by: [
+            { entity_id: 'i', entity: 'invoice', entity_name: 'Invoice', attribute_id: 'f', attribute: 'account_ref', attribute_name: 'Account' },
+            { entity_id: 'o', entity: 'order', entity_name: 'Order', attribute_id: 'g', attribute: 'account_ref', attribute_name: 'Account' },
+            { entity_id: 'o', entity: 'order', entity_name: 'Order', attribute_id: 'h', attribute: 'payer_ref', attribute_name: 'Payer' },
+          ] }),
           createAttribute,
         } },
-        { provide: SdkService, useValue: sdkFromApi({ get: vi.fn(() => of(INVOICE)) }) },
+        { provide: RulesEvaluatorService, useValue: { validate: async () => ({ ok: true, result_type: 'bool', diagnostics: [] }) } },
         { provide: QueryService, useValue: { execute: vi.fn(() => of({ data: { total: 2500, records: [] } })) } },
-        { provide: LangService, useValue: {
-          translate: (k: string, p?: Record<string, unknown>) => (p ? `${k}:${JSON.stringify(p)}` : k),
-          errorText: (e: { message?: string }) => e.message ?? 'failed',
-        } },
       ],
     });
   });
@@ -82,15 +83,14 @@ describe('RollupEditorComponent (A10-T6)', () => {
     el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input'));
   }
 
-  it('previews the parents to fill and offers only lookups back to the entity', () => {
+  it('offers only the record types that point at this one, and the fields the sum fits', () => {
     const fixture = render();
     const root: HTMLElement = fixture.nativeElement;
-    expect(root.querySelector('[data-testid="rollup-impact"]')?.textContent).toContain('"parents":2500');
-    expect(root.querySelector('[data-testid="rollup-impact"]')?.textContent).toContain('"runs":3');
-    choose(root, 'rollup-child', 'invoice');
+    expect(root.querySelector('[data-testid="rollup-impact"]')?.textContent).toContain('2,500 3');
+    const related = [...root.querySelectorAll('[data-testid="rollup-related"] option')].map(o => o.textContent?.trim());
+    expect(related).toEqual(['rollupEditor.choose', 'invoice', 'order (Account)', 'order (Payer)']);
+    choose(root, 'rollup-related', '0');
     fixture.detectChanges();
-    const vias = [...root.querySelectorAll('[data-testid="rollup-via"] option')].map(o => o.textContent?.trim());
-    expect(vias).toEqual(['account_ref']);
     const fieldsOffered = [...root.querySelectorAll('[data-testid="rollup-field"] option')].map(o => (o as HTMLOptionElement).value);
     expect(fieldsOffered).toEqual(['', 'amount']);
   });
@@ -100,16 +100,16 @@ describe('RollupEditorComponent (A10-T6)', () => {
     const root: HTMLElement = fixture.nativeElement;
     const saved = vi.fn();
     fixture.componentInstance.saved.subscribe(saved);
-    choose(root, 'rollup-name', 'invoiced_total');
-    choose(root, 'rollup-child', 'invoice');
+    choose(root, 'rollup-name', 'Invoiced total');
+    choose(root, 'rollup-related', '0');
     fixture.detectChanges();
     choose(root, 'rollup-field', 'amount');
-    choose(root, 'rollup-filter', 'amount > 0');
+    fixture.componentInstance.filter.set('amount > 0');
     fixture.detectChanges();
     expect((root.querySelector('[data-testid="rollup-mode"] option[value="exact"]') as HTMLOptionElement).disabled).toBe(true);
-    (root.querySelector('[data-testid="rollup-save"]') as HTMLButtonElement).click();
+    root.querySelector('form')!.dispatchEvent(new Event('submit'));
     expect(createAttribute).toHaveBeenCalledWith('a', {
-      logicalname: 'invoiced_total', name: 'invoiced_total', field_type: 'rollup',
+      logicalname: 'invoiced_total', name: 'Invoiced total', field_type: 'rollup',
       options: {
         function: 'sum', path: [{ entity: 'invoice', via: 'account_ref' }], mode: 'fast',
         result_type: 'currency', attribute: 'amount', filter: 'amount > 0',
@@ -124,10 +124,10 @@ describe('RollupEditorComponent (A10-T6)', () => {
     const root: HTMLElement = fixture.nativeElement;
     choose(root, 'rollup-name', 'n');
     choose(root, 'rollup-function', 'count');
-    choose(root, 'rollup-child', 'invoice');
+    choose(root, 'rollup-related', '0');
     fixture.detectChanges();
-    (root.querySelector('[data-testid="rollup-save"]') as HTMLButtonElement).click();
+    root.querySelector('form')!.dispatchEvent(new Event('submit'));
     fixture.detectChanges();
-    expect(root.querySelector('[data-testid="rollup-error"]')?.textContent).toContain('gives a number');
+    expect(root.querySelector('[data-testid="rollup-error"]')?.textContent).toContain('words for the error');
   });
 });

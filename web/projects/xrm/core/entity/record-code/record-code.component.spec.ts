@@ -1,8 +1,7 @@
 import { TestBed } from '@angular/core/testing';
-import { LangService } from '@attome/base';
 import type { FieldSchema } from '@attome/xrm';
-import { beforeEach, describe, expect, it } from 'vitest';
-
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { pageProviders } from '../../../testing/page-providers';
 import { RecordCodeComponent, recordLink } from './record-code.component';
 
 const field = (name: string, field_type: 'text' | 'number' | 'date'): FieldSchema => ({
@@ -10,36 +9,48 @@ const field = (name: string, field_type: 'text' | 'number' | 'date'): FieldSchem
 });
 
 describe('RecordCodeComponent (B16-T11)', () => {
-  beforeEach(() => {
-    TestBed.resetTestingModule();
-    TestBed.configureTestingModule({
-      imports: [RecordCodeComponent],
-      providers: [{ provide: LangService, useValue: { translate: (k: string) => k } }],
-    });
-  });
+  beforeEach(() => TestBed.configureTestingModule({ imports: [RecordCodeComponent], providers: pageProviders({}) }));
 
   it('the link names only the entity and the id', () => {
     expect(recordLink('https://crm.example.com/', 'contact', 'abc')).toBe('https://crm.example.com/r/contact/abc');
   });
 
-  it('draws a QR of the record link, and offers only filled text and number values', async () => {
+  it('draws the record link once it is open, and offers filled text and number values only', async () => {
     const fixture = TestBed.createComponent(RecordCodeComponent);
+    const page = fixture.componentInstance;
     fixture.componentRef.setInput('entity', 'product');
     fixture.componentRef.setInput('recordId', 'p1');
     fixture.componentRef.setInput('fields', [field('sku', 'text'), field('weight', 'number'), field('made', 'date'), field('note', 'text')]);
     fixture.componentRef.setInput('values', { sku: '4006381333931', weight: 2, made: '2026-01-01', note: '' });
     fixture.detectChanges();
-    const c = fixture.componentInstance;
-    expect(c.valueFields().map(f => f.name)).toEqual(['sku', 'weight']);
-    c.toggle();
-    await c.draw();
+    expect(page.image()).toBeNull();
+    expect(page.valueFields().map(f => f.name)).toEqual(['sku', 'weight']);
+
+    fixture.componentRef.setInput('open', true);
     fixture.detectChanges();
-    const img = fixture.nativeElement.querySelector('[data-testid="record-code-image"]') as HTMLImageElement;
-    expect(img.getAttribute('src')?.startsWith('data:image/svg+xml')).toBe(true);
-    c.source.set('sku');
-    c.kind.set('ean13');
-    await c.draw();
-    expect(c.image()).not.toBeNull();
-    expect(c.error()).toBeNull();
+    await vi.waitFor(() => expect(page.image()).toMatch(/^data:image\/svg\+xml/));
+    const link = page.image();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="record-code-image"]')).not.toBeNull();
+
+    page.source.set('sku');
+    page.kind.set('ean13');
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(page.image()).not.toBe(link));
+    expect(page.failed()).toBe(false);
+  });
+
+  it('says so when a value cannot be drawn as that kind of code', async () => {
+    const fixture = TestBed.createComponent(RecordCodeComponent);
+    const page = fixture.componentInstance;
+    fixture.componentRef.setInput('entity', 'product');
+    fixture.componentRef.setInput('recordId', 'p1');
+    fixture.componentRef.setInput('values', { sku: 'not a number' });
+    page.source.set('sku');
+    page.kind.set('ean13');
+    fixture.componentRef.setInput('open', true);
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(page.failed()).toBe(true));
+    expect(page.image()).toBeNull();
   });
 });

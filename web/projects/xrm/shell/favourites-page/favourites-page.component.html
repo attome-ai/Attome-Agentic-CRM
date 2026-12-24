@@ -1,0 +1,52 @@
+<div class="page-stack">
+  <base-page-header [heading]="'shell.favourites' | translate" [lead]="'shell.favouritesLead' | translate" />
+
+  @for (list of favourites.lists(); track list.id) {
+    <section class="card">
+      <h2>{{ list.name }} @if (list.team_id) { <span class="chip">{{ 'shell.teamList' | translate }}</span> }</h2>
+      @if (!list.items.length) { <p class="muted">{{ 'shell.listEmpty' | translate }}</p> }
+      <ul [attr.aria-label]="list.name">
+        @for (item of list.items; track item.id; let i = $index) {
+          <li draggable="true" [class.dragging]="dragging()?.listId === list.id && dragging()?.index === i"
+              (dragstart)="onDragStart(list, i, $event)" (dragover)="onDragOver(list, $event)" (drop)="onDrop(list, i, $event)" (dragend)="dragging.set(null)">
+            <i class="las la-grip-lines grip" aria-hidden="true"></i>
+            <button type="button" class="open" [attr.title]="'shell.reorderHint' | translate" (click)="open(item)" (keydown)="onItemKeydown(list, i, $event)">
+              <i [class]="icon(item)" aria-hidden="true"></i>
+              <span class="name" [class.gone]="item.deleted">{{ itemLabel(item) }}</span>
+              @if (item.deleted) { <small>{{ 'shell.deletedRecord' | translate }}</small> }
+              @if (pinIndex(item); as n) { <kbd dir="ltr">Ctrl+{{ n }}</kbd> }
+            </button>
+            <button type="button" class="icon-btn" [class.on]="item.pinned" [disabled]="!canPin(list, item)" [attr.aria-pressed]="item.pinned"
+                    [attr.title]="'shell.pin' | translate" [attr.aria-label]="'shell.pin' | translate" (click)="favourites.togglePin(list, item)">
+              <i class="las la-thumbtack" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="icon-btn" [attr.title]="'shell.removeFavourite' | translate" [attr.aria-label]="'shell.removeFavourite' | translate" (click)="favourites.remove(list, item)">
+              <i class="las la-times" aria-hidden="true"></i>
+            </button>
+          </li>
+        }
+      </ul>
+    </section>
+  } @empty {
+    <section class="card"><base-message kind="empty" icon="las la-star" [heading]="'shell.listEmpty' | translate" [text]="'shell.noFavourites' | translate" /></section>
+  }
+
+  <section class="card">
+    <div class="section-header">
+      <h2>{{ 'shell.recentRecords' | translate }}</h2>
+      @if (favourites.recent().length) { <button type="button" class="btn-link" (click)="favourites.clearRecent()">{{ 'shell.clearRecent' | translate }}</button> }
+    </div>
+    @if (!favourites.recent().length) { <base-message kind="empty" [heading]="'shell.noRecent' | translate" /> }
+    <ul [attr.aria-label]="'shell.recentRecords' | translate">
+      @for (item of favourites.recent(); track item.entity + item.record_id) {
+        <li>
+          <button type="button" class="open" (click)="openRecent(item)">
+            <i class="las la-history" aria-hidden="true"></i>
+            <span class="name" [class.gone]="item.deleted">{{ item.label || typeName(item.entity) }}</span>
+            @if (item.deleted) { <small>{{ 'shell.deletedRecord' | translate }}</small> } @else if (item.label) { <small>{{ typeName(item.entity) }}</small> }
+          </button>
+        </li>
+      }
+    </ul>
+  </section>
+</div>

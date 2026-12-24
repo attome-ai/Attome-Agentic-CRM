@@ -2,7 +2,7 @@
   <h2>{{ 'aiCustomerAccess.title' | translate }}</h2>
   <p class="au-muted">{{ 'aiCustomerAccess.intro' | translate }}</p>
   @if (error(); as message) {
-    <p class="au-error" role="alert">{{ message }}</p>
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
   }
   @if (draft(); as d) {
     <div class="au-field">

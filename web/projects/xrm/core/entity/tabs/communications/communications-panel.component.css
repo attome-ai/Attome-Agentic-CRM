@@ -1,6 +1,6 @@
 .xcp-table {
   border: 1px solid var(--color-border);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   overflow: hidden;
 }
 
@@ -14,7 +14,7 @@
 }
 
 .xcp-head {
-  font-size: 11px;
+  font-size: var(--text-note);
   font-weight: 700;
   letter-spacing: .06em;
   text-transform: uppercase;
@@ -29,8 +29,8 @@
 .xcp-col-date { flex: 0 0 180px; text-align: end; }
 
 .xcp-channel-cell { display: flex; align-items: center; gap: 8px; }
-.xcp-channel-name { font-size: 12px; }
-.xcp-muted { color: var(--color-text-secondary); font-size: 12px; }
+.xcp-channel-name { font-size: var(--text-note); }
+.xcp-muted { color: var(--color-text-secondary); font-size: var(--text-note); }
 
 @media (max-width: 720px) {
   .xcp-col-to, .xcp-col-status { display: none; }
@@ -54,7 +54,7 @@
 
 .xcp-row:hover,
 .xcp-row:focus-visible {
-  background: var(--color-surface-hover, rgba(127, 127, 127, .08));
+  background: var(--color-surface-muted);
 }
 
 .xcp-state {
@@ -69,7 +69,7 @@
   vertical-align: middle;
 }
 
-.xcp-error { color: var(--color-danger, #ef4444); }
+.xcp-error { color: var(--color-danger); }
 
 .xcp-channel {
   display: grid;
@@ -77,8 +77,8 @@
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: var(--color-surface-muted, rgba(127, 127, 127, .12));
-  font-size: 16px;
+  background: var(--color-surface-muted);
+  font-size: var(--text-section);
 }
 
 
@@ -98,10 +98,10 @@
 
 
 .xcp-status {
-  font-size: 11px;
+  font-size: var(--text-note);
   padding: 1px 8px;
-  border-radius: 99px;
-  background: var(--color-surface-muted, rgba(127, 127, 127, .12));
+  border-radius: var(--radius-round);
+  background: var(--color-surface-muted);
 }
 
 .xcp-sr-only {

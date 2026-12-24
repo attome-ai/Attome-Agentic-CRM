@@ -6,7 +6,7 @@
 //! the record is not notified at all: a notification would carry the
 //! record's name and the text, which they may not see.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use attome_core::EngineState;
 use attome_security::RecordAction;
@@ -62,22 +62,52 @@ pub fn parse_mentions(text: &str) -> Mentions {
     out
 }
 
-/// The text with every mention token replaced by `@`, for a notification
-/// excerpt.
-fn excerpt(text: &str) -> String {
+/// The start of the text as people read it: everybody in it by name. A record
+/// stands as an ellipsis, since whoever is told may not be meant to see it.
+fn excerpt(text: &str, names: &HashMap<Uuid, String>) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some(at) = rest.find("@[") {
-        out.push_str(&rest[..at]);
-        out.push('@');
-        rest = match rest[at..].find(']') {
-            Some(end) => &rest[at + end + 1..],
-            None => "",
+        let Some(end) = rest[at..].find(']') else {
+            break;
         };
+        out.push_str(&rest[..at]);
+        match rest[at + 2..at + end].split_once(':') {
+            Some(("user" | "team", id)) => {
+                let name = Uuid::parse_str(id.trim())
+                    .ok()
+                    .and_then(|id| names.get(&id));
+                out.push('@');
+                out.push_str(name.map_or("…", String::as_str));
+            }
+            _ => out.push('…'),
+        }
+        rest = &rest[at + end + 1..];
     }
     out.push_str(rest);
     let trimmed: String = out.chars().take(EXCERPT_CHARS).collect();
     trimmed.trim().to_owned()
+}
+
+/// What everybody named in a text is called, and its author.
+async fn names_in(
+    state: &EngineState,
+    author_id: Uuid,
+    mentions: &Mentions,
+) -> Result<HashMap<Uuid, String>, AppError> {
+    let mut people = mentions.users.clone();
+    people.push(author_id);
+    let mut names = crate::my_work_names::people(state, &people).await?;
+    if !mentions.teams.is_empty() {
+        let teams: Vec<(Uuid, String)> =
+            sqlx::query_as("SELECT id, name FROM team WHERE id = ANY($1)")
+                .bind(&mentions.teams)
+                .fetch_all(&state.base.db)
+                .await
+                .map_err(AppError::internal)?;
+        names.extend(teams);
+    }
+    Ok(names)
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -123,8 +153,19 @@ pub async fn notify_mentions(
         people.extend(members);
     }
     people.remove(&author_id);
+    if people.is_empty() {
+        return Ok(MentionOutcome {
+            notified: 0,
+            skipped: 0,
+        });
+    }
 
-    let quote = excerpt(text);
+    let names = names_in(state, author_id, &mentions).await?;
+    let quote = excerpt(text, &names);
+    let subject = names.get(&author_id).map_or_else(
+        || "You were mentioned".to_owned(),
+        |name| format!("{name} mentioned you"),
+    );
     let mut outcome = MentionOutcome {
         notified: 0,
         skipped: 0,
@@ -165,10 +206,10 @@ pub async fn notify_mentions(
             is_global: false,
             organization_ref: None,
             channels: None,
-            subject: Some("You were mentioned".to_owned()),
+            subject: Some(subject.clone()),
             body_html: None,
             body_text: Some(quote.clone()),
-            route: Some(format!("/{entity_name}/{record_id}")),
+            route: Some(attome_core::links::record(entity_name, record_id)),
             variables: std::collections::HashMap::new(),
             priority: "normal".to_owned(),
             escalate_after_minutes: None,
@@ -278,12 +319,18 @@ mod tests {
     }
 
     #[test]
-    fn excerpts_drop_the_tokens() {
-        let u = Uuid::now_v7();
+    // regression: a notification quoted "ask @ about it", nobody's name in it
+    fn an_excerpt_names_who_is_in_it() {
+        let (ana, gone) = (Uuid::now_v7(), Uuid::now_v7());
+        let names = HashMap::from([(ana, "Ana Smith".to_owned())]);
+        let read = |text: &str| excerpt(text, &names);
         assert_eq!(
-            excerpt(&format!("ask @[user:{u}] about it")),
-            "ask @ about it"
+            read(&format!("ask @[user:{ana}] about it")),
+            "ask @Ana Smith about it"
         );
-        assert_eq!(excerpt(&"x".repeat(400)).len(), EXCERPT_CHARS);
+        assert_eq!(read(&format!("ask @[team:{gone}]")), "ask @…");
+        assert_eq!(read(&format!("see @[record:account/{gone}]")), "see …");
+        assert_eq!(read("no mention @[ here"), "no mention @[ here");
+        assert_eq!(read(&"x".repeat(400)).len(), EXCERPT_CHARS);
     }
 }

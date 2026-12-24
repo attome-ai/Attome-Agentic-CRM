@@ -1,6 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import { HttpClient, HttpEvent } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, catchError, map, of, shareReplay } from 'rxjs';
 import { SdkService } from '@attome/base';
 import type { ApiComponents } from '@attome/base';
 
@@ -83,10 +83,27 @@ export interface DownloadTarget {
   version?: number;
 }
 
+/** A stored file's own name: its key is `<36-character id>-<name>` behind the last slash. */
+export function fileNameOf(key: string): string {
+  const last = key.split('/').pop() ?? key;
+  return /^[0-9a-f-]{36}-./i.test(last) ? last.slice(37) : last;
+}
+
 @Injectable({ providedIn: 'root' })
 export class FileUploadService {
   private readonly sdk  = inject(SdkService);
   private readonly http = inject(HttpClient);
+
+  /** The largest file the server takes, in bytes; asked once, `null` when it cannot be told. */
+  private largest: Observable<number | null> | null = null;
+
+  maxBytes(): Observable<number | null> {
+    return this.largest ??= this.sdk.get<ApiComponents['schemas']['MyLimits']>('/api/v1/limits/me').pipe(
+      map(mine => mine.limits.find(limit => limit.key === 'storage.max_upload_size_bytes')?.value ?? null),
+      catchError(() => of(null)),
+      shareReplay(1),
+    );
+  }
 
   createSession(
     entityName: string,

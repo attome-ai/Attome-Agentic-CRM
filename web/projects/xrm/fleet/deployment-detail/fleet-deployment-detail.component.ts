@@ -5,6 +5,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { LangService, LocalDatePipe, LocalNumberPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, StatusComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import { FleetService } from '../data/fleet.service';
 import { fleetErrorText } from '../data/fleet-error-text';
@@ -33,8 +34,8 @@ function isLedgerEntry(value: unknown): value is LedgerHeadEntry {
   selector: 'attome-fleet-deployment-detail',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, RouterLink, LocalDatePipe, LocalNumberPipe, TranslatePipe],
-  styleUrls: ['../../styles/admin-page.css', '../fleet.css', './fleet-deployment-detail.component.css'],
+  imports: [FormsModule, LocalDatePipe, LocalNumberPipe, MessageComponent, RouterLink, StatusComponent, TranslatePipe],
+  styleUrls: ['../fleet.css', './fleet-deployment-detail.component.css'],
   templateUrl: './fleet-deployment-detail.component.html',
 })
 export class FleetDeploymentDetailComponent {

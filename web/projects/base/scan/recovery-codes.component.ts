@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core';
-import { TranslatePipe } from '@attome/base';
+import { TranslatePipe, saveFile } from '@attome/base';
 
 /** One-time recovery codes with buttons to copy them or save them as a text file. */
 @Component({
@@ -23,8 +23,8 @@ import { TranslatePipe } from '@attome/base';
     ul {
       list-style: none; margin: 0 0 0.75rem; padding: 0.75rem;
       display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem;
-      border: 1px solid var(--color-border); border-radius: 0.5rem; background: var(--color-bg);
-      font-family: ui-monospace, monospace; font-size: 0.85rem; text-align: center;
+      border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-bg);
+      font-family: ui-monospace, monospace; font-size: var(--text-body); text-align: center;
     }
     li { direction: ltr; }
     .rc-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; margin-block-end: 0.75rem; }
@@ -40,11 +40,6 @@ export class RecoveryCodesComponent {
   }
 
   download(): void {
-    const url = URL.createObjectURL(new Blob([this.codes().join('\r\n') + '\r\n'], { type: 'text/plain' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'recovery-codes.txt';
-    link.click();
-    URL.revokeObjectURL(url);
+    saveFile('recovery-codes.txt', this.codes().join('\r\n') + '\r\n');
   }
 }

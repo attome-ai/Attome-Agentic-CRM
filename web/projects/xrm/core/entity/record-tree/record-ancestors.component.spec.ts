@@ -42,8 +42,8 @@ describe('RecordAncestorsComponent (A17-T5)', () => {
     expect(fixture.nativeElement.querySelector('[data-ancestors]')).toBeNull();
   });
 
-  it('names a record by its first name-like field, else its id', () => {
-    expect(recordLabel({ id: 'abcdef123456', data: {} })).toBe('abcdef12');
+  it('names a record by its first name-like field', () => {
+    expect(recordLabel({ id: 'abcdef123456', data: {} })).toBe('');
     expect(recordLabel({ id: 'x', data: { name: '  ', subject: 'Case 7' } })).toBe('Case 7');
   });
 });

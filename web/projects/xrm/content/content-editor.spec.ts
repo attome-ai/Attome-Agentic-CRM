@@ -1,9 +1,9 @@
-import { LangService } from '@attome/base';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { pageProviders } from '../testing/page-providers';
 import { Block, ContentAdminService, PageDetail } from './services/content-admin.service';
 import { ContentPageEditorComponent } from './content-page/form/content-page-editor/content-page-editor.component';
 import { ContentPageListComponent } from './content-page/list/content-page-list/content-page-list.component';
@@ -53,7 +53,7 @@ describe('ContentPageEditorComponent', () => {
     svc.getPage.mockReturnValue(of(loaded));
     TestBed.configureTestingModule({
       providers: [
-        { provide: LangService, useValue: { current: () => 'en', translate: (key: string) => key } },
+        ...pageProviders({}),
         { provide: ContentAdminService, useValue: svc },
         {
           provide: ActivatedRoute,
@@ -212,7 +212,7 @@ describe('ContentPageEditorComponent', () => {
 
     c.saveDraft();
 
-    expect(c.saveError()).toBe('row_version is stale');
+    expect(c.saveError()).toBe('words for the error');
     expect(c.saving()).toBe(false);
   });
 });
@@ -221,6 +221,7 @@ describe('ContentPageListComponent', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
       providers: [
+        ...pageProviders({}),
         {
           provide: ContentAdminService,
           useValue: {

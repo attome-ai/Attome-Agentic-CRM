@@ -1,107 +1,79 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap } from '@angular/router';
-import { SdkService, LangService } from '@attome/base';
+import { apiErrorOf } from '@attome/base';
 import { of, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+import { pageProviders } from '../../testing/page-providers';
 import { Preferences, PreferencesComponent, toggledPreferences } from './preferences.component';
-import { sdkFromApi } from '../../testing/sdk-from-api';
 
-const PREFS: Preferences = {
-  purposes: [
-    {
-      key: 'newsletter',
-      description: 'Monthly newsletter',
-      channels: [
-        { channel: 'email', granted: true },
-        { channel: 'sms', granted: null },
-      ],
-    },
-  ],
-};
+const held = (email: boolean | null, sms: boolean | null = null): Preferences => ({
+  purposes: [{ key: 'newsletter', description: 'Monthly newsletter', channels: [{ channel: 'email', granted: email }, { channel: 'sms', granted: sms }] }],
+});
+const refused = (status: number, error: string) => throwError(() => apiErrorOf(status, { error }, null));
 
-describe('PreferencesComponent', () => {
-  let api: { get: ReturnType<typeof vi.fn>; post: ReturnType<typeof vi.fn> };
-  let lang: { translate: (k: string) => string; current: ReturnType<typeof signal>; isRtl: () => boolean; toggle: ReturnType<typeof vi.fn> };
-
-  function setup(token: string | null) {
-    api = { get: vi.fn(), post: vi.fn() };
-    lang = { translate: (k: string) => k, current: signal('en'), isRtl: () => false, toggle: vi.fn() };
-    TestBed.configureTestingModule({
-      imports: [PreferencesComponent],
-      providers: [
-        { provide: SdkService, useValue: sdkFromApi(api) },
-        { provide: LangService, useValue: lang },
-        {
-          provide: ActivatedRoute,
-          useValue: { snapshot: { queryParamMap: convertToParamMap(token ? { token } : {}) } },
-        },
-      ],
-    });
-  }
-
-  function render() {
+describe('PreferencesComponent (E26-T2)', () => {
+  async function open(token: string | undefined, answers: { get?: () => unknown; post?: () => unknown } = {}) {
+    const get = vi.fn((_path: string, _query?: unknown): unknown => answers.get?.() ?? of(held(true)));
+    const post = vi.fn((_path: string, _body: unknown): unknown => answers.post?.() ?? of(held(false)));
+    TestBed.configureTestingModule({ providers: pageProviders({ get, post }) });
     const fixture = TestBed.createComponent(PreferencesComponent);
-    fixture.detectChanges();
-    const el: HTMLElement = fixture.nativeElement;
-    const q = <T extends HTMLElement = HTMLElement>(id: string) =>
-      el.querySelector<T>(`[data-testid="${id}"]`);
-    return { fixture, el, q };
+    fixture.componentRef.setInput('token', token);
+    await fixture.whenStable();
+    const at = <T extends HTMLElement = HTMLElement>(id: string) => (fixture.nativeElement as HTMLElement).querySelector<T>(`[data-testid="${id}"]`);
+    return { fixture, get, post, at, press: async (id: string) => {
+      at(id)?.click();
+      await fixture.whenStable();
+    } };
   }
-
-  beforeEach(() => TestBed.resetTestingModule());
 
   it('sends only what changed', () => {
-    expect(toggledPreferences(PREFS, { 'newsletter|email': true, 'newsletter|sms': false })).toEqual([]);
-    expect(toggledPreferences(PREFS, { 'newsletter|email': false, 'newsletter|sms': true })).toEqual([
+    expect(toggledPreferences(held(true), { 'newsletter|email': true, 'newsletter|sms': false })).toEqual([]);
+    expect(toggledPreferences(held(true), { 'newsletter|email': false, 'newsletter|sms': true })).toEqual([
       { purpose_key: 'newsletter', channel: 'email', grant: false },
       { purpose_key: 'newsletter', channel: 'sms', grant: true },
     ]);
   });
 
-  it('loads the preferences for the link\'s token and saves a change', () => {
-    setup('tok-1');
-    api.get.mockReturnValue(of(PREFS));
-    const updated: Preferences = {
-      purposes: [{ ...PREFS.purposes[0], channels: [{ channel: 'email', granted: false }, { channel: 'sms', granted: null }] }],
-    };
-    api.post.mockReturnValue(of(updated));
-    const { fixture, q } = render();
-    expect(api.get).toHaveBeenCalledWith('/api/v1/consents/preferences', { token: 'tok-1' });
-    const email = q<HTMLInputElement>('pref-newsletter-email')!;
-    expect(email.checked).toBe(true);
-    expect(q<HTMLButtonElement>('pref-save')!.disabled).toBe(true);
+  it('shows what the link\'s person receives, and saves a change', async () => {
+    const page = await open('tok-1');
+    expect(page.get).toHaveBeenCalledWith('/api/v1/consents/preferences', { token: 'tok-1' });
+    expect(page.at('pref-purpose')?.textContent).toContain('Monthly newsletter');
+    expect(page.at<HTMLInputElement>('pref-newsletter-email')?.checked).toBe(true);
+    expect(page.at<HTMLButtonElement>('pref-save')?.disabled).toBe(true);
 
-    email.checked = false;
-    email.dispatchEvent(new Event('change'));
-    fixture.detectChanges();
-    q('pref-save')!.click();
-    fixture.detectChanges();
-
-    expect(api.post).toHaveBeenCalledWith('/api/v1/consents/preferences', {
-      token: 'tok-1',
-      changes: [{ purpose_key: 'newsletter', channel: 'email', grant: false }],
+    await page.press('pref-newsletter-email');
+    await page.press('pref-save');
+    expect(page.post).toHaveBeenCalledWith('/api/v1/consents/preferences', {
+      token: 'tok-1', changes: [{ purpose_key: 'newsletter', channel: 'email', grant: false }],
     });
-    expect(q('pref-saved')?.textContent).toContain('consentPreferences.saved');
-    expect(q<HTMLInputElement>('pref-newsletter-email')!.checked).toBe(false);
+    expect(page.at('pref-saved')).not.toBeNull();
+    expect(page.at<HTMLInputElement>('pref-newsletter-email')?.checked).toBe(false);
   });
 
-  it('shows a message, not data, for a missing or refused link', () => {
-    setup(null);
-    expect(render().q('pref-invalid')).not.toBeNull();
+  it('stops everything at once', async () => {
+    const page = await open('tok-1', { get: () => of(held(true, true)) });
+    await page.press('pref-none');
+    expect(page.post).toHaveBeenCalledWith('/api/v1/consents/preferences', { token: 'tok-1', changes: [
+      { purpose_key: 'newsletter', channel: 'email', grant: false }, { purpose_key: 'newsletter', channel: 'sms', grant: false },
+    ] });
+    expect(page.at('pref-none')).toBeNull();
+  });
+
+  // regression: a failed save took the choices away, and a refused link was not told from a failure.
+  it('keeps the choice when saving fails, and says so', async () => {
+    const page = await open('tok-1', { post: () => refused(500, 'internal') });
+    await page.press('pref-newsletter-email');
+    await page.press('pref-save');
+    expect(page.at('pref-failed')).not.toBeNull();
+    expect(page.at<HTMLInputElement>('pref-newsletter-email')?.checked).toBe(false);
+    expect(page.at<HTMLButtonElement>('pref-save')?.disabled).toBe(false);
+  });
+
+  it('shows a message, not data, for a missing or refused link', async () => {
+    expect((await open(undefined)).at('pref-invalid')).not.toBeNull();
     TestBed.resetTestingModule();
-    setup('expired');
-    api.get.mockReturnValue(throwError(() => ({ kind: 'not_found' })));
-    const { q } = render();
-    expect(q('pref-invalid')?.textContent).toContain('consentPreferences.invalidLink');
-    expect(q('pref-purpose')).toBeNull();
-  });
-
-  it('switches language from the page', () => {
-    setup('tok-1');
-    api.get.mockReturnValue(of(PREFS));
-    const { q } = render();
-    q('pref-lang')!.click();
-    expect(lang.toggle).toHaveBeenCalled();
+    const page = await open('expired', { get: () => refused(404, 'not_found') });
+    expect(page.at('pref-invalid')).not.toBeNull();
+    expect(page.at('pref-purpose')).toBeNull();
   });
 });

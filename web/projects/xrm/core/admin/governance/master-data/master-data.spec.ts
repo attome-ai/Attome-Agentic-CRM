@@ -1,11 +1,11 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { LangService, UserPreferencesService } from '@attome/base';
+import { LangService } from '@attome/base';
 import { MasterDataService } from '@attome/xrm/core/admin/data';
 import type { MasterProvenance } from '@attome/xrm/core/admin/data';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { pageProviders } from '../../../../testing/page-providers';
 import { ContributionsListComponent } from './contributions-list.component';
 import { GoldenRecordPanelComponent } from './golden-record-panel.component';
 import { goldenRows, shown } from './golden-rows';
@@ -69,10 +69,9 @@ describe('master data components (L1-T9)', () => {
     TestBed.configureTestingModule({
       imports: [GoldenRecordPanelComponent, HeldQueueComponent, XrefSearchComponent, ContributionsListComponent],
       providers: [
-        provideRouter([]),
+        ...pageProviders({}),
         { provide: MasterDataService, useValue: svc },
         { provide: LangService, useValue: lang(rtl) },
-        { provide: UserPreferencesService, useValue: { timezone: () => 'UTC', calendar: () => null, digits: () => null } },
       ],
     });
   }

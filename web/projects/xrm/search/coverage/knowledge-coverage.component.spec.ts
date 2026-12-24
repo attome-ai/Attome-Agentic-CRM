@@ -1,8 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
-import { LangService } from '@attome/base';
+import { pageProviders } from '../../testing/page-providers';
 import { KnowledgeCoverageComponent } from './knowledge-coverage.component';
 import { CollectionCoverage, IndexerStatus, KnowledgeService } from '../services/knowledge.service';
 
@@ -37,9 +36,8 @@ describe('KnowledgeCoverageComponent', () => {
     await TestBed.configureTestingModule({
       imports: [KnowledgeCoverageComponent],
       providers: [
-        provideRouter([]),
+        ...pageProviders({}),
         { provide: KnowledgeService, useValue: knowledge },
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(KnowledgeCoverageComponent);
@@ -86,9 +84,8 @@ describe('KnowledgeCoverageComponent', () => {
     await TestBed.configureTestingModule({
       imports: [KnowledgeCoverageComponent],
       providers: [
-        provideRouter([]),
+        ...pageProviders({}),
         { provide: KnowledgeService, useValue: knowledge },
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(KnowledgeCoverageComponent);

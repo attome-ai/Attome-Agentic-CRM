@@ -195,7 +195,7 @@ pub async fn fire(state: &EngineState, timer: &Timer, today: NaiveDate) -> Resul
             subject: Some(subject.clone()),
             body_html: None,
             body_text: Some(body.clone()),
-            route: Some(format!("/xrm/entity/{DOCUMENT}/{document}")),
+            route: Some(attome_core::links::record(DOCUMENT, document)),
             variables: std::collections::HashMap::new(),
             priority: "normal".to_string(),
             escalate_after_minutes: None,

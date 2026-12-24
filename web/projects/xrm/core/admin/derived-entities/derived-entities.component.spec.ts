@@ -1,123 +1,106 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { LangService, SdkService } from '@attome/base';
-import { of } from 'rxjs';
+import { By } from '@angular/platform-browser';
+import { apiErrorOf } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
+import { ExpressionEditorComponent } from '@attome/xrm/core/admin/expression-editor';
+import { RecordPickerComponent, TypePickerComponent } from '@attome/xrm/core/entity/pickers';
+import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { pageProviders } from '../../../testing/page-providers';
 import { DerivedEntitiesComponent, type DerivedEntityDef } from './derived-entities.component';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
 
 const ITEMS: DerivedEntityDef[] = [
   { name: 'big_open_deal', anchor: 'deal', condition: 'amount > 100000', mode: 'stored' },
   { name: 'vip_account', anchor: 'account', condition: 'tier == "vip"', mode: 'live' },
 ];
-
 const FLOWS = [
   { logicalname: 'welcome_mail', name: 'Welcome mail', is_active: true, published_version: 2 },
   { logicalname: 'draft_flow', name: 'Draft', is_active: true, published_version: null },
 ];
 
-const PREVIEW = { matching: 42, entering: 5, leaving: 2, sample: [{ id: 'd1', name: 'Tower deal' }] };
-
 describe('DerivedEntitiesComponent (A26-T5)', () => {
-  function create() {
+  async function render() {
     const getAllPages = vi.fn((path: string) => of<unknown[]>(path.startsWith('/api/v1/workflow') ? FLOWS : ITEMS));
-    const post = vi.fn((path: string, _body: unknown) =>
-      of(path.endsWith('/preview') ? PREVIEW
-        : path.endsWith('/mass') ? { operation: { id: 'op1', status: 'queued', rows_done: 0 } }
-        : path.endsWith('/start-flow') ? { started: 7 }
-        : { entered: 3, left: 1 }));
+    const get = vi.fn((path: string) => of<unknown>(path.includes('/admin/entities') ? [{ id: 'e1', logicalname: 'deal', name: 'Deal', is_active: true }] : { items: [], total: 0, fields: [] }));
+    const post = vi.fn((path: string, _: unknown) => of<unknown>(
+      path.endsWith('/preview') ? { matching: 42, entering: 5, leaving: 2, sample: [{ id: 'd1', name: 'Tower deal' }] }
+        : path.endsWith('/mass') ? { operation: { id: 'op1', status: 'queued', rows_total: 42, rows_done: 0 } }
+          : path.endsWith('/start-flow') ? { started: 7 } : { entered: 3, left: 1 }));
     const put = vi.fn((_: string, _body: unknown) => of(ITEMS[0]));
-    const del = vi.fn(() => of(undefined));
+    const remove = vi.fn(() => of(undefined));
     TestBed.configureTestingModule({
       imports: [DerivedEntitiesComponent],
-      providers: [
-        { provide: SdkService, useValue: sdkFromApi({ getAllPages, post, put, delete: del }) },
-        {
-          provide: LangService,
-          useValue: { translate: (k: string) => k, current: signal('en'), isRtl: signal(false) },
-        },
-      ],
+      providers: [...pageProviders({ get, getAllPages, post, put, delete: remove }), { provide: DialogService, useValue: { confirm: vi.fn(async () => true) } }],
     });
     const fixture = TestBed.createComponent(DerivedEntitiesComponent);
-    fixture.detectChanges();
-    return { fixture, getAllPages, post, put, del };
+    const settle = async () => { fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges(); };
+    await settle();
+    const root: HTMLElement = fixture.nativeElement;
+    const press = async (selector: string) => { root.querySelector<HTMLElement>(selector)!.click(); await settle(); };
+    const part = <T>(type: new (...args: never[]) => T): T => fixture.debugElement.query(By.directive(type)).componentInstance as T;
+    return { root, press, settle, part, getAllPages, post, put, remove };
   }
 
-  it('lists derived entities from the API', () => {
-    const { fixture, getAllPages } = create();
+  it('lists them by what they are records of, and lets only a stored one continue', async () => {
+    const { root, getAllPages } = await render();
     expect(getAllPages).toHaveBeenCalledWith('/api/v1/admin/derived-entities');
-    const rows = fixture.nativeElement.querySelectorAll('tr[data-derived]');
-    expect(rows.length).toBe(2);
-    expect(rows[0].textContent).toContain('amount > 100000');
-    // Only a stored one can be resumed.
-    expect(rows[0].textContent).toContain('derivedEntitiesPage.resume');
-    expect(rows[1].textContent).not.toContain('derivedEntitiesPage.resume');
+    expect([...root.querySelectorAll('tbody tr')].map(row => [...row.querySelectorAll('td')].slice(0, 3).map(cell => cell.textContent?.trim())))
+      .toEqual([['big_open_deal', 'deal', 'amount > 100000'], ['vip_account', 'account', 'tier == "vip"']]);
+    expect([...root.querySelectorAll('[data-resume]')].map(button => button.getAttribute('data-resume'))).toEqual(['big_open_deal']);
   });
 
-  it('previews a condition with its cost', () => {
-    const { fixture, post } = create();
-    const c = fixture.componentInstance;
-    c.edit(ITEMS[0]);
-    c.set('condition', 'amount > 50000');
-    c.previewDraft();
-    fixture.detectChanges();
-    expect(post).toHaveBeenCalledWith('/api/v1/admin/derived-entities/preview', {
-      name: 'big_open_deal', anchor: 'deal', condition: 'amount > 50000',
-    });
-    const cost = fixture.nativeElement.querySelector('[data-testid="de-cost"]') as HTMLElement;
-    expect(cost.textContent).toContain('derivedEntitiesPage.matching');
-    expect(cost.textContent).toContain('derivedEntitiesPage.costStored');
-    expect(cost.textContent).toContain('Tower deal');
-    // Changing the draft drops a stale preview.
-    c.set('anchor', 'account');
-    expect(c.preview()).toBeNull();
+  it('makes a new one, whose name may be written in words', async () => {
+    const { root, press, part, settle, put, post } = await render();
+    await press('[data-testid="new-derived"]');
+    const name = root.querySelector<HTMLInputElement>('[data-part="name"]')!;
+    name.value = 'Big open deals';
+    name.dispatchEvent(new Event('change'));
+    part(TypePickerComponent).value.set('deal');
+    await settle();
+    part(ExpressionEditorComponent).value.set('amount > 5');
+    await settle();
+    await press('[data-testid="derived-try"]');
+    expect(post).toHaveBeenCalledWith('/api/v1/admin/derived-entities/preview', { name: 'big_open_deals', anchor: 'deal', condition: 'amount > 5' });
+    expect(root.querySelector('[data-testid="derived-preview"]')?.textContent).toContain('Tower deal');
+    // Another condition selects something else.
+    part(ExpressionEditorComponent).value.set('amount > 6');
+    await settle();
+    expect(root.querySelector('[data-testid="derived-preview"]')).toBeNull();
+    await press('[data-testid="derived-save"]');
+    expect(put).toHaveBeenCalledWith('/api/v1/admin/derived-entities/big_open_deals', { anchor: 'deal', condition: 'amount > 6', mode: 'live' });
+    expect(root.querySelector('[role="status"]')?.textContent).toContain('derivedEntitiesPage.saved big_open_deals');
   });
 
-  it('saves, deletes and resumes', () => {
-    const { fixture, put, del, post } = create();
-    const c = fixture.componentInstance;
-    c.edit(ITEMS[1]);
-    c.save();
-    expect(put).toHaveBeenCalledWith('/api/v1/admin/derived-entities/vip_account', {
-      anchor: 'account', condition: 'tier == "vip"', mode: 'live',
-    });
-    c.remove(ITEMS[1]);
-    expect(del).toHaveBeenCalledWith('/api/v1/admin/derived-entities/vip_account');
-    c.resume(ITEMS[0]);
-    expect(post).toHaveBeenCalledWith('/api/v1/admin/derived-entities/big_open_deal/resume', null);
-    expect(c.notice()).toContain('+3');
+  it('gives all its records to a team that is chosen by name', async () => {
+    const { press, part, settle, post, root } = await render();
+    await press('[data-act="big_open_deal"]');
+    part(RecordPickerComponent).chosen.emit({ value: 't1', label: 'Key accounts' });
+    await settle();
+    await press('[data-testid="derived-go"]');
+    expect(post).toHaveBeenCalledWith('/api/v1/derived-entities/big_open_deal/mass', { kind: 'reassign', payload: { team_name: 'Key accounts' }, reason: 'big_open_deal members' });
+    expect(root.querySelector('[role="status"]')?.textContent).toContain('derivedEntitiesPage.started 42 42');
   });
 
-  it('reassigns the members to a team as a mass operation', () => {
-    const { fixture, post } = create();
-    const c = fixture.componentInstance;
-    c.acting.set('big_open_deal');
-    fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('[data-testid="de-act"]')).not.toBeNull();
-    c.reassign(ITEMS[0], ' Key accounts ');
-    expect(post).toHaveBeenCalledWith('/api/v1/derived-entities/big_open_deal/mass', {
-      kind: 'reassign', payload: { team_name: 'Key accounts' }, reason: 'big_open_deal members',
-    });
-    expect(c.acting()).toBeNull();
-    expect(c.notice()).toContain('queued');
+  it('starts a published flow for each of its records', async () => {
+    const { root, press, post } = await render();
+    await press('[data-act="big_open_deal"]');
+    await press('input[value="flow"]');
+    await press('[data-testid="derived-flow"] input, input[data-testid="derived-flow"]');
+    expect([...root.querySelectorAll('[role="option"]')].map(option => option.getAttribute('data-value'))).toEqual(['welcome_mail']);
+    await press('[role="option"][data-value="welcome_mail"]');
+    await press('[data-testid="derived-go"]');
+    expect(post).toHaveBeenCalledWith('/api/v1/admin/derived-entities/big_open_deal/start-flow', { definition: 'welcome_mail' });
   });
 
-  it('starts a published flow on every member', () => {
-    const { fixture, post, getAllPages } = create();
-    const c = fixture.componentInstance;
-    c.openAct('big_open_deal');
-    fixture.detectChanges();
-    expect(getAllPages).toHaveBeenCalledWith('/api/v1/workflow/definitions');
-    // Only published flows are offered.
-    const options = fixture.nativeElement.querySelectorAll('[data-testid="de-flow"] option');
-    expect(options.length).toBe(1);
-    expect(options[0].textContent).toContain('Welcome mail');
-    c.startFlow(ITEMS[0], 'welcome_mail');
-    expect(post).toHaveBeenCalledWith('/api/v1/admin/derived-entities/big_open_deal/start-flow', {
-      definition: 'welcome_mail',
-    });
-    expect(c.acting()).toBeNull();
-    expect(c.notice()).toContain('7');
+  it('continues a paused one, and deletes one only once confirmed', async () => {
+    const { root, press, post, remove } = await render();
+    await press('[data-resume="big_open_deal"]');
+    expect(root.querySelector('[role="status"]')?.textContent).toContain('derivedEntitiesPage.resumed big_open_deal 3 1');
+    await press('[data-delete="vip_account"]');
+    expect(remove).toHaveBeenCalledWith('/api/v1/admin/derived-entities/vip_account');
+    post.mockReturnValue(throwError(() => apiErrorOf(409, { error: 'conflict', message: 'x' }, null)));
+    await press('[data-resume="big_open_deal"]');
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('words for the error');
   });
 });

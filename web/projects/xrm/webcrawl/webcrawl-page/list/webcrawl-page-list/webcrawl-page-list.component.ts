@@ -4,7 +4,8 @@ import {
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
-import { ApiError, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, StatusComponent } from '@attome/base/ui';
 
 import { PageListItem, TargetListItem, WebcrawlAdminService } from '../../../services/webcrawl-admin.service';
 import { WebcrawlSourcePanelComponent } from '../../../webcrawl-source/webcrawl-source-panel.component';
@@ -30,11 +31,12 @@ const RUNNING_STATUSES = ['pending', 'crawling'];
   selector:   'attome-webcrawl-page-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [FormsModule, RouterLink, TranslatePipe, WebcrawlSourcePanelComponent],
-  styleUrls:  ['../../../../styles/admin-page.css', '../../../webcrawl.css', './webcrawl-page-list.component.css'],
+  imports: [FormsModule, MessageComponent, RouterLink, StatusComponent, TranslatePipe, WebcrawlSourcePanelComponent],
+  styleUrl: '../../../webcrawl.css',
   templateUrl: './webcrawl-page-list.component.html',
 })
 export class WebcrawlPageListComponent implements OnInit, OnDestroy {
+  private readonly lang = inject(LangService);
   /** Bound from the `:id` route param (Angular's `withComponentInputBinding`,
    *  matched by name) — absent on the bare `/xrm/admin/webcrawl/website`
    *  link, which auto-selects the most recently crawled target instead. */
@@ -81,7 +83,7 @@ export class WebcrawlPageListComponent implements OnInit, OnDestroy {
         this.activeTargetId.set(initial);
         if (initial) this.refresh(true); else this.loading.set(false);
       },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 
@@ -133,7 +135,7 @@ export class WebcrawlPageListComponent implements OnInit, OnDestroy {
         this.refresh(false);
       },
       error: (e: ApiError) => {
-        this.importError.set(e.message);
+        this.importError.set(this.lang.errorText(e));
         this.importing.set(false);
       },
     });
@@ -179,11 +181,11 @@ export class WebcrawlPageListComponent implements OnInit, OnDestroy {
         if (this.activeTargetId() !== id) return;
         this.loading.set(false);
         if (initial) {
-          this.error.set(e.message);
+          this.error.set(this.lang.errorText(e));
           return;
         }
         this.pollFailures += 1;
-        this.pollError.set(e.message);
+        this.pollError.set(this.lang.errorText(e));
         if (this.pollFailures < MAX_POLL_FAILURES) this.scheduleNextPoll();
       },
     });

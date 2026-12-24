@@ -1086,11 +1086,38 @@ pub async fn is_final_attempt(
     Ok(max_attempts.is_some_and(|max| attempt >= usize::try_from(max).unwrap_or(0)))
 }
 
-/// The variant name of a stored [`JobEnvelope`], read without decoding the
+/// The name of a stored [`JobEnvelope`]'s job, read without decoding the
 /// payload: the dead-letter list needs only the name, and some payloads carry
 /// data (live tokens in an email) that must never be shown.
+///
+/// It is the variant's name; for a [`RegisteredJob`], whose variant is the
+/// same for every registered type, it is the job's own.
 pub fn job_variant_tag(envelope: &serde_json::Value) -> Option<&str> {
-    envelope.get("variant").and_then(serde_json::Value::as_str)
+    let variant = envelope
+        .get("variant")
+        .and_then(serde_json::Value::as_str)?;
+    let registered = envelope
+        .get("payload")
+        .filter(|job| job.get("version").is_some() && job.get("payload").is_some())
+        .and_then(|job| job.get("name"))
+        .and_then(serde_json::Value::as_str);
+    Some(registered.unwrap_or(variant))
+}
+
+/// Why a job failed, out of what the queue keeps
+/// (`{"Err":"FailedError: smtp connection refused"}`).
+pub fn job_failure_text(last_error: &str) -> String {
+    let kept = serde_json::from_str::<serde_json::Value>(last_error).ok();
+    let text = kept
+        .as_ref()
+        .and_then(|kept| kept.get("Err"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or(last_error);
+    ["FailedError: ", "AbortError: "]
+        .iter()
+        .find_map(|kind| text.strip_prefix(kind))
+        .unwrap_or(text)
+        .to_string()
 }
 
 #[cfg(test)]
@@ -1117,6 +1144,30 @@ mod tests {
             "trace_context": null
         });
         assert_eq!(job_variant_tag(&envelope), Some("Sweep"));
+    }
+
+    // regression: every registered job was listed as "Registered".
+    #[test]
+    fn job_variant_tag_names_a_registered_job_by_its_own_name() {
+        let envelope = serde_json::json!({
+            "version": 1,
+            "variant": "Registered",
+            "payload": {"name": "calendar_sync", "version": 1, "payload": {"user": 7}},
+        });
+        assert_eq!(job_variant_tag(&envelope), Some("calendar_sync"));
+        // Another job's own field called `name` is data, not the job's name.
+        let other =
+            serde_json::json!({"version": 1, "variant": "SendEmail", "payload": {"name": "Sara"}});
+        assert_eq!(job_variant_tag(&other), Some("SendEmail"));
+    }
+
+    #[test]
+    fn job_failure_text_drops_what_the_queue_wrapped_around_it() {
+        assert_eq!(
+            job_failure_text("{\"Err\":\"FailedError: smtp connection refused\"}"),
+            "smtp connection refused"
+        );
+        assert_eq!(job_failure_text("no wrapper"), "no wrapper");
     }
 
     #[test]

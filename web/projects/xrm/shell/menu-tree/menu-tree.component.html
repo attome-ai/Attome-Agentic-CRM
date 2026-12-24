@@ -1,0 +1,88 @@
+@switch (menu.state()) {
+  @case ('loading') { <base-message kind="loading" [rows]="6" /> }
+  @case ('error') {
+    <base-message kind="error" [heading]="'shell.menuFailed' | translate" [canRetry]="true" (retry)="menu.load()" />
+  }
+  @default {
+    <ul class="areas" [class.strip]="strip()">
+      @if (menu.inAdministration()) {
+        <li>
+          <a class="area" [routerLink]="link(menu.workUrl())" [attr.title]="strip() ? ('shell.backToWork' | translate) : null"
+             data-testid="menu-back" (click)="picked.emit()">
+            <i class="las la-arrow-left flip-rtl" aria-hidden="true"></i><span class="name">{{ 'shell.backToWork' | translate }}</span>
+          </a>
+        </li>
+        @if (menu.administration(); as start) {
+          <li>
+            <a class="area" [routerLink]="administrationRoute" [class.page]="isPage(start)" [attr.aria-current]="isPage(start) ? 'page' : null"
+               [attr.title]="strip() ? ('shell.overview' | translate) : null" (click)="picked.emit()">
+              <i class="las la-th-large" aria-hidden="true"></i><span class="name">{{ 'shell.overview' | translate }}</span>
+            </a>
+          </li>
+        }
+      }
+      @for (area of areas(); track area.id) {
+        <li>
+          @if (!area.child.length) {
+            @if (area.is_disabled) {
+              <span class="area off" [attr.title]="strip() ? area.name : null"><i [class]="area.icon" aria-hidden="true"></i><span class="name">{{ area.name }}</span></span>
+            } @else {
+              <a class="area" [routerLink]="link(area.route)" [class.page]="isPage(area)" [attr.aria-current]="isPage(area) ? 'page' : null"
+                 [attr.title]="strip() ? area.name : null" (click)="picked.emit()">
+                <i [class]="area.icon" aria-hidden="true"></i><span class="name">{{ area.name }}</span>
+              </a>
+            }
+          } @else {
+            <button type="button" class="area" [class.holds]="holdsPage(area)" [attr.aria-expanded]="!strip() && openArea() === area.id"
+                    [attr.title]="strip() ? area.name : null" (click)="pressArea(area)">
+              <i [class]="area.icon" aria-hidden="true"></i><span class="name">{{ area.name }}</span>
+              <i class="las la-angle-down fold" aria-hidden="true"></i>
+            </button>
+            @if (!strip() && openArea() === area.id) {
+              <ul class="pages">
+                @if (area.route) {
+                  <li>
+                    <a class="leaf" [routerLink]="link(area.route)" [class.page]="isPage(area)" [attr.aria-current]="isPage(area) ? 'page' : null" (click)="picked.emit()">{{ 'shell.overview' | translate }}</a>
+                  </li>
+                }
+                @for (entry of area.child; track entry.id) {
+                  <li>
+                    @if (entry.child.length) {
+                      <button type="button" class="leaf group" [attr.aria-expanded]="isGroupOpen(entry)" (click)="pressGroup(entry)">
+                        <span class="name">{{ entry.name }}</span><i class="las la-angle-down fold" aria-hidden="true"></i>
+                      </button>
+                      @if (isGroupOpen(entry)) {
+                        <ul class="pages deep">
+                          @for (leaf of entry.child; track leaf.id) {
+                            <li>
+                              @if (leaf.is_disabled) { <span class="leaf off">{{ leaf.name }}</span> }
+                              @else { <ng-container [ngTemplateOutlet]="page" [ngTemplateOutletContext]="{ $implicit: leaf }" /> }
+                            </li>
+                          }
+                        </ul>
+                      }
+                    } @else if (entry.is_disabled) {
+                      <span class="leaf off">{{ entry.name }}</span>
+                    } @else {
+                      <ng-container [ngTemplateOutlet]="page" [ngTemplateOutletContext]="{ $implicit: entry }" />
+                    }
+                  </li>
+                }
+              </ul>
+            }
+          }
+        </li>
+      }
+    </ul>
+  }
+}
+
+<ng-template #page let-item>
+  @if (leaves(item.route)) {
+    <a class="leaf" [href]="item.route" target="_blank" rel="noopener noreferrer" (click)="open(item)">
+      <span class="name">{{ item.name }}</span><i class="las la-external-link-alt" aria-hidden="true"></i>
+    </a>
+  } @else {
+    <a class="leaf" [routerLink]="link(item.route)" [class.page]="isPage(item)" [attr.aria-current]="isPage(item) ? 'page' : null" (click)="open(item)">{{ item.name }}</a>
+  }
+</ng-template>

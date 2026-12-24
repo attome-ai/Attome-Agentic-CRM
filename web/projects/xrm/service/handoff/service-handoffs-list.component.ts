@@ -1,69 +1,72 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiError, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
-import { logicalToUrlPath } from '@attome/xrm/core/entity';
+import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { CellDirective, DataColumn, DataTableComponent, PageHeaderComponent, RowActionsDirective } from '@attome/base/ui';
+import { entityFormRoute } from '@attome/xrm/core/entity/data';
+import { RecordNames } from '@attome/xrm/core/shipped-names';
 
-import { ServiceHandoff, ServiceHandoffService, partyIcon } from './service-handoff.service';
+import { ServiceHandoff, ServiceHandoffService, partyEntity } from './service-handoff.service';
 
 /**
- * AI7-T6: my hand-offs (`service/handoffs`) — the tickets handed to me or
- * to a queue of mine and still waiting, each with who handed it off (an
- * agent or a person), the summary, a link to the ticket and Accept.
+ * AI7-T6: my hand-offs (`service/handoffs`): the tickets handed to me or to a
+ * queue of mine and still waiting, each with who handed it over. The summary
+ * leads to the ticket; "Take it" makes it mine.
  */
 @Component({
   selector: 'xrm-service-handoffs-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, RouterLink, TranslatePipe],
+  imports: [CellDirective, DataTableComponent, PageHeaderComponent, RouterLink, RowActionsDirective, TranslatePipe],
   template: `
-    <section class="shl">
-      <h2>{{ 'serviceHandoff.mine' | translate }}</h2>
-      @if (error(); as message) { <p class="shl-error" role="alert">{{ message }}</p> }
-      <ul class="shl-list">
-        @for (h of items(); track h.id) {
-          <li [attr.data-handoff]="h.id">
-            <i [class]="icon(h.from_kind)" aria-hidden="true"></i>
-            <span class="shl-from">{{ (h.from_kind === 'agent' ? 'serviceHandoff.agent' : 'serviceHandoff.person') | translate }}</span>
-            <span class="shl-summary" dir="auto">{{ h.summary }}</span>
-            <small class="shl-muted">{{ h.created_at | localDate }}</small>
-            <a [routerLink]="ticketPath" [queryParams]="{ id: h.ticket_id }">{{ 'serviceHandoff.openTicket' | translate }}</a>
-            <button type="button" (click)="accept(h)" [disabled]="busy()">{{ 'serviceHandoff.accept' | translate }}</button>
-          </li>
-        } @empty {
-          <li class="shl-muted" data-none>{{ 'serviceHandoff.none' | translate }}</li>
-        }
-      </ul>
-    </section>
+    <div class="page-stack">
+      <base-page-header [heading]="'serviceHandoff.mine' | translate" [lead]="'serviceHandoff.lead' | translate" />
+      @if (refused(); as message) {
+        <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+      }
+      @if (taken(); as message) {
+        <p class="notice" data-tone="good" role="status"><i class="las la-check-circle" aria-hidden="true"></i>{{ message }}</p>
+      }
+      <base-data-table [label]="'serviceHandoff.mine' | translate" [columns]="columns()" [rows]="items()" [error]="error()" sort="created_at"
+                       [emptyHeading]="'serviceHandoff.none' | translate" [emptyText]="'serviceHandoff.noneText' | translate" testId="handoffs" (retry)="load()">
+        <ng-template [baseCell]="items()" column="summary" let-h>
+          <span class="cell-body">
+            <a class="cell-link" dir="auto" [routerLink]="ticket" [queryParams]="{ id: h.ticket_id }">{{ h.summary }}</a>
+            <span class="cell-muted" dir="auto">{{ h.reasoning }}</span>
+          </span>
+        </ng-template>
+        <ng-template [baseRowActions]="items()" let-h>
+          <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="accept(h)">{{ 'serviceHandoff.accept' | translate }}</button>
+        </ng-template>
+      </base-data-table>
+    </div>
   `,
-  styles: [`
-    :host { display: block; padding-block: 1rem; padding-inline: 1rem; }
-    .shl { display: flex; flex-direction: column; gap: 0.75rem; max-inline-size: 60rem; }
-    .shl h2 { margin-block: 0; font-size: 1.125rem; }
-    .shl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.375rem; }
-    .shl-list li { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; align-items: center;
-      padding-block: 0.5rem; border-block-end: 1px solid var(--color-border); }
-    .shl-from { font-weight: 600; }
-    .shl-summary { flex: 1 1 16rem; }
-    .shl-list button { margin-inline-start: auto; }
-    .shl-muted { color: var(--color-text-secondary); font-size: 0.8125rem; }
-    .shl-error { color: var(--color-danger); }
-  `],
 })
-export class ServiceHandoffsListComponent implements OnInit {
+export class ServiceHandoffsListComponent {
   private readonly handoffs = inject(ServiceHandoffService);
   private readonly lang = inject(LangService);
+  private readonly names = inject(RecordNames);
 
-  readonly items = signal<ServiceHandoff[]>([]);
-  readonly error = signal<string | null>(null);
+  /** `null` while they are being fetched. */
+  readonly items = signal<ServiceHandoff[] | null>(null);
+  readonly error = signal('');
+  readonly refused = signal('');
+  readonly taken = signal('');
   readonly busy = signal(false);
-  readonly icon = partyIcon;
-  readonly ticketPath = `/${logicalToUrlPath('service_ticket')}/form`;
+  protected readonly ticket = entityFormRoute('service_ticket');
 
-  ngOnInit(): void {
+  protected readonly columns = computed<DataColumn<ServiceHandoff>[]>(() => [
+    { key: 'summary', label: this.lang.translate('serviceHandoff.summary'), note: h => h.reasoning },
+    { key: 'from', label: this.lang.translate('serviceHandoff.from'), value: h => this.names.record(partyEntity(h.from_kind), h.from_ref) },
+    { key: 'to', label: this.lang.translate('serviceHandoff.to'), value: h => this.names.record(partyEntity(h.to_kind), h.to_ref), wideOnly: true },
+    { key: 'created_at', label: this.lang.translate('serviceHandoff.when'), kind: 'ago' },
+  ]);
+
+  constructor() {
     this.load();
   }
 
-  load(): void {
+  protected load(): void {
+    this.error.set('');
     this.handoffs.pending().subscribe({
       next: page => this.items.set(page.items),
       error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
@@ -72,9 +75,15 @@ export class ServiceHandoffsListComponent implements OnInit {
 
   accept(h: ServiceHandoff): void {
     this.busy.set(true);
+    this.refused.set('');
+    this.taken.set('');
     this.handoffs.accept(h).subscribe({
-      next: () => { this.busy.set(false); this.load(); },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
+      next: () => {
+        this.busy.set(false);
+        this.taken.set(this.lang.translate('serviceHandoff.taken', { name: h.summary }));
+        this.load();
+      },
+      error: (e: ApiError) => { this.busy.set(false); this.refused.set(this.lang.errorText(e)); },
     });
   }
 }

@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LangService, UserPreferencesService } from '@attome/base';
+import { pageProviders } from '../../../../testing/page-providers';
 import { RecordHistoryPanelComponent, historyValue } from './record-history-panel.component';
 import { RecordHistoryField, RecordTimelineService } from '../timeline/record-timeline.service';
 
@@ -56,9 +56,8 @@ describe('RecordHistoryPanelComponent', () => {
     TestBed.configureTestingModule({
       imports: [RecordHistoryPanelComponent],
       providers: [
+        ...pageProviders({}),
         { provide: RecordTimelineService, useValue: { history } },
-        { provide: LangService, useValue: { translate: (k: string) => k, intlLocale: () => 'en-US' } },
-        { provide: UserPreferencesService, useValue: { timezone: () => null, calendar: () => null, digits: () => null } },
       ],
     });
   });

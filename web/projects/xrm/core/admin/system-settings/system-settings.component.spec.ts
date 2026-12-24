@@ -1,8 +1,8 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { LangService, SdkService } from '@attome/base';
+import { SdkService } from '@attome/base';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
+import { pageProviders } from '../../../testing/page-providers';
 import { sdkFromApi } from '../../../testing/sdk-from-api';
 import { SystemSettingsComponent } from './system-settings.component';
 import { plainDescription, settingName } from '@attome/xrm/core/admin/data';
@@ -28,8 +28,8 @@ function setUp(lang = 'en') {
   TestBed.configureTestingModule({
     imports: [SystemSettingsComponent],
     providers: [
+      ...pageProviders({}),
       { provide: SdkService, useValue: sdkFromApi({ get: (p: string) => of({ items: p.includes('admin') ? ITEMS : [] }), getAllPages: () => of(ENTITIES), put }) },
-      { provide: LangService, useValue: { translate: (k: string) => k, current: signal(lang), intlLocale: () => lang, errorText: () => 'error' } },
     ],
   });
   const fixture = TestBed.createComponent(SystemSettingsComponent);

@@ -2,28 +2,30 @@ import { Injectable, Type, signal, untracked } from '@angular/core';
 import type { Observable } from 'rxjs';
 
 /**
- * A bulk action offered in the list's selection toolbar, in addition to (or
- * instead of) the stock Delete.
+ * Something the records of one type can do that no other can, offered once
+ * some of them are ticked: turn down leads, archive dashboards.
  *
- * `isVisible`/`isEnabled` are deliberately separate. An action that does not
- * apply to *any* selected row is hidden; one that applies to some but not all
- * is shown *disabled*, so a mixed selection surfaces the ambiguity instead of
- * the toolbar silently guessing which half of the selection the operator
- * meant. Both receive the raw row data of the selected records.
+ * One that fits none of the ticked records is left out; one that fits only
+ * some is there but off, so nobody has to guess which half was meant. Both
+ * questions get the values of the ticked rows.
  */
 export interface SelectionAction {
-  /** Stable identity for `@for` tracking. */
-  key:         string;
-  /** i18n key resolved through `TranslatePipe`. */
-  labelKey:    string;
-  /** Maps to the `btn-*` class; defaults to `secondary`. */
-  style?:      'primary' | 'secondary' | 'danger';
-  /** i18n key for a `confirm()` prompt, interpolated with `{count}`. */
+  key: string;
+  labelKey: string;
+  /** It takes something away: drawn in red, and its question warns. */
+  danger?: boolean;
+  /** Asks first. The text gets `{count}`, `{n}` (the same, written out) and `{choice}`. */
   confirmKey?: string;
+  /** What it says when it worked, with the same values. */
+  doneKey?: string;
+  /** Asks which one: the reason a lead is turned down for. `run` gets its key. */
+  choices?: readonly { key: string; labelKey: string }[];
+  /** The most records it takes at once. */
+  most?: number;
   isVisible?(rows: Record<string, unknown>[]): boolean;
   isEnabled?(rows: Record<string, unknown>[]): boolean;
-  /** Runs against one record. The list fans out over the selection. */
-  run(id: string): Observable<unknown>;
+  /** Does it to one record. It is called where `inject()` works. */
+  run(id: string, choice: string | null): Observable<unknown>;
 }
 
 /**
@@ -40,6 +42,8 @@ export interface EntityRouteOverride {
   listComponent?: Type<unknown>;
   /** Per-column cell renderers for the generic list (see `ListCellRenderers`). */
   cellRenderers?: ListCellRenderers;
+  /** Where "New" leads when a new record starts on a page of its own (`/xrm/admin/workflow/definitions/new`). */
+  newPage?: string;
   formComponent?: Type<unknown>;
   /**
    * The form, imported when a form route first opens it (AA14-T6). A

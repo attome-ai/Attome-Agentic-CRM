@@ -15,7 +15,7 @@
         @for (s of suggestions(); track s.label; let i = $index) {
           <li role="option" [attr.aria-selected]="i === active()" [class.xee-active]="i === active()"
               (mousedown)="$event.preventDefault(); accept(s, code)">
-            <code>{{ s.label }}</code><span class="xee-detail">{{ s.detail }}</span>
+            <code>{{ s.label }}</code><span class="muted">{{ s.detail }}</span>
           </li>
         }
       </ul>
@@ -23,43 +23,35 @@
   </div>
 
   @if (message(); as text) {
-    <p [id]="errorId" class="xee-error" role="alert" data-testid="expression-error">{{ text }}</p>
+    <p [id]="errorId" class="field-error" role="alert" data-testid="expression-error">{{ text }}</p>
   } @else if (answer()?.ok) {
-    <p class="xee-ok">{{ 'expressions.resultType' | translate: { type: answer()?.result_type } }}</p>
+    <p class="hint">{{ 'expressions.resultType' | translate: { type: typeWord(answer()!.result_type) } }}</p>
   }
 
   @if (preview()) {
     <div class="xee-preview">
-      <label class="xee-sample">
-        <span>{{ 'expressions.sampleRecord' | translate }}</span>
-        <input type="text" dir="ltr" [value]="sampleId()" (input)="sampleId.set($any($event.target).value)"
-               [placeholder]="'expressions.sampleRecordHint' | translate" />
-      </label>
-      <button type="button" class="btn btn-secondary" [disabled]="!value().trim() || checking()" (click)="runPreview()">
-        {{ 'expressions.preview' | translate }}
-      </button>
-      @if (previewError()) {
-        <p class="xee-error" role="alert">{{ 'expressions.previewFailed' | translate }}</p>
-      }
-      @if (check(); as c) {
-        <p class="xee-where" data-testid="expression-where">
-          {{ (c.sql_translatable ? 'expressions.runsInDatabase' : 'expressions.runsAfterQuery') | translate }}
-          @if (c.sql_reason) { <span class="xee-detail">({{ c.sql_reason }})</span> }
-        </p>
-        @if (c.trace) {
-          <p>{{ 'expressions.value' | translate }} <code dir="ltr">{{ show(c.value) }}</code></p>
-        }
-        @if (c.trace?.length) {
-          <details class="xee-trace">
-            <summary>{{ 'expressions.explain' | translate }}</summary>
-            <ol>
-              @for (t of c.trace; track $index) {
-                <li><code dir="ltr">{{ t.expr }}</code> → <code dir="ltr">{{ show(t.value) }}</code></li>
-              }
-            </ol>
-          </details>
-        }
-      }
+      <div class="field">
+        <label [for]="sampleField">{{ 'expressions.sampleRecord' | translate }}</label>
+        <xrm-record-picker [entity]="entity()" [inputId]="sampleField" [label]="'expressions.sampleRecord' | translate" [(value)]="sampleId" />
+      </div>
+      <button type="button" class="btn" data-testid="expression-preview" [disabled]="!value().trim() || checking()" (click)="runPreview()">{{ 'expressions.preview' | translate }}</button>
     </div>
+    @if (previewError()) { <p class="field-error" role="alert">{{ 'expressions.previewFailed' | translate }}</p> }
+    @if (check(); as c) {
+      <dl class="facts">
+        @if (c.trace) { <dt>{{ 'expressions.value' | translate }}</dt><dd><code dir="ltr" data-testid="expression-value">{{ show(c.value) }}</code></dd> }
+        <dt>{{ 'expressions.where' | translate }}</dt>
+        <dd data-testid="expression-where">
+          {{ (c.sql_translatable ? 'expressions.runsInDatabase' : 'expressions.runsAfterQuery') | translate }}
+          @if (c.sql_reason) { <span class="muted" dir="ltr">({{ c.sql_reason }})</span> }
+        </dd>
+      </dl>
+      @if (c.trace?.length) {
+        <details>
+          <summary>{{ 'expressions.explain' | translate }}</summary>
+          <ol dir="ltr">@for (t of c.trace; track $index) { <li><code>{{ t.expr }}</code> → <code>{{ show(t.value) }}</code></li> }</ol>
+        </details>
+      }
+    }
   }
 </div>

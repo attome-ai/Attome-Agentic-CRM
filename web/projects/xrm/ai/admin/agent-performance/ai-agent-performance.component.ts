@@ -2,7 +2,8 @@ import { NgComponentOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { ApiError, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, LocalDatePipe, MomentPipe, TranslatePipe } from '@attome/base';
+import { PageHeaderComponent } from '@attome/base/ui';
 import type { ChartCategory, ChartSeries } from '@attome/xrm/dashboard/chart';
 
 import {
@@ -65,18 +66,17 @@ export function trend(days: AgentPerformanceDay[], names: { done: string; resolv
   selector: 'xrm-ai-agent-performance',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, LocalDatePipe, NgComponentOutlet, RouterLink, TranslatePipe],
+  imports: [FormsModule, LocalDatePipe, MomentPipe, NgComponentOutlet, PageHeaderComponent, RouterLink, TranslatePipe],
   template: `
-    <section class="aap">
-      <h2>{{ 'aiPerformance.title' | translate }}</h2>
-      <p class="aap-muted">{{ 'aiPerformance.intro' | translate }}</p>
-      <a class="aap-link" routerLink="/xrm/ai/agents/work-share">{{ 'aiWorkShare.link' | translate }}</a>
+    <section class="page-stack aap">
+      <base-page-header [heading]="'aiPerformance.title' | translate" [lead]="'aiPerformance.intro' | translate" />
+      <a class="btn-link" routerLink="/xrm/ai/agents/work-share">{{ 'aiWorkShare.link' | translate }}</a>
       <form class="aap-range" (ngSubmit)="load()">
         <label>{{ 'aiPerformance.from' | translate }} <input type="date" name="from" [(ngModel)]="from" /></label>
         <label>{{ 'aiPerformance.to' | translate }} <input type="date" name="to" [(ngModel)]="to" /></label>
         <button type="submit">{{ 'aiPerformance.show' | translate }}</button>
       </form>
-      @if (error(); as message) { <p class="aap-error" role="alert">{{ message }}</p> }
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
 
       <div class="aap-scroll" tabindex="0" role="region" [attr.aria-label]="'aiPerformance.title' | translate">
         <table class="aap-table">
@@ -95,8 +95,8 @@ export function trend(days: AgentPerformanceDay[], names: { done: string; resolv
           <tbody>
             @for (a of agents(); track a.agent_id) {
               <tr [attr.data-agent]="a.agent_id" [class.aap-selected]="selected()?.agent_id === a.agent_id">
-                <th scope="row"><button type="button" class="aap-link" (click)="select(a)">{{ a.name || a.agent_id }}</button></th>
-                <td><button type="button" class="aap-link" (click)="select(a)">{{ num(a.tasks_done) }}</button></td>
+                <th scope="row"><button type="button" class="btn-link" (click)="select(a)">{{ a.name || a.agent_id }}</button></th>
+                <td><button type="button" class="btn-link" (click)="select(a)">{{ num(a.tasks_done) }}</button></td>
                 <td>{{ pct(a.resolution_rate) }}</td>
                 <td>{{ pct(a.accuracy) }}</td>
                 <td>{{ pct(a.handoff_rate) }}</td>
@@ -119,15 +119,15 @@ export function trend(days: AgentPerformanceDay[], names: { done: string; resolv
       <p class="aap-muted">{{ 'aiPerformance.estimate' | translate }}</p>
 
       @if (selected(); as agent) {
-        <h3>{{ agent.name || agent.agent_id }}</h3>
+        <h2>{{ agent.name || agent.agent_id }}</h2>
         @if (behaviour(); as b) {
           <section class="aap-behaviour" data-testid="behaviour" [attr.aria-label]="'aiPerformance.behaviour.title' | translate">
-            <h4>{{ 'aiPerformance.behaviour.title' | translate }}</h4>
+            <h3>{{ 'aiPerformance.behaviour.title' | translate }}</h3>
             @if (b.status === 'suspended') {
               <p class="aap-stopped" role="status" data-testid="trip">
                 <strong>{{ 'aiPerformance.behaviour.stopped' | translate }}</strong>
                 @if (b.last_trip; as trip) {
-                  · {{ trip.at | localDate: { dateStyle: 'short', timeStyle: 'short' } }}
+                  · {{ trip.at | moment }}
                   · <span dir="ltr" data-testid="trip-reason">{{ trip.reason }}</span>
                 }
               </p>
@@ -169,10 +169,10 @@ export function trend(days: AgentPerformanceDay[], names: { done: string; resolv
               @for (d of days(); track d.day) {
                 <tr [attr.data-day]="d.day">
                   <th scope="row">{{ d.day | localDate }}</th>
-                  <td><button type="button" class="aap-link" (click)="openRuns(d.day, 'tasks')">{{ num(d.tasks_done) }}</button></td>
-                  <td><button type="button" class="aap-link" (click)="openRuns(d.day, 'handoffs')">{{ num(d.handoffs) }}</button></td>
+                  <td><button type="button" class="btn-link" (click)="openRuns(d.day, 'tasks')">{{ num(d.tasks_done) }}</button></td>
+                  <td><button type="button" class="btn-link" (click)="openRuns(d.day, 'handoffs')">{{ num(d.handoffs) }}</button></td>
                   <td>
-                    <button type="button" class="aap-link" (click)="openRuns(d.day, 'cost')">
+                    <button type="button" class="btn-link" (click)="openRuns(d.day, 'cost')">
                       @if (d.cost_unit !== null) { {{ money(cost(d.cost_micros, d.cost_unit) ?? 0) }} } @else { {{ 'aiPerformance.noPrice' | translate }} }
                     </button>
                   </td>
@@ -186,16 +186,16 @@ export function trend(days: AgentPerformanceDay[], names: { done: string; resolv
       @if (runsFor(); as r) {
         <aside class="aap-runs" role="dialog" [attr.aria-label]="'aiPerformance.runs' | translate">
           <header class="aap-runs-head">
-            <h3>{{ 'aiPerformance.runs' | translate }} · {{ r.day | localDate }}</h3>
+            <h2>{{ 'aiPerformance.runs' | translate }} · {{ r.day | localDate }}</h2>
             <button type="button" (click)="closeRuns()">{{ 'aiPerformance.close' | translate }}</button>
           </header>
           <ul>
             @for (run of runs(); track run.id) {
               <li [attr.data-run]="run.id">
-                <small>{{ run.at | localDate: { dateStyle: 'short', timeStyle: 'short' } }}</small>
+                <small>{{ run.at | moment }}</small>
                 @if (run.source) { <span>{{ 'aiPerformance.source.' + run.source | translate }}</span> }
                 @if (run.regarding_entity) { <code>{{ run.regarding_entity }}</code> }
-                @if (run.input_tokens !== null) { <span>{{ num((run.input_tokens ?? 0) + (run.output_tokens ?? 0)) }} {{ 'aiPerformance.tokens' | translate }}</span> }
+                @if (run.input_tokens !== null) { <span>{{ num(run.input_tokens + (run.output_tokens ?? 0)) }} {{ 'aiPerformance.tokens' | translate }}</span> }
               </li>
             } @empty {
               <li class="aap-muted">{{ 'aiPerformance.noRuns' | translate }}</li>
@@ -211,8 +211,8 @@ export function trend(days: AgentPerformanceDay[], names: { done: string; resolv
   styles: [`
     :host { display: block; padding-block: 1rem; padding-inline: 1rem; }
     .aap { display: flex; flex-direction: column; gap: 0.75rem; max-inline-size: 72rem; }
-    .aap h2 { margin-block: 0; font-size: 1.125rem; }
-    .aap h3 { margin-block: 0.5rem 0; font-size: 1rem; }
+    .aap h2 { margin-block: 0; font-size: var(--text-section); }
+    .aap h3 { margin-block: 0.5rem 0; font-size: var(--text-section); }
     .aap-range { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; }
     .aap-range label { display: flex; flex-direction: column; gap: 0.25rem; }
     .aap-scroll { overflow-x: auto; }
@@ -220,17 +220,16 @@ export function trend(days: AgentPerformanceDay[], names: { done: string; resolv
     .aap-table th, .aap-table td { padding-block: 0.375rem; padding-inline: 0.5rem; text-align: start;
       border-block-end: 1px solid var(--color-border); white-space: nowrap; }
     .aap-selected { background: var(--color-bg-alt); }
-    .aap-link { background: none; border: none; padding: 0; color: var(--color-primary); cursor: pointer; font: inherit; }
-    .aap-runs { border: 1px solid var(--color-border); border-radius: 0.5rem; padding-block: 0.75rem; padding-inline: 0.75rem; }
+    .aap-runs { border: 1px solid var(--color-border); border-radius: var(--radius); padding-block: 0.75rem; padding-inline: 0.75rem; }
     .aap-runs-head { display: flex; align-items: center; gap: 0.75rem; }
     .aap-runs-head h3 { flex: 1 1 auto; margin-block: 0; }
     .aap-runs ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.375rem; }
     .aap-runs li { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; }
-    .aap-muted { color: var(--color-text-secondary); font-size: 0.8125rem; }
+    .aap-muted { color: var(--color-text-secondary); font-size: var(--text-label); }
     .aap-error { color: var(--color-danger); }
-    .aap-behaviour { border: 1px solid var(--color-border); border-radius: 0.5rem; padding-block: 0.75rem;
+    .aap-behaviour { border: 1px solid var(--color-border); border-radius: var(--radius); padding-block: 0.75rem;
       padding-inline: 0.75rem; display: flex; flex-direction: column; gap: 0.5rem; }
-    .aap-behaviour h4 { margin-block: 0; font-size: 0.9375rem; }
+    .aap-behaviour h4 { margin-block: 0; font-size: var(--text-section); }
     .aap-stopped { margin-block: 0; }
   `],
 })
@@ -266,7 +265,7 @@ export class AiAgentPerformanceComponent implements OnInit {
       series: [{
         trackKey: 'writes',
         name: this.lang.translate('aiPerformance.behaviour.writes'),
-        color: m.SLICE_COLORS[0],
+        color: m.chartColor(0),
         points: hours.map(h => ({ trackKey: `writes:${h.hour}`, label: label(h.hour), value: h.writes, key: null })),
       }],
     };
@@ -284,7 +283,7 @@ export class AiAgentPerformanceComponent implements OnInit {
       kind: 'line',
       title: this.lang.translate('aiPerformance.trend'),
       categories: t.categories,
-      series: t.series.map((s, i) => ({ ...s, color: m.SLICE_COLORS[i % m.SLICE_COLORS.length] })),
+      series: t.series.map((s, i) => ({ ...s, color: m.chartColor(i) })),
     };
   });
 

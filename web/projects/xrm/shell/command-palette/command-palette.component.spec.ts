@@ -1,0 +1,133 @@
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
+import { CommandRegistry } from '@attome/base';
+import { DEBOUNCE_MS, SearchService } from '@attome/xrm/search/omni';
+import { Observable, of, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { menuProviders } from '../../testing/menu';
+import { FavouritesService } from '../favourites/favourites.service';
+import { CommandPaletteComponent } from './command-palette.component';
+
+const hit = (entity: string, record_id: string, title: string) => ({ entity_logicalname: entity, record_id, title, score: 1, matched_legs: ['fts'] });
+
+describe('CommandPaletteComponent', () => {
+  beforeEach(() => { localStorage.clear(); vi.useFakeTimers(); });
+  afterEach(() => vi.useRealTimers());
+
+  async function create(answer: () => Observable<unknown> = () => of({ items: [], degraded: [] })) {
+    const search = vi.fn((_text: string, _options?: unknown) => answer());
+    const openKept = vi.fn();
+    TestBed.configureTestingModule({
+      imports: [CommandPaletteComponent],
+      providers: [
+        ...menuProviders(),
+        { provide: SearchService, useValue: { search } },
+        { provide: FavouritesService, useValue: {
+          pinned: signal([{ id: 'p1', kind: 'page', entity: null, ref: '/xrm/feed', label: 'Feed' }]), open: openKept,
+          recent: signal([{ entity: 'account', record_id: 'a1', label: 'Acme', deleted: false }]),
+        } },
+      ],
+    });
+    const registry = TestBed.inject(CommandRegistry);
+    const fixture = TestBed.createComponent(CommandPaletteComponent);
+    TestBed.tick();
+    registry.openPalette();
+    TestBed.tick();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const settle = () => { vi.advanceTimersByTime(DEBOUNCE_MS); TestBed.tick(); fixture.detectChanges(); };
+    return {
+      fixture, el, palette: fixture.componentInstance, registry, search, openKept, settle,
+      type: (text: string) => {
+        const field = el.querySelector<HTMLInputElement>('input')!;
+        field.value = text;
+        field.dispatchEvent(new Event('input'));
+        settle();
+      },
+      press: (key: string) => { el.querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true })); fixture.detectChanges(); },
+      lines: () => [...el.querySelectorAll('.line-name')].map(line => line.textContent),
+      groups: () => fixture.componentInstance.groups().map(group => group.name),
+      go: vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true),
+    };
+  }
+
+  it('starts with what is pinned and what was opened last', async () => {
+    const { lines, press, openKept, registry } = await create();
+    expect(lines()).toEqual(['Feed', 'Acme']);
+    press('Enter');
+    expect(openKept).toHaveBeenCalledWith(expect.objectContaining({ ref: '/xrm/feed' }));
+    expect(registry.palette()).toBeNull();
+  });
+
+  it('finds pages and records in one list, and opens the marked one with Enter', async () => {
+    const { type, lines, groups, press, go, el, search } = await create(() => of({ items: [hit('account', 'a7', 'Accra Trading')], degraded: [] }));
+    type('acc');
+    expect(search.mock.lastCall?.[0]).toBe('acc');
+    expect(groups()).toEqual(['shell.palettePages', 'Accounts']);
+    expect(lines()).toEqual(['Accounts', 'Accra Trading']);
+    press('ArrowDown');
+    expect(el.querySelector('input')?.getAttribute('aria-activedescendant')).toBe('pal-1');
+    press('Enter');
+    expect(go).toHaveBeenCalledWith(['/xrm', 'entity', 'account', 'form'], { queryParams: { id: 'a7' } });
+  });
+
+  it('goes round at either end of the list', async () => {
+    const { press, palette } = await create();
+    press('ArrowUp');
+    expect(palette.marked()).toBe(1);
+    press('ArrowDown');
+    expect(palette.marked()).toBe(0);
+  });
+
+  it('puts the open page\'s own commands first, and lists only commands after ">"', async () => {
+    const { registry, type, lines, search } = await create();
+    const run = vi.fn();
+    registry.register({ id: 'other', labelKey: 'Save everything', run: vi.fn() }, { id: 'save', labelKey: 'Save contact', context: true, run });
+    type('save');
+    expect(lines()).toEqual(['Save contact', 'Save everything']);
+    search.mockClear();
+    type('>');
+    expect(lines()).toEqual(['Save contact', 'Save everything']);
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it('looks for one type only behind its short name', async () => {
+    const { type, lines } = await create(() => of({ items: [hit('contact', 'c1', 'Najd person'), hit('account', 'a1', 'Najd Cooling')], degraded: [] }));
+    type('acc: najd');
+    expect(lines()).toEqual(['Najd Cooling']);
+  });
+
+  it('offers a question to the copilot (B10-T3)', async () => {
+    const { type, press, palette } = await create();
+    const asked = vi.fn();
+    palette.asked.subscribe(asked);
+    type('who owes us the most?');
+    press('Enter');
+    expect(asked).toHaveBeenCalledWith('who owes us the most?');
+  });
+
+  it('puts what this person picks most in front', async () => {
+    const { registry, type, lines, press } = await create();
+    registry.register({ id: 'one', labelKey: 'Clear filter', run: vi.fn() }, { id: 'two', labelKey: 'Clear cache', run: vi.fn() });
+    type('>clear');
+    expect(lines()).toEqual(['Clear filter', 'Clear cache']);
+    press('ArrowDown');
+    press('Enter');
+    registry.openPalette();
+    TestBed.tick();
+    type('>clear');
+    expect(lines()).toEqual(['Clear cache', 'Clear filter']);
+  });
+
+  it('says that the search failed, and tries again', async () => {
+    let answer = () => throwError(() => ({ kind: 'internal' })) as Observable<unknown>;
+    const { type, el, settle, lines } = await create(() => answer());
+    type('zzz');
+    expect(el.textContent).toContain('shell.paletteFailed');
+    answer = () => of({ items: [hit('account', 'a1', 'Zzz Ltd')], degraded: [] });
+    el.querySelector<HTMLElement>('[data-testid="try-again"]')!.click();
+    settle();
+    expect(lines()).toEqual(['Zzz Ltd']);
+  });
+});

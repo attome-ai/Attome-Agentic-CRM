@@ -1,46 +1,47 @@
-import { ChangeDetectionStrategy, Component, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
-import type { ChoiceOptions } from '@attome/xrm';
-import { EntityService } from '@attome/xrm/core/entity/data';
-import type { AvailableTransition } from '@attome/xrm/core/entity/data';
-import {
-  AvailableView, KanbanViewMetadata, QueryService, ViewAdminService,
-} from '@attome/xrm/core/query/data';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { Announcer, ApiError, LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { MenuComponent, MessageComponent } from '@attome/base/ui';
+import type { EntityRecord } from '@attome/xrm';
+import { EntityService, entityFormRoute } from '@attome/xrm/core/entity/data';
+import { CellText, EmptyStateComponent, ListColumn, ListQuery, LiveBarComponent, answerOf, cardParts, isLate } from '@attome/xrm/core/entity/list';
+import { choicesOf } from '@attome/xrm/core/entity/shared';
+import type { KanbanViewMetadata } from '@attome/xrm/core/query/data';
+import { RecordNameComponent } from '@attome/xrm/core/shipped-names';
+import { Subscription } from 'rxjs';
 
-/** One kanban card, positioned by its current `state_field` value. */
-interface KanbanCard {
-  id:     string;
-  state:  string;
-  fields: { label: string; value: string }[];
-  /** D5-T2: days in this state, set only when past the state's limit. */
+/** The most cards one board draws. */
+export const BOARD_CARDS = 500;
+
+/** One card: the record, and what makes it stand out. */
+export interface BoardCard {
+  record: EntityRecord;
+  /** Days without a move, once they are more than the state allows. */
   stalledDays: number | null;
-  /** D5-T2: the flag field's value when positive (e.g. close date pushes). */
+  /** How often its day was put off. */
   flag: number | null;
 }
 
-interface KanbanColumn {
-  value:     string;
-  /** `null` = no WIP limit configured for this state (D-429: advisory only,
-   * never enforced server-side — a column over its limit still accepts a
-   * drop, it just renders the count/limit in a warning style). */
-  wipLimit:  number | null;
-  cards:     KanbanCard[];
-  /** D5-T2: the column's total of `sum_field`, when configured. */
-  total:     number | null;
-  /** D5-T2: the column's total of `weighted_field`, when configured. */
-  weighted:  number | null;
+export interface BoardColumn {
+  value: string;
+  /** How many cards should stand here at most; a column over it still takes one, and says so. */
+  wipLimit: number | null;
+  cards: BoardCard[];
+  /** The cards' amounts together, one sum per currency. */
+  total: string;
+  /** The same, weighted by how likely each is. */
+  weighted: string;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const DAY_MS = 86_400_000;
 
-/** A record value as a number, or `null` when it is not one. */
 function asNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;
-  const n = typeof value === 'number' ? value : Number(value);
-  return Number.isFinite(n) ? n : null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
 }
 
-/** Whole days from `value` (a date) to `now`, or `null`. */
+/** Whole days from `value` (a date) to `now`, or `null`. Pure. */
 export function daysSince(value: unknown, now: number): number | null {
   if (typeof value !== 'string' || !value) return null;
   const at = Date.parse(value);
@@ -48,209 +49,184 @@ export function daysSince(value: unknown, now: number): number | null {
 }
 
 /**
- * `kind = kanban` (D-429/M64): columns = the state field's choice values,
- * card fields = the view's own `table_definition` columns. Drag-and-drop
- * issues `POST /{entity}/{id}/transition` — **this component never decides
- * whether a transition is legal.** The only source of truth for "which
- * states can this card move to" is `GET /{entity}/{id}/transitions`, fetched
- * fresh when a card starts dragging; a column not named in that response is
- * never an offered drop target, and the transition endpoint enforces the
- * move again regardless (the same `check_transition` a raw `PATCH` runs).
+ * The records of a list as cards, in one column per state. A card moves by
+ * dragging it or from its menu. Which states it may go to is the server's
+ * word alone, asked for when a card is picked up, and the server checks the
+ * move again when it happens.
  */
 @Component({
-  selector:   'xrm-kanban-board',
+  selector: 'xrm-kanban-board',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [TranslatePipe],
+  imports: [EmptyStateComponent, LiveBarComponent, MenuComponent, MessageComponent, RecordNameComponent, RouterLink, TranslatePipe],
   templateUrl: './kanban-board.component.html',
-  styleUrl:    './kanban-board.component.css',
+  styleUrl: './kanban-board.component.css',
 })
 export class KanbanBoardComponent {
-  readonly entityName = input.required<string>();
-  /** Which `kind = kanban` view to render — defaults to the entity's first one. */
-  readonly viewId = input<string | null>(null);
+  private readonly entities = inject(EntityService);
+  private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
+  private readonly words = inject(CellText);
+  private readonly announcer = inject(Announcer);
 
-  readonly cardClick = output<string>();
+  readonly query = input.required<ListQuery>();
+  /** Whether a record can be added; each column then offers it. */
+  readonly canAdd = input(false);
+  /** Adds a record that starts with these values. */
+  readonly add = output<Record<string, string>>();
 
-  private readonly querySvc  = inject(QueryService);
-  private readonly viewSvc   = inject(ViewAdminService);
-  private readonly entitySvc = inject(EntityService);
-  private readonly lang      = inject(LangService);
+  protected readonly answer = answerOf(this.query, () => BOARD_CARDS);
+  readonly records = this.answer.records;
+  protected readonly ids = computed(() => (this.records() ?? []).map(record => record.id));
+  protected readonly form = computed(() => entityFormRoute(this.query().entity()));
 
-  readonly loading = signal(false);
-  readonly error   = signal<string | null>(null);
-  readonly columns = signal<KanbanColumn[]>([]);
-  readonly view     = signal<AvailableView | null>(null);
+  private readonly settings = computed(() => (this.query().view()?.view_metadata ?? {}) as Partial<KanbanViewMetadata>);
+  private readonly stateField = computed(() => this.settings().state_field ?? '');
+  private readonly field = computed(() => this.query().schema()?.fields.find(field => field.name === this.stateField()) ?? null);
+  /** A view somebody has not finished: it does not say by what the cards are sorted. */
+  protected readonly unfinished = computed(() => !this.stateField());
 
-  /** The card currently being dragged, and the set of state values it may
-   * legally move to — populated from `listTransitions`, nothing else. */
-  private readonly draggingCardId = signal<string | null>(null);
-  readonly draggingAllowedStates = signal<Set<string> | null>(null);
-  readonly transitionError = signal<string | null>(null);
+  /** Cards that were just moved, until the list is read again. */
+  private readonly moved = linkedSignal<readonly EntityRecord[] | null, ReadonlyMap<string, string>>({ source: this.records, computation: () => new Map() });
 
-  constructor() {
-    effect(() => {
-      this.entityName();
-      this.viewId();
-      untracked(() => this.load());
-    });
-  }
+  protected readonly parts = computed(() =>
+    cardParts(this.query().shown().filter(column => column.name !== this.stateField() && column.face !== 'person'), this.query().offered(), null));
+  protected readonly person = computed(() => this.query().shown().find(column => column.face === 'person') ?? null);
 
-  private load(): void {
-    this.loading.set(true);
-    this.error.set(null);
-    this.columns.set([]);
-    this.view.set(null);
-
-    this.viewSvc.listAvailable(this.entityName()).subscribe({
-      next: views => {
-        const requested = this.viewId();
-        const target = requested
-          ? views.find(v => v.id === requested && v.kind === 'kanban')
-          : views.find(v => v.kind === 'kanban');
-        if (!target) {
-          this.loading.set(false);
-          this.error.set(this.lang.translate('entityViews.kanban.noView'));
-          return;
-        }
-        this.view.set(target);
-        this.loadBoard(target);
-      },
-      error: (e: ApiError) => { this.loading.set(false); this.error.set(e.message); },
-    });
-  }
-
-  private loadBoard(view: AvailableView): void {
-    const meta = view.view_metadata as unknown as KanbanViewMetadata;
-    const stateField = meta.state_field;
-    if (!stateField) {
-      this.loading.set(false);
-      this.error.set(this.lang.translate('entityViews.kanban.noStateField'));
-      return;
+  readonly columns = computed<BoardColumn[]>(() => {
+    const { wip_limits, sum_field, weighted_field, state_entered_field, stalled_after_days, flag_field } = this.settings();
+    const field = this.field();
+    const records = this.records() ?? [];
+    const now = Date.now();
+    const states = new Map<string, EntityRecord[]>((field ? choicesOf(field, this.lang.current()) : []).map(choice => [choice.value, []]));
+    for (const record of records) {
+      const state = this.stateOf(record);
+      states.set(state, [...states.get(state) ?? [], record]);
     }
+    return [...states].map(([value, own]): BoardColumn => ({
+      value,
+      wipLimit: wip_limits?.[value] ?? null,
+      cards: own.map(record => {
+        const allowed = stalled_after_days?.[value] ?? null;
+        const days = state_entered_field ? daysSince(record.data[state_entered_field], now) : null;
+        const flag = flag_field ? asNumber(record.data[flag_field]) : null;
+        return {
+          record,
+          stalledDays: allowed !== null && days !== null && days > allowed ? days : null,
+          flag: flag && flag > 0 ? flag : null,
+        };
+      }),
+      total: sum_field ? this.sum(own, sum_field) : '',
+      weighted: weighted_field ? this.sum(own, weighted_field) : '',
+    }));
+  });
+  /** How many the list has when that is more than a board draws. */
+  protected readonly cut = computed(() => {
+    const total = this.query().total() ?? 0;
+    return total > BOARD_CARDS ? this.format.number(total) : null;
+  });
+  protected readonly most = this.format.number(BOARD_CARDS);
 
-    this.entitySvc.getSchema(this.entityName()).subscribe({
-      next: schema => {
-        const field = schema.fields.find(f => f.name === stateField);
-        const choices = field && field.field_type === 'choice'
-          ? (field.options as ChoiceOptions).choices
-          : [];
+  /** The card that was picked up. */
+  protected readonly lifted = signal<string | null>(null);
+  /** The states it may go to; `null` while the server is asked. */
+  readonly allowed = signal<ReadonlySet<string> | null>(null);
+  /** What the server said against the last move, and the record it is about. */
+  readonly refused = signal<{ text: string; id: string } | null>(null);
+  private asking = new Subscription();
 
-        this.querySvc.execute({
-          view_id: view.id, page: 1, page_size: 500, include_total: true,
-        }).subscribe({
-          next: res => {
-            const wipLimits = meta.wip_limits ?? {};
-            const stalledAfter = meta.stalled_after_days ?? {};
-            const now = Date.now();
-            const byState = new Map<string, KanbanCard[]>();
-            const totals = new Map<string, { total: number; weighted: number }>();
-            for (const value of choices) byState.set(value, []);
-            for (const record of res.data.records) {
-              const state = String(record[stateField] ?? '');
-              const limit = stalledAfter[state] ?? null;
-              const days = meta.state_entered_field
-                ? daysSince(record[meta.state_entered_field], now)
-                : null;
-              const flag = meta.flag_field ? asNumber(record[meta.flag_field]) : null;
-              const card: KanbanCard = {
-                id: String(record['id'] ?? ''),
-                state,
-                fields: res.data.columns
-                  .filter(c => c.is_visible && c.name !== stateField)
-                  .map(c => ({ label: c.display_name, value: this.formatValue(record[c.name]) })),
-                stalledDays: limit !== null && days !== null && days > limit ? days : null,
-                flag: flag !== null && flag > 0 ? flag : null,
-              };
-              const bucket = byState.get(state);
-              if (bucket) { bucket.push(card); } else { byState.set(state, [card]); }
-              const sum = totals.get(state) ?? { total: 0, weighted: 0 };
-              if (meta.sum_field) sum.total += asNumber(record[meta.sum_field]) ?? 0;
-              if (meta.weighted_field) sum.weighted += asNumber(record[meta.weighted_field]) ?? 0;
-              totals.set(state, sum);
-            }
-            this.columns.set(
-              [...byState.entries()].map(([value, cards]) => ({
-                value,
-                wipLimit: wipLimits[value] ?? null,
-                cards,
-                total: meta.sum_field ? totals.get(value)?.total ?? 0 : null,
-                weighted: meta.weighted_field ? totals.get(value)?.weighted ?? 0 : null,
-              })),
-            );
-            this.loading.set(false);
-          },
-          error: (e: ApiError) => { this.loading.set(false); this.error.set(e.message); },
-        });
+  protected says(record: EntityRecord, column: ListColumn | null): string { return column ? this.words.of(record, column) : ''; }
+
+  protected title(record: EntityRecord): string { return this.says(record, this.parts().title) || this.lang.translate('names.unnamed'); }
+
+  protected late(record: EntityRecord, column: ListColumn): boolean { return isLate({ data: { ...record.data, status: this.stateOf(record) } }, column, this.format.today()); }
+
+  /** A state in the reader's words. */
+  protected nameOf(value: string): string {
+    if (!value) return this.lang.translate('recordList.board.none');
+    const column = this.query().offered().find(each => each.name === this.stateField());
+    const field = this.field();
+    const label = field ? choicesOf(field, this.lang.current()).find(choice => choice.value === value)?.label : null;
+    return (column && this.words.of({ id: '', data: { [column.name]: value } } as unknown as EntityRecord, column)) || label || value;
+  }
+
+  protected count(cards: number, limit: number | null): string {
+    return limit === null ? this.format.number(cards) : `${this.format.number(cards)} / ${this.format.number(limit)}`;
+  }
+
+  protected number(value: number): string { return this.format.number(value); }
+
+  isOverWip(column: BoardColumn): boolean { return column.wipLimit !== null && column.cards.length > column.wipLimit; }
+
+  protected addIn(column: BoardColumn): void { this.add.emit({ [this.stateField()]: column.value }); }
+
+  // ── Moving a card ────────────────────────────────────────────────────────
+
+  /** Asks where a card may go, when it is dragged or its menu opens. */
+  lift(record: EntityRecord, event?: DragEvent): void {
+    event?.dataTransfer?.setData('text/plain', record.id);
+    this.refused.set(null);
+    this.lifted.set(record.id);
+    this.allowed.set(null);
+    this.asking.unsubscribe();
+    this.asking = this.entities.listTransitions(this.query().entity(), record.id).subscribe({
+      next: page => this.allowed.set(new Set(page.items.map(item => item.to_state))),
+      // Without an answer the card may go nowhere.
+      error: (error: ApiError) => {
+        this.allowed.set(new Set());
+        this.refuse(error, record.id);
       },
-      error: (e: ApiError) => { this.loading.set(false); this.error.set(e.message); },
     });
   }
 
-  private formatValue(value: unknown): string {
-    if (value === null || value === undefined) return '';
-    if (Array.isArray(value)) return value.join(', ');
-    return String(value);
+  protected drop(): void {
+    this.lifted.set(null);
+    this.allowed.set(null);
   }
 
-  /** A column total in the reader's own number format. */
-  formatTotal(value: number): string {
-    return new Intl.NumberFormat(this.lang.intlLocale(), { maximumFractionDigits: 0 }).format(value);
+  isDropTarget(column: Pick<BoardColumn, 'value'>): boolean { return this.lifted() !== null && !!this.allowed()?.has(column.value); }
+
+  protected over(column: BoardColumn, event: DragEvent): void {
+    if (this.isDropTarget(column)) event.preventDefault();
   }
 
-  isOverWip(col: KanbanColumn): boolean {
-    return col.wipLimit !== null && col.cards.length > col.wipLimit;
-  }
-
-  onCardClick(card: KanbanCard): void { this.cardClick.emit(card.id); }
-
-  // ── Drag and drop — offers only what GET .../transitions returned ────────
-
-  onDragStart(card: KanbanCard, event: DragEvent): void {
-    this.transitionError.set(null);
-    this.draggingCardId.set(card.id);
-    this.draggingAllowedStates.set(null);
-    event.dataTransfer?.setData('text/plain', card.id);
-    this.entitySvc.listTransitions(this.entityName(), card.id).subscribe({
-      next: res => {
-        this.draggingAllowedStates.set(
-          new Set((res.items as AvailableTransition[]).map(t => t.to_state)),
-        );
-      },
-      // A failed transitions lookup means "offer nothing" — never fall back
-      // to assuming every column is a legal target.
-      error: () => this.draggingAllowedStates.set(new Set()),
-    });
-  }
-
-  onDragEnd(): void {
-    this.draggingCardId.set(null);
-    this.draggingAllowedStates.set(null);
-  }
-
-  isDropTarget(col: KanbanColumn): boolean {
-    return this.draggingAllowedStates()?.has(col.value) ?? false;
-  }
-
-  onDragOver(col: KanbanColumn, event: DragEvent): void {
-    if (this.isDropTarget(col)) event.preventDefault();
-  }
-
-  onDrop(col: KanbanColumn, event: DragEvent): void {
+  dropOn(column: BoardColumn, event: Event): void {
     event.preventDefault();
-    const cardId = this.draggingCardId();
-    if (!cardId || !this.isDropTarget(col)) return;
-    this.entitySvc.transition(this.entityName(), cardId, { to_state: col.value }).subscribe({
+    const record = this.records()?.find(each => each.id === this.lifted());
+    if (record && this.isDropTarget(column)) this.move(record, column.value);
+    this.drop();
+  }
+
+  move(record: EntityRecord, state: string): void {
+    const { id } = record;
+    this.refused.set(null);
+    this.moved.update(moved => new Map(moved).set(id, state));
+    this.entities.transition(this.query().entity(), id, { to_state: state }).subscribe({
       next: () => {
-        const view = this.view();
-        if (view) this.loadBoard(view);
+        this.announcer.announce(this.lang.translate('recordList.board.moved', { name: this.title(record), state: this.nameOf(state) }));
+        this.query().again();
       },
-      // The API is the enforcement point (D-429) -- a 422/409 here is a
-      // normal, expected outcome (state moved concurrently, or a guard this
-      // component was never told about), not a client bug.
-      error: (e: ApiError) => this.transitionError.set(e.message),
+      error: (error: ApiError) => {
+        this.moved.update(moved => new Map([...moved].filter(([each]) => each !== id)));
+        this.refuse(error, id);
+      },
     });
   }
 
-  dismissTransitionError(): void { this.transitionError.set(null); }
+  private refuse(error: ApiError, id: string): void { this.refused.set({ text: this.lang.errorText(error), id }); }
+
+  private stateOf(record: EntityRecord): string { return this.moved().get(record.id) ?? String(record.data[this.stateField()] ?? ''); }
+
+  /** Amounts together; those of different currencies stay apart. */
+  private sum(records: readonly EntityRecord[], field: string): string {
+    const isMoney = this.query().schema()?.fields.find(each => each.name === field)?.field_type !== 'number';
+    const sums = new Map<string, number>();
+    for (const { data } of records) {
+      const amount = asNumber(data[field]);
+      if (amount === null) continue;
+      const currency = isMoney ? String(data[`${field}_currency`] ?? data['currency'] ?? '') : '';
+      sums.set(currency, (sums.get(currency) ?? 0) + amount);
+    }
+    return [...sums].map(([currency, amount]) => (isMoney ? this.format.moneyShort(amount, currency || null) : this.format.compact(amount))).join(' + ');
+  }
 }

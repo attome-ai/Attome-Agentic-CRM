@@ -1,39 +1,30 @@
-<div class="account-page">
-  <div class="bg-shape shape-1"></div>
-  <div class="bg-shape shape-2"></div>
+<base-public-page>
+  @if (loading()) {
+    <h1 class="page-title">{{ 'verifyEmail.verifying' | translate }}</h1>
+    <base-message kind="loading" [rows]="2" />
+  } @else if (done()) {
+    <h1 #pageHeading tabindex="-1" class="page-title">{{ 'verifyEmail.doneTitle' | translate }}</h1>
+    <p class="page-lead">{{ 'verifyEmail.doneBody' | translate }}</p>
+    <div class="public-form"><a class="btn-primary" [routerLink]="loginRoute()">{{ 'verifyEmail.signInLink' | translate }}</a></div>
+  } @else if (sent()) {
+    <h1 #pageHeading tabindex="-1" class="page-title">{{ 'verifyEmail.sentTitle' | translate }}</h1>
+    <p class="page-lead">{{ 'verifyEmail.sentBody' | translate }}</p>
+  } @else {
+    <h1 class="page-title">{{ (badLink() ? 'verifyEmail.failedTitle' : 'verifyEmail.errorTitle') | translate }}</h1>
+    <p #pageHeading tabindex="-1" class="page-lead" role="alert" data-testid="verify-error">{{ error() }}</p>
 
-  <div class="login-card">
-
-    <div class="card-header">
-      <a [routerLink]="backRoute()" class="back-link">
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="back-arrow" aria-hidden="true" focusable="false">
-          <path d="M7.828 11H20v2H7.828l5.364 5.364-1.414 1.414L4 12l7.778-7.778 1.414 1.414z"/>
-        </svg>
-        {{ 'verifyEmail.back' | translate }}
-      </a>
-    </div>
-
-    <div class="card-content">
-      @if (loading()) {
-        <div class="loading-state">
-          <div class="spinner"></div>
-          <span>{{ 'verifyEmail.verifying' | translate }}</span>
+    @if (badLink()) {
+      <form class="public-form" (submit)="$event.preventDefault(); sendAgain()">
+        <div class="field">
+          <label for="ve-email">{{ 'verifyEmail.emailLabel' | translate }}</label>
+          <input id="ve-email" type="email" autocomplete="email" dir="ltr" required
+                 [value]="email()" (input)="email.set($any($event.target).value)" />
         </div>
-      } @else if (done()) {
-        <h1 #pageHeading tabindex="-1" class="page-title">{{ 'verifyEmail.doneTitle' | translate }}</h1>
-        <p class="page-subtitle">{{ 'verifyEmail.doneBody' | translate }}</p>
-        <a [routerLink]="loginRoute()" class="submit-btn" style="text-decoration:none; display:block; box-sizing:border-box;">
-          {{ 'verifyEmail.signInLink' | translate }}
-        </a>
-      } @else {
-        <div #pageHeading tabindex="-1" class="error-banner" role="alert">
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
-            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>
-          </svg>
-          <span>{{ error() }}</span>
-        </div>
-      }
-    </div>
-
-  </div>
-</div>
+        <button type="submit" class="btn-primary" [disabled]="sending()">
+          {{ (sending() ? 'verifyEmail.sending' : 'verifyEmail.sendAgain') | translate }}
+        </button>
+      </form>
+    }
+  }
+  <p class="public-note"><a class="btn-link" [routerLink]="backRoute()">{{ 'verifyEmail.back' | translate }}</a></p>
+</base-public-page>

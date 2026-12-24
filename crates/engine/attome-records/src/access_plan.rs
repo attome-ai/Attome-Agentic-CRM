@@ -39,7 +39,7 @@ use attome_audit::initiator::Attribution;
 use attome_audit::{
     AuditCategory, AuditEvent, AuditOperation, AuditRequestContext, AuditSource, AuditUserContext,
 };
-use attome_core::{AttrInfo, EngineState, EntityMetaRegistry, FieldType, quote_ident};
+use attome_core::{AttrInfo, EngineState, EntityMetaRegistry, FieldType, ReaderNames, quote_ident};
 use attome_server::security::{ConditionOperator, GrantCondition};
 use attome_types::{AppError, PageBase, PageWindow, PaginatedResponse};
 use serde::Serialize;
@@ -189,11 +189,38 @@ pub struct PortalFieldView {
 pub struct PortalEntityView {
     pub entity: String,
     pub label: Option<String>,
+    /// The field a record is called by, when the caller may read it.
+    pub primary_name: Option<String>,
     pub can_read: bool,
     pub can_create: bool,
     pub can_update: bool,
     pub can_delete: bool,
+    /// The field a record is called by first, then the type's own order.
     pub fields: Vec<PortalFieldView>,
+}
+
+impl PortalEntityView {
+    /// Puts the reader's own words in place of the given names: the type's,
+    /// its fields' and, beside a choice field's options, its values'.
+    pub fn name_for(&mut self, names: &ReaderNames<'_>) {
+        let entity = &self.entity;
+        self.label = self.label.take().map(|given| names.entity(entity, given));
+        for field in &mut self.fields {
+            let name = &field.name;
+            field.label = field
+                .label
+                .take()
+                .map(|given| names.field(entity, name, given));
+            if let Some(options) = &mut field.options {
+                let words = names.choices(entity, name, options);
+                if !words.is_empty()
+                    && let Some(options) = options.as_object_mut()
+                {
+                    options.insert("option_labels".to_owned(), Value::Object(words));
+                }
+            }
+        }
+    }
 }
 
 /// The portal-safe description of `plan`'s entity (I-18; the web-portal
@@ -208,18 +235,31 @@ pub struct PortalEntityView {
 /// metadata no longer has is left out rather than described from the grant
 /// alone. A file field is never filterable; it is writable when the plan says
 /// so (an upload, D-774: `plan_upload_target`).
+///
+/// The names are the given ones; [`PortalEntityView::name_for`] puts a
+/// reader's own in their place.
 pub fn describe(
     plan: &AccessPlan,
     registry: &EntityMetaRegistry,
     entity_label: Option<String>,
     labels: &BTreeMap<String, String>,
 ) -> PortalEntityView {
-    let attrs: &[AttrInfo] = registry.get(&plan.entity).map_or(&[], |m| &m.attrs);
-    let fields = plan
-        .readable
-        .union(&plan.writable)
-        .filter_map(|name| {
-            let attr = attrs.iter().find(|a| &a.logicalname == name)?;
+    let meta = registry.get(&plan.entity);
+    let primary_name = meta
+        .and_then(|m| m.primary_name_attribute.clone())
+        .filter(|name| plan.readable.contains(name));
+    let mut attrs: Vec<&AttrInfo> = meta
+        .into_iter()
+        .flat_map(|m| &m.attrs)
+        .filter(|a| {
+            plan.readable.contains(&a.logicalname) || plan.writable.contains(&a.logicalname)
+        })
+        .collect();
+    attrs.sort_by_key(|a| primary_name.as_ref() != Some(&a.logicalname));
+    let fields = attrs
+        .into_iter()
+        .map(|attr| {
+            let name = &attr.logicalname;
             let file = attr.is_file_backed();
             let readable = plan.readable.contains(name);
             let lookup_entity = match plan.lookup_scopes.get(name) {
@@ -232,7 +272,7 @@ pub fn describe(
                 }
                 _ => None,
             };
-            Some(PortalFieldView {
+            PortalFieldView {
                 name: name.clone(),
                 label: labels.get(name).cloned(),
                 field_type: attr.presentation_type().as_str().to_owned(),
@@ -245,12 +285,13 @@ pub fn describe(
                 options: (attr.field_type() == FieldType::Choice)
                     .then(|| attr.options.clone())
                     .flatten(),
-            })
+            }
         })
         .collect();
     PortalEntityView {
         entity: plan.entity.clone(),
         label: entity_label,
+        primary_name,
         can_read: plan.can_read,
         can_create: plan.can_create,
         can_update: plan.can_update,
@@ -833,7 +874,8 @@ fn list_sql(
                 if *desc { "DESC" } else { "ASC" }
             )
         }
-        None => "t.id".to_owned(),
+        // Ids grow with time: the newest record comes first.
+        None => "t.id DESC".to_owned(),
     };
     let table = quote_ident(&plan.entity);
 

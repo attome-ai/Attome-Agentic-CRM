@@ -19,13 +19,13 @@ interface AncestorRow {
 /** The fields a record's name is read from, in order. */
 const NAME_FIELDS = ['name', 'title', 'full_name', 'display_name', 'subject'];
 
-/** A record's display name: its first name-like text field, else its id's start. */
+/** A record's display name: its first name-like text field, or an empty text. */
 export function recordLabel(row: AncestorRow): string {
   for (const field of NAME_FIELDS) {
     const value = row.data?.[field];
     if (typeof value === 'string' && value.trim()) return value.trim();
   }
-  return row.id.slice(0, 8);
+  return '';
 }
 
 /**
@@ -40,21 +40,15 @@ export function recordLabel(row: AncestorRow): string {
   imports: [RouterLink, TranslatePipe],
   template: `
     @if (steps().length) {
-      <nav class="ra" [attr.aria-label]="'recordTree.path' | translate" data-ancestors>
+      <nav [attr.aria-label]="'recordTree.path' | translate" data-ancestors>
         @for (step of steps(); track step.id) {
-          <a class="ra-step" [routerLink]="formRoute()" [queryParams]="{ id: step.id }">{{ step.label }}</a>
-          <span class="ra-sep" aria-hidden="true">›</span>
+          <span class="flip-rtl" aria-hidden="true">›</span>
+          <a dir="auto" [routerLink]="formRoute()" [queryParams]="{ id: step.id }">{{ step.label || ('names.unnamed' | translate) }}</a>
         }
       </nav>
     }
   `,
-  styles: [`
-    .ra { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; font-size: 0.8125rem; }
-    .ra-step { color: var(--color-text-secondary); text-decoration: none; }
-    .ra-step:hover { text-decoration: underline; }
-    .ra-sep { color: var(--color-text-secondary); }
-    :host-context([dir="rtl"]) .ra-sep { transform: scaleX(-1); }
-  `],
+  styles: 'nav { display: flex; flex-wrap: wrap; gap: 0 .375rem; padding-inline-start: .375rem; }',
 })
 export class RecordAncestorsComponent {
   private readonly sdk = inject(SdkService);

@@ -1,292 +1,210 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { ApiError, SdkService, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { type ApiError, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
+import { MessageComponent, PageHeaderComponent, PopoverComponent, StatusComponent } from '@attome/base/ui';
+import { type FieldSchema, choiceText } from '@attome/xrm';
+import { humanise } from '@attome/xrm/core/admin/data';
+import { EntityService } from '@attome/xrm/core/entity/data';
+import { TypePickerComponent } from '@attome/xrm/core/entity/pickers';
+import { choicesOf } from '@attome/xrm/core/entity/shared';
+import { EntityNamePipe, EntityNames } from '@attome/xrm/core/shipped-names';
+import { type Observable, from, of, switchMap } from 'rxjs';
 
-import { newId } from '../agent-designer/agent-designer.component';
-import { ModelService, ObjectSummary } from '../model.service';
+import { type DefinitionChoice, DefinitionListComponent } from '../definition-list.component';
+import { DefinitionPage } from '../definition-page';
+import type { ObjectVersion } from '../model.service';
 
-/** A dependency document (`attome_model::kinds::dependency`). */
-export interface DependencyDoc {
-  entity: string;
-  controlling: string;
-  dependent: string;
-  matrix: Record<string, string[]>;
-  default?: string[];
+/** For each choice of the deciding field, the choices of the other one it allows (`attome_model::kinds::dependency`). */
+export type Matrix = Readonly<Record<string, readonly string[]>>;
+
+interface DependencyDoc { entity: string; controlling: string; dependent: string; matrix: Matrix }
+
+/** What the server counts before the draft is used: the records that hold a pair it no longer allows. */
+interface DependencyImpact { count: number }
+
+interface Choice { value: string; label: string }
+
+/** `matrix` with the choices `value` allows; none means no limit, and then it has no row. Pure. */
+export function withAllowed(matrix: Matrix, value: string, allowed: readonly string[]): Matrix {
+  const { [value]: _, ...others } = matrix;
+  return allowed.length ? { ...others, [value]: [...allowed] } : others;
 }
 
-/** What the impact route answers. */
-export interface DependencyImpact {
-  count: number;
-  sample_ids: string[];
+/** The choices of a field, and after them the ones only the matrix still names. Pure. */
+export function withForgotten(choices: readonly Choice[], named: readonly string[], label: (value: string) => string): Choice[] {
+  const known = new Set(choices.map(one => one.value));
+  return [...choices, ...[...new Set(named)].filter(value => !known.has(value)).map(value => ({ value, label: label(value) }))];
 }
 
-interface SchemaField { name: string; field_type: string; options?: { choices?: string[] } | null }
-
-/** Whether `dependent` is allowed for `controlling` in `matrix`. Pure. */
-export function isAllowed(matrix: Record<string, string[]>, controlling: string, dependent: string): boolean {
-  return (matrix[controlling] ?? []).includes(dependent);
-}
-
-/** `matrix` with one cell turned on or off; an emptied row is dropped. Pure. */
-export function toggleCell(
-  matrix: Record<string, string[]>, controlling: string, dependent: string,
-): Record<string, string[]> {
-  const row = matrix[controlling] ?? [];
-  const next = row.includes(dependent) ? row.filter(v => v !== dependent) : [...row, dependent];
-  const out = { ...matrix };
-  if (next.length) out[controlling] = next; else delete out[controlling];
-  return out;
-}
+/** How many allowed choices a row shows before it only counts them. */
+const SHOWN = 12;
 
 /**
- * A6-T4: the dependency editor. Pick an entity and its controlling and
- * dependent choice attributes, then tick which dependent values each
- * controlling value allows, in a grid or as a tree. Before publishing,
- * "Check records" counts the live records the draft would no longer allow.
+ * A6-T4: dependent values, the choices of one field that are allowed for each
+ * choice of another, such as the cities of a region. A row that says nothing
+ * allows everything. Saving first asks the server which records would no
+ * longer fit, and asks before it goes on.
  */
 @Component({
   selector: 'xrm-dependency-editor',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe],
-  template: `
-    <section class="dp">
-      <aside class="dp-list">
-        <h2>{{ 'dependencies.title' | translate }}</h2>
-        <button type="button" class="btn btn-secondary" (click)="startNew()">{{ 'dependencies.new' | translate }}</button>
-        <ul>
-          @for (d of items(); track d.id) {
-            <li><button type="button" class="btn btn-text" [class.dp-on]="d.id === id()" (click)="open(d)">{{ d.name }}</button></li>
-          }
-        </ul>
-      </aside>
-      @if (id()) {
-        <div class="dp-main" data-testid="dependency-editor">
-          <div class="dp-row">
-            <label><span>{{ 'dependencies.name' | translate }}</span>
-              <input dir="ltr" [ngModel]="name()" (ngModelChange)="name.set($event)" [disabled]="!isNew()" /></label>
-            <label><span>{{ 'dependencies.entity' | translate }}</span>
-              <input dir="ltr" [ngModel]="entity()" (ngModelChange)="entity.set($event)" (blur)="loadSchema()" /></label>
-            <label><span>{{ 'dependencies.controlling' | translate }}</span>
-              <select [ngModel]="controlling()" (ngModelChange)="controlling.set($event)">
-                <option value=""></option>
-                @for (f of choiceFields(); track f.name) { <option [value]="f.name">{{ f.name }}</option> }
-              </select></label>
-            <label><span>{{ 'dependencies.dependent' | translate }}</span>
-              <select [ngModel]="dependent()" (ngModelChange)="dependent.set($event)">
-                <option value=""></option>
-                @for (f of choiceFields(); track f.name) { <option [value]="f.name">{{ f.name }}</option> }
-              </select></label>
-          </div>
-          <div class="dp-row" role="tablist">
-            <button type="button" role="tab" class="btn btn-text" [attr.aria-selected]="view() === 'matrix'" (click)="view.set('matrix')">{{ 'dependencies.matrix' | translate }}</button>
-            <button type="button" role="tab" class="btn btn-text" [attr.aria-selected]="view() === 'tree'" (click)="view.set('tree')">{{ 'dependencies.tree' | translate }}</button>
-          </div>
-          @if (view() === 'matrix') {
-            <table class="dp-grid" data-testid="dependency-matrix">
-              <thead>
-                <tr><th scope="col"></th>
-                  @for (dv of dependentValues(); track dv) { <th scope="col">{{ dv }}</th> }
-                </tr>
-              </thead>
-              <tbody>
-                @for (cv of controllingValues(); track cv) {
-                  <tr>
-                    <th scope="row">{{ cv }}</th>
-                    @for (dv of dependentValues(); track dv) {
-                      <td><input type="checkbox" [checked]="allowed(cv, dv)" (change)="toggle(cv, dv)"
-                                 [attr.aria-label]="cv + ' → ' + dv" [attr.data-cell]="cv + ':' + dv" /></td>
-                    }
-                  </tr>
-                }
-              </tbody>
-            </table>
-          } @else {
-            <ul class="dp-tree" data-testid="dependency-tree">
-              @for (cv of controllingValues(); track cv) {
-                <li><strong>{{ cv }}</strong>
-                  <ul>
-                    @for (dv of matrix()[cv] ?? []; track dv) { <li>{{ dv }}</li> }
-                    @if (!(matrix()[cv] ?? []).length) { <li class="dp-muted">{{ 'dependencies.anyValue' | translate }}</li> }
-                  </ul>
-                </li>
-              }
-            </ul>
-          }
-          <div class="dp-actions">
-            <button type="button" class="btn btn-secondary" [disabled]="busy() || !ready()" (click)="save()">{{ 'dependencies.saveDraft' | translate }}</button>
-            <button type="button" class="btn btn-text" [disabled]="busy() || !hash()" (click)="checkImpact()">{{ 'dependencies.checkRecords' | translate }}</button>
-            <button type="button" class="btn btn-primary" [disabled]="busy() || !hash()" (click)="publish()">{{ 'dependencies.publish' | translate }}</button>
-            @if (notice(); as n) { <span role="status">{{ n | translate }}</span> }
-          </div>
-          @if (impact(); as i) {
-            <p class="dp-impact" role="status" data-testid="dependency-impact">
-              {{ 'dependencies.impact' | translate: { count: i.count } }}
-            </p>
-          }
-          @for (issue of issues(); track issue) { <p class="dp-error" role="alert">{{ issue }}</p> }
-        </div>
-      }
-    </section>
-  `,
-  styles: [`
-    .dp { display: flex; gap: 1.5rem; align-items: flex-start; }
-    .dp-list { min-inline-size: 12rem; display: flex; flex-direction: column; gap: 0.5rem; }
-    .dp-list h2 { margin-block: 0; font-size: 1.25rem; }
-    .dp-list ul { list-style: none; margin: 0; padding: 0; }
-    .dp-on { font-weight: 600; }
-    .dp-main { flex: 1; display: flex; flex-direction: column; gap: 0.75rem; overflow-x: auto; }
-    .dp-row { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: end; }
-    .dp-row label { display: grid; gap: 0.25rem; }
-    .dp-grid { border-collapse: collapse; font-size: 0.875rem; }
-    .dp-grid th, .dp-grid td { padding-block: 0.25rem; padding-inline: 0.375rem; text-align: center;
-      border-block-end: 1px solid var(--color-border); }
-    .dp-grid th[scope='row'] { text-align: start; }
-    .dp-tree { margin: 0; padding-inline-start: 1rem; }
-    .dp-muted { color: var(--color-text-secondary); }
-    .dp-actions { display: flex; align-items: center; gap: 0.5rem; }
-    .dp-impact { margin: 0; }
-    .dp-error { color: var(--color-danger); margin: 0; }
-  `],
+  imports: [
+    DefinitionListComponent, EntityNamePipe, MessageComponent, PageHeaderComponent, PopoverComponent, StatusComponent, TranslatePipe, TypePickerComponent,
+  ],
+  templateUrl: './dependency-editor.component.html',
+  styles: '.ticks { display: grid; gap: .5rem; max-block-size: 16rem; overflow-y: auto; }',
 })
-export class DependencyEditorComponent implements OnInit {
-  private readonly model = inject(ModelService);
+export class DependencyEditorComponent extends DefinitionPage {
   private readonly sdk = inject(SdkService);
+  private readonly entities = inject(EntityService);
+  private readonly names = inject(EntityNames);
+  private readonly dialog = inject(DialogService);
+  protected readonly format = inject(LocalFormat);
+  protected readonly shown = SHOWN;
 
-  readonly items = signal<ObjectSummary[]>([]);
-  readonly id = signal<string | null>(null);
-  readonly isNew = signal(false);
-  readonly name = signal('');
   readonly entity = signal('');
   readonly controlling = signal('');
   readonly dependent = signal('');
-  readonly matrix = signal<Record<string, string[]>>({});
-  readonly fields = signal<SchemaField[]>([]);
-  readonly view = signal<'matrix' | 'tree'>('matrix');
-  readonly hash = signal('');
-  readonly busy = signal(false);
-  readonly notice = signal<string | null>(null);
-  readonly issues = signal<string[]>([]);
-  readonly impact = signal<DependencyImpact | null>(null);
+  readonly matrix = signal<Matrix>({});
+  /** The record type's choice fields. */
+  readonly fields = signal<readonly FieldSchema[]>([]);
+  readonly loadingFields = signal(false);
+  readonly tooFew = signal(false);
+  readonly words = signal('');
+  /** The name follows the two fields until somebody writes one. */
+  private named = false;
 
-  readonly choiceFields = computed(() => this.fields().filter(f => f.field_type === 'choice'));
-  private choicesOf(name: string): string[] {
-    return this.fields().find(f => f.name === name)?.options?.choices ?? [];
-  }
-  readonly controllingValues = computed(() => {
-    const listed = this.choicesOf(this.controlling());
-    const extra = Object.keys(this.matrix()).filter(k => !listed.includes(k));
-    return [...listed, ...extra];
+  readonly choices = computed<DefinitionChoice[]>(() => (this.all() ?? []).map(one => ({
+    id: one.id, name: this.nameOf(one.name), note: one.published === false ? this.lang.translate('optionSets.draft') : one.entity ? this.names.label(one.entity) : '',
+  })));
+  readonly decides = computed(() => withForgotten(this.choicesOf(this.controlling()), Object.keys(this.matrix()), this.word));
+  readonly follows = computed(() => withForgotten(this.choicesOf(this.dependent()), Object.values(this.matrix()).flat(), this.word));
+  readonly rows = computed(() => {
+    if (!this.controlling() || !this.dependent()) return [];
+    const matrix = this.matrix();
+    const follows = this.follows();
+    return this.decides().map(one => ({ ...one, allowed: follows.filter(choice => matrix[one.value]?.includes(choice.value)) }));
   });
-  readonly dependentValues = computed(() => this.choicesOf(this.dependent()));
-  readonly ready = computed(() =>
-    !!this.entity() && !!this.controlling() && !!this.dependent() && Object.keys(this.matrix()).length > 0);
+  readonly found = computed(() => {
+    const words = this.words().trim().toLowerCase();
+    return this.follows().filter(one => !words || one.label.toLowerCase().includes(words));
+  });
 
-  ngOnInit(): void {
-    this.loadList();
+  protected readonly kind = 'dependency';
+
+  private readonly word = (value: string): string => choiceText(value, null, this.lang.current());
+
+  protected nameOf(name: string): string { return humanise(name); }
+  protected fieldName(name: string): string { return this.fields().find(field => field.name === name)?.display_name || humanise(name); }
+  protected allowed(value: string, other: string): boolean { return this.matrix()[value]?.includes(other) ?? false; }
+
+  private choicesOf(name: string): Choice[] {
+    const field = this.fields().find(one => one.name === name);
+    return field ? choicesOf(field, this.lang.current()) : [];
   }
 
-  private loadList(): void {
-    this.model.objects('dependency', 1).subscribe({
-      next: page => this.items.set(page.items),
-      error: () => this.items.set([]),
-    });
+  protected written(): string { return JSON.stringify([this.entity(), this.controlling(), this.dependent(), this.matrix()]); }
+
+  protected show(object: ObjectVersion | null): void {
+    const doc = (object?.doc ?? {}) as Partial<DependencyDoc>;
+    this.named = !!object;
+    this.controlling.set(doc.controlling ?? '');
+    this.dependent.set(doc.dependent ?? '');
+    this.matrix.set(doc.matrix ?? {});
+    this.entity.set(doc.entity ?? '');
+    this.readFields();
   }
 
-  startNew(): void {
-    this.id.set(newId());
-    this.isNew.set(true);
-    this.name.set('');
-    this.entity.set('');
+  pickType(entity: string): void {
+    this.entity.set(entity);
     this.controlling.set('');
     this.dependent.set('');
     this.matrix.set({});
+    this.suggest();
+    this.readFields();
+  }
+
+  private readFields(): void {
+    const entity = this.entity();
     this.fields.set([]);
-    this.hash.set('');
-    this.issues.set([]);
-    this.notice.set(null);
-    this.impact.set(null);
-  }
-
-  open(item: ObjectSummary): void {
-    this.model.object('dependency', item.id).subscribe({
-      next: object => {
-        const doc = (object.doc ?? {}) as Partial<DependencyDoc>;
-        this.id.set(object.id);
-        this.isNew.set(false);
-        this.name.set(object.name);
-        this.entity.set(doc.entity ?? '');
-        this.controlling.set(doc.controlling ?? '');
-        this.dependent.set(doc.dependent ?? '');
-        this.matrix.set(doc.matrix ?? {});
-        this.hash.set(object.content_hash);
-        this.issues.set([]);
-        this.notice.set(null);
-        this.impact.set(null);
-        this.loadSchema();
-      },
-      error: (e: ApiError) => this.issues.set([e.message]),
-    });
-  }
-
-  loadSchema(): void {
-    const entity = this.entity().trim();
+    this.tooFew.set(false);
+    this.loadingFields.set(!!entity);
     if (!entity) return;
-    this.sdk.get<{ fields: SchemaField[] }>(`/api/v1/schema/${encodeURIComponent(entity)}`).subscribe({
-      next: schema => this.fields.set(schema.fields ?? []),
-      error: (e: ApiError) => { this.fields.set([]); this.issues.set([e.message]); },
+    this.entities.getSchema(entity).subscribe({
+      next: schema => {
+        if (this.entity() !== entity) return;
+        const fields = schema.fields.filter(field => field.field_type === 'choice');
+        this.fields.set(fields);
+        this.tooFew.set(fields.length < 2);
+        this.loadingFields.set(false);
+      },
+      error: (e: ApiError) => {
+        if (this.entity() !== entity) return;
+        this.loadingFields.set(false);
+        this.problem.set(this.lang.errorText(e));
+      },
     });
   }
 
-  allowed(controlling: string, dependent: string): boolean {
-    return isAllowed(this.matrix(), controlling, dependent);
+  pickControlling(name: string): void {
+    this.controlling.set(name);
+    this.matrix.set({});
+    this.suggest();
   }
 
-  toggle(controlling: string, dependent: string): void {
-    this.matrix.update(m => toggleCell(m, controlling, dependent));
-    this.impact.set(null);
+  pickDependent(name: string): void {
+    this.dependent.set(name);
+    this.matrix.set({});
+    this.suggest();
+  }
+
+  private suggest(): void {
+    if (!this.named) this.name.set(this.controlling() && this.dependent() ? `${this.dependent()}_by_${this.controlling()}` : '');
+  }
+
+  rename(name: string): void {
+    this.named = true;
+    this.name.set(name);
+  }
+
+  toggle(value: string, other: string): void {
+    this.done.set(false);
+    this.matrix.update(matrix => {
+      const now = matrix[value] ?? [];
+      return withAllowed(matrix, value, now.includes(other) ? now.filter(one => one !== other) : [...now, other]);
+    });
+  }
+
+  /** Ticks every choice the search shows, or takes the limit away. */
+  tick(value: string, on: boolean): void {
+    this.done.set(false);
+    this.matrix.update(matrix => withAllowed(matrix, value, on ? [...new Set([...(matrix[value] ?? []), ...this.found().map(one => one.value)])] : []));
   }
 
   save(): void {
-    const id = this.id();
-    if (!id || !this.ready()) return;
-    this.busy.set(true);
-    const commands = [
-      { op: 'set' as const, path: '/entity', value: this.entity().trim() },
-      { op: 'set' as const, path: '/controlling', value: this.controlling() },
-      { op: 'set' as const, path: '/dependent', value: this.dependent() },
-      { op: 'set' as const, path: '/matrix', value: this.matrix() },
-    ];
-    this.model.saveDraft('dependency', id, this.isNew() ? '' : this.hash(), this.isNew() ? this.name().trim() : null, commands)
-      .subscribe({
-        next: saved => {
-          this.busy.set(false);
-          this.isNew.set(false);
-          this.hash.set(saved.content_hash);
-          this.issues.set(saved.issues.map(i => `${i.path}: ${i.message}`));
-          this.notice.set('dependencies.saved');
-          this.loadList();
-        },
-        error: (e: ApiError) => { this.busy.set(false); this.issues.set([e.message]); },
-      });
+    if (!Object.keys(this.matrix()).length) {
+      this.refuse('dependencies.needRow');
+      return;
+    }
+    this.put([
+      { op: 'set', path: '/entity', value: this.entity() },
+      { op: 'set', path: '/controlling', value: this.controlling() },
+      { op: 'set', path: '/dependent', value: this.dependent() },
+      { op: 'set', path: '/matrix', value: this.matrix() },
+    ]);
   }
 
-  checkImpact(): void {
-    const id = this.id();
-    if (!id) return;
-    this.sdk.get<DependencyImpact>(`/api/v1/admin/model/dependency/${encodeURIComponent(id)}/impact`).subscribe({
-      next: impact => this.impact.set(impact),
-      error: (e: ApiError) => this.issues.set([e.message]),
-    });
-  }
-
-  publish(): void {
-    const id = this.id();
-    if (!id) return;
-    this.busy.set(true);
-    this.model.publish('dependency', id).subscribe({
-      next: () => { this.busy.set(false); this.notice.set('dependencies.published'); },
-      error: (e: ApiError) => { this.busy.set(false); this.issues.set([e.message]); },
-    });
+  /** Records that hold a pair the draft no longer allows keep it, but nobody can save them again as they are. */
+  protected override mayUse(id: string): Observable<boolean> {
+    return this.sdk.get<DependencyImpact>(`/api/v1/admin/model/dependency/${encodeURIComponent(id)}/impact`).pipe(
+      switchMap(({ count }) => count === 0 ? of(true) : from(this.dialog.confirm({
+        title: this.lang.translate('dependencies.askTitle'),
+        message: this.lang.translate('dependencies.askText', { count, n: this.format.number(count) }),
+        confirmText: this.lang.translate('dependencies.askYes'),
+        cancelText: this.lang.translate('dependencies.askNo'),
+        variant: 'warning',
+      }))),
+    );
   }
 }

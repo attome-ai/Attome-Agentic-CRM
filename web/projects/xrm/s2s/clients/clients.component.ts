@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { ApiError, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { ApiError, DayPipe, LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
 
 import {
   ClientListItem, CreateClientBody, S2S_ENVIRONMENTS, S2sAdminService, S2sEnvironment,
@@ -32,8 +33,8 @@ export function expiryInstant(day: string): string | undefined {
   selector:   'attome-s2s-clients',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [FormsModule, RouterLink, LocalDatePipe, TranslatePipe],
-  styleUrls:  ['../../styles/admin-page.css', './clients.component.css'],
+  imports: [DayPipe, FormsModule, MessageComponent, MomentPipe, PageHeaderComponent, RouterLink, StatusComponent, TranslatePipe],
+  styleUrl: './clients.component.css',
   templateUrl: './clients.component.html',
 })
 export class S2sClientListComponent implements OnInit {
@@ -76,7 +77,7 @@ export class S2sClientListComponent implements OnInit {
 
   setStatus(s: string): void { this.statusFilter.set(s); this.load(); }
 
-  private load(): void {
+  load(): void {
     this.loading.set(true);
     this.svc.listClients(this.statusFilter() || undefined).subscribe({
       next:  cs => { this.clients.set(cs); this.loading.set(false); },

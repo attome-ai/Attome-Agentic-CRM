@@ -386,6 +386,41 @@ async fn timesheet_decisions_need_approve_and_a_different_user() {
     assert_eq!(status, StatusCode::CONFLICT);
 }
 
+// regression: a week that was sent back could not be handed in again (409).
+#[tokio::test]
+async fn a_rejected_timesheet_is_handed_in_again_by_its_owner() {
+    let system = skip_if_no_db!(test_system().await);
+    let c = cast(&system).await;
+    let app = full_app(system);
+    let (status, ts) = call(
+        &app,
+        "POST",
+        "/api/v1/project_timesheet",
+        &c.admin,
+        Some(json!({ "user_id": c.owner_id, "week_start_date": "2026-09-27T00:00:00Z" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{ts:?}");
+    let id = ts["id"].as_str().unwrap().to_owned();
+
+    let steps = [
+        ("submit", &c.owner, "submitted"),
+        ("reject", &c.approver, "rejected"),
+        ("submit", &c.owner, "submitted"),
+    ];
+    for (action, who, expected) in steps {
+        let path = format!("/api/v1/project/timesheet/{id}/{action}");
+        let (status, body) = call(&app, "POST", &path, who, None).await;
+        assert_eq!(status, StatusCode::OK, "{action}: {body:?}");
+        assert_eq!(body["status"], expected);
+    }
+
+    // negative: what waits for a decision is not handed in twice.
+    let path = format!("/api/v1/project/timesheet/{id}/submit");
+    let (status, _) = call(&app, "POST", &path, &c.owner, None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}
+
 #[tokio::test]
 async fn change_request_decisions_need_approve_and_a_different_user() {
     let system = skip_if_no_db!(test_system().await);

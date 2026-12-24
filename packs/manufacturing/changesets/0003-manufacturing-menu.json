@@ -1,0 +1,128 @@
+{
+  "author": "packs",
+  "checksum": "sha256:48d11485e6002adc06754be3c9869900bf6791f13b5668e37b512f068d14ac37",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: names read like the rest of the menu.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-9c60-786b-9f69-7148164e39a4",
+  "layer": "product",
+  "name": "manufacturing-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 1,
+          "entity": null,
+          "icon": "las la-handshake",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Manufacturing",
+            "Sales agreements"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/mfg_sales_agreement/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Manufacturing/Sales agreements"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 5,
+          "entity": null,
+          "icon": "las la-exclamation-circle",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Manufacturing",
+            "Quality complaints"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/mfg_quality_complaint/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Manufacturing/Quality complaints"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 6,
+          "entity": null,
+          "icon": "las la-certificate",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Manufacturing",
+            "Compliance documents"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/mfg_compliance_document/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "path": "Manufacturing/Compliance documents"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 4,
+      "target": {
+        "path": "Manufacturing/Sales Agreements"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 5,
+      "target": {
+        "path": "Manufacturing/Quality Complaints"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 6,
+      "target": {
+        "path": "Manufacturing/Compliance Documents"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "manufacturing",
+  "seq": 3,
+  "title": "Pack: its pages in the new menu"
+}

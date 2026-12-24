@@ -2,9 +2,10 @@ import {
   ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, input, signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { DatePipe, JsonPipe } from '@angular/common';
+import { JsonPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, StatusComponent } from '@attome/base/ui';
 import {
   GraphCanvasComponent, ON_ERROR_PORT, edgeKey, type GraphDoc, type GraphNodeMark,
 } from '@attome/xrm/canvas';
@@ -84,21 +85,21 @@ export function runDuration(run: Pick<NodeRunSummary, 'started_at' | 'completed_
   selector: 'attome-workflow-run-view',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, GraphCanvasComponent, JsonPipe, RouterLink, TranslatePipe],
+  imports: [GraphCanvasComponent, JsonPipe, MessageComponent, MomentPipe, RouterLink, StatusComponent, TranslatePipe],
   template: `
     <section class="rv">
       <header class="rv-head">
         <h2>{{ 'workflowDesigner.run.title' | translate }}</h2>
         @if (instance(); as i) {
-          <span class="rv-badge" data-testid="rv-status">{{ statusNote(i.status) }}</span>
+          <base-status [state]="i.status" [label]="statusNote(i.status)" data-testid="rv-status" />
           @if (watching()) { <span class="rv-muted" data-testid="rv-watching" role="status">{{ 'workflowDesigner.run.watching' | translate }}</span> }
-          <a class="rv-back" [routerLink]="['/xrm/workflow/instances', i.id]">{{ 'workflowDesigner.run.details' | translate }}</a>
+          <a class="rv-back" [routerLink]="['/xrm/admin/workflow/instances', i.id]">{{ 'workflowDesigner.run.details' | translate }}</a>
         }
       </header>
       @if (loading()) {
-        <p class="rv-muted">{{ 'workflowDesigner.loading' | translate }}</p>
+        <base-message kind="loading" />
       } @else if (error(); as e) {
-        <p class="rv-error" role="alert" data-testid="rv-error">{{ e }}</p>
+        <base-message kind="error" [text]="e" (retry)="read(true)" data-testid="rv-error" />
       } @else {
         <div class="rv-replay" role="group" [attr.aria-label]="'workflowDesigner.run.replay' | translate">
           <button type="button" data-testid="rv-back" [disabled]="!canBack()" (click)="back()">{{ 'workflowDesigner.run.back' | translate }}</button>
@@ -118,11 +119,11 @@ export function runDuration(run: Pick<NodeRunSummary, 'started_at' | 'completed_
               @for (r of selectedRuns(); track $index) {
                 <div class="rv-run" data-testid="rv-run">
                   <p>
-                    <strong data-testid="rv-run-status">{{ statusNote(r.status) }}</strong>
+                    <base-status [state]="r.status" [label]="statusNote(r.status)" data-testid="rv-run-status" />
                     @if (r.round) { <span> · {{ 'workflowDesigner.run.round' | translate: { n: r.round } }}</span> }
                     @if (r.attempt_count > 1) { <span> · {{ 'workflowDesigner.run.attempts' | translate: { n: r.attempt_count } }}</span> }
                   </p>
-                  @if (r.started_at) { <p class="rv-muted">{{ r.started_at | date: 'medium' : undefined : locale() }}</p> }
+                  @if (r.started_at) { <p class="rv-muted">{{ r.started_at | moment }}</p> }
                   @if (took(r) !== null) { <p class="rv-muted" data-testid="rv-took">{{ 'workflowDesigner.run.took' | translate: { ms: took(r) } }}</p> }
                   @if (r.last_error) { <p class="rv-error" dir="auto" data-testid="rv-node-error">{{ r.last_error }}</p> }
                   @if (r.payload_ref) {
@@ -148,22 +149,22 @@ export function runDuration(run: Pick<NodeRunSummary, 'started_at' | 'completed_
   styles: [`
     .rv { display: grid; gap: .75rem; padding: 1rem; }
     .rv-head { display: flex; align-items: baseline; gap: .75rem; flex-wrap: wrap; }
-    .rv-head h2 { margin: 0; font-size: 1.25rem; }
+    .rv-head h2 { margin: 0; font-size: var(--text-figure); }
     .rv-back { margin-inline-start: auto; }
-    .rv-badge { font-size: .75rem; padding-inline: .5rem; border-radius: 999px; background: var(--color-bg-alt, #eef2f7); }
-    .rv-replay { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; font-size: .8125rem; }
+    .rv-badge { font-size: var(--text-note); padding-inline: .5rem; border-radius: var(--radius-round); background: var(--color-bg-alt); }
+    .rv-replay { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; font-size: var(--text-label); }
     .rv-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); gap: .75rem; align-items: start; }
     @media (max-width: 64rem) { .rv-body { grid-template-columns: minmax(0, 1fr); } }
-    .rv-inspect { border: 1px solid var(--color-border, #ddd); border-radius: 8px; padding: .75rem; display: grid; gap: .5rem; font-size: .8125rem; }
-    .rv-inspect h3 { margin: 0; font-size: 1rem; }
-    .rv-inspect h4 { margin: .25rem 0 0; font-size: .75rem; }
+    .rv-inspect { border: 1px solid var(--color-border); border-radius: var(--radius); padding: .75rem; display: grid; gap: .5rem; font-size: var(--text-label); }
+    .rv-inspect h3 { margin: 0; font-size: var(--text-section); }
+    .rv-inspect h4 { margin: .25rem 0 0; font-size: var(--text-note); }
     .rv-inspect p { margin: 0; }
-    .rv-inspect pre { margin: 0; padding: .375rem; overflow: auto; max-block-size: 16rem; font-size: .7rem; text-align: start;
-                      background: var(--color-bg-alt, #f5f7fa); border-radius: 6px; }
-    .rv-run { display: grid; gap: .25rem; border-block-start: 1px solid var(--color-border, #eee); padding-block-start: .5rem; }
-    .rv-id { font-family: ui-monospace, monospace; font-size: .75rem; font-weight: 400; color: var(--color-text-secondary, #777); }
-    .rv-muted { color: var(--color-text-secondary, #666); margin: 0; font-size: .8125rem; }
-    .rv-error { color: var(--color-danger, #c53030); margin: 0; }
+    .rv-inspect pre { margin: 0; padding: .375rem; overflow: auto; max-block-size: 16rem; font-size: var(--text-note); text-align: start;
+                      background: var(--color-bg-alt); border-radius: var(--radius); }
+    .rv-run { display: grid; gap: .25rem; border-block-start: 1px solid var(--color-border); padding-block-start: .5rem; }
+    .rv-id { font-family: ui-monospace, monospace; font-size: var(--text-note); font-weight: 400; color: var(--color-text-secondary); }
+    .rv-muted { color: var(--color-text-secondary); margin: 0; font-size: var(--text-label); }
+    .rv-error { color: var(--color-danger); margin: 0; }
   `],
 })
 export class WorkflowRunViewComponent implements OnInit {
@@ -205,7 +206,7 @@ export class WorkflowRunViewComponent implements OnInit {
     this.timer = setTimeout(() => this.read(false), WATCH_MS);
   }
 
-  private read(first: boolean): void {
+  read(first: boolean): void {
     // Tied to the page: an answer after it closes starts no further read.
     this.svc.getInstance(this.id()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: i => {
@@ -215,7 +216,7 @@ export class WorkflowRunViewComponent implements OnInit {
       },
       error: (e: ApiError) => {
         // A failed re-read leaves the last answer on screen; the next one may work.
-        if (first) { this.error.set(e.message); this.loading.set(false); }
+        if (first) { this.error.set(this.lang.errorText(e)); this.loading.set(false); }
         else if (this.watching()) this.later();
       },
     });
@@ -224,7 +225,7 @@ export class WorkflowRunViewComponent implements OnInit {
   private loadGraph(i: InstanceDetail): void {
     this.svc.getVersion(i.definition_id, i.definition_version_id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: v => { this.graph.set(placedGraph(v.graph)); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 

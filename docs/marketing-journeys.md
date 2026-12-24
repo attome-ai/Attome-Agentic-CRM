@@ -111,6 +111,45 @@ It also ships five nurture programme journeys (new subscriber, content download,
 deal, recycled lead): a trigger and the nurture step, for a programme whose `journey_ref` is the journey
 made from one. The pack's changeset 0016 adds two stored queries, leads and contacts per lifecycle stage.
 
+## Email designs
+
+The emails that campaigns and journeys send are `marketing_email_design` records: `name`, `subject`,
+`locale` (`en` or `ar`) and `design`, the JSON the server renders. **Marketing > Email designs**
+(`/xrm/marketing/email-designer`) lists them, says which could be sent as they are, and starts a new one
+empty, from one of five ready designs or as a copy. The designer (`/xrm/marketing/email-designer/{id}`)
+draws the email as the server writes it and lists what is left to do before it can be sent. An email can be
+saved unfinished; it only needs a name.
+
+```json
+{
+  "dir": "ltr", "width": 600, "primary_colour": "#1a56db",
+  "blocks": [
+    { "type": "heading", "text": "Hello {{ full_name }}", "level": 1 },
+    { "type": "text", "text": "One paragraph.\n\nAnother one." },
+    { "type": "image", "src": "https://example.com/sofa.png", "alt": "A grey sofa", "href": "https://example.com", "width": 280 },
+    { "type": "columns", "columns": [[{ "type": "text", "text": "Left" }], [{ "type": "text", "text": "Right" }]] },
+    { "type": "button", "label": "See the offer", "href": "https://example.com/offer" },
+    { "type": "divider" }, { "type": "spacer", "height": 16 },
+    { "type": "button", "label": "Stop these emails", "href": "{{ unsubscribe_url }}", "plain": true }
+  ]
+}
+```
+
+- `width` is held between 320 and 800 pixels. A button is filled with `primary_colour`, with white words on
+  it; `"plain": true` makes it an underlined link in that colour.
+- Links start with `https:`, `http:`, `mailto:` or `tel:`, or are a value. A picture needs its `alt` words.
+  Columns stand in the email itself, never in one another.
+- `{{ field }}` is filled in for each reader from their own contact or lead record, and `{{ unsubscribe_url }}`
+  with their own link to stop these emails. A value the record has no field for fails that reader's message,
+  so the designer says when one is known about contacts only, about leads only, or about nobody. The
+  subject is sent as it is written, without values.
+- A `dynamic` block chooses its content for each reader by a condition on their record or by a list they are
+  in. It is set through the API; the designer shows what everybody else gets and keeps the rest.
+
+`POST /api/v1/marketing/emails/preview` with `{"design", "entity": "contact" | "lead", "person_id"}` answers
+the `html` and the `text` that person would get, with their own values in it, and the variant each dynamic
+block chose. It needs `marketing_list.read` and a person the caller may read; nothing is sent.
+
 ## In the workflow editor
 
 A journey is edited on the workflow canvas. Its picker lists the marketing steps under "Steps from

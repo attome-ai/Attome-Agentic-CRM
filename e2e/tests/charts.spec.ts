@@ -58,6 +58,8 @@ function result(widgetType: string, renderKind: string, index: number) {
         group: { field: 'stage' },
         buckets,
         truncated: false,
+        currencies: [null, null, null],
+        mixed_currencies: false,
       },
     },
   };
@@ -111,7 +113,9 @@ test('every chart type draws in a real browser, in the page direction', async ({
   }
   // The card follows the theme: the light default is no dark card behind dark text.
   await expect(page.locator('.xdv-widget').first()).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-  await expect(page.locator('attome-dashboard-chart table').first()).toBeAttached();
+  // The same values as a table, for whoever cannot read the drawing.
+  await page.locator('[data-as-table]').first().click();
+  await expect(page.locator('attome-dashboard-chart table').first()).toBeVisible();
   await expect(page.getByText('dashboard.chart.')).toHaveCount(0);
   expect(problems).toEqual([]);
 });

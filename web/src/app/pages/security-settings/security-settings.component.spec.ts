@@ -12,6 +12,7 @@ import {
   authInterceptor,
 } from '@attome/base';
 import { STEP_UP_NAVIGATE, StepUpService } from '@attome/base/step-up';
+import { MfaSettingsComponent, MySessionsComponent } from '@attome/xrm/core/access';
 import { PasskeysComponent } from '@attome/xrm/core/security';
 import { Observable, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,10 +21,10 @@ import { SecuritySettingsComponent } from './security-settings.component';
 /** The SDK sends, and answers, a promise turn later (Y9-T3). */
 const tick = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0));
 
-/** The passkeys card has its own spec; here it is an inert element. */
-function withoutPasskeysCard(): void {
+/** The second step, the passkeys and the devices have their own specs; here they are inert elements. */
+function withoutOtherCards(): void {
   TestBed.overrideComponent(SecuritySettingsComponent, {
-    remove: { imports: [PasskeysComponent] },
+    remove: { imports: [MfaSettingsComponent, MySessionsComponent, PasskeysComponent] },
     add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
   });
 }
@@ -128,7 +129,7 @@ function mount(
       { provide: LangService,    useValue: { translate: (key: string, values?: object) => [key, ...Object.values(values ?? {})].join(' '), errorText: (e: ApiError) => `errors.${e.kind}` } },
     ],
   });
-  withoutPasskeysCard();
+  withoutOtherCards();
 
   const fixture = TestBed.createComponent(SecuritySettingsComponent);
   fixture.detectChanges();
@@ -161,7 +162,7 @@ describe('SecuritySettingsComponent identity-link start', () => {
     const rendered = fixture.nativeElement.textContent as string;
     expect(rendered).toContain('operator@example.com');
     // The unlinked row offers the action; the linked one does not.
-    expect(fixture.nativeElement.querySelectorAll('.provider-row button.btn-secondary').length).toBe(1);
+    expect(fixture.nativeElement.querySelectorAll('.provider-row button.btn').length).toBe(1);
   });
 
   it('dispatches the row to the OIDC link endpoint once the session is elevated', () => {
@@ -462,7 +463,7 @@ describe('SecuritySettingsComponent with the real interceptor (D-129, D-510)', (
         { provide: STEP_UP_NAVIGATE, useValue: vi.fn() },
       ],
     });
-    withoutPasskeysCard();
+    withoutOtherCards();
     httpMock = TestBed.inject(HttpTestingController);
     const fixture = TestBed.createComponent(SecuritySettingsComponent);
     fixture.detectChanges();

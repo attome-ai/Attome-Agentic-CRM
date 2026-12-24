@@ -2,8 +2,7 @@ import {
   ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked,
 } from '@angular/core';
 import { Subscription } from 'rxjs';
-import { DatePipe } from '@angular/common';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, MomentPipe, TranslatePipe } from '@attome/base';
 import {
   GraphCanvasComponent, type GraphDoc, type GraphDocEdge, type GraphNodeKind, type GraphNodeMark,
 } from '@attome/xrm/canvas';
@@ -153,7 +152,7 @@ function writeLayout(id: string, placed: ReadonlyMap<string, { x: number; y: num
   selector: 'attome-state-model-canvas',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, GraphCanvasComponent, TranslatePipe],
+  imports: [GraphCanvasComponent, MomentPipe, TranslatePipe],
   template: `
     <section class="smc" data-testid="state-model-canvas">
       <h4>{{ 'governance.stateModels.canvas.title' | translate }}</h4>
@@ -169,10 +168,10 @@ function writeLayout(id: string, placed: ReadonlyMap<string, { x: number; y: num
           {{ 'governance.stateModels.history.show' | translate }}
         </button>
       </form>
-      @if (historyError(); as e) { <p class="error-msg" role="alert">{{ e }}</p> }
+      @if (historyError(); as e) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ e }}</p> }
       @if (stays(); as list) {
         @if (list.length === 0) {
-          <p class="hint" data-testid="smc-no-history">{{ 'governance.stateModels.history.none' | translate }}</p>
+          <p class="muted" data-testid="smc-no-history">{{ 'governance.stateModels.history.none' | translate }}</p>
         } @else {
           <ul class="smc-totals" data-testid="smc-totals">
             @for (t of totals(); track t.state) {
@@ -193,9 +192,9 @@ function writeLayout(id: string, placed: ReadonlyMap<string, { x: number; y: num
                 @for (s of list; track s.from) {
                   <tr>
                     <td class="cell-mono">{{ s.state }}</td>
-                    <td>{{ s.from | date: 'medium' : undefined : locale() }}</td>
+                    <td>{{ s.from | moment }}</td>
                     <td>
-                      @if (s.to) { {{ s.to | date: 'medium' : undefined : locale() }} }
+                      @if (s.to) { {{ s.to | moment }} }
                       @else { {{ 'governance.stateModels.history.current' | translate }} }
                     </td>
                     <td>{{ duration(s.ms) }}</td>
@@ -310,7 +309,7 @@ export class StateModelCanvasComponent {
         this.truncated.set(!!page.next_cursor);
         this.loading.set(false);
       },
-      error: (e: ApiError) => { this.historyError.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.historyError.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 

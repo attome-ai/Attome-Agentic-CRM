@@ -1,10 +1,10 @@
 <section class="lc" data-lead-convert>
   @if (error()) {
-    <p class="lc-error" role="alert">{{ error() }}</p>
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ error() }}</p>
   }
 
   @if (loading()) {
-    <p class="lc-muted">{{ 'leadConvert.loading' | translate }}</p>
+    <base-message kind="loading" [rows]="2" />
   } @else if (converted(); as done) {
     <div class="lc-done" role="status" data-lead-converted>
       <p>{{ 'leadConvert.done' | translate: { moved: done.moved } }}</p>
@@ -17,7 +17,7 @@
           <li><a [routerLink]="['/xrm', 'entity', 'opportunity', 'form']" [queryParams]="{ id: done.opportunity_id }">{{ 'leadConvert.openOpportunity' | translate }}</a></li>
         }
       </ul>
-      <button type="button" class="btn btn-secondary" data-lead-undo [disabled]="busy()" (click)="undo()">
+      <button type="button" class="btn" data-lead-undo [disabled]="busy()" (click)="undo()">
         {{ 'leadConvert.undo' | translate }}
       </button>
     </div>

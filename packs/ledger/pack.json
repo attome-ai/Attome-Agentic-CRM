@@ -2,7 +2,7 @@
   "format": "attome-pack/v1",
   "name": "ledger",
   "title": "Ledger",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "level": "standard",
   "depends": [
     "crm",

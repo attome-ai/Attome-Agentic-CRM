@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { LangService, TranslatePipe } from '@attome/base';
+import { PageHeaderComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import {
   SearchAttributeSetting,
@@ -39,7 +40,7 @@ export function formatBytes(bytes: number): string {
   selector: 'xrm-search-settings',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [PageHeaderComponent, TranslatePipe],
   templateUrl: './search-settings.component.html',
   styleUrls: ['./search-settings.component.css'],
 })
@@ -228,6 +229,6 @@ export class SearchSettingsComponent implements OnInit {
   }
 
   private fail(e: ApiError): void {
-    this.error.set(e.message ?? this.lang.translate('searchSettings.failed'));
+    this.error.set(this.lang.errorText(e));
   }
 }

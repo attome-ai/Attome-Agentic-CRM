@@ -1,164 +1,91 @@
-import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
-import { ConfigChange, ConfigStartRow, SecretsAdminService } from '../data/services/secrets-admin.service';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { CellDirective, type DataColumn, DataTableComponent, PageHeaderComponent } from '@attome/base/ui';
+import { answerTo } from '@attome/xrm/core/query/data';
+
+import { type ConfigChange, type ConfigStartRow, SecretsAdminService } from '../data/services/secrets-admin.service';
+
+/** How many starts one page holds. */
+const PAGE = 25;
 
 /**
- * Z1-T14 — the configuration history: each node start with its version and
- * configuration fingerprint, newest first, a page at a time. Picking two
- * starts lists the configuration keys whose values differ (secret values are
- * never stored, so a secret shows only whether it was set).
+ * Z1-T14: every start of a server with the version and the settings it ran
+ * with, newest first. Two of them chosen show the settings that differ; of a
+ * secret only whether it was set, for its value is never kept.
  */
 @Component({
   selector: 'xrm-config-starts',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
-  styleUrls: ['../config-admin.css'],
+  imports: [CellDirective, DataTableComponent, PageHeaderComponent, TranslatePipe],
   template: `
-    <section class="config-admin" data-config-starts>
-      <h2>{{ 'configStarts.title' | translate }}</h2>
-      <p class="config-intro">{{ 'configStarts.intro' | translate }}</p>
-      @if (error(); as e) {
-        <p class="config-error" role="alert">{{ e }}</p>
-      }
-      @if (loading()) {
-        <p class="config-state">{{ 'configStarts.loading' | translate }}</p>
-      } @else if (!starts().length) {
-        <p class="config-state">{{ 'configStarts.empty' | translate }}</p>
-      } @else {
-        <div class="table-wrap">
-          <table class="config-table">
-            <thead>
-              <tr>
-                <th scope="col"><span class="visually-hidden">{{ 'configStarts.pick' | translate }}</span></th>
-                <th scope="col">{{ 'configStarts.startedAt' | translate }}</th>
-                <th scope="col">{{ 'configStarts.node' | translate }}</th>
-                <th scope="col">{{ 'configStarts.version' | translate }}</th>
-                <th scope="col">{{ 'configStarts.fingerprint' | translate }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (start of starts(); track start.id) {
-                <tr [attr.data-start-row]="start.id">
-                  <td>
-                    <input type="checkbox" [attr.data-start-pick]="start.id"
-                           [attr.aria-label]="'configStarts.pick' | translate"
-                           [checked]="picked().includes(start.id)"
-                           [disabled]="picked().length >= 2 && !picked().includes(start.id)"
-                           (change)="toggle(start.id)" />
-                  </td>
-                  <td>{{ time(start.started_at) }}</td>
-                  <td class="mono">{{ start.node_name }}</td>
-                  <td class="mono">{{ start.app_version }}</td>
-                  <td class="mono">{{ start.fingerprint.slice(0, 12) }}</td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
-        <div class="config-actions">
-          <button type="button" class="xf-btn xf-btn-secondary" data-starts-prev
-                  [disabled]="page() <= 1" (click)="load(page() - 1)">{{ 'configStarts.prev' | translate }}</button>
-          <span>{{ 'configStarts.page' | translate: { page: page(), pages: pages() } }}</span>
-          <button type="button" class="xf-btn xf-btn-secondary" data-starts-next
-                  [disabled]="page() >= pages()" (click)="load(page() + 1)">{{ 'configStarts.next' | translate }}</button>
-          <button type="button" class="xf-btn xf-btn-primary" data-starts-compare
-                  [disabled]="picked().length !== 2" (click)="compare()">{{ 'configStarts.compare' | translate }}</button>
-        </div>
-      }
-      @if (changes(); as list) {
-        <section class="config-diff" data-config-diff>
-          <h3>{{ 'configStarts.changes' | translate }}</h3>
-          @if (!list.length) {
-            <p class="config-state">{{ 'configStarts.noChanges' | translate }}</p>
-          } @else {
-            <table class="config-table">
-              <thead>
-                <tr>
-                  <th scope="col">{{ 'configStarts.key' | translate }}</th>
-                  <th scope="col">{{ 'configStarts.before' | translate }}</th>
-                  <th scope="col">{{ 'configStarts.after' | translate }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (change of list; track change.path) {
-                  <tr [attr.data-diff-row]="change.path">
-                    <th scope="row" class="mono">{{ change.path }}</th>
-                    <td class="mono">{{ show(change.before) }}</td>
-                    <td class="mono">{{ show(change.after) }}</td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          }
-        </section>
+    <section class="page-stack">
+      <base-page-header [heading]="'configStarts.title' | translate" [lead]="'configStarts.intro' | translate">
+        <button type="button" class="btn-primary" data-testid="compare-starts" [disabled]="picked().length !== 2" (click)="compare()">{{ 'configStarts.compare' | translate }}</button>
+      </base-page-header>
+
+      <base-data-table testId="starts" [columns]="columns()" [rows]="starts.value()?.items" [total]="starts.value()?.total ?? 0" [at]="page()" [pageSize]="size"
+                       [error]="starts.error()" [label]="'configStarts.title' | translate" [emptyHeading]="'configStarts.empty' | translate"
+                       (turned)="page.set($event)" (retry)="turn.set(turn() + 1)">
+        <ng-template [baseCell]="starts.value()?.items" column="pick" let-row>
+          <input type="checkbox" [attr.data-pick]="row.id" [attr.aria-label]="'configStarts.pick' | translate: { when: format.moment(row.started_at) }"
+                 [checked]="isPicked(row.id)" [disabled]="picked().length > 1 && !isPicked(row.id)" (change)="toggle(row)" />
+        </ng-template>
+      </base-data-table>
+
+      @if (compared()) {
+        <h2>{{ 'configStarts.changes' | translate }}</h2>
+        <base-data-table rowKey="path" testId="changed-settings" sort="path" [columns]="differences()" [rows]="changes.value()?.items" [error]="changes.error()"
+                         [label]="'configStarts.changes' | translate" [emptyHeading]="'configStarts.noChanges' | translate" (retry)="compare()" />
       }
     </section>
   `,
 })
-export class ConfigStartsComponent implements OnInit {
+export class ConfigStartsComponent {
   private readonly svc = inject(SecretsAdminService);
   private readonly lang = inject(LangService);
+  protected readonly format = inject(LocalFormat);
 
-  static readonly PAGE_SIZE = 25;
+  protected readonly size = PAGE;
+  protected readonly page = signal(1);
+  protected readonly turn = signal(0);
+  protected readonly starts = answerTo(() => ({ page: this.page(), turn: this.turn() }), ({ page }) => this.svc.starts(page, PAGE));
+  /** The starts to compare, also from different pages. */
+  protected readonly picked = signal<readonly ConfigStartRow[]>([]);
+  /** The two that are compared, the earlier one first. */
+  protected readonly compared = signal<readonly [string, string] | null>(null);
+  protected readonly changes = answerTo(() => this.compared(), ([a, b]) => this.svc.diff(a, b));
 
-  readonly starts = signal<ConfigStartRow[]>([]);
-  readonly total = signal(0);
-  readonly page = signal(1);
-  readonly pages = computed(() => Math.max(1, Math.ceil(this.total() / ConfigStartsComponent.PAGE_SIZE)));
-  readonly loading = signal(true);
-  readonly error = signal<string | null>(null);
-  /** The starts picked for a comparison, oldest first once two are picked. */
-  readonly picked = signal<string[]>([]);
-  /** The last comparison's changed keys; `null` before one. */
-  readonly changes = signal<ConfigChange[] | null>(null);
+  protected readonly columns = computed<DataColumn<ConfigStartRow>[]>(() => {
+    const say = (key: string): string => this.lang.translate(`configStarts.${key}`);
+    return [
+      { key: 'pick', label: say('choose') },
+      { key: 'started_at', label: say('startedAt'), kind: 'moment' },
+      { key: 'node_name', label: say('node'), kind: 'code' },
+      { key: 'app_version', label: say('version'), kind: 'code' },
+      // Two starts with the same mark ran with the same settings.
+      { key: 'fingerprint', label: say('fingerprint'), kind: 'code', value: row => row.fingerprint.slice(0, 12), wideOnly: true },
+    ];
+  });
+  protected readonly differences = computed<DataColumn<ConfigChange>[]>(() => {
+    const say = (key: string): string => this.lang.translate(`configStarts.${key}`);
+    const written = (value: unknown): string => (value === null || value === undefined ? say('notSet') : typeof value === 'string' ? value : JSON.stringify(value));
+    return [
+      { key: 'path', label: say('key'), kind: 'code' },
+      { key: 'before', label: say('before'), value: row => written(row.before) },
+      { key: 'after', label: say('after'), value: row => written(row.after) },
+    ];
+  });
 
-  ngOnInit(): void {
-    this.load(1);
+  protected isPicked(id: string): boolean { return this.picked().some(start => start.id === id); }
+
+  protected toggle(start: ConfigStartRow): void {
+    this.picked.update(all => (all.some(({ id }) => id === start.id) ? all.filter(({ id }) => id !== start.id) : [...all, start].slice(-2)));
+    this.compared.set(null);
   }
 
-  load(page: number): void {
-    this.loading.set(true);
-    this.svc.starts(page, ConfigStartsComponent.PAGE_SIZE).subscribe({
-      next: result => {
-        this.starts.set(result.items);
-        this.total.set(result.total);
-        this.page.set(result.page);
-        this.loading.set(false);
-      },
-      error: (e: ApiError) => {
-        this.error.set(this.lang.errorText(e));
-        this.loading.set(false);
-      },
-    });
-  }
-
-  toggle(id: string): void {
-    this.picked.update(ids => ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id].slice(-2));
-    this.changes.set(null);
-  }
-
-  /** Compares the two picked starts, the earlier one as `a`. */
-  compare(): void {
-    const ids = this.picked();
-    if (ids.length !== 2) return;
-    const at = (id: string) => this.starts().find(s => s.id === id)?.started_at ?? '';
-    const [a, b] = [...ids].sort((x, y) => at(x).localeCompare(at(y)));
-    this.svc.diff(a, b).subscribe({
-      next: result => this.changes.set(result.items),
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
-    });
-  }
-
-  show(value: unknown): string {
-    if (value === null || value === undefined) return '—';
-    return typeof value === 'string' ? value : JSON.stringify(value);
-  }
-
-  time(at: string): string {
-    const date = new Date(at);
-    return Number.isNaN(date.getTime())
-      ? at
-      : new Intl.DateTimeFormat(this.lang.intlLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+  protected compare(): void {
+    const [a, b] = [...this.picked()].sort((x, y) => x.started_at.localeCompare(y.started_at));
+    if (b) this.compared.set([a.id, b.id]);
   }
 }

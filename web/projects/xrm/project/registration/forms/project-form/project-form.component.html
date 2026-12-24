@@ -1,17 +1,37 @@
 <xrm-base-form [form]="this" [formGroup]="form()" idPrefix="project">
+  <ng-container ngProjectAs="[xrmMoreActions]">
+    @if (id(); as project) {
+      <a role="menuitem" routerLink="/xrm/project/booking" [queryParams]="{ projectId: project }" data-testid="project-book">
+        <i class="las la-user-plus" aria-hidden="true"></i>{{ 'projectForm.book' | translate }}
+      </a>
+    }
+  </ng-container>
+
   <ng-template xrmTab="details">
-    <section class="xf-section">
-      <div class="xf-section-header">
-        <div class="xf-section-icon"><i class="las la-list-alt"></i></div>
-        <div class="xf-section-meta"><h2 class="xf-section-title">{{ 'xrmForm.tabs.details' | translate }}</h2></div>
-      </div>
-      <div class="xf-section-body">
-        <div class="xf-grid-2">
-          @for (field of fieldsIn(['name', 'project_code', 'organization_id', 'delivery_type', 'owner_id', 'status', 'health', 'priority', 'is_confidential', 'budget_amount', 'budget_consumed', 'start_date', 'target_end_date', 'actual_start_date', 'actual_end_date', 'description', 'objectives', 'success_criteria', 'assumptions', 'constraints', 'program_id']); track field.id) {
-            <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
-          }
-        </div>
-      </div>
-    </section>
+    @if (id(); as project) {
+      @defer { <attome-project-overview-tab class="stands" [projectId]="project" /> }
+      @placeholder { <base-message kind="loading" [rows]="2" /> }
+    }
+    <xrm-form-section [form]="this" heading="projectForm.about" [names]="about" />
+    <xrm-form-section [form]="this" heading="projectForm.time" [names]="time" />
+    <xrm-form-section [form]="this" heading="projectForm.purpose" [names]="purpose" />
   </ng-template>
+  <ng-template xrmTab="plan" lazy>
+    @if (id(); as project) {
+      @defer { <attome-project-work-plan-tab [projectId]="project" /> }
+      @placeholder { <base-message kind="loading" [rows]="4" /> }
+    }
+  </ng-template>
+  <ng-template xrmTab="changes" lazy>
+    @if (id(); as project) {
+      @defer { <attome-project-change-requests-tab [projectId]="project" /> }
+      @placeholder { <base-message kind="loading" [rows]="4" /> }
+    }
+  </ng-template>
+  @for (list of lists; track list.id) {
+    <ng-template [xrmTab]="list.id" lazy>
+      @defer { <xrm-related-grid [entityName]="list.entity" [allowCreate]="true" [filters]="ofProject()" /> }
+      @placeholder { <base-message kind="loading" [rows]="4" /> }
+    </ng-template>
+  }
 </xrm-base-form>

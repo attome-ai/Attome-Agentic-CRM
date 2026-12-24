@@ -3,9 +3,10 @@ import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { CurrencyService, LangService } from '@attome/base';
+import { CurrencyService } from '@attome/base';
 import { FieldSchema } from '@attome/xrm';
 
+import { pageProviders } from '../../../../../testing/page-providers';
 import { FieldInputComponent } from '../../../fields/field/field-input/field-input.component';
 import { scanToValues } from '../../../fields/field/field-input/scan-to-values';
 import { EntityService } from '@attome/xrm/core/entity/data';
@@ -58,12 +59,12 @@ describe('FieldInputComponent scanning (B16-T4)', () => {
     TestBed.configureTestingModule({
       imports: [HostComponent],
       providers: [
+        ...pageProviders({}),
         { provide: EntityService, useValue: {} },
         { provide: FileUploadService, useValue: {} },
         // B16-T14: the field input asks once whether the deployment can read text; no here.
         { provide: ReadTextService, useValue: { available: () => of(false), read: () => NEVER } },
         { provide: CurrencyService, useValue: MOCK_CURRENCY_SERVICE },
-        { provide: LangService, useValue: { translate: (key: string) => key, isRtl: () => false } },
       ],
     });
   });
@@ -119,7 +120,7 @@ describe('FieldInputComponent scanning (B16-T4)', () => {
 
   it('button is inline-end in rtl', () => {
     const { root } = render(field('text', GS1), 'rtl');
-    const row = root.querySelector('.scan-row') as HTMLElement;
+    const row = root.querySelector('.with-buttons') as HTMLElement;
     // The button follows the input in a flex row, so in right to left it sits at the inline end (the left).
     expect(row.lastElementChild?.getAttribute('data-testid')).toBe('scan-button');
     expect(row.firstElementChild?.tagName).toBe('INPUT');

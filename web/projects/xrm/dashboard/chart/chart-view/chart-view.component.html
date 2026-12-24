@@ -1,17 +1,15 @@
-<div class="cv-container">
-  @if (!configured()) {
-  <div class="cv-status">{{ 'entityViews.chart.notConfigured' | translate }}</div>
-  } @else if (loading()) {
-  <div class="cv-status" role="status">{{ 'entityViews.chart.loading' | translate }}</div>
-  } @else if (error()) {
-  <div class="cv-status cv-status--error">{{ error() }}</div>
-  } @else if (chart(); as data) {
-  @if (truncatedTotal(); as total) {
-  <p class="cv-note">{{ 'entityViews.chart.truncated' | translate: { shown: rows().length, total: total } }}</p>
-  }
-  <div class="cv-chart">
+@if (!configured()) {
+  <base-message kind="empty" [heading]="'entityViews.chart.notConfigured' | translate" />
+} @else if (loading()) {
+  <base-message kind="loading" [rows]="4" />
+} @else if (error()) {
+  <base-message kind="error" [text]="error()" (retry)="reload()" />
+} @else if (chart(); as data) {
+  <div class="card">
+    @if (truncatedTotal(); as total) {
+      <p class="muted">{{ 'entityViews.chart.truncated' | translate: { shown: format.number(rows().length), total: format.number(total) } }}</p>
+    }
     <attome-dashboard-chart [kind]="data.kind" [title]="view().name" [categories]="data.categories"
-      [series]="data.series" [threshold]="data.threshold" />
+                            [series]="data.series" [threshold]="data.threshold" />
   </div>
-  }
-</div>
+}

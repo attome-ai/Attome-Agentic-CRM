@@ -95,6 +95,9 @@ pub struct Confirm {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct GuestOrder {
     pub order_id: Uuid,
+    /// What the buyer quotes when asking about it, where orders are numbered.
+    pub order_number: Option<String>,
+    pub currency: Option<String>,
     /// Decimals in text.
     pub subtotal: String,
     pub discount_total: String,
@@ -352,23 +355,29 @@ pub async fn confirm(
     }
 }
 
-/// An order's totals as text: subtotal, discount, shipping, tax and total.
-type TotalsRow = (
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-);
+/// An order as its buyer is told about it, the amounts as text.
+#[derive(sqlx::FromRow)]
+struct SummaryRow {
+    order_number: Option<String>,
+    currency: Option<String>,
+    subtotal: Option<String>,
+    discount_total: Option<String>,
+    shipping: Option<String>,
+    vat: Option<String>,
+    total: Option<String>,
+}
 
 async fn summary(
     state: &EngineState,
     order: Uuid,
     payment_url: Option<String>,
 ) -> Result<GuestOrder, AppError> {
-    let row: TotalsRow = sqlx::query_as(
-        "SELECT subtotal::text, discount_total::text, shipping_total::text, tax_total::text, \
-                    grand_total::text FROM \"order\" WHERE id = $1",
+    let row: SummaryRow = sqlx::query_as(
+        "SELECT to_jsonb(o) ->> 'order_number' AS order_number, currency::text AS currency, \
+                subtotal::text AS subtotal, discount_total::text AS discount_total, \
+                shipping_total::text AS shipping, tax_total::text AS vat, \
+                grand_total::text AS total \
+           FROM \"order\" o WHERE id = $1",
     )
     .bind(order)
     .fetch_one(&state.base.db)
@@ -377,11 +386,13 @@ async fn summary(
     let text = |v: Option<String>| v.unwrap_or_else(|| "0".into());
     Ok(GuestOrder {
         order_id: order,
-        subtotal: text(row.0),
-        discount_total: text(row.1),
-        shipping: text(row.2),
-        vat: text(row.3),
-        total: text(row.4),
+        order_number: row.order_number,
+        currency: row.currency,
+        subtotal: text(row.subtotal),
+        discount_total: text(row.discount_total),
+        shipping: text(row.shipping),
+        vat: text(row.vat),
+        total: text(row.total),
         payment_url,
     })
 }

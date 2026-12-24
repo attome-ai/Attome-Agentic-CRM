@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { ApiError, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import { ConfirmService } from '@attome/base/dialog';
 import type { Page } from '@attome/base';
 import type { Observable } from 'rxjs';
@@ -18,14 +19,12 @@ const PAGE_SIZE = 50;
   selector: 'xrm-sessions-admin',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, TranslatePipe],
-  styleUrls: ['../../styles/admin-page.css'],
+  imports: [MessageComponent, MomentPipe, PageHeaderComponent, TranslatePipe],
   template: `
-    <div class="page-header">
-      <div><h2>{{ 'sessionsAdmin.title' | translate }}</h2><p class="subtitle">{{ 'sessionsAdmin.subtitle' | translate }}</p></div>
-      <button type="button" class="btn-ghost" (click)="load()"><i class="las la-sync" aria-hidden="true"></i> {{ 'sessionsAdmin.refresh' | translate }}</button>
-    </div>
-    @if (error(); as message) { <p class="error-msg" role="alert">{{ message }}</p> }
+    <base-page-header [heading]="'sessionsAdmin.title' | translate" [lead]="'sessionsAdmin.subtitle' | translate">
+      <button type="button" class="btn" (click)="load()"><i class="las la-sync" aria-hidden="true"></i> {{ 'sessionsAdmin.refresh' | translate }}</button>
+    </base-page-header>
+    @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
     @if (notice(); as message) { <p class="state-msg" role="status" data-notice>{{ message }}</p> }
 
     <div class="filter-bar" role="search">
@@ -42,18 +41,18 @@ const PAGE_SIZE = 50;
                [attr.placeholder]="'sessionsAdmin.userPlaceholder' | translate" data-testid="sessions-user">
       </div>
       @if (userId()) {
-        <button type="button" class="btn-ghost" [disabled]="busy()" (click)="endAllOfUser()" data-testid="end-user">
+        <button type="button" class="btn" [disabled]="busy()" (click)="endAllOfUser()" data-testid="end-user">
           {{ 'sessionsAdmin.endAllOfUser' | translate }}
         </button>
       } @else if (roleId()) {
-        <button type="button" class="btn-ghost" [disabled]="busy()" (click)="endAllOfRole()" data-testid="end-role">
+        <button type="button" class="btn" [disabled]="busy()" (click)="endAllOfRole()" data-testid="end-role">
           {{ 'sessionsAdmin.endAllOfRole' | translate }}
         </button>
       }
     </div>
 
-    @if (loading()) { <p class="state-msg">{{ 'sessionsAdmin.loading' | translate }}</p> }
-    @else if (rows().length === 0) { <div class="empty-state"><p>{{ 'sessionsAdmin.empty' | translate }}</p></div> }
+    @if (loading()) { <base-message kind="loading" /> }
+    @else if (rows().length === 0) { <base-message kind="empty" [heading]="'sessionsAdmin.empty' | translate" /> }
     @else {
       <div class="table-wrap"><table>
         <thead><tr>
@@ -69,9 +68,9 @@ const PAGE_SIZE = 50;
             <td dir="ltr">{{ s.user_email ?? s.user_id }}</td>
             <td [attr.title]="s.user_agent">{{ s.device_label ?? ('sessionsAdmin.unknownDevice' | translate) }}</td>
             <td class="cell-mono">{{ s.sign_in_method ?? '—' }}</td>
-            <td class="cell-muted">{{ s.created_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}</td>
+            <td class="cell-muted">{{ s.created_at | moment }}</td>
             <td class="cell-muted">
-              @if (s.last_activity_at) { {{ s.last_activity_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }} } @else { — }
+              @if (s.last_activity_at) { {{ s.last_activity_at | moment }} } @else { — }
             </td>
             <td><button type="button" class="btn-text" [disabled]="busy()" (click)="end(s)">{{ 'sessionsAdmin.end' | translate }}</button></td>
           </tr>

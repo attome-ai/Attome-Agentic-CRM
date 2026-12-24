@@ -42,7 +42,7 @@
             {
               "do": "navigate",
               "on": "select",
-              "target": "/xrm/forecast_period/{id}"
+              "target": "/xrm/entity/forecast_period/form?id={id}"
             }
           ],
           "id": "periods",

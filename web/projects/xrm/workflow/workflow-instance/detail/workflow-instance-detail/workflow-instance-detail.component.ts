@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, input, signal } from '@angular/core';
-import { DatePipe, JsonPipe } from '@angular/common';
+import { JsonPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { ApiError, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, StatusComponent } from '@attome/base/ui';
 
 import { InstanceDetail, WorkflowAdminService } from '../../../services/workflow-admin.service';
 
@@ -9,11 +10,11 @@ import { InstanceDetail, WorkflowAdminService } from '../../../services/workflow
   selector:   'attome-workflow-instance-detail',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:    [RouterLink, DatePipe, JsonPipe, TranslatePipe],
-  styleUrls:  ['../../../../styles/admin-page.css', './workflow-instance-detail.component.css'],
+  imports: [JsonPipe, MessageComponent, MomentPipe, RouterLink, StatusComponent, TranslatePipe],
   templateUrl: './workflow-instance-detail.component.html',
 })
 export class WorkflowInstanceDetailComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(WorkflowAdminService);
 
   readonly id = input.required<string>();
@@ -30,11 +31,11 @@ export class WorkflowInstanceDetailComponent implements OnInit {
 
   ngOnInit(): void { this.load(); }
 
-  private load(): void {
+  load(): void {
     this.loading.set(true);
     this.svc.getInstance(this.id()).subscribe({
       next:  i => { this.instance.set(i); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
   }
 
@@ -46,7 +47,7 @@ export class WorkflowInstanceDetailComponent implements OnInit {
     this.testError.set(null);
     this.svc.testFromRun(inst.id).subscribe({
       next:  t => { this.makingTest.set(false); this.madeTest.set(t.name); },
-      error: (e: ApiError) => { this.testError.set(e.message); this.makingTest.set(false); },
+      error: (e: ApiError) => { this.testError.set(this.lang.errorText(e)); this.makingTest.set(false); },
     });
   }
 
@@ -57,7 +58,7 @@ export class WorkflowInstanceDetailComponent implements OnInit {
     this.cancelError.set(null);
     this.svc.cancelInstance(inst.id, inst.row_version).subscribe({
       next:  () => { this.cancelling.set(false); this.load(); },
-      error: (e: ApiError) => { this.cancelError.set(e.message); this.cancelling.set(false); },
+      error: (e: ApiError) => { this.cancelError.set(this.lang.errorText(e)); this.cancelling.set(false); },
     });
   }
 }

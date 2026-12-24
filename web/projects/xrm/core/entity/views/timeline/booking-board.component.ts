@@ -1,19 +1,26 @@
-import {
-  ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked,
-} from '@angular/core';
-import { ApiError, SdkService, LangService, Page, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, linkedSignal, signal, untracked } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import { ApiError, LangService, LocalFormat, Page, SdkService, TranslatePipe, addDays, daysBetween, weekStart } from '@attome/base';
+import { MessageComponent, PageHeaderComponent, PagerComponent, PeriodBarComponent, Tone } from '@attome/base/ui';
+import { EntityService, entityFormRoute } from '@attome/xrm/core/entity/data';
+import { AddRecordComponent, RecordPickerComponent } from '@attome/xrm/core/entity/pickers';
 import { QueryService } from '@attome/xrm/core/query/data';
-import { catchError, forkJoin, of } from 'rxjs';
+import { RecordNameComponent, RecordNames } from '@attome/xrm/core/shipped-names';
+import { Subscription, catchError, finalize, forkJoin, of } from 'rxjs';
 
-import { EntityService } from '@attome/xrm/core/entity/data';
-
-const DAY_MS = 24 * 3600 * 1000;
+import { PlanPlace, layOut, placeBetween } from './plan';
 
 /** The weeks the board shows by default. */
 export const BOOKING_WEEKS = 8;
 
 /** The share a click books a person at. */
 export const DEFAULT_ALLOCATION_PERCENT = 50;
+
+/** People on one page of the board. */
+const PAGE_SIZE = 50;
+
+/** What a project's record type is called on the server. */
+const PROJECT = 'attome_project';
 
 /** One person's row: the capacity route's figures (M72). */
 export interface BookingPerson {
@@ -25,7 +32,7 @@ export interface BookingPerson {
   over_allocated: boolean;
 }
 
-/** A booking: one `resource_allocation` row. */
+/** A booking: one `resource_allocation` row; its days are `YYYY-MM-DD`. */
 export interface Booking {
   id: string;
   userId: string;
@@ -44,202 +51,136 @@ export interface Leave {
   end: string;
 }
 
-/** The Monday on or before `date` (`YYYY-MM-DD`, UTC). Pure. */
-export function weekStart(date: string): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  const back = (d.getUTCDay() + 6) % 7;
-  return new Date(d.getTime() - back * DAY_MS).toISOString().slice(0, 10);
-}
-
-/** `date` plus `days`. Pure. */
-export function addDays(date: string, days: number): string {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+/** Where a range of days sits on the board from `from` over `days` days; an open end runs to the board's end. Pure. */
+export function spanGeometry(start: string, end: string | null, from: string, days: number): PlanPlace | null {
+  return placeBetween(daysBetween(from, start), end ? daysBetween(from, end) + 1 : days + 1, 0, days);
 }
 
 /**
- * Where a date range sits on the board from `from` over `days` days, as
- * percentages of its width; an open end runs to the board's end. Pure.
- */
-export function spanGeometry(start: string, end: string | null, from: string, days: number): { offset: number; width: number } | null {
-  const a = Date.parse(`${start.slice(0, 10)}T00:00:00Z`);
-  const b = end ? Date.parse(`${end.slice(0, 10)}T00:00:00Z`) + DAY_MS : Number.POSITIVE_INFINITY;
-  const lo = Date.parse(`${from}T00:00:00Z`);
-  const hi = lo + days * DAY_MS;
-  if (Number.isNaN(a) || b <= lo || a >= hi) return null;
-  const left = (Math.max(a, lo) - lo) / (hi - lo);
-  const right = (Math.min(b, hi) - lo) / (hi - lo);
-  return { offset: left * 100, width: Math.max(1, (right - left) * 100) };
-}
-
-/**
- * V4-T1 — the project booking board, the timeline's resource mode for
- * projects (shared with I3's dispatch board): one row per person, from the
- * capacity route (M72: capacity net of leave, what is allocated, over
- * allocation), their bookings (`resource_allocation`) as bars over the
- * weeks shown, and their leave (`resource_availability`) shaded behind.
- * Dragging a booking to another person moves it, written with its row
- * version (`If-Match`) so a stale board is told to reload. Opened for a
- * project (`projectId`), a click on a week of a person's row books them on
- * that project for that week. The week axis runs in the reading direction,
- * so it mirrors in Arabic.
+ * V4-T1: project bookings: a row per person with how full they are (the
+ * capacity route: working hours less leave, against what is booked), their
+ * bookings (`resource_allocation`) as bars over the weeks shown, each on a
+ * line of its own where two overlap, and their leave
+ * (`resource_availability`) shaded behind. A booking is dragged to somebody
+ * else, or opened to change it; the change is written with its row version,
+ * so a stale board is told to look again. Opened for a project (`projectId`),
+ * a click on a week of a person's row books them on it. The weeks run in the
+ * reading direction.
  */
 @Component({
   selector: 'xrm-booking-board',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
-  template: `
-    <section class="bb" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" data-testid="booking-board">
-      <header class="bb-head">
-        <h2>{{ 'bookingBoard.title' | translate }} <span dir="ltr">{{ from() }} – {{ to() }}</span></h2>
-        <div class="bb-nav">
-          <button type="button" data-testid="bb-prev" (click)="shift(-1)">{{ 'bookingBoard.earlier' | translate }}</button>
-          <button type="button" data-testid="bb-next" (click)="shift(1)">{{ 'bookingBoard.later' | translate }}</button>
-        </div>
-      </header>
-      @if (projectId()) {
-        <p class="bb-hint">{{ 'bookingBoard.clickToBook' | translate: { percent: percent } }}</p>
-      }
-      @if (message(); as m) { <p class="bb-message" role="alert" data-testid="bb-message">{{ m }}</p> }
-      <div class="bb-grid" role="grid" tabindex="0" [attr.aria-label]="'bookingBoard.grid' | translate">
-        <div class="bb-row bb-axis" role="row">
-          <div class="bb-name" role="columnheader">{{ 'bookingBoard.person' | translate }}</div>
-          <div class="bb-weeks" role="columnheader">
-            @for (w of weekStarts(); track w) { <span dir="ltr">{{ w.slice(5) }}</span> }
-          </div>
-        </div>
-        @for (p of people(); track p.resource_id) {
-          <div class="bb-row" role="row" data-testid="bb-row" [attr.data-user]="p.resource_id"
-               [class.bb-over]="p.over_allocated"
-               (dragover)="$event.preventDefault()" (drop)="drop($event, p)">
-            <div class="bb-name" role="rowheader">
-              <span>{{ p.resource_name || p.resource_id }}</span>
-              <span class="bb-load" data-testid="bb-load">{{ 'bookingBoard.load' | translate: { pct: round(p.utilization_pct) } }}</span>
-              @if (p.over_allocated) {
-                <span class="bb-flag" data-testid="bb-over">{{ 'bookingBoard.over' | translate }}</span>
-              }
-            </div>
-            <div class="bb-track" role="gridcell">
-              @for (l of leaveOf(p.resource_id); track $index) {
-                @if (geometry(l.start, l.end); as g) {
-                  <div class="bb-leave" data-testid="bb-leave" [attr.title]="'bookingBoard.leave' | translate"
-                       [style.inset-inline-start.%]="g.offset" [style.inline-size.%]="g.width"></div>
-                }
-              }
-              @if (projectId()) {
-                <div class="bb-cells">
-                  @for (w of weekStarts(); track w) {
-                    <button type="button" class="bb-cell" data-testid="bb-cell" [attr.data-week]="w"
-                            [attr.aria-label]="'bookingBoard.book' | translate: { name: p.resource_name || p.resource_id, week: w }"
-                            [disabled]="busy()" (click)="book(p, w)"></button>
-                  }
-                </div>
-              }
-              @for (b of bookingsOf(p.resource_id); track b.id) {
-                @if (geometry(b.start, b.end); as g) {
-                  <div class="bb-bar" draggable="true" data-testid="bb-bar" [attr.data-booking]="b.id"
-                       [class.bb-bar--this]="b.regardingId === projectId()"
-                       [style.inset-inline-start.%]="g.offset" [style.inline-size.%]="g.width"
-                       (dragstart)="dragStart(b)">{{ label(b) }}</div>
-                }
-              }
-            </div>
-          </div>
-        } @empty {
-          <p class="bb-muted">{{ 'bookingBoard.noPeople' | translate }}</p>
-        }
-      </div>
-    </section>
-  `,
-  styles: [`
-    .bb { display: grid; gap: .75rem; }
-    .bb-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; }
-    .bb-head h2 { margin: 0; }
-    .bb-nav { display: flex; gap: .5rem; }
-    .bb-hint { margin: 0; color: var(--color-text-secondary, #666); font-size: .8125rem; }
-    .bb-grid { overflow-x: auto; border: 1px solid var(--color-border, #ddd); border-radius: 8px; }
-    .bb-row { display: grid; grid-template-columns: 12rem minmax(40rem, 1fr); border-block-end: 1px solid var(--color-border, #eee); min-block-size: 2.75rem; }
-    .bb-name { padding: .375rem .5rem; display: flex; flex-direction: column; gap: .125rem; border-inline-end: 1px solid var(--color-border, #eee); }
-    .bb-load { font-size: .75rem; color: var(--color-text-secondary, #666); }
-    .bb-flag { font-size: .75rem; color: var(--color-danger, #c53030); font-weight: 600; }
-    .bb-over .bb-name { background: var(--color-danger-bg, #fdecec); }
-    .bb-weeks { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; font-size: .7rem; color: var(--color-text-secondary, #666); padding-block: .25rem; }
-    .bb-track { position: relative; }
-    .bb-cells { position: absolute; inset: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
-    .bb-cell { border: none; border-inline-end: 1px dashed var(--color-border, #eee); background: transparent; cursor: copy; }
-    .bb-cell:hover, .bb-cell:focus-visible { background: var(--color-bg-alt, #f7f7f7); }
-    .bb-leave { position: absolute; inset-block: 0; background: var(--color-warning-bg, #fff4e0); opacity: .8; pointer-events: none; }
-    .bb-bar { position: absolute; inset-block: .4rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-              padding-inline: .375rem; font-size: .75rem; border-radius: 4px; cursor: grab;
-              background: var(--color-bg-alt, #f1f1f1); border: 1px solid var(--color-border, #bbb); }
-    .bb-bar--this { background: var(--color-primary-bg, #e3edf9); border-color: var(--color-primary, #2b6cb0); }
-    .bb-message { color: var(--color-danger, #c53030); margin: 0; }
-    .bb-muted { color: var(--color-text-secondary, #666); padding: .5rem; }
-  `],
+  imports: [
+    AddRecordComponent, MessageComponent, PageHeaderComponent, PagerComponent, PeriodBarComponent, RecordNameComponent, RecordPickerComponent, RouterLink,
+    TranslatePipe,
+  ],
+  templateUrl: './booking-board.component.html',
+  styles: '.bb-team { inline-size: 14rem; }',
 })
 export class BookingBoardComponent {
   private readonly sdk = inject(SdkService);
   private readonly query = inject(QueryService);
   private readonly entities = inject(EntityService);
-  protected readonly lang = inject(LangService);
+  private readonly names = inject(RecordNames);
+  private readonly lang = inject(LangService);
+  private readonly router = inject(Router);
+  protected readonly format = inject(LocalFormat);
 
-  /** The first day shown (`YYYY-MM-DD`); this week's Monday when unset. */
+  /** The week the board starts with, in the address (`?start=2026-10-25`); this week when there is none. */
   readonly start = input<string | undefined>(undefined);
-  // The router's component input binding sets an input the URL does not
-  // name to `undefined`, over its default: opened as /xrm/admin/project/booking
-  // the board had no weeks, and its dates threw `Invalid time value`.
-  readonly weeks = input(BOOKING_WEEKS, { transform: (v: number | undefined) => v ?? BOOKING_WEEKS });
-  /** The project a click books people on; read only without one. */
-  readonly projectId = input<string | null>(null);
-  /** The project's entity, as `resource_allocation.regarding_entity` names it. */
-  readonly projectEntity = input('project', { transform: (v: string | undefined) => v ?? 'project' });
+  // The router's component input binding sets an input the address does not
+  // name to `undefined`, over its default.
+  readonly weeks = input(BOOKING_WEEKS, { transform: (v: number | string | undefined) => Number(v) || BOOKING_WEEKS });
+  /** The project a click books people on. */
+  readonly projectId = input<string | null | undefined>(null);
 
+  readonly projectType = PROJECT;
   readonly percent = DEFAULT_ALLOCATION_PERCENT;
-  readonly people = signal<BookingPerson[]>([]);
+  readonly pageSize = PAGE_SIZE;
+  /** `null` until they were fetched once. */
+  readonly people = signal<BookingPerson[] | null>(null);
+  readonly total = signal(0);
   readonly bookings = signal<Booking[]>([]);
   readonly leave = signal<Leave[]>([]);
-  readonly message = signal<string | null>(null);
+  readonly team = signal<string | null>(null);
+  readonly page = signal(1);
+  readonly error = signal('');
+  readonly said = signal<{ tone: Tone; text: string } | null>(null);
+  readonly loading = signal(false);
   readonly busy = signal(false);
-  /** Weeks moved from the start by Earlier and Later. */
-  private readonly offsetWeeks = signal(0);
   private dragged: Booking | null = null;
+  private request?: Subscription;
 
-  readonly from = computed(() =>
-    addDays(weekStart(this.start() ?? new Date().toISOString().slice(0, 10)), this.offsetWeeks() * 7));
+  protected readonly formOf = entityFormRoute;
+  private readonly today = this.format.today();
+  /** The first day shown: always a Sunday. */
+  readonly from = linkedSignal(() => weekStart(this.start() ?? this.today));
   readonly days = computed(() => this.weeks() * 7);
   readonly to = computed(() => addDays(this.from(), this.days() - 1));
   readonly weekStarts = computed(() => Array.from({ length: this.weeks() }, (_, i) => addDays(this.from(), i * 7)));
+  protected readonly thisWeek = weekStart(this.today);
+  /** The middle of today, when it is on the board. */
+  protected readonly todayAt = computed(() => {
+    const at = daysBetween(this.from(), this.today) + 0.5;
+    return at > 0 && at < this.days() ? (at / this.days()) * 100 : null;
+  });
+  /** Each person with their bookings laid out, and the weeks they are away. */
+  protected readonly rows = computed(() => {
+    const from = this.from();
+    const days = this.days();
+    return (this.people() ?? []).map(person => ({
+      person,
+      away: this.leave().filter(l => l.userId === person.resource_id).flatMap(l => spanGeometry(l.start, l.end, from, days) ?? []),
+      ...layOut(this.bookings().filter(b => b.userId === person.resource_id), b => spanGeometry(b.start, b.end, from, days)),
+    }));
+  });
 
   constructor() {
     effect(() => {
-      const from = this.from();
-      const to = this.to();
-      untracked(() => this.load(from, to));
+      this.from();
+      this.to();
+      this.team();
+      this.page();
+      untracked(() => this.load());
     });
+    inject(DestroyRef).onDestroy(() => this.request?.unsubscribe());
   }
 
-  round(n: number): number {
-    return Math.round(n);
+  /** Starts the board with another week and keeps it in the address. */
+  show(week: string): void {
+    this.from.set(week);
+    void this.router.navigate([], { queryParams: { start: week }, queryParamsHandling: 'merge', replaceUrl: true });
   }
 
   shift(weeks: number): void {
-    this.offsetWeeks.update(w => w + weeks);
+    this.show(addDays(this.from(), weeks * 7));
   }
 
-  bookingsOf(userId: string): Booking[] {
-    return this.bookings().filter(b => b.userId === userId);
+  choose(team: string | null): void {
+    this.page.set(1);
+    this.team.set(team);
   }
 
-  leaveOf(userId: string): Leave[] {
-    return this.leave().filter(l => l.userId === userId);
+  share(percent: number): string {
+    return this.format.percent(percent / 100);
   }
 
-  geometry(start: string, end: string | null) {
-    return spanGeometry(start, end, this.from(), this.days());
-  }
-
+  /** "50% · Warehouse move": what the booking is for, once its name is known. */
   label(b: Booking): string {
-    return this.lang.translate('bookingBoard.bar', { percent: b.percent, project: b.regardingId ?? '' });
+    const name = this.names.record(b.regardingEntity, b.regardingId);
+    return name ? `${this.share(b.percent)} · ${name}` : this.share(b.percent);
+  }
+
+  /** The label with its days, for whoever points at the bar. */
+  hint(b: Booking): string {
+    const days = b.end ? this.format.days(b.start, b.end) : this.lang.translate('bookingBoard.since', { day: this.format.day(b.start) });
+    return `${this.label(b)} · ${days}`;
+  }
+
+  /** On a project's board: a booking for something else, which only shows how busy the person is. */
+  isElsewhere(b: Booking): boolean {
+    return !!this.projectId() && b.regardingId !== this.projectId();
   }
 
   dragStart(b: Booking): void {
@@ -252,13 +193,11 @@ export class BookingBoardComponent {
     const b = this.dragged;
     this.dragged = null;
     if (!b || b.userId === person.resource_id) return;
-    this.busy.set(true);
-    this.message.set(null);
-    this.entities.update('resource_allocation', b.id, { user_id: person.resource_id }, b.rowVersion).subscribe({
+    this.begin();
+    this.entities.update('resource_allocation', b.id, { user_id: person.resource_id }, b.rowVersion).pipe(finalize(() => this.busy.set(false))).subscribe({
       next: saved => {
-        this.busy.set(false);
-        const rv = Number((saved as unknown as { row_version?: number }).row_version ?? b.rowVersion + 1);
-        this.bookings.update(list => list.map(x => (x.id === b.id ? { ...x, userId: person.resource_id, rowVersion: rv } : x)));
+        const rowVersion = Number((saved as unknown as { row_version?: number }).row_version ?? b.rowVersion + 1);
+        this.bookings.update(list => list.map(x => (x.id === b.id ? { ...x, userId: person.resource_id, rowVersion } : x)));
         this.refreshCapacity();
       },
       error: (e: ApiError) => this.failed(e),
@@ -269,23 +208,21 @@ export class BookingBoardComponent {
   book(person: BookingPerson, week: string): void {
     const project = this.projectId();
     if (!project) return;
-    this.busy.set(true);
-    this.message.set(null);
+    this.begin();
     const body = {
       user_id: person.resource_id,
-      regarding_entity: this.projectEntity(),
+      regarding_entity: PROJECT,
       regarding_id: project,
       allocation_percent: this.percent,
       start_date: week,
       end_date: addDays(week, 6),
     };
-    this.entities.create('resource_allocation', body).subscribe({
+    this.entities.create('resource_allocation', body).pipe(finalize(() => this.busy.set(false))).subscribe({
       next: saved => {
-        this.busy.set(false);
-        const rec = saved as unknown as { id: string; row_version?: number };
+        const made = saved as unknown as { id: string; row_version?: number };
         this.bookings.update(list => [...list, {
-          id: rec.id, userId: person.resource_id, regardingEntity: body.regarding_entity, regardingId: project,
-          percent: this.percent, start: week, end: body.end_date, rowVersion: Number(rec.row_version ?? 0),
+          id: made.id, userId: person.resource_id, regardingEntity: body.regarding_entity, regardingId: project,
+          percent: this.percent, start: week, end: body.end_date, rowVersion: Number(made.row_version ?? 0),
         }]);
         this.refreshCapacity();
       },
@@ -293,58 +230,70 @@ export class BookingBoardComponent {
     });
   }
 
-  private failed(e: ApiError): void {
-    this.busy.set(false);
-    this.message.set(e.status === 409 ? this.lang.translate('bookingBoard.stale') : this.lang.errorText(e));
-    if (e.status === 409) this.load(this.from(), this.to());
-  }
-
-  private capacity(from: string, to: string) {
-    return this.sdk.get<Page<BookingPerson>>(
-      '/api/v1/resources/capacity',
-      { query: {
-      from, to, page: '1', page_size: '100',
-    } },
-    );
-  }
-
-  private refreshCapacity(): void {
-    this.capacity(this.from(), this.to()).pipe(catchError(() => of(null))).subscribe(page => {
-      if (page) this.people.set(page.items);
-    });
-  }
-
-  private load(from: string, to: string): void {
-    forkJoin({
-      people: this.capacity(from, to),
+  load(): void {
+    const from = this.from();
+    const to = this.to();
+    this.request?.unsubscribe();
+    this.loading.set(true);
+    this.error.set('');
+    this.request = forkJoin({
+      people: this.capacity(),
+      // The latest first: with more bookings than one page holds, those of the weeks shown are in it.
       bookings: this.query.execute({
-        entity: 'resource_allocation', page: 1, page_size: 500,
+        entity: 'resource_allocation', page: 1, page_size: 500, order_by: 'start_date', order_dir: 'desc',
         filters: [{ field: 'start_date', op: 'lte', value: to }],
       }),
       leave: this.query.execute({
         entity: 'resource_availability', page: 1, page_size: 500,
         filters: [{ field: 'leave_start', op: 'lte', value: to }, { field: 'leave_end', op: 'gte', value: from }],
       }),
-    }).pipe(catchError((e: ApiError) => { this.message.set(this.lang.errorText(e)); return of(null); })).subscribe(res => {
-      if (!res) return;
-      this.people.set(res.people.items);
-      this.bookings.set(res.bookings.data.records
-        .filter(r => !r['end_date'] || String(r['end_date']).slice(0, 10) >= from)
-        .map(r => ({
-          id: String(r['id']),
-          userId: String(r['user_id'] ?? ''),
-          regardingEntity: (r['regarding_entity'] as string | null) ?? null,
-          regardingId: (r['regarding_id'] as string | null) ?? null,
-          percent: Number(r['allocation_percent'] ?? 0),
-          start: String(r['start_date'] ?? from),
-          end: (r['end_date'] as string | null) ?? null,
-          rowVersion: Number(r['row_version'] ?? 0),
-        })));
-      this.leave.set(res.leave.data.records.map(r => ({
-        userId: String(r['user_id'] ?? ''),
-        start: String(r['leave_start'] ?? from),
-        end: String(r['leave_end'] ?? to),
-      })));
+    }).subscribe({
+      next: found => {
+        this.loading.set(false);
+        this.people.set(found.people.items);
+        this.total.set(found.people.total ?? found.people.items.length);
+        this.bookings.set(found.bookings.data.records.map(bookingOf).filter(b => !b.end || b.end >= from));
+        this.leave.set(found.leave.data.records.map(r => ({ userId: text(r['user_id']), start: day(r['leave_start']) ?? from, end: day(r['leave_end']) ?? to })));
+      },
+      error: (e: ApiError) => {
+        this.loading.set(false);
+        if (this.people()) this.said.set({ tone: 'danger', text: this.lang.errorText(e) });
+        else this.error.set(this.lang.errorText(e));
+      },
     });
   }
+
+  private begin(): void {
+    this.busy.set(true);
+    this.said.set(null);
+  }
+
+  private failed(e: ApiError): void {
+    this.said.set(e.status === 409
+      ? { tone: 'warning', text: this.lang.translate('bookingBoard.stale') }
+      : { tone: 'danger', text: this.lang.errorText(e) });
+    if (e.status === 409) this.load();
+  }
+
+  private capacity() {
+    return this.sdk.get<Page<BookingPerson>>('/api/v1/resources/capacity', { query: {
+      from: this.from(), to: this.to(), page: String(this.page()), page_size: String(PAGE_SIZE), ...(this.team() ? { team: this.team()! } : {}),
+    } });
+  }
+
+  private refreshCapacity(): void {
+    this.capacity().pipe(catchError(() => of(null))).subscribe(page => { if (page) this.people.set(page.items); });
+  }
+}
+
+const text = (value: unknown): string => String(value ?? '');
+/** The day of a stored moment that stands for a whole day. */
+const day = (value: unknown): string | null => (value ? String(value).slice(0, 10) : null);
+
+function bookingOf(r: Record<string, unknown>): Booking {
+  return {
+    id: text(r['id']), userId: text(r['user_id']),
+    regardingEntity: (r['regarding_entity'] as string | null) ?? null, regardingId: (r['regarding_id'] as string | null) ?? null,
+    percent: Number(r['allocation_percent'] ?? 0), start: day(r['start_date']) ?? '', end: day(r['end_date']), rowVersion: Number(r['row_version'] ?? 0),
+  };
 }

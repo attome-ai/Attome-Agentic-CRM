@@ -52,7 +52,7 @@ pub const BACKUP_MAX_AGE_HOURS: i64 = 26;
 /// A restore drill older than this is reported.
 pub const DRILL_MAX_AGE_DAYS: i64 = 35;
 /// Where the admin console shows the operations screens.
-const OPS_ROUTE: &str = "/admin/ops";
+const OPS_ROUTE: &str = "/xrm/admin/ops";
 /// The backup job's archive names (`attome::backup::archive_name`).
 const ARCHIVE_PREFIX: &str = "attome-";
 const ARCHIVE_SUFFIX: &str = ".dump";

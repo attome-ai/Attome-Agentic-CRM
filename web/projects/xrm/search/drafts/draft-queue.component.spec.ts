@@ -1,9 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LangService } from '@attome/base';
 import { EntityService } from '@attome/xrm/core/entity';
+import { pageProviders } from '../../testing/page-providers';
 import { DraftQueueComponent } from './draft-queue.component';
 
 /**
@@ -46,9 +45,8 @@ describe('DraftQueueComponent', () => {
     await TestBed.configureTestingModule({
       imports: [DraftQueueComponent],
       providers: [
-        provideRouter([]),
+        ...pageProviders({}),
         { provide: EntityService, useValue: entities },
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(DraftQueueComponent);

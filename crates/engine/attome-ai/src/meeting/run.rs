@@ -296,7 +296,7 @@ async fn notify(state: &EngineState, owner: Uuid, meeting_id: Uuid, subject: Opt
         subject: Some(title),
         body_html: None,
         body_text: Some(body),
-        route: Some(format!("/activity/{meeting_id}")),
+        route: Some(attome_core::links::record("activity", meeting_id)),
         variables: std::collections::HashMap::new(),
         priority: "normal".to_owned(),
         escalate_after_minutes: None,

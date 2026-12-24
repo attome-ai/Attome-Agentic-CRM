@@ -135,6 +135,8 @@ pub mod label_store;
 pub mod legal_hold;
 /// L5-T2: lineage edges captured at publish.
 pub mod lineage;
+/// Where the web app shows a record or a list; every link the server writes.
+pub mod links;
 /// Dashboard 10/10 Phase 6 — the `MyWorkProvider` trait every
 /// actionable-work-owning engine implements, and the types the aggregation
 /// route composes across them.
@@ -161,6 +163,7 @@ pub mod provenance_scope;
 /// B5-T3: writes whose change events start no automation.
 pub mod quiet_scope;
 pub mod quiet_window;
+pub mod reader_names;
 pub mod reconcile;
 /// W1-T5: save-time checks that read the database (`EngineModel::record_checks`).
 pub mod record_check;
@@ -258,7 +261,10 @@ pub use metadata_reference::{
     replace_references,
 };
 pub use model::{EngineModel, EntityModuleMap, EntityModuleOwner};
-pub use my_work::{MyWorkAction, MyWorkFuture, MyWorkItem, MyWorkPage, MyWorkProvider};
+pub use my_work::{
+    MyWorkAction, MyWorkFuture, MyWorkItem, MyWorkPage, MyWorkProvider, MyWorkSubject,
+};
+pub use reader_names::ReaderNames;
 pub use relationship_registry::{
     OtherSide, RELATIONSHIP_VERSION_CHANNEL, RelationshipCascade, RelationshipDef,
     RelationshipRegistry,

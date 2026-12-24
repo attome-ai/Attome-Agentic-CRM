@@ -1,7 +1,7 @@
 <section class="ad">
   <h2 class="ad-title">{{ 'agentDesigner.title' | translate }}</h2>
   @if (error(); as message) {
-    <p class="ad-error" role="alert">{{ message }}</p>
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
   }
 
   <div class="ad-columns">
@@ -11,7 +11,7 @@
         <button type="button" class="ad-new" (click)="create()">{{ 'agentDesigner.new' | translate }}</button>
       </div>
       @if (agents().length === 0) {
-        <p class="ad-muted">{{ 'agentDesigner.none' | translate }}</p>
+        <p class="muted">{{ 'agentDesigner.none' | translate }}</p>
       }
       <ul class="ad-list">
         @for (a of agents(); track a.id) {
@@ -146,7 +146,7 @@
           <h4>{{ 'agentDesigner.tests' | translate }}</h4>
           @if (suites(); as list) {
             @if (list.length === 0) {
-              <p class="ad-muted">{{ 'agentDesigner.noSuites' | translate }}</p>
+              <p class="muted">{{ 'agentDesigner.noSuites' | translate }}</p>
             }
             @for (suite of list; track suite.id) {
               <div class="ad-suite" [attr.data-suite]="suite.id">

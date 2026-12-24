@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ThemeService } from './theme.service';
+import { ThemeService, contrast, lookOf } from './theme.service';
 import { ATTOME_CONFIG } from './config';
 
 /**
@@ -31,7 +31,7 @@ describe('ThemeService', () => {
     });
   }
 
-  it('B13-T8 lays the published brand over the light scheme only', () => {
+  it('B13-T8 lays the published brand over the light scheme, and a lighter shade of it over the dark one', () => {
     const theme = setUp();
     theme.setMode('light');
     theme.setBrand({ '--color-accent': '#112233', '--evil': '#000000', '--color-primary': 'red' });
@@ -40,7 +40,26 @@ describe('ThemeService', () => {
     expect(root.getPropertyValue('--evil')).toBe('');
     expect(root.getPropertyValue('--color-primary')).not.toBe('red');
     theme.setMode('dark');
-    expect(root.getPropertyValue('--color-accent')).not.toBe('#112233');
+    expect(root.getPropertyValue('--color-accent')).toBe('color-mix(in oklab, #112233 55%, #ffffff)');
+  });
+
+  it('gives each look its own cards and text, and both the corners', () => {
+    const brand = { '--color-bg-alt': '#fffdf5', '--dark-color-bg-alt': '#101820', '--radius': '2px' };
+    expect([lookOf(false, brand)['--color-bg-alt'], lookOf(true, brand)['--color-bg-alt']]).toEqual(['#fffdf5', '#101820']);
+    expect([lookOf(false, brand)['--radius'], lookOf(true, brand)['--radius']]).toEqual(['2px', '2px']);
+    const theme = setUp();
+    theme.setBrand(brand);
+    const root = document.documentElement.style;
+    expect(root.getPropertyValue('--radius')).toBe('2px');
+    // The next brand names no corners: the product's own are back.
+    theme.setBrand({ '--color-accent': '#112233', '--radius-card': '9999px' });
+    expect([root.getPropertyValue('--radius'), root.getPropertyValue('--radius-card')]).toEqual(['', '']);
+  });
+
+  it('writes on a button in the colour that can be read on it', () => {
+    expect(contrast('#ffffff', '#000000')).toBeCloseTo(21);
+    expect(lookOf(false, { '--color-accent': '#0b4f6c' })['--color-on-accent']).toBe('#ffffff');
+    expect(lookOf(false, { '--color-accent': '#f5c518' })['--color-on-accent']).toBe('#0d1117');
   });
 
   it('B13-T8 applies brand fonts in both schemes and removes stale ones', () => {

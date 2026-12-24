@@ -22,6 +22,8 @@ use chrono::{DateTime, NaiveDate, Utc};
 use metrics_exporter_prometheus::PrometheusHandle;
 use serde_json::{Map, Value};
 
+use crate::metrics_catalogue::{CATALOGUE, MetricInfo};
+
 /// Days of samples kept.
 pub const KEEP_DAYS: i64 = 30;
 /// How often the registry is sampled.
@@ -243,6 +245,123 @@ pub async fn insert(
     Ok(done.rows_affected())
 }
 
+/// The names a metric is stored under: a histogram's sum and count, else its
+/// own name.
+fn stored_names(metric: &MetricInfo) -> Vec<String> {
+    match metric.kind {
+        "histogram" => vec![
+            format!("{}_sum", metric.name),
+            format!("{}_count", metric.name),
+        ],
+        _ => vec![metric.name.to_owned()],
+    }
+}
+
+/// How the series of a gauge on one node make one value: amounts add up, of
+/// times the highest counts, and flags and states are averaged.
+fn gauge_total(unit: &str) -> &'static str {
+    match unit {
+        "seconds" | "milliseconds" | "unix seconds" => "highest",
+        "flag" | "state" => "average",
+        _ => "sum",
+    }
+}
+
+/// The metrics with a reading in the last hour, in catalogue order.
+pub async fn recorded(db: &DbPool) -> Result<Vec<&'static str>, sqlx::Error> {
+    let stored: std::collections::HashSet<String> = sqlx::query_scalar(
+        "SELECT DISTINCT name FROM ops_metric_sample WHERE ts >= now() - interval '1 hour'",
+    )
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .collect();
+    Ok(CATALOGUE
+        .iter()
+        .filter(|metric| {
+            stored_names(metric)
+                .iter()
+                .all(|name| stored.contains(name))
+        })
+        .map(|metric| metric.name)
+        .collect())
+}
+
+/// A metric over time, one value per `step` seconds from `from`, read from
+/// the series whose labels include `labels`.
+///
+/// A counter only ever grows, so it answers how much it rose in each step. A
+/// restart starts it from zero, and so does a series first seen after its
+/// node was. A histogram answers the average of what it recorded in a step,
+/// and nothing for a step in which it recorded nothing. A gauge answers its
+/// value on the node where that is highest ([`gauge_total`]).
+pub async fn points(
+    db: &DbPool,
+    metric: &MetricInfo,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+    step: i64,
+    labels: &Value,
+) -> Result<Vec<(DateTime<Utc>, f64)>, sqlx::Error> {
+    if metric.kind == "gauge" {
+        return sqlx::query_as(
+            "WITH series AS ( \
+                 SELECT date_bin(make_interval(secs => $4), ts, $2) AS at, labels, \
+                        labels->>'node' AS node, avg(value) AS value \
+                   FROM ops_metric_sample \
+                  WHERE name = $1 AND ts >= $2 AND ts < $3 AND labels @> $5 \
+                  GROUP BY 1, 2), \
+             nodes AS ( \
+                 SELECT at, CASE $6 WHEN 'sum' THEN sum(value) \
+                                    WHEN 'highest' THEN max(value) ELSE avg(value) END AS value \
+                   FROM series GROUP BY at, node) \
+             SELECT at, max(value) FROM nodes GROUP BY at ORDER BY at",
+        )
+        .bind(metric.name)
+        .bind(from)
+        .bind(to)
+        .bind(step as f64)
+        .bind(labels)
+        .bind(gauge_total(metric.unit))
+        .fetch_all(db)
+        .await;
+    }
+    sqlx::query_as(
+        "WITH series AS ( \
+             SELECT ts, name, labels->>'node' AS node, value, \
+                    lag(value) OVER (PARTITION BY name, labels ORDER BY ts) AS prev \
+               FROM ops_metric_sample \
+              WHERE name = ANY($1) AND ts >= $2 AND ts < $3 AND labels @> $5), \
+         nodes AS ( \
+             SELECT labels->>'node' AS node, min(ts) AS since \
+               FROM ops_metric_sample \
+              WHERE name = $6 AND ts >= $2 AND ts < $3 GROUP BY 1), \
+         rises AS ( \
+             SELECT date_bin(make_interval(secs => $4), ts, $2) AS at, name, \
+                    CASE WHEN prev IS NULL AND ts > since THEN value \
+                         WHEN prev IS NULL THEN 0 \
+                         WHEN value >= prev THEN value - prev \
+                         ELSE value END AS rise \
+               FROM series LEFT JOIN nodes USING (node)), \
+         steps AS ( \
+             SELECT at, sum(rise) FILTER (WHERE name = ($1::text[])[1]) AS total, \
+                    sum(rise) FILTER (WHERE name = ($1::text[])[2]) AS times \
+               FROM rises GROUP BY at) \
+         SELECT at, CASE WHEN cardinality($1::text[]) = 1 THEN total ELSE total / times END \
+           FROM steps \
+          WHERE cardinality($1::text[]) = 1 OR times > 0 \
+          ORDER BY at",
+    )
+    .bind(stored_names(metric))
+    .bind(from)
+    .bind(to)
+    .bind(step as f64)
+    .bind(labels)
+    .bind(NODE_UP)
+    .fetch_all(db)
+    .await
+}
+
 /// Starts the once-a-minute sampler. Process-lifetime supervision: a failed
 /// minute is logged and the next one runs.
 pub fn spawn(
@@ -300,6 +419,25 @@ pub fn spawn(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_metric_is_read_by_what_it_measures() {
+        let named = |name: &str| crate::metrics_catalogue::describe(name).unwrap();
+        assert_eq!(
+            stored_names(named("email_send_total")),
+            ["email_send_total"]
+        );
+        assert_eq!(
+            stored_names(named("email_send_duration_seconds")),
+            [
+                "email_send_duration_seconds_sum",
+                "email_send_duration_seconds_count"
+            ]
+        );
+        assert_eq!(gauge_total(named("db_pool_size").unit), "sum");
+        assert_eq!(gauge_total(named("db_replica_lag_seconds").unit), "highest");
+        assert_eq!(gauge_total(named("redis_up").unit), "average");
+    }
 
     #[test]
     fn a_node_heartbeat_names_the_node_and_version() {

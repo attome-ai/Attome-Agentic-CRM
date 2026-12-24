@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
 import { SdkService, TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 
 interface SummaryOutcome {
   status: string;
@@ -22,31 +23,32 @@ export function summaryText(outcome: SummaryOutcome | null | undefined): string 
 @Component({
   selector: 'xrm-service-case-summary',
   standalone: true,
-  imports: [TranslatePipe],
+  imports: [MessageComponent, TranslatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (available()) {
-      <section class="case-summary" [attr.aria-label]="'serviceCaseSummary.title' | translate">
-        <h4>{{ 'serviceCaseSummary.title' | translate }}</h4>
-        @if (loading()) {
-          <p class="hint" data-testid="case-summary-loading">{{ 'serviceCaseSummary.loading' | translate }}</p>
-        } @else if (summary(); as text) {
-          <p class="case-summary-text" data-testid="case-summary-text">{{ text }}</p>
+      <section class="card" data-testid="case-summary" aria-labelledby="case-summary-title">
+        <div class="section-header">
+          <h2 id="case-summary-title">{{ 'serviceCaseSummary.title' | translate }}</h2>
+          <button type="button" class="icon-btn" data-testid="case-summary-refresh" [disabled]="loading()" [attr.aria-label]="'serviceCaseSummary.refresh' | translate"
+                  [attr.title]="'serviceCaseSummary.refresh' | translate" (click)="load()">
+            <i class="las la-sync" [class.spin]="loading()" aria-hidden="true"></i>
+          </button>
+        </div>
+        @if (summary(); as text) {
+          <p class="case-summary-text" dir="auto" data-testid="case-summary-text">{{ text }}</p>
+        } @else if (loading()) {
+          <base-message kind="loading" [rows]="2" />
         } @else {
-          <p class="hint">{{ 'serviceCaseSummary.none' | translate }}</p>
+          <p class="muted">{{ 'serviceCaseSummary.none' | translate }}</p>
         }
-        <button type="button" class="btn-secondary" data-testid="case-summary-refresh"
-                [disabled]="loading()" (click)="load()">
-          {{ 'serviceCaseSummary.refresh' | translate }}
-        </button>
       </section>
     }
   `,
-  styles: [`
-    .case-summary { margin-block: var(--space-3, 12px); }
-    .case-summary h4 { margin-block: 0 var(--space-1, 4px); }
-    .case-summary-text { white-space: pre-line; margin-block: 0 var(--space-2, 8px); }
-  `],
+  styles: `
+    :host { display: contents; }
+    .case-summary-text { margin: 0; white-space: pre-line; }
+  `,
 })
 export class CaseSummaryComponent {
   private readonly sdk = inject(SdkService);

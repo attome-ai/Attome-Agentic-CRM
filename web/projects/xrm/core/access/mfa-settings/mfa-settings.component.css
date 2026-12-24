@@ -1,26 +1,4 @@
-.mfa-secret {
-  font-family: ui-monospace, monospace;
-  font-size: 14px;
-  letter-spacing: 0.5px;
-  background: var(--color-bg);
-  border-radius: 8px;
-  padding: 10px 14px;
-  margin-bottom: 12px;
-  word-break: break-all;
-}
-.mfa-actions {
-  display: flex;
-  gap: 10px;
-  margin-top: 12px;
-}
-.btn-secondary {
-  padding: 8px 16px;
-  border-radius: 6px;
-  border: 1px solid var(--color-border);
-  background: transparent;
-  color: var(--color-text-primary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.btn-secondary:hover { background: var(--color-surface-alt, rgba(255,255,255,0.06)); }
+h2 { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.set-up { display: grid; justify-items: center; gap: .75rem; }
+.set-up > .field { inline-size: 100%; }
+code { overflow-wrap: anywhere; user-select: all; }

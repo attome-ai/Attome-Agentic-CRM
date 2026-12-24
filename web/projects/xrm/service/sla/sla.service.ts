@@ -1,7 +1,9 @@
 import { inject, Injectable } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, catchError, map, of } from 'rxjs';
 import { SdkService } from '@attome/base';
 import type { ApiComponents } from '@attome/base';
+import { EntityService } from '@attome/xrm/core/entity/data';
+import type { TicketClock } from './sla-status';
 
 type Schemas = ApiComponents['schemas'];
 
@@ -25,6 +27,18 @@ export const SLA_PAUSE_REASONS: readonly SlaPauseReason[] = ['waiting_customer',
 @Injectable({ providedIn: 'root' })
 export class SlaService {
   private readonly sdk = inject(SdkService);
+  private readonly records = inject(EntityService);
+
+  /** The ticket's clock; `null` when it has none yet, or this person may not read it. */
+  clock(ticketId: string): Observable<TicketClock | null> {
+    return this.records.list('service_sla_clock', { filters: [{ field: 'ticket_ref', op: 'eq', value: ticketId }], limit: 1 }).pipe(
+      map(({ data: [found] }) => found ? {
+        state: found.data['state'] === 'paused' ? 'paused' as const : 'running' as const,
+        paused_reason: (found.data['paused_reason'] ?? null) as SlaPauseReason | null,
+      } : null),
+      catchError(() => of(null)),
+    );
+  }
 
   /**
    * Picks the matching policy (severity for an incident, then priority, then

@@ -1,6 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
-import { SdkService } from '@attome/base';
+import { type ApiComponents, SdkService } from '@attome/base';
 import { QueryColumnDef } from './types';
 
 /** D-429 (+ chart, migration 0447) — how a view renders. Kind-specific
@@ -48,7 +48,7 @@ export type ChartType =
   | 'stacked_bar' | 'combo' | 'waterfall' | 'treemap' | 'sunburst' | 'sankey' | 'radar' | 'polar'
   | 'heatmap' | 'calendar_heatmap' | 'pareto' | 'control' | 'scatter' | 'bubble' | 'range_area';
 export type ChartAggregation = 'sum' | 'avg' | 'count' | 'count_distinct' | 'min' | 'max' | 'median';
-export type ChartDateBucket = 'day' | 'week' | 'month' | 'quarter' | 'year';
+export type ChartDateBucket = 'day' | 'week' | 'month' | 'quarter' | 'year' | 'hijri_month' | 'hijri_year';
 export type ChartSort = 'x_asc' | 'x_desc' | 'value_asc' | 'value_desc';
 
 export interface ChartSeries {
@@ -109,7 +109,8 @@ export interface ViewBody {
   icon: string;
   entity_logical_name: string;
   sql_query_ref: string;
-  table_definition: QueryColumnDef[];
+  /** Null: the usual columns of the record type. */
+  table_definition: QueryColumnDef[] | null;
   is_default: boolean;
   kind?: ViewKind;
   view_metadata?: Record<string, unknown>;
@@ -153,6 +154,8 @@ export interface UpdatePersonalViewBody {
   view_metadata?: Record<string, unknown>;
 }
 
+export type ViewImpact = ApiComponents['schemas']['ViewImpact'];
+
 @Injectable({ providedIn: 'root' })
 export class ViewAdminService {
   private readonly sdk = inject(SdkService);
@@ -165,6 +168,8 @@ export class ViewAdminService {
     return this.sdk.patch<ViewDetail>(`/api/v1/admin/views/${id}`, { body: body });
   }
   delete(id: string): Observable<void> { return this.sdk.delete(`/api/v1/admin/views/${id}`); }
+  /** Which dashboards and menu entries show it. */
+  impact(id: string): Observable<ViewImpact> { return this.sdk.get<ViewImpact>(`/api/v1/admin/views/${id}/impact`); }
 
   // ── Self-service ─────────────────────────────────────────────────────────
   listAvailable(entity: string): Observable<AvailableView[]> {

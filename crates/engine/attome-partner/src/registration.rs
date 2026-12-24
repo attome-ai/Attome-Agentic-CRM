@@ -287,7 +287,7 @@ async fn tell_manager(state: &EngineState, registration: &Registration, conflict
         manager,
         subject,
         summary(conflicts).unwrap_or_else(|| "No conflicts found.".to_owned()),
-        format!("/xrm/entity/{ENTITY}/{}", registration.id),
+        attome_core::links::record(ENTITY, registration.id),
     )
     .await;
 }

@@ -1,73 +1,86 @@
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService } from '@attome/base';
+import { LangService, apiErrorOf } from '@attome/base';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { QuoteAcceptComponent, QuoteView, money } from './quote-accept.component';
-import { sdkFromApi } from '../../testing/sdk-from-api';
 
-const quote: QuoteView = {
+import { pageProviders } from '../../testing/page-providers';
+import { QuoteAcceptComponent, QuoteView } from './quote-accept.component';
+
+const QUOTE: QuoteView = {
   quote_number: 'Q-1447-0012', name: 'Fleet maintenance', currency: 'SAR', valid_from: null,
   expires_on: '2026-11-30T00:00:00Z', payment_terms: '30 days', terms: 'Prices exclude delivery.',
   subtotal: '10000.00', discount_total: '500.00', vat_estimate: '1425.00', grand_total: '10925.00',
   status: 'sent', accepted_by_name: null, decided_at: null,
-  lines: [{ product: 'Service plan', quantity: '2', unit_price: '5000.00', discount_amount: null, tax_amount: null, line_total: '10000.00' }],
+  lines: [{ product: 'Service plan', product_ar: 'خطة خدمة', quantity: '2', unit_price: '5000.00', discount_amount: null, tax_amount: null, line_total: '10000.00' }],
 };
-const lang = {
-  translate: (k: string) => k, current: () => 'en', isRtl: () => false, intlLocale: () => 'en-US', toggle: vi.fn(),
-};
+const refused = (status: number, error: string) => throwError(() => apiErrorOf(status, { error }, null));
 
 describe('QuoteAcceptComponent (D9-T3)', () => {
-  let api: { get: ReturnType<typeof vi.fn>; post: ReturnType<typeof vi.fn> };
+  beforeEach(() => vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined));
 
-  beforeEach(() => {
-    api = {
-      get: vi.fn(() => of(quote)),
-      post: vi.fn(() => of({ ...quote, status: 'accepted', accepted_by_name: 'Fahad Al-Harbi' })),
-    };
-    TestBed.configureTestingModule({
-      imports: [QuoteAcceptComponent],
-      providers: [{ provide: SdkService, useValue: sdkFromApi(api) },
-{ provide: LangService, useValue: lang }],
-    });
-  });
-
-  function render(token = 'tok.sig') {
+  async function open(quotes: unknown[] = [of(QUOTE)], answer?: unknown, arabic = false) {
+    const get = vi.fn((_path: string): unknown => (quotes.length > 1 ? quotes.shift() : quotes[0]));
+    const post = vi.fn((_path: string, _body: unknown): unknown =>
+      answer ?? of({ ...QUOTE, status: 'accepted', accepted_by_name: 'Fahad Al-Harbi', decided_at: '2026-11-02T10:00:00Z' }));
+    TestBed.configureTestingModule({ providers: pageProviders({ get, post }) });
+    if (arabic) (TestBed.inject(LangService) as unknown as { isRtl: () => boolean }).isRtl = () => true;
     const fixture = TestBed.createComponent(QuoteAcceptComponent);
-    fixture.componentRef.setInput('token', token);
-    fixture.detectChanges();
-    return fixture;
+    fixture.componentRef.setInput('token', 'tok.sig');
+    await fixture.whenStable();
+    const at = (id: string) => (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    return {
+      get, post, at,
+      text: (id: string) => at(id)?.textContent.replace(/\u00a0/g, ' ') ?? '',
+      press: async (id: string) => {
+        at(id)?.click();
+        await fixture.whenStable();
+        await fixture.whenStable();
+      },
+      sign: async (name: string) => {
+        const field = at('qa-name') as HTMLInputElement;
+        field.value = name;
+        field.dispatchEvent(new Event('input'));
+        await fixture.whenStable();
+      },
+    };
   }
 
-  it('formats exact amounts in the quote currency', () => {
-    expect(money('10925.00', 'SAR', 'en-US')).toContain('10,925.00');
-    expect(money(null, 'SAR', 'en-US')).toBe('');
-    expect(money('12.5', null, 'en-US')).toBe('12.5');
+  it('shows what is quoted, and accepts it with the customer\'s name', async () => {
+    const page = await open();
+    expect(page.get).toHaveBeenCalledWith('/api/v1/quote-acceptance/tok.sig');
+    expect(page.text('qa-lines')).toContain('Service plan');
+    expect(page.text('qa-sums')).toContain('\u2212SAR 500.00');
+    expect(page.text('qa-total')).toBe('SAR 10,925.00');
+
+    await page.press('qa-accept');
+    expect(page.post).not.toHaveBeenCalled();
+    await page.sign(' Fahad Al-Harbi ');
+    await page.press('qa-accept');
+    expect(page.post).toHaveBeenCalledWith('/api/v1/quote-acceptance/tok.sig', { decision: 'accept', name: 'Fahad Al-Harbi', note: null });
+    expect(page.text('qa-decided')).toContain('quoteAccept.acceptedBy Fahad Al-Harbi 2 Nov 2026');
+    expect(page.at('qa-form')).toBeNull();
   });
 
-  it('shows the quote and accepts it with the customer\'s name', () => {
-    const fixture = render();
-    const el: HTMLElement = fixture.nativeElement;
-    expect(api.get).toHaveBeenCalledWith('/api/v1/quote-acceptance/tok.sig');
-    expect(el.querySelector('[data-testid="qa-total"]')?.textContent).toContain('10,925.00');
-    expect(el.querySelectorAll('[data-testid="qa-lines"] tbody tr').length).toBe(1);
-    const cmp = fixture.componentInstance;
-    cmp.name = 'Fahad Al-Harbi';
-    cmp.decide('accept');
-    fixture.detectChanges();
-    expect(api.post).toHaveBeenCalledWith('/api/v1/quote-acceptance/tok.sig', {
-      decision: 'accept', name: 'Fahad Al-Harbi', note: null,
-    });
-    expect(el.querySelector('[data-testid="qa-decided"]')?.textContent).toContain('quoteAccept.status.accepted');
-    expect(el.querySelector('[data-testid="qa-form"]')).toBeNull();
+  it('names the products in Arabic where they have an Arabic name', async () => {
+    expect((await open([of(QUOTE)], undefined, true)).text('qa-lines')).toContain('خطة خدمة');
   });
 
-  it('does not decide without a name, and shows an invalid link plainly', () => {
-    const fixture = render();
-    fixture.componentInstance.decide('reject');
-    expect(api.post).not.toHaveBeenCalled();
+  // regression: whoever answered second was only told that it did not work.
+  it('shows what was decided meanwhile', async () => {
+    const page = await open([of(QUOTE), of({ ...QUOTE, status: 'rejected', accepted_by_name: 'Sara', decided_at: '2026-11-01T10:00:00Z' })], refused(409, 'conflict'));
+    await page.sign('Fahad');
+    await page.press('qa-accept');
+    expect(page.text('qa-decided')).toContain('quoteAccept.rejectedBy Sara');
+    expect(page.at('qa-form')).toBeNull();
+  });
 
-    api.get.mockReturnValue(throwError(() => ({ status: 404 })));
-    const missing = render('altered');
-    expect((missing.nativeElement as HTMLElement).querySelector('[data-testid="qa-missing"]')).not.toBeNull();
+  it('keeps the answer when sending it fails, and says plainly that a link is over', async () => {
+    const page = await open([of(QUOTE)], refused(500, 'internal'));
+    await page.sign('Fahad');
+    await page.press('qa-reject');
+    expect(page.text('qa-error')).toContain('words for the error');
+    expect((page.at('qa-name') as HTMLInputElement).value).toBe('Fahad');
+    TestBed.resetTestingModule();
+    expect((await open([refused(404, 'not_found')])).at('qa-missing')).not.toBeNull();
   });
 });

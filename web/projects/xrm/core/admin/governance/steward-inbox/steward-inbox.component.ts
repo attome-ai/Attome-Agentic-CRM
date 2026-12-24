@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiError, SdkService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, LocalDatePipe, SdkService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import { GovernanceNavComponent } from '../nav/governance-nav.component';
 
 /** One item of `GET /api/v1/governance/inbox` (L3-T3). */
@@ -25,28 +26,23 @@ export interface InboxItem {
   selector: 'xrm-steward-inbox',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, LocalDatePipe, TranslatePipe, GovernanceNavComponent],
-  styleUrls: ['../../../../styles/admin-page.css', '../governance.css'],
+  imports: [GovernanceNavComponent, LocalDatePipe, MessageComponent, PageHeaderComponent, RouterLink, TranslatePipe],
+  styleUrl: '../governance.css',
   styles: [`
     .si-list { display: flex; flex-direction: column; gap: 0.5rem; padding-inline-start: 0; list-style: none; }
     .si-item { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline;
-               padding: 0.5rem 0.75rem; border: 1px solid var(--color-border); border-radius: 0.5rem; }
+               padding: 0.5rem 0.75rem; border: 1px solid var(--color-border); border-radius: var(--radius); }
     .si-source { font-weight: 600; }
-    .si-muted { color: var(--color-text-secondary); font-size: 0.8125rem; }
+    .si-muted { color: var(--color-text-secondary); font-size: var(--text-label); }
     .si-detail { flex-basis: 100%; overflow-wrap: anywhere; }
   `],
   template: `
     <xrm-governance-nav />
-    <div class="page-header">
-      <div>
-        <h2>{{ 'governance.inbox.title' | translate }}</h2>
-        <p class="subtitle">{{ 'governance.inbox.subtitle' | translate }}</p>
-      </div>
-    </div>
-    @if (error(); as message) { <p class="error-msg" role="alert">{{ message }}</p> }
+    <base-page-header [heading]="'governance.inbox.title' | translate" [lead]="'governance.inbox.subtitle' | translate" />
+    @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
     @if (items(); as list) {
       @if (list.length === 0) {
-        <p class="si-muted" role="status">{{ 'governance.inbox.empty' | translate }}</p>
+        <base-message kind="empty" [heading]="'governance.inbox.empty' | translate" />
       } @else {
         <ul class="si-list" data-testid="si-list">
           @for (item of list; track item.source + item.id) {
@@ -66,6 +62,7 @@ export interface InboxItem {
   `,
 })
 export class StewardInboxComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
 
   readonly items = signal<InboxItem[] | null>(null);
@@ -74,7 +71,7 @@ export class StewardInboxComponent implements OnInit {
   ngOnInit(): void {
     this.sdk.getAllPages<InboxItem>('/api/v1/governance/inbox').subscribe({
       next: items => this.items.set(items),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 }

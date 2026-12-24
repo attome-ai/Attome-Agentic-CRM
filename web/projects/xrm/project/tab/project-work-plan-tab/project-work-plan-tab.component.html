@@ -1,138 +1,71 @@
-@if (loading()) {
-  <p class="pm-state-msg">{{ 'pages.loadingWorkPlan' | translate }}</p>
-} @else if (error()) {
-  <p class="pm-state-msg pm-state-error">{{ error() }}</p>
+@if (error()) {
+  <base-message kind="error" [text]="error()" (retry)="load()" />
+} @else if (!items()) {
+  <base-message kind="loading" [rows]="4" />
+} @else if (!items()!.length) {
+  <base-message kind="empty" icon="las la-tasks" [heading]="'projectPlan.empty' | translate" [text]="'projectPlan.emptyText' | translate">
+    <xrm-add-record entity="project_work_item" [values]="start()">{{ 'projectPlan.add' | translate }}</xrm-add-record>
+  </base-message>
 } @else {
-  <section class="pm-panel">
-    <header class="pm-panel-header pm-wp-header">
-      <div>
-        <i class="las la-sitemap"></i>
-        <h3>{{ 'pages.enterpriseWorkPlan' | translate }}</h3>
-        <p class="pm-panel-subtitle">{{ 'pages.hierarchicalWbsPointWeightedProgressPhase' | translate }}</p>
-      </div>
-      <div class="pm-wp-actions">
-        <button type="button" class="pm-btn" (click)="expandAll()">{{ 'formPages.expandAll' | translate }}</button>
-        <button type="button" class="pm-btn" (click)="collapseAll()">{{ 'pages.collapse' | translate }}</button>
-      </div>
-    </header>
-
-    @if (summary(); as s) {
-      <div class="pm-wp-summary">
-        <div class="pm-wp-summary-item pm-wp-summary-main">
-          <span class="pm-tile-label">{{ 'pages.projectCompletion' | translate }}</span>
-          <span class="pm-tile-value">{{ s.weighted_progress_pct }}%</span>
-          <div class="pm-progress-bar"><div class="pm-progress-fill" [style.width.%]="s.weighted_progress_pct"></div></div>
-        </div>
-        <div class="pm-wp-summary-item">
-          <span class="pm-tile-label">{{ 'pages.points' | translate }}</span>
-          <span class="pm-tile-value">{{ s.points_completed }} / {{ s.points_total }}</span>
-          <span class="pm-tile-caption">{{ 'pages.completedTotal' | translate }}</span>
-        </div>
-        <div class="pm-wp-summary-item">
-          <span class="pm-tile-label">{{ 'pages.workItems' | translate }}</span>
-          <span class="pm-tile-value">{{ s.work_items_done }} / {{ s.work_items_actionable }}</span>
-          <span class="pm-tile-caption">{{ 'pages.doneActionable' | translate }}</span>
-        </div>
-        <div class="pm-wp-summary-item">
-          <span class="pm-tile-label">{{ 'pages.blockedPoints' | translate }}</span>
-          <span class="pm-tile-value">{{ s.points_blocked }}</span>
-          <span class="pm-tile-caption">{{ 'pages.deliveryExposure' | translate }}</span>
-        </div>
-        <div class="pm-wp-summary-item">
-          <span class="pm-tile-label">{{ 'pages.forecast' | translate }}</span>
-          <span class="pm-tile-value pm-forecast">{{ formatDate(s.forecast_date) }}</span>
-          <span class="pm-tile-caption">{{ forecastCaption(s) }}</span>
-        </div>
-      </div>
-    }
-
-    <div class="pm-view-toggle">
-      <button type="button" class="pm-view-btn" [class.pm-view-btn-active]="view() === 'wbs'" (click)="view.set('wbs')">{{ 'pages.wbs' | translate }}</button>
-      <button type="button" class="pm-view-btn" [class.pm-view-btn-active]="view() === 'timeline'" (click)="view.set('timeline')" data-view-timeline>{{ 'projectGantt.title' | translate }}</button>
-      <button type="button" class="pm-view-btn" disabled [title]="'pages.boardViewIsNotBuiltYet' | translate">{{ 'pages.board' | translate }}</button>
+  <div class="filter-bar">
+    <div class="seg" role="group" [attr.aria-label]="'projectPlan.show' | translate">
+      <button type="button" [attr.aria-pressed]="view() === 'tree'" (click)="view.set('tree')">{{ 'projectPlan.tree' | translate }}</button>
+      <button type="button" [attr.aria-pressed]="view() === 'timeline'" (click)="view.set('timeline')" data-view-timeline>{{ 'projectGantt.title' | translate }}</button>
     </div>
+    @if (view() === 'tree' && layered()) {
+      <button type="button" class="btn-quiet" (click)="openAll()">{{ 'formPages.expandAll' | translate }}</button>
+      <button type="button" class="btn-quiet" (click)="closeAll()">{{ 'projectPlan.closeAll' | translate }}</button>
+    }
+    <xrm-add-record entity="project_work_item" [values]="start()">{{ 'projectPlan.add' | translate }}</xrm-add-record>
+  </div>
 
-    @if (view() === 'timeline') {
-      <attome-project-gantt [projectId]="projectId()" />
-    } @else if (rootItems().length === 0) {
-      <p class="pm-state-msg">{{ 'pages.noWorkItemsYet' | translate }}</p>
-    } @else {
-      <div class="pm-wbs-table">
-        <div class="pm-wbs-row pm-wbs-head">
-          <span>{{ 'pages.workItem' | translate }}</span><span>{{ 'pages.points' | translate }}</span><span>{{ 'formPages.status' | translate }}</span>
-          <span>{{ 'pages.owner3' | translate }}</span><span>{{ 'pages.progress' | translate }}</span><span>{{ 'pages.start' | translate }}</span><span>{{ 'pages.due' | translate }}</span>
-        </div>
-        <ul class="pm-wbs-tree" role="tree">
-          @for (node of rootItems(); track node.id) {
-            <ng-container *ngTemplateOutlet="itemTpl; context: { $implicit: node, depth: 0 }" />
+  @if (view() === 'timeline') {
+    <attome-project-gantt [projectId]="projectId()" />
+  } @else {
+    <div class="table-wrap">
+      <table class="data-table" role="treegrid" [attr.aria-label]="'projectPlan.title' | translate" data-testid="project-plan">
+        <thead>
+          <tr>
+            <th scope="col">{{ 'projectPlan.item' | translate }}</th>
+            <th scope="col">{{ 'projectPlan.status' | translate }}</th>
+            <th scope="col">{{ 'projectPlan.owner' | translate }}</th>
+            <th scope="col">{{ 'projectPlan.dates' | translate }}</th>
+            <th scope="col">{{ 'projectPlan.progress' | translate }}</th>
+            <th scope="col" class="num">{{ 'projectPlan.points' | translate }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (line of lines(); track line.item.id) {
+            <tr [attr.aria-level]="line.level" [attr.aria-expanded]="line.open" [attr.data-item]="line.item.id">
+              <th scope="row" [style.--level]="line.level">
+                <div class="item">
+                  @if (line.open === null) { <span class="no-toggle"></span> }
+                  @else {
+                    <button type="button" class="icon-btn icon-btn-small" (click)="toggle(line.item.id)"
+                            [attr.aria-label]="(line.open ? 'projectPlan.close' : 'projectPlan.open') | translate: { name: line.item.name }">
+                      <i class="las" [class.la-angle-down]="line.open" [class.la-angle-right]="!line.open" [class.flip-rtl]="!line.open" aria-hidden="true"></i>
+                    </button>
+                  }
+                  <a class="cell-link" routerLink="/xrm/entity/project_work_item/form" [queryParams]="{ id: line.item.id }">{{ line.item.name }}</a>
+                </div>
+              </th>
+              <td>@if (line.open === null) { <base-status [state]="line.item.status" /> }</td>
+              <td>@if (line.item.owner_id; as owner) { <xrm-record-name [id]="owner" avatar /> }</td>
+              <td class="nowrap">
+                {{ days(line.item) }}
+                @if (line.open === null && late(line.item)) { <span class="chip" data-tone="danger">{{ 'projectPlan.late' | translate }}</span> }
+              </td>
+              <td>
+                <span class="share">
+                  <progress max="100" [value]="line.item.progress_pct" [attr.aria-label]="'projectPlan.progress' | translate"></progress>
+                  {{ format.percent(line.item.progress_pct / 100) }}
+                </span>
+              </td>
+              <td class="num">{{ 'projectPlan.of' | translate: { done: format.number(line.item.points_completed), all: format.number(line.item.points_total) } }}</td>
+            </tr>
           }
-        </ul>
-      </div>
-    }
-
-    <ng-template #itemTpl let-node let-depth="depth">
-      <li class="pm-wbs-item">
-        <div class="pm-wbs-row" role="treeitem" tabindex="0"
-             [attr.aria-expanded]="hasChildren(node.id) ? isExpanded(node.id) : null"
-             [attr.aria-selected]="false"
-             [style.paddingLeft.px]="depth * 20">
-          <span class="pm-wbs-name-cell">
-            @if (hasChildren(node.id)) {
-              <button type="button" class="pm-caret-btn"
-                      [attr.aria-label]="isExpanded(node.id) ? ('pages.collapse' | translate) : ('pages.expand' | translate)"
-                      (click)="toggleExpand(node.id)">
-                <i class="las" [class.la-caret-right]="!isExpanded(node.id)" [class.la-caret-down]="isExpanded(node.id)"></i>
-              </button>
-            } @else {
-              <span class="pm-caret-spacer"></span>
-            }
-            <i class="las pm-type-icon" [class.la-flag]="node.item_type === 'phase'" [class.la-check-circle]="node.item_type !== 'phase'"></i>
-            <span class="pm-wbs-name" [title]="node.name">{{ node.name }}</span>
-          </span>
-          <span>{{ node.points_completed }} / {{ node.points_total }}</span>
-          <span><span class="pm-badge" [class]="'pm-status-' + node.status">{{ statusLabel(node.status) }}</span></span>
-          <span class="pm-cell-muted">{{ node.owner_id ? shortId(node.owner_id) : '—' }}</span>
-          <span class="pm-progress-cell">
-            <div class="pm-progress-bar pm-progress-bar-sm"><div class="pm-progress-fill" [style.width.%]="node.progress_pct"></div></div>
-            <span class="pm-progress-pct">{{ node.progress_pct }}%</span>
-          </span>
-          <span class="pm-cell-muted">{{ formatDate(node.start_date) }}</span>
-          <span class="pm-cell-muted">{{ formatDate(node.due_date) }}</span>
-        </div>
-        @if (hasChildren(node.id) && isExpanded(node.id)) {
-          <ul class="pm-wbs-children" role="group">
-            @for (child of childrenOf(node.id); track child.id) {
-              <ng-container *ngTemplateOutlet="itemTpl; context: { $implicit: child, depth: depth + 1 }" />
-            }
-          </ul>
-        }
-      </li>
-    </ng-template>
-  </section>
-
-  <section class="pm-panel pm-phase-panel">
-    <header class="pm-panel-header">
-      <i class="las la-chart-bar"></i>
-      <h3>{{ 'pages.phasePerformance' | translate }}</h3>
-    </header>
-    <div class="pm-phase-list">
-      @for (node of rootItems(); track node.id) {
-        <div class="pm-phase-row">
-          <div class="pm-phase-row-head">
-            <span>{{ node.name }}</span>
-            <span>{{ 'pages.pts' | translate: { progress_pct: node.progress_pct, points_completed: node.points_completed, points_total: node.points_total } }}</span>
-          </div>
-          <div class="pm-progress-bar"><div class="pm-progress-fill" [style.width.%]="node.progress_pct"></div></div>
-        </div>
-      }
+        </tbody>
+      </table>
     </div>
-  </section>
-
-  <section class="pm-panel pm-activity-panel">
-    <header class="pm-panel-header">
-      <i class="las la-history"></i>
-      <h3>{{ 'pages.workPlanActivity' | translate }}</h3>
-    </header>
-    <p class="pm-state-msg">{{ 'pages.activityFeedNotYetAvailableNo' | translate }}</p>
-  </section>
+  }
 }

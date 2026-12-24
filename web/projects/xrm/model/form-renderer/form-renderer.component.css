@@ -2,41 +2,35 @@
 :host { display: block; }
 
 .fr { display: flex; flex-direction: column; gap: 1rem; max-inline-size: 48rem; }
-.fr-title { margin-block: 0; font-size: 1.25rem; }
+.fr-title { margin-block: 0; font-size: var(--text-figure); }
 
-.fr-tabs { display: flex; gap: 0.25rem; border-block-end: 1px solid var(--border-color, #d0d4da); }
-.fr-tab {
-  border: none; background: none; cursor: pointer; color: inherit;
-  padding-block: 0.5rem; padding-inline: 0.75rem;
-  border-block-end: 2px solid transparent;
-}
-.fr-tab-active { border-block-end-color: var(--primary-color, #1d4ed8); font-weight: 600; }
+.fr-tabs { display: flex; gap: 0.25rem; border-block-end: 1px solid var(--color-border); }
 
 /* A12-T2: a section's columns; one column on a narrow screen. */
 .fr-section {
   display: grid;
   grid-template-columns: repeat(var(--fr-columns, 1), minmax(0, 1fr));
   gap: 0.75rem 1rem;
-  border: 1px solid var(--border-color, #d0d4da);
-  border-radius: 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
   padding-block: 0.75rem;
   padding-inline: 1rem;
 }
 .fr-section legend { padding-inline: 0.25rem; font-weight: 600; }
 
 .fr-field { display: flex; flex-direction: column; gap: 0.25rem; }
-.fr-label { font-size: 0.875rem; }
-.fr-required { color: var(--danger-color, #b42318); margin-inline-start: 0.125rem; }
+.fr-label { font-size: var(--text-body); }
+.fr-required { color: var(--color-danger); margin-inline-start: 0.125rem; }
 .fr-field input[type='text'],
 .fr-field input[type='number'],
 .fr-field input[type='date'] { padding-block: 0.375rem; padding-inline: 0.5rem; }
-.fr-readonly { color: var(--muted-color, #5b6472); }
+.fr-readonly { color: var(--color-text-secondary); }
 
 @media (max-width: 40rem) {
   .fr-section { grid-template-columns: minmax(0, 1fr); }
 }
-.fr-rule { font-size: 0.8125rem; color: var(--danger-color, #b42318); }
+.fr-rule { font-size: var(--text-label); color: var(--color-danger); }
 
 .fr-actions { display: flex; align-items: center; gap: 0.75rem; }
-.fr-error { color: var(--danger-color, #b42318); }
-.fr-saved { color: var(--success-color, #067647); }
+.fr-error { color: var(--color-danger); }
+.fr-saved { color: var(--color-success); }

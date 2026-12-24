@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { BrandService } from './brand.service';
 import { ATTOME_CONFIG } from './config';
+import { ProductName } from './product-name';
 import { SdkService } from './sdk.service';
 import { ThemeService } from './theme.service';
 
@@ -38,6 +39,16 @@ describe('BrandService (B13-T8)', () => {
     expect(link?.href).toBe('http://api.test/api/v1/branding/asset?kind=favicon&v=abc');
     expect(brand.current()?.favicon_url).toContain('kind=favicon');
     expect(document.title).toBe('Acme CRM');
+  });
+
+  it('puts the company\'s name in place of ours only when it hides ours', () => {
+    const get = vi.fn().mockReturnValue(of({ variables: {}, hide_vendor_name: true, app_name: 'Najd Desk' }));
+    const { brand } = create(get);
+    brand.loadPublic();
+    expect([brand.name(), TestBed.inject(ProductName).in('Attome is locked.')]).toEqual(['Najd Desk', 'Najd Desk is locked.']);
+    get.mockReturnValue(of({ variables: {}, hide_vendor_name: false, app_name: 'Najd Desk' }));
+    brand.loadPublic();
+    expect([brand.name(), TestBed.inject(ProductName).in('Attome is locked.')]).toEqual(['Najd Desk', 'Attome is locked.']);
   });
 
   it('asks for the caller\'s brand with the app, and ignores a failure', () => {

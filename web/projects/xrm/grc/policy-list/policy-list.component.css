@@ -27,7 +27,7 @@
 
 .policy-list__title {
   margin: 0;
-  font-size: 1.1rem;
+  font-size: var(--text-section);
   font-weight: 600;
 }
 
@@ -37,14 +37,14 @@
 }
 
 .policy-list__error {
-  color: #ef4444;
+  color: var(--color-danger);
 }
 
 .policy-list__table {
   width: 100%;
   border-collapse: collapse;
   border: 1px solid var(--color-border);
-  border-radius: 0.9rem;
+  border-radius: var(--radius-card);
   overflow: hidden;
   background: var(--color-bg-alt);
 }
@@ -65,27 +65,27 @@
 }
 
 .policy-list__row--expiring td {
-  background: color-mix(in srgb, #f59e0b 8%, transparent);
+  background: color-mix(in srgb, var(--color-warning) 8%, transparent);
 }
 
 .policy-list__row--expired td {
-  background: color-mix(in srgb, #ef4444 8%, transparent);
+  background: color-mix(in srgb, var(--color-danger) 8%, transparent);
 }
 
 .policy-list__badge {
   margin-inline-start: 0.5rem;
   padding: 0.1rem 0.5rem;
-  border-radius: 999px;
-  font-size: 0.75rem;
+  border-radius: var(--radius-round);
+  font-size: var(--text-note);
   font-weight: 600;
 }
 
 .policy-list__badge--expiring {
-  background: color-mix(in srgb, #f59e0b 20%, transparent);
-  color: #b45309;
+  background: color-mix(in srgb, var(--color-warning) 20%, transparent);
+  color: var(--color-warning);
 }
 
 .policy-list__badge--expired {
-  background: color-mix(in srgb, #ef4444 20%, transparent);
-  color: #b91c1c;
+  background: color-mix(in srgb, var(--color-danger) 20%, transparent);
+  color: var(--color-danger);
 }

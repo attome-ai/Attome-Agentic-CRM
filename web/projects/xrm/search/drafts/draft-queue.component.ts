@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { switchMap } from 'rxjs';
-import { LocalDatePipe, TranslatePipe } from '@attome/base';
+import { DayPipe, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import { EntityService, entityFormRoute } from '@attome/xrm/core/entity';
 import type { EntityRecord } from '@attome/xrm';
@@ -42,11 +43,12 @@ type Outcome = { key: string; title: string } | null;
   selector: 'xrm-knowledge-draft-queue',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, LocalDatePipe, TranslatePipe],
+  imports: [DayPipe, MessageComponent, PageHeaderComponent, RouterLink, TranslatePipe],
   templateUrl: './draft-queue.component.html',
   styleUrls: ['../gaps/gap-queue.component.css'],
 })
 export class DraftQueueComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly entities = inject(EntityService);
 
   /** The Knowledge Base article entity (D-489). */
@@ -90,7 +92,7 @@ export class DraftQueueComponent implements OnInit {
           this.loading.set(false);
           this.drafts.set([]);
           this.failed.set(true);
-          this.error.set(e?.message ?? null);
+          this.error.set(this.lang.errorText(e));
         },
       });
   }
@@ -152,7 +154,7 @@ export class DraftQueueComponent implements OnInit {
     this.busy.set(null);
     this.rejectConfirm.set(null);
     this.outcome.set({ key: 'knowledgeDrafts.actionFailed', title: '' });
-    this.actionError.set(e?.message ?? null);
+    this.actionError.set(this.lang.errorText(e));
   }
 
   private toRow(r: EntityRecord): DraftRow {

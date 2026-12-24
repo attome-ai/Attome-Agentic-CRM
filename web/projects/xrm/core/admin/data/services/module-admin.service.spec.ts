@@ -43,7 +43,7 @@ describe('ModuleAdminService', () => {
     const req = httpMock.expectOne(MODULES);
     expect(req.request.method).toBe('PUT');
     expect(req.request.body).toEqual({ enabled: true, modules: ['core', 'workflow'] });
-    req.flush({ enabled: true, modules: [{ name: 'core', enabled: true, licensed: true }] });
+    req.flush({ enabled: true, modules: [{ name: 'core', enabled: true }] });
   });
 
   it('can disable module gating with an empty module list', async () => {

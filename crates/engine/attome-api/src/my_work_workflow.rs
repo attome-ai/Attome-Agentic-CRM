@@ -54,6 +54,10 @@ impl MyWorkProvider for WorkflowMyWorkProvider {
         "workflow"
     }
 
+    fn repeats(&self) -> Option<&'static str> {
+        Some("approvals")
+    }
+
     fn count<'a>(
         &'a self,
         state: &'a EngineState,
@@ -197,7 +201,12 @@ fn to_my_work_item(
         provider: "workflow".to_string(),
         source_entity: ENTITY.to_string(),
         record_id: row.node_run_id,
-        title: format!("{}: waiting on approval", row.definition_name),
+        title: row.definition_name.clone(),
+        kind: Some(request.action_type.clone()),
+        reference: None,
+        about: None,
+        asked_by: None,
+        since: Some(request.requested_at),
         due_date,
         priority: None,
         state: "waiting".to_string(),

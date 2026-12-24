@@ -173,7 +173,7 @@ agent's tools as one more allow-list and its `limits.daily` as per-day caps.
   review.
 - Views (A13-T5): `view.plan` turns a sentence ("deals closing this month over 50k") into a
   personal view to save: its name, columns and filters, which may use `@me`, `@my_team`, `@my_unit`,
-  `@today`, `@this_month` or `@last_n_days(n)`. It saves nothing. It returns the description and the
+  `@today`, `@this_month`, `@last_n_days(n)` or `@next_n_days(n)`. It saves nothing. It returns the description and the
   `POST /api/v1/views` body, which is sent only after the person agrees.
 - Searching by question (A25-T7): `search.parse_filter` turns words into a checked filter over one
   entity; `search.answer_records` answers from the records found, citing only records the person may

@@ -1,510 +1,82 @@
-@if (loading()) {
-  <div class="ee-state-wrap">
-    <i class="las la-circle-notch ee-state-icon ee-spinning"></i>
-    <p>{{ 'pages.loadingItemDetails' | translate }}</p>
-  </div>
+<section class="page-stack">
+  @if (error(); as message) {
+    <base-page-header [heading]="'recordTypes.title' | translate" [crumb]="'recordTypes.title' | translate" crumbLink="/xrm/admin/entities" />
+    <base-message kind="error" [text]="message" (retry)="load()" />
+  } @else if (entity(); as type) {
+    <base-page-header [heading]="name()" [lead]="'recordType.lead' | translate: { api: type.logicalname }" [crumb]="'recordTypes.title' | translate" crumbLink="/xrm/admin/entities">
+      <xrm-owner-layer-badge titleNote [layer]="type.owner_layer" variant="full" />
+      <a class="btn" [routerLink]="['/xrm/entity', type.logicalname, 'list']"><i class="las la-table" aria-hidden="true"></i>{{ 'recordTypes.records' | translate }}</a>
+    </base-page-header>
 
-} @else if (error()) {
-  <div class="ee-state-wrap ee-error-state">
-    <i class="las la-exclamation-circle ee-state-icon"></i>
-    <p>{{ error() }}</p>
-  </div>
-
-} @else if (entity()) {
-
-  <!-- ── Breadcrumb ──────────────────────────────────────────────────── -->
-  <div class="ee-breadcrumb">
-    <a routerLink="/xrm/admin/entities" class="ee-breadcrumb-link">
-      <i class="las la-arrow-left"></i> {{ 'pages.items' | translate }}
-    </a>
-    <span class="ee-breadcrumb-sep">›</span>
-    <span class="ee-breadcrumb-current">{{ entity()!.name }}</span>
-  </div>
-
-  <!-- ── Main Information ────────────────────────────────────────────── -->
-  <div class="ee-info-card">
-    <h2 class="ee-card-title">
-      <i class="las la-info-circle"></i>
-      {{ 'pages.mainInformation' | translate }}
-    </h2>
-    <xrm-owner-layer-badge [layer]="entity()!.owner_layer" variant="full" />
-
-    <div class="form-row-2">
-      <div class="field">
-        <span class="field-caption">{{ 'pages.itemName' | translate }}</span>
-        <p class="ee-readonly-value">{{ entity()!.name }}</p>
-      </div>
-      <div class="field">
-        <span class="field-caption">{{ 'formPages.category' | translate }}</span>
-        <p class="ee-readonly-value">{{ entity()!.category || '—' }}</p>
-      </div>
+    <div role="tablist" [attr.aria-label]="'recordType.parts' | translate">
+      @for (one of tabs; track one) {
+        <button type="button" role="tab" [id]="'type-tab-' + one" aria-controls="type-panel" [attr.data-tab]="one" [attr.aria-selected]="part() === one" (click)="part.set(one)">
+          {{ 'recordType.tabs.' + one | translate }} @if (one === 'fields') { <span class="count">{{ type.attributes.length }}</span> }
+        </button>
+      }
     </div>
 
-    <!-- Advanced: Primary Field + System Name collapsed by default -->
-    <details class="ee-advanced">
-      <summary>
-        <i class="las la-cog"></i>
-        {{ 'pages.advancedSystemSettings' | translate }}
-      </summary>
-      <div class="ee-advanced-body">
-        <div class="form-row-2">
-          <div class="field">
-            <span class="field-caption">{{ 'pages.primaryField' | translate }}</span>
-            <p class="ee-readonly-value mono-input">{{ entity()!.primary_name_attribute || '—' }}</p>
+    <div class="page-stack" role="tabpanel" id="type-panel" [attr.aria-labelledby]="'type-tab-' + part()">
+      @switch (part()) {
+        @case ('fields') {
+          <div class="section-header">
+            <p class="muted">{{ 'recordType.fields.hint' | translate }}</p>
+            <button type="button" class="btn" data-testid="rollup-add" (click)="addingTotal.set(true)"><i class="las la-plus" aria-hidden="true"></i>{{ 'recordType.fields.addTotal' | translate }}</button>
           </div>
-          <div class="field">
-            <span class="field-caption">{{ 'pages.systemName' | translate }}</span>
-            <p class="ee-readonly-value mono-input">{{ entity()!.logicalname }}</p>
-          </div>
-        </div>
-      </div>
-    </details>
-  </div>
-
-  <!-- ── Fields ──────────────────────────────────────────────────────── -->
-  <div class="ee-fields-section">
-    <div class="ee-section-header">
-      <div>
-        <h2 class="ee-card-title">
-          <i class="las la-th-list"></i>
-          {{ 'pages.fields' | translate }}
-          <span class="ee-count-badge">{{ entity()!.attributes.length }}</span>
-        </h2>
-        <p class="ee-section-sub">{{ 'fieldChange.editor.fieldsHint' | translate }}</p>
-      </div>
-      <button type="button" class="btn-sm btn-ghost" data-testid="rollup-add"
-              [attr.aria-expanded]="addingRollup()" (click)="addingRollup.set(!addingRollup())">
-        <i class="las la-plus" aria-hidden="true"></i> {{ 'rollupEditor.add' | translate }}
-      </button>
-    </div>
-    @if (addingRollup()) {
-      <xrm-rollup-editor [entityId]="entity()!.id" [entity]="entity()!.logicalname"
-                         (saved)="onRollupSaved()" (cancelled)="addingRollup.set(false)" />
-    }
-
-    <!-- Empty state -->
-    @if (entity()!.attributes.length === 0) {
-      <div class="ee-empty">
-        <i class="las la-layer-group ee-empty-icon"></i>
-        <p>{{ 'pages.thisItemHasNoFields' | translate }}</p>
-      </div>
-    }
-
-    <!-- Field cards -->
-    @if (entity()!.attributes.length > 0) {
-      <div class="ee-field-list">
-        @for (a of entity()!.attributes; track a.id) {
-          <div class="ee-field-card">
-
-            <!-- Left: name + type badge -->
-            <div class="ee-field-left">
-              <span class="ee-field-name">{{ a.name }}</span>
-              <span [class]="'ee-type-badge ee-type-' + a.field_type">
-                {{ typeLabel(a.field_type) }}
+          <base-data-table [columns]="columns()" [rows]="fields()" [label]="'recordType.tabs.fields' | translate" testId="fields" [pageSize]="100"
+                           [searchLabel]="'recordType.fields.search' | translate" [emptyHeading]="'recordType.fields.none' | translate" [emptyText]="'recordType.fields.noneText' | translate">
+            <ng-template [baseCell]="fields()" column="field_type" let-field>
+              <span class="cell-body">
+                <span><i class="{{ icon(field.field_type) }}" aria-hidden="true"></i> {{ 'fieldTypes.' + field.field_type | translate }}</span>
+                @if (detail(field); as more) {
+                  @if (field.field_type === 'formula') { <code class="cell-muted" dir="ltr" data-testid="formula-expression">{{ more }}</code> } @else { <span class="cell-muted" dir="auto">{{ more }}</span> }
+                }
               </span>
-              <xrm-owner-layer-badge [layer]="a.owner_layer" />
-              <xrm-fill-rate-badge [rate]="fillRates().get(a.logicalname)" />
-            </div>
-
-            <!-- Middle: detail lines -->
-            <div class="ee-field-details">
-              <p>{{ 'pages.mustFillOut' | translate }} <strong>{{ a.is_required ? ('pages.yes' | translate) : 'No' }}</strong></p>
-              <p>{{ 'pages.maximumLetters' | translate }} <strong>{{ a.max_length ?? ('pages.none' | translate) }}</strong></p>
-              @if (a.lookup_entity_name) {
-                <p>{{ 'pages.linksTo' | translate }} <strong>{{ a.lookup_entity_name }}</strong></p>
-              }
-              @if (a.field_type === 'formula') {
-                <p data-testid="formula-expression">{{ typeLabel('formula') }}: <code>{{ formulaExpression(a.options) }}</code></p>
-                @if (editingFormula() === a.id) {
-                  <xrm-formula-editor [entityId]="entity()!.id" [entity]="entity()!.logicalname" [fieldId]="a.id"
-                                      [fieldName]="a.name" [options]="a.options"
-                                      (saved)="onFormulaSaved()" (cancelled)="editingFormula.set(null)" />
-                } @else {
-                  <button type="button" class="btn-sm btn-ghost" data-testid="formula-edit"
-                          (click)="editingFormula.set(a.id)">
-                    {{ 'formulaEditor.edit' | translate }}
-                  </button>
+            </ng-template>
+            <ng-template [baseCell]="fields()" column="filled" let-field><xrm-fill-rate-badge [rate]="fillRates().get(field.logicalname)" /></ng-template>
+            <ng-template [baseCell]="fields()" column="owner_layer" let-field><xrm-owner-layer-badge [layer]="field.owner_layer" /></ng-template>
+            <ng-template [baseRowActions]="fields()" let-field>
+              <base-menu [label]="'fieldChange.editor.actions' | translate: { field: fieldName(field) }" icon="las la-ellipsis-h" iconOnly buttonClass="icon-btn">
+                @if (field.field_type === 'formula') {
+                  <button type="button" role="menuitem" data-testid="formula-edit" (click)="formula.set(field)"><i class="las la-calculator" aria-hidden="true"></i>{{ 'formulaEditor.edit' | translate }}</button>
                 }
-              }
-            </div>
-
-            <!-- Right: structure changes (Solution 7 Phase 2, D-788) -->
-            <div class="ee-field-actions ee-field-change-actions" role="group"
-                 [attr.aria-label]="'fieldChange.editor.actions' | translate: { field: a.name }">
-              <button type="button" class="btn-sm btn-ghost" data-testid="field-rename"
-                      (click)="openFieldChange(a, 'rename')">
-                <i class="las la-pen" aria-hidden="true"></i> {{ 'fieldChange.editor.rename' | translate }}
-              </button>
-              <button type="button" class="btn-sm btn-ghost" data-testid="field-change-type"
-                      (click)="openFieldChange(a, 'changeType')">
-                {{ 'fieldChange.editor.changeType' | translate }}
-              </button>
-              @if (a.field_type === 'choice') {
-                <button type="button" class="btn-sm btn-ghost" data-testid="field-choices"
-                        (click)="openFieldChange(a, 'choices')">
-                  <i class="las la-list" aria-hidden="true"></i> {{ 'fieldChange.editor.choices' | translate }}
-                </button>
-              }
-              <button type="button" class="btn-sm btn-danger-outline" data-testid="field-delete"
-                      (click)="openFieldChange(a, 'delete')">
-                <i class="las la-trash" aria-hidden="true"></i> {{ 'fieldChange.editor.delete' | translate }}
-              </button>
-            </div>
-
-          </div>
-        }
-      </div>
-    }
-
-    <!-- System fields — present on every item, not editable -->
-    <div class="ee-system-fields-header">
-      <i class="las la-lock"></i>
-      <span>{{ 'pages.systemFields' | translate }}</span>
-      <span class="ee-count-badge ee-count-badge-muted">{{ systemFields.length }}</span>
-    </div>
-    <p class="ee-section-sub" style="margin-bottom:14px">
-      {{ 'pages.everyItemHasTheseBuiltIn' | translate }}
-    </p>
-    <div class="ee-field-list">
-      @for (f of systemFields; track f.name) {
-        <div class="ee-field-card ee-field-card-system">
-          <div class="ee-field-left">
-            <span class="ee-field-name">{{ f.name | shippedName }}</span>
-            <span [class]="'ee-type-badge ' + f.badge_class">{{ f.type_label | shippedName }}</span>
-          </div>
-          <div class="ee-field-details">
-            <p>{{ f.description | shippedName }}</p>
-          </div>
-          <div class="ee-field-actions">
-            <span class="ee-system-lock" [title]="'pages.builtInFieldNotEditable' | translate">
-              <i class="las la-lock"></i>
-              <span>{{ 'pages.locked' | translate }}</span>
-            </span>
-          </div>
-        </div>
-      }
-    </div>
-
-  </div>
-
-  <!-- ── Recovery archive (Solution 7 Phase 2, design §8.5) ────────────── -->
-  <div class="ee-fields-section">
-    <div class="ee-section-header">
-      <div>
-        <h2 class="ee-card-title">
-          <i class="las la-archive" aria-hidden="true"></i>
-          {{ 'fieldChange.editor.archiveTitle' | translate }}
-        </h2>
-        <p class="ee-section-sub">{{ 'fieldChange.editor.archiveHint' | translate }}</p>
-      </div>
-      <button type="button" class="ee-add-btn" data-testid="toggle-archive"
-              [attr.aria-expanded]="showArchive()" (click)="toggleArchive()">
-        <i [class]="showArchive() ? 'las la-chevron-up' : 'las la-chevron-down'" aria-hidden="true"></i>
-        {{ (showArchive() ? 'fieldChange.editor.hide' : 'fieldChange.editor.show') | translate }}
-      </button>
-    </div>
-    @if (showArchive()) {
-      <xrm-recovery-archive [entity]="entity()!.logicalname" [fieldNames]="fieldNames()" />
-    }
-  </div>
-
-  <!-- ── Recycle bin rules (A18-T9) ──────────────────────────────────── -->
-  <div class="ee-fields-section">
-    <div class="ee-section-header">
-      <div>
-        <h2 class="ee-card-title">
-          <i class="las la-trash-alt" aria-hidden="true"></i>
-          {{ 'binSettings.title' | translate }}
-        </h2>
-        <p class="ee-section-sub">{{ 'binSettings.hint' | translate }}</p>
-      </div>
-    </div>
-    <xrm-bin-settings [entity]="entity()!.logicalname" />
-  </div>
-
-  <!-- ── Table health (Y2-T15) ───────────────────────────────────────── -->
-  <div class="ee-fields-section">
-    <div class="ee-section-header">
-      <div>
-        <h2 class="ee-card-title">
-          <i class="las la-heartbeat" aria-hidden="true"></i>
-          {{ 'tableHealth.title' | translate }}
-        </h2>
-        <p class="ee-section-sub">{{ 'tableHealth.hint' | translate }}</p>
-      </div>
-    </div>
-    <xrm-table-health [entityId]="entity()!.id" [lookups]="lookupFields()" />
-  </div>
-
-  <!-- ── Auto Value ──────────────────────────────────────────────────── -->
-  <div class="ee-fields-section">
-    <div class="ee-section-header">
-      <div>
-        <h2 class="ee-card-title">
-          <i class="las la-magic"></i>
-          {{ 'pages.autoValue' | translate }}
-          @if (autoValuesLoaded()) {
-            <span class="ee-count-badge">{{ autoValues().length }}</span>
-          }
-        </h2>
-        <p class="ee-section-sub">
-          {{ 'pages.fillsAFieldAutomaticallyWhenA' | translate }}
-        </p>
-      </div>
-      <button class="ee-add-btn" (click)="toggleAutoValues()">
-        <i [class]="showAutoValues() ? 'las la-chevron-up' : 'las la-chevron-down'"></i>
-        {{ showAutoValues() ? ('pages.hide' | translate) : ('pages.autoValue' | translate) }}
-      </button>
-    </div>
-
-    @if (showAutoValues()) {
-      @if (autoValuesLoading()) {
-        <div class="ee-empty">
-          <i class="las la-circle-notch ee-empty-icon ee-spinning"></i>
-          <p>{{ 'pages.loadingRules' | translate }}</p>
-        </div>
-      } @else {
-        @if (autoValueError()) { <p class="error-msg">{{ autoValueError() }}</p> }
-
-        @if (autoValues().length === 0) {
-          <div class="ee-empty">
-            <i class="las la-magic ee-empty-icon"></i>
-            <p>{{ 'pages.noFieldsOnThisItemAre' | translate }}</p>
-          </div>
-        }
-
-        @if (autoValues().length > 0) {
-          <div class="ee-field-list">
-            @for (r of autoValues(); track r.id) {
-              <div class="ee-field-card">
-                <div class="ee-field-left">
-                  <span class="ee-field-name">{{ fieldLabel(r.attribute_logicalname) }}</span>
-                  <span class="ee-type-badge ee-type-text">{{ r.format }}</span>
-                </div>
-                <div class="ee-field-details">
-                  <p>{{ 'pages.nextNumber' | translate }} <strong>{{ r.next_value }}</strong></p>
-                  <p>{{ 'pages.restarts' | translate }} <strong>{{ resetLabel(r.reset_scope) }}</strong></p>
-                  <p>{{ 'pages.preview2' | translate }} <strong>{{ preview(r) }}</strong></p>
-                </div>
-                <div class="ee-field-actions">
-                  <span class="ee-system-lock" [title]="'pages.autoValueRulesAreDefinedAt' | translate">
-                    <i class="las la-lock"></i>
-                    <span>{{ 'pages.readOnly' | translate }}</span>
-                  </span>
-                </div>
-              </div>
-            }
-          </div>
-        }
-      }
-    }
-  </div>
-
-  <!-- ── Labels (M05 Phase 1, D-426) ─────────────────────────────────── -->
-  <div class="ee-fields-section">
-    <div class="ee-section-header">
-      <div>
-        <h2 class="ee-card-title">
-          <i class="las la-language"></i>
-          {{ 'pages.labels' | translate }}
-          @if (labelsLoaded()) {
-            <span class="ee-count-badge">{{ labels().length }}</span>
-          }
-        </h2>
-        <p class="ee-section-sub">
-          {{ 'pages.translatedNamesShownInsteadOfThis' | translate }}
-        </p>
-      </div>
-      <button class="ee-add-btn" (click)="toggleLabels()">
-        <i [class]="showLabels() ? 'las la-chevron-up' : 'las la-chevron-down'"></i>
-        {{ showLabels() ? ('pages.hide' | translate) : ('pages.labels' | translate) }}
-      </button>
-    </div>
-
-    @if (showLabels()) {
-      @if (labelsLoading()) {
-        <div class="ee-empty">
-          <i class="las la-circle-notch ee-empty-icon ee-spinning"></i>
-          <p>{{ 'pages.loadingLabels' | translate }}</p>
-        </div>
-      } @else {
-        @if (labelsError()) { <p class="error-msg">{{ labelsError() }}</p> }
-
-        @if (labels().length === 0) {
-          <div class="ee-empty">
-            <i class="las la-language ee-empty-icon"></i>
-            <p>{{ 'pages.noTranslatedLabelsYetForThis' | translate }}</p>
-          </div>
-        }
-
-        @if (labels().length > 0) {
-          <div class="ee-field-list">
-            @for (l of labels(); track l.id) {
-              <div class="ee-field-card">
-                <div class="ee-field-left">
-                  <span class="ee-field-name">{{ labelTarget(l) }}</span>
-                  <span class="ee-type-badge ee-type-text">{{ l.locale }}</span>
-                </div>
-                <div class="ee-field-details">
-                  <p>{{ 'pages.shownAs' | translate }} <strong>{{ l.display_name }}</strong></p>
-                  @if (l.description) { <p>{{ l.description }}</p> }
-                </div>
-                <div class="ee-field-actions">
-                  <button type="button" class="ee-add-btn" (click)="deleteLabel(l)">
-                    <i class="las la-trash"></i>
-                  </button>
-                </div>
-              </div>
-            }
-          </div>
-        }
-
-        <!-- Add label -->
-        <div class="ee-advanced-body" style="margin-top:14px">
-          @if (labelFormError()) { <p class="error-msg">{{ labelFormError() }}</p> }
-          <div class="form-row-2">
-            <div class="field">
-              <span class="field-caption">{{ 'pages.appliesTo' | translate }}</span>
-              <select [ngModel]="newLabelTarget()" (ngModelChange)="newLabelTarget.set($event)">
-                <option value="__entity__">{{ 'pages.itemName2' | translate }}</option>
-                @for (a of entity()!.attributes; track a.id) {
-                  <option [value]="a.logicalname">{{ 'pages.field' | translate: { name: a.name } }}</option>
+                @if (field.field_type === 'choice') {
+                  <button type="button" role="menuitem" data-testid="field-choices" (click)="change.set({ field, mode: 'choices' })"><i class="las la-list" aria-hidden="true"></i>{{ 'fieldChange.editor.choices' | translate }}</button>
                 }
-              </select>
-            </div>
-            <div class="field">
-              <span class="field-caption">{{ 'pages.localeEGArOrAr' | translate }}</span>
-              <input [ngModel]="newLabelLocale()" (ngModelChange)="newLabelLocale.set($event)" />
-            </div>
-          </div>
-          <div class="form-row-2">
-            <div class="field">
-              <span class="field-caption">{{ 'pages.translatedName' | translate }}</span>
-              <input [ngModel]="newLabelDisplayName()" (ngModelChange)="newLabelDisplayName.set($event)" />
-            </div>
-            <div class="field">
-              <span class="field-caption">{{ 'pages.descriptionOptional' | translate }}</span>
-              <input [ngModel]="newLabelDescription()" (ngModelChange)="newLabelDescription.set($event)" />
-            </div>
-          </div>
-          <button class="ee-add-btn" [disabled]="labelSaving()" (click)="addLabel()">
-            <i class="las la-plus"></i>
-            {{ labelSaving() ? ('formPages.saving' | translate) : ('pages.addLabel' | translate) }}
-          </button>
-        </div>
+                <button type="button" role="menuitem" data-testid="field-rename" (click)="change.set({ field, mode: 'rename' })"><i class="las la-pen" aria-hidden="true"></i>{{ 'fieldChange.editor.rename' | translate }}</button>
+                <button type="button" role="menuitem" data-testid="field-change-type" (click)="change.set({ field, mode: 'changeType' })"><i class="las la-exchange-alt" aria-hidden="true"></i>{{ 'fieldChange.editor.changeType' | translate }}</button>
+                <hr role="separator" />
+                <button type="button" role="menuitem" class="danger" data-testid="field-delete" (click)="change.set({ field, mode: 'delete' })"><i class="las la-trash" aria-hidden="true"></i>{{ 'fieldChange.editor.delete' | translate }}</button>
+              </base-menu>
+            </ng-template>
+          </base-data-table>
+          <section class="card">
+            <h2>{{ 'recordType.builtIn.title' | translate }}</h2>
+            <p class="muted">{{ 'recordType.builtIn.hint' | translate }}</p>
+            <dl class="facts" data-testid="built-in">
+              @for (field of builtIn; track field) { <dt>{{ 'recordType.builtIn.' + field | translate }}</dt><dd>{{ 'recordType.builtIn.help.' + field | translate }}</dd> }
+            </dl>
+          </section>
+        }
+        @case ('links') { <xrm-links-panel [entity]="type.logicalname" /> }
+        @case ('names') { <xrm-names-panel [entityId]="type.id" [entity]="type.logicalname" [fields]="named()" /> }
+        @case ('numbers') { <xrm-numbers-panel [entity]="type.logicalname" [fields]="named()" /> }
+        @case ('bin') { <xrm-bin-settings [entity]="type.logicalname" /> }
+        @case ('table') { <xrm-table-health [entityId]="type.id" [lookups]="lookups()" /> }
+        @case ('archive') { <xrm-recovery-archive [entity]="type.logicalname" [fields]="named()" /> }
       }
-    }
-  </div>
-
-  <!-- ── Relationships (M01 Core P3 gap, D-455) ──────────────────────── -->
-  <div class="ee-fields-section">
-    <div class="ee-section-header">
-      <div>
-        <h2 class="ee-card-title">
-          <i class="las la-link"></i>
-          {{ 'pages.relationships' | translate }}
-          @if (relationshipsLoaded()) {
-            <span class="ee-count-badge">{{ relationships().length }}</span>
-          }
-        </h2>
-        <p class="ee-section-sub">
-          {{ 'pages.namedManyToManyRelationshipsThis' | translate }}
-        </p>
-      </div>
-      <button class="ee-add-btn" (click)="toggleRelationships()">
-        <i [class]="showRelationships() ? 'las la-chevron-up' : 'las la-chevron-down'"></i>
-        {{ showRelationships() ? ('pages.hide' | translate) : ('pages.relationships' | translate) }}
-      </button>
     </div>
 
-    @if (showRelationships()) {
-      @if (relationshipsLoading()) {
-        <div class="ee-empty">
-          <i class="las la-circle-notch ee-empty-icon ee-spinning"></i>
-          <p>{{ 'pages.loadingRelationships' | translate }}</p>
-        </div>
-      } @else {
-        @if (relationshipsError()) { <p class="error-msg">{{ relationshipsError() }}</p> }
-
-        @if (relationships().length === 0) {
-          <div class="ee-empty">
-            <i class="las la-link ee-empty-icon"></i>
-            <p>{{ 'pages.noRelationshipsConfiguredForThisItem' | translate }}</p>
-          </div>
-        }
-
-        @if (relationships().length > 0) {
-          <div class="ee-field-list">
-            @for (r of relationships(); track r.id) {
-              <div class="ee-field-card">
-                <div class="ee-field-left">
-                  <span class="ee-field-name">{{ thisRoleLabel(r) }}</span>
-                  <span class="ee-type-badge ee-type-lookup">{{ otherEntityLabel(r) }}</span>
-                  <xrm-owner-layer-badge [layer]="r.owner_layer" />
-                </div>
-                <div class="ee-field-details">
-                  <p>{{ 'pages.relationshipName' | translate }} <strong>{{ r.name }}</strong></p>
-                  <p>{{ 'pages.onDelete' | translate: { cascade: cascadeLabel(r.cascade) } }}</p>
-                  @if (r.is_customized) { <p>{{ 'pages.adminCustomized' | translate }}</p> }
-                </div>
-                <div class="ee-field-actions">
-                  <button type="button" class="ee-add-btn" (click)="deleteRelationship(r)">
-                    <i class="las la-trash"></i>
-                  </button>
-                </div>
-              </div>
-            }
-          </div>
-        }
-
-        <!-- Add relationship -->
-        <div class="ee-advanced-body" style="margin-top:14px">
-          @if (relationshipFormError()) { <p class="error-msg">{{ relationshipFormError() }}</p> }
-          <div class="form-row-2">
-            <div class="field">
-              <span class="field-caption">{{ 'pages.relationshipNameUniqueEGProject' | translate }}</span>
-              <input [ngModel]="newRelName()" (ngModelChange)="newRelName.set($event)" />
-            </div>
-            <div class="field">
-              <span class="field-caption">{{ 'pages.otherItemType' | translate }}</span>
-              <select [ngModel]="newRelOtherEntity()" (ngModelChange)="newRelOtherEntity.set($event)">
-                <option value="" disabled>{{ 'pages.chooseAnItemType' | translate }}</option>
-                @for (e of allEntities(); track e.id) {
-                  <option [value]="e.logicalname">{{ e.name }}</option>
-                }
-              </select>
-            </div>
-          </div>
-          <div class="form-row-2">
-            <div class="field">
-              <span class="field-caption">{{ 'pages.labelOnThisItemsFormFor' | translate }}</span>
-              <input [ngModel]="newRelRoleThis()" (ngModelChange)="newRelRoleThis.set($event)" />
-            </div>
-            <div class="field">
-              <span class="field-caption">{{ 'pages.labelOnTheOtherItemsForm' | translate }}</span>
-              <input [ngModel]="newRelRoleOther()" (ngModelChange)="newRelRoleOther.set($event)" />
-            </div>
-          </div>
-          <div class="field">
-            <span class="field-caption">{{ 'pages.onDelete2' | translate }}</span>
-            <select [ngModel]="newRelCascade()" (ngModelChange)="newRelCascade.set($event)">
-              @for (c of cascadeOptions; track c) {
-                <option [value]="c">{{ cascadeLabel(c) }}</option>
-              }
-            </select>
-          </div>
-          <button class="ee-add-btn" [disabled]="relationshipSaving()" (click)="addRelationship()">
-            <i class="las la-plus"></i>
-            {{ relationshipSaving() ? ('formPages.saving' | translate) : ('pages.addRelationship' | translate) }}
-          </button>
-        </div>
-      }
+    @if (addingTotal()) { <xrm-rollup-editor [entityId]="type.id" [entity]="type.logicalname" (saved)="closed(true)" (cancelled)="closed(false)" /> }
+    @if (formula(); as field) {
+      <xrm-formula-editor [entityId]="type.id" [entity]="type.logicalname" [fieldId]="field.id" [fieldName]="fieldName(field)" [options]="field.options"
+                          (saved)="closed(true)" (cancelled)="closed(false)" />
     }
-  </div>
-
-  @if (dialogField(); as f) {
-    <attome-field-change-dialog [entityId]="id()" [entityName]="entity()?.logicalname ?? ''" [field]="f" [mode]="dialogMode()"
-                             (closed)="onFieldChangeClosed($event)" />
+    @if (change(); as open) {
+      <attome-field-change-dialog [entityId]="type.id" [entityName]="type.logicalname" [field]="open.field" [mode]="open.mode" (closed)="closed($event)" />
+    }
+  } @else {
+    <base-page-header [heading]="'recordTypes.title' | translate" [crumb]="'recordTypes.title' | translate" crumbLink="/xrm/admin/entities" />
+    <base-message kind="loading" [rows]="8" />
   }
-
-}
+</section>

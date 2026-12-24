@@ -3,7 +3,7 @@
 //! they never block a publish, because the person publishing may have a
 //! reason the check cannot see.
 //!
-//! - **Labels**: a form tab, section or related list with no label; a page
+//! - **Labels**: a form tab or section with no label; a page
 //!   whose title is missing in a language; a page component that shows data
 //!   or acts (list, form, chart, kanban, map, timeline, metric, button, tabs)
 //!   with no English or no Arabic title or label, so a screen reader can name
@@ -123,21 +123,6 @@ fn check_form(doc: &Value) -> Vec<A11yFinding> {
                     "duplicate_field",
                     "This field is already on the form; it is read out twice and both copies edit the same value.",
                     "Keep the field in one place.",
-                ));
-            }
-        }
-        for (j, list) in section["related"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .enumerate()
-        {
-            if text(list.get("label")).is_empty() {
-                out.push(finding(
-                    format!("{path}/related/{j}/label"),
-                    "missing_label",
-                    "This related list has no label.",
-                    "Give the list a label that names the related records.",
                 ));
             }
         }
@@ -266,12 +251,13 @@ mod tests {
     }
 
     #[test]
-    fn a11y_publish_checks_tabbed_forms_and_related_lists() {
+    fn a11y_publish_checks_tabbed_forms() {
         let form = json!({ "entity": "e", "tabs": [ { "label": " ", "sections": [
             { "label": "Main", "fields": ["a"], "related": [ { "entity": "x" } ] } ] } ] });
+        // A list without a label is called what its record type is called.
         let found = check("form", &form);
-        assert_eq!(codes(&found), vec!["missing_label", "missing_label"]);
-        assert_eq!(found[1].path, "/tabs/0/sections/0/related/0/label");
+        assert_eq!(codes(&found), vec!["missing_label"]);
+        assert_eq!(found[0].path, "/tabs/0/label");
         let fine = json!({ "entity": "e", "sections": [ { "label": "Main", "fields": ["a"] } ] });
         assert!(check("form", &fine).is_empty());
     }

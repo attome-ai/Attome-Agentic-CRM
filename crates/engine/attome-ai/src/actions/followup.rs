@@ -318,7 +318,7 @@ pub async fn remind(
         subject: Some(format!("Follow up: {}", item.entity)),
         body_html: None,
         body_text: Some(body),
-        route: Some(format!("/{}/{}", item.entity, item.record_id)),
+        route: Some(attome_core::links::record(&item.entity, item.record_id)),
         variables: std::collections::HashMap::new(),
         priority: "normal".to_owned(),
         escalate_after_minutes: None,

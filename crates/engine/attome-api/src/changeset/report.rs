@@ -49,9 +49,9 @@ const MAX_RECIPIENTS: i64 = 100;
 /// Longest `release` label stored.
 const MAX_RELEASE_CHARS: usize = 2_000;
 
-/// The report page a notification links to (the report-page lane builds it).
+/// The report page a notification links to.
 pub fn report_route(report_id: Uuid) -> String {
-    format!("/admin/release-reports/{report_id}")
+    format!("/xrm/admin/release-reports/{report_id}")
 }
 
 /// `"<platform version>: <ref>, <ref>, ..."`, bounded.
@@ -341,7 +341,7 @@ mod tests {
         assert_eq!(text, "2 conflict, 1 field deleted");
         assert_eq!(
             report_route(Uuid::nil()),
-            format!("/admin/release-reports/{}", Uuid::nil())
+            format!("/xrm/admin/release-reports/{}", Uuid::nil())
         );
     }
 }

@@ -1,9 +1,8 @@
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService } from '@attome/base';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ComposerComponent, ReplyTemplate, matchTemplates, slashQuery } from './composer.component';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
+import { pageProviders } from '../../../testing/page-providers';
 
 const TEMPLATES: ReplyTemplate[] = [
   { id: 't1', name: 'Refund approved', folder: 'Billing', reply: 'Your refund for case 42 is approved.' },
@@ -15,13 +14,7 @@ describe('ComposerComponent', () => {
 
   beforeEach(() => {
     api = { get: vi.fn(() => of({ items: TEMPLATES })), post: vi.fn(() => of({})) };
-    TestBed.configureTestingModule({
-      imports: [ComposerComponent],
-      providers: [
-        { provide: SdkService, useValue: sdkFromApi(api) },
-        { provide: LangService, useValue: { translate: (k: string) => k } },
-      ],
-    });
+    TestBed.configureTestingModule({ imports: [ComposerComponent], providers: pageProviders(api) });
   });
 
   function render() {
@@ -29,10 +22,12 @@ describe('ComposerComponent', () => {
     fixture.componentRef.setInput('entity', 'service_ticket');
     fixture.componentRef.setInput('recordId', 'r1');
     fixture.componentRef.setInput('defaultTo', 'sara@example.com');
+    fixture.componentRef.setInput('defaultSubject', 'Printer down');
     fixture.detectChanges();
     const el: HTMLElement = fixture.nativeElement;
     const q = <T extends HTMLElement = HTMLElement>(id: string) =>
       el.querySelector<T>(`[data-testid="${id}"]`);
+    const click = (id: string) => { q(id)!.click(); fixture.detectChanges(); };
     const type = (value: string) => {
       const box = q<HTMLTextAreaElement>('composer-body')!;
       box.value = value;
@@ -41,7 +36,7 @@ describe('ComposerComponent', () => {
       fixture.detectChanges();
       return box;
     };
-    return { fixture, el, q, type };
+    return { fixture, el, q, click, type };
   }
 
   it('finds a /name at the start of a line', () => {
@@ -68,35 +63,34 @@ describe('ComposerComponent', () => {
     });
   });
 
-  it('sends an email through the record and a note to the record', () => {
-    const { fixture, q, type } = render();
+  it('sends an email about the case, and puts a note on the record', () => {
+    const { q, click, type, fixture } = render();
     expect(q<HTMLInputElement>('composer-to')!.value).toBe('sara@example.com');
     type('We are on it.');
-    q('composer-send')!.click();
-    fixture.detectChanges();
+    click('composer-send');
     expect(api.post).toHaveBeenCalledWith('/api/v1/service_ticket/r1/communications', {
-      channel: 'email', to: ['sara@example.com'], subject: '', body: 'We are on it.',
+      channel: 'email', to: ['sara@example.com'], subject: 'Printer down', body: 'We are on it.',
     });
     expect(q('composer-notice')?.textContent).toContain('composer.sent');
+    expect(fixture.componentInstance.draft().body).toBe('');
 
-    q<HTMLInputElement>('composer-channel-note')!.click();
-    fixture.detectChanges();
+    click('composer-channel-note');
     expect(q('composer-to')).toBeNull();
     type('Customer called twice.');
-    q('composer-send')!.click();
-    fixture.detectChanges();
+    click('composer-send');
     expect(api.post).toHaveBeenLastCalledWith('/api/v1/note', {
       entity_name: 'service_ticket', record_id: 'r1',
       title: 'composer.noteDefaultTitle', note_text: 'Customer called twice.',
     });
   });
 
-  it('says when sending failed', () => {
+  it('keeps what was written and says why it was not sent', () => {
     api.post.mockReturnValue(throwError(() => ({ kind: 'internal_error' })));
-    const { fixture, q, type } = render();
+    const { q, click, type, fixture } = render();
     type('Hi');
-    q('composer-send')!.click();
-    fixture.detectChanges();
-    expect(q('composer-notice')?.textContent).toContain('composer.failed');
+    click('composer-send');
+    expect(q('composer-notice')?.dataset['tone']).toBe('danger');
+    expect(q('composer-notice')?.textContent).toContain('words for the error');
+    expect(fixture.componentInstance.draft().body).toBe('Hi');
   });
 });

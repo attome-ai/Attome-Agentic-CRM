@@ -252,7 +252,7 @@ pub(crate) async fn load_choice_matchers(
         if parsed.choices.is_empty() || wanted.iter().any(|w| w.0 == field.target) {
             continue;
         }
-        let inline: Vec<(String, String)> = options
+        let mut inline: Vec<(String, String)> = options
             .get("option_labels")
             .and_then(Value::as_object)
             .map(|labels| {
@@ -262,6 +262,16 @@ pub(crate) async fn load_choice_matchers(
                     .collect()
             })
             .unwrap_or_default();
+        // An option set's own names, in every language it has.
+        let names = options.get("choice_names").and_then(Value::as_object);
+        for (code, names) in names.into_iter().flatten() {
+            let names = names.as_object().into_iter().flat_map(|n| n.values());
+            inline.extend(
+                names
+                    .filter_map(Value::as_str)
+                    .map(|name| (code.clone(), name.to_owned())),
+            );
+        }
         wanted.push((field.target.clone(), parsed, inline));
     }
     if wanted.is_empty() {

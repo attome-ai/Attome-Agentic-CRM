@@ -1,9 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LangService } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
+import { pageProviders } from '../../testing/page-providers';
 import { FleetService } from '../data/fleet.service';
 import { fixtureRollout, fixtureTarget } from '../data/fleet-fixtures';
 import { FleetRolloutDetailComponent, groupTargets, safeApprovalUrl } from './fleet-rollout-detail.component';
@@ -17,13 +16,9 @@ describe('FleetRolloutDetailComponent', () => {
     await TestBed.configureTestingModule({
       imports: [FleetRolloutDetailComponent],
       providers: [
-        provideRouter([]),
+        ...pageProviders({}),
         { provide: FleetService, useValue: svc },
         { provide: DialogService, useValue: { confirm } },
-        {
-          provide: LangService,
-          useValue: { translate: (key: string) => key, errorText: () => 'errors.unknown', intlLocale: () => 'en-US' },
-        },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(FleetRolloutDetailComponent);
@@ -80,7 +75,7 @@ describe('FleetRolloutDetailComponent', () => {
     c.apply(target);
     expect(svc['applyTarget']).toHaveBeenCalledWith('ro1', 't1', { row_version: 1, backup_ref: 'backup-2026-10-01' });
     expect(c.detail()!.targets[0].status).toBe('approval_pending');
-    expect(c.notice()).toBe('fleet.rollout.sentForApproval');
+    expect(c.notice()).toBe('fleet.rollout.sentForApproval Customer d1');
   });
 
   it('applies only a planned customer of the current wave of a running rollout', async () => {
@@ -125,7 +120,7 @@ describe('FleetRolloutDetailComponent', () => {
     await render();
     fixture.componentInstance.refreshSteps();
     expect(svc['refreshRollout']).toHaveBeenCalledWith('ro1');
-    expect(fixture.componentInstance.notice()).toBe('fleet.rollout.stepsQueued');
+    expect(fixture.componentInstance.notice()).toBe('fleet.rollout.stepsQueued 1');
   });
 
   it('shows a refused apply next to the customer', async () => {

@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { ApiError, SdkService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, LocalDatePipe, SdkService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 
 /** `GET /api/v1/admin/ai/status` (`ai_status::AiStatus`). */
 export interface AiStatus {
@@ -34,11 +35,12 @@ export function overall(status: AiStatus): 'down' | 'degraded' | 'up' {
   selector:        'xrm-ai-status',
   standalone:      true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports:         [LocalDatePipe, TranslatePipe],
+  imports: [LocalDatePipe, MessageComponent, PageHeaderComponent, TranslatePipe],
   templateUrl:     './status.component.html',
   styleUrls:       ['./status.component.css'],
 })
 export class AiStatusComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
 
   readonly status = signal<AiStatus | null>(null);
@@ -48,7 +50,7 @@ export class AiStatusComponent implements OnInit {
   ngOnInit(): void {
     this.sdk.get<AiStatus>('/api/v1/admin/ai/status').subscribe({
       next: status => this.status.set(status),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 }

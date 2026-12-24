@@ -1,79 +1,57 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { of } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
-import { LangService } from '@attome/base';
-import { EntityRecord } from '@attome/xrm';
-import { EntityService } from '@attome/xrm/core/entity';
+import type { EntityRecord } from '@attome/xrm';
+import { EntityService } from '@attome/xrm/core/entity/data';
 import { DashboardService } from '@attome/xrm/dashboard/data';
+import { pageProviders } from '../../../testing/page-providers';
 import { DashboardTemplateGalleryComponent } from './dashboard-template-gallery.component';
 
-function mockTemplate(id: string, name: string): EntityRecord {
-  return {
-    id,
-    entity_id:  'attome_dashboard',
-    data:       { name, is_template: true },
-    created_at: '2026-01-01T00:00:00Z',
-    updated_at: '2026-01-01T00:00:00Z',
-    row_version: 0,
-  };
-}
+const template = (id: string, name: string, description = ''): EntityRecord =>
+  ({ id, entity_id: 'attome_dashboard', data: { name, description, is_template: true }, created_at: '', updated_at: '', row_version: 0 });
 
-function setup(templates: EntityRecord[] = []): {
-  fixture: ComponentFixture<DashboardTemplateGalleryComponent>;
-  listSpy: ReturnType<typeof vi.fn>;
-  cloneSpy: ReturnType<typeof vi.fn>;
-  navigateSpy: ReturnType<typeof vi.fn>;
-} {
-  const listSpy = vi.fn(() =>
-    of({ data: templates, meta: { total: templates.length, limit: 50, offset: 0 } }));
-  const cloneSpy = vi.fn(() => of({ id: 'clone-1' }));
-  // A mocked `Router`, not `provideRouter([])` — `useAsTemplate` navigates on
-  // success, and an empty real route config throws `NG04002` (no route
-  // matches `/xrm/dashboard/form`) rather than something this spec cares
-  // about proving.
-  const navigateSpy = vi.fn();
-
+function setup(templates: EntityRecord[] = [], copy: () => Observable<{ id: string }> = () => of({ id: 'd9' })) {
+  const list = vi.fn(() => of({ data: templates, meta: { total: templates.length, limit: 50, offset: 0 } }));
+  const clone = vi.fn(copy);
   TestBed.configureTestingModule({
     imports: [DashboardTemplateGalleryComponent],
-    providers: [
-      { provide: Router, useValue: { navigate: navigateSpy } },
-      { provide: EntityService, useValue: { list: listSpy } },
-      { provide: DashboardService, useValue: { clone: cloneSpy } },
-      { provide: LangService, useValue: { translate: (key: string) => key } },
-    ],
+    providers: [...pageProviders({}), { provide: EntityService, useValue: { list } }, { provide: DashboardService, useValue: { clone } }],
   });
-
+  const go = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
   const fixture = TestBed.createComponent(DashboardTemplateGalleryComponent);
   fixture.detectChanges();
-  return { fixture, listSpy, cloneSpy, navigateSpy };
+  const host = fixture.nativeElement as HTMLElement;
+  return { fixture, host, list, clone, go, use: () => { host.querySelector<HTMLElement>('[data-testid="use-template"]')!.click(); fixture.detectChanges(); } };
 }
 
-// R-10 (M26-dashboard-remediation) — this component moved from
-// `@attome/xrm/report` to `@attome/xrm/dashboard`; this is its first spec.
 describe('DashboardTemplateGalleryComponent', () => {
-  it('lists attome_dashboard rows filtered to is_template = true only', () => {
-    const { listSpy } = setup();
+  it('shows the dashboards somebody marked as a template', () => {
+    const { host, list } = setup([template('t1', 'Sales overview', 'Deals by stage and month.'), template('t2', 'Support health')]);
 
-    expect(listSpy).toHaveBeenCalledWith('attome_dashboard', {
-      filters: [{ field: 'is_template', op: 'eq', value: 'true' }],
-    });
+    expect(list).toHaveBeenCalledWith('attome_dashboard', { filters: [{ field: 'is_template', op: 'eq', value: 'true' }] });
+    expect([...host.querySelectorAll('[data-testid="dashboard-templates"] h2')].map(h2 => h2.textContent?.trim())).toEqual(['Sales overview', 'Support health']);
+    expect(host.textContent).toContain('Deals by stage and month.');
   });
 
-  it('exposes the fetched templates and clears loading', () => {
-    const templates = [mockTemplate('t1', 'Sales Overview'), mockTemplate('t2', 'Support Health')];
-    const { fixture } = setup(templates);
+  it('makes a copy, and opens it', () => {
+    const { clone, go, use } = setup([template('t1', 'Sales overview')]);
+    use();
 
-    expect(fixture.componentInstance.templates()).toEqual(templates);
-    expect(fixture.componentInstance.loading()).toBe(false);
+    expect(clone).toHaveBeenCalledWith('t1');
+    expect(go).toHaveBeenCalledWith(['/xrm', 'entity', 'attome_dashboard', 'form'], { queryParams: { id: 'd9' } });
   });
 
-  it('useAsTemplate clones through DashboardService, not a raw API call', () => {
-    const { fixture, cloneSpy } = setup([mockTemplate('t1', 'Sales Overview')]);
+  it('says why no copy could be made, and keeps the templates', () => {
+    const { host, go, use } = setup([template('t1', 'Sales overview')], () => throwError(() => ({ status: 403 })));
+    use();
 
-    fixture.componentInstance.useAsTemplate('t1');
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('words for the error');
+    expect(host.querySelectorAll('[data-testid="use-template"]')).toHaveLength(1);
+    expect(go).not.toHaveBeenCalled();
+  });
 
-    expect(cloneSpy).toHaveBeenCalledWith('t1');
-    expect(fixture.componentInstance.cloning()).toBeNull();
+  it('leads to the dashboards when there is no template', () => {
+    expect(setup().host.querySelector('base-message a')?.getAttribute('href')).toBe('/xrm/entity/attome_dashboard/list');
   });
 });

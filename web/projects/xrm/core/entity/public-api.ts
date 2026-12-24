@@ -1,170 +1,75 @@
-// ── Entity model ──────────────────────────────────────────────────────────────
-export { EntityService }              from '@attome/xrm/core/entity/data';
-// P-api-contract Phase 2 — the backend's real single-record wire shape,
-// derived from the generated OpenAPI types rather than hand-written.
-export type { EntityRecordResponse }  from '@attome/xrm/core/entity/data';
-// M07/M64 — state transition wire types (kanban's drag-and-drop contract).
-export type {
-  AvailableTransition, TransitionRequestBody, TransitionResult, PaginatedAvailableTransitions,
-} from '@attome/xrm/core/entity/data';
-export { TagPageComponent }           from './record-tags/tag-page.component';
-export { RecycleBinComponent }        from './recycle-bin/recycle-bin.component';
-// The bounded poll loop for durable jobs (bulk edit, export) — also used by
-// the report runner (U16), so it is public rather than list-internal.
-export { BulkJobRunner, DEFAULT_POLL_INTERVAL_MS, DEFAULT_MAX_POLLS } from '@attome/xrm/core/entity/kit';
-export type { PollOptions }           from '@attome/xrm/core/entity/kit';
-// M01 Core P3 gap (D-455) — the generic M:M relationship sub-grid, driven by
-// `EntitySchema.relationships` (`getSchema`), one instance per configured
-// relationship. NOT `RelatedGridComponent`: see the component's own doc
-// comment for why a `_mm_`-table-registered-as-an-entity subgrid and a
-// dedicated-join-table subgrid need two different mechanisms.
-export { ShareTargetComponent } from './share-target/share-target.component';
-// U4 (D-602) — "Remind me" on the record form header.
-export { RemindMeComponent, REMINDER_ENTITY } from './reminders/remind-me.component';
-export { FollowButtonComponent, FOLLOW_ENTITY } from './follow-button/follow-button.component';
-export { ActionBarComponent, appliesTo, actionLabel } from '@attome/xrm/core/entity/kit';
-export type { CatalogAction } from '@attome/xrm/core/entity/kit';
-// B16-T11 — record codes; the `/r/{entity}/{id}` route is the host app's.
-export { RecordCodeComponent, recordLink } from './record-code/record-code.component';
-export { FollowingListComponent } from './follow-button/following-list.component';
-// U7 Phase A — admin-only Assign / Share on the record form header and the
-// list's bulk bar. Only the button pair is exported; its dialog is deferred
-// inside it and stays out of this entry's shared chunk.
-export { RecordAccessActionsComponent } from '@attome/xrm/core/entity/kit';
-export { RecordSharingService, SHARE_CAPABILITIES } from '@attome/xrm/core/entity/kit';
-export type {
-  RecordShareItem, CreateRecordShareBody, ReassignOwnerBody, OwnerItem, ShareCapability,
-} from '@attome/xrm/core/entity/kit';
-// Generic "Tags" section, mounted by EntityFormComponent and (as the first
-// hand-written form to carry it) UserFormComponent — see the component's
-// own doc comment.
-// M24 (D-428) — generic "Consent" tab, mounted by EntityFormComponent.
-// D-429/M64 — the kanban/calendar/timeline view kinds live in
-// `@attome/xrm/core/entity/views` (U13 moved them out to keep this entry's
-// shared widget chunk inside the lazy-chunk budget).
-// U14 — the generic record tabs (Documents, Communications, Notes, Tags,
-// Consent, Relationships) as a tab-definition helper plus one panels
-// component, shared by EntityFormComponent and any hand-written
-// EngineFormBase subclass that wants the same tabs (the service ticket form).
-// AA14-T6: the record tabs' panels are @attome/xrm/core/entity/tabs.
-export { recordTabDefs, RECORD_TAB_IDS, withGoldenTab } from '@attome/xrm/core/entity/data';
-export type { RecordTabId }             from '@attome/xrm/core/entity/data';
-export { RecordTabPanelsComponent }     from './record-tabs/record-tab-panels.component';
-// D-432 / M13 — the "possible duplicate" banner. Depends on
-// `@attome/xrm/core/admin/data`'s `DuplicatesService`, same "widely-used
-// services live in /data, this barrel is fine depending on it" shape
-// `EntityMetadataChangeService`'s own doc comment already describes for the
-// reverse direction.
-export { ConflictDialogComponent }      from '@attome/xrm/core/entity/kit';
-export { PendingTimersComponent }       from './pending-timers/pending-timers.component';
-export type { PendingTimer }           from './pending-timers/pending-timers.component';
-export type { ConflictChoice, ConflictChoices } from '@attome/xrm/core/entity/kit';
-export { duplicateWarningsOf }          from '@attome/xrm/core/entity/data';
-export type { DuplicateNotice }         from '@attome/xrm/core/entity/data';
-export { RecordChangedBannerComponent } from './record-changed-banner/record-changed-banner.component';
-export type { ServerChange }            from './record-changed-banner/record-changed-banner.component';
-// M36 Phase 0+1 (Predictive Intelligence, D-473) — the record form's
-// "prediction" banner. Depends on `@attome/xrm/core/admin/data`'s
-// `PredictionsService`, same shape as `DuplicateBannerComponent` above.
-export { PredictionBannerComponent }    from './prediction-banner/prediction-banner.component';
-// M38 Phase 1 — the entity form's "Relationships" tab, over
-// `POST /api/v1/graph/traverse`.
-// EntityFormComponent, EntityRouterComponent, and the pages/* wrappers
-// around them live in `@attome/xrm/core/entity/dispatcher` instead of here —
-// the generic metadata-driven form (full schema/tab rendering, save/conflict
-// handling) is large and only the wildcard entity route actually needs it.
-// Every per-entity form only needs the widgets and base class above, plus
-// EntityListComponent (kept here, not split out, because RelatedGridComponent
-// is built directly on top of it — the split boundary follows what's
-// actually separable, not "list vs form"), so keeping the dispatcher *form*
-// in this same entry would force its full weight into every module that
-// registers a bespoke form — see that entry's public-api.ts doc comment for
-// the concrete regression this split fixed (D-314 packaging).
-export { EntityRouteRegistry }        from '@attome/xrm/core/entity/data';
-export type {
-  EntityRouteOverride, ListCellRenderers, SelectionAction,
-} from '@attome/xrm/core/entity/data';
-export {
-  logicalToUrlPath,
-  urlPathToLogical,
-  urlPathCandidates,
-  resolveEntityUrlPath,
-  entityMatchesUrlPath,
-  entityListRoute,
-  entityFormRoute,
-} from '@attome/xrm/core/entity/data';
-export type { EntityUrlResolution } from '@attome/xrm/core/entity/data';
+// @attome/xrm/core/entity: what a record form is built from. The form drawn
+// from metadata alone, and the pages of the open entity routes, are
+// `@attome/xrm/core/entity/dispatcher`; the lists `…/list` and `…/views`;
+// the panels of the record tabs `…/tabs`, each fetched when it is opened.
 
-// ── Shared form base (every xrm form extends this) ──────────────────────────
-// Lives here, not a separate `core/base` entry, because it genuinely depends
-// on EntityService — a separate entry would create a circular dependency the
-// moment any component in this entry (EntityFormComponent) also needed to
-// extend it. Forms in other modules (core/security, workflow, …) import it
-// from here absolutely; that's a one-directional edge, not a cycle, since
-// this entry never imports anything back from them.
+// ── The base of every form ───────────────────────────────────────────────────
 export { EngineFormBase, SAVED_CONFIRMATION_MS } from './base/xrm-form.base';
 export type { XrmFormTabDef } from './base/xrm-form.base';
-// D-773 — the template half of the base form: every form wraps its own
-// content in <xrm-base-form [form]="this" [formGroup]="form()">.
 export { XrmBaseFormComponent }       from './base/base-form/xrm-base-form.component';
-export { XrmTabDirective }             from './base/base-form/xrm-tab.directive';
-// D-789 (business rules, design section 5) — the client condition interpreter
-// (UX only; the server enforces), the field-policy token <xrm-base-form>
-// provides to attome-field-input, and *xrmFieldVisible for a field rendered
-// outside attome-field-input.
-export {
-  evaluateBusinessRuleCondition, fieldKindResolver, rulesTypesOf,
-} from '@attome/xrm/core/entity/kit';
-export type { ConditionResult, FieldKindResolver } from '@attome/xrm/core/entity/kit';
-// The condition/policy wire types and the operator table live in
-// `@attome/xrm/core/admin/data` (D-314: wire types in a /data entry point),
-// shared with the business-rule editor.
-export {
-  XRM_FIELD_POLICY, computeFieldPolicies, fieldErrorsFromApiError, writeWarnings, ruleLabel,
-  FIELD_LOCKED_CODES, ruleExpressions,
-} from '@attome/xrm/core/entity/kit';
-export type {
-  XrmFieldPolicy, FieldLockEffect, FieldLockState, FieldRuleMessage, FieldPolicyOutcome,
-  RuleWriteWarning,
-} from '@attome/xrm/core/entity/kit';
-export { XrmFieldVisibleDirective }     from './business-rules/field-visible.directive';
-// Dashboard 10/10 Phase 1.4 — generic "leave with unsaved work?" route guard.
-export { unsavedChangesGuard }        from './guards/unsaved-changes.guard';
-export type { HasUnsavedChanges }     from './guards/unsaved-changes.guard';
+export { XrmTabDirective }            from './base/base-form/xrm-tab.directive';
+export { FormSectionComponent }       from './base/base-form/form-section.component';
+export { recordTabDefs, RECORD_TAB_IDS, withGoldenTab } from '@attome/xrm/core/entity/data';
+export type { RecordTabId }           from '@attome/xrm/core/entity/data';
+export { RecordTabPanelsComponent }   from './record-tabs/record-tab-panels.component';
 
-// ── Field model (D-144 file upload pipeline) — only consumed by entity forms,
-// and field-input.component.ts itself imports EntityService, so it lives in
-// this entry point rather than a separate leaf entry (splitting it out would
-// just duplicate EntityService into two chunks for no real code-splitting
-// gain — see the "packaging: xrm barrel splitting" note in DECISIONS.md). ──
-export { FieldInputComponent } from '@attome/xrm/core/entity/fields';
-export { ImageUploadComponent } from '@attome/xrm/core/entity/fields';
-// U9 (D-605) — the rich_text editor, and the image field's list thumbnail.
-export { RichTextEditorComponent } from '@attome/xrm/core/entity/fields';
-export { AttachmentComponent }        from './field/attachment/attachment.component';
+// ── Parts of a record's page ─────────────────────────────────────────────────
+export { ActionBarComponent, appliesTo, actionLabel } from '@attome/xrm/core/entity/kit';
+export type { CatalogAction, Outcome } from '@attome/xrm/core/entity/kit';
+export { AssignButtonComponent, ConflictDialogComponent } from '@attome/xrm/core/entity/kit';
+export type { ConflictChoice, ConflictChoices } from '@attome/xrm/core/entity/kit';
+export { FollowButtonComponent, FOLLOW_ENTITY } from './follow-button/follow-button.component';
+export { FollowingListComponent }     from './follow-button/following-list.component';
+export { RemindMeComponent, REMINDER_ENTITY } from './reminders/remind-me.component';
+export { RecordCodeComponent, recordLink } from './record-code/record-code.component';
+export { PendingTimersComponent, PendingTimersPageComponent } from './pending-timers/pending-timers.component';
+export type { PendingTimer }          from './pending-timers/pending-timers.component';
+export { RecordChangedBannerComponent } from './record-changed-banner/record-changed-banner.component';
+export type { ServerChange }          from './record-changed-banner/record-changed-banner.component';
+export { PredictionBannerComponent }  from './prediction-banner/prediction-banner.component';
+
+// ── Fields ───────────────────────────────────────────────────────────────────
+export {
+  AttachmentComponent, FieldInputComponent, FieldValueComponent, FileVersionsComponent, ImageUploadComponent, RichTextEditorComponent,
+  RecordChangeNotifier, UploadPipeline,
+} from '@attome/xrm/core/entity/fields';
+export type { RecordChange, UploadTarget, UploadHandlers, UploadResult } from '@attome/xrm/core/entity/fields';
+export { MultiLookupComponent, linksChanged } from './field/multi-lookup/multi-lookup.component';
 export { FileUploadService }          from '@attome/xrm/core/entity/kit';
-// U18 (M55 P2) — the single-file field's "Versions" panel, and the signal it
-// uses to tell the hosting form the record moved on the server.
-export { FileVersionsComponent } from '@attome/xrm/core/entity/fields';
-export { RecordChangeNotifier } from '@attome/xrm/core/entity/fields';
-export type { RecordChange } from '@attome/xrm/core/entity/fields';
-export { UploadPipeline } from '@attome/xrm/core/entity/fields';
-export type { UploadTarget, UploadHandlers, UploadResult } from '@attome/xrm/core/entity/fields';
 export type {
   UploadSessionRequest, UploadSessionResponse, FinalizeResponse,
   SessionStatusResponse, DownloadUrlResponse,
   FileVersion, FileVersionPage, RestoreVersionResponse, DownloadTarget,
 } from '@attome/xrm/core/entity/kit';
 
-// provideAttomeXrm lives here (not in the root `@attome/xrm` entry) because it
-// wires up EntityService, which this entry already owns.
-export { provideAttomeXrm }           from './services/provide';
+// ── Business rules in the form: a hint while typing, the server decides ──────
+export {
+  XRM_FIELD_POLICY, computeFieldPolicies, evaluateBusinessRuleCondition, fieldErrorsFromApiError, fieldKindResolver, FIELD_LOCKED_CODES,
+  ruleExpressions, ruleLabel, rulesTypesOf, writeWarnings,
+} from '@attome/xrm/core/entity/kit';
+export type {
+  ConditionResult, FieldKindResolver, FieldLockEffect, FieldLockState, FieldPolicyOutcome, FieldRuleMessage, RuleWriteWarning, XrmFieldPolicy,
+} from '@attome/xrm/core/entity/kit';
+export { XrmFieldVisibleDirective }   from './business-rules/field-visible.directive';
 
-// G15-T1: the customer 360 panel, on the account and contact pages and in the
-// agent workspace's context panel.
-// A8-T5: the polymorphic lookup picker.
-export { PolymorphicLookupComponent } from '@attome/xrm/core/entity/fields';
-// A2-T5: the multi-lookup chips over a many-to-many relationship.
-export { MultiLookupComponent, chipsChanged } from './field/multi-lookup/multi-lookup.component';
-export type { Chip } from './field/multi-lookup/multi-lookup.component';
-export type { PolymorphicValue } from '@attome/xrm/core/entity/fields';
+// ── Pages ────────────────────────────────────────────────────────────────────
+export { RecycleBinComponent }        from './recycle-bin/recycle-bin.component';
+export { ShareTargetComponent }       from './share-target/share-target.component';
+export { TagPageComponent }           from './record-tags/tag-page.component';
+
+// ── Records and their addresses ──────────────────────────────────────────────
+export {
+  EntityRouteRegistry, EntityService, duplicateWarningsOf,
+  entityFormRoute, entityListRoute, entityMatchesUrlPath, logicalToUrlPath, resolveEntityUrlPath, urlPathCandidates, urlPathToLogical,
+} from '@attome/xrm/core/entity/data';
+export type {
+  AvailableTransition, DuplicateNotice, EntityRecordResponse, EntityRouteOverride, EntityUrlResolution, ListCellRenderers,
+  PaginatedAvailableTransitions, SelectionAction, TransitionRequestBody, TransitionResult,
+} from '@attome/xrm/core/entity/data';
+export { RecordSharingService, SHARE_CAPABILITIES } from '@attome/xrm/core/entity/kit';
+export type {
+  CreateRecordShareBody, OwnerItem, ReassignOwnerBody, RecordShareItem, ShareCapability,
+} from '@attome/xrm/core/entity/kit';
+export { BulkJobRunner, DEFAULT_MAX_POLLS, DEFAULT_POLL_INTERVAL_MS } from '@attome/xrm/core/entity/kit';
+export type { PollOptions }           from '@attome/xrm/core/entity/kit';
+export { provideAttomeXrm }           from './services/provide';

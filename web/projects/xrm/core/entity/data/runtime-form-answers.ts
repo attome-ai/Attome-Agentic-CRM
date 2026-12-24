@@ -55,6 +55,16 @@ export class RuntimeFormAnswers {
     });
   }
 
+  /** The entity was given another form: the next record page asks again. */
+  forget(entity: string): void {
+    this.asked.delete(entity);
+    this.forms.update(map => {
+      const next = new Map(map);
+      next.delete(entity);
+      return next;
+    });
+  }
+
   private set(entity: string, form: RuntimeFormAnswer | null): void {
     this.forms.update(map => new Map(map).set(entity, form));
   }

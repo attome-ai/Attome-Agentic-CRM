@@ -81,9 +81,9 @@ fn default_page_size() -> i64 {
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct CapacityParams {
-    /// From this time (inclusive).
+    /// The first day.
     pub from: NaiveDate,
-    /// Up to this time (exclusive).
+    /// The last day, itself included.
     pub to: NaiveDate,
     /// Restrict to resources on this `team.id` — also the
     /// authorization gate for a `Team`-tier caller; see this module's doc
@@ -230,6 +230,19 @@ pub async fn authorize_capacity_scope(
     Ok(Some(ctx.team_ids.clone()))
 }
 
+/// What the addresses of the platform's own accounts end with, as a `LIKE`
+/// pattern: they do no work anybody plans.
+fn platform_accounts() -> String {
+    format!(
+        "%{}",
+        attome_security::accounts::SERVICE_PRINCIPAL_EMAIL_DOMAIN
+    )
+}
+
+/// Hours below which more work than capacity is only the rounding of the sum
+/// (a third and two thirds of a week are a whole week).
+const ROUNDING_HOURS: f64 = 0.01;
+
 fn clamp_paging(page: i64, page_size: i64) -> (i64, i64) {
     let page = page.max(1);
     let page_size = page_size.clamp(1, MAX_PAGE_SIZE);
@@ -241,7 +254,7 @@ fn clamp_paging(page: i64, page_size: i64) -> (i64, i64) {
 /// `tests/portfolio_program.rs` already uses).
 pub struct CapacityRowSql {
     pub id: Uuid,
-    pub user_name: Option<String>,
+    pub name: String,
     pub capacity_hours: f64,
     pub allocated_hours: f64,
     pub actual_hours: f64,
@@ -270,11 +283,11 @@ pub async fn fetch_capacity_page(
     limit: i64,
     offset: i64,
 ) -> Result<Vec<CapacityRowSql>, AppError> {
-    sqlx::query_as::<_, (Uuid, Option<String>, f64, f64, f64)>(
+    sqlx::query_as::<_, (Uuid, String, f64, f64, f64)>(
         "WITH resources AS ( \
-             SELECT u.id, u.user_name \
+             SELECT u.id, COALESCE(NULLIF(btrim(u.user_name), ''), u.email) AS name \
              FROM user_account u \
-             WHERE u.is_active = true \
+             WHERE u.is_active = true AND u.email NOT ILIKE $9 \
                AND ($3::uuid[] IS NULL OR EXISTS ( \
                      SELECT 1 FROM user_account_mm_team t \
                      WHERE t.user_ref = u.id AND t.is_deleted = false AND t.team_ref = ANY($3) \
@@ -284,7 +297,7 @@ pub async fn fetch_capacity_page(
                      WHERE s.user_id = u.id AND s.skill = $4 \
                        AND (s.is_active IS NULL OR s.is_active = true) \
                )) \
-             ORDER BY u.user_name NULLS LAST, u.id \
+             ORDER BY lower(COALESCE(NULLIF(btrim(u.user_name), ''), u.email)), u.id \
              LIMIT $5 OFFSET $6 \
          ), \
          leave_overlap AS ( \
@@ -317,7 +330,7 @@ pub async fn fetch_capacity_page(
                AND te.user_id IN (SELECT id FROM resources) \
              GROUP BY te.user_id \
          ) \
-         SELECT r.id, r.user_name, \
+         SELECT r.id, r.name, \
                 GREATEST(0, $7::float8 * (1 - COALESCE(lo.leave_days, 0) / $8::float8)) AS capacity_hours, \
                 COALESCE(ao.allocated_hours, 0) AS allocated_hours, \
                 COALESCE(ac.actual_hours, 0) AS actual_hours \
@@ -325,7 +338,7 @@ pub async fn fetch_capacity_page(
          LEFT JOIN leave_overlap lo ON lo.user_id = r.id \
          LEFT JOIN allocation_overlap ao ON ao.user_id = r.id \
          LEFT JOIN actual ac ON ac.user_id = r.id \
-         ORDER BY r.user_name NULLS LAST, r.id",
+         ORDER BY lower(r.name), r.id",
     )
     .bind(from)
     .bind(to)
@@ -335,15 +348,16 @@ pub async fn fetch_capacity_page(
     .bind(offset)
     .bind(base_hours)
     .bind(period_days)
+    .bind(platform_accounts())
     .fetch_all(db)
     .await
     .map_err(AppError::internal)
     .map(|rows| {
         rows.into_iter()
             .map(
-                |(id, user_name, capacity_hours, allocated_hours, actual_hours)| CapacityRowSql {
+                |(id, name, capacity_hours, allocated_hours, actual_hours)| CapacityRowSql {
                     id,
-                    user_name,
+                    name,
                     capacity_hours,
                     allocated_hours,
                     actual_hours,
@@ -360,7 +374,7 @@ async fn count_matching_resources(
 ) -> Result<i64, AppError> {
     sqlx::query_scalar(
         "SELECT COUNT(*) FROM user_account u \
-         WHERE u.is_active = true \
+         WHERE u.is_active = true AND u.email NOT ILIKE $3 \
            AND ($1::uuid[] IS NULL OR EXISTS ( \
                  SELECT 1 FROM user_account_mm_team t \
                  WHERE t.user_ref = u.id AND t.is_deleted = false AND t.team_ref = ANY($1) \
@@ -373,6 +387,7 @@ async fn count_matching_resources(
     )
     .bind(team_filter)
     .bind(skill)
+    .bind(platform_accounts())
     .fetch_one(db)
     .await
     .map_err(AppError::internal)
@@ -448,12 +463,12 @@ async fn resource_capacity(
             };
             CapacityRow {
                 resource_id: r.id,
-                resource_name: r.user_name,
+                resource_name: r.name,
                 capacity_hours: r.capacity_hours,
                 allocated_hours: r.allocated_hours,
                 actual_hours: r.actual_hours,
                 utilization_pct,
-                over_allocated: r.allocated_hours > r.capacity_hours,
+                over_allocated: r.allocated_hours > r.capacity_hours + ROUNDING_HOURS,
             }
         })
         .collect();

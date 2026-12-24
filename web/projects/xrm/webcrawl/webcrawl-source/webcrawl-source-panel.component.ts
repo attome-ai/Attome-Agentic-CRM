@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input, output, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ApiError, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { StatusComponent } from '@attome/base/ui';
 
 import {
   CrawlChange, CrawlRun, TargetListItem, TargetSettings, WebcrawlAdminService,
@@ -74,8 +74,8 @@ export function settingsOf(d: SettingsDraft): TargetSettings {
   selector: 'attome-webcrawl-source-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, FormsModule, TranslatePipe],
-  styleUrls: ['../../styles/admin-page.css', '../webcrawl.css'],
+  imports: [FormsModule, MomentPipe, StatusComponent, TranslatePipe],
+  styleUrl: '../webcrawl.css',
   styles: [`
     .wsp-tabs { display: flex; gap: .25rem; margin-block-end: .75rem; }
     .wsp-tabs button[aria-selected='true'] { font-weight: 600; border-block-end: 2px solid var(--color-accent); }
@@ -89,11 +89,11 @@ export function settingsOf(d: SettingsDraft): TargetSettings {
     <section class="card" data-testid="wsp">
       <div class="wsp-tabs" role="tablist">
         @for (t of tabs; track t) {
-          <button type="button" role="tab" class="btn-ghost" [attr.aria-selected]="tab() === t"
+          <button type="button" role="tab" class="btn" [attr.aria-selected]="tab() === t"
                   [attr.data-testid]="'wsp-tab-' + t" (click)="open(t)">{{ tabKey(t) | translate }}</button>
         }
       </div>
-      @if (error(); as e) { <p class="error-msg" role="alert">{{ e }}</p> }
+      @if (error(); as e) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ e }}</p> }
 
       @if (tab() === 'settings') {
         @if (draft(); as d) {
@@ -142,7 +142,7 @@ export function settingsOf(d: SettingsDraft): TargetSettings {
 
       @if (tab() === 'runs') {
         @if (runs().length === 0) {
-          <p class="state-msg">{{ 'webcrawl.source.noRuns' | translate }}</p>
+          <p class="muted">{{ 'webcrawl.source.noRuns' | translate }}</p>
         } @else {
           <table data-testid="wsp-runs">
             <thead><tr>
@@ -153,8 +153,8 @@ export function settingsOf(d: SettingsDraft): TargetSettings {
             <tbody>
               @for (r of runs(); track r.id) {
                 <tr>
-                  <td>{{ r.started_at | date: 'short' }}</td>
-                  <td><span class="badge" [class]="'status-' + r.status">{{ r.status }}</span>
+                  <td>{{ r.started_at | moment }}</td>
+                  <td><base-status [state]="r.status" />
                     @if (r.error) { <span class="error-msg">{{ r.error }}</span> }</td>
                   <td>{{ r.pages_found }}</td><td>{{ r.items_imported }}</td>
                   <td>{{ r.items_updated }}</td><td>{{ r.items_flagged }}</td>
@@ -167,7 +167,7 @@ export function settingsOf(d: SettingsDraft): TargetSettings {
 
       @if (tab() === 'changes') {
         @if (changes().length === 0) {
-          <p class="state-msg">{{ 'webcrawl.source.noChanges' | translate }}</p>
+          <p class="muted">{{ 'webcrawl.source.noChanges' | translate }}</p>
         } @else {
           <ul data-testid="wsp-changes">
             @for (c of changes(); track c.item_id) {
@@ -186,6 +186,7 @@ export function settingsOf(d: SettingsDraft): TargetSettings {
   `,
 })
 export class WebcrawlSourcePanelComponent {
+  private readonly lang = inject(LangService);
   private readonly svc = inject(WebcrawlAdminService);
 
   readonly target = input.required<TargetListItem>();
@@ -218,7 +219,7 @@ export class WebcrawlSourcePanelComponent {
     this.error.set(null);
     const id = this.target().id;
     if (t === 'runs') {
-      this.svc.listRuns(id).subscribe({ next: r => this.runs.set(r), error: (e: ApiError) => this.error.set(e.message) });
+      this.svc.listRuns(id).subscribe({ next: r => this.runs.set(r), error: (e: ApiError) => this.error.set(this.lang.errorText(e)) });
     } else if (t === 'changes') {
       this.loadChanges();
     }
@@ -233,28 +234,28 @@ export class WebcrawlSourcePanelComponent {
     this.error.set(null);
     this.svc.updateTarget(t.id, t.row_version ?? 0, settingsOf(d)).subscribe({
       next: updated => { this.saving.set(false); this.saved.set(true); this.targetSaved.emit(updated); },
-      error: (e: ApiError) => { this.saving.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => { this.saving.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 
   takeSite(c: CrawlChange): void {
     this.svc.importPages(this.target().id, [c.page_id]).subscribe({
       next: () => this.loadChanges(),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
   keepOurs(c: CrawlChange): void {
     this.svc.keepItem(c.item_id).subscribe({
       next: () => this.loadChanges(),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
   private loadChanges(): void {
     this.svc.listChanges(this.target().id).subscribe({
       next: c => this.changes.set(c),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 }

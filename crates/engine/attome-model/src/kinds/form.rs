@@ -20,7 +20,8 @@
 //!   "form_kind": "main",
 //!   "tabs": [ { "label": "General", "sections": [
 //!       { "label": "Contact", "columns": 2, "fields": ["<attribute id>"],
-//!         "related": [ { "entity": "<entity id>", "label": "Cases" } ],
+//!         "related": [ { "entity": "<entity id>", "via": "<attribute id>",
+//!                        "label": "Cases" } ],
 //!         "components": [ { "component": "<component id>" } ] } ] } ],
 //!   "targeting": { "roles": ["<role id>"], "record_types": ["<record type id>"],
 //!                  "stages": ["qualify"] } }
@@ -32,6 +33,14 @@
 //! list reads its entity, a component the `component` object, a record type
 //! the `record_type` object. [`default_form`] is the form an entity has when
 //! none is published.
+//!
+//! A related list shows the records whose lookup `via` holds the record on
+//! the form; `via` may be left out when the entity has one lookup to it. A
+//! list without a `label` is called what its entity is called.
+//!
+//! A tab, a section and a related list may carry `label_ar`, what it is
+//! called in Arabic. Without it the `label` shows in every language; a pack
+//! writes a catalogue key there, which has both.
 //!
 //! D24-T11: a section may say when it is shown: `"visible_when": "always"`
 //! (the default) or `"any_filled"`, shown only while at least one of its own
@@ -69,8 +78,9 @@ const COMPONENT: KindName = KindName("component");
 const RECORD_TYPE: KindName = KindName("record_type");
 
 const TOP_KEYS: [&str; 5] = ["entity", "sections", "tabs", "form_kind", "targeting"];
-const SECTION_KEYS: [&str; 6] = [
+const SECTION_KEYS: [&str; 7] = [
     "label",
+    "label_ar",
     "fields",
     "columns",
     "related",
@@ -210,7 +220,19 @@ fn check_uuid_list(doc: &Value, path: &str, what: &str, issues: &mut Vec<Issue>)
     }
 }
 
+/// What a tab, a section or a list is called in Arabic is a text, when given.
+fn check_arabic_label(named: &Value, path: &str, issues: &mut Vec<Issue>) {
+    if !named["label_ar"].is_null() && !named["label_ar"].is_string() {
+        issues.push(Issue::new(
+            format!("{path}/label_ar"),
+            "not_a_text",
+            "the Arabic label is a text",
+        ));
+    }
+}
+
 fn check_section(section: &Value, path: &str, issues: &mut Vec<Issue>) -> usize {
+    check_arabic_label(section, path, issues);
     if let Some(object) = section.as_object() {
         for key in object.keys() {
             if !SECTION_KEYS.contains(&key.as_str()) {
@@ -258,11 +280,19 @@ fn check_section(section: &Value, path: &str, issues: &mut Vec<Issue>) -> usize 
         Value::Null => {}
         Value::Array(lists) => {
             for (i, list) in lists.iter().enumerate() {
+                check_arabic_label(list, &format!("{path}/related/{i}"), issues);
                 if uuid_at(&list["entity"]).is_none() {
                     issues.push(Issue::new(
                         format!("{path}/related/{i}/entity"),
                         "required",
                         "a related list names its entity by id",
+                    ));
+                }
+                if !list["via"].is_null() && uuid_at(&list["via"]).is_none() {
+                    issues.push(Issue::new(
+                        format!("{path}/related/{i}/via"),
+                        "not_an_attribute_id",
+                        "a related list names the lookup it follows by attribute id",
                     ));
                 }
             }
@@ -341,6 +371,7 @@ impl Kind for FormKind {
             "additionalProperties": false,
             "properties": {
                 "label": { "type": "string", "minLength": 1 },
+                "label_ar": { "type": "string" },
                 "fields": ids,
                 "columns": { "type": "integer", "minimum": 1, "maximum": MAX_COLUMNS },
                 "visible_when": { "type": "string", "enum": SECTION_VISIBILITY },
@@ -351,7 +382,9 @@ impl Kind for FormKind {
                         "required": ["entity"],
                         "properties": {
                             "entity": { "type": "string", "format": "uuid" },
-                            "label": { "type": "string" }
+                            "via": { "type": "string", "format": "uuid" },
+                            "label": { "type": "string" },
+                            "label_ar": { "type": "string" }
                         }
                     }
                 },
@@ -384,6 +417,7 @@ impl Kind for FormKind {
                         "additionalProperties": false,
                         "properties": {
                             "label": { "type": "string", "minLength": 1 },
+                            "label_ar": { "type": "string" },
                             "lazy": { "type": "boolean" },
                             "sections": { "type": "array", "items": section }
                         }
@@ -458,6 +492,7 @@ impl Kind for FormKind {
             Value::Null => {}
             Value::Array(tabs) => {
                 for (t, tab) in tabs.iter().enumerate() {
+                    check_arabic_label(tab, &format!("/tabs/{t}"), &mut issues);
                     if !tab["label"].as_str().is_some_and(|l| !l.trim().is_empty()) {
                         issues.push(Issue::new(
                             format!("/tabs/{t}/label"),
@@ -565,6 +600,7 @@ impl Kind for FormKind {
             }
             for list in section["related"].as_array().into_iter().flatten() {
                 push(ENTITY, uuid_at(&list["entity"]));
+                push(ATTRIBUTE, uuid_at(&list["via"]));
             }
             for component in section["components"].as_array().into_iter().flatten() {
                 push(COMPONENT, uuid_at(&component["component"]));
@@ -620,10 +656,14 @@ impl Kind for FormKind {
                     .into_iter()
                     .flatten()
                     .map(|tab| {
-                        json!({
+                        let mut cooked = json!({
                             "label": tab["label"],
                             "sections": tab["sections"].as_array().map_or(0, Vec::len),
-                        })
+                        });
+                        if tab["label_ar"].is_string() {
+                            cooked["label_ar"] = tab["label_ar"].clone();
+                        }
+                        cooked
                     })
                     .collect();
                 let mut plan = json!({
@@ -676,6 +716,52 @@ mod tests {
         let issues = FormKind.validate_shape(&doc).unwrap_err();
         assert!(
             issues.iter().any(|i| i.path == "/sections/0/visible_when"),
+            "{issues:?}"
+        );
+    }
+
+    #[test]
+    fn a_related_list_names_the_lookup_it_follows() {
+        let (entity, lines, via) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let mut doc = json!({ "entity": entity.to_string(), "sections": [
+            { "label": "Lines", "fields": [], "related": [
+                { "entity": lines.to_string(), "via": via.to_string() } ] } ] });
+        assert!(FormKind.validate_shape(&doc).is_ok());
+        // The lookup is a reference, so removing it from the entity is noticed.
+        let refs = FormKind.references(&doc);
+        assert!(
+            refs.iter()
+                .any(|r| r.target.kind == ATTRIBUTE && r.target.id == ObjectId(via))
+        );
+        doc["sections"][0]["related"][0]["via"] = json!("quote_ref");
+        let issues = FormKind.validate_shape(&doc).unwrap_err();
+        assert!(
+            issues.iter().any(|i| i.path == "/sections/0/related/0/via"),
+            "{issues:?}"
+        );
+    }
+
+    #[test]
+    fn tabs_sections_and_lists_have_an_arabic_name() {
+        let (entity, lines) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut doc = json!({ "entity": entity.to_string(), "tabs": [
+            { "label": "Lines", "label_ar": "\u{0627}\u{0644}\u{0628}\u{0646}\u{0648}\u{062f}", "sections": [
+                { "label": "Items", "label_ar": "\u{0628}\u{0646}\u{0648}\u{062f}", "fields": [], "related": [
+                    { "entity": lines.to_string(), "label_ar": "\u{0628}\u{0646}\u{062f}" } ] } ] } ] });
+        assert!(FormKind.validate_shape(&doc).is_ok());
+        let cooked = FormKind
+            .cook(&[CookInput {
+                id: ObjectId::new(),
+                name: "quote".into(),
+                doc: doc.clone(),
+            }])
+            .unwrap();
+        let plan: Value = serde_json::from_slice(&cooked[0].payload).unwrap();
+        assert_eq!(plan["tabs"][0]["label_ar"], doc["tabs"][0]["label_ar"]);
+        doc["tabs"][0]["label_ar"] = json!(1);
+        let issues = FormKind.validate_shape(&doc).unwrap_err();
+        assert!(
+            issues.iter().any(|i| i.path == "/tabs/0/label_ar"),
             "{issues:?}"
         );
     }

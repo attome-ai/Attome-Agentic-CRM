@@ -1,0 +1,107 @@
+{
+  "author": "packs",
+  "checksum": "sha256:559d5f9d0a0854cf1c3233c26e088431093cde2e998e7b7079b6a3d59995f429",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: processing activities, impact assessments and breaches are in Administration, Compliance.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-7d20-707c-80b3-edbd77efa526",
+  "layer": "product",
+  "name": "privacy-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 10,
+          "entity": null,
+          "icon": "las la-list-ul",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Administration",
+            "Compliance",
+            "Privacy",
+            "Processing activities"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/processing_activity/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Administration/Compliance/Privacy/Processing activities"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 20,
+          "entity": null,
+          "icon": "las la-clipboard-check",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Administration",
+            "Compliance",
+            "Privacy",
+            "Privacy assessments"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/dpia/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Administration/Compliance/Privacy/Privacy assessments"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 30,
+          "entity": null,
+          "icon": "las la-exclamation-triangle",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Administration",
+            "Compliance",
+            "Privacy",
+            "Data breaches"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/privacy_breach/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "path": "Administration/Compliance/Privacy/Data breaches"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "privacy",
+  "seq": 4,
+  "title": "Pack: its pages in the new menu"
+}

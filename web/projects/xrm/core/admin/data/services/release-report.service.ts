@@ -79,6 +79,8 @@ export type ItemRestoreResult = Omit<ApiComponents['schemas']['ItemRestoreResult
 export interface ReportFilter {
   status?: ReleaseReportStatus;
   source?: ReleaseReportSource;
+  /** Leaves out the releases that changed nothing worth a look. */
+  withItems?: boolean;
 }
 
 export interface ItemFilter {
@@ -107,6 +109,7 @@ export class ReleaseReportService {
     const params = pageParams(page, pageSize);
     if (filter.status) params['status'] = filter.status;
     if (filter.source) params['source'] = filter.source;
+    if (filter.withItems) params['with_items'] = 'true';
     return this.sdk.get<Page<ReleaseReport>>(`${BASE}/release-reports`, { query: params });
   }
 

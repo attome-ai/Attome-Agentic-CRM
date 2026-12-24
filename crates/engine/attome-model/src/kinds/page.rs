@@ -8,7 +8,7 @@
 //!   "root": { "id": "main", "type": "container", "children": [
 //!     { "id": "contacts", "type": "list",
 //!       "binding": { "view": "<view id>" },
-//!       "events": [ { "on": "select", "do": "navigate", "target": "/xrm/contact/{id}" } ] },
+//!       "events": [ { "on": "select", "do": "navigate", "target": "/xrm/entity/contact/form?id={id}" } ] },
 //!     { "id": "gauge", "type": "custom", "component": "<component id>",
 //!       "binding": { "record": "current" } } ] } }
 //! ```
@@ -19,14 +19,18 @@
 //! lookup attribute of it points to. On a record page a view or entity
 //! binding may add `related_by`, a lookup field of the listed entity that
 //! must name the page's record, and an entity binding `where`, up to ten
-//! `{ field, op: eq | in, value }` conditions (D1-T2), so a page lists an
-//! account's contacts or its open opportunities. A record page with
-//! `"default": true` is its entity's record page. An event names when it fires and what it does:
-//! start a flow, run an action, or navigate to an app path (never a URL, so
-//! a page cannot send someone off the deployment). The entity, the lookup
-//! attributes and custom components are references, checked at save and
-//! publish; views, queries, flows and actions are checked by id shape here
-//! and resolved by the runtime (T2-T2), which shows a missing one as empty.
+//! `{ field, op, value }` conditions with the operators of a list's filters
+//! ([`WHERE_OPS`]), so a page lists an account's contacts, its open
+//! opportunities or what was opened this month (`eq @this_month`). A record
+//! page with `"default": true` is its entity's record page. An event names
+//! when it fires and what it does: start a flow, run an action, or navigate
+//! to an app path (never a URL, so a page cannot send someone off the
+//! deployment). A custom component names a component manifest by id or, as
+//! the portal shop's do, a block the web app registers (`store.cart`). The
+//! entity, the lookup attributes and component manifests are references,
+//! checked at save and publish; views, queries, flows and actions are checked
+//! by id shape here and resolved by the runtime (T2-T2), which shows a
+//! missing one as empty.
 
 use std::collections::BTreeSet;
 
@@ -75,7 +79,7 @@ const MAX_DEPTH: usize = 12;
 const MAX_EVENTS: usize = 10;
 const MAX_TEXT_CHARS: usize = 500;
 
-const KEYS: [&str; 10] = [
+const KEYS: [&str; 11] = [
     "page_type",
     // D1-T2: this record page is its entity's record page.
     "default",
@@ -84,6 +88,7 @@ const KEYS: [&str; 10] = [
     "title_ar",
     "root",
     "description_en",
+    "description_ar",
     // T2-T4: who the page is for, and its search-engine title and summary.
     "audience",
     "seo_title",
@@ -103,6 +108,32 @@ const BINDING_KEYS: [&str; 6] = ["view", "query", "record", "entity", "related_b
 const SOURCE_KEYS: [&str; 4] = ["view", "query", "record", "entity"];
 /// D1-T2: the most conditions an entity binding's `where` holds.
 const MAX_WHERE: usize = 10;
+
+/// What a condition of `where` may ask: the operators a list's own filters
+/// take (`attome_core::filter`). Whether one fits its field's type is decided
+/// where the rows are read, as for every list.
+pub const WHERE_OPS: [&str; 16] = [
+    "eq",
+    "neq",
+    "gt",
+    "gte",
+    "lt",
+    "lte",
+    "in",
+    "contains",
+    "contains_any",
+    "contains_all",
+    "starts_with",
+    "ends_with",
+    "is_null",
+    "is_not_null",
+    "under",
+    "above",
+];
+/// The operators that compare with several values.
+const LIST_OPS: [&str; 3] = ["in", "contains_any", "contains_all"];
+/// The operators that say everything themselves.
+const EMPTY_OPS: [&str; 2] = ["is_null", "is_not_null"];
 
 /// A logical name (an entity's or a field's): lowercase letters, digits and
 /// `_`, starting with a letter, at most 64 characters.
@@ -152,6 +183,13 @@ fn is_action_id(id: &str) -> bool {
         && id
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.')
+}
+
+/// Whether `name` is a block the web app registers under a name
+/// (`providePageBlocks`), such as `store.product_grid`: lower case words with
+/// a dot between them.
+fn is_block_name(name: &str) -> bool {
+    name.len() <= 100 && name.contains('.') && name.split('.').all(is_logical_name)
 }
 
 struct Walk<'a> {
@@ -290,10 +328,15 @@ fn check_where(conditions: &Value, path: &str, on_entity: bool, walk: &mut Walk<
         let op = condition.get("op").and_then(Value::as_str);
         let value = condition.get("value");
         let value_ok = match op {
-            Some("eq") => value.is_some_and(|v| v.is_string() || v.is_number() || v.is_boolean()),
-            Some("in") => value.and_then(Value::as_array).is_some_and(|items| {
-                !items.is_empty() && items.len() <= 50 && items.iter().all(Value::is_string)
-            }),
+            Some(op) if EMPTY_OPS.contains(&op) => value.is_none(),
+            Some(op) if LIST_OPS.contains(&op) => {
+                value.and_then(Value::as_array).is_some_and(|items| {
+                    !items.is_empty() && items.len() <= 50 && items.iter().all(Value::is_string)
+                })
+            }
+            Some(op) if WHERE_OPS.contains(&op) => {
+                value.is_some_and(|v| v.is_string() || v.is_number() || v.is_boolean())
+            }
             _ => false,
         };
         let keys_ok = condition.as_object().is_some_and(|c| {
@@ -304,7 +347,7 @@ fn check_where(conditions: &Value, path: &str, on_entity: bool, walk: &mut Walk<
             walk.issues.push(Issue::new(
                 at,
                 "invalid",
-                "a condition is { field, op: eq | in, value }, an in value a list of text",
+                "a condition is { field, op, value }: one of a list's operators, a list of texts for in and contains_any or _all, no value for is_null and is_not_null",
             ));
         }
     }
@@ -398,11 +441,13 @@ fn check_node(node: &Value, path: &str, depth: usize, walk: &mut Walk<'_>) {
         ));
     }
     match (node_type, node.get("component")) {
-        ("custom", Some(component)) if uuid_at(Some(component)).is_some() => {}
+        ("custom", Some(component))
+            if uuid_at(Some(component)).is_some()
+                || component.as_str().is_some_and(is_block_name) => {}
         ("custom", _) => walk.issues.push(Issue::new(
             format!("{path}/component"),
             "missing",
-            "a custom component names its component manifest by id",
+            "a custom component names its component manifest by id, or a block by its name",
         )),
         (_, Some(_)) => walk.issues.push(Issue::new(
             format!("{path}/component"),
@@ -496,6 +541,7 @@ impl Kind for PageKind {
                 "title_en": { "type": "string", "maxLength": MAX_TEXT_CHARS },
                 "title_ar": { "type": "string", "maxLength": MAX_TEXT_CHARS },
                 "description_en": { "type": "string", "maxLength": MAX_TEXT_CHARS },
+                "description_ar": { "type": "string", "maxLength": MAX_TEXT_CHARS },
                 "audience": { "enum": AUDIENCES },
                 "seo_title": { "type": "string", "maxLength": MAX_TEXT_CHARS },
                 "seo_description": { "type": "string", "maxLength": MAX_TEXT_CHARS },
@@ -509,7 +555,10 @@ impl Kind for PageKind {
                     "properties": {
                         "id": { "type": "string", "pattern": "^[a-z0-9_-]{1,64}$" },
                         "type": { "enum": NODE_TYPES },
-                        "component": { "type": "string", "format": "uuid" },
+                        "component": {
+                            "type": "string",
+                            "description": "A component manifest's id, or the name of a block the web app registers (store.cart)"
+                        },
                         "props": { "type": "object" },
                         "binding": { "type": "object" },
                         "events": {
@@ -599,6 +648,7 @@ impl Kind for PageKind {
             "title_en",
             "title_ar",
             "description_en",
+            "description_ar",
             "seo_title",
             "seo_description",
         ] {
@@ -740,7 +790,7 @@ mod tests {
                         "id": "contacts",
                         "type": "list",
                         "binding": { "view": VIEW },
-                        "events": [{ "on": "select", "do": "navigate", "target": "/xrm/contact/{id}" }]
+                        "events": [{ "on": "select", "do": "navigate", "target": "/xrm/entity/contact/form?id={id}" }]
                     },
                     {
                         "id": "renew",
@@ -804,10 +854,26 @@ mod tests {
         });
         assert_eq!(codes(&related), Vec::<&str>::new());
 
-        let mut bad = related.clone();
-        bad["root"]["children"][0]["binding"]["where"] =
-            json!([{ "field": "stage", "op": "like", "value": "x" }]);
-        assert!(codes(&bad).contains(&"invalid"));
+        for condition in [
+            json!({ "field": "close_date", "op": "eq", "value": "@this_month" }),
+            json!({ "field": "amount", "op": "gte", "value": 1000 }),
+            json!({ "field": "owner_ref", "op": "is_not_null" }),
+            json!({ "field": "name", "op": "contains", "value": "tower" }),
+        ] {
+            let mut narrowed = related.clone();
+            narrowed["root"]["children"][0]["binding"]["where"] = json!([condition]);
+            assert_eq!(codes(&narrowed), Vec::<&str>::new(), "{condition}");
+        }
+        for condition in [
+            json!({ "field": "stage", "op": "like", "value": "x" }),
+            json!({ "field": "stage", "op": "in", "value": "proposal" }),
+            json!({ "field": "stage", "op": "eq" }),
+            json!({ "field": "owner_ref", "op": "is_null", "value": "x" }),
+        ] {
+            let mut bad = related.clone();
+            bad["root"]["children"][0]["binding"]["where"] = json!([condition]);
+            assert!(codes(&bad).contains(&"invalid"), "{condition}");
+        }
         let mut bad = related.clone();
         bad["root"]["children"][0]["binding"]["entity"] = json!("Opportunity; drop");
         assert!(codes(&bad).contains(&"invalid"));
@@ -859,6 +925,16 @@ mod tests {
             .unwrap()
             .remove("component");
         assert!(codes(&custom).contains(&"missing"));
+        // regression: the shop's blocks are named, not numbered, and a portal
+        // page that placed one could never be saved.
+        let block = |name: &str| {
+            json!({ "page_type": "portal", "description_ar": "متجرنا",
+                    "root": { "id": "main", "type": "custom", "component": name } })
+        };
+        assert_eq!(codes(&block("store.product_grid")), Vec::<&str>::new());
+        for name in ["store", "Store.Cart", "store.", "store.<script>"] {
+            assert!(codes(&block(name)).contains(&"missing"), "{name}");
+        }
         let mut deep = json!({ "id": "n0", "type": "container" });
         for i in 1..=14 {
             deep = json!({ "id": format!("n{i}"), "type": "container", "children": [deep] });

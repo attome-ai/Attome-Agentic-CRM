@@ -322,7 +322,7 @@ async fn notify(
         subject: Some(subject),
         body_html: None,
         body_text: Some(body),
-        route: Some(format!("/approvals/{}", request.id)),
+        route: Some(format!("/xrm/my-work/approvals/{}", request.id)),
         variables: Default::default(),
         priority: "high".to_string(),
         escalate_after_minutes: None,

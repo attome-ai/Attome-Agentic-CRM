@@ -1,103 +1,95 @@
-<section class="ed" data-email-designer [attr.dir]="dir()">
-  <header class="ed-head">
-    <h2 class="ed-title">{{ 'emailDesigner.title' | translate }}</h2>
-    @if (busy()) { <span class="ed-note" role="status">{{ 'emailDesigner.working' | translate }}</span> }
-  </header>
-  @if (error()) { <p class="ed-error" role="alert">{{ error() }}</p> }
-  @if (notice()) { <p class="ed-note" role="status">{{ notice() }}</p> }
+@if (missing()) {
+  <div class="page-stack">
+    <base-message kind="empty" icon="las la-envelope-open-text" [heading]="'emailDesigner.gone' | translate" [text]="'emailDesigner.goneText' | translate">
+      <a class="btn-primary" [routerLink]="list">{{ 'emailDesigner.all' | translate }}</a>
+    </base-message>
+  </div>
+} @else {
+  @if (initial(); as doc) {
+    <xrm-designer [heading]="email().name || ('emailDesigner.new' | translate)" [lead]="'emailDesigner.is' | translate" [back]="list" [backLabel]="'emailDesigner.all' | translate"
+                  [canvas]="canvas()" [dirty]="dirty()" [busy]="busy()" [error]="error()" [notice]="notice()" [devices]="devices" [(device)]="device" [(preview)]="preview" (save)="save()">
 
-  @if (!initial()) {
-    <div class="ed-list" data-saved-list>
-      <a class="btn btn-primary" data-new [routerLink]="['/xrm', 'marketing', 'email-designer', 'new']">{{ 'emailDesigner.new' | translate }}</a>
-      <ul>
-        @for (d of saved(); track d.id) {
-          <li><a [routerLink]="['/xrm', 'marketing', 'email-designer', d.id]" [attr.data-design]="d.id">{{ d.name }}</a></li>
-        } @empty {
-          <li class="ed-note">{{ 'emailDesigner.none' | translate }}</li>
-        }
-      </ul>
-    </div>
-  } @else {
-    <div class="ed-settings">
-      <label class="ed-field">
-        <span>{{ 'emailDesigner.name' | translate }}</span>
-        <input type="text" maxlength="200" data-name [value]="name()" (input)="name.set(valueOf($event))" />
-      </label>
-      <label class="ed-field">
-        <span>{{ 'emailDesigner.subject' | translate }}</span>
-        <input type="text" maxlength="200" data-subject [value]="subject()" (input)="subject.set(valueOf($event))" />
-      </label>
-      <label class="ed-field">
-        <span>{{ 'emailDesigner.language' | translate }}</span>
-        <select data-locale (change)="setLocale($event)">
-          <option value="en" [selected]="locale() === 'en'">{{ 'emailDesigner.english' | translate }}</option>
-          <option value="ar" [selected]="locale() === 'ar'">{{ 'emailDesigner.arabic' | translate }}</option>
-        </select>
-      </label>
-      <label class="ed-field">
-        <span>{{ 'emailDesigner.width' | translate }}</span>
-        <input type="number" min="320" max="800" step="10" [value]="width()" (change)="setWidth($event)" />
-      </label>
-      <label class="ed-field">
-        <span>{{ 'emailDesigner.colour' | translate }}</span>
-        <input type="text" maxlength="7" dir="ltr" [value]="colour()" [placeholder]="'emailDesigner.colourHint' | translate"
-               (input)="colour.set(valueOf($event))" />
-      </label>
-    </div>
-
-    <div class="ed-layout">
-      <nav class="ed-palette" [attr.aria-label]="'emailDesigner.palette' | translate">
-        <h3>{{ 'emailDesigner.palette' | translate }}</h3>
-        @for (t of palette; track t) {
-          <button type="button" class="btn btn-secondary" [attr.data-add]="t" (click)="add(t)">{{ blockKeys[t] | translate }}</button>
-        }
-      </nav>
-
-      <div class="ed-main">
-        @if (initial(); as doc) {
-          <xrm-canvas [doc]="doc" rootPath="/root" (changed)="onChanged($event)" (save)="save($event)"
-                      (selectionChange)="onSelect($event)" />
-        }
-        @if (issues().length) {
-          <ul class="ed-issues" role="alert" data-issues>
-            @for (i of issues(); track $index) {
-              <li>{{ problemKeys[i.problem] | translate: { block: i.index } }}</li>
-            }
-          </ul>
-        }
-        <div class="ed-actions">
-          <button type="button" class="btn btn-primary" data-save [disabled]="busy()" (click)="save()">{{ 'emailDesigner.save' | translate }}</button>
+      @if (!mayChange()) { <p designerNote class="notice" data-tone="info" data-testid="email-read-only"><i class="las la-info-circle" aria-hidden="true"></i>{{ 'emailDesigner.readOnly' | translate }}</p> }
+      @if (preview()) {
+        <div designerNote class="ed-note">
+          <label class="inline-field"><span>{{ 'emailDesigner.shownFor' | translate }}</span>
+            <select data-testid="email-reader" (change)="reader.set($any($event.target).value)">
+              @for (one of readers; track one.value) { <option [value]="one.value" [selected]="one.value === reader()">{{ one.label() }}</option> }
+            </select>
+          </label>
+          <xrm-record-picker testId="email-person" [label]="'emailDesigner.shownFor' | translate" [entity]="reader()" [value]="person()" (valueChange)="$event && person.set($event)" />
         </div>
+      }
+
+      <div designerParts class="field-stack">
+        <h2>{{ 'emailDesigner.parts' | translate }}</h2>
+        <xrm-tool-list tiles [tools]="tools()" [canvas]="canvas()" />
       </div>
 
-      <aside class="ed-preview" [attr.aria-label]="'emailDesigner.preview' | translate">
-        <h3>{{ 'emailDesigner.preview' | translate }}</h3>
-        <div class="ed-row">
-          <label class="ed-field">
-            <span>{{ 'emailDesigner.previewEntity' | translate }}</span>
-            <input type="text" dir="ltr" [value]="previewEntity()" (input)="previewEntity.set(valueOf($event))" />
-          </label>
-          <label class="ed-field">
-            <span>{{ 'emailDesigner.previewPerson' | translate }}</span>
-            <input type="text" dir="ltr" data-person [value]="previewPerson()" (input)="previewPerson.set(valueOf($event))" />
-          </label>
-        </div>
-        <div class="ed-row">
-          <button type="button" class="btn btn-secondary" data-preview [disabled]="busy() || !previewPerson().trim()" (click)="preview()">
-            {{ 'emailDesigner.render' | translate }}
-          </button>
-          <label class="ed-choice">
-            <input type="checkbox" data-phone [checked]="phone()" (change)="phone.set(!phone())" />
-            <span>{{ 'emailDesigner.phone' | translate }}</span>
-          </label>
-        </div>
-        @if (previewHtml(); as html) {
-          <iframe class="ed-frame" [class.ed-frame--phone]="phone()" sandbox="" [srcdoc]="html" data-frame
-                  [title]="'emailDesigner.preview' | translate"></iframe>
+      <p class="ed-subject"><span class="muted">{{ 'emailDesigner.subject' | translate }}</span><strong dir="auto">{{ email().subject || ('emailDesigner.noSubjectYet' | translate) }}</strong></p>
+
+      <div class="ed-mail" [hidden]="preview()" [style.--mail-colour]="email().design.primary_colour">
+        <xrm-canvas open="/root" [attr.dir]="email().design.dir" [attr.lang]="email().language" [doc]="doc" [nameOf]="nameOf" [allows]="fits" (changed)="onChanged($event)">
+          <ng-template [xrmPart]="doc.root" let-node let-part="part">
+            @switch (node.type) {
+              @case ('email') { <xrm-parts class="ed-paper" [class.ed-bare]="!node.children?.length" [style.max-inline-size.px]="email().design.width" [of]="part" [empty]="'emailDesigner.emptyEmail' | translate" /> }
+              @case ('columns') { <xrm-parts class="ed-columns" [of]="part" [empty]="'emailDesigner.noColumns' | translate" /> }
+              @case ('column') { <xrm-parts class="ed-column" [class.ed-bare]="!node.children?.length" [of]="part" [empty]="'emailDesigner.emptyColumn' | translate" /> }
+              @default {
+                @if (node.type === 'dynamic') { <p class="ed-depends"><i class="las la-user-check" aria-hidden="true"></i>{{ 'emailDesigner.depends' | translate: counted(versions(node)) }}</p> }
+                <xrm-email-block [block]="blockOf(node)" [names]="names()" />
+              }
+            }
+          </ng-template>
+        </xrm-canvas>
+      </div>
+
+      @if (preview()) {
+        @if (inTheWay().length) { <div class="card"><xrm-design-checks data-testid="email-in-the-way" [heading]="'emailDesigner.first' | translate" [checks]="inTheWay()" /></div> }
+        @else if (nobody()) { <base-message kind="empty" icon="las la-user" [heading]="'emailDesigner.nobody' | translate" [text]="'emailDesigner.nobodyText' | translate" /> }
+        @else if (shown.error(); as message) { <base-message kind="error" [text]="message" (retry)="askAgain()" /> }
+        @else if (frame(); as html) { <iframe class="ed-frame" sandbox="" data-testid="email-preview" [title]="'emailDesigner.previewOf' | translate: { name: personName() }" [srcdoc]="html"></iframe> }
+        @else { <base-message kind="loading" [rows]="8" /> }
+      }
+
+      <div designerSettings class="field-stack" (focusout)="left($event)">
+        @if (part(); as chosen) {
+          <xrm-part-settings [canvas]="canvas()" [heading]="'emailDesigner.blocks.' + (unsubscribes() ? 'unsubscribe' : chosen.type) | translate" [fields]="partFields()">
+            @if (unsubscribes()) {
+              <p class="muted">{{ 'emailDesigner.unsubscribeText' | translate }}</p>
+              <button type="button" class="btn-link" data-testid="email-elsewhere" (click)="leadElsewhere()">{{ 'emailDesigner.elsewhere' | translate }}</button>
+            }
+            @if (chosen.type === 'dynamic') { <p class="muted">{{ 'emailDesigner.dynamicText' | translate }}</p> }
+            @if (roomForColumn()) { <button type="button" class="btn" data-testid="email-add-column" (click)="addColumn()"><i class="las la-plus" aria-hidden="true"></i>{{ 'emailDesigner.addColumn' | translate }}</button> }
+            @if (hasWords() && choices().length) {
+              <div class="field"><label for="email-value">{{ 'emailDesigner.value' | translate }}</label>
+                @for (turn of [put()]; track turn) { <base-combo inputId="email-value" testId="email-value" [placeholder]="'emailDesigner.valueExample' | translate" [options]="choices()" (chosen)="$event && insertValue($event.value)" /> }
+                <span class="hint">{{ 'emailDesigner.valueHint' | translate }}</span></div>
+            }
+          </xrm-part-settings>
         } @else {
-          <p class="ed-note">{{ 'emailDesigner.previewHint' | translate }}</p>
+          <h2>{{ 'emailDesigner.theEmail' | translate }}</h2>
+          <label class="field"><span>{{ 'emailDesigner.name' | translate }}</span>
+            <input type="text" dir="auto" autocomplete="off" maxlength="200" required data-email="name" [value]="said('name')" (input)="tell('name', $event, true)" (blur)="endTyping()" />
+            <span class="hint">{{ 'emailDesigner.nameHint' | translate }}</span></label>
+          <label class="field"><span>{{ 'emailDesigner.subject' | translate }}</span>
+            <input type="text" dir="auto" autocomplete="off" maxlength="200" data-email="subject" [value]="said('subject')" (input)="tell('subject', $event, true)" (blur)="endTyping()" />
+            <span class="hint">{{ 'emailDesigner.subjectHint' | translate }}</span></label>
+          <label class="field"><span>{{ 'emailDesigner.language' | translate }}</span>
+            <select data-email="language" (change)="tell('language', $event)">
+              @for (language of ['en', 'ar']; track language) { <option [value]="language" [selected]="language === email().language">{{ 'emailDesigner.languages.' + language | translate }}</option> }
+            </select>
+            <span class="hint">{{ 'emailDesigner.languageHint' | translate }}</span></label>
+          <label class="field"><span>{{ 'emailDesigner.colour' | translate }}</span>
+            <input type="color" data-email="colour" [value]="said('colour')" (input)="tell('colour', $event, true)" (change)="endTyping()" /></label>
+          <label class="field"><span>{{ 'emailDesigner.width' | translate }}</span>
+            <input type="number" data-email="width" [min]="narrowest" [max]="widest" [value]="said('width')" (change)="widen($event)" />
+            <span class="hint">{{ 'emailDesigner.widthHint' | translate }}</span></label>
         }
-      </aside>
-    </div>
+        <xrm-design-checks data-testid="email-checks" [heading]="'emailDesigner.before' | translate" [checks]="todo()" />
+      </div>
+    </xrm-designer>
+  } @else {
+    <div class="page-stack"><base-message [kind]="error() ? 'error' : 'loading'" [text]="error()" (retry)="load(id(), from(), copy())" /></div>
   }
-</section>
+}

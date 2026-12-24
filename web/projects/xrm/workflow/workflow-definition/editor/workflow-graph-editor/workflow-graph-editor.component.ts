@@ -6,6 +6,7 @@ import { NgComponentOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, StatusComponent } from '@attome/base/ui';
 import { AdminService } from '@attome/xrm/core/admin/data';
 import { entityFormRoute } from '@attome/xrm/core/entity';
 
@@ -102,12 +103,14 @@ interface TypeMenu { x: number; y: number; source?: { nodeId: string; port: stri
   selector:   'attome-workflow-graph-editor',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ShippedNamePipe, FormsModule, NgComponentOutlet, RouterLink, TranslatePipe, RpaEditorComponent],
+  imports: [
+    FormsModule, MessageComponent, NgComponentOutlet, RouterLink, RpaEditorComponent, ShippedNamePipe, StatusComponent, TranslatePipe,
+  ],
   host: {
     '(window:mousemove)': 'onWindowMouseMove($event)',
     '(window:mouseup)':   'onWindowMouseUp()',
   },
-  styleUrls:  ['../../../../styles/admin-page.css', './workflow-graph-editor.component.css'],
+  styleUrl: './workflow-graph-editor.component.css',
   templateUrl: './workflow-graph-editor.component.html',
 })
 export class WorkflowGraphEditorComponent implements OnInit {
@@ -291,7 +294,7 @@ export class WorkflowGraphEditorComponent implements OnInit {
         this.savedGraphJson = JSON.stringify(g);
         this.loading.set(false);
       },
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
 
     // Autocomplete sources for the entity/workflow config fields. Errors are
@@ -1042,7 +1045,7 @@ export class WorkflowGraphEditorComponent implements OnInit {
           this.dirty.set(false);
           this.saving.set(false);
         },
-        error: (e: ApiError) => { this.saveError.set(e.message); this.saving.set(false); },
+        error: (e: ApiError) => { this.saveError.set(this.lang.errorText(e)); this.saving.set(false); },
       });
   }
 
@@ -1070,7 +1073,7 @@ export class WorkflowGraphEditorComponent implements OnInit {
     if (!published) return;
     this.svc.getVersion(this.definitionId(), this.versionId()).subscribe({
       next: v => this.version.set(v),
-      error: (e: ApiError) => this.saveError.set(e.message),
+      error: (e: ApiError) => this.saveError.set(this.lang.errorText(e)),
     });
   }
 
@@ -1084,7 +1087,7 @@ export class WorkflowGraphEditorComponent implements OnInit {
     this.saveError.set(null);
     this.svc.publishVersion(this.definitionId(), v.id).subscribe({
       next: updated => { this.version.set(updated); this.publishing.set(false); },
-      error: (e: ApiError) => { this.saveError.set(e.message); this.publishing.set(false); },
+      error: (e: ApiError) => { this.saveError.set(this.lang.errorText(e)); this.publishing.set(false); },
     });
   }
 
@@ -1098,7 +1101,7 @@ export class WorkflowGraphEditorComponent implements OnInit {
     this.simulateResult.set(null);
     this.svc.simulateVersion(this.definitionId(), v.id, { trigger_payload: {} }).subscribe({
       next: result => { this.simulateResult.set(result); this.simulating.set(false); },
-      error: (e: ApiError) => { this.simulateError.set(e.message); this.simulating.set(false); },
+      error: (e: ApiError) => { this.simulateError.set(this.lang.errorText(e)); this.simulating.set(false); },
     });
   }
 
@@ -1114,7 +1117,7 @@ export class WorkflowGraphEditorComponent implements OnInit {
     this.coverageError.set(null);
     this.svc.versionCoverage(this.definitionId(), v.id).subscribe({
       next: c => { this.coverage.set(c); this.coverageBusy.set(false); },
-      error: (e: ApiError) => { this.coverageError.set(e.message); this.coverageBusy.set(false); },
+      error: (e: ApiError) => { this.coverageError.set(this.lang.errorText(e)); this.coverageBusy.set(false); },
     });
   }
 }

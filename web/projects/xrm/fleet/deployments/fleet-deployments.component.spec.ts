@@ -1,8 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { Router } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LangService } from '@attome/base';
+import { pageProviders } from '../../testing/page-providers';
 import { FleetService } from '../data/fleet.service';
 import { fixtureDeployment as deployment } from '../data/fleet-fixtures';
 import { FleetDeploymentsComponent } from './fleet-deployments.component';
@@ -15,12 +15,8 @@ describe('FleetDeploymentsComponent', () => {
     await TestBed.configureTestingModule({
       imports: [FleetDeploymentsComponent],
       providers: [
-        provideRouter([]),
+        ...pageProviders({}),
         { provide: FleetService, useValue: svc },
-        {
-          provide: LangService,
-          useValue: { translate: (key: string) => key, errorText: () => 'errors.unknown', intlLocale: () => 'en-US' },
-        },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(FleetDeploymentsComponent);

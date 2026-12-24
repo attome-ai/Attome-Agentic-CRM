@@ -28,17 +28,7 @@ import { QueueItemSkillFormComponent } from './forms/queue-item-skill-form/queue
 import { AgentChannelCapacityFormComponent } from './forms/agent-channel-capacity-form/agent-channel-capacity-form.component';
 import { SocialProfileFormComponent } from './forms/social-profile-form/social-profile-form.component';
 
-// 'attome_document'/'note' -> their own dedicated forms. Split into this
-// separate, lighter entry (rather than living directly in `core/entity`
-// alongside EntityRouteRegistry itself) for the same bundle-splitting reason
-// every other module's registration lives in its own `*/registration` entry
-// — see core/security/registration/provide-security-entity-forms.ts's doc
-// comment. A static import of this file must not drag in `core/entity`'s
-// full surface (EntityFormComponent, EntityListComponent, notes-panel,
-// document-folder-browser, …), which is genuinely large.
-//
-// Called from `EntityRouteRegistry.ensureLoaded`'s lazy `import()`, not
-// eagerly — see that class's doc comment for why.
+/** The forms written for the platform's own record types. Loaded when one of them is first opened. */
 export function registerCoreEntityForms(registry: EntityRouteRegistry): void {
   registry.register('attome_document', { formComponent: DocumentFormComponent });
   registry.register('note', { formComponent: NoteFormComponent });

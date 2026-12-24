@@ -1,325 +1,221 @@
-import {
-  ChangeDetectionStrategy, Component, effect, inject, input, signal, untracked,
-} from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
-import { Observable, catchError, forkJoin, of } from 'rxjs';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
+import { type ApiError, LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
+import { EMPTY, Subject, catchError, concatMap, forkJoin, map, tap } from 'rxjs';
 
-import { Cart, CatalogueItem, CheckedOut, OrderLine, ShopOrder, StoreService } from './store.service';
+import { type BasketRow, BasketTableComponent } from './basket-table.component';
+import { ProductListComponent } from './product-list.component';
+import { productName } from './products';
+import { type QuickLine, parseQuickOrder } from './quick-order';
+import { ShopOrdersComponent } from './shop-orders.component';
+import { type Cart, StoreService } from './store.service';
 
-type Tab = 'shop' | 'quick' | 'cart' | 'orders';
+const TABS = ['shop', 'quick', 'cart', 'orders'] as const;
+type Tab = (typeof TABS)[number];
 
-/** A quick-order line: `SKU quantity`, the quantity 1 when left out. */
-export interface QuickLine {
-  sku: string;
-  quantity: number;
-}
-
-/** Quick-order text, one `SKU quantity` per line (spaces, tabs or a comma
- * between), blank lines skipped; `null` names the first bad line. Pure. */
-export function parseQuickOrder(text: string): { lines: QuickLine[]; bad: string | null } {
-  const lines: QuickLine[] = [];
-  for (const raw of text.split('\n')) {
-    const row = raw.trim();
-    if (!row) continue;
-    const [sku, qty] = row.split(/[\s,]+/);
-    const quantity = qty === undefined ? 1 : Number(qty);
-    if (!sku || !Number.isFinite(quantity) || quantity <= 0) return { lines: [], bad: row };
-    lines.push({ sku, quantity });
-  }
-  return { lines, bad: null };
+/** A new quantity of a product, worked out from how many are in the basket when its turn comes. */
+interface Change {
+  product: string;
+  quantity: (held: number) => number;
 }
 
 /**
- * F7-T2 — `/shop/:keyword`: one portal's shop for its signed-in members:
- * the products on sale to their account with its prices, a quick order by
- * SKU, the cart (change a quantity, remove, check out into an order, with a
- * note when it waits for approval) and the account's orders with each
- * one's lines and tracking. Everything goes through the portal's own shop
- * routes; the server decides the account and the prices.
+ * F7-T2 — a portal's shop for its signed-in members (`/p/:keyword/shop`): the
+ * products on sale to their company at its prices, a quick order by product
+ * code, the basket (which becomes an order, and says when that waits for an
+ * approval), and the company's orders with how far each one is. Everything
+ * goes through the portal's own shop routes; the server decides the account
+ * and the prices.
  */
 @Component({
   selector: 'xrm-portal-store',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe],
+  imports: [BasketTableComponent, MessageComponent, PageHeaderComponent, ProductListComponent, ShopOrdersComponent, TranslatePipe],
+  host: { class: 'page-stack', 'data-testid': 'portal-store' },
   template: `
-    <section class="ps" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" aria-labelledby="ps-title">
-      <h1 id="ps-title">{{ 'portalStore.title' | translate }}</h1>
-      @if (error(); as message) { <p class="ps-error" role="alert">{{ message }}</p> }
-      @if (notice(); as n) { <p class="ps-notice" role="status" data-testid="ps-notice">{{ n | translate }}</p> }
-      @if (signedOut()) {
-        <p data-testid="ps-signed-out">{{ 'portalStore.signIn' | translate }}</p>
-      } @else {
-        <nav class="ps-tabs" [attr.aria-label]="'portalStore.title' | translate">
-          @for (t of tabs; track t) {
-            <button type="button" [class.ps-active]="tab() === t" [attr.data-testid]="'ps-tab-' + t"
-                    (click)="setTab(t)">{{ 'portalStore.tab.' + t | translate }}</button>
-          }
-        </nav>
-
-        @switch (tab()) {
-          @case ('shop') {
-            <form class="ps-search" (submit)="search($event)">
-              <label for="ps-q">{{ 'portalStore.search' | translate }}</label>
-              <input id="ps-q" data-testid="ps-search" [ngModel]="query()" (ngModelChange)="query.set($event)" name="q" />
-              <button type="submit">{{ 'portalStore.searchButton' | translate }}</button>
-            </form>
-            @if (items().length) {
-              <ul class="ps-items" data-testid="ps-items">
-                @for (p of items(); track p.product_id) {
-                  <li>
-                    <span class="ps-name">{{ productName(p) }}</span>
-                    @if (p.sku) { <span class="ps-sku" dir="ltr">{{ p.sku }}</span> }
-                    <span class="ps-price" dir="ltr">{{ p.price }} {{ p.currency }}</span>
-                    <button type="button" [attr.data-testid]="'ps-add-' + p.product_id" [disabled]="busy()"
-                            (click)="add(p.product_id)">{{ 'portalStore.add' | translate }}</button>
-                  </li>
-                }
-              </ul>
+    <base-page-header [heading]="'shop.title' | translate" [lead]="'shop.lead' | translate" />
+    @if (closed()) {
+      <div class="card" data-testid="ps-closed"><base-message kind="empty" icon="las la-store" [heading]="'shop.closed' | translate" [text]="'shop.closedText' | translate" /></div>
+    } @else {
+      <div role="tablist" [attr.aria-label]="'shop.title' | translate">
+        @for (name of tabs; track name) {
+          <button type="button" role="tab" [attr.aria-selected]="tab() === name" [attr.data-testid]="'ps-tab-' + name" (click)="show(name)">
+            {{ 'shop.tab.' + name | translate }}@if (name === 'cart' && pieces()) { <span class="count">{{ format.number(pieces()) }}</span> }
+          </button>
+        }
+      </div>
+      @if (notice(); as said) { <p class="notice" data-tone="good" role="status" data-testid="ps-notice"><i class="las la-check-circle" aria-hidden="true"></i>{{ said | translate }}</p> }
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
+      @switch (tab()) {
+        @case ('shop') { <xrm-product-list members [keyword]="keyword()" [held]="held" (add)="put($event.item.product_id, $event.quantity)" /> }
+        @case ('quick') {
+          <form class="card field-stack" (submit)="$event.preventDefault(); quickOrder()">
+            <div class="field">
+              <label for="ps-quick">{{ 'shop.quick.label' | translate }}</label>
+              <textarea id="ps-quick" dir="ltr" rows="8" spellcheck="false" data-testid="ps-quick" [attr.aria-invalid]="!!quickFault()"
+                        [value]="quickText()" (input)="quickText.set($any($event.target).value)"></textarea>
+              <span class="hint">{{ 'shop.quick.hint' | translate }}</span>
+              @if (quickFault(); as fault) { <span class="field-error" role="alert" data-testid="ps-quick-fault">{{ fault }}</span> }
+            </div>
+            <div><button type="submit" class="btn-primary" [disabled]="busy() || !quickText().trim()">{{ 'shop.add' | translate }}</button></div>
+          </form>
+        }
+        @case ('cart') {
+          <section class="card">
+            @if (!cart()) {
+              <base-message kind="loading" [rows]="4" />
+            } @else if (rows().length) {
+              <xrm-basket-table data-testid="ps-cart" [rows]="rows()" [currency]="cart()!.currency" [total]="cart()!.total" [label]="'shop.totalBeforeVat' | translate"
+                                (chosen)="change($event.id, $event.quantity)" />
+              <form class="field-stack" (submit)="$event.preventDefault(); checkout()">
+                <div class="field">
+                  <label for="ps-coupon">{{ 'shop.coupon' | translate }}</label>
+                  <input id="ps-coupon" dir="ltr" autocomplete="off" [value]="coupon()" (input)="coupon.set($any($event.target).value)" />
+                  <span class="hint">{{ 'shop.couponHint' | translate }}</span>
+                </div>
+                @if (!cart()!.can_check_out) { <p class="notice" data-tone="warning"><i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'shop.offSaleHint' | translate }}</p> }
+                <div><button type="submit" class="btn-primary" data-testid="ps-checkout" [disabled]="busy() || !cart()!.can_check_out">{{ (busy() ? 'shop.placing' : 'shop.place') | translate }}</button></div>
+              </form>
             } @else {
-              <p class="ps-hint">{{ 'portalStore.noProducts' | translate }}</p>
+              <base-message kind="empty" icon="las la-shopping-cart" [heading]="'shop.emptyBasket' | translate" [text]="'shop.emptyBasketText' | translate">
+                <button type="button" class="btn" (click)="show('shop')">{{ 'shop.see' | translate }}</button>
+              </base-message>
             }
-          }
-          @case ('quick') {
-            <form class="ps-quick" (submit)="quickOrder($event)">
-              <label for="ps-quick">{{ 'portalStore.quickHint' | translate }}</label>
-              <textarea id="ps-quick" dir="ltr" rows="6" data-testid="ps-quick" name="quick"
-                        [ngModel]="quickText()" (ngModelChange)="quickText.set($event)"></textarea>
-              <button type="submit" [disabled]="busy() || !quickText().trim()">{{ 'portalStore.addAll' | translate }}</button>
-            </form>
-          }
-          @case ('cart') {
-            @if (cart(); as c) {
-              @if (c.lines.length) {
-                <table class="ps-table" data-testid="ps-cart">
-                  <thead><tr>
-                    <th scope="col">{{ 'portalStore.product' | translate }}</th>
-                    <th scope="col">{{ 'portalStore.quantity' | translate }}</th>
-                    <th scope="col">{{ 'portalStore.lineTotal' | translate }}</th>
-                    <th scope="col"><span class="ps-visually-hidden">{{ 'portalStore.remove' | translate }}</span></th>
-                  </tr></thead>
-                  <tbody>
-                    @for (l of c.lines; track l.product_id) {
-                      <tr>
-                        <td>{{ l.name || l.product_id }}
-                          @if (!l.unit_price) { <span class="ps-off">{{ 'portalStore.offSale' | translate }}</span> }
-                        </td>
-                        <td><input type="number" min="0" step="1" class="ps-qty" [value]="l.quantity"
-                                   [attr.aria-label]="'portalStore.quantity' | translate"
-                                   (change)="setQuantity(l.product_id, $event)" /></td>
-                        <td dir="ltr">{{ l.line_total ?? '–' }}</td>
-                        <td><button type="button" [attr.data-testid]="'ps-remove-' + l.product_id"
-                                    (click)="update(l.product_id, 0)">{{ 'portalStore.remove' | translate }}</button></td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-                <p class="ps-total">{{ 'portalStore.total' | translate }} <span dir="ltr">{{ c.total }} {{ c.currency }}</span></p>
-                <button type="button" data-testid="ps-checkout" [disabled]="busy() || !c.can_check_out"
-                        (click)="checkout()">{{ 'portalStore.checkout' | translate }}</button>
-              } @else {
-                <p class="ps-hint">{{ 'portalStore.emptyCart' | translate }}</p>
-              }
-            }
-          }
-          @case ('orders') {
-            @if (orders().length) {
-              <ul class="ps-orders" data-testid="ps-orders">
-                @for (o of orders(); track o.id) {
-                  <li>
-                    <button type="button" class="ps-order" (click)="openOrder(o.id)">
-                      <span dir="ltr">{{ o.order_number || o.name }}</span>
-                      <span>{{ 'portalStore.status.' + (o.status || 'draft') | translate }}</span>
-                      <span dir="ltr">{{ o.grand_total }} {{ o.currency }}</span>
-                    </button>
-                    @if (openOrderId() === o.id) {
-                      <ul class="ps-lines" data-testid="ps-order-lines">
-                        @for (l of orderLines(); track l.line_id) {
-                          <li>
-                            {{ 'portalStore.lineProgress' | translate: { shipped: l.shipped, ordered: l.ordered } }}
-                            @for (s of l.shipments; track s.shipment_id) {
-                              <span class="ps-tracking" dir="ltr">{{ s.carrier }} {{ s.tracking_number }}</span>
-                            }
-                          </li>
-                        } @empty {
-                          <li class="ps-hint">{{ 'portalStore.notShipped' | translate }}</li>
-                        }
-                      </ul>
-                    }
-                  </li>
-                }
-              </ul>
-            } @else {
-              <p class="ps-hint">{{ 'portalStore.noOrders' | translate }}</p>
-            }
-          }
+          </section>
+        }
+        @case ('orders') {
+          <xrm-shop-orders [keyword]="keyword()">
+            <div class="card"><base-message kind="empty" icon="las la-box" [heading]="'shop.noOrders' | translate" [text]="'shop.noOrdersText' | translate" /></div>
+          </xrm-shop-orders>
         }
       }
-    </section>
+    }
   `,
-  styles: [`
-    .ps { display: grid; gap: var(--space-4, 1rem); max-inline-size: 60rem; margin-inline: auto; padding-inline: 1rem; }
-    .ps-tabs { display: flex; flex-wrap: wrap; gap: .5rem; }
-    .ps-tabs .ps-active { font-weight: 600; text-decoration: underline; }
-    .ps-search, .ps-quick { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
-    .ps-quick { flex-direction: column; align-items: stretch; }
-    .ps-items, .ps-orders, .ps-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
-    .ps-items li { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; border-block-end: 1px solid var(--color-border); padding-block: .5rem; }
-    .ps-name { flex: 1 1 12rem; }
-    .ps-sku, .ps-hint, .ps-off { color: var(--color-text-secondary); }
-    .ps-table { inline-size: 100%; border-collapse: collapse; }
-    .ps-table th, .ps-table td { text-align: start; padding-block: .25rem; padding-inline: .5rem; border-block-end: 1px solid var(--color-border); }
-    .ps-qty { inline-size: 5rem; }
-    .ps-order { display: flex; flex-wrap: wrap; gap: 1rem; inline-size: 100%; text-align: start; }
-    .ps-tracking { margin-inline-start: .5rem; }
-    .ps-error { color: var(--color-danger); }
-    .ps-visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-  `],
+  styles: `section form { margin-block-start: 1rem; } .field:has(#ps-coupon) { max-inline-size: 20rem; }`,
 })
 export class StoreComponent {
-  private readonly svc = inject(StoreService);
-  protected readonly lang = inject(LangService);
-  protected readonly tabs: Tab[] = ['shop', 'quick', 'cart', 'orders'];
+  private readonly store = inject(StoreService);
+  private readonly lang = inject(LangService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  protected readonly format = inject(LocalFormat);
+  protected readonly tabs = TABS;
 
-  /** The portal's keyword (route parameter). */
+  /** The portal's keyword. */
   readonly keyword = input.required<string>();
+  /** The person's session has ended. */
+  readonly signedOut = output<void>();
 
-  readonly tab = signal<Tab>('shop');
-  readonly query = signal('');
-  readonly items = signal<CatalogueItem[]>([]);
+  /** The open tab stands in the address, so a link or a reload opens it again. */
+  private readonly named = toSignal(this.route.queryParamMap.pipe(map(query => query.get('tab'))));
+  readonly tab = computed((): Tab => TABS.find(tab => tab === this.named()) ?? 'shop');
+
   readonly cart = signal<Cart | null>(null);
-  readonly orders = signal<ShopOrder[]>([]);
-  readonly openOrderId = signal<string | null>(null);
-  readonly orderLines = signal<OrderLine[]>([]);
+  /** The shop is off, or this person belongs to no company it sells to. */
+  protected readonly closed = signal(false);
   readonly quickText = signal('');
+  protected readonly quickFault = signal<string | null>(null);
+  readonly coupon = signal('');
   readonly busy = signal(false);
-  readonly signedOut = signal(false);
   readonly error = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
+
+  protected readonly pieces = computed(() => (this.cart()?.lines ?? []).reduce((sum, line) => sum + (Number(line.quantity) || 0), 0));
+  protected readonly rows = computed(() => (this.cart()?.lines ?? []).map((line): BasketRow => ({
+    id: line.product_id,
+    name: productName(line, this.lang.isRtl()) || null,
+    price: line.unit_price ?? null,
+    quantity: Number(line.quantity) || 0,
+    total: line.line_total ?? null,
+  })));
+  protected readonly held = (product: string) => Number(this.cart()?.lines.find(line => line.product_id === product)?.quantity ?? 0);
+
+  /** One change of the basket after the other, each from what the last one left. */
+  private readonly changes = new Subject<Change>();
 
   constructor() {
     effect(() => {
       const keyword = this.keyword();
-      untracked(() => this.loadCatalogue(keyword));
+      untracked(() => {
+        this.cart.set(null);
+        this.closed.set(false);
+        this.store.cart(keyword).subscribe({ next: cart => this.cart.set(cart), error: (e: ApiError) => this.failed(e) });
+      });
     });
+    this.changes.pipe(concatMap(change => this.write(change)), takeUntilDestroyed()).subscribe();
   }
 
-  protected productName(p: CatalogueItem): string {
-    return (this.lang.isRtl() && p.name_ar) || p.name || p.sku || p.product_id;
-  }
-
-  setTab(tab: Tab): void {
-    this.tab.set(tab);
+  protected show(tab: Tab): void {
     this.notice.set(null);
-    if (tab === 'cart') this.loadCart();
-    if (tab === 'orders') this.loadOrders();
+    this.error.set(null);
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { tab: tab === 'shop' ? null : tab }, queryParamsHandling: 'merge' });
   }
 
-  search(event: Event): void {
-    event.preventDefault();
-    this.loadCatalogue(this.keyword());
+  put(product: string, more: number): void {
+    this.changes.next({ product, quantity: held => held + more });
   }
 
-  add(product: string): void {
-    const current = this.cart()?.lines.find(l => l.product_id === product);
-    this.update(product, (current ? Number(current.quantity) : 0) + 1, 'portalStore.added');
+  change(product: string, quantity: number): void {
+    this.changes.next({ product, quantity: () => quantity });
   }
 
-  protected setQuantity(product: string, event: Event): void {
-    const quantity = Number((event.target as HTMLInputElement).value);
-    if (Number.isFinite(quantity) && quantity >= 0) this.update(product, quantity);
+  private write({ product, quantity }: Change) {
+    this.error.set(null);
+    return this.store.setLine(this.keyword(), product, quantity(this.held(product))).pipe(
+      tap(cart => this.cart.set(cart)),
+      catchError((e: ApiError) => {
+        this.failed(e);
+        return EMPTY;
+      }),
+    );
   }
 
-  update(product: string, quantity: number, notice?: string): void {
-    this.busy.set(true);
-    this.guard(this.svc.setLine(this.keyword(), product, quantity)).subscribe(cart => {
-      this.busy.set(false);
-      if (!cart) return;
-      this.cart.set(cart);
-      if (notice) this.notice.set(notice);
-    });
-  }
-
-  /** Adds every `SKU quantity` line whose SKU is on sale; the rest are named. */
-  quickOrder(event: Event): void {
-    event.preventDefault();
+  /** Puts every product whose code is on sale into the basket; the lines with any other code stay to be put right. */
+  quickOrder(): void {
+    this.notice.set(null);
+    this.error.set(null);
     const { lines, bad } = parseQuickOrder(this.quickText());
-    if (bad !== null) {
-      this.error.set(this.lang.translate('portalStore.badLine', { line: bad }));
-      return;
-    }
-    if (!lines.length) return;
+    this.quickFault.set(bad === null ? null : this.lang.translate('shop.quick.badLine', { line: bad }));
+    if (bad !== null || !lines.length || this.busy()) return;
     this.busy.set(true);
-    const keyword = this.keyword();
-    forkJoin(lines.map(l => this.guard(this.svc.catalogue(keyword, l.sku)))).subscribe(found => {
-      const matches = lines.map((l, i) => ({
-        line: l,
-        item: (found[i] ?? []).find(p => (p.sku ?? '').toLowerCase() === l.sku.toLowerCase()),
-      }));
-      const missing = matches.filter(m => !m.item).map(m => m.line.sku);
-      const adds = matches.flatMap(m =>
-        m.item ? [this.guard(this.svc.setLine(keyword, m.item.product_id, m.line.quantity))] : []);
-      const done = (carts: (Cart | null)[]) => {
+    forkJoin(lines.map(line => this.store.catalogue(this.keyword(), line.sku).pipe(
+      map(found => ({ line, item: found.find(item => item.sku?.toLowerCase() === line.sku.toLowerCase()) })),
+    ))).subscribe({
+      next: found => {
         this.busy.set(false);
-        const last = carts.filter((c): c is Cart => c !== null).pop();
-        if (last) this.cart.set(last);
-        if (missing.length) this.error.set(this.lang.translate('portalStore.notFound', { skus: missing.join(', ') }));
-        else this.notice.set('portalStore.added');
-        if (!missing.length) this.quickText.set('');
-      };
-      if (!adds.length) {
-        done([]);
-        return;
-      }
-      forkJoin(adds).subscribe(done);
+        const missing = found.filter(({ item }) => !item).map(({ line }) => line);
+        for (const { item, line } of found) if (item) this.put(item.product_id, line.quantity);
+        this.quickText.set(missing.map(({ sku, quantity }: QuickLine) => `${sku} ${quantity}`).join('\n'));
+        if (missing.length) this.quickFault.set(this.lang.translate('shop.quick.notFound', { codes: this.format.list(missing.map(({ sku }) => sku)) }));
+        if (missing.length < found.length) this.notice.set('shop.quick.added');
+      },
+      error: (e: ApiError) => this.failed(e),
     });
   }
 
   checkout(): void {
+    if (this.busy()) return;
     this.busy.set(true);
-    this.guard(this.svc.checkout(this.keyword())).subscribe((done: CheckedOut | null) => {
-      this.busy.set(false);
-      if (!done) return;
-      this.cart.set(null);
-      this.setTab('orders');
-      this.notice.set(done.needs_approval ? 'portalStore.orderedNeedsApproval' : 'portalStore.ordered');
-    });
-  }
-
-  openOrder(id: string): void {
-    if (this.openOrderId() === id) {
-      this.openOrderId.set(null);
-      return;
-    }
-    this.openOrderId.set(id);
-    this.orderLines.set([]);
-    this.svc.orderLines(this.keyword(), id).pipe(catchError(() => of(null))).subscribe(order => {
-      this.orderLines.set(order?.lines ?? []);
-    });
-  }
-
-  private loadCatalogue(keyword: string): void {
-    this.guard(this.svc.catalogue(keyword, this.query())).subscribe(items => this.items.set(items ?? []));
-    this.guard(this.svc.cart(keyword)).subscribe(cart => cart && this.cart.set(cart));
-  }
-
-  private loadCart(): void {
-    this.guard(this.svc.cart(this.keyword())).subscribe(cart => cart && this.cart.set(cart));
-  }
-
-  private loadOrders(): void {
-    this.guard(this.svc.orders(this.keyword())).subscribe(orders => this.orders.set(orders ?? []));
-  }
-
-  private guard<T>(call: Observable<T>): Observable<T | null> {
-    return call.pipe(
-      catchError((e: unknown) => {
+    this.error.set(null);
+    this.store.checkout(this.keyword(), this.coupon().trim()).subscribe({
+      next: done => {
         this.busy.set(false);
-        if ((e as ApiError).status === 401) this.signedOut.set(true);
-        else this.error.set(this.lang.errorText(e as ApiError));
-        return of(null);
-      }),
-    );
+        this.coupon.set('');
+        this.cart.update(cart => cart && { ...cart, cart_id: null, lines: [], total: '0', can_check_out: false });
+        this.show('orders');
+        this.notice.set(done.needs_approval ? 'shop.waits' : 'shop.placed');
+      },
+      error: (e: ApiError) => this.failed(e),
+    });
+  }
+
+  private failed(e: ApiError): void {
+    this.busy.set(false);
+    if (e.status === 401) this.signedOut.emit();
+    else if (e.status === 404 && !this.cart()) this.closed.set(true);
+    else this.error.set(this.lang.errorText(e));
   }
 }

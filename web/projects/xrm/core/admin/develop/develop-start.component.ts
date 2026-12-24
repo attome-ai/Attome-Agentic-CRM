@@ -1,231 +1,161 @@
 import { DOCUMENT } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { ApiError, SdkService, TranslatePipe, WORKSPACE_ROUTES, WorkspaceState } from '@attome/base';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { RouterLink } from '@angular/router';
+import { type ApiError, LangService, LocalFormat, SdkService, TranslatePipe, WORKSPACE_ROUTES, WorkspaceState } from '@attome/base';
+import { type DataColumn, DataTableComponent, MessageComponent, PageHeaderComponent, RowActionsDirective } from '@attome/base/ui';
+import type { AppChecklist } from './checklist';
+import { AppChecklistComponent } from './checklist.component';
 
-interface Named {
-  id: string;
-  name: string;
-}
-
-interface WorkspaceRow extends Named {
-  status: string;
-  last_used_at: string;
-}
-
-interface Page<T> {
-  items: T[];
-}
+interface Named { id: string; name: string }
+interface WorkspaceRow extends Named { status: string; last_used_at: string }
+interface Page<T> { items: T[] }
 
 /** What `model.app.plan` answers before it is confirmed. */
-interface AppPlan {
-  written_plan: string[];
-  steps?: unknown[];
-}
-
-/** T1-T2: one checklist item (`GET /api/v1/admin/apps/{id}/checklist`). */
-export interface ChecklistItem {
-  area: 'data' | 'screens' | 'rules' | 'access' | 'tests' | 'docs';
-  done: boolean;
-  required: boolean;
-  detail: string;
-  fix: string;
-}
-
-export interface AppChecklist {
-  app: string;
-  ready: boolean;
-  entities: { entity: string; ready: boolean; items: ChecklistItem[] }[];
-}
-
-const AREA_KEYS: Record<ChecklistItem['area'], string> = {
-  data: 'dataModel.area_data',
-  screens: 'dataModel.area_screens',
-  rules: 'dataModel.area_rules',
-  access: 'dataModel.area_access',
-  tests: 'dataModel.area_tests',
-  docs: 'dataModel.area_docs',
-};
-
-/** The items still to do before publish: required and not done. Pure. */
-export function openItems(checklist: AppChecklist): number {
-  return checklist.entities.reduce(
-    (n, e) => n + e.items.filter(i => i.required && !i.done).length, 0);
-}
-
-/** The most recent workspaces the screen lists. */
-const RECENT = 6;
+interface AppPlan { written_plan: string[]; steps?: unknown[] }
 
 /** Workspaces still open, most recently used first. Pure. */
-export function recentWorkspaces(rows: readonly WorkspaceRow[], limit = RECENT): WorkspaceRow[] {
-  return rows
-    .filter(w => w.status === 'open')
-    .sort((a, b) => Date.parse(b.last_used_at) - Date.parse(a.last_used_at))
-    .slice(0, limit);
+export function openWorkspaces(rows: readonly WorkspaceRow[]): WorkspaceRow[] {
+  return rows.filter(one => one.status === 'open').sort((a, b) => Date.parse(b.last_used_at) - Date.parse(a.last_used_at));
 }
 
 /**
- * T1-T1 — the Develop start screen: start an app three ways from one place.
- * A blank app makes a Develop workspace and enters it (T5); describing the
- * app asks the building agent for a written plan (`model.app.plan`, AD4-T1)
- * and, once confirmed, its building steps; the template gallery lists the
- * installed apps and flow templates; recent work lists the open workspaces
- * to go back into.
+ * T1-T1: changes in progress. The open workspaces to go back to or publish,
+ * three ways to start something new (an empty app in a workspace of its own,
+ * a description for AI to plan, a template to copy), and what an app still
+ * needs before people can use it.
  */
 @Component({
   selector: 'xrm-develop-start',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe],
-  styleUrls: ['../../../styles/admin-page.css'],
-  styles: [`
-    .ds { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
-    .ds-card { border: 1px solid var(--color-border, currentColor); border-radius: 8px; padding: 1rem; display: grid; gap: .5rem; align-content: start; }
-    .ds-card textarea { inline-size: 100%; min-block-size: 5rem; }
-    .ds-list { list-style: none; padding: 0; margin: 0; display: grid; gap: .25rem; }
-  `],
+  imports: [AppChecklistComponent, DataTableComponent, MessageComponent, PageHeaderComponent, RouterLink, RowActionsDirective, TranslatePipe],
   template: `
-    <section>
-      <header class="page-header">
-        <div>
-          <h2>{{ 'dataModel.developTitle' | translate }}</h2>
-          <p class="subtitle">{{ 'dataModel.developSubtitle' | translate }}</p>
-        </div>
-      </header>
-      @if (error(); as e) { <p role="alert">{{ e }}</p> }
-      <div class="ds">
-        <article class="ds-card" data-testid="ds-blank">
+    <section class="page-stack">
+      <base-page-header [heading]="'dataModel.developTitle' | translate" [lead]="'dataModel.developSubtitle' | translate" />
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
+
+      <base-data-table [columns]="columns()" [rows]="open()" [error]="openError()" [label]="'dataModel.developTitle' | translate" testId="ds-recent" [pageSize]="20"
+                       [emptyHeading]="'dataModel.noRecent' | translate" [emptyText]="'dataModel.noRecentText' | translate" (retry)="loadOpen()">
+        <ng-template [baseRowActions]="open()" let-row>
+          <button type="button" class="btn btn-sm" data-testid="ds-enter" (click)="enter(row)">{{ 'dataModel.continue' | translate }}</button>
+          <a class="btn btn-sm" data-testid="ds-review" [routerLink]="['/xrm/admin/develop/review', row.id]">{{ 'dataModel.reviewOpen' | translate }}</a>
+        </ng-template>
+      </base-data-table>
+
+      <h2>{{ 'dataModel.startNew' | translate }}</h2>
+      <div class="card-grid">
+        <form class="card field-stack" data-testid="ds-blank" (submit)="$event.preventDefault(); startBlank()">
           <h3>{{ 'dataModel.blankApp' | translate }}</h3>
-          <label>{{ 'dataModel.appName' | translate }}
-            <input data-testid="ds-name" [ngModel]="name()" (ngModelChange)="name.set($event)" maxlength="100" />
+          <p class="muted">{{ 'dataModel.blankHint' | translate }}</p>
+          <label class="field"><span>{{ 'dataModel.appName' | translate }}</span>
+            <input type="text" maxlength="100" required autocomplete="off" dir="auto" data-testid="ds-name" [value]="name()" (input)="name.set($any($event.target).value)" />
           </label>
-          <button type="button" data-testid="ds-start-blank" (click)="startBlank()" [disabled]="busy() || !name().trim()">
-            {{ 'dataModel.startBlank' | translate }}</button>
-        </article>
-        <article class="ds-card" data-testid="ds-describe">
-          <h3 id="ds-describe-title">{{ 'dataModel.describeApp' | translate }}</h3>
-          <textarea data-testid="ds-description" aria-labelledby="ds-describe-title" [ngModel]="description()" (ngModelChange)="description.set($event)"></textarea>
-          <button type="button" data-testid="ds-plan" (click)="plan(false)" [disabled]="busy() || !description().trim()">
-            {{ 'dataModel.planApp' | translate }}</button>
-          @if (written(); as lines) {
-            <ol data-testid="ds-written">
-              @for (line of lines; track $index) { <li>{{ line }}</li> }
-            </ol>
-            <button type="button" data-testid="ds-confirm" (click)="plan(true)" [disabled]="busy()">
-              {{ 'dataModel.confirmPlan' | translate }}</button>
+          <div><button type="submit" class="btn" data-testid="ds-start-blank" [disabled]="busy() || !name().trim()">{{ 'dataModel.startBlank' | translate }}</button></div>
+        </form>
+
+        <form class="card field-stack" data-testid="ds-describe" (submit)="$event.preventDefault(); plan(false)">
+          <h3>{{ 'dataModel.describeApp' | translate }}</h3>
+          <p class="muted">{{ 'dataModel.describeHint' | translate }}</p>
+          <label class="field"><span>{{ 'dataModel.describeLabel' | translate }}</span>
+            <textarea rows="3" dir="auto" data-testid="ds-description" [value]="description()" (input)="describe($any($event.target).value)"></textarea>
+          </label>
+          @if (written(); as lines) { <ol data-testid="ds-written">@for (line of lines; track $index) { <li>{{ line }}</li> }</ol> }
+          @if (steps(); as count) {
+            <p class="notice" data-tone="info" role="status" data-testid="ds-steps"><i class="las la-info-circle" aria-hidden="true"></i>{{ 'dataModel.planSteps' | translate: { count, n: format.number(count) } }}</p>
           }
-          @if (steps() !== null) {
-            <p data-testid="ds-steps">{{ 'dataModel.planSteps' | translate: { n: steps() } }}</p>
-          }
-        </article>
-        <article class="ds-card" data-testid="ds-templates">
+          <div class="btn-row-inline">
+            <button type="submit" class="btn" data-testid="ds-plan" [disabled]="busy() || !description().trim()">{{ (written() ? 'dataModel.planAgain' : 'dataModel.planApp') | translate }}</button>
+            @if (written() && steps() === null) { <button type="button" class="btn-primary" data-testid="ds-confirm" [disabled]="busy()" (click)="plan(true)">{{ 'dataModel.confirmPlan' | translate }}</button> }
+          </div>
+        </form>
+
+        <section class="card field-stack" data-testid="ds-templates">
           <h3>{{ 'dataModel.templates' | translate }}</h3>
-          <ul class="ds-list">
-            @for (a of apps(); track a.id) {
-              <li>{{ a.name }}
-                <button type="button" data-testid="ds-checklist" (click)="loadChecklist(a.id)">
-                  {{ 'dataModel.checklistOpen' | translate }}</button>
-              </li>
-            }
-            @for (t of templates(); track t.id) { <li>{{ t.name }}</li> }
-          </ul>
-          @if (!apps().length && !templates().length) { <p>{{ 'dataModel.noTemplates' | translate }}</p> }
-        </article>
-        @if (checklist(); as c) {
-          <article class="ds-card" data-testid="ds-checklist-result">
-            <h3>{{ 'dataModel.checklistTitle' | translate }}</h3>
-            <p>{{ (c.ready ? 'dataModel.checklistReady' : 'dataModel.checklistOpenItems') | translate: { n: open() } }}</p>
-            @for (e of c.entities; track e.entity) {
-              <h4><bdi dir="ltr">{{ e.entity }}</bdi></h4>
-              <ul class="ds-list">
-                @for (i of e.items; track i.area) {
-                  <li [attr.data-area]="i.area" [attr.data-done]="i.done">
-                    <i [class]="i.done ? 'las la-check' : 'las la-times'" aria-hidden="true"></i>
-                    {{ areaKey(i.area) | translate }}: {{ i.detail }}
-                    @if (!i.done) { <a [href]="i.fix">{{ 'dataModel.fixIt' | translate }}</a> }
-                  </li>
-                }
-              </ul>
-            }
-          </article>
-        }
-        <article class="ds-card" data-testid="ds-recent">
-          <h3>{{ 'dataModel.recentWork' | translate }}</h3>
-          <ul class="ds-list">
-            @for (w of recent(); track w.id) {
-              <li><button type="button" data-testid="ds-enter" (click)="enter(w)">{{ w.name }}</button>
-                <a data-testid="ds-review" [href]="'/xrm/admin/develop/review/' + w.id">{{ 'dataModel.reviewOpen' | translate }}</a></li>
-            }
-          </ul>
-          @if (!recent().length) { <p>{{ 'dataModel.noRecent' | translate }}</p> }
-        </article>
+          <p class="muted">{{ 'dataModel.templatesHint' | translate }}</p>
+          <div class="btn-row-inline">
+            <a class="btn" routerLink="/xrm/admin/workflow/templates">{{ 'dataModel.flowTemplates' | translate }}</a>
+            <a class="btn" routerLink="/xrm/dashboard-templates">{{ 'dataModel.dashboardTemplates' | translate }}</a>
+          </div>
+        </section>
       </div>
+
+      @if (apps().length) {
+        <section class="card field-stack">
+          <h2>{{ 'dataModel.checklistAsk' | translate }}</h2>
+          <label class="field"><span>{{ 'dataModel.checklistApp' | translate }}</span>
+            <select data-testid="ds-app" (change)="loadChecklist($any($event.target).value)">
+              <option value="" disabled selected>{{ 'dataModel.checklistChoose' | translate }}</option>
+              @for (app of apps(); track app.id) { <option [value]="app.id">{{ app.name }}</option> }
+            </select>
+          </label>
+          @if (checking()) { <base-message kind="loading" [rows]="3" /> }
+          @if (checklist(); as list) { <xrm-app-checklist [types]="list.entities" data-testid="ds-checklist-result" /> }
+        </section>
+      }
     </section>
   `,
 })
 export class DevelopStartComponent {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
   private readonly workspaces = inject(WorkspaceState);
   private readonly document = inject(DOCUMENT);
+  private readonly destroyRef = inject(DestroyRef);
+  protected readonly format = inject(LocalFormat);
 
   readonly name = signal('');
   readonly description = signal('');
   readonly written = signal<string[] | null>(null);
   readonly steps = signal<number | null>(null);
   readonly apps = signal<Named[]>([]);
-  readonly templates = signal<Named[]>([]);
-  readonly recent = signal<WorkspaceRow[]>([]);
+  readonly open = signal<WorkspaceRow[] | null>(null);
+  readonly openError = signal<string | null>(null);
   readonly busy = signal(false);
+  readonly checking = signal(false);
   readonly error = signal<string | null>(null);
   readonly checklist = signal<AppChecklist | null>(null);
-  readonly open = computed(() => {
-    const c = this.checklist();
-    return c ? openItems(c) : 0;
-  });
+
+  readonly columns = computed<DataColumn<WorkspaceRow>[]>(() => [
+    { key: 'name', label: this.lang.translate('dataModel.appName') },
+    { key: 'last_used_at', label: this.lang.translate('dataModel.lastUsed'), kind: 'ago' },
+  ]);
 
   constructor() {
-    this.sdk.get<Page<WorkspaceRow>>(WORKSPACE_ROUTES, { query: { page_size: 100 } }).subscribe({
-      next: page => this.recent.set(recentWorkspaces(page.items)),
-      error: () => this.recent.set([]),
-    });
-    this.sdk.get<Page<Named>>('/api/v1/admin/apps', { query: { page_size: 50 } }).subscribe({
+    this.loadOpen();
+    this.sdk.get<Page<Named>>('/api/v1/admin/apps', { query: { page_size: 50 } }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: page => this.apps.set(page.items),
       error: () => this.apps.set([]),
     });
-    this.sdk.get<Page<Named>>('/api/v1/admin/model/flow_template', { query: { page_size: 50 } }).subscribe({
-      next: page => this.templates.set(page.items),
-      error: () => this.templates.set([]),
+  }
+
+  loadOpen(): void {
+    this.openError.set(null);
+    this.sdk.get<Page<WorkspaceRow>>(WORKSPACE_ROUTES, { query: { page_size: 100 } }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: page => this.open.set(openWorkspaces(page.items)),
+      error: (e: ApiError) => this.openError.set(this.lang.errorText(e)),
     });
   }
 
-  areaKey(area: ChecklistItem['area']): string {
-    return AREA_KEYS[area];
-  }
-
-  /** T1-T2: what the app still needs before it is published. */
+  /** T1-T2: what the app still needs before people can use it. */
   loadChecklist(app: string): void {
     this.error.set(null);
-    this.sdk.get<AppChecklist>(`/api/v1/admin/apps/${app}/checklist`).subscribe({
-      next: c => this.checklist.set(c),
-      error: (e: ApiError) => this.error.set(e.message),
+    this.checklist.set(null);
+    this.checking.set(true);
+    this.sdk.get<AppChecklist>(`/api/v1/admin/apps/${app}/checklist`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: list => { this.checking.set(false); this.checklist.set(list); },
+      error: (e: ApiError) => { this.checking.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 
-  /** A blank app: a new Develop workspace without records, entered at once. */
+  /** An empty app: a new workspace without records, entered at once. */
   startBlank(): void {
+    if (this.busy() || !this.name().trim()) return;
     this.busy.set(true);
     this.error.set(null);
-    this.sdk.post<WorkspaceRow>(WORKSPACE_ROUTES, {
-      body: { name: this.name().trim(), data: { mode: 'none' } },
-    }).subscribe({
-      next: made => {
-        this.busy.set(false);
-        this.enter(made);
-      },
-      error: (e: ApiError) => {
-        this.busy.set(false);
-        this.error.set(e.message);
-      },
+    this.sdk.post<WorkspaceRow>(WORKSPACE_ROUTES, { body: { name: this.name().trim(), data: { mode: 'none' } } }).subscribe({
+      next: made => { this.busy.set(false); this.enter(made); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 
@@ -238,22 +168,27 @@ export class DevelopStartComponent {
     }
   }
 
-  /** The building agent's written plan, then, once confirmed, its steps. */
+  /** Another description needs another plan. */
+  describe(text: string): void {
+    this.description.set(text);
+    this.written.set(null);
+    this.steps.set(null);
+  }
+
+  /** The plan AI wrote, then, once agreed to, how many steps it takes. */
   plan(confirmed: boolean): void {
+    if (this.busy() || !this.description().trim()) return;
     this.busy.set(true);
     this.error.set(null);
     this.sdk.post<{ result: AppPlan }>('/api/v1/actions/model.app.plan/invoke', {
       body: { args: { description: this.description().trim(), confirmed } },
-    }).subscribe({
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: outcome => {
         this.busy.set(false);
         this.written.set(outcome.result.written_plan);
         this.steps.set(confirmed ? (outcome.result.steps ?? []).length : null);
       },
-      error: (e: ApiError) => {
-        this.busy.set(false);
-        this.error.set(e.message);
-      },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 }

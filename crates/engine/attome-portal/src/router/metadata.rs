@@ -14,17 +14,17 @@
 
 use std::collections::BTreeMap;
 
-use attome_core::EngineState;
-use attome_records::access_plan::{self, PortalEntityView};
+use attome_core::{EngineState, ReaderNames};
+use attome_records::access_plan::{self, AccessPlan, PortalEntityView};
 use attome_types::{AppError, ErrorResponse, PaginatedResponse};
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::HeaderMap,
     routing::get,
 };
-use serde::Serialize;
-use utoipa::ToSchema;
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
 
 use super::{Caller, data_caller, plan_of};
 use crate::roles;
@@ -47,6 +47,14 @@ impl std::fmt::Debug for PortalEntitySummary {
         f.debug_struct("PortalEntitySummary")
             .finish_non_exhaustive()
     }
+}
+
+/// Whom the names are for.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(super) struct ReaderQuery {
+    /// The language to name things in, as a tag like `ar-AE`; the deployment's own when absent.
+    pub(super) locale: Option<String>,
 }
 
 /// The display labels of `entities` (one statement).
@@ -98,30 +106,42 @@ async fn view(
     state: &EngineState,
     caller: &Caller,
     entity: &str,
+    locale: Option<&str>,
 ) -> Result<Option<PortalEntityView>, AppError> {
     // `write` so `can_create` reflects a live owning team (G-15).
-    let Some(plan) = plan_of(state, caller, entity, true).await? else {
-        return Ok(None);
-    };
+    match plan_of(state, caller, entity, true).await? {
+        Some(plan) => described(state, &plan, locale).await.map(Some),
+        None => Ok(None),
+    }
+}
+
+/// What `plan` lets its caller see of its record type, in the reader's words.
+pub(super) async fn described(
+    state: &EngineState,
+    plan: &AccessPlan,
+    locale: Option<&str>,
+) -> Result<PortalEntityView, AppError> {
     let fields: Vec<String> = plan.readable.union(&plan.writable).cloned().collect();
-    let (entity_label, labels) = labels(state, entity, &fields).await?;
-    Ok(Some(access_plan::describe(
-        &plan,
-        &state.entities.load(),
-        entity_label,
-        &labels,
-    )))
+    let (entity_label, labels) = labels(state, &plan.entity, &fields).await?;
+    let mut view = access_plan::describe(plan, &state.entities.load(), entity_label, &labels);
+    view.name_for(&ReaderNames::new(
+        &state.labels.load(),
+        locale,
+        &state.deployment_locale(),
+    ));
+    Ok(view)
 }
 
 /// List the entities a portal user can use
 ///
-/// The entities the caller's role has a grant on (at most 100). Needs the portal's current consent.
+/// The entities the caller's role has a grant on (at most 100), named in the reader's language. Needs the
+/// portal's current consent.
 #[utoipa::path(
     get,
     operation_id = "portal_metadata_index",
     path = "/{keyword}/api/v1/metadata",
     tag = "entity",
-    params(("keyword" = String, Path, description = "Web portal keyword")),
+    params(("keyword" = String, Path, description = "Web portal keyword"), ReaderQuery),
     responses(
         (status = 200, description = "The entities the caller's role has a grant on (page 1, at most 100; `total` counts them all)", body = PaginatedResponse<PortalEntitySummary>),
         (status = 401, description = "No valid portal session", body = ErrorResponse),
@@ -132,6 +152,7 @@ async fn view(
 async fn metadata_index(
     State(state): State<EngineState>,
     Path(keyword): Path<String>,
+    Query(reader): Query<ReaderQuery>,
     headers: HeaderMap,
 ) -> Result<Json<PaginatedResponse<PortalEntitySummary>>, AppError> {
     let caller = data_caller(&state, &keyword, &headers, false).await?;
@@ -148,11 +169,16 @@ async fn metadata_index(
     }
     let total = i64::try_from(entities.len()).unwrap_or(i64::MAX);
     entities.truncate(MAX_INDEXED_ENTITIES);
-    let labels = entity_labels(&state, &entities).await?;
+    let given = entity_labels(&state, &entities).await?;
+    let labels = state.labels.load();
+    let deployment = state.deployment_locale();
+    let names = ReaderNames::new(&labels, reader.locale.as_deref(), &deployment);
     let items = entities
         .into_iter()
         .map(|entity| PortalEntitySummary {
-            label: labels.get(&entity).cloned(),
+            label: given
+                .get(&entity)
+                .map(|label| names.entity(&entity, label.clone())),
             entity,
         })
         .collect();
@@ -167,8 +193,8 @@ async fn metadata_index(
 
 /// Describe an entity for a portal user
 ///
-/// What the caller's role may do on the entity and the fields it may read or write. Needs the
-/// portal's current consent.
+/// What the caller's role may do on the entity and the fields it may read or write, named in the
+/// reader's language. Needs the portal's current consent.
 #[utoipa::path(
     get,
     operation_id = "portal_metadata_entity",
@@ -177,6 +203,7 @@ async fn metadata_index(
     params(
         ("keyword" = String, Path, description = "Web portal keyword"),
         ("entity" = String, Path, description = "Entity logical name"),
+        ReaderQuery,
     ),
     responses(
         (status = 200, description = "The entity's actions and the fields the caller may read or write", body = PortalEntityView),
@@ -188,10 +215,11 @@ async fn metadata_index(
 async fn metadata_entity(
     State(state): State<EngineState>,
     Path((keyword, entity)): Path<(String, String)>,
+    Query(reader): Query<ReaderQuery>,
     headers: HeaderMap,
 ) -> Result<Json<PortalEntityView>, AppError> {
     let caller = data_caller(&state, &keyword, &headers, false).await?;
-    view(&state, &caller, &entity)
+    view(&state, &caller, &entity, reader.locale.as_deref())
         .await?
         .map(Json)
         .ok_or(AppError::NotFound)

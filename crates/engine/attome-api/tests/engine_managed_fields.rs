@@ -667,3 +667,31 @@ fn patching_an_ordinary_decision_field_through_generic_crud_still_works() {
         assert_eq!(seen["data"]["title"], "after");
     })
 }
+
+// regression: a form offered a box for a field every save of it is refused for.
+#[test]
+fn the_schema_says_which_fields_only_the_engine_sets() {
+    attome_testkit::run_shared(async {
+        let system = skip_if_no_db!(test_system().await);
+        let (_actor, cookie) = seed_admin(&system).await;
+        let app = full_app(system);
+
+        let res = app
+            .oneshot(req("GET", "/api/v1/schema/attome_dashboard", &cookie, None))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let schema = body_json(res).await;
+        let read_only = |name: &str| {
+            schema["fields"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|field| field["name"] == name)
+                .unwrap_or_else(|| panic!("no field {name}"))["is_read_only"]
+                .clone()
+        };
+        assert_eq!(read_only("lifecycle_status"), json!(true));
+        assert_eq!(read_only("name"), json!(false));
+    })
+}

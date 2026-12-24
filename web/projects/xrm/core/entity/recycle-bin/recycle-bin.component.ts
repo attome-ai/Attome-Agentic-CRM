@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
-import { ApiError, SdkService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, LocalDatePipe, SdkService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import { Observable } from 'rxjs';
 
 /** `recycle_bin::DeletedRecord`. */
@@ -45,16 +46,16 @@ const FAILURE_CODES = new Set(['not_found', 'forbidden', 'conflict', 'invalid'])
   selector: 'xrm-recycle-bin',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, TranslatePipe],
+  imports: [LocalDatePipe, MessageComponent, PageHeaderComponent, TranslatePipe],
   template: `
-    <section class="rb">
-      <header class="rb-head">
-        <h2>{{ 'recycleBin.title' | translate }} <span class="rb-entity" dir="ltr">{{ entity() }}</span></h2>
-        <button type="button" class="btn btn-primary" [disabled]="selected().size === 0 || busy()" (click)="restoreSelected()">
+    <section class="page-stack rb">
+      <base-page-header [heading]="'recycleBin.title' | translate">
+        <ng-container titleNote><span class="rb-entity" dir="ltr">{{ entity() }}</span></ng-container>
+<button type="button" class="btn btn-primary" [disabled]="selected().size === 0 || busy()" (click)="restoreSelected()">
           {{ 'recycleBin.restoreSelected' | translate: { count: selected().size } }}
         </button>
-      </header>
-      @if (error(); as message) { <p class="rb-error" role="alert">{{ message }}</p> }
+      </base-page-header>
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
       @if (result(); as r) {
         <p role="status" data-result>{{ 'recycleBin.result' | translate: { restored: r.restored, failed: r.failed.length } }}</p>
         @if (r.failed.length) {
@@ -77,7 +78,7 @@ const FAILURE_CODES = new Set(['not_found', 'forbidden', 'conflict', 'invalid'])
         }
       }
       @if (records().length === 0) {
-        <p class="rb-muted">{{ 'recycleBin.empty' | translate }}</p>
+        <base-message kind="empty" [heading]="'recycleBin.empty' | translate" />
       } @else {
         <table class="rb-table">
           <thead>
@@ -117,19 +118,20 @@ const FAILURE_CODES = new Set(['not_found', 'forbidden', 'conflict', 'invalid'])
     :host { display: block; }
     .rb { display: flex; flex-direction: column; gap: 0.75rem; }
     .rb-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
-    .rb-head h2 { margin-block: 0; font-size: 1.25rem; }
-    .rb-entity { color: var(--color-text-secondary); font-size: 1rem; }
-    .rb-table { border-collapse: collapse; font-size: 0.875rem; }
+    .rb-head h2 { margin-block: 0; font-size: var(--text-figure); }
+    .rb-entity { color: var(--color-text-secondary); font-size: var(--text-section); }
+    .rb-table { border-collapse: collapse; font-size: var(--text-body); }
     .rb-table th, .rb-table td { padding-block: 0.25rem; padding-inline: 0.5rem; text-align: start;
       border-block-end: 1px solid var(--color-border); }
-    .rb-muted { color: var(--color-text-secondary); font-size: 0.875rem; }
+    .rb-muted { color: var(--color-text-secondary); font-size: var(--text-body); }
     .rb-error { color: var(--color-danger); }
-    .rb-failed { margin: 0; padding-inline-start: 1.25rem; display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.875rem; }
+    .rb-failed { margin: 0; padding-inline-start: 1.25rem; display: flex; flex-direction: column; gap: 0.25rem; font-size: var(--text-body); }
     .rb-failed-name { font-weight: 600; margin-inline-end: 0.5rem; }
     .rb-sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   `],
 })
 export class RecycleBinComponent {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
 
   /** From the route, `/xrm/bin/:entity`. */
@@ -154,7 +156,7 @@ export class RecycleBinComponent {
   load(entity = this.entity()): void {
     this.sdk.get<{ items: DeletedRecord[] }>(`/api/v1/${encodeURIComponent(entity)}/deleted`, { query: { page: '1', page_size: '100' } }).subscribe({
       next: page => { this.records.set(page.items); this.selected.set(new Set()); },
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -207,7 +209,7 @@ export class RecycleBinComponent {
     this.error.set(null);
     request.subscribe({
       next: result => { this.busy.set(false); this.result.set(result); this.load(); },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 }

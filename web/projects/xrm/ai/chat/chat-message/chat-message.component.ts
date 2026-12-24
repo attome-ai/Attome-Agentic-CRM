@@ -1,11 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslatePipe } from '@attome/base';
+import { entityFormRoute } from '@attome/xrm/core/entity/data';
 import type { CitationView, MessageView, Vote } from '../services/chat.service';
 import { AnswerViewComponent, answerView } from '../copilot-panel/copilot-components';
 
-/** The knowledge article entity a citation's `item_id` names. */
-const KNOWLEDGE_ITEM_FORM = '/xrm/knowledge/data/item/form';
+/** The knowledge article a citation's `item_id` names. */
+const KNOWLEDGE_ITEM_FORM = entityFormRoute('knowledge_data_item');
 
 /**
  * One transcript message.
@@ -48,7 +49,7 @@ export class ChatMessageComponent {
     if (this.vote() !== vote) this.voted.emit(vote);
   }
 
-  citationLink(): string {
+  citationLink(): string[] {
     return KNOWLEDGE_ITEM_FORM;
   }
 

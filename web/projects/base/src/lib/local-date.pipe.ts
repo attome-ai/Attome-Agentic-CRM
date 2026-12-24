@@ -20,6 +20,8 @@ import { DisplayCalendar, DisplayDigits, UserPreferencesService } from './user-p
  * browser default); the common case of no `options` at all now renders in
  * the viewer's stored zone when they have one.
  *
+ * With no `options` it writes the day, "1 Apr 2027".
+ *
  * NGB-F26 / OD-11: a pipe must never throw on data. A missing or unparseable
  * value renders `''` (matching Angular's own `DatePipe` for `null`), and an
  * `Intl` refusal — an unknown IANA zone, most often — falls back to the
@@ -27,7 +29,8 @@ import { DisplayCalendar, DisplayDigits, UserPreferencesService } from './user-p
  * `RangeError`. Invalid values warn once in development only.
  *
  * AG1-T8: the viewer's calendar (`gregorian`, `hijri` = Umm al-Qura, or
- * `both`, which shows the Gregorian date then the Hijri one) and digits
+ * `both`, which shows the Gregorian date and then the Hijri day in brackets:
+ * "1 Apr 2027, 14:05 (24 Shawwal 1448)") and digits
  * (`latn`, `arab`). An attribute's own `display_calendar` is the third
  * argument and wins over the viewer's. Hijri dates come from the same
  * Umm al-Qura table the server uses (`hijri.ts`), the day being the one the
@@ -51,67 +54,125 @@ export class LocalDatePipe implements PipeTransform {
     }
 
     const preferredZone = this.prefs.timezone();
-    const resolved: Intl.DateTimeFormatOptions | undefined =
-      preferredZone && !options?.timeZone ? { ...options, timeZone: preferredZone } : options;
+    return dateText(date, preferredZone && !options?.timeZone ? { ...options, timeZone: preferredZone } : options, {
+      locale: this.lang.intlLocale(),
+      lang: this.lang.current(),
+      calendar: displayCalendar ?? this.prefs.calendar(),
+      digits: this.prefs.digits(),
+    });
+  }
+}
 
-    const calendar = displayCalendar ?? this.prefs.calendar();
-    const digits = this.prefs.digits();
-    const base = this.lang.intlLocale();
+/** Whose eyes a date is written for. */
+export interface DateReader {
+  /** The language's `intl` tag. */
+  readonly locale: string;
+  readonly lang: string;
+  readonly calendar: DisplayCalendar | null;
+  readonly digits: DisplayDigits | null;
+}
+
+/**
+ * `value` as text for `reader`: "1 Apr 2027" unless `options` asks for
+ * something else, `''` for a missing or unreadable value.
+ */
+export function dateText(
+  value: Date | string | number | null | undefined,
+  options: Intl.DateTimeFormatOptions | undefined,
+  reader: DateReader,
+): string {
+  const date = toDate(value);
+  if (!date) return '';
+  const { locale, calendar, digits } = reader;
+  const wanted = spelledOut(options);
+  try {
+    if (calendar === 'hijri' || calendar === 'both') {
+      if (calendar === 'hijri') return hijriText(date, reader, wanted);
+      const day = besideText(date, reader, wanted);
+      const first = new Intl.DateTimeFormat(localeTag(locale, 'gregorian', digits), wanted).format(date);
+      return day ? `${first} (${day})` : first;
+    }
+    return new Intl.DateTimeFormat(localeTag(locale, calendar, digits), wanted).format(date);
+  } catch {
+    // An unusable `timeZone` (or any other `Intl` refusal) is a display
+    // problem, not a data problem: render in the browser's own zone.
+    if (!wanted.timeZone) return '';
+    const { timeZone: _unusable, ...rest } = wanted;
     try {
-      if (calendar === 'hijri' || calendar === 'both') {
-        const hijri = this.hijriText(date, base, digits, resolved);
-        if (calendar === 'hijri') return hijri;
-        const gregorian = new Intl.DateTimeFormat(localeTag(base, 'gregorian', digits), resolved).format(date);
-        return `${gregorian} (${hijri})`;
-      }
-      return new Intl.DateTimeFormat(localeTag(base, calendar, digits), resolved).format(date);
+      return new Intl.DateTimeFormat(locale, rest).format(date);
     } catch {
-      // An unusable `timeZone` (or any other `Intl` refusal) is a display
-      // problem, not a data problem: render in the browser's own zone.
-      if (resolved?.timeZone) {
-        const { timeZone: _unusable, ...rest } = resolved;
-        try {
-          return new Intl.DateTimeFormat(this.lang.intlLocale(), rest).format(date);
-        } catch { /* fall through to '' */ }
-      }
       return '';
     }
-  }
-
-  /**
-   * The Hijri date (and the time, when `options` asks for one) from the
-   * Umm al-Qura table; `Intl`'s own Umm al-Qura calendar past its ends.
-   */
-  private hijriText(
-    date: Date,
-    base: string,
-    digits: DisplayDigits | null,
-    options: Intl.DateTimeFormatOptions | undefined,
-  ): string {
-    const hijri = toHijri(localDay(date, options?.timeZone));
-    if (!hijri) return new Intl.DateTimeFormat(localeTag(base, 'hijri', digits), options).format(date);
-    const text = formatHijri(hijri, this.lang.current(), digits);
-    const wantsTime = options?.hour !== undefined || options?.minute !== undefined || options?.timeStyle !== undefined;
-    if (!wantsTime) return text;
-    const { hour, minute, second, hour12, timeZone, timeStyle } = options ?? {};
-    const time = new Intl.DateTimeFormat(localeTag(base, null, digits), {
-      hour, minute, second, hour12, timeZone, timeStyle,
-    }).format(date);
-    return `${text} ${time}`;
   }
 }
 
 /**
- * `locale` with the calendar and numbering-system extensions the viewer chose
- * (`en-US-u-ca-islamic-umalqura-nu-arab`); unchosen ones are left to the
- * language.
+ * The one spelling of a date: the month in letters ("1 Apr 2027"), because
+ * 01/04 and 04/01 read differently in different countries. `dateStyle`
+ * "medium" and "short" both mean it; "long" and "full" stay `Intl`'s own.
+ */
+function spelledOut(options: Intl.DateTimeFormatOptions | undefined): Intl.DateTimeFormatOptions {
+  const { dateStyle, timeStyle, ...rest } = options ?? {};
+  const names = Object.keys(rest).filter(k => k !== 'timeZone' && k !== 'hour12');
+  if (!dateStyle && !timeStyle) {
+    return names.length ? { ...rest } : { ...rest, day: 'numeric', month: 'short', year: 'numeric' };
+  }
+  if (dateStyle === 'long' || dateStyle === 'full') return { ...options };
+  return {
+    ...rest,
+    ...(dateStyle ? { day: 'numeric', month: 'short', year: 'numeric' } : {}),
+    ...(timeStyle ? { hour: '2-digit', minute: '2-digit', ...(timeStyle === 'short' ? {} : { second: '2-digit' }) } : {}),
+  };
+}
+
+/**
+ * The Hijri date (and the time, when `options` asks for one) from the
+ * Umm al-Qura table; `Intl`'s own Umm al-Qura calendar past its ends.
+ */
+function hijriText(date: Date, reader: DateReader, options: Intl.DateTimeFormatOptions): string {
+  const { locale, lang, digits } = reader;
+  const hijri = toHijri(localDay(date, options.timeZone));
+  if (!hijri) return new Intl.DateTimeFormat(localeTag(locale, 'hijri', digits), options).format(date);
+  const { hour, minute, second, hour12, timeZone, timeStyle, dateStyle, weekday } = options;
+  const own = (parts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(localeTag(locale, null, digits), { ...parts, timeZone }).format(date);
+  const day = formatHijri(hijri, lang, digitsOf(reader), { ...asked(options), era: true });
+  const named = weekday ?? (dateStyle === 'full' ? 'long' : undefined);
+  const time = hour !== undefined || minute !== undefined || timeStyle !== undefined ? own({ hour, minute, second, hour12, timeStyle }) : '';
+  return [[...(named ? [own({ weekday: named })] : []), ...(day ? [day] : [])].join(' '), time].filter(Boolean).join(lang === 'ar' ? '، ' : ', ');
+}
+
+/**
+ * The Hijri day that stands in brackets after the Gregorian date. Only the
+ * day: its time was just written, and a month or a year has no single other
+ * name.
+ */
+function besideText(date: Date, reader: DateReader, options: Intl.DateTimeFormatOptions): string {
+  const shown = asked(options);
+  const hijri = shown.day ? toHijri(localDay(date, options.timeZone)) : null;
+  return hijri ? formatHijri(hijri, reader.lang, digitsOf(reader), shown) : '';
+}
+
+/** The digits of the rest of the date: what the viewer chose, else what the language names for itself. */
+function digitsOf({ digits, locale }: DateReader): DisplayDigits | null {
+  return digits ?? (/(?:^|-)nu-latn/.test(locale) ? 'latn' : null);
+}
+
+/** Which parts of the day `options` asks for. */
+function asked(options: Intl.DateTimeFormatOptions): { day: boolean; month: boolean; year: boolean } {
+  const whole = options.dateStyle !== undefined;
+  return { day: whole || options.day !== undefined, month: whole || options.month !== undefined, year: whole || options.year !== undefined };
+}
+
+/**
+ * `locale` with the calendar and digits the viewer chose
+ * (`en-GB-u-ca-islamic-umalqura-nu-arab`); an unchosen one stays what the
+ * language names for itself.
  */
 export function localeTag(locale: string, calendar: DisplayCalendar | null, digits: DisplayDigits | null): string {
-  const extensions: string[] = [];
-  if (calendar === 'gregorian') extensions.push('ca-gregory');
-  if (calendar === 'hijri') extensions.push('ca-islamic-umalqura');
-  if (digits) extensions.push(`nu-${digits}`);
-  const plain = locale.split('-u-')[0];
+  const [plain, own = ''] = locale.split('-u-');
+  const ca = calendar === 'hijri' ? 'islamic-umalqura' : calendar === 'gregorian' ? 'gregory' : /(?:^|-)ca-(\w+(?:-(?!nu-)\w+)*)/.exec(own)?.[1];
+  const nu = digits ?? /(?:^|-)nu-(\w+)/.exec(own)?.[1];
+  const extensions = [...(ca ? [`ca-${ca}`] : []), ...(nu ? [`nu-${nu}`] : [])];
   return extensions.length ? `${plain}-u-${extensions.join('-')}` : plain;
 }
 

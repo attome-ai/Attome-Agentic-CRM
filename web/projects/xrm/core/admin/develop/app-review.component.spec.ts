@@ -1,8 +1,10 @@
 import { TestBed } from '@angular/core/testing';
-import { LangService, SdkService, WORKSPACE_HEADER } from '@attome/base';
+import { SdkService, WORKSPACE_HEADER } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { pageProviders } from '../../../testing/page-providers';
 import { AppReviewComponent, type ReviewPreview, draftEntities, groupOps, opKind } from './app-review.component';
 
 const op = (name: string, target: Record<string, unknown>, risky = false) =>
@@ -48,7 +50,7 @@ describe('grouping the draft (AD4-T2)', () => {
 });
 
 describe('AppReviewComponent', () => {
-  function setup(publishAnswer: unknown) {
+  function setup(publishAnswer: unknown, sure = true) {
     const checklist = [{
       entity: 'visit', ready: false,
       items: [{ area: 'tests', done: false, required: true, detail: '0 test(s)', fix: '/xrm/admin/customer-tests' }],
@@ -59,8 +61,9 @@ describe('AppReviewComponent', () => {
     TestBed.configureTestingModule({
       imports: [AppReviewComponent],
       providers: [
+        ...pageProviders({}),
         { provide: SdkService, useValue: { get, post } },
-        { provide: LangService, useValue: { translate: (key: string) => key } },
+        { provide: DialogService, useValue: { confirm: async () => sure } },
       ],
     });
     const fixture = TestBed.createComponent(AppReviewComponent);
@@ -79,14 +82,21 @@ describe('AppReviewComponent', () => {
       query: { entities: 'visit,clinic' },
       headers: { [WORKSPACE_HEADER]: 'w1' },
     });
-    expect(root.querySelectorAll('[data-testid="ar-changes"] ul[data-kind]')).toHaveLength(5);
+    expect(root.querySelectorAll('[data-testid="ar-changes"] [data-kind]')).toHaveLength(5);
+    expect(root.querySelector('[data-kind="fields"]')?.textContent).toContain('Notes');
     expect(root.querySelector('[data-testid="ar-checklist"] li[data-done="false"] a')).not.toBeNull();
-    expect(fixture.componentInstance.open()).toBe(1);
+    expect(fixture.componentInstance.missing()).toBe(1);
   });
 
-  it('publishes, and says when the owner must review first', () => {
+  it('asks before it publishes', async () => {
+    const { fixture, post } = setup({ status: 'published' }, false);
+    await fixture.componentInstance.publish();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('publishes, and says when the owner must review first', async () => {
     const { fixture, post } = setup({ status: 'in_review', review_request_id: 'r1' });
-    fixture.componentInstance.publish();
+    await fixture.componentInstance.publish();
     fixture.detectChanges();
     expect(post.mock.calls[0][0]).toBe('/api/v1/admin/workspaces/w1/publish');
     expect(fixture.componentInstance.outcome()).toBe('in_review');

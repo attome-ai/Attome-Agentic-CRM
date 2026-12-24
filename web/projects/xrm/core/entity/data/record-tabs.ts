@@ -6,25 +6,22 @@ export interface XrmFormTabDef {
 }
 
 /**
- * The generic "about this record" tabs every entity form can carry beside its
- * own field tabs: attached documents, communications, notes, tags, consent
- * activities (tasks and phone calls, U2), the relationship explorer, and
- * (U3/U6, D-601) the record's timeline and field-level change history, and
- * (M9-T4) the approval requests about the record.
- * `EntityFormComponent` pioneered them;
- * `recordTabDefs` + `RecordTabPanelsComponent` let a hand-written
- * `EngineFormBase` subclass (the service ticket form, U14) include the same set,
- * or a subset of it, without copying the panel wiring.
+ * The tabs every record can carry beside its form's own: what was done and
+ * said about it, its files and notes, what it is linked to, who approved,
+ * changed or may see it, and a few that only one record type has. A form
+ * takes them all, or some, with `recordTabDefs`; `RecordTabPanelsComponent`
+ * draws them.
  */
 export type RecordTabId =
-  'documents' | 'communications' | 'notes' | 'activities' | 'tags' | 'consent' | 'relationships'
+  'documents' | 'communications' | 'notes' | 'activities' | 'consent' | 'relationships'
   | 'timeline' | 'history' | 'approvals' | 'sharing' | 'golden' | 'fulfilment' | 'lines' | 'team' | 'splits'
   | 'convert' | 'whitespace' | 'segment' | 'nurture';
 
-/** Every record tab, in the order the generic form has always shown them. */
+/** Every record tab, the ones people open most first: what does not fit is under "More". */
 export const RECORD_TAB_IDS: readonly RecordTabId[] = [
-  'documents', 'communications', 'notes', 'activities', 'tags', 'consent', 'relationships', 'timeline', 'history',
-  'approvals', 'sharing', 'fulfilment', 'lines', 'team', 'splits', 'convert', 'whitespace', 'segment', 'nurture',
+  'lines', 'convert', 'whitespace', 'segment', 'fulfilment',
+  'activities', 'communications', 'documents', 'notes',
+  'team', 'splits', 'nurture', 'timeline', 'relationships', 'approvals', 'history', 'sharing', 'consent',
 ];
 
 const ICONS: Record<RecordTabId, string> = {
@@ -32,7 +29,6 @@ const ICONS: Record<RecordTabId, string> = {
   communications: 'las la-envelope',
   notes:          'las la-sticky-note',
   activities:     'las la-tasks',
-  tags:           'las la-tags',
   consent:        'las la-check-circle',
   relationships:  'las la-project-diagram',
   timeline:       'las la-stream',
@@ -55,7 +51,6 @@ const LABEL_KEYS: Record<RecordTabId, string> = {
   communications: 'xrmForm.tabs.communications',
   notes:          'xrmForm.tabs.notes',
   activities:     'xrmForm.tabs.activities',
-  tags:           'xrmForm.tabs.tags',
   consent:        'xrmForm.tabs.consent',
   relationships:  'xrmForm.tabs.relationships',
   timeline:       'xrmForm.tabs.timeline',
@@ -74,18 +69,15 @@ const LABEL_KEYS: Record<RecordTabId, string> = {
 };
 
 /**
- * "Hide on my own entity": a document is not attached to itself, a note does
- * not take notes on itself, a tag category/application is not itself tagged,
- * and consent's own two entities do not record consent about themselves
- * (M24, D-428). Communications and Relationships have no such exception —
- * see `EntityFormComponent.defineTabs`' C-29 note.
+ * Whether a tab says nothing on this record type: a document is not attached
+ * to itself and a note takes no notes, consent is not asked about consent
+ * (M24, D-428), and some tabs belong to one record type only.
  */
 function hiddenOn(tab: RecordTabId, entityName: string): boolean {
   switch (tab) {
     case 'documents': return entityName === 'attome_document';
     case 'notes':     return entityName === 'note';
     case 'activities': return entityName === 'activity';
-    case 'tags':      return entityName === 'tag_category' || entityName === 'tag_item';
     case 'consent':   return entityName === 'audit_consent' || entityName === 'audit_consent_purpose';
     // F6-T17: a sales order's fulfilment, line by line; only orders have it.
     case 'fulfilment': return entityName !== 'order';
@@ -104,6 +96,11 @@ function hiddenOn(tab: RecordTabId, entityName: string): boolean {
     case 'nurture':    return entityName !== 'lead' && entityName !== 'contact';
     default:          return false;
   }
+}
+
+/** Whether a tab is one of the record's, not of its form. */
+export function isRecordTab(id: string): boolean {
+  return id === 'golden' || (RECORD_TAB_IDS as readonly string[]).includes(id);
 }
 
 /**
@@ -135,7 +132,7 @@ export function withGoldenTab(
   isMaster: boolean,
   translate: (key: string) => string,
 ): XrmFormTabDef[] {
-  const hasRecordTabs = tabs.some(t => (RECORD_TAB_IDS as readonly string[]).includes(t.id));
+  const hasRecordTabs = tabs.some(t => isRecordTab(t.id));
   if (!isMaster || !hasRecordTabs || tabs.some(t => t.id === 'golden')) return tabs;
   return [...tabs, { id: 'golden', label: translate(LABEL_KEYS.golden), icon: ICONS.golden }];
 }

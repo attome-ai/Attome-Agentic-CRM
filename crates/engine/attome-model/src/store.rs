@@ -53,6 +53,8 @@ pub struct ObjectVersion {
     pub object_id: Uuid,
     pub kind: String,
     pub name: String,
+    pub app: String,
+    pub owner_layer: String,
     pub version_no: i64,
     pub kind_schema_version: i32,
     pub state: String,
@@ -243,8 +245,8 @@ pub async fn read(
     at: Option<i64>,
 ) -> Result<ObjectVersion, AppError> {
     let row: Option<ObjectVersion> = sqlx::query_as(
-        "SELECT o.id AS object_id, o.kind, o.name, v.version_no, v.kind_schema_version, v.state, \
-                v.doc, v.content_hash, v.created_at \
+        "SELECT o.id AS object_id, o.kind, o.name, o.app, o.owner_layer, v.version_no, \
+                v.kind_schema_version, v.state, v.doc, v.content_hash, v.created_at \
          FROM metadata_object o \
          JOIN metadata_object_version v ON v.object_id = o.id \
          WHERE o.id = $1 AND o.is_active AND ($2::bigint IS NULL OR v.version_no = $2) \
@@ -269,6 +271,75 @@ pub struct ObjectSummary {
     pub version_no: i64,
     pub state: String,
     pub content_hash: String,
+    /// The entity its document names, as it is written there: an id or a
+    /// logical name.
+    pub entity: Option<String>,
+    /// What people read as its name: a page's title, a component's label, an
+    /// app's name.
+    pub title: Option<String>,
+    pub title_ar: Option<String>,
+    /// An app's icon.
+    pub icon: Option<String>,
+    /// Where a page is used, and who it is for.
+    pub page_type: Option<String>,
+    pub audience: Option<String>,
+    /// When that version was last saved.
+    pub changed_at: DateTime<Utc>,
+    /// Whether any version of it is published.
+    pub published: bool,
+}
+
+/// Gives an object of the deployment another name; one that has the name, or
+/// does not exist yet, stays as it is. What a pack or the platform ships keeps
+/// its name, which is how they find it again.
+pub async fn rename(tx: &mut Tx<'_>, kind: &str, id: Uuid, name: &str) -> Result<(), AppError> {
+    let known: Option<(String, String)> = sqlx::query_as(
+        "SELECT name, owner_layer FROM metadata_object WHERE id = $1 AND kind = $2 FOR UPDATE",
+    )
+    .bind(id)
+    .bind(kind)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    let Some((present, owner)) = known else {
+        return Ok(());
+    };
+    if present == name {
+        return Ok(());
+    }
+    if name.trim().is_empty() {
+        return Err(AppError::Validation("the name is empty".into()));
+    }
+    if owner != Layer::Customer.as_str() {
+        return Err(AppError::Validation(
+            "only what this deployment made itself can be renamed".into(),
+        ));
+    }
+    sqlx::query("UPDATE metadata_object SET name = $2 WHERE id = $1")
+        .bind(id)
+        .bind(name)
+        .execute(&mut **tx)
+        .await
+        .map_err(|error| {
+            if attome_db::is_unique_violation(&error) {
+                AppError::Conflict("a metadata object of this kind with this name already exists")
+            } else {
+                AppError::internal(error)
+            }
+        })?;
+    Ok(())
+}
+
+/// How many active objects there are of each kind; a kind without any is left out.
+pub async fn count_objects(
+    pool: &DbPool,
+) -> Result<std::collections::HashMap<String, i64>, AppError> {
+    let rows: Vec<(String, i64)> =
+        sqlx::query_as("SELECT kind, COUNT(*) FROM metadata_object WHERE is_active GROUP BY kind")
+            .fetch_all(pool)
+            .await
+            .map_err(AppError::internal)?;
+    Ok(rows.into_iter().collect())
 }
 
 /// The active objects of one kind, by name.
@@ -285,10 +356,18 @@ pub async fn list_objects(
             .await
             .map_err(AppError::internal)?;
     let items: Vec<ObjectSummary> = sqlx::query_as(
-        "SELECT o.id, o.name, o.app, o.owner_layer, v.version_no, v.state, v.content_hash \
+        "SELECT o.id, o.name, o.app, o.owner_layer, v.version_no, v.state, v.content_hash, v.entity, \
+                v.title, v.title_ar, v.icon, v.page_type, v.audience, v.created_at AS changed_at, \
+                EXISTS (SELECT 1 FROM metadata_object_version p \
+                         WHERE p.object_id = o.id AND p.state = 'published') AS published \
          FROM metadata_object o \
          JOIN LATERAL ( \
-             SELECT version_no, state, content_hash FROM metadata_object_version \
+             SELECT version_no, state, content_hash, created_at, doc->>'entity' AS entity, \
+                    COALESCE(doc->>'title_en', doc->>'label_en', doc#>>'{settings,name}') AS title, \
+                    COALESCE(doc->>'title_ar', doc->>'label_ar') AS title_ar, \
+                    doc#>>'{settings,icon}' AS icon, \
+                    doc->>'page_type' AS page_type, doc->>'audience' AS audience \
+             FROM metadata_object_version \
              WHERE object_id = o.id ORDER BY version_no DESC LIMIT 1 \
          ) v ON TRUE \
          WHERE o.kind = $1 AND o.is_active \
@@ -461,8 +540,8 @@ mod tests {
 /// from an agent object reads). `NotFound` when it has none.
 pub async fn read_published(pool: &DbPool, object_id: Uuid) -> Result<ObjectVersion, AppError> {
     let row: Option<ObjectVersion> = sqlx::query_as(
-        "SELECT o.id AS object_id, o.kind, o.name, v.version_no, v.kind_schema_version, v.state, \
-                v.doc, v.content_hash, v.created_at \
+        "SELECT o.id AS object_id, o.kind, o.name, o.app, o.owner_layer, v.version_no, \
+                v.kind_schema_version, v.state, v.doc, v.content_hash, v.created_at \
          FROM metadata_object o \
          JOIN metadata_object_version v ON v.object_id = o.id \
          WHERE o.id = $1 AND o.is_active AND v.state = 'published' \

@@ -1,0 +1,148 @@
+@if (missing()) {
+  <div class="page-stack">
+    <base-message kind="empty" icon="las la-file-alt" [heading]="'pageDesigner.noPageHere' | translate" [text]="'pageDesigner.noPageHereText' | translate">
+      <a class="btn-primary" routerLink="/xrm/admin/pages">{{ 'pageDesigner.all' | translate }}</a>
+    </base-message>
+  </div>
+} @else {
+  @if (initial(); as doc) {
+    <xrm-designer [heading]="heading()" [lead]="'pageDesigner.is.' + (current()?.page_type ?? 'custom') | translate" back="/xrm/admin/pages" [backLabel]="'pageDesigner.all' | translate"
+                  [canvas]="canvas()" [state]="state()" [dirty]="dirty()" [busy]="busy()" [version]="version()" [error]="error()" [notice]="notice()"
+                  [publishable]="true" [devices]="devices" [(device)]="device" [(language)]="language" [(preview)]="preview" (save)="save()" (publish)="publish()">
+
+      @if (entityName() || preview()) {
+        <div designerNote class="pd-note">
+          @if (entityName(); as type) {
+            @if (noRecords()) { <p class="muted" data-testid="page-no-records">{{ 'pageDesigner.noRecords' | translate }}</p> }
+            @else {
+              <div class="inline-field"><label for="page-example">{{ 'pageDesigner.shownWith' | translate }}</label>
+                <xrm-record-picker inputId="page-example" testId="page-example" [entity]="type" [value]="example()" (valueChange)="$event && example.set($event)" /></div>
+            }
+          }
+          @if (preview()) {
+            @if (onPortal()) { <p class="muted">{{ 'pageDesigner.previewPortal' | translate }}</p> }
+            @else {
+              <label class="inline-field"><span>{{ 'pageDesigner.seeAs' | translate }}</span>
+                <select data-testid="page-see-as" (change)="seeAs.set($any($event.target).value)">
+                  <option value="" [selected]="!seeAs()">{{ 'pageDesigner.yourself' | translate }}</option>
+                  @for (role of roles(); track role.value) { <option [value]="role.value" [selected]="role.value === seeAs()">{{ role.label }}</option> }
+                </select>
+              </label>
+            }
+          }
+        </div>
+      }
+
+      <div designerParts class="field-stack">
+        @for (group of palette(); track group.key) {
+          <section class="field-stack" [attr.data-palette]="group.key">
+            <h2>{{ 'pageDesigner.parts.' + group.key | translate }}</h2>
+            <xrm-tool-list [tools]="group.tools" [canvas]="canvas()" [searchLabel]="'ui.search' | translate" />
+          </section>
+        }
+      </div>
+
+      <div class="page-stack" [hidden]="preview()" [attr.dir]="inWords() === 'ar' ? 'rtl' : 'ltr'" [attr.lang]="inWords()">
+        <div inert><base-page-header [heading]="title()" [lead]="lead()" [crumb]="exampleName()" /></div>
+        <xrm-canvas open="/root" [doc]="doc" [nameOf]="nameOf" [allows]="fits" (changed)="onChanged($event)" (selectionChange)="follow($event)">
+          <ng-template [xrmPart]="doc.root" let-node let-part="part">
+            @if (onlyFor(node); as whom) { <p class="pd-only"><i class="las la-eye" aria-hidden="true"></i><span dir="auto">{{ whom }}</span></p> }
+            @switch (node.type) {
+              @case ('container') {
+                <section class="page-stack">
+                  @if (part.listPath && !isTab(part) && called(node)) { <h2 dir="auto">{{ called(node) }}</h2> }
+                  <xrm-parts [class]="arrangement(node)" [of]="part" [empty]="(part.listPath ? 'pageDesigner.emptySection' : 'pageDesigner.emptyPage') | translate" />
+                </section>
+              }
+              @case ('tabs') {
+                <section class="page-stack">
+                  @if (!isTab(part) && called(node)) { <h2 dir="auto">{{ called(node) }}</h2> }
+                  <div class="pd-tabs">
+                    <div role="tablist" [attr.aria-label]="called(node) || ('pageRuntime.tabs' | translate)">
+                      @for (child of node.children ?? []; track child.id) {
+                        <button type="button" role="tab" dir="auto" [attr.data-tab]="child.id" [attr.aria-selected]="openTab(node) === $index" (click)="chooseTab(part, $index, $event)" (dragenter)="peek(node, $index)">{{ called(child) || ('pageRuntime.tab' | translate: { n: $index + 1 }) }}</button>
+                      }
+                    </div>
+                    <button type="button" class="btn-link" data-testid="page-add-tab" (click)="addTab(part, $event)"><i class="las la-plus" aria-hidden="true"></i>{{ 'pageDesigner.tab' | translate }}</button>
+                  </div>
+                  <xrm-parts class="pd-stack" [of]="part" [at]="openTab(node)" [empty]="'pageDesigner.noTabs' | translate" />
+                </section>
+              }
+              @default {
+                @if (lacks(node); as why) {
+                  <div class="pd-lacks"><i [class]="iconOf(node)" aria-hidden="true"></i><strong dir="auto">{{ nameOf(node) }}</strong><span class="muted">{{ why }}</span></div>
+                } @else { <div inert><xrm-page-node [node]="node" [bare]="isTab(part)" /></div> }
+              }
+            }
+          </ng-template>
+        </xrm-canvas>
+      </div>
+
+      @if (preview()) {
+        <xrm-page-runtime still data-testid="page-preview" [page]="current()" [entity]="entityName() ?? undefined" [record]="example() ?? undefined"
+                          [previewRoles]="previewRoles()" [previewDevice]="device()" [previewArabic]="inWords() === 'ar'" />
+      }
+
+      <div designerSettings class="field-stack">
+        @if (part(); as chosen) {
+          <xrm-part-settings [canvas]="canvas()" [heading]="nameOf(chosen)" [note]="'pageDesigner.types.' + chosen.type | translate" [fields]="partFields()">
+            @if (hasSource()) { <xrm-page-source partFirst [node]="chosen" [onPortal]="onPortal()" [links]="links() ?? []" (changed)="change($event)" /> }
+            @if (chosen.type === 'custom') { <xrm-page-own [node]="chosen" [labels]="shopLabels()" (changed)="change($event)" /> }
+            @if (hasTrigger()) { <xrm-page-does [node]="chosen" [onPortal]="onPortal()" [entity]="rowType()" (changed)="change($event)" /> }
+            <xrm-page-who [node]="chosen" [onPortal]="onPortal()" (changed)="change($event)" />
+          </xrm-part-settings>
+        } @else {
+          <h2>{{ 'pageDesigner.thePage' | translate }}</h2>
+          @for (text of texts; track text.key) {
+            @if (text.long) {
+              <label class="field"><span>{{ 'pageDesigner.' + text.key | translate }}</span>
+                <textarea rows="2" dir="auto" [attr.lang]="text.language" [attr.maxlength]="longest" [attr.data-page]="text.key" [value]="current()?.[text.key] ?? ''" (input)="write(text.key, $event)" (blur)="endTyping()"></textarea></label>
+            } @else {
+              <label class="field"><span>{{ 'pageDesigner.' + text.key | translate }}</span>
+                <input type="text" dir="auto" autocomplete="off" [attr.lang]="text.language" [attr.maxlength]="longest" [attr.data-page]="text.key" [value]="current()?.[text.key] ?? ''" (input)="write(text.key, $event)" (blur)="endTyping()" /></label>
+            }
+          }
+          <label class="field"><span>{{ 'pageDesigner.usedAs' | translate }}</span>
+            <select data-testid="page-use" (change)="become($any($event.target).value)">
+              @for (use of uses(); track use) { <option [value]="use" [selected]="use === current()?.page_type">{{ 'pageDesigner.is.' + use | translate }}</option> }
+            </select>
+            <span class="hint">{{ 'pageDesigner.use.' + (current()?.page_type ?? 'custom') | translate }}</span>
+          </label>
+          @if (current()?.page_type === 'record') {
+            <div class="field"><label for="page-type">{{ 'pageDesigner.recordType' | translate }}</label>
+              <xrm-type-picker required by="id" inputId="page-type" testId="page-type" [value]="current()?.entity ?? null" (chosen)="$event && put('entity', $event.value)" /></div>
+            @if (canBeDefault()) {
+              <label class="checkbox-row"><input type="checkbox" role="switch" data-testid="page-default" [checked]="current()?.default === true" (change)="put('default', $any($event.target).checked)" />{{ 'pageDesigner.default' | translate }}</label>
+            }
+          }
+          @if (audiences(); as whom) {
+            @if (whom.length) {
+              <label class="field"><span>{{ 'pageDesigner.audience' | translate }}</span>
+                <select data-testid="page-audience" (change)="put('audience', $any($event.target).value)">
+                  @for (one of whom; track one) { <option [value]="one === 'internal' ? '' : one" [selected]="one === (current()?.audience ?? 'internal')">{{ 'pageDesigner.for.' + one | translate }}</option> }
+                </select>
+              </label>
+            }
+          }
+          @if (onPortal()) {
+            <label class="field"><span>{{ 'pageDesigner.name' | translate }}</span>
+              <input type="text" class="mono-input" dir="ltr" autocomplete="off" spellcheck="false" maxlength="60" data-testid="page-name" [readOnly]="!own()" [value]="name()" (input)="rename($event)" />
+              @if (nameFault(); as words) { <span class="field-error">{{ words }}</span> }
+              @else { <span class="hint">{{ (own() ? 'pageDesigner.nameHint' : 'pageDesigner.nameFixed') | translate: { address: '/p/…/' + name() } }}</span> }
+            </label>
+          }
+          @for (words of more(); track words) { <p class="muted">{{ words }}</p> }
+          @if (stored()) {
+            <div class="pd-links">
+              @if (opens(); as at) { <a class="btn-link" data-testid="page-open" [routerLink]="at.path" [queryParams]="at.query">{{ 'pageDesigner.openPage' | translate }}</a> }
+              <a class="btn-link" routerLink="/xrm/model/explorer" [queryParams]="{ kind: 'page', id: objectId() }">{{ 'pageDesigner.history' | translate }}</a>
+            </div>
+          }
+        }
+        <xrm-design-checks data-testid="page-checks" [checks]="left()" />
+      </div>
+    </xrm-designer>
+  } @else {
+    <div class="page-stack"><base-message [kind]="error() ? 'error' : 'loading'" [text]="error()" (retry)="load(id())" /></div>
+  }
+}

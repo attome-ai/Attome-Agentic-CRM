@@ -2,7 +2,6 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
-  computed,
   effect,
   inject,
   signal,
@@ -22,9 +21,6 @@ import { LangService, trapFocus, ModalHandle, pushModal } from '@attome/base';
  *
  * NGB-3.3 — every default string is a catalog key (`dialog.*`), not English
  * prose baked into the template.
- *
- * NGB-3.4 — colours go through the `--color-*` tokens ThemeService publishes,
- * with the previous literals as fallbacks.
  *
  * NGB-4.3 — Escape is a `host` binding (D-308), and the handler defers to the
  * step-up prompt when that is the top-most modal (see a11y/modal-stack.ts).
@@ -52,8 +48,6 @@ import { LangService, trapFocus, ModalHandle, pushModal } from '@attome/base';
         <div
           #card
           class="attome-dialog-card"
-          [class.attome-dialog-danger]="isDanger()"
-          [class.attome-dialog-error]="current.kind === 'error'"
           [attr.role]="current.kind === 'error' ? 'alertdialog' : 'dialog'"
           aria-modal="true"
           [attr.aria-labelledby]="TITLE_ID"
@@ -74,7 +68,7 @@ import { LangService, trapFocus, ModalHandle, pushModal } from '@attome/base';
             <div class="attome-dialog-actions">
               <button
                 type="button"
-                class="attome-dialog-btn attome-dialog-btn-secondary"
+                class="btn"
                 (click)="onCancel()"
               >
                 {{ current.options.cancelText || lang.translate('dialog.cancel') }}
@@ -82,9 +76,9 @@ import { LangService, trapFocus, ModalHandle, pushModal } from '@attome/base';
               <button
                 type="button"
                 #confirmBtn
-                class="attome-dialog-btn"
-                [class.attome-dialog-btn-danger]="current.options.variant === 'danger'"
-                [class.attome-dialog-btn-primary]="current.options.variant !== 'danger'"
+                class="btn"
+                [class.btn-danger-fill]="current.options.variant === 'danger'"
+                [class.btn-primary]="current.options.variant !== 'danger'"
                 (click)="onConfirm()"
               >
                 {{ current.options.confirmText || lang.translate('dialog.confirm') }}
@@ -105,9 +99,9 @@ import { LangService, trapFocus, ModalHandle, pushModal } from '@attome/base';
                 }
               </div>
             </div>
-            <form (submit)="$event.preventDefault(); onSubmitPrompt()" class="attome-dialog-form">
+            <form (submit)="$event.preventDefault(); onSubmitPrompt()">
               <div class="attome-dialog-input-group">
-                <label class="attome-dialog-sr-only" [attr.for]="INPUT_ID">
+                <label class="visually-hidden" [attr.for]="INPUT_ID">
                   {{ current.options.label || current.options.title }}
                 </label>
                 <input
@@ -115,7 +109,6 @@ import { LangService, trapFocus, ModalHandle, pushModal } from '@attome/base';
                   [id]="INPUT_ID"
                   type="text"
                   class="attome-dialog-input"
-                  [class.has-error]="!!promptValidationMessage()"
                   [value]="promptValue()"
                   [placeholder]="current.options.placeholder || ''"
                   [attr.aria-invalid]="promptValidationMessage() ? 'true' : null"
@@ -131,14 +124,14 @@ import { LangService, trapFocus, ModalHandle, pushModal } from '@attome/base';
               <div class="attome-dialog-actions">
                 <button
                   type="button"
-                  class="attome-dialog-btn attome-dialog-btn-secondary"
+                  class="btn"
                   (click)="onCancel()"
                 >
                   {{ current.options.cancelText || lang.translate('dialog.cancel') }}
                 </button>
                 <button
                   type="submit"
-                  class="attome-dialog-btn attome-dialog-btn-primary"
+                  class="btn-primary"
                   [disabled]="!isPromptSubmittable()"
                 >
                   {{ current.options.confirmText || lang.translate('dialog.save') }}
@@ -167,7 +160,7 @@ import { LangService, trapFocus, ModalHandle, pushModal } from '@attome/base';
               <button
                 type="button"
                 #errorCloseBtn
-                class="attome-dialog-btn attome-dialog-btn-secondary"
+                class="btn"
                 (click)="onErrorClose()"
               >
                 {{ current.options.buttonText || lang.translate('dialog.close') }}
@@ -183,247 +176,60 @@ import { LangService, trapFocus, ModalHandle, pushModal } from '@attome/base';
       position: fixed;
       inset: 0;
       z-index: 10050;
-      background: rgba(0, 0, 0, 0.72);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 20px;
-      animation: dialogFadeIn 0.15s ease-out;
+      padding: 1rem;
+      background: var(--color-overlay);
+      animation: dialogFadeIn .15s ease-out;
     }
-
-    @keyframes dialogFadeIn {
-      from { opacity: 0; }
-      to { opacity: 1; }
-    }
+    @keyframes dialogFadeIn { from { opacity: 0; } }
 
     .attome-dialog-card {
-      position: relative;
-      width: 100%;
-      max-width: 440px;
-      background: var(--color-bg-alt, #121829);
-      border: 1px solid var(--color-border, rgba(255, 255, 255, 0.12));
-      box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.05);
-      border-radius: 14px;
-      padding: 22px 24px 20px;
-      color: var(--color-text-primary, #f1f5f9);
-      font-family: inherit;
-      animation: dialogSlideUp 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+      inline-size: 100%;
+      max-inline-size: 28rem;
+      padding: 1.25rem;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-card);
+      background: var(--color-bg-alt);
+      color: var(--color-text-primary);
+      box-shadow: var(--shadow-pop);
     }
-
-    @keyframes dialogSlideUp {
-      from {
-        opacity: 0;
-        transform: translateY(12px) scale(0.97);
-      }
-      to {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-      }
-    }
-
-    /* NGB-3.2 — a modal that fades and slides is decoration; honour the
-       viewer's motion preference (and the reduced-motion branch of the
-       world-readable a11y checklist). */
+    /* NGB-3.2: the fade is decoration; honour the viewer's motion preference. */
     @media (prefers-reduced-motion: reduce) {
-      .attome-dialog-backdrop,
-      .attome-dialog-card {
-        animation: none;
-      }
-      .attome-dialog-btn {
-        transition: none;
-      }
+      .attome-dialog-backdrop { animation: none; }
     }
 
-    .attome-dialog-header {
-      display: flex;
-      align-items: flex-start;
-      gap: 14px;
-      margin-bottom: 18px;
-    }
-
+    .attome-dialog-header { display: flex; align-items: flex-start; gap: .875rem; margin-block-end: 1.25rem; }
     .attome-dialog-icon-wrapper {
+      display: grid;
       flex: none;
-      width: 40px;
-      height: 40px;
-      border-radius: 10px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 22px;
-      background: rgba(93, 92, 222, 0.15);
-      color: var(--color-accent, #818cf8);
-      border: 1px solid rgba(93, 92, 222, 0.25);
+      place-items: center;
+      inline-size: 2.5rem;
+      block-size: 2.5rem;
+      border-radius: 50%;
+      background: var(--color-accent-soft);
+      color: var(--color-accent-hover);
+      font-size: 1.25rem;
     }
-
-    .attome-dialog-icon-wrapper.danger {
-      background: rgba(239, 68, 68, 0.14);
-      color: #f87171;
-      border: 1px solid rgba(239, 68, 68, 0.28);
-    }
-
-    .attome-dialog-icon-wrapper.primary {
-      background: rgba(93, 92, 222, 0.16);
-      color: var(--color-accent, #a5b4fc);
-      border: 1px solid rgba(93, 92, 222, 0.3);
-    }
-
-    .attome-dialog-header-text {
-      flex: 1;
-      min-width: 0;
-    }
-
-    .attome-dialog-title {
-      font-size: 16px;
-      font-weight: 600;
-      color: var(--color-text-primary, #f8fafc);
-      margin: 0 0 5px;
-      line-height: 1.35;
-      letter-spacing: -0.01em;
-    }
-
-    .attome-dialog-message {
-      font-size: 13px;
-      color: var(--color-text-secondary, #94a3b8);
-      margin: 0;
-      line-height: 1.45;
-      word-break: break-word;
-    }
-
-    /* Visually hidden, still the input's accessible name. */
-    .attome-dialog-sr-only {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      padding: 0;
-      margin: -1px;
-      overflow: hidden;
-      clip: rect(0 0 0 0);
-      white-space: nowrap;
-      border: 0;
-    }
-
-    .attome-dialog-form {
-      margin-bottom: 4px;
-    }
-
-    .attome-dialog-input-group {
-      margin-bottom: 18px;
-    }
-
-    .attome-dialog-input {
-      width: 100%;
-      padding: 10px 14px;
-      background: var(--color-bg, rgba(15, 23, 42, 0.85));
-      border: 1px solid var(--color-border, rgba(255, 255, 255, 0.14));
-      border-radius: 8px;
-      color: var(--color-text-primary, #f8fafc);
-      font-size: 14px;
-      outline: none;
-      transition: border-color 0.15s, box-shadow 0.15s;
-      box-sizing: border-box;
-    }
-
-    .attome-dialog-input:focus {
-      border-color: var(--color-accent, #6366f1);
-      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.25);
-    }
-
-    .attome-dialog-input.has-error {
-      border-color: #ef4444;
-      box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.2);
-    }
-
-    .attome-dialog-input-error {
-      display: block;
-      margin-top: 6px;
-      font-size: 12px;
-      color: #f87171;
-    }
-
+    .attome-dialog-icon-wrapper.danger { background: var(--color-danger-soft); color: var(--color-danger); }
+    .attome-dialog-header-text { flex: 1; min-inline-size: 0; }
+    .attome-dialog-title { font-size: var(--text-section); line-height: 1.5rem; font-weight: 600; }
+    .attome-dialog-message { margin-block-start: .25rem; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+    .attome-dialog-input-group { display: grid; gap: .375rem; margin-block-end: 1.25rem; }
+    .attome-dialog-input { inline-size: 100%; }
+    .attome-dialog-input-error { color: var(--color-danger); font-size: var(--text-label); }
     .attome-dialog-details {
-      margin: -6px 0 16px;
-      padding: 10px 12px;
-      background: rgba(0, 0, 0, 0.35);
-      border-radius: 7px;
-      border: 1px solid var(--color-border, rgba(255, 255, 255, 0.08));
-      max-height: 120px;
-      overflow-y: auto;
+      max-block-size: 10rem;
+      margin-block-end: 1.25rem;
+      padding: .625rem .75rem;
+      overflow: auto;
+      border-radius: var(--radius);
+      background: var(--color-surface-muted);
+      font-size: var(--text-note);
     }
-
-    .attome-dialog-details pre {
-      margin: 0;
-      font-size: 11px;
-      color: var(--color-text-secondary, #cbd5e1);
-      white-space: pre-wrap;
-      word-break: break-all;
-      font-family: ui-monospace, monospace;
-    }
-
-    .attome-dialog-actions {
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: 10px;
-    }
-
-    .attome-dialog-btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      padding: 8px 16px;
-      font-size: 13px;
-      font-weight: 500;
-      border-radius: 7px;
-      border: 1px solid transparent;
-      cursor: pointer;
-      transition: background-color 0.15s, border-color 0.15s, opacity 0.15s, transform 0.1s;
-      outline: none;
-    }
-
-    .attome-dialog-btn:active {
-      transform: scale(0.98);
-    }
-
-    .attome-dialog-btn:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-      transform: none;
-    }
-
-    .attome-dialog-btn-secondary {
-      background: rgba(255, 255, 255, 0.07);
-      border-color: var(--color-border, rgba(255, 255, 255, 0.1));
-      color: var(--color-text-secondary, #cbd5e1);
-    }
-
-    .attome-dialog-btn-secondary:hover:not(:disabled) {
-      background: rgba(255, 255, 255, 0.12);
-      color: var(--color-text-primary, #ffffff);
-    }
-
-    .attome-dialog-btn-primary {
-      background: var(--color-accent, #5D5CDE);
-      color: #ffffff;
-      box-shadow: 0 2px 8px rgba(93, 92, 222, 0.35);
-    }
-
-    .attome-dialog-btn-primary:hover:not(:disabled) {
-      background: var(--color-accent-hover, #4e4dc7);
-      box-shadow: 0 3px 12px rgba(93, 92, 222, 0.45);
-    }
-
-    .attome-dialog-btn-danger {
-      background: #dc2626;
-      color: #ffffff;
-      box-shadow: 0 2px 8px rgba(220, 38, 38, 0.35);
-    }
-
-    .attome-dialog-btn-danger:hover:not(:disabled) {
-      background: #b91c1c;
-      box-shadow: 0 3px 12px rgba(220, 38, 38, 0.45);
-    }
+    .attome-dialog-details pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .attome-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
   `],
 })
 export class DialogHostComponent {
@@ -449,10 +255,6 @@ export class DialogHostComponent {
   private releaseTrap: (() => void) | null = null;
   private modalHandle: ModalHandle | null = null;
 
-  readonly isDanger = computed(() => {
-    const s = this.state();
-    return s?.kind === 'confirm' && s.options.variant === 'danger';
-  });
 
   constructor() {
     effect(onCleanup => {

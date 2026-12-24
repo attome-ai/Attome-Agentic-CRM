@@ -36,9 +36,9 @@ infrastructure data shipped with the platform; it is read-only to the applicatio
 
 ## The base currency
 
-The deployment setting `core.base_currency` (default `USD`) is the currency of an amount written
-without one, and the currency given to amounts stored before A19-T1. Set it before the first boot
-that runs A19-T1 for the backfill to use it.
+The deployment setting `core.base_currency` is the currency of an amount written without one. Country
+setup (`/xrm/admin/first-run`) sets it to the country's own when the country is new; until then it is
+`USD`.
 
 Amounts are not converted between currencies: a sum over records in several currencies adds
 the numbers as stored.

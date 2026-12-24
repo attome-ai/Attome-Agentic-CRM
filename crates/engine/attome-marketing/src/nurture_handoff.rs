@@ -338,7 +338,7 @@ pub async fn assigned(state: &EngineState, handoff: &NewHandoff) -> Result<(), A
              Accept or return the hand-off."
                 .to_owned(),
         ),
-        route: Some(format!("/xrm/entity/{}/{}", handoff.entity, handoff.person)),
+        route: Some(attome_core::links::record(&handoff.entity, handoff.person)),
         variables: std::collections::HashMap::new(),
         priority: "high".to_string(),
         escalate_after_minutes: None,

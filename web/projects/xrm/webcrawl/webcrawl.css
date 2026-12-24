@@ -1,5 +1,5 @@
 /* Shared styles for the Web Crawling pages, layered on top of
-   ../admin/admin-page.css so both fit the platform's existing admin theme. */
+   the shared stylesheet (base/styles/ui.css) so both fit the platform's existing admin theme. */
 
 /* ── "New Web Crawl Task" composer ─────────────────────────────────────────
    The one thing this page asks for is a URL, so its header is a single panel
@@ -10,11 +10,11 @@
 
    It is deliberately flat — the same `--color-bg-alt` surface, `--color-border`
    hairline and squared-off radius as `.card`/`.create-panel` in
-   admin-page.css, with no glow, gradient wash or drop shadow. Every colour is
+   the shared stylesheet (base/styles/ui.css), with no glow, gradient wash or drop shadow. Every colour is
    a theme token, so the panel holds up across all seven palettes and in light
    mode rather than only in the dark "Default Purple". */
 .crawl-header { margin-bottom: 18px; }
-.crawl-header h2 { font-size: 28px; letter-spacing: -0.01em; }
+.crawl-header h2 { font-size: var(--text-title); letter-spacing: -0.01em; }
 .crawl-header .subtitle { margin-top: 6px; }
 
 .crawl-bar {
@@ -22,7 +22,7 @@
   padding: 18px 20px; margin-bottom: 20px;
   background: var(--color-bg-alt);
   border: 1px solid var(--color-border);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   transition: border-color 0.15s;
 }
 .crawl-bar-error { margin: -12px 0 20px 4px; }
@@ -32,21 +32,21 @@
 /* Caption row: icon (depth only) + label + the "what is this" hint. */
 .crawl-label { display: flex; align-items: center; gap: 7px; min-height: 20px; }
 .crawl-bar .crawl-label label {
-  font-size: 15px; font-weight: 600; letter-spacing: -0.01em;
+  font-size: var(--text-body); font-weight: 600; letter-spacing: -0.01em;
   color: var(--color-text-primary); white-space: nowrap;
 }
 .crawl-label-icon { font-size: 1.1rem; color: var(--color-accent); }
 .crawl-info {
-  font-size: 0.9rem; cursor: help;
+  font-size: var(--text-body); cursor: help;
   color: var(--color-text-secondary);
 }
 
 /* One shared shell for the URL box and the depth box, so both controls end up
    the same height and the button lines up with them. Same tokens as
-   admin-page.css `.field input`, just taller. */
+   the shared stylesheet (base/styles/ui.css) `.field input`, just taller. */
 .crawl-control {
   display: flex; align-items: center; gap: 10px;
-  height: 44px; padding: 0 12px; border-radius: 8px;
+  height: 44px; padding: 0 12px; border-radius: var(--radius);
   background: var(--color-bg);
   border: 1px solid var(--color-border);
   transition: border-color 0.15s, box-shadow 0.15s;
@@ -58,11 +58,11 @@
 .crawl-control > .la-link { flex: none; font-size: 1.15rem; color: var(--color-accent); }
 
 /* One box, not a box inside a box: `.crawl-control` owns the border and the
-   background, so the input inside gives up its own (admin-page.css
+   background, so the input inside gives up its own (the shared stylesheet (base/styles/ui.css)
    `.field input`) and stretches. */
 .crawl-bar .field-url { flex: 1; min-width: 0; }
 .crawl-bar .field-url input {
-  width: 100%; padding: 0; font-size: 14px;
+  width: 100%; padding: 0; font-size: var(--text-body);
   border: none; background: transparent;
 }
 .crawl-bar .field-url input:focus { outline: none; border: none; box-shadow: none; }
@@ -75,7 +75,7 @@
 .crawl-control-select { position: relative; padding: 0; }
 .crawl-bar .field-depth select {
   width: 100%; height: 100%; padding: 0 36px 0 12px;
-  font-size: 14px; font-weight: 500;
+  font-size: var(--text-body); font-weight: 500;
   border: none; border-radius: inherit; background: transparent;
   /* Native chevrons differ per platform and none of them match the caption
      weight, so the arrow is our own icon, positioned below. */
@@ -95,7 +95,7 @@
 .crawl-bar .crawl-start {
   flex: none; align-self: flex-end;
   display: inline-flex; align-items: center; gap: 8px;
-  height: 44px; padding: 0 18px; border-radius: 8px;
+  height: 44px; padding: 0 18px; border-radius: var(--radius);
   font-size: 13px; font-weight: 600;
   background: color-mix(in srgb, var(--color-accent) 82%, var(--color-bg));
 }
@@ -110,7 +110,7 @@
   .crawl-bar .crawl-start { margin-inline-start: auto; }
 }
 @media (max-width: 560px) {
-  .crawl-bar { border-radius: 16px; padding: 16px; }
+  .crawl-bar { border-radius: var(--radius-card); padding: 16px; }
   .crawl-bar .field-depth { flex: 1; width: auto; }
   .crawl-bar .crawl-start { flex-basis: 100%; justify-content: center; }
 }
@@ -126,7 +126,7 @@
   color: var(--color-text-secondary);
 }
 .crawl-empty h3 {
-  margin: 0 0 8px; font-size: 16px; font-weight: 700;
+  margin: 0 0 8px; font-size: var(--text-section); font-weight: 700;
   color: var(--color-text-primary);
 }
 .crawl-empty p { max-width: 340px; margin: 0 auto; line-height: 1.5; }
@@ -138,11 +138,11 @@
 .actions,
 .actions-header { text-align: end; }
 
-.status-pending   { background: #422006; color: #fcd34d; }
-.status-crawling  { background: #1e3a5f; color: #93c5fd; }
+.status-pending   { background: var(--color-warning-soft); color: var(--color-warning); }
+.status-crawling  { background: var(--color-info-soft); color: var(--color-info); }
 .status-completed,
-.status-crawled   { background: #14532d; color: #86efac; }
-.status-failed    { background: #7f1d1d; color: #fda4af; }
+.status-crawled   { background: var(--color-success-soft); color: var(--color-success); }
+.status-failed    { background: var(--color-danger); color: var(--color-danger); }
 
 .page-tree-cell { display: flex; align-items: center; gap: 6px; }
 .page-tree-icon { color: var(--color-text-secondary); font-size: 0.95rem; }
@@ -155,12 +155,12 @@
 .crawl-status {
   display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
   margin: 0 0 12px; padding: 10px 12px;
-  border: 1px solid var(--color-border); border-radius: 6px;
+  border: 1px solid var(--color-border); border-radius: var(--radius);
 }
-.crawl-status.is-running { border-color: #1e3a5f; }
-.crawl-counts { font-size: 0.9rem; }
+.crawl-status.is-running { border-color: color-mix(in srgb, var(--color-info) 35%, transparent); }
+.crawl-counts { font-size: var(--text-body); }
 .crawl-counts strong { font-variant-numeric: tabular-nums; }
-.crawl-live-note { font-size: 0.85rem; color: var(--color-text-secondary); }
+.crawl-live-note { font-size: var(--text-body); color: var(--color-text-secondary); }
 
 /* Indeterminate on purpose: the crawler discovers its own frontier, so the
    total page count is unknown until the walk ends. */
@@ -169,7 +169,7 @@
   background: var(--color-border);
 }
 .crawl-progress span {
-  display: block; width: 35%; height: 100%; background: #93c5fd;
+  display: block; width: 35%; height: 100%; background: var(--color-info);
   animation: webcrawl-sweep 1.4s ease-in-out infinite;
 }
 @keyframes webcrawl-sweep {

@@ -72,7 +72,9 @@ pub struct LinkCreated {
 /// What the payment page shows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct PayView {
-    /// Decimal, as text.
+    /// `open` while the link takes a payment, `paid` for 30 days after it did.
+    pub status: String,
+    /// What there is to pay, or what was paid. Decimal, as text.
     pub amount: String,
     pub currency: String,
     pub invoice_number: Option<String>,
@@ -384,9 +386,43 @@ type LinkRow = (
     Option<DateTime<Utc>>,
 );
 
-/// The live link a token names, or `404` for every kind of miss, after the
-/// same hash check whatever the miss.
+/// How long a link still says that it was paid.
+const PAID_SHOWN_DAYS: i64 = 30;
+
+/// A link whose secret is right, whatever became of it.
+struct KnownLink {
+    link: LiveLink,
+    status: Option<String>,
+    used_at: Option<DateTime<Utc>>,
+}
+
+impl KnownLink {
+    fn takes_payment(&self) -> bool {
+        self.status.as_deref() == Some("open")
+            && self.used_at.is_none()
+            && self.link.expires_at > Utc::now()
+    }
+
+    fn was_paid(&self) -> bool {
+        self.status.as_deref() == Some("used")
+            && self
+                .used_at
+                .is_some_and(|at| Utc::now() - at < Duration::days(PAID_SHOWN_DAYS))
+    }
+}
+
+/// The live link a token names, or `404` for every kind of miss.
 pub async fn live_link(state: &EngineState, token: &str) -> Result<LiveLink, AppError> {
+    let known = known_link(state, token).await?;
+    if known.takes_payment() {
+        Ok(known.link)
+    } else {
+        Err(AppError::NotFound)
+    }
+}
+
+/// The link a token names, after the same hash check whatever the miss.
+async fn known_link(state: &EngineState, token: &str) -> Result<KnownLink, AppError> {
     let ring = state.base.pepper_ring();
     let parsed = token
         .split_once('.')
@@ -417,19 +453,38 @@ pub async fn live_link(state: &EngineState, token: &str) -> Result<LiveLink, App
         return Err(AppError::NotFound);
     };
     let expires_at = expires.ok_or(AppError::NotFound)?;
-    if !verified || status.as_deref() != Some("open") || used.is_some() || expires_at <= Utc::now()
-    {
+    if !verified {
         return Err(AppError::NotFound);
     }
-    Ok(LiveLink {
-        id,
-        invoice_id: invoice,
-        order_id: order,
-        account_id: account,
-        amount: text_decimal(amount.as_deref()),
-        currency: currency.unwrap_or_else(|| "SAR".into()),
-        expires_at,
+    Ok(KnownLink {
+        link: LiveLink {
+            id,
+            invoice_id: invoice,
+            order_id: order,
+            account_id: account,
+            amount: text_decimal(amount.as_deref()),
+            currency: currency.unwrap_or_else(|| "SAR".into()),
+            expires_at,
+        },
+        status,
+        used_at: used,
     })
+}
+
+/// What was paid through a used link.
+async fn amount_paid(state: &EngineState, link: &LiveLink) -> Result<Decimal, AppError> {
+    let paid: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT amount::text FROM customer_payment \
+          WHERE payment_link_ref = $1 AND status IN ('succeeded', 'partially_refunded', 'refunded') \
+          ORDER BY modified_at DESC NULLS LAST LIMIT 1",
+    )
+    .bind(link.id)
+    .fetch_optional(&state.base.db)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(paid
+        .flatten()
+        .map_or(link.amount, |amount| text_decimal(Some(&amount))))
 }
 
 /// What the link asks for now: an invoice link asks for what the invoice
@@ -487,10 +542,17 @@ async fn rate_limited(state: &EngineState, ip: &str, what: &str) -> Result<(), A
     }
 }
 
-/// The page's view of a live link.
+/// The page's view of a link: what there is to pay, or that it was paid.
 pub async fn view(state: &EngineState, token: &str, locale: String) -> Result<PayView, AppError> {
-    let link = live_link(state, token).await?;
-    let amount = amount_due(state, &link).await?;
+    let known = known_link(state, token).await?;
+    let (status, amount) = if known.was_paid() {
+        ("paid", amount_paid(state, &known.link).await?)
+    } else if known.takes_payment() {
+        ("open", amount_due(state, &known.link).await?)
+    } else {
+        return Err(AppError::NotFound);
+    };
+    let link = known.link;
     let invoice_number: Option<String> = match link.invoice_id {
         Some(invoice) => sqlx::query_scalar::<_, Option<String>>(
             "SELECT invoice_number FROM invoice WHERE id = $1",
@@ -503,6 +565,7 @@ pub async fn view(state: &EngineState, token: &str, locale: String) -> Result<Pa
         None => None,
     };
     Ok(PayView {
+        status: status.to_owned(),
         amount: amount.to_string(),
         currency: link.currency,
         invoice_number,
@@ -515,7 +578,9 @@ pub async fn view(state: &EngineState, token: &str, locale: String) -> Result<Pa
 /// Starts a checkout for a live link with `gateway` (the adapter of
 /// `system`, called with `secret`): saves the pending payment, asks the
 /// gateway outside any transaction, and records its reference. A refused
-/// checkout leaves the payment `failed`.
+/// checkout leaves the payment `failed`. `page_url` is the link's own page:
+/// the gateway sends the payer to its `/return`, where they read whether the
+/// payment arrived, or back to the page itself.
 #[allow(clippy::too_many_arguments)]
 pub async fn start_checkout(
     state: &EngineState,
@@ -524,7 +589,7 @@ pub async fn start_checkout(
     system: &GatewaySystem,
     gateway: &dyn PaymentGateway,
     secret: &str,
-    return_url: &str,
+    page_url: &str,
 ) -> Result<CheckoutStarted, AppError> {
     if !gateway.supported_methods().contains(&method) {
         return Err(AppError::Validation(format!(
@@ -595,7 +660,8 @@ pub async fn start_checkout(
         amount,
         currency: link.currency.clone(),
         description,
-        return_url: return_url.to_owned(),
+        return_url: format!("{page_url}/return"),
+        back_url: page_url.to_owned(),
         reference: payment.to_string(),
         idempotency_key: payment.to_string(),
         methods: vec![method],
@@ -681,15 +747,16 @@ pub(crate) async fn post_link(
 
 /// Open a payment link
 ///
-/// The hosted payment page's view of a link. No session; the token is the credential.
+/// The hosted payment page's view of a link: what there is to pay, or, for 30 days after it was used,
+/// that it was paid. No session; the token is the credential.
 #[utoipa::path(
     get,
     path = "/api/v1/pay/{token}",
     tag = "billing",
     params(("token" = String, Path, description = "The link's `{public_id}.{secret}`")),
     responses(
-        (status = 200, description = "What the payer is asked to pay", body = PayView),
-        (status = 404, description = "No live link (unknown, wrong, expired, used or cancelled)", body = attome_types::ErrorResponse),
+        (status = 200, description = "What the payer is asked to pay, or paid", body = PayView),
+        (status = 404, description = "No such link (unknown, wrong, expired, cancelled, or paid long ago)", body = attome_types::ErrorResponse),
         (status = 429, description = "Too many calls from this address", body = attome_types::ErrorResponse),
     ),
 )]
@@ -768,8 +835,8 @@ pub(crate) async fn post_checkout(
     )
     .ok_or_else(|| AppError::Validation(format!("no adapter for {}", system.adapter)))?;
     let credential = crate::gateway::credential(&state, &system).await?;
-    let return_url = format!(
-        "{}/pay/return",
+    let page_url = format!(
+        "{}/pay/{token}",
         state.base.config.frontend_url().trim_end_matches('/')
     );
     Ok(axum::Json(
@@ -780,7 +847,7 @@ pub(crate) async fn post_checkout(
             &system,
             gateway.as_ref(),
             &credential,
-            &return_url,
+            &page_url,
         )
         .await?,
     ))

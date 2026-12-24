@@ -5,3 +5,4 @@
 // SecurityAdminService (confirmed: both only use @attome/base's Api/AuthService).
 export { MyAccessComponent }            from './my-access/my-access.component';
 export { MfaSettingsComponent }         from './mfa-settings/mfa-settings.component';
+export { MySessionsComponent }          from './my-access/my-sessions.component';

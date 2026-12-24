@@ -1,6 +1,10 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { ApiError, LangService, LocalNumberPipe, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { ApiError, LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { CellDirective, DataColumn, DataTableComponent, MessageComponent, MonthComponent, MonthEntry, PageHeaderComponent } from '@attome/base/ui';
 import { EntityService } from '@attome/xrm/core/entity';
+import { AddRecordComponent } from '@attome/xrm/core/entity/pickers';
+import { AppMissingComponent } from '@attome/xrm/core/generic/components';
 import { catchError, forkJoin, of } from 'rxjs';
 
 /** A campaign as the calendar shows it (`campaign`, marketing pack). */
@@ -112,122 +116,85 @@ export function budgetRows(
 }
 
 /**
- * The marketing calendar (roadmap E29-T1): a month of campaign starts and
- * ends and marketing events, day by day, and each campaign's budget against
- * what it has spent — its own budget, the finance budget lines that name it
- * (`campaign_code`, the campaign's id or name) as planned, and their
- * actuals. A deployment without the finance pack shows the campaign budgets
- * alone. Records show as the reader may read them. Arabic mirrors the
- * layout.
+ * The marketing calendar (roadmap E29-T1): the month with each campaign's
+ * first and last day and the events in it, every entry a link to its record,
+ * and below it each campaign's budget against what it has spent — its own
+ * budget, the finance budget lines that name it (`campaign_code`, the
+ * campaign's id or name) as planned, and their actuals. A deployment without
+ * the finance pack shows the campaign budgets alone. Records show as the
+ * reader may read them.
  */
 @Component({
   selector: 'xrm-marketing-calendar',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalNumberPipe, TranslatePipe],
+  imports: [AddRecordComponent, AppMissingComponent, CellDirective, DataTableComponent, MessageComponent, MonthComponent, PageHeaderComponent, RouterLink, TranslatePipe],
   template: `
-    <section class="mc" aria-labelledby="mc-title">
-      <header class="mc-head">
-        <h2 id="mc-title">{{ 'marketingCalendar.title' | translate }}</h2>
-        <nav class="mc-nav" [attr.aria-label]="'marketingCalendar.month' | translate">
-          <button type="button" data-testid="mc-prev" (click)="shift(-1)">{{ 'marketingCalendar.previous' | translate }}</button>
-          <strong data-testid="mc-month">{{ monthLabel() }}</strong>
-          <button type="button" data-testid="mc-next" (click)="shift(1)">{{ 'marketingCalendar.next' | translate }}</button>
-        </nav>
-      </header>
-      @if (error(); as message) { <p class="mc-error" role="alert">{{ message }}</p> }
+    <section class="page-stack">
+      <base-page-header [heading]="'marketingCalendar.title' | translate" [lead]="'marketingCalendar.lead' | translate">
+        <xrm-add-record entity="marketing_event">{{ 'marketingCalendar.addEvent' | translate }}</xrm-add-record>
+        <xrm-add-record entity="campaign" main>{{ 'marketingCalendar.addCampaign' | translate }}</xrm-add-record>
+      </base-page-header>
 
-      <ol class="mc-days">
-        @for (group of days(); track group.day) {
-          <li class="mc-day">
-            <h3>{{ dayLabel(group.day) }}</h3>
-            <ul>
-              @for (e of group.entries; track e.kind + e.id) {
-                <li class="mc-entry" [attr.data-kind]="e.kind" data-testid="mc-entry">
-                  <span class="mc-kind">{{ 'marketingCalendar.' + e.kind | translate }}</span>
-                  {{ e.label }}
-                </li>
-              }
-            </ul>
-          </li>
-        } @empty {
-          <li class="mc-muted">{{ 'marketingCalendar.nothing' | translate }}</li>
-        }
-      </ol>
-
-      <h3>{{ 'marketingCalendar.budgetVsActual' | translate }}</h3>
-      @if (budget().length) {
-        <div class="mc-scroll">
-          <table class="mc-budget">
-            <thead>
-              <tr>
-                <th scope="col">{{ 'marketingCalendar.campaign' | translate }}</th>
-                <th scope="col">{{ 'marketingCalendar.budget' | translate }}</th>
-                <th scope="col">{{ 'marketingCalendar.planned' | translate }}</th>
-                <th scope="col">{{ 'marketingCalendar.actual' | translate }}</th>
-                <th scope="col">{{ 'marketingCalendar.remaining' | translate }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (r of budget(); track r.campaignId) {
-                <tr [attr.data-campaign]="r.campaignId">
-                  <th scope="row">{{ r.name }}</th>
-                  <td>@if (r.budget !== null) { {{ r.budget | localNumber }} }</td>
-                  <td>{{ r.planned | localNumber }}</td>
-                  <td data-actual>{{ r.actual | localNumber }}</td>
-                  <td data-remaining [class.mc-over]="r.remaining !== null && r.remaining < 0">
-                    @if (r.remaining !== null) { {{ r.remaining | localNumber }} }
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
+      @if (missing()) {
+        <xrm-app-missing />
+      } @else if (error(); as message) {
+        <base-message kind="error" [text]="message" (retry)="load()" />
       } @else {
-        <p class="mc-muted">{{ 'marketingCalendar.noCampaigns' | translate }}</p>
+        <base-month [(month)]="month" [entries]="entries()" [loading]="loading()" [emptyText]="'marketingCalendar.nothing' | translate" />
+
+        <section aria-labelledby="mc-budget-title">
+          <div class="section-header"><h2 id="mc-budget-title">{{ 'marketingCalendar.budgetVsActual' | translate }}</h2></div>
+          <base-data-table [label]="'marketingCalendar.budgetVsActual' | translate" [columns]="columns()" [rows]="loading() ? null : budget()" rowKey="campaignId"
+                           testId="mc-budget" [emptyHeading]="'marketingCalendar.noCampaigns' | translate">
+            <ng-template [baseCell]="budget()" column="name" let-row>
+              <a class="cell-link" [routerLink]="['/xrm/entity/campaign/form']" [queryParams]="{ id: row.campaignId }" dir="auto">{{ row.name }}</a>
+            </ng-template>
+            <ng-template [baseCell]="budget()" column="remaining" let-row>
+              @if (row.remaining === null) { — } @else if (row.remaining < 0) {
+                <span class="mc-over">{{ 'marketingCalendar.over' | translate: { amount: format.money(-row.remaining) } }}</span>
+              } @else { {{ format.money(row.remaining) }} }
+            </ng-template>
+          </base-data-table>
+        </section>
       }
     </section>
   `,
-  styles: [`
-    .mc { display: flex; flex-direction: column; gap: var(--space-3, 12px); }
-    .mc-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2, 8px); }
-    .mc-nav { display: flex; align-items: center; gap: var(--space-2, 8px); }
-    .mc-days { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2, 8px); }
-    .mc-day h3 { margin-block: 0 var(--space-1, 4px); font-size: 1rem; }
-    .mc-day ul { list-style: none; margin: 0; padding-inline-start: var(--space-3, 12px); }
-    .mc-kind { color: var(--color-text-secondary); margin-inline-end: var(--space-1, 4px); }
-    .mc-scroll { overflow-x: auto; }
-    .mc-budget { border-collapse: collapse; inline-size: 100%; }
-    .mc-budget th, .mc-budget td { padding: var(--space-1, 4px) var(--space-2, 8px); text-align: start; }
-    .mc-over { color: var(--color-danger); }
-    .mc-muted { color: var(--color-text-secondary); margin: 0; }
-    .mc-error { color: var(--color-danger); margin: 0; }
-  `],
+  styles: '.mc-over { color: var(--color-danger); font-weight: 600; }',
 })
 export class MarketingCalendarComponent {
   private readonly entities = inject(EntityService);
   private readonly lang = inject(LangService);
+  readonly format = inject(LocalFormat);
 
-  readonly year = signal(new Date().getUTCFullYear());
-  readonly month = signal(new Date().getUTCMonth() + 1);
+  /** The month shown, `YYYY-MM`. */
+  readonly month = signal(new Date().toISOString().slice(0, 7));
   readonly campaigns = signal<CalendarCampaign[]>([]);
   readonly events = signal<CalendarEvent[]>([]);
   readonly lines = signal<CampaignBudgetLine[]>([]);
+  readonly loading = signal(true);
   readonly error = signal<string | null>(null);
+  /** The app this page belongs to is not installed here. */
+  readonly missing = signal(false);
 
-  private readonly range = computed(() => monthRange(this.year(), this.month()));
+  private readonly range = computed(() => {
+    const [year, month] = this.month().split('-').map(Number);
+    return monthRange(year, month);
+  });
 
-  readonly days = computed(() => {
+  readonly entries = computed<MonthEntry[]>(() => {
     const { first, last } = this.range();
     const ar = this.lang.current() === 'ar';
-    const entries = entriesForMonth(this.campaigns(), this.events(), first, last,
-      e => (ar && e.nameAr) ? e.nameAr : e.name);
-    const groups: { day: string; entries: CalendarEntry[] }[] = [];
-    for (const e of entries) {
-      const group = groups.find(g => g.day === e.day);
-      if (group) group.entries.push(e); else groups.push({ day: e.day, entries: [e] });
-    }
-    return groups;
+    const starts = new Map(this.events().map(e => [e.id, e.start]));
+    return entriesForMonth(this.campaigns(), this.events(), first, last, e => (ar && e.nameAr) ? e.nameAr : e.name).map(e => ({
+      id: e.id,
+      day: e.day,
+      label: e.label,
+      note: e.kind === 'event' ? this.format.time(starts.get(e.id)) : this.lang.translate(`marketingCalendar.${e.kind}`),
+      tone: e.kind === 'event' ? 'info' : 'accent',
+      link: `/xrm/entity/${e.kind === 'event' ? 'marketing_event' : 'campaign'}/form`,
+      params: { id: e.id },
+    }));
   });
 
   /** Budget against actual for the campaigns running in the month. */
@@ -241,37 +208,30 @@ export class MarketingCalendarComponent {
     return budgetRows(running, this.lines());
   });
 
-  readonly monthLabel = computed(() => new Intl.DateTimeFormat(this.locale(), { year: 'numeric', month: 'long', timeZone: 'UTC' })
-    .format(new Date(Date.UTC(this.year(), this.month() - 1, 1))));
+  readonly columns = computed<DataColumn<BudgetRow>[]>(() => [
+    { key: 'name', label: this.lang.translate('marketingCalendar.campaign') },
+    { key: 'budget', label: this.lang.translate('marketingCalendar.budget'), kind: 'money' },
+    { key: 'planned', label: this.lang.translate('marketingCalendar.planned'), kind: 'money', wideOnly: true },
+    { key: 'actual', label: this.lang.translate('marketingCalendar.actual'), kind: 'money' },
+    { key: 'remaining', label: this.lang.translate('marketingCalendar.remaining'), kind: 'money' },
+  ]);
 
   constructor() {
-    this.load();
+    effect(() => {
+      this.month();
+      untracked(() => this.load());
+    });
   }
 
-  shift(by: number): void {
-    const index = this.year() * 12 + (this.month() - 1) + by;
-    this.year.set(Math.floor(index / 12));
-    this.month.set((index % 12) + 1);
-    this.load();
-  }
-
-  dayLabel(iso: string): string {
-    const [y, m, d] = iso.split('-').map(Number);
-    return new Intl.DateTimeFormat(this.locale(), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
-      .format(new Date(Date.UTC(y, m - 1, d)));
-  }
-
-  private locale(): string {
-    return this.lang.intlLocale();
-  }
-
-  private load(): void {
+  load(): void {
+    const month = this.month();
     const { first, last } = this.range();
     this.error.set(null);
+    this.loading.set(true);
     forkJoin({
       campaigns: this.entities.list('campaign', {
         filters: [{ field: 'start_date', op: 'lte', value: last }],
-        sorts: [{ field: 'start_date', dir: 'asc' }],
+        sorts: [{ field: 'start_date', dir: 'desc' }],
         limit: 200,
       }),
       events: this.entities.list('marketing_event', {
@@ -289,6 +249,9 @@ export class MarketingCalendarComponent {
       }).pipe(catchError(() => of(null))),
     }).subscribe({
       next: ({ campaigns, events, lines }) => {
+        // Another month was asked for meanwhile.
+        if (this.month() !== month) return;
+        this.loading.set(false);
         this.campaigns.set(campaigns.data.map(c => ({
           id: c.id,
           name: String(c.data['name'] ?? ''),
@@ -311,7 +274,12 @@ export class MarketingCalendarComponent {
           actual: num(l.data['actual']),
         })));
       },
-      error: (e: ApiError) => this.error.set(e.status === 404 ? this.lang.translate('appNotInstalled') : this.lang.errorText(e)),
+      error: (e: ApiError) => {
+        if (this.month() !== month) return;
+        this.loading.set(false);
+        if (e.status === 404) this.missing.set(true);
+        else this.error.set(this.lang.errorText(e));
+      },
     });
   }
 }

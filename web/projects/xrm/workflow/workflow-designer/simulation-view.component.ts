@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { TranslatePipe } from '@attome/base';
+import { StatusComponent } from '@attome/base/ui';
 import { ON_ERROR_PORT, edgeKey, type GraphDoc, type GraphNodeMark } from '@attome/xrm/canvas';
 
 import { type FlowCoverage, type SimulateResponse } from '../services/workflow-admin.service';
@@ -57,12 +58,12 @@ export function coverageMarks(coverage: FlowCoverage | null, note: string): Reco
   selector: 'xrm-simulation-view',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [StatusComponent, TranslatePipe],
   template: `
     <section class="sv" data-testid="simulation-view" [attr.aria-label]="'workflowDesigner.simulation.title' | translate">
       <div class="sv-head">
         <h3>{{ 'workflowDesigner.simulation.title' | translate }}</h3>
-        <button type="button" class="sv-close" data-testid="sv-close" (click)="closed.emit()">{{ 'workflowDesigner.simulation.clear' | translate }}</button>
+        <button type="button" class="icon-btn" data-testid="sv-close" (click)="closed.emit()">{{ 'workflowDesigner.simulation.clear' | translate }}</button>
       </div>
       @if (result(); as r) {
         <p role="status" data-testid="sv-status">{{ ('workflowDesigner.simulation.result.' + r.status) | translate }}</p>
@@ -70,7 +71,7 @@ export function coverageMarks(coverage: FlowCoverage | null, note: string): Reco
           @for (t of r.trace; track $index) {
             <li data-testid="sv-row" [attr.data-status]="t.status">
               <button type="button" class="sv-node" (click)="pickNode.emit(t.node_id)"><bdi dir="ltr">{{ t.node_id }}</bdi></button>
-              <span>{{ ('workflowDesigner.simulation.status.' + t.status) | translate }}</span>
+              <base-status [state]="t.status" [label]="('workflowDesigner.simulation.status.' + t.status) | translate" />
               @if (t.taken_port) { <span class="sv-muted"><bdi dir="ltr">→ {{ t.taken_port }}</bdi></span> }
               @if (t.would_have) { <span class="sv-muted" dir="auto">{{ t.would_have }}</span> }
               @if (t.error) { <span class="sv-error" dir="auto">{{ t.error }}</span> }
@@ -81,7 +82,7 @@ export function coverageMarks(coverage: FlowCoverage | null, note: string): Reco
       @if (coverage(); as c) {
         <h4>{{ 'workflowDesigner.simulation.coverage' | translate }}</h4>
         @if (c.tests.length === 0) {
-          <p class="sv-muted" data-testid="sv-no-tests">{{ 'workflowDesigner.simulation.noTests' | translate }}</p>
+          <p class="muted" data-testid="sv-no-tests">{{ 'workflowDesigner.simulation.noTests' | translate }}</p>
         } @else {
           <p data-testid="sv-coverage">{{ 'workflowDesigner.simulation.covered' | translate: { covered: c.covered.length, total: c.covered.length + c.uncovered.length } }}</p>
           <ul class="sv-tests">
@@ -94,18 +95,17 @@ export function coverageMarks(coverage: FlowCoverage | null, note: string): Reco
     </section>
   `,
   styles: [`
-    .sv { border: 1px solid var(--color-border, #ddd); border-radius: 8px; padding: .75rem; display: grid; gap: .375rem; font-size: .8125rem; }
+    .sv { border: 1px solid var(--color-border); border-radius: var(--radius); padding: .75rem; display: grid; gap: .375rem; font-size: var(--text-label); }
     .sv-head { display: flex; align-items: center; gap: .5rem; }
-    .sv h3 { margin: 0; font-size: 1rem; }
-    .sv h4 { margin: 0; font-size: .8125rem; }
+    .sv h3 { margin: 0; font-size: var(--text-section); }
+    .sv h4 { margin: 0; font-size: var(--text-label); }
     .sv p { margin: 0; }
-    .sv-close { margin-inline-start: auto; }
     .sv-trace, .sv-tests { margin: 0; padding-inline-start: 1.25rem; display: grid; gap: .25rem; }
     .sv-trace li > * { margin-inline-end: .5rem; }
-    .sv-node { border: none; background: none; padding: 0; cursor: pointer; color: var(--color-primary, #2b6cb0);
-               font-family: ui-monospace, monospace; font-size: .75rem; }
-    .sv-muted { color: var(--color-text-secondary, #666); }
-    .sv-error { color: var(--color-danger, #c53030); }
+    .sv-node { border: none; background: none; padding: 0; cursor: pointer; color: var(--color-primary);
+               font-family: ui-monospace, monospace; font-size: var(--text-note); }
+    .sv-muted { color: var(--color-text-secondary); }
+    .sv-error { color: var(--color-danger); }
   `],
 })
 export class SimulationViewComponent {

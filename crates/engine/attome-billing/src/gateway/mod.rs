@@ -56,8 +56,10 @@ pub struct CheckoutRequest {
     pub currency: String,
     /// What the payer sees, in their language.
     pub description: String,
-    /// Where the gateway sends the payer back.
+    /// Where the gateway sends the payer once they are through.
     pub return_url: String,
+    /// Where they go when they turn back without paying.
+    pub back_url: String,
     /// Attome's reference, echoed in the gateway's events.
     pub reference: String,
     /// One per attempt, so a retried call never charges twice.

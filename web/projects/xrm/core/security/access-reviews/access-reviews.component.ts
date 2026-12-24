@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { AuthService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { AuthService, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import {
   AccessReviewCampaign,
@@ -20,11 +21,12 @@ import {
   selector: 'xrm-access-reviews',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, LocalDatePipe, TranslatePipe],
+  imports: [FormsModule, LocalDatePipe, MessageComponent, PageHeaderComponent, StatusComponent, TranslatePipe],
   templateUrl: './access-reviews.component.html',
   styleUrl: './access-reviews.component.css',
 })
 export class AccessReviewsComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly reviews = inject(AccessReviewsService);
   private readonly auth = inject(AuthService);
 
@@ -59,7 +61,7 @@ export class AccessReviewsComponent implements OnInit {
         this.loading.set(false);
       },
       error: (e: ApiError) => {
-        this.error.set(e.message);
+        this.error.set(this.lang.errorText(e));
         this.loading.set(false);
       },
     });
@@ -72,7 +74,7 @@ export class AccessReviewsComponent implements OnInit {
     this.error.set(null);
     this.reviews.listItems(campaign.id).subscribe({
       next: items => this.items.set(items),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -101,7 +103,7 @@ export class AccessReviewsComponent implements OnInit {
         this.busy.set(null);
       },
       error: (e: ApiError) => {
-        this.error.set(e.message);
+        this.error.set(this.lang.errorText(e));
         this.busy.set(null);
       },
     });

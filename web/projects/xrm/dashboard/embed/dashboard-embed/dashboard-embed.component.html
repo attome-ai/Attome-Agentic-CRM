@@ -1,36 +1,29 @@
 @if (loading()) {
-  <div class="xf-loading">
-    <i class="las la-circle-notch" style="animation:xf-spin .9s linear infinite"></i>
-  </div>
-} @else if (emptyState() && emptyTemplate()) {
-  <ng-container [ngTemplateOutlet]="emptyTemplate()" />
+  <base-message kind="loading" />
+} @else if (error(); as text) {
+  <base-message kind="error" [text]="text" (retry)="look()" />
 } @else if (emptyState()) {
-  <div class="xde-empty-state">
-    <i class="las la-columns xde-empty-icon"></i>
-    <p>{{ 'dashboard.viewer.noHomeDashboard' | translate }}</p>
-    <a class="xf-btn xf-btn-secondary xf-btn-sm" [routerLink]="newDashboardRoute">
-      {{ 'dashboard.viewer.goToDashboards' | translate }}
-    </a>
-  </div>
-} @else if (error()) {
-  <div class="xf-error-banner"><i class="las la-exclamation-circle"></i> {{ error() }}</div>
+  @if (emptyTemplate(); as own) {
+    <ng-container [ngTemplateOutlet]="own" />
+  } @else {
+    <base-message kind="empty" icon="las la-chart-bar" data-testid="no-dashboard" [heading]="'dashboard.viewer.noHomeDashboard' | translate">
+      <a class="btn" [routerLink]="listRoute">{{ 'dashboard.viewer.goToDashboards' | translate }}</a>
+    </base-message>
+  }
 } @else if (selectedId(); as id) {
   @if (matches().length > 1) {
-    <div class="xde-picker">
-      <label for="xde-picker-select">{{ 'dashboard.viewer.dashboardPickerLabel' | translate }}</label>
-      <select id="xde-picker-select" class="xde-picker-select" [value]="id"
-              (change)="selectDashboard($any($event.target).value)">
-        @for (m of matches(); track m.id) {
-          <option [value]="m.id">{{ m.data['name'] }}</option>
-        }
-      </select>
+    <div class="filter-bar">
+      <span class="inline-field">
+        <label [attr.for]="fieldId">{{ 'dashboard.viewer.dashboardPickerLabel' | translate }}</label>
+        <select [id]="fieldId" data-testid="dashboard-picker" (change)="selectDashboard($any($event.target).value)">
+          @for (one of matches(); track one.id) { <option [value]="one.id" [selected]="one.id === id">{{ one.data['name'] }}</option> }
+        </select>
+      </span>
     </div>
   }
   @defer (on immediate) {
     <attome-dashboard-viewer [id]="id" [embedded]="embedded()" />
   } @placeholder {
-    <div class="xf-loading">
-      <i class="las la-circle-notch" style="animation:xf-spin .9s linear infinite"></i>
-    </div>
+    <base-message kind="loading" />
   }
 }

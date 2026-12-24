@@ -36,13 +36,13 @@ const NOT_FOUND: ApiError = { kind: 'not_found', message: '', status: 404 };
           <textarea name="reason" maxlength="1000" [ngModel]="reason()" (ngModelChange)="reason.set($event)"
                     data-testid="access-reason"></textarea>
         </label>
-        @if (error()) { <p class="error-msg" role="alert">{{ error() }}</p> }
+        @if (error()) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ error() }}</p> }
         <div class="ca-actions">
           <button type="button" class="btn-primary" [disabled]="state() === 'sending' || !reason().trim()"
                   (click)="send()" data-testid="access-send">
             {{ 'governance.catalog.assets.accessSend' | translate }}
           </button>
-          <button type="button" class="btn-ghost" (click)="state.set('closed')">
+          <button type="button" class="btn" (click)="state.set('closed')">
             {{ 'governance.common.cancel' | translate }}
           </button>
         </div>

@@ -9,11 +9,11 @@
   gap: 8px;
   margin: 0;
   padding: 14px 2px;
-  font-size: 13px;
-  color: var(--color-text-secondary, #94a3b8);
+  font-size: var(--text-label);
+  color: var(--color-text-secondary);
 }
 
-.cp__spin { animation: cp-spin .9s linear infinite; font-size: 15px; }
+.cp__spin { animation: cp-spin .9s linear infinite; font-size: var(--text-body); }
 
 @keyframes cp-spin { to { transform: rotate(360deg); } }
 
@@ -26,18 +26,18 @@
 .cp__above,
 .cp__legend {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-note);
   line-height: 1.55;
-  color: var(--color-text-secondary, #94a3b8);
+  color: var(--color-text-secondary);
 }
 
 /* The preserved-while-off warning reads as a caution, not as another caption. */
 .cp__dimmed-note {
   padding: 9px 12px;
   margin-bottom: 12px;
-  border: 1px dashed var(--color-border, #24324d);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--color-border, #24324d) 14%, transparent);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--color-border) 14%, transparent);
 }
 
 .cp__group { margin-bottom: 16px; }
@@ -48,21 +48,21 @@
   align-items: center;
   gap: 8px;
   margin: 0 0 4px;
-  font-size: 11px;
-  font-weight: 800;
+  font-size: var(--text-note);
+  font-weight: 700;
   letter-spacing: .07em;
   text-transform: uppercase;
-  color: var(--color-text-primary, #e5eefc);
+  color: var(--color-text-primary);
 }
 
 .cp__count {
-  font-size: 10px;
+  font-size: var(--text-note);
   font-weight: 700;
   letter-spacing: .02em;
   padding: 1px 6px;
-  border-radius: 999px;
-  color: var(--color-text-secondary, #94a3b8);
-  background: color-mix(in srgb, var(--color-text-secondary, #94a3b8) 14%, transparent);
+  border-radius: var(--radius-round);
+  color: var(--color-text-secondary);
+  background: color-mix(in srgb, var(--color-text-secondary) 14%, transparent);
 }
 
 .cp__group-note { margin: 0 0 6px; }
@@ -71,22 +71,22 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--color-border, #24324d);
-  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
   overflow: hidden;
 }
 
 .cp__row {
   padding: 9px 13px;
-  border-bottom: 1px solid var(--color-border, #24324d);
-  background: var(--color-bg, #0f172a);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg);
 }
 
 .cp__row:last-child { border-bottom: none; }
 
-.cp__row:hover { background: color-mix(in srgb, var(--color-text-primary, #e5eefc) 4%, transparent); }
+.cp__row:hover { background: color-mix(in srgb, var(--color-text-primary) 4%, transparent); }
 
-.cp__row--on { background: color-mix(in srgb, var(--color-accent, #14b8a6) 7%, transparent); }
+.cp__row--on { background: color-mix(in srgb, var(--color-accent) 7%, transparent); }
 
 /* Above the ceiling: greyed and labelled, never removed from the list. */
 .cp__row--above .cp__text { opacity: .55; }
@@ -103,12 +103,12 @@
   width: 16px;
   height: 16px;
   margin: 2px 0 0;
-  accent-color: var(--color-accent, #14b8a6);
+  accent-color: var(--color-accent);
   cursor: pointer;
 }
 
 .cp__check:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--color-accent, #14b8a6) 55%, transparent);
+  outline: 3px solid color-mix(in srgb, var(--color-accent) 55%, transparent);
   outline-offset: 2px;
 }
 
@@ -116,21 +116,21 @@
 
 .cp__id {
   font-family: 'JetBrains Mono', 'Cascadia Code', 'Fira Code', ui-monospace, monospace;
-  font-size: 12.5px;
-  color: var(--color-text-primary, #e5eefc);
+  font-size: var(--text-label);
+  color: var(--color-text-primary);
 }
 
-.cp__desc { font-size: 12px; line-height: 1.5; color: var(--color-text-secondary, #94a3b8); }
+.cp__desc { font-size: var(--text-note); line-height: 1.5; color: var(--color-text-secondary); }
 
 .cp__above {
   margin: 5px 0 0 26px;
-  font-size: 11.5px;
-  color: #fbbf24;
+  font-size: var(--text-note);
+  color: var(--color-warning);
 }
 
 .cp__legend {
   margin-top: 4px;
   padding-top: 10px;
-  border-top: 1px solid var(--color-border, #24324d);
+  border-top: 1px solid var(--color-border);
   opacity: .85;
 }

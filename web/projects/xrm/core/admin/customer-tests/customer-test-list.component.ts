@@ -1,210 +1,176 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { ApiError, SdkService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Router, RouterLink } from '@angular/router';
+import { type ApiError, LangService, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
+import { type DataColumn, DataTableComponent, MenuComponent, MessageComponent, ModalComponent, PageHeaderComponent, RowActionsDirective } from '@attome/base/ui';
+import { AnyRecordPickerComponent, type RecordRef } from '@attome/xrm/core/entity/pickers';
+import { answerTo } from '@attome/xrm/core/query/data';
 
 import { CustomerTestEditorComponent } from './customer-test-editor.component';
-import type { CustomerTest, CustomerTestRunAll, CustomerTestRunResult } from './customer-test.model';
+import { type CustomerTest, type CustomerTestRunAll, type CustomerTestRunResult, isByHand } from './customer-test.model';
+import { TestResultComponent } from './test-result.component';
+
+const TESTS = '/api/v1/admin/customer-tests';
 
 /**
- * Customer tests (roadmap Z15-T15): a builder's own given/when/expect
- * checks of their configuration. List them with each one's latest result,
- * write or change one, run one or all and read the failures. A run is
- * always rolled back: it never leaves records behind. Logical CSS only.
+ * Customer tests (Z15-T15): a builder's own checks of their configuration,
+ * each with its latest result. `?id=` opens one, `?id=new` begins another. A
+ * run is always rolled back: it never leaves records behind.
  */
 @Component({
   selector: 'xrm-customer-test-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CustomerTestEditorComponent, LocalDatePipe, TranslatePipe],
+  imports: [
+    AnyRecordPickerComponent, CustomerTestEditorComponent, DataTableComponent, MenuComponent, MessageComponent, ModalComponent, PageHeaderComponent, RouterLink, RowActionsDirective,
+    TestResultComponent, TranslatePipe,
+  ],
   template: `
-    <section class="ct">
-      <h3>{{ 'customerTestsPage.title' | translate }}</h3>
-      <p class="ct-muted">{{ 'customerTestsPage.intro' | translate }}</p>
-      @if (error(); as message) { <p class="ct-error" role="alert">{{ message }}</p> }
-
-      @if (editing(); as target) {
-        <xrm-customer-test-editor [test]="target === 'new' ? null : target"
-                                  (saved)="onSaved()" (cancelled)="editing.set(null)" />
+    @if (id(); as open) {
+      @if (open === 'new' || test()) {
+        <xrm-customer-test-editor [test]="test()" (saved)="saved($event)" (gone)="leave()" />
       } @else {
-        <div class="ct-toolbar">
-          <button type="button" (click)="editing.set('new')">{{ 'customerTestsPage.new' | translate }}</button>
-          <button type="button" (click)="runAll()" [disabled]="busy() || tests().length === 0">
-            {{ 'customerTestsPage.runAll' | translate }}
-          </button>
+        <div class="page-stack">
+          <base-page-header [heading]="'customerTestsPage.title' | translate" [crumb]="'customerTestsPage.title' | translate" crumbLink="/xrm/admin/customer-tests" />
+          @if (one.error(); as text) { <base-message kind="error" [text]="text" (retry)="again()" /> } @else { <base-message kind="loading" /> }
         </div>
-        <form class="ct-toolbar" data-testid="ct-from-record" (submit)="$event.preventDefault(); fromRecord(entityInput.value, recordInput.value)">
-          <span>{{ 'customerTestsPage.fromRecord' | translate }}</span>
-          <input #entityInput dir="ltr" [attr.aria-label]="'customerTestsPage.fromRecordEntity' | translate"
-                 [placeholder]="'customerTestsPage.fromRecordEntity' | translate" />
-          <input #recordInput dir="ltr" [attr.aria-label]="'customerTestsPage.fromRecordId' | translate"
-                 [placeholder]="'customerTestsPage.fromRecordId' | translate" />
-          <button type="submit" [disabled]="busy()">{{ 'customerTestsPage.fromRecordCreate' | translate }}</button>
-        </form>
-
-        @if (summary(); as s) {
-          <p class="ct-summary" role="status">
-            {{ 'customerTestsPage.summary' | translate: { passed: s.passed, failed: s.failed } }}
-          </p>
-        }
-
-        @if (tests().length === 0) {
-          <p class="ct-muted">{{ 'customerTestsPage.none' | translate }}</p>
-        } @else {
-          <table class="ct-table">
-            <thead>
-              <tr>
-                <th scope="col">{{ 'customerTestsPage.name' | translate }}</th>
-                <th scope="col">{{ 'customerTestsPage.lastResult' | translate }}</th>
-                <th scope="col">{{ 'customerTestsPage.lastRun' | translate }}</th>
-                <th scope="col"><span class="ct-sr">{{ 'customerTestsPage.actions' | translate }}</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (t of tests(); track t.id) {
-                <tr [attr.data-test]="t.id" [class.ct-inactive]="!t.is_active">
-                  <td>
-                    {{ t.name }}
-                    @if (t.blocking) { <span class="ct-badge">{{ 'customerTestsPage.blocking' | translate }}</span> }
-                    @if (!t.is_active) { <span class="ct-badge">{{ 'customerTestsPage.inactive' | translate }}</span> }
-                    @if (flags(t).live_safe) { <span class="ct-badge" data-live-safe>{{ 'customerTestsPage.liveSafe' | translate }}</span> }
-                    @if (flags(t).flaky_since) { <span class="ct-badge ct-fail" data-flaky>{{ 'customerTestsPage.flaky' | translate }}</span> }
-                    @if (t.description) { <div class="ct-muted">{{ t.description }}</div> }
-                  </td>
-                  <td>
-                    @switch (t.last_passed) {
-                      @case (true) { <span class="ct-pass">{{ 'customerTestsPage.passed' | translate }}</span> }
-                      @case (false) { <span class="ct-fail">{{ 'customerTestsPage.failed' | translate }}</span> }
-                      @default { <span class="ct-muted">{{ 'customerTestsPage.notRun' | translate }}</span> }
-                    }
-                  </td>
-                  <td>{{ t.last_run_at ? (t.last_run_at | localDate) : '' }}</td>
-                  <td class="ct-actions">
-                    <button type="button" (click)="run(t)" [disabled]="busy() || !t.is_active">
-                      {{ 'customerTestsPage.run' | translate }}
-                    </button>
-                    <button type="button" (click)="editing.set(t)">{{ 'customerTestsPage.edit' | translate }}</button>
-                    <button type="button" (click)="remove(t)" [disabled]="busy()">
-                      {{ 'customerTestsPage.delete' | translate }}
-                    </button>
-                  </td>
-                </tr>
-                @if (resultOf(t.id); as r) {
-                  <tr class="ct-result"><td colspan="4">
-                    @for (f of r.failures; track $index) {
-                      <div class="ct-fail" dir="auto">{{ f }}</div>
-                    } @empty {
-                      <div class="ct-pass">{{ 'customerTestsPage.passed' | translate }}</div>
-                    }
-                  </td></tr>
-                }
-              }
-            </tbody>
-          </table>
-        }
       }
-    </section>
+    } @else {
+      <section class="page-stack">
+        <base-page-header [heading]="'customerTestsPage.title' | translate" [lead]="'customerTestsPage.intro' | translate">
+          <base-menu testId="tests-menu" iconOnly icon="las la-ellipsis-h" align="end" [label]="'customerTestsPage.more' | translate">
+            <button type="button" role="menuitem" data-testid="test-from-record" (click)="from.set(null); copying.set(true)">{{ 'customerTestsPage.fromRecord' | translate }}</button>
+          </base-menu>
+          <button type="button" class="btn" data-testid="run-all" [disabled]="busy() || !tests.value()?.length" (click)="runAll()">{{ 'customerTestsPage.runAll' | translate }}</button>
+          <a class="btn-primary" data-testid="new-test" [routerLink]="[]" [queryParams]="{ id: 'new' }"><i class="las la-plus" aria-hidden="true"></i>{{ 'customerTestsPage.new' | translate }}</a>
+        </base-page-header>
+
+        @if (fault(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
+        @if (all(); as ran) {
+          <p class="notice" data-testid="ran-all" [attr.data-tone]="ran.failed ? 'danger' : 'good'" role="status"><i [class]="ran.failed ? 'las la-exclamation-circle' : 'las la-check-circle'" aria-hidden="true"></i>{{ 'customerTestsPage.summary' | translate: { passed: format.number(ran.passed), failed: format.number(ran.failed) } }}</p>
+        }
+        @for (run of results(); track run.run_id) { <xrm-test-result [result]="run" /> }
+
+        <base-data-table testId="customer-tests" sort="name" [columns]="columns()" [rows]="tests.value()" [error]="tests.error()" [label]="'customerTestsPage.title' | translate"
+                         [emptyHeading]="'customerTestsPage.none' | translate" [emptyText]="'customerTestsPage.noneText' | translate" (retry)="again()">
+          <ng-template [baseRowActions]="tests.value()" let-row>
+            @if (row.is_active && !byHand(row)) { <button type="button" class="btn btn-sm" [attr.data-run]="row.id" [disabled]="busy()" (click)="run(row)">{{ 'customerTestsPage.run' | translate }}</button> }
+          </ng-template>
+        </base-data-table>
+      </section>
+    }
+
+    <base-modal testId="from-record" [open]="copying()" [heading]="'customerTestsPage.fromRecordTitle' | translate" [lead]="'customerTestsPage.fromRecordHint' | translate" (closed)="copying.set(false)">
+      <form id="from-record-form" class="field-stack" (submit)="$event.preventDefault(); fromRecord()">
+        <div class="field"><label for="from-record-field">{{ 'customerTestsPage.record' | translate }}</label><xrm-any-record-picker inputId="from-record-field" required [(value)]="from" /></div>
+      </form>
+      @if (copyFault(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
+      <ng-container modalActions>
+        <button type="button" class="btn" (click)="copying.set(false)">{{ 'work.keep' | translate }}</button>
+        <button type="submit" form="from-record-form" class="btn-primary" data-testid="from-record-go" [disabled]="busy() || !from()">{{ 'customerTestsPage.fromRecordCreate' | translate }}</button>
+      </ng-container>
+    </base-modal>
   `,
-  styles: [`
-    :host { display: block; }
-    .ct { display: flex; flex-direction: column; gap: 0.5rem; }
-    .ct h3 { margin-block: 0; font-size: 1rem; }
-    .ct-toolbar { display: flex; gap: 0.5rem; }
-    .ct-table { inline-size: 100%; border-collapse: collapse; font-size: 0.875rem; }
-    .ct-table th, .ct-table td { text-align: start; padding-block: 0.25rem; padding-inline: 0.5rem;
-      border-block-end: 1px solid var(--color-border); vertical-align: top; }
-    .ct-inactive td { color: var(--color-text-secondary); }
-    .ct-badge { margin-inline-start: 0.375rem; font-size: 0.75rem; color: var(--color-text-secondary); }
-    .ct-actions { display: flex; flex-wrap: wrap; gap: 0.25rem; }
-    .ct-result td { background: var(--color-bg-alt); font-size: 0.8125rem; }
-    .ct-pass { color: var(--color-success); }
-    .ct-fail { color: var(--color-danger); }
-    .ct-muted { color: var(--color-text-secondary); font-size: 0.8125rem; }
-    .ct-error { color: var(--color-danger); }
-    .ct-sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-  `],
 })
-export class CustomerTestListComponent implements OnInit {
+export class CustomerTestListComponent {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
+  private readonly router = inject(Router);
+  private readonly destroyed = inject(DestroyRef);
+  protected readonly format = inject(LocalFormat);
+  protected readonly byHand = isByHand;
 
-  readonly tests = signal<CustomerTest[]>([]);
-  readonly results = signal<Record<string, CustomerTestRunResult>>({});
-  readonly summary = signal<CustomerTestRunAll | null>(null);
-  readonly editing = signal<CustomerTest | 'new' | null>(null);
-  readonly error = signal<string | null>(null);
-  readonly busy = signal(false);
+  /** The test that is open, or `new`. */
+  readonly id = input<string>();
+  private readonly turn = signal(0);
+  protected readonly tests = answerTo(() => (this.id() ? null : { turn: this.turn() }), () => this.sdk.getAllPages<CustomerTest>(TESTS));
+  /** The open test, as it was read or just kept. */
+  private readonly held = signal<CustomerTest | null>(null);
+  protected readonly one = answerTo(() => { const id = this.id(); return id && id !== 'new' && this.held()?.id !== id ? { id, turn: this.turn() } : null; }, ({ id }) => this.sdk.get<CustomerTest>(`${TESTS}/${id}`));
+  protected readonly test = computed(() => [this.held(), this.one.value()].find(test => test && test.id === this.id()) ?? null);
 
-  ngOnInit(): void {
-    this.load();
-  }
+  protected readonly fault = signal<string | null>(null);
+  protected readonly busy = signal(false);
+  protected readonly all = signal<CustomerTestRunAll | null>(null);
+  /** The runs to tell about: the one that was asked for, or those of a run of all that failed. */
+  protected readonly results = signal<readonly CustomerTestRunResult[]>([]);
+  protected readonly copying = signal(false);
+  protected readonly from = signal<RecordRef | null>(null);
+  protected readonly copyFault = signal<string | null>(null);
 
-  load(): void {
-    this.sdk.getAllPages<CustomerTest>('/api/v1/admin/customer-tests').subscribe({
-      next: tests => this.tests.set(tests),
-      error: (e: ApiError) => this.error.set(e.message),
+  protected readonly columns = computed<DataColumn<CustomerTest>[]>(() => [
+    { key: 'name', label: this.say('name'), note: test => test.description, link: test => `/xrm/admin/customer-tests?id=${test.id}` },
+    { key: 'runs', label: this.say('runs'), value: test => this.runs(test) },
+    {
+      key: 'state', label: this.say('lastResult'), kind: 'status',
+      value: test => (!test.is_active ? this.say('off') : test.flaky_since ? this.say('flaky') : test.last_run_at ? (test.last_passed ? 'passed' : 'failed') : this.say('notRun')),
+      tone: test => (!test.is_active || !test.last_run_at ? 'neutral' : test.flaky_since ? 'warning' : test.last_passed ? 'good' : 'danger'),
+    },
+    { key: 'last_run_at', label: this.say('lastRun'), kind: 'ago', wideOnly: true },
+  ]);
+
+  protected again(): void { this.turn.update(turn => turn + 1); }
+
+  protected run(test: CustomerTest): void {
+    this.start();
+    this.sdk.post<CustomerTestRunResult>(`${TESTS}/${test.id}/run`, { body: null }).pipe(takeUntilDestroyed(this.destroyed)).subscribe({
+      next: result => this.ended([result]),
+      error: (e: ApiError) => this.fail(e),
     });
   }
 
-  resultOf(id: string): CustomerTestRunResult | undefined {
-    return this.results()[id];
+  protected runAll(): void {
+    this.start();
+    this.sdk.post<CustomerTestRunAll>(`${TESTS}/run-all`, { body: null }).pipe(takeUntilDestroyed(this.destroyed)).subscribe({
+      next: all => { this.all.set(all); this.ended(all.results.filter(({ passed }) => !passed)); },
+      error: (e: ApiError) => this.fail(e),
+    });
   }
 
-  onSaved(): void {
-    this.editing.set(null);
-    this.load();
-  }
-
-  run(test: CustomerTest): void {
+  /** T7-T4: a test that makes this record again and checks that every field keeps its value. */
+  protected fromRecord(): void {
+    const from = this.from();
+    if (!from || this.busy()) return;
     this.busy.set(true);
-    this.error.set(null);
-    this.sdk.post<CustomerTestRunResult>(`/api/v1/admin/customer-tests/${test.id}/run`, { body: null }).subscribe({
-      next: result => {
-        this.busy.set(false);
-        this.results.update(all => ({ ...all, [test.id]: result }));
-        this.load();
-      },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+    this.copyFault.set(null);
+    this.sdk.post<CustomerTest>(`${TESTS}/from-record`, { body: { entity: from.entity, record_id: from.id } }).pipe(takeUntilDestroyed(this.destroyed)).subscribe({
+      next: test => { this.busy.set(false); this.copying.set(false); this.show(test, false); },
+      error: (e: ApiError) => { this.busy.set(false); this.copyFault.set(this.lang.errorText(e)); },
     });
   }
 
-  runAll(): void {
+  protected saved(test: CustomerTest): void { this.show(test, true); }
+  protected leave(): void { void this.router.navigate([], { queryParams: {} }); }
+
+  private show(test: CustomerTest, replaceUrl: boolean): void {
+    this.held.set(test);
+    if (this.id() !== test.id) void this.router.navigate([], { queryParams: { id: test.id }, replaceUrl });
+  }
+
+  private start(): void {
     this.busy.set(true);
-    this.error.set(null);
-    this.sdk.post<CustomerTestRunAll>('/api/v1/admin/customer-tests/run-all', { body: null }).subscribe({
-      next: all => {
-        this.busy.set(false);
-        this.summary.set(all);
-        this.results.set(Object.fromEntries(all.results.map(r => [r.test_id, r])));
-        this.load();
-      },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
-    });
+    this.fault.set(null);
+    this.all.set(null);
+    this.results.set([]);
   }
 
-  remove(test: CustomerTest): void {
-    this.busy.set(true);
-    this.sdk.delete(`/api/v1/admin/customer-tests/${test.id}`).subscribe({
-      next: () => { this.busy.set(false); this.load(); },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
-    });
+  private ended(results: readonly CustomerTestRunResult[]): void {
+    this.busy.set(false);
+    this.results.set(results);
+    this.again();
   }
 
-  /** T7-T3: the nightly and flaky flags, before the generated type has them. */
-  flags(t: CustomerTest): { live_safe?: boolean; flaky_since?: string | null } {
-    return t as CustomerTest & { live_safe?: boolean; flaky_since?: string | null };
+  private fail(e: ApiError): void {
+    this.busy.set(false);
+    this.fault.set(this.lang.errorText(e));
   }
 
-  /** T7-T4: a test drafted from one record, opened in the editor. */
-  fromRecord(entity: string, recordId: string): void {
-    if (!entity.trim() || !recordId.trim()) return;
-    this.busy.set(true);
-    this.error.set(null);
-    this.sdk.post<CustomerTest>(
-      '/api/v1/admin/customer-tests/from-record',
-      { body: {
-      entity: entity.trim(), record_id: recordId.trim(),
-    } },
-    ).subscribe({
-      next: test => { this.busy.set(false); this.load(); this.editing.set(test); },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
-    });
+  /** When it is checked: by people, before publishing, every night, or only when somebody runs it. */
+  private runs(test: CustomerTest): string {
+    if (isByHand(test)) return this.say('when.byHand');
+    const when = [...(test.blocking ? [this.say('when.publish')] : []), ...(test.live_safe ? [this.say('when.night')] : [])];
+    return when.length ? this.format.list(when) : this.say('when.asked');
   }
+
+  private say(key: string, args?: Record<string, string>): string { return this.lang.translate(`customerTestsPage.${key}`, args); }
 }

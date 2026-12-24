@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { ApiComponents, ApiError, SdkService, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { ApiComponents, ApiError, DayPipe, LangService, SdkService, TranslatePipe } from '@attome/base';
 import { EntityService } from '@attome/xrm/core/entity';
 import { catchError, forkJoin, map, of } from 'rxjs';
 
@@ -65,15 +65,15 @@ export function place(seg: TimelineSegment, start: number, end: number): Placed 
   selector: 'xrm-billing-subscription-timeline',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, LocalDatePipe],
+  imports: [DayPipe, TranslatePipe],
   template: `
     <section class="st" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" aria-labelledby="st-title" data-testid="st">
       <h3 id="st-title">{{ 'billingSubscriptionTimeline.title' | translate }}</h3>
-      @if (error(); as message) { <p class="st-error" role="alert">{{ message }}</p> }
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
       @if (rows().length) {
         <div class="st-axis" data-testid="st-axis">
-          <span class="st-axis-start" data-testid="st-axis-start">{{ bounds().start | localDate: { dateStyle: 'medium', timeZone: 'UTC' } }}</span>
-          <span class="st-axis-end">{{ bounds().end | localDate: { dateStyle: 'medium', timeZone: 'UTC' } }}</span>
+          <span class="st-axis-start" data-testid="st-axis-start">{{ bounds().start | day }}</span>
+          <span class="st-axis-end">{{ bounds().end | day }}</span>
         </div>
         @for (r of rows(); track r.lineId) {
           <div class="st-row" data-testid="st-row">
@@ -82,7 +82,7 @@ export function place(seg: TimelineSegment, start: number, end: number): Placed 
               @for (s of r.segments; track s.from) {
                 <span class="st-seg" [attr.data-kind]="s.kind"
                   [style.--st-start]="place(s).start + '%'" [style.--st-width]="place(s).width + '%'"
-                  [attr.title]="(s.from | localDate: { dateStyle: 'medium', timeZone: 'UTC' })">
+                  [attr.title]="(s.from | day)">
                   @if (s.quantity !== null) { <span dir="ltr">{{ s.quantity }}</span> }
                 </span>
               }
@@ -99,16 +99,16 @@ export function place(seg: TimelineSegment, start: number, end: number): Placed 
           </div>
         }
       } @else if (loaded()) {
-        <p class="st-muted">{{ 'billingSubscriptionTimeline.empty' | translate }}</p>
+        <p class="muted">{{ 'billingSubscriptionTimeline.empty' | translate }}</p>
       }
     </section>
   `,
   styles: [`
-    .st { display: flex; flex-direction: column; gap: var(--space-2, 8px); }
+    .st { display: flex; flex-direction: column; gap: 8px; }
     .st-axis { display: flex; justify-content: space-between; margin-inline-start: 10rem; color: var(--color-text-secondary); }
-    .st-row { display: grid; grid-template-columns: 10rem 1fr 12rem; align-items: center; gap: var(--space-2, 8px); }
-    .st-track { position: relative; block-size: 1.5rem; background: var(--color-surface-muted, transparent); border: 1px solid var(--color-border); }
-    .st-seg { position: absolute; inset-block: 0; inset-inline-start: var(--st-start); inline-size: var(--st-width); background: var(--color-primary-soft, var(--color-border)); border-inline-end: 1px solid var(--color-border); overflow: hidden; font-size: 0.75rem; padding-inline-start: var(--space-1, 4px); }
+    .st-row { display: grid; grid-template-columns: 10rem 1fr 12rem; align-items: center; gap: 8px; }
+    .st-track { position: relative; block-size: 1.5rem; background: var(--color-surface-muted); border: 1px solid var(--color-border); }
+    .st-seg { position: absolute; inset-block: 0; inset-inline-start: var(--st-start); inline-size: var(--st-width); background: var(--color-accent-soft); border-inline-end: 1px solid var(--color-border); overflow: hidden; font-size: var(--text-note); padding-inline-start: 4px; }
     .st-now { position: absolute; inset-block: 0; inset-inline-start: var(--st-start); inline-size: 2px; background: var(--color-danger); }
     .st-asof, .st-muted { color: var(--color-text-secondary); }
     .st-error { color: var(--color-danger); margin: 0; }

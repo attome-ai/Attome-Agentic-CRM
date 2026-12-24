@@ -105,10 +105,20 @@ export function fromHijri(hijri: HijriParts): string | null {
   return new Date((days + day - 1) * DAY_MS).toISOString().slice(0, 10);
 }
 
+/** What of a Hijri date is written; `era` is the "AH" after the year. */
+export interface HijriShown { readonly day?: boolean; readonly month?: boolean; readonly year?: boolean; readonly era?: boolean }
+
 /** `1 Ramadan 1447 AH` / `١ رمضان ١٤٤٧ هـ`, with `arab` digits when asked. */
-export function formatHijri(hijri: HijriParts, lang: string, digits: 'latn' | 'arab' | null): string {
+export function formatHijri(
+  hijri: HijriParts, lang: string, digits: 'latn' | 'arab' | null, shown: HijriShown = { day: true, month: true, year: true, era: true },
+): string {
   const arabic = lang === 'ar';
-  const text = `${hijri.day} ${hijriMonthName(hijri.month, lang)} ${hijri.year} ${arabic ? 'هـ' : 'AH'}`;
+  const text = [
+    ...(shown.day ? [hijri.day] : []),
+    ...(shown.month ? [hijriMonthName(hijri.month, lang)] : []),
+    ...(shown.year ? [hijri.year] : []),
+    ...(shown.year && shown.era ? [arabic ? 'هـ' : 'AH'] : []),
+  ].join(' ');
   const useArab = digits === 'arab' || (digits === null && arabic);
   return useArab ? text.replace(/[0-9]/g, d => String.fromCharCode(0x0660 + Number(d))) : text;
 }

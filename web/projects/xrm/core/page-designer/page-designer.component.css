@@ -1,0 +1,14 @@
+:host { display: block; flex: 1; min-block-size: 0; }
+h2 { margin: 0; font-size: var(--text-section); }
+.pd-note { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; }
+.pd-note p { margin: 0; }
+.pd-note xrm-record-picker { min-inline-size: 14rem; }
+/* The parts stand as they do on the page itself. */
+.pd-stack { gap: 1rem; }
+.pd-side { grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); align-items: start; gap: 1rem; }
+.pd-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.pd-only { display: flex; align-items: center; gap: .375rem; margin: 0 0 .25rem; color: var(--color-text-secondary); font-size: var(--text-note); }
+/* A part that has nothing to show yet. */
+.pd-lacks { display: grid; justify-items: center; gap: .25rem; padding: 1.5rem 1rem; border: 1px dashed var(--color-border); border-radius: var(--radius-card); background: var(--color-bg-alt); text-align: center; overflow-wrap: anywhere; }
+.pd-lacks > i { color: var(--color-text-secondary); font-size: 1.5rem; }
+.pd-links { display: grid; justify-items: start; gap: .25rem; }

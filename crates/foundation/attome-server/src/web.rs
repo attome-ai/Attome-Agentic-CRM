@@ -4,8 +4,9 @@
 //! [`serve_web`] answers a `GET`/`HEAD` for any path outside the API
 //! (`/api`, a portal's `/{keyword}/api`, `/health`, `/metrics`) from the
 //! built web app's directory: the file when it exists, otherwise
-//! `index.html` for a path without an extension (the app's own routes), and
-//! the API's ordinary handling for everything else. It reads only files
+//! `index.html` for a path that names no static file (the app's own routes,
+//! a link's dotted token included), and the API's ordinary handling for
+//! everything else. It reads only files
 //! under the root: a path segment that is empty, `.` or `..`, or holds a
 //! `\` or `:`, is never joined.
 //!
@@ -57,6 +58,52 @@ fn file_for(root: &Path, path: &str) -> Option<PathBuf> {
         file.push(segment);
     }
     Some(file)
+}
+
+/// Whether `path` names a static file, by the endings a web page asks for. A
+/// missing one is a 404; any other path belongs to the app. The dot in an
+/// emailed link's token (`/pay/<id>.<secret>`) is not a file ending.
+fn names_static_file(path: &str) -> bool {
+    let last = path.rsplit('/').next().unwrap_or_default();
+    let Some((_, ending)) = last.rsplit_once('.') else {
+        return false;
+    };
+    matches!(
+        ending.to_ascii_lowercase().as_str(),
+        "html"
+            | "js"
+            | "mjs"
+            | "css"
+            | "json"
+            | "map"
+            | "webmanifest"
+            | "wasm"
+            | "xml"
+            | "txt"
+            | "svg"
+            | "png"
+            | "jpg"
+            | "jpeg"
+            | "gif"
+            | "webp"
+            | "avif"
+            | "ico"
+            | "mp4"
+            | "webm"
+            | "woff"
+            | "woff2"
+            | "ttf"
+            | "otf"
+            | "pdf"
+            | "csv"
+            | "zip"
+            | "br"
+            | "gz"
+            | "php"
+            | "asp"
+            | "aspx"
+            | "env"
+    )
 }
 
 /// The content type for a file name.
@@ -261,13 +308,9 @@ pub async fn serve_web(State(root): State<WebRoot>, mut request: Request, next: 
     if is_file && let Some(response) = file_response(&file, &method, brotli).await {
         return response;
     }
-    // An app route (no extension) gets the app; a missing asset falls
-    // through to the API's 404.
-    let has_extension = path
-        .rsplit('/')
-        .next()
-        .is_some_and(|last| last.contains('.'));
-    if !has_extension
+    // An app route gets the app; a missing static file falls through to the
+    // API's 404.
+    if !names_static_file(&path)
         && let Some(response) = file_response(&root.0.join("index.html"), &method, brotli).await
     {
         return response;
@@ -416,6 +459,24 @@ mod tests {
         assert_eq!(file_for(root, "/C:/x"), None);
     }
 
+    // regression: see `the_app_is_served_and_its_routes_fall_back_to_index`.
+    #[test]
+    fn only_a_known_ending_names_a_static_file() {
+        for path in ["/main-ABC.js", "/a/Logo.PNG", "/robots.txt", "/x/y.woff2"] {
+            assert!(names_static_file(path), "{path}");
+        }
+        for path in [
+            "/",
+            "/xrm/dashboard",
+            "/pay/0192.a1b2c3",
+            "/quote/id.secret-with_dash",
+            "/guide/v1.2",
+            "/a.js/page",
+        ] {
+            assert!(!names_static_file(path), "{path}");
+        }
+    }
+
     #[test]
     fn content_types_follow_the_extension() {
         assert_eq!(
@@ -467,6 +528,20 @@ mod tests {
         assert_eq!(get_body("/model/forms/1").await.1, "<html>app</html>");
         assert_eq!(get_body("/api/v1/ping").await.1, "pong");
         assert_eq!(get_body("/missing.js").await.0, StatusCode::NOT_FOUND);
+        // regression: an emailed payment or quote link opened as plain JSON,
+        // because the dot in its token read as a file ending.
+        for link in [
+            "/pay/01a29e8a-0f54-7c1c-9f0e-3f4d5a6b7c8d.Zk3vQ1tqk0d8m2n4p6r8s0u2w4y6A8C0E2G4I6K8M0O",
+            "/quote/01a29e8a-0f54-7c1c-9f0e-3f4d5a6b7c8d.Zk3vQ1tqk0d8m2n4p6r8s0u2w4y6A8C0E2G4I6K8M0O",
+            "/book/manage/01a29e8a-0f54-7c1c-9f0e-3f4d5a6b7c8d.Zk3vQ1tq",
+            "/guide/release-2.1",
+        ] {
+            assert_eq!(
+                get_body(link).await,
+                (StatusCode::OK, "<html>app</html>".into()),
+                "{link}"
+            );
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

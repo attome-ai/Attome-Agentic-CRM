@@ -1,15 +1,15 @@
 import { TestBed } from '@angular/core/testing';
-import { Component, input, signal } from '@angular/core';
-import { Router } from '@angular/router';
+import { Component, input } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
-import { ATTOME_CONFIG, LangService, SdkService } from '@attome/base';
+import { ATTOME_CONFIG, SdkService } from '@attome/base';
 import { AccessService } from '@attome/xrm/core/access/data';
 import { EntityService, XrmBaseFormComponent, RecordTabPanelsComponent } from '@attome/xrm/core/entity';
 import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import type { EntitySchema } from '@attome/xrm';
+import { pageProviders } from '../../../testing/page-providers';
 import { CERTIFY_PRIVILEGE, DashboardMetricDefinitionFormComponent } from './dashboard-metric-definition-form.component';
 
 @Component({ selector: 'xrm-record-tab-panels', standalone: true, template: '' })
@@ -30,21 +30,12 @@ const SCHEMA = {
   ],
 } as unknown as EntitySchema;
 
-const ARABIC: Record<string, string> = {
-  'metricForm.sections.details': 'التفاصيل',
-  'metricForm.sections.builder': 'مصدر الحساب',
-  'metricForm.sections.governance': 'الحوكمة',
-  'metricForm.certified': 'معتمد',
-  'metricForm.notCertified': 'غير معتمد',
-  'metricForm.certify': 'اعتماد',
-};
-
-/** Configures the form with the real services (other parts of the form use
- * them); only the privilege answer is chosen, and in Arabic or English. */
-function setUp(privileged: boolean, arabic: boolean): void {
+/** The form with its real services (other parts of the form use them); only the right to certify is chosen. */
+function setUp(privileged: boolean): void {
   TestBed.configureTestingModule({
     imports: [DashboardMetricDefinitionFormComponent],
     providers: [
+      ...pageProviders({}),
       provideHttpClient(),
       provideHttpClientTesting(),
       { provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } },
@@ -53,18 +44,6 @@ function setUp(privileged: boolean, arabic: boolean): void {
         useValue: {
           getSchema: () => of(SCHEMA),
           get: () => of({ id: 'm1', row_version: 1, data: { name: 'Win rate', certified: false } }),
-        },
-      },
-      {
-        provide: Router,
-        useValue: { navigate: vi.fn(), url: '/', parseUrl: () => ({ queryParamMap: { get: () => null } }) },
-      },
-      {
-        provide: LangService,
-        useValue: {
-          translate: (key: string) => (arabic ? ARABIC[key] ?? key : key),
-          current: signal(arabic ? 'ar' : 'en'),
-          isRtl: () => arabic,
         },
       },
     ],
@@ -86,22 +65,22 @@ function create() {
 }
 
 describe('DashboardMetricDefinitionFormComponent (P9-T14)', () => {
-  it('shows its sections with Arabic titles', () => {
-    setUp(false, true);
+  it('shows its sections', () => {
+    setUp(false);
     const { el } = create();
     const titles = Array.from(el.querySelectorAll('.xf-section-title')).map(h => h.textContent?.trim());
-    expect(titles).toEqual(['التفاصيل', 'مصدر الحساب', 'الحوكمة']);
-    expect(el.querySelector('[data-testid="certification"]')?.textContent).toContain('غير معتمد');
+    expect(titles).toEqual(['metricForm.sections.details', 'metricForm.sections.builder', 'metricForm.sections.governance']);
+    expect(el.querySelector('[data-testid="certification"]')?.textContent).toContain('metricForm.notCertified');
   });
 
   it('hides certification from a caller without the certify privilege', () => {
-    setUp(false, false);
+    setUp(false);
     const { el } = create();
     expect(el.querySelector('[data-testid="certify-button"]')).toBeNull();
   });
 
   it('offers certification to a holder of the certify privilege', () => {
-    setUp(true, false);
+    setUp(true);
     const post = vi.spyOn(TestBed.inject(SdkService), 'post').mockReturnValue(
       of({ metric_id: 'm1', certified: true, certified_at: '2026-10-29T00:00:00Z' }) as never,
     );

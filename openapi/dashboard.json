@@ -9327,7 +9327,9 @@
         "required": [
           "measures",
           "buckets",
-          "truncated"
+          "truncated",
+          "currencies",
+          "mixed_currencies"
         ],
         "properties": {
           "buckets": {
@@ -9335,6 +9337,16 @@
             "items": {
               "$ref": "#/components/schemas/StructuredBucket"
             }
+          },
+          "currencies": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": "The currency of each measure's values, in definition order; `null` for\na value that is no amount, and when the amounts are in several\ncurrencies."
           },
           "group": {
             "oneOf": [
@@ -9351,6 +9363,10 @@
             "items": {
               "$ref": "#/components/schemas/Measure"
             }
+          },
+          "mixed_currencies": {
+            "type": "boolean",
+            "description": "Amounts in several currencies were counted as they stand."
           },
           "other": {
             "oneOf": [
@@ -9521,7 +9537,7 @@
             "items": {
               "type": "object"
             },
-            "description": "One JSON object per record, keyed by column name."
+            "description": "One JSON object per record, keyed by column name. The currency of an\namount stands beside it, as `<name>_currency`."
           },
           "total": {
             "type": "integer",

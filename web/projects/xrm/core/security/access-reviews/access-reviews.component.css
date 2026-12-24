@@ -18,19 +18,19 @@
 
 .reviews th,
 .reviews td {
-  border-bottom: 1px solid var(--attome-border-color, #ddd);
+  border-bottom: 1px solid var(--color-border);
   padding: 0.4rem 0.6rem;
   text-align: start;
-  font-size: 0.85rem;
+  font-size: var(--text-body);
 }
 
 .reviews tr.current {
-  background: var(--attome-surface-selected, transparent);
+  background: transparent;
 }
 
 .cell-mono {
-  font-family: var(--attome-font-mono, monospace);
-  font-size: 0.8rem;
+  font-family: monospace;
+  font-size: var(--text-label);
 }
 
 .actions {

@@ -2,12 +2,15 @@
 
 A business calendar says when work happens: its time zone, working days and hours, holidays and
 exceptions. SLA clocks, due dates and business-time calculations count on it. Calendars are
-metadata, changed through the admin API (`/api/v1/admin/calendars`) or the calendar manager
-(the admin console's Calendars screen), in English or Arabic.
+metadata, changed through the admin API (`/api/v1/admin/calendars`) or on Administration >
+Calendars (`/xrm/admin/calendars`, one calendar at `?id=`), in English or Arabic. The page shows a
+calendar's next days off, its hours and seasons, the people and teams who work to it, and its
+online calendars.
 
 ## What a calendar holds
 
-- **Holidays and exceptions.** A holiday is a day off; an exception changes one date's hours.
+- **Holidays and exceptions.** A holiday is a day off; an exception changes one date's hours. A
+  `PATCH` replaces the whole calendar: send its `country_code` and every weekday's hours again.
 - **Holiday rules.** A rule produces a holiday every year: a fixed Gregorian date, a weekday of a
   month, or a Hijri date (Umm al-Qura). `GET /api/v1/admin/calendars/{id}/holiday-rules/expanded`
   shows the dates a calendar's rules give for a year, in both calendars.
@@ -47,7 +50,8 @@ same day is never overwritten.
 
 A person's business time counts on their own calendar, else their team's, else the organization
 default, with their leave on top. `PUT /api/v1/calendar-assignments/{subject_type}/{subject_id}`
-(`user` or `team`) sets one.
+(`user` or `team`) sets one, and `GET /api/v1/calendar-assignments?calendar_id=` lists who works to
+a calendar.
 
 ## Calculations and agents
 

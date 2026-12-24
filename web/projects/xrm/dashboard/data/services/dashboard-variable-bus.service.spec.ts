@@ -3,7 +3,6 @@ import {
   DashboardVariableBusService,
   MAX_PROPAGATION_HOPS,
   resolveReQueryChain,
-  substituteVariableValues,
   widgetsListeningOn,
   type WidgetCrossFilterBinding,
 } from './dashboard-variable-bus.service';
@@ -158,37 +157,45 @@ describe('DashboardVariableBusService', () => {
   });
 });
 
-describe('variable values + filter substitution (M26 cross-filtering)', () => {
-  it('records the last value emitted for each variable', () => {
+describe('what was chosen', () => {
+  function chosen(): { bus: DashboardVariableBusService; asked: string[][] } {
     const bus = new DashboardVariableBusService();
-    bus.emit('region', 'GCC', 'chart');
-    bus.emit('region', 'EMEA', 'chart');
+    bus.register(binding('chart', ['region'], []));
+    bus.register(binding('table', [], ['region']));
+    const asked: string[][] = [];
+    bus.changes$().subscribe(({ widgetIds }) => asked.push(widgetIds));
+    bus.emit('region', 'gcc', 'chart', { name: 'Region', text: 'Gulf' });
+    return { bus, asked };
+  }
 
-    expect(bus.values().get('region')).toBe('EMEA');
+  it('keeps the last value of each variable', () => {
+    const { bus } = chosen();
+    bus.emit('region', 'emea', 'chart');
+
+    expect(bus.values().get('region')).toBe('emea');
   });
 
-  it("substitutes a @variable filter value with the variable's current value", () => {
-    const bus = new DashboardVariableBusService();
-    bus.emit('region', 'GCC', 'chart');
+  it('says it in words, one line for each variable, and in the order they were made', () => {
+    const { bus } = chosen();
+    bus.emit('stage', 'won', 'chart', { name: 'Stage', text: 'Won' });
+    bus.emit('region', 'emea', 'chart', { name: 'Region', text: 'Europe' });
 
-    const filters = [{ field: 'region', op: 'eq', value: '@region' }];
-    expect(substituteVariableValues(filters, bus.values())).toEqual([
-      { field: 'region', op: 'eq', value: 'GCC' },
-    ]);
+    expect(bus.choices().map(({ name, text }) => `${name}: ${text}`)).toEqual(['Stage: Won', 'Region: Europe']);
   });
 
-  it('leaves a filter unchanged when its value is not a @ placeholder, or the variable is unset', () => {
-    const values = new Map<string, unknown>([['region', 'GCC']]);
-    const filters = [
-      { field: 'region', op: 'eq', value: 'North' },
-      { field: 'country', op: 'eq', value: '@country' },
-      { field: 'region', op: 'eq', value: '@region' },
-    ];
+  it('takes a choice back, and the widgets that followed it ask again', () => {
+    const { bus, asked } = chosen();
+    bus.clear('region');
 
-    expect(substituteVariableValues(filters, values)).toEqual([
-      { field: 'region', op: 'eq', value: 'North' },
-      { field: 'country', op: 'eq', value: '@country' },
-      { field: 'region', op: 'eq', value: 'GCC' },
-    ]);
+    expect(bus.values().has('region')).toBe(false);
+    expect(bus.choices()).toEqual([]);
+    expect(asked).toEqual([['table'], ['table']]);
+  });
+
+  it('asks nobody when there is nothing to take back', () => {
+    const { bus, asked } = chosen();
+    bus.clear('country');
+
+    expect(asked).toHaveLength(1);
   });
 });

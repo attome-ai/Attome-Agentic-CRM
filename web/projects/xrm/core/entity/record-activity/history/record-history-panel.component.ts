@@ -3,7 +3,7 @@ import {
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { LangService, MomentPipe, TranslatePipe } from '@attome/base';
 import {
   RecordHistoryChange, RecordHistoryField, RecordTimelineService,
 } from '../timeline/record-timeline.service';
@@ -58,7 +58,7 @@ export function historyValue(
   selector: 'xrm-record-history-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgTemplateOutlet, TranslatePipe, LocalDatePipe],
+  imports: [MomentPipe, NgTemplateOutlet, TranslatePipe],
   styleUrls: ['./record-history-panel.component.css'],
   templateUrl: './record-history-panel.component.html',
 })

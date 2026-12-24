@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { forkJoin, switchMap, takeWhile, timer } from 'rxjs';
-import { ApiError, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, TranslatePipe, newId } from '@attome/base';
 
 import { ActionSummary, AgentUsage, EvalRun, ModelCommand, ModelIssue, ModelService, ObjectSummary } from '../model.service';
 
@@ -165,20 +165,6 @@ function handoffCommands(draft: AgentDraft): ModelCommand[] {
   return [];
 }
 
-/** A UUIDv7 (time-ordered, as the platform's own ids are) for a new agent. */
-export function newId(now = Date.now()): string {
-  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
-  let ts = now;
-  for (let i = 5; i >= 0; i--) {
-    bytes[i] = ts % 256;
-    ts = Math.floor(ts / 256);
-  }
-  bytes[6] = (bytes[6] & 0x0f) | 0x70;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
 /**
  * The agent designer (roadmap N9-T2, first step): list agents, define one
  * (role, instructions, tools, identity, limits, channels), save it as a
@@ -195,6 +181,7 @@ export function newId(now = Date.now()): string {
   styleUrls:       ['./agent-designer.component.css'],
 })
 export class AgentDesignerComponent implements OnInit {
+  private readonly lang = inject(LangService);
   private readonly model = inject(ModelService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -226,14 +213,14 @@ export class AgentDesignerComponent implements OnInit {
     this.loadAgents();
     this.model.actions().subscribe({
       next: list => this.actions.set(list.items),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
   loadAgents(): void {
     this.model.objects('agent', 1).subscribe({
       next: page => this.agents.set(page.items),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -257,7 +244,7 @@ export class AgentDesignerComponent implements OnInit {
         this.status.set(null);
         this.loadUsage(agent.id);
       },
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -295,7 +282,7 @@ export class AgentDesignerComponent implements OnInit {
         this.status.set('saved');
         this.loadAgents();
       },
-      error: (e: ApiError) => { this.error.set(e.message); this.saving.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.saving.set(false); },
     });
   }
 
@@ -306,7 +293,7 @@ export class AgentDesignerComponent implements OnInit {
     this.error.set(null);
     this.model.publish('agent', id).subscribe({
       next: () => { this.saving.set(false); this.status.set('published'); this.loadAgents(); this.loadUsage(id); },
-      error: (e: ApiError) => { this.error.set(e.message); this.saving.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.saving.set(false); },
     });
   }
 
@@ -346,10 +333,10 @@ export class AgentDesignerComponent implements OnInit {
           next: versions => this.suites.set(versions
             .filter(v => (v.doc as Record<string, unknown> | null)?.['agent'] === agent)
             .map(v => ({ id: v.id, name: v.name }))),
-          error: (e: ApiError) => this.error.set(e.message),
+          error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
         });
       },
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -361,7 +348,7 @@ export class AgentDesignerComponent implements OnInit {
       takeUntilDestroyed(this.destroyRef),
     ).subscribe({
       next: run => this.runs.set({ ...this.runs(), [suite]: run }),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 

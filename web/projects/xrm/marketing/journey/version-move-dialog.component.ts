@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { LangService, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, TranslatePipe } from '@attome/base';
 
 import { JourneyPublishResult, JourneyService, NodeWaiting, VersionMode } from './journey.service';
 
@@ -45,7 +45,7 @@ import { JourneyPublishResult, JourneyService, NodeWaiting, VersionMode } from '
           </tbody>
         </table>
       } @else if (loaded()) {
-        <p>{{ 'journeyEditor.nobodyWaiting' | translate }}</p>
+        <p class="muted">{{ 'journeyEditor.nobodyWaiting' | translate }}</p>
       }
 
       <fieldset class="vm-choice">
@@ -73,13 +73,13 @@ import { JourneyPublishResult, JourneyService, NodeWaiting, VersionMode } from '
     </div>
   `,
   styles: [`
-    .vm-backdrop { position: fixed; inset: 0; background: var(--color-backdrop, rgb(0 0 0 / .3)); z-index: 20; }
+    .vm-backdrop { position: fixed; inset: 0; background: var(--color-overlay); z-index: 20; }
     .vm {
       position: fixed; inset-block-start: 10%; inset-inline: 0; margin-inline: auto; z-index: 21;
       inline-size: min(36rem, calc(100% - 2rem)); padding: 1rem; display: grid; gap: .75rem;
-      background: var(--color-bg, var(--color-surface)); border-radius: .5rem;
+      background: var(--color-bg); border-radius: var(--radius);
     }
-    .vm-table { inline-size: 100%; border-collapse: collapse; font-size: 13px; }
+    .vm-table { inline-size: 100%; border-collapse: collapse; font-size: var(--text-label); }
     .vm-table th, .vm-table td { text-align: start; padding-block: 2px; padding-inline: 6px; }
     .vm-choice { display: grid; gap: .25rem; border: 0; padding: 0; }
     .vm-actions { display: flex; gap: .5rem; justify-content: flex-end; }
@@ -122,7 +122,7 @@ export class VersionMoveDialogComponent {
     this.error.set(null);
     this.journeys.publish(this.journeyId(), this.versionId(), this.mode).subscribe({
       next: result => { this.busy.set(false); this.done()(result); },
-      error: (e: { message?: string }) => { this.busy.set(false); this.error.set(e?.message ?? ''); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 }

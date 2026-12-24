@@ -1,5 +1,5 @@
-<div class="audit-search">
-  <h2>{{ 'auditSearch.title' | translate }}</h2>
+<div class="page-stack audit-search">
+  <base-page-header [heading]="'auditSearch.title' | translate" />
 
   <form class="filters" (ngSubmit)="search()">
     <label>
@@ -43,7 +43,7 @@
   </form>
 
   <section class="saved" [attr.aria-label]="'auditSearch.savedSearches' | translate">
-    <h3>{{ 'auditSearch.savedSearches' | translate }}</h3>
+    <h2>{{ 'auditSearch.savedSearches' | translate }}</h2>
     <form class="saved__new" (ngSubmit)="saveSearch()">
       <input
         type="text"
@@ -56,7 +56,7 @@
       <button type="submit" [disabled]="!saveName().trim()">{{ 'auditSearch.save' | translate }}</button>
     </form>
     @if (saved().length === 0) {
-      <p class="saved__empty">{{ 'auditSearch.noSaved' | translate }}</p>
+      <p class="muted">{{ 'auditSearch.noSaved' | translate }}</p>
     } @else {
       <ul class="saved__list">
         @for (s of saved(); track s.name) {
@@ -93,7 +93,7 @@
   </div>
 
   @if (loading()) {
-    <p>{{ 'auditSearch.loading' | translate }}</p>
+    <base-message kind="loading" />
   } @else if (error(); as key) {
     <p class="error">{{ key | translate }}</p>
   } @else {
@@ -111,7 +111,7 @@
       <tbody>
         @for (row of rows(); track row.id) {
           <tr>
-            <td>{{ row.created_at | localDate: { dateStyle: 'medium', timeStyle: 'short' } }}</td>
+            <td>{{ row.created_at | moment }}</td>
             <td>{{ row.entity_name }}</td>
             <td>{{ row.record_id }}</td>
             <td>{{ operationKey(row.operation) | translate }}</td>

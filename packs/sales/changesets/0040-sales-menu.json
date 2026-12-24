@@ -1,0 +1,387 @@
+{
+  "author": "packs",
+  "checksum": "sha256:99dc5c62686a7bc33d56e92dacf533bfb8b468adef0fdcb609274f6d0bc15b03",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: quotes, orders and products are in Sales, with groups for planning, outreach, and prices and offers.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-32e8-78e4-9182-c27faa17f04c",
+  "layer": "product",
+  "name": "sales-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 100,
+          "entity": null,
+          "icon": "las la-handshake",
+          "is_container": false,
+          "is_customized": false,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Sales"
+          ],
+          "privileges": [],
+          "route": null
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Sales"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 50,
+          "entity": null,
+          "icon": "las la-file-invoice-dollar",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Sales",
+            "Quotes"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/quote/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Sales/Quotes"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 60,
+          "entity": null,
+          "icon": "las la-shopping-cart",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Sales",
+            "Orders"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/order/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "path": "Sales/Orders"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 80,
+          "entity": null,
+          "icon": "las la-box",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Sales",
+            "Products"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/product/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "path": "Sales/Products"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 10,
+          "entity": null,
+          "icon": "las la-clipboard-check",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Sales",
+            "Planning",
+            "Account plans"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/account_plan/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 5,
+      "target": {
+        "path": "Sales/Planning/Account plans"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 20,
+          "entity": null,
+          "icon": "las la-map-marked-alt",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Sales",
+            "Planning",
+            "Territories"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/territory/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 6,
+      "target": {
+        "path": "Sales/Planning/Territories"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 30,
+          "entity": null,
+          "icon": "las la-chart-bar",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Sales",
+            "Planning",
+            "Quotas"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/sales_quota/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 7,
+      "target": {
+        "path": "Sales/Planning/Quotas"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 40,
+          "entity": null,
+          "icon": "las la-trophy",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Sales",
+            "Planning",
+            "Competitors"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/competitor/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 8,
+      "target": {
+        "path": "Sales/Planning/Competitors"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 20,
+          "entity": null,
+          "icon": "las la-phone",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Sales",
+            "Outreach",
+            "Call lists"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/call_list/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 9,
+      "target": {
+        "path": "Sales/Outreach/Call lists"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 30,
+          "entity": null,
+          "icon": "las la-calendar-check",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Sales",
+            "Outreach",
+            "Booking pages"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/booking_page/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 10,
+      "target": {
+        "path": "Sales/Outreach/Booking pages"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 10,
+          "entity": null,
+          "icon": "las la-tags",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Sales",
+            "Prices and offers",
+            "Price lists"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/price_list/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 11,
+      "target": {
+        "path": "Sales/Prices and offers/Price lists"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 20,
+          "entity": null,
+          "icon": "las la-percent",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Sales",
+            "Prices and offers",
+            "Promotions"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/promotion/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 12,
+      "target": {
+        "path": "Sales/Prices and offers/Promotions"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 30,
+          "entity": null,
+          "icon": "las la-ticket-alt",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Sales",
+            "Prices and offers",
+            "Coupons"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/coupon/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 13,
+      "target": {
+        "path": "Sales/Prices and offers/Coupons"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 14,
+      "target": {
+        "path": "Sales/Price Lists"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 15,
+      "target": {
+        "path": "Sales/Territories"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "sales",
+  "seq": 40,
+  "title": "Pack: its pages in the new menu"
+}

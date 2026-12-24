@@ -1,12 +1,11 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService } from '@attome/base';
+import { Router } from '@angular/router';
 import { EntityService } from '@attome/xrm/core/entity';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ConfiguratorComponent, CpqProblem, listTotal } from './configurator.component';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
+import { pageProviders } from '../../../testing/page-providers';
 
 const BUNDLE = 'b0';
 const LAPTOPS = 'g1';
@@ -16,8 +15,14 @@ function record(id: string, data: Record<string, unknown>) {
   return { id, entity_id: '', created_at: '', updated_at: '', row_version: 1, data };
 }
 
-function mount(problems: CpqProblem[] = []) {
+function mount(problems: CpqProblem[] = [], bundle: string | null = BUNDLE) {
   const list = vi.fn((entity: string, params: { filters?: { value?: string }[] }) => {
+    if (entity === 'price_list') {
+      return of({ data: [record('pl', { name: 'Retail', currency: 'SAR' })], meta: { total: 1, limit: 200, offset: 0 } });
+    }
+    if (entity === 'product_option_group' && !params.filters) {
+      return of({ data: [{ ...record(LAPTOPS, { bundle_product_ref: BUNDLE }), lookups: { bundle_product_ref: { name: 'Office kit' } } }], meta: { total: 1, limit: 500, offset: 0 } });
+    }
     if (entity === 'product_option_group') {
       return of({
         data: [
@@ -42,24 +47,13 @@ function mount(problems: CpqProblem[] = []) {
     ],
   }));
   const post = vi.fn(() => of({ valid: problems.length === 0, problems }));
+  const getSchema = vi.fn(() => of({ fields: [], allowed_actions: ['create'] }));
   TestBed.configureTestingModule({
     imports: [ConfiguratorComponent],
-    providers: [
-      { provide: SdkService, useValue: sdkFromApi({ get, post }) },
-      { provide: EntityService, useValue: { list } },
-      {
-        provide: LangService,
-        useValue: {
-          translate: (key: string, params?: Record<string, unknown>) =>
-            params ? `${key}:${JSON.stringify(params)}` : key,
-          current: signal('en'),
-          intlLocale: signal('en'),
-        },
-      },
-    ],
+    providers: [...pageProviders({ get, post }), { provide: EntityService, useValue: { list, getSchema } }],
   });
   const fixture = TestBed.createComponent(ConfiguratorComponent);
-  fixture.componentRef.setInput('bundleId', BUNDLE);
+  fixture.componentRef.setInput('bundleId', bundle);
   fixture.componentRef.setInput('priceListId', 'pl');
   fixture.detectChanges();
   return { fixture, post };
@@ -105,5 +99,17 @@ describe('ConfiguratorComponent (F1-T3)', () => {
     ];
     expect(listTotal(5, options, new Set(['a', 'b']))).toBe(15);
     expect(listTotal(null, options, new Set())).toBe(0);
+  });
+
+  // regression: opened from its own address the page showed only "List price".
+  it('asks for a bundle first, and puts the choice in the address', () => {
+    const { fixture } = mount([], null);
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-testid="cfg-choose"]')).not.toBeNull();
+    expect(el.querySelector('[data-total]')).toBeNull();
+    expect(fixture.componentInstance.bundles()).toEqual([{ value: BUNDLE, label: 'Office kit' }]);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    fixture.componentInstance.pick({ bundleId: BUNDLE });
+    expect(navigate).toHaveBeenCalledWith([], { queryParams: { bundleId: BUNDLE }, queryParamsHandling: 'merge' });
   });
 });

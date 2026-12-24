@@ -79,7 +79,7 @@ pub struct EntityFacts {
 /// One entity's items from what was read. Pure.
 pub fn items_for(entity: &str, facts: &EntityFacts) -> Vec<ChecklistItem> {
     let page = |id: Option<Uuid>| match id {
-        Some(id) => format!("/xrm/admin/entities/{id}"),
+        Some(id) => format!("/xrm/admin/entity?id={id}"),
         None => "/xrm/admin/entities".to_owned(),
     };
     let item = |area, done, required, detail: String, fix: String| ChecklistItem {
@@ -112,14 +112,14 @@ pub fn items_for(entity: &str, facts: &EntityFacts) -> Vec<ChecklistItem> {
             facts.rules > 0,
             false,
             format!("{} active rule(s)", facts.rules),
-            "/xrm/admin/business-rules".to_owned(),
+            "/xrm/admin/rules".to_owned(),
         ),
         item(
             "access",
             facts.roles_reading > 0,
             true,
             format!("{} role(s) may read it", facts.roles_reading),
-            "/xrm/admin/roles".to_owned(),
+            attome_core::links::records("role"),
         ),
         item(
             "tests",

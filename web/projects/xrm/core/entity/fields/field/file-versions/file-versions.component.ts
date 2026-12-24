@@ -2,10 +2,12 @@ import {
   ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject, input, output, signal, viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ApiError, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { ApiError, BytesPipe, LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { MenuComponent, MessageComponent } from '@attome/base/ui';
 import { DialogService } from '@attome/base/dialog';
+import { RecordNameComponent } from '@attome/xrm/core/shipped-names';
 
-import { FileUploadService, FileVersion, RestoreVersionResponse } from '@attome/xrm/core/entity/shared';
+import { FileUploadService, FileVersion, RestoreVersionResponse, fileNameOf } from '@attome/xrm/core/entity/shared';
 import { RecordChangeNotifier } from '../../services/record-change-notifier.service';
 
 let nextPanelId = 0;
@@ -30,8 +32,8 @@ let nextPanelId = 0;
   selector: 'xrm-file-versions',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, TranslatePipe],
-  styleUrls: ['./file-versions.component.css'],
+  imports: [BytesPipe, MenuComponent, MessageComponent, MomentPipe, RecordNameComponent, TranslatePipe],
+  styleUrl: './file-versions.component.css',
   templateUrl: './file-versions.component.html',
 })
 export class FileVersionsComponent {
@@ -49,6 +51,7 @@ export class FileVersionsComponent {
 
   private readonly trigger = viewChild<ElementRef<HTMLButtonElement>>('trigger');
 
+  protected readonly nameOf = fileNameOf;
   readonly panelId  = `xrm-file-versions-${++nextPanelId}`;
   readonly open     = signal(false);
   readonly loading  = signal(false);
@@ -69,10 +72,6 @@ export class FileVersionsComponent {
     this.trigger()?.nativeElement.focus();
   }
 
-  onPanelKeydown(event: KeyboardEvent): void {
-    if (event.key === 'Escape') { event.stopPropagation(); this.close(); }
-  }
-
   load(): void {
     this.loading.set(true);
     this.error.set(null);
@@ -80,20 +79,8 @@ export class FileVersionsComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: page => { this.versions.set(page.items); this.loading.set(false); },
-        error: (e: ApiError) => { this.loading.set(false); this.error.set(e.message); },
+        error: (e: ApiError) => { this.loading.set(false); this.error.set(this.lang.errorText(e)); },
       });
-  }
-
-  /** `{session_id}-{filename}` → `filename` (files.rs::final_key). */
-  fileName(version: FileVersion): string {
-    const last = version.object_key.split('/').pop() ?? version.object_key;
-    return last.length > 37 ? last.slice(37) : last;
-  }
-
-  formatSize(bytes: number | null | undefined): string {
-    if (bytes === null || bytes === undefined) return '';
-    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   }
 
   download(version: FileVersion): void {
@@ -106,7 +93,7 @@ export class FileVersionsComponent {
           this.busyVersion.set(null);
           window.open(res.download_url, '_blank', 'noopener');
         },
-        error: (e: ApiError) => { this.busyVersion.set(null); this.error.set(e.message); },
+        error: (e: ApiError) => { this.busyVersion.set(null); this.error.set(this.lang.errorText(e)); },
       });
   }
 
@@ -128,7 +115,7 @@ export class FileVersionsComponent {
           this.notifier.notify({ entityName, recordId, fields: [fieldName] });
           this.load();
         },
-        error: (e: ApiError) => { this.busyVersion.set(null); this.error.set(e.message); },
+        error: (e: ApiError) => { this.busyVersion.set(null); this.error.set(this.lang.errorText(e)); },
       });
   }
 
@@ -153,7 +140,7 @@ export class FileVersionsComponent {
           this.status.set(this.lang.translate('fileVersions.purged', { version: version.version_no }));
           this.versions.update(list => list.filter(v => v.version_no !== version.version_no));
         },
-        error: (e: ApiError) => { this.busyVersion.set(null); this.error.set(e.message); },
+        error: (e: ApiError) => { this.busyVersion.set(null); this.error.set(this.lang.errorText(e)); },
       });
   }
 }

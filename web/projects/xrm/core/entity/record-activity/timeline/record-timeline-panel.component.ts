@@ -5,7 +5,8 @@ import { DOCUMENT } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Observable } from 'rxjs';
-import { LiveChannel, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { DayPipe, LiveChannel, MomentPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import {
   InlineActivity, RecordTimelineService, TIMELINE_KINDS, TimelineEntry, TimelineEntryKind, TimelineSummary,
   isPinned,
@@ -91,7 +92,7 @@ export type InlineForm = 'note' | 'call' | 'task' | null;
   selector: 'xrm-record-timeline-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TranslatePipe, LocalDatePipe],
+  imports: [DayPipe, FormsModule, MessageComponent, MomentPipe, TranslatePipe],
   styleUrls: ['./record-timeline-panel.component.css'],
   templateUrl: './record-timeline-panel.component.html',
 })

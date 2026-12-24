@@ -416,14 +416,14 @@ pub struct ShippingQuery {
     pub country: String,
     /// The delivery city, for city-specific rates.
     pub city: Option<String>,
-    /// The order's total, a decimal (for free-over rates).
+    /// The products' total without VAT, a decimal.
     pub total: Option<String>,
 }
 
 /// Shipping options
 ///
-/// F8-T7: the ways to ship an order of `total` to the address, cheapest first; cash on delivery adds each
-/// option's `cod_fee`.
+/// F8-T7: the ways to ship an order of `total` to the address, cheapest first, each with the delivery, the
+/// VAT and the total the order then comes to, paid online or in cash on delivery (which adds `cod_fee`).
 #[utoipa::path(
     get,
     path = "/{keyword}/api/v1/shop/shipping",

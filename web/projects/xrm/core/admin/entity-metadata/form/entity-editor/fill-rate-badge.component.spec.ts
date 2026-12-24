@@ -1,32 +1,23 @@
 import { TestBed } from '@angular/core/testing';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { LangService } from '@attome/base';
+import { describe, expect, it } from 'vitest';
+import { pageProviders } from '../../../../../testing/page-providers';
 import { FillRateBadgeComponent } from './fill-rate-badge.component';
 
 describe('FillRateBadgeComponent (L6-T7)', () => {
-  beforeEach(() => {
-    TestBed.resetTestingModule();
-    TestBed.configureTestingModule({
-      imports: [FillRateBadgeComponent],
-      providers: [{ provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } }],
-    });
-  });
-
-  function render(rate: number | null | undefined) {
+  function badge(rate: number | null) {
+    TestBed.configureTestingModule({ imports: [FillRateBadgeComponent], providers: pageProviders({}) });
     const fixture = TestBed.createComponent(FillRateBadgeComponent);
     fixture.componentRef.setInput('rate', rate);
     fixture.detectChanges();
-    return fixture.nativeElement as HTMLElement;
+    return (fixture.nativeElement as HTMLElement).querySelector('[data-fill-rate]');
   }
 
-  it('shows nothing for an unprofiled field', () => {
-    expect(render(undefined).querySelector('[data-fill-rate]')).toBeNull();
-  });
-
-  it('bands the rate', () => {
-    expect(render(95).querySelector('[data-fill-rate]')?.classList).toContain('fr-good');
-    expect(render(60).querySelector('[data-fill-rate]')?.classList).toContain('fr-fair');
-    expect(render(10).querySelector('[data-fill-rate]')?.classList).toContain('fr-poor');
-    expect(render(0).querySelector('[data-fill-rate]')?.classList).toContain('fr-poor');
+  it('says how full a field is, and nothing for a field nobody measured', () => {
+    expect(badge(95)?.textContent).toBe('95%');
+    expect(badge(95)?.getAttribute('data-tone')).toBe('good');
+    TestBed.resetTestingModule();
+    expect(badge(20)?.getAttribute('data-tone')).toBe('danger');
+    TestBed.resetTestingModule();
+    expect(badge(null)).toBeNull();
   });
 });

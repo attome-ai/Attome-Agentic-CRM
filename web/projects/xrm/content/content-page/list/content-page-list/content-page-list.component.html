@@ -1,16 +1,10 @@
-<div class="page-header">
-  <div>
-    <h2>{{ 'pages.contentManagement2' | translate }}</h2>
-    <p class="subtitle">{{ 'pages.customPagesPublishedUnderTheirOwn' | translate }}</p>
-  </div>
-  <div class="btn-row">
-    <a routerLink="/xrm/admin/content/spaces" class="btn-ghost"><i class="las la-layer-group"></i> {{ 'pages.spaces' | translate }}</a>
-    <a routerLink="/xrm/admin/content/templates" class="btn-ghost"><i class="las la-clone"></i> {{ 'pages.templates' | translate }}</a>
+<base-page-header [heading]="'pages.contentManagement2' | translate" [lead]="'pages.customPagesPublishedUnderTheirOwn' | translate">
+  <a routerLink="/xrm/admin/content/spaces" class="btn"><i class="las la-layer-group"></i> {{ 'pages.spaces' | translate }}</a>
+    <a routerLink="/xrm/admin/content/templates" class="btn"><i class="las la-clone"></i> {{ 'pages.templates' | translate }}</a>
     <button type="button" class="btn-primary" (click)="creating.set(true)" [disabled]="!selectedSpaceId()">
       <i class="las la-plus"></i> {{ 'pages.newPage' | translate }}
     </button>
-  </div>
-</div>
+</base-page-header>
 
 @if (spacesError()) { <p class="error-msg">{{ spacesError() }}</p> }
 
@@ -30,7 +24,7 @@
 
   @if (creating()) {
     <div class="create-panel">
-      <h3>{{ 'pages.newPage2' | translate }}</h3>
+      <h2>{{ 'pages.newPage2' | translate }}</h2>
       <div class="form-row-2">
         <div class="field">
           <label for="cpl-title">{{ 'pages.title2' | translate }}</label>
@@ -57,7 +51,7 @@
         <button type="button" class="btn-primary" (click)="create()" [disabled]="creatingBusy()">
           {{ creatingBusy() ? ('pages.creating' | translate) : ('pages.create' | translate) }}
         </button>
-        <button type="button" class="btn-ghost" (click)="creating.set(false)">{{ 'formPages.cancel' | translate }}</button>
+        <button type="button" class="btn" (click)="creating.set(false)">{{ 'formPages.cancel' | translate }}</button>
       </div>
     </div>
   }

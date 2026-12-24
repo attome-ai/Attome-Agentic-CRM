@@ -168,9 +168,9 @@ pub async fn sweep(state: &EngineState) -> Result<u64, AppError> {
                 subject: Some(format!("A {display} you follow was {verb}")),
                 body_html: None,
                 body_text: Some(format!("{display} {} was {verb}.", event.record_id)),
-                route: Some(format!(
-                    "/xrm/entity/{}/{}",
-                    event.entity_logicalname, event.record_id
+                route: Some(attome_core::links::record(
+                    &event.entity_logicalname,
+                    event.record_id,
                 )),
                 variables: std::collections::HashMap::new(),
                 priority: "normal".to_owned(),

@@ -234,6 +234,7 @@ fn link_wrong_secret_is_404() {
             body["amount"].as_str().unwrap().parse::<f64>().unwrap(),
             115.0
         );
+        assert_eq!(body["status"], "open");
         assert_eq!(body["currency"], "SAR");
         assert_eq!(body["locale"], "ar");
         assert!(body["invoice_number"].as_str().is_some());
@@ -334,7 +335,7 @@ fn link_used_once() {
             &system,
             &FakeGateway,
             "secret",
-            "https://crm.example/pay/return",
+            "https://crm.example/pay/token",
         )
         .await
         .unwrap();
@@ -351,7 +352,7 @@ fn link_used_once() {
             &system,
             &FakeGateway,
             "secret",
-            "https://crm.example/pay/return",
+            "https://crm.example/pay/token",
         )
         .await
         .unwrap();
@@ -365,7 +366,7 @@ fn link_used_once() {
                 &system,
                 &FakeGateway,
                 "secret",
-                "https://crm.example/pay/return",
+                "https://crm.example/pay/token",
             )
             .await
             .is_err()
@@ -427,8 +428,25 @@ fn link_used_once() {
                 .unwrap();
         assert_eq!(link_status.as_deref(), Some("used"));
 
-        // Used: the page and checkout are gone.
-        assert_eq!(page(&app, &token).await.0, StatusCode::NOT_FOUND);
+        // regression: whoever came back from paying read that the link no
+        // longer works. Used: it takes no payment, and says that it was paid.
         assert_eq!(checkout(&app, &token).await, StatusCode::NOT_FOUND);
+        let (status, body) = page(&app, &token).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["status"], "paid");
+        assert_eq!(
+            body["amount"].as_str().unwrap().parse::<f64>().unwrap(),
+            115.0
+        );
+        // Only with the right secret, and for 30 days.
+        let (public_id, secret) = token.split_once('.').unwrap();
+        let wrong = format!("{public_id}.{}x", &secret[..secret.len() - 1]);
+        assert_eq!(page(&app, &wrong).await.0, StatusCode::NOT_FOUND);
+        sqlx::query("UPDATE payment_link SET used_at = now() - interval '31 days' WHERE id = $1")
+            .bind(link.id)
+            .execute(app.db())
+            .await
+            .unwrap();
+        assert_eq!(page(&app, &token).await.0, StatusCode::NOT_FOUND);
     });
 }

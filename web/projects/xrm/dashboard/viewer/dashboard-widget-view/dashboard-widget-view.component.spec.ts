@@ -1,344 +1,294 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { Observable, Subject, of } from 'rxjs';
+import type { WritableSignal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { LangService } from '@attome/base';
+import { NEVER, Observable, Subject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
-import { ATTOME_CONFIG, provideAttomeI18n } from '@attome/base';
-import { provideXrmI18n } from '@attome/xrm/core/i18n';
-import { xrmEn } from '@attome/xrm/core/i18n-en';
-import { EntityRecord } from '@attome/xrm';
-import {
-  DashboardService, DashboardVariableBusService, PageWidgetResult, WidgetDataResponse,
-} from '@attome/xrm/dashboard/data';
+import { EntityService } from '@attome/xrm/core/entity/data';
+import { DashboardService, DashboardVariableBusService, PageWidgetResult, StructuredData, WidgetDataResponse } from '@attome/xrm/dashboard/data';
+import { testChoice, testColumn, testField, testLink } from '../../../testing/list';
+import { pageProviders } from '../../../testing/page-providers';
 import { DashboardWidgetViewComponent } from './dashboard-widget-view.component';
 
-// Dashboard 10/10 Phase 2.4 — the widget renders what the server computed and
-// nothing else. Covered here:
-//   1. structured buckets render with the server's values and typed keys,
-//   2. the page-batch result is used as-is (no second request),
-//   3. self-fetch sends values only and a newer request cancels an older one,
-//   4. truncation / as_of / unsupported / KPI / table / text states,
-//   5. cross-filtering emits the bucket's stored value and re-queries with
-//      `cross_filters`, never a filter definition.
+type Part = Partial<Record<keyof WidgetDataResponse, unknown>>;
 
-function widget(data: Record<string, unknown>): EntityRecord {
-  return {
-    id: 'widget-1',
-    entity_id: 'dashboard_widget',
-    data: { widget_type: 'bar_chart', name: 'Test Widget', ...data },
-    created_at: '2026-01-01T00:00:00Z',
-    updated_at: '2026-01-01T00:00:00Z',
-    row_version: 0,
-  };
-}
+const count: StructuredData['measures'][number] = { aggregation: 'count' };
+const won = { kind: 'value', value: 'won' };
 
-function structured(overrides: Partial<WidgetDataResponse> = {}): WidgetDataResponse {
+/** What the server counted, now; `part` is what a test changes about it. */
+function answer(part: Part = {}): WidgetDataResponse {
   return {
-    widget_id: 'widget-1',
-    widget_type: 'bar_chart',
-    render_kind: 'chart_bar',
-    data_class: 'structured',
-    drillability: 'exact',
-    definition_source: 'published',
-    published_version_number: 3,
-    as_of: '2026-09-17T10:00:00Z',
-    timezone: 'UTC',
-    timezone_source: 'utc',
-    definition_fingerprint: 'fp',
-    applied_filters: [],
-    structured: {
-      measures: [{ aggregation: 'count' }],
-      group: { field: 'status' },
-      buckets: [
-        { key: { kind: 'value', value: 'open' }, label: 'open', values: [117] },
-        { key: { kind: 'null' }, label: null, values: [4] },
-      ],
-      truncated: false,
-    },
-    ...overrides,
+    widget_id: 'w1', widget_type: 'bar_chart', render_kind: 'chart_bar', data_class: 'structured', drillability: 'exact', definition_source: 'published',
+    published_version_number: 3, as_of: new Date().toISOString(), timezone: 'UTC', timezone_source: 'utc', definition_fingerprint: 'fp', applied_filters: [],
+    structured: counted(), ...part,
   } as WidgetDataResponse;
 }
 
-interface Setup {
-  fixture: ComponentFixture<DashboardWidgetViewComponent>;
-  widgetData: ReturnType<typeof vi.fn>;
-  bus: DashboardVariableBusService;
+function counted(part: Partial<Record<keyof StructuredData, unknown>> = {}): StructuredData {
+  return {
+    measures: [count], group: { field: 'status' }, truncated: false, currencies: [null], mixed_currencies: false,
+    buckets: [{ key: { kind: 'value', value: 'open' }, label: 'open', values: [117] }, { key: { kind: 'null' }, label: null, values: [4] }], ...part,
+  } as StructuredData;
 }
 
-function setup(
-  data: Record<string, unknown>,
-  options: { result?: PageWidgetResult | null; response?: () => Observable<WidgetDataResponse>; preview?: boolean } = {},
-): Setup {
-  const widgetData = vi.fn(options.response ?? (() => of(structured())));
+/** The rows of a stored query. */
+const rows = (records: object[], columns: object[], part: Part = {}): WidgetDataResponse => answer({
+  render_kind: 'table', data_class: 'query', drillability: 'none', structured: undefined,
+  query: { metadata: { query_id: 'q1', view_id: null, record_no: null, entity_logical_name: 'deal', can_edit_query: false }, data: { columns, records } }, ...part,
+});
+
+interface Options { result?: PageWidgetResult | null; data?: WidgetDataResponse; response?: () => Observable<WidgetDataResponse>; preview?: boolean }
+
+function setup(data: Record<string, unknown> = {}, options: Options = {}) {
+  const widgetData = vi.fn((_dashboard: string, _widget: string, _inputs: object) => (options.response ?? (() => of(answer())))());
+  const fields = [testChoice('status', ['open', 'won']), testField('amount', 'currency'), testField('name'), testLink('owner', 'user_account')];
   TestBed.configureTestingModule({
     imports: [DashboardWidgetViewComponent],
     providers: [
-      { provide: ATTOME_CONFIG, useValue: { apiUrl: 'http://localhost:7865' } },
-      provideAttomeI18n(), provideXrmI18n(xrmEn),
-      provideRouter([]),
-      { provide: DashboardService, useValue: { widgetData, widgetRecords: vi.fn(() => of()), widgetExplain: vi.fn(() => of()) } },
+      ...pageProviders({}),
+      { provide: DashboardService, useValue: { widgetData, widgetRecords: () => NEVER, widgetExplain: () => NEVER } },
+      { provide: EntityService, useValue: { getSchema: () => of({ id: 'e1', name: 'Deal', plural_name: 'Deals', fields, relationships: [] }) } },
       DashboardVariableBusService,
     ],
   });
   const fixture = TestBed.createComponent(DashboardWidgetViewComponent);
-  fixture.componentRef.setInput('widget', widget(data));
+  const config = { data: { source: 'deal', group: { field: 'status' } }, ...(data['config'] as object | undefined) };
+  fixture.componentRef.setInput('widget', {
+    id: 'w1', entity_id: 'dashboard_widget', created_at: '', updated_at: '', row_version: 0, data: { widget_type: 'bar_chart', name: 'Deals by status', ...data, config: JSON.stringify(config) },
+  });
   fixture.componentRef.setInput('dashboardId', 'd1');
   if (options.preview) fixture.componentRef.setInput('preview', true);
-  if (options.result !== undefined) fixture.componentRef.setInput('result', options.result);
+  if (options.data) fixture.componentRef.setInput('result', { widget_id: 'w1', data: options.data });
+  else if (options.result !== undefined) fixture.componentRef.setInput('result', options.result);
   fixture.detectChanges();
-  return { fixture, widgetData, bus: TestBed.inject(DashboardVariableBusService) };
+  const host = fixture.nativeElement as HTMLElement;
+  return {
+    fixture, host, widgetData, view: fixture.componentInstance, bus: TestBed.inject(DashboardVariableBusService),
+    text: () => host.textContent ?? '', click: (selector: string) => { host.querySelector<HTMLElement>(selector)!.click(); fixture.detectChanges(); },
+  };
 }
 
-const text = (fixture: ComponentFixture<unknown>): string =>
-  (fixture.nativeElement as HTMLElement).textContent ?? '';
-
 describe('DashboardWidgetViewComponent', () => {
-  describe('server-computed rendering', () => {
-    it("renders the server's bucket values and a typed NULL bucket, doing no arithmetic", async () => {
-      const { fixture } = setup({});
-      const buckets = fixture.componentInstance.buckets();
-      expect(buckets.map(b => b.value)).toEqual([117, 4]);
-      expect(buckets[0].key).toEqual({ kind: 'value', value: 'open' });
-      expect(buckets[1].key).toEqual({ kind: 'null' });
-      expect(buckets[0].trackKey).not.toEqual(buckets[1].trackKey);
-      await vi.waitFor(() => {
-        fixture.detectChanges();
-        const chart = (fixture.nativeElement as HTMLElement).querySelector('attome-dashboard-chart svg');
-        expect(chart?.getAttribute('aria-label')).toContain('117');
-      });
-      expect(text(fixture)).toContain('(empty)');
+  describe('what it draws', () => {
+    // regression: groups stood there by their code, `open` and `null`.
+    it('draws the values the server counted, with the words of the record type', () => {
+      const { view, host } = setup();
+
+      expect(view.buckets().map(({ label, value, key }) => ({ label, value, key }))).toEqual([
+        { label: 'Open', value: 117, key: { kind: 'value', value: 'open' } }, { label: 'dashboard.viewer.emptyBucket', value: 4, key: { kind: 'null' } },
+      ]);
+      expect(host.querySelector('attome-dashboard-chart [role]')?.getAttribute('aria-label')).toContain('117');
     });
 
-    it('uses the page-batch result without a request of its own', () => {
-      const { fixture, widgetData } = setup({}, { result: { widget_id: 'widget-1', data: structured() } });
+    it('takes the answer of the page, and asks for nothing itself', () => {
+      const { view, widgetData } = setup({}, { data: answer() });
+
       expect(widgetData).not.toHaveBeenCalled();
-      expect(fixture.componentInstance.buckets()).toHaveLength(2);
+      expect(view.buckets()).toHaveLength(2);
     });
 
-    it("shows a batch entry's own error without failing the page", () => {
-      const { fixture } = setup({}, {
-        result: { widget_id: 'widget-1', error: { status: 422, code: 'validation_error', message: 'bad field' } },
+    it('says what is wrong with this one widget, and tries again by itself', () => {
+      const { host, click, widgetData } = setup({}, { result: { widget_id: 'w1', error: { status: 422, code: 'validation_error', message: 'bad field' } } });
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain('words for the error');
+      expect(host.textContent).not.toContain('bad field');
+
+      click('[data-retry]');
+      expect(widgetData).toHaveBeenCalledTimes(1);
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+    });
+
+    it('says when groups are missing, unless "Other" stands for them', () => {
+      expect(setup({}, { data: answer({ structured: counted({ truncated: true }) }) }).text()).toContain('dashboard.viewer.truncated');
+      TestBed.resetTestingModule();
+      const other = { key: { kind: 'other' }, label: null, values: [9] };
+      const { view, text } = setup({}, { data: answer({ structured: counted({ truncated: true, other }) }) });
+      expect(text()).not.toContain('dashboard.viewer.truncated');
+      expect(view.chartCategories().at(-1)).toEqual(expect.objectContaining({ label: 'dashboard.viewer.chartOtherBucket', rest: true }));
+    });
+
+    it('says when its numbers are from only when they are old', () => {
+      expect(setup().host.querySelector('[data-as-of]')).toBeNull();
+      TestBed.resetTestingModule();
+      expect(setup({}, { data: answer({ as_of: '2026-09-17T10:00:00Z' }) }).host.querySelector('[data-as-of]')?.textContent).toContain('17 Sept 2026');
+    });
+
+    // regression: riyals and dollars were added up, and nobody was told.
+    it('writes amounts with their currency, and warns when several were added up', () => {
+      const amounts = { measures: [{ aggregation: 'sum', field: 'amount' }], buckets: [{ key: { kind: 'total' }, label: null, values: [5000] }], group: null };
+      const { host } = setup({}, { data: answer({ render_kind: 'scalar', structured: counted({ ...amounts, currencies: ['SAR'] }) }) });
+      expect(host.querySelector('.widget-number')?.textContent?.replace(/\u00a0/g, ' ')).toBe('SAR 5,000');
+      expect(host.querySelector('[data-mixed]')).toBeNull();
+
+      TestBed.resetTestingModule();
+      expect(setup({}, { data: answer({ render_kind: 'scalar', structured: counted({ ...amounts, mixed_currencies: true }) }) }).host.querySelector('[data-mixed]')).not.toBeNull();
+    });
+
+    it('says so when it cannot draw a kind of widget', () => {
+      expect(setup({}, { data: answer({ render_kind: 'unsupported', data_class: 'none', structured: undefined }) }).text()).toContain('dashboard.viewer.unsupportedWidget');
+    });
+
+    it('shows the values of metrics with their unit and state, and why one has none', () => {
+      const current = { snapshot_id: 's1', period_start: '2026-09-01', actual: 42, status: 'on_track', computed_at: '2026-09-17T00:00:00Z' };
+      const metrics = [
+        { metric_id: 'm1', name: 'Win rate', unit: '%', period: 'month', status: 'ok', history: [], current },
+        { metric_id: 'm2', name: 'Churn', status: 'definition_changed', history: [], current: null },
+      ];
+      const { host, text } = setup({ widget_type: 'scorecard' }, {
+        data: answer({ render_kind: 'kpi_scorecard', data_class: 'kpi', drillability: 'explain_only', structured: undefined, kpi: { service_scoped: true, metrics } }),
       });
-      expect(text(fixture)).toContain('bad field');
+
+      const [win, churn] = [...host.querySelectorAll('li')].map(li => li.textContent);
+      expect(win).toContain('42%');
+      expect(win).toContain('metricViews.status.on_track');
+      expect(churn).toContain('dashboard.viewer.kpiDefinitionChanged');
+      expect(text()).toContain('dashboard.viewer.kpiServiceScoped');
     });
 
-    it('labels truncation only when no Other bucket folds the rest, and shows as_of', () => {
-      const truncated = structured();
-      truncated.structured!.truncated = true;
-      const { fixture } = setup({}, { result: { widget_id: 'widget-1', data: truncated } });
-      expect(fixture.componentInstance.truncated()).toBe(true);
-      expect(text(fixture)).toContain('Top groups only');
-      expect(fixture.componentInstance.asOf()).not.toBe('');
-    });
-
-    it('renders an explicit unsupported state', () => {
-      const { fixture } = setup({ widget_type: 'sankey_diagram' }, {
-        result: { widget_id: 'widget-1', data: structured({ render_kind: 'unsupported', data_class: 'none', structured: undefined }) },
+    // regression: a table showed the id of each record, and codes.
+    it('shows the rows of a query as a table, in words and with a link to each record', () => {
+      const { host } = setup({ widget_type: 'entity_data_grid' }, {
+        data: rows([{ id: 'r1', name: 'Pump', status: 'won' }], [testColumn('id'), testColumn('name'), testColumn('status')]),
       });
-      expect(text(fixture)).toContain('cannot be shown');
+
+      expect([...host.querySelectorAll('th')].map(th => th.textContent)).toEqual(['name', 'status']);
+      expect(host.querySelector('tbody')?.textContent).toContain('Won');
+      expect(host.querySelector('tbody a')?.getAttribute('href')).toContain('id=r1');
     });
 
-    it('renders a governed KPI as service-scoped and never shows a stale definition', () => {
-      const kpi = structured({
-        render_kind: 'kpi_scorecard', data_class: 'kpi', drillability: 'explain_only', structured: undefined,
-        kpi: {
-          service_scoped: true,
-          metrics: [
-            { metric_id: 'm1', name: 'Win rate', status: 'ok', history: [], current: {
-              snapshot_id: 's1', period_start: '2026-09-01', actual: 0.42, status: 'ok', computed_at: '2026-09-17T00:00:00Z',
-            } },
-            { metric_id: 'm2', name: 'Churn', status: 'definition_changed', history: [], current: null },
-          ],
-        },
-      } as unknown as Partial<WidgetDataResponse>);
-      const { fixture } = setup({ widget_type: 'scorecard' }, { result: { widget_id: 'widget-1', data: kpi } });
-      expect(text(fixture)).toContain('0.42');
-      expect(text(fixture)).toContain('Metric changed; republish.');
-      expect(text(fixture)).toContain('not filtered to you');
+    it('draws the rows of a query as a chart too: the name, and the first number', () => {
+      const { view } = setup({}, {
+        data: rows([{ id: 'r1', status: 'won', amount: 7 }], [testColumn('id'), testColumn('status'), testColumn('amount', 'number')], { render_kind: 'chart_bar' }),
+      });
+
+      expect(view.buckets()).toEqual([{ trackKey: 'row-0', label: 'Won', value: 7, key: null }]);
     });
 
-    it('renders a query widget as a table of the returned rows', () => {
-      const rows = structured({
-        render_kind: 'table', data_class: 'query', drillability: 'none', structured: undefined,
-        query: {
-          metadata: { query_id: 'q1', view_id: null, record_no: null, entity_logical_name: null, can_edit_query: false },
-          data: {
-            columns: [{ name: 'name', display_name: 'Name', data_type: 'text', is_visible: true, is_sortable: false, is_searchable: false, is_clickable: false, route_template: '' }],
-            records: [{ name: 'Acme' }],
-          },
-        },
-      } as unknown as Partial<WidgetDataResponse>);
-      const { fixture } = setup({ widget_type: 'entity_data_grid' }, { result: { widget_id: 'widget-1', data: rows } });
-      expect(text(fixture)).toContain('Acme');
+    it('shows a text in the language of the reader, and one that has only one to everybody', () => {
+      const text = { render_kind: 'text', data_class: 'none', structured: undefined };
+      const { host, fixture } = setup({ config: { content: 'Read this first', content_ar: 'اقرأ هذا أولًا' } }, { data: answer(text) });
+      expect(host.textContent).toContain('Read this first');
+      (TestBed.inject(LangService) as unknown as { current: WritableSignal<string> }).current.set('ar');
+      fixture.detectChanges();
+      expect(host.textContent).toContain('اقرأ هذا أولًا');
+      TestBed.resetTestingModule();
+      expect(setup({ config: { content_ar: 'اقرأ' } }, { data: answer(text) }).host.textContent).toContain('اقرأ');
     });
 
-    it('links a record cell with a real anchor, never a role="link" span (Phase 4.4)', () => {
-      const rows = structured({
-        render_kind: 'table', data_class: 'query', drillability: 'none', structured: undefined,
-        query: {
-          metadata: { query_id: 'q1', view_id: null, record_no: null, entity_logical_name: 'account', can_edit_query: false },
-          data: {
-            columns: [{ name: 'name', display_name: 'Name', data_type: 'text', is_visible: true, is_sortable: false, is_searchable: false, is_clickable: true, route_template: '' }],
-            records: [{ id: 'a-1', name: 'Acme' }],
-          },
-        },
-      } as unknown as Partial<WidgetDataResponse>);
-      const { fixture } = setup({ widget_type: 'entity_data_grid' }, { result: { widget_id: 'widget-1', data: rows } });
-      const host = fixture.nativeElement as HTMLElement;
-      const anchor = host.querySelector<HTMLAnchorElement>('a.xdv-cell-link');
-      expect(anchor?.getAttribute('href')).toContain('id=a-1');
-      expect(host.querySelector('[role="link"]')).toBeNull();
-    });
+    it('shows text as it was written, never as a page', () => {
+      const { host, text } = setup({ config: { content: '<b>bold</b>' } }, { data: answer({ render_kind: 'text', data_class: 'none', structured: undefined }) });
 
-    it("draws a series chart with the server's lookup names for series and groups", () => {
-      const series = structured({ render_kind: 'chart_line' });
-      series.structured!.buckets = [
-        { key: { kind: 'value', value: 'open' }, label: 'open', series_key: { kind: 'value', value: 't-1' }, series_label: 'North', values: [2] },
-        { key: { kind: 'value', value: 'won' }, label: 'won', series_key: { kind: 'value', value: 't-1' }, series_label: 'North', values: [3] },
-        { key: { kind: 'value', value: 'won' }, label: 'won', series_key: { kind: 'value', value: 't-2' }, values: [4] },
-      ];
-      const { fixture } = setup({ widget_type: 'line_chart' }, { result: { widget_id: 'widget-1', data: series } });
-      const view = fixture.componentInstance;
-      expect(view.chartCategories().map(c => c.label)).toEqual(['open', 'won']);
-      expect(view.chartSeries().map(s => s.name)).toEqual(['North', 't-2']);
-      expect(view.chartSeries()[1].points[0]).toBeNull();
-      expect(view.chartSeries()[1].points[1]?.value).toBe(4);
-    });
-
-    it('a drill from a series mark names the group and the series', () => {
-      const series = structured();
-      series.structured!.buckets = [
-        { key: { kind: 'value', value: 'won' }, label: 'won', series_key: { kind: 'value', value: 't-1' }, series_label: 'North', values: [3] },
-      ];
-      const { fixture } = setup({}, { result: { widget_id: 'widget-1', data: series } });
-      const view = fixture.componentInstance;
-      view.onBucketClick(view.chartSeries()[0].points[0]!);
-      expect(view.drill()).toEqual({ bucket: { kind: 'value', value: 'won' }, series: { kind: 'value', value: 't-1' }, label: 'won · North' });
-    });
-
-    it('a chart of side by side measures has one series per measure', () => {
-      const scatter = structured({ widget_type: 'scatter_plot', render_kind: 'chart_scatter' });
-      scatter.structured!.measures = [
-        { aggregation: 'sum', field: 'amount', label: 'Revenue' }, { aggregation: 'count' },
-      ];
-      scatter.structured!.buckets = [
-        { key: { kind: 'value', value: 'open' }, label: 'open', values: [100, 2] },
-        { key: { kind: 'value', value: 'won' }, label: 'won', values: [300, null] },
-      ];
-      const { fixture } = setup({}, { result: { widget_id: 'widget-1', data: scatter } });
-      const view = fixture.componentInstance;
-      expect(view.chartKind()).toBe('scatter');
-      expect(view.chartSeries().map(s => s.name)).toEqual(['Revenue', 'count']);
-      expect(view.chartSeries()[0].points.map(p => p?.value)).toEqual([100, 300]);
-      expect(view.chartSeries()[1].points.map(p => p?.value)).toEqual([2, 0]);
-      expect(view.chartSeries()[0].points[1]?.key).toEqual({ kind: 'value', value: 'won' });
-    });
-
-    it('a calendar gets the bucket\'s local date, not a label to parse', () => {
-      const calendar = structured({ widget_type: 'calendar_heatmap', render_kind: 'chart_calendar_heatmap' });
-      calendar.structured!.buckets = [
-        { key: { kind: 'range', start: '2026-01-01T22:00:00Z', end: '2026-01-02T22:00:00Z' }, label: '2026-01-02T00:00:00+02:00', values: [4] },
-      ];
-      const { fixture } = setup({}, { result: { widget_id: 'widget-1', data: calendar } });
-      expect(fixture.componentInstance.chartKind()).toBe('calendar_heatmap');
-      expect(fixture.componentInstance.chartCategories()[0].date).toBe('2026-01-02');
-    });
-
-    it('renders text content as text, never as HTML', () => {
-      const note = structured({ render_kind: 'text', data_class: 'none', drillability: 'none', structured: undefined });
-      const { fixture } = setup(
-        { widget_type: 'rich_text', config: JSON.stringify({ content: '<b>bold</b>' }) },
-        { result: { widget_id: 'widget-1', data: note } },
-      );
-      const el = fixture.nativeElement as HTMLElement;
-      expect(el.querySelector('b')).toBeNull();
-      expect(text(fixture)).toContain('<b>bold</b>');
+      expect(host.querySelector('b')).toBeNull();
+      expect(text()).toContain('<b>bold</b>');
+      // There is nothing to explain about a text.
+      expect(host.querySelector('[data-explain]')).toBeNull();
     });
   });
 
-  describe('self-fetch (editor canvas)', () => {
-    it('sends values only, with preview', () => {
+  describe('its own request, in the designer', () => {
+    it('sends the filters and choices, and asks for the draft', () => {
       const { widgetData } = setup({}, { preview: true });
+
       expect(widgetData).toHaveBeenCalledTimes(1);
-      const [dashboardId, widgetId, inputs] = widgetData.mock.calls[0];
-      expect(dashboardId).toBe('d1');
-      expect(widgetId).toBe('widget-1');
-      expect(inputs).toEqual({ parameters: {}, cross_filters: {}, preview: true });
+      expect(widgetData).toHaveBeenCalledWith('d1', 'w1', { parameters: {}, cross_filters: {}, preview: true });
     });
 
-    it('discards a stale response when a newer request supersedes it', () => {
-      const first = new Subject<WidgetDataResponse>();
-      const second = new Subject<WidgetDataResponse>();
-      const pending = [first, second];
-      const { fixture } = setup({}, { response: () => pending.shift()! });
-
+    it('never lets a slow answer replace a newer one', () => {
+      const answers = [new Subject<WidgetDataResponse>(), new Subject<WidgetDataResponse>()];
+      const waiting = [...answers];
+      const { fixture, view } = setup({}, { response: () => waiting.shift()! });
       fixture.componentRef.setInput('parameters', { stage: 'won' });
       fixture.detectChanges();
 
-      const newer = structured();
-      newer.structured!.buckets = [{ key: { kind: 'value', value: 'won' }, label: 'won', values: [9] }];
-      second.next(newer);
-      const stale = structured();
-      stale.structured!.buckets = [{ key: { kind: 'value', value: 'old' }, label: 'old', values: [1] }];
-      first.next(stale);
+      const only = (value: string) => answer({ structured: counted({ buckets: [{ key: { kind: 'value', value }, label: value, values: [9] }] }) });
+      answers[1].next(only('won'));
+      answers[0].next(only('open'));
+      fixture.detectChanges();
+      expect(view.buckets().map(bucket => bucket.label)).toEqual(['Won']);
+    });
 
-      expect(fixture.componentInstance.buckets().map(b => b.label)).toEqual(['won']);
+    it('says what went wrong', () => {
+      expect(setup({}, { response: () => throwError(() => ({ status: 500 })) }).view.error()).toBe('words for the error');
     });
   });
 
-  describe('drill and cross-filtering', () => {
-    it('a click on an exactly drillable bucket opens its records, with the typed key', () => {
-      const { fixture } = setup({ emits: '["status"]' });
-      fixture.componentInstance.onBucketClick(fixture.componentInstance.buckets()[1]);
-      expect(fixture.componentInstance.drill()).toEqual({ bucket: { kind: 'null' }, series: null, label: '(empty)' });
+  describe('a click on a value', () => {
+    const emits = { emits: '["status"]' };
+
+    it('opens the records it was counted from, with the filters of that moment', () => {
+      const { view, host, fixture } = setup(emits);
+      view.onBucketClick(view.buckets()[1]);
       fixture.detectChanges();
-      expect((fixture.nativeElement as HTMLElement).querySelector('xrm-widget-records-drawer')).not.toBeNull();
+
+      expect(view.drill()).toEqual({ bucket: { kind: 'null' }, series: null, label: 'dashboard.viewer.emptyBucket', inputs: { parameters: {}, cross_filters: {}, preview: false } });
+      expect(host.querySelector('xrm-widget-records-drawer')).not.toBeNull();
     });
 
-    it("\"filter the dashboard by this\" emits the drilled bucket's stored value, not its label", () => {
-      const { fixture, bus } = setup({ emits: '["status"]' });
+    it('names the group and the series', () => {
+      const buckets = [{ key: won, label: 'won', series_key: { kind: 'value', value: 't1' }, series_label: 'North', values: [3] }];
+      const { view } = setup({}, { data: answer({ structured: counted({ series: 'owner', buckets }) }) });
+      view.onBucketClick(view.chartSeries()[0].points[0]!);
+
+      expect(view.drill()).toEqual(expect.objectContaining({ bucket: won, series: { kind: 'value', value: 't1' }, label: 'Won · North' }));
+    });
+
+    it('filters the dashboard from there by what is stored, and says it in words', () => {
+      const { view, bus } = setup(emits);
       const emit = vi.spyOn(bus, 'emit');
-      fixture.componentInstance.onBucketClick(fixture.componentInstance.buckets()[0]);
-      fixture.componentInstance.crossFilterFromDrill();
-      expect(emit).toHaveBeenCalledWith('status', 'open', 'widget-1');
-      expect(fixture.componentInstance.drill()).toBeNull();
+      view.onBucketClick(view.buckets()[0]);
+      view.crossFilterFromDrill();
+
+      expect(emit).toHaveBeenCalledWith('status', 'open', 'w1', { name: 'status', text: 'Open' });
+      expect(view.drill()).toBeNull();
     });
 
-    it('a click on a non-drillable widget cross-filters directly; a NULL key sets nothing', () => {
-      const legacy = structured({ drillability: 'none', data_class: 'query' });
-      const { fixture, bus } = setup({ emits: '["status"]' }, { result: { widget_id: 'widget-1', data: legacy } });
-      const emit = vi.spyOn(bus, 'emit');
-      fixture.componentInstance.onBucketClick(fixture.componentInstance.buckets()[0]);
-      expect(emit).toHaveBeenCalledWith('status', 'open', 'widget-1');
-      fixture.componentInstance.onBucketClick(fixture.componentInstance.buckets()[1]);
-      expect(emit).toHaveBeenCalledTimes(1);
-      expect(fixture.componentInstance.drill()).toBeNull();
+    // regression: what was filtered could only be undone by loading the page again.
+    it('filters right away where there are no records to open, and a second click takes it back', () => {
+      const { view, bus } = setup(emits, { data: answer({ drillability: 'none' }) });
+      view.onBucketClick(view.buckets()[0]);
+      expect(bus.values().get('status')).toBe('open');
+      expect(view.drill()).toBeNull();
+
+      view.onBucketClick(view.buckets()[0]);
+      expect(bus.values().get('status') ?? null).toBeNull();
+
+      // An empty group has no value to filter by.
+      view.onBucketClick(view.buckets()[1]);
+      expect(bus.values().get('status') ?? null).toBeNull();
     });
 
-    it('offers Inspect on a data widget and opens the explanation', () => {
-      const { fixture } = setup({});
-      const button = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.xdv-widget-inspect');
-      expect(button?.getAttribute('aria-label')).toContain('Test Widget');
-      button!.click();
-      fixture.detectChanges();
-      expect((fixture.nativeElement as HTMLElement).querySelector('xrm-widget-explain-panel')).not.toBeNull();
+    // negative: a widget that shows totals only never offers the records behind them.
+    it('opens nothing when the widget shows totals only', () => {
+      const { view } = setup({ config: { aggregate_only: true } });
+      view.onBucketClick(view.buckets()[0]);
+
+      expect(view.interactive()).toBe(false);
+      expect(view.drill()).toBeNull();
     });
 
-    it('re-queries with cross_filters for a variable it listens to, and ignores others', () => {
+    it('explains how the number came about', () => {
+      const { host, click } = setup();
+      expect(host.querySelector('[data-explain]')?.getAttribute('aria-label')).toContain('Deals by status');
+      click('[data-explain]');
+
+      expect(host.querySelector('xrm-widget-explain-panel')).not.toBeNull();
+    });
+  });
+
+  describe('what other widgets chose', () => {
+    it('counts again for a choice it follows, and for no other', () => {
       const { widgetData, bus } = setup({ listens: '["region"]' });
+      bus.emit('country', 'AE', 'w2');
       expect(widgetData).toHaveBeenCalledTimes(1);
 
-      bus.emit('country', 'AE', 'other-widget');
-      expect(widgetData).toHaveBeenCalledTimes(1);
-
-      bus.emit('region', 'North', 'other-widget');
+      bus.emit('region', 'North', 'w2');
       expect(widgetData).toHaveBeenCalledTimes(2);
-      expect(widgetData.mock.calls[1][2]).toEqual({ parameters: {}, cross_filters: { region: 'North' }, preview: false });
+      expect(widgetData.mock.lastCall![2]).toEqual({ parameters: {}, cross_filters: { region: 'North' }, preview: false });
     });
 
-    it('degrades malformed emits/listens JSON to no bindings', () => {
-      const { fixture } = setup({ emits: 'not-json' });
-      expect(fixture.componentInstance.emittedVariables()).toEqual([]);
-      expect(fixture.componentInstance.canCrossFilter()).toBe(false);
+    it('follows nothing when its settings cannot be read', () => {
+      const { view } = setup({ emits: 'not-json' });
+
+      expect(view.emittedVariables()).toEqual([]);
+      expect(view.canCrossFilter()).toBe(false);
     });
   });
 });

@@ -35,43 +35,43 @@ export function caseQuery(title: string | null | undefined, description: string 
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [TranslatePipe],
   template: `
-    <section class="as" [attr.aria-label]="'articleSuggest.title' | translate">
-      <h4 class="as-title">{{ 'articleSuggest.title' | translate }}</h4>
-      @for (s of suggestions(); track s.item_id) {
-        <article class="as-item" data-testid="article-suggestion">
-          <strong>{{ s.title }}</strong>
-          <p class="as-passage">{{ s.passage }}</p>
-          @switch (feedback()[s.item_id]) {
-            @case ('useful') { <span class="as-note" role="status">{{ 'articleSuggest.thanks' | translate }}</span> }
-            @case ('not_useful') { <span class="as-note" role="status">{{ 'articleSuggest.thanks' | translate }}</span> }
-            @case ('unavailable') { <span class="as-note" data-testid="article-no-feedback">{{ 'articleSuggest.noFeedback' | translate }}</span> }
-            @default {
-              <div class="as-actions">
-                <button type="button" class="as-btn" (click)="vote(s, true)" data-testid="article-useful">
-                  <i class="las la-thumbs-up" aria-hidden="true"></i> {{ 'articleSuggest.helpful' | translate }}
-                </button>
-                <button type="button" class="as-btn" (click)="vote(s, false)" data-testid="article-not-useful">
-                  <i class="las la-thumbs-down" aria-hidden="true"></i> {{ 'articleSuggest.notHelpful' | translate }}
-                </button>
+    @if (suggestions().length) {
+      <section class="card" data-testid="articles" aria-labelledby="articles-title">
+        <h2 id="articles-title">{{ 'articleSuggest.title' | translate }}</h2>
+        <ul class="row-list">
+          @for (s of suggestions(); track s.item_id) {
+            <li data-testid="article-suggestion">
+              <div class="row-text">
+                <strong dir="auto">{{ s.title }}</strong>
+                <span class="row-note article-text" dir="auto">{{ s.passage }}</span>
+                @switch (feedback()[s.item_id]) {
+                  @case ('unavailable') { <span class="row-note" role="status" data-testid="article-no-feedback">{{ 'articleSuggest.noFeedback' | translate }}</span> }
+                  @case (undefined) {
+                    <div class="btn-row">
+                      <button type="button" class="btn btn-sm" data-testid="article-useful" (click)="vote(s, true)">
+                        <i class="las la-thumbs-up" aria-hidden="true"></i>{{ 'articleSuggest.helpful' | translate }}
+                      </button>
+                      <button type="button" class="btn btn-sm" data-testid="article-not-useful" (click)="vote(s, false)">
+                        <i class="las la-thumbs-down" aria-hidden="true"></i>{{ 'articleSuggest.notHelpful' | translate }}
+                      </button>
+                    </div>
+                  }
+                  @default { <span class="row-note" role="status">{{ 'articleSuggest.thanks' | translate }}</span> }
+                }
               </div>
-            }
+            </li>
           }
-        </article>
-      } @empty {
-        <p class="as-note" data-testid="article-none">{{ 'articleSuggest.none' | translate }}</p>
-      }
-    </section>
+        </ul>
+      </section>
+    }
   `,
-  styles: [`
-    .as { display: grid; gap: 8px; }
-    .as-title { margin: 0; font-size: 14px; }
-    .as-item { border: 1px solid var(--color-border); border-radius: 8px; padding-block: 8px; padding-inline: 10px; display: grid; gap: 4px; }
-    .as-passage { margin: 0; font-size: 13px; color: var(--color-text-secondary); }
-    .as-actions { display: flex; gap: 6px; }
-    .as-btn { display: inline-flex; align-items: center; gap: 4px; padding-block: 4px; padding-inline: 8px;
-              border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-bg); color: var(--color-text-primary); cursor: pointer; }
-    .as-note { font-size: 12px; color: var(--color-text-secondary); }
-  `],
+  styles: `
+    :host { display: contents; }
+    .row-list { margin: 0 -1rem -1rem; }
+    .row-list > li:first-child { padding-block-start: 0; }
+    .article-text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+    .btn-row { margin-block-start: .5rem; }
+  `,
 })
 export class ArticleSuggestComponent {
   private readonly sdk = inject(SdkService);
@@ -80,7 +80,7 @@ export class ArticleSuggestComponent {
   readonly text = input<string>('');
 
   readonly suggestions = signal<ArticleSuggestion[]>([]);
-  readonly feedback = signal<Record<string, Feedback>>({});
+  readonly feedback = signal<Partial<Record<string, Feedback>>>({});
 
   constructor() {
     effect(() => {

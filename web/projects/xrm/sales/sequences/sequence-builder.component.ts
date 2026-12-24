@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { ApiError, SdkService, TranslatePipe } from '@attome/base';
-import { EntityService } from '@attome/xrm/core/entity';
+import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
+import { DataColumn, DataTableComponent, ModalComponent, PageHeaderComponent, RowActionsDirective } from '@attome/base/ui';
+import { RecordPickerComponent } from '@attome/xrm/core/entity/pickers';
 import { switchMap } from 'rxjs';
 
 /** What ends a contact's sequence. */
@@ -23,12 +24,6 @@ export interface EnrolOutcome {
   enrolled: number;
   skipped_active: number;
   skipped_missing: number;
-}
-
-/** A marketing list to enrol from. */
-export interface ListOption {
-  id: string;
-  name: string;
 }
 
 const NAME = /^[a-z0-9_-]{1,100}$/;
@@ -63,33 +58,34 @@ export function starterGraph(exits: readonly ExitOn[]): Record<string, unknown> 
 }
 
 /**
- * D17-T2: sales sequences. Reps pick a published sequence and enrol a
- * marketing list's contacts in it; an administrator starts a new sequence
- * here (its name and what ends it) and builds its steps in the workflow
- * editor, where it is published.
+ * D17-T2: sales sequences. The published ones with how many contacts are in
+ * each; a row enrols the contacts of a marketing list. "New sequence" asks
+ * for a name and what ends it, then opens the flow editor, where its steps
+ * are added and it is published.
  */
 @Component({
   selector: 'xrm-sequence-builder',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
-  styleUrls: ['./sequence-builder.component.css'],
+  imports: [DataTableComponent, ModalComponent, PageHeaderComponent, RecordPickerComponent, RowActionsDirective, TranslatePipe],
   templateUrl: './sequence-builder.component.html',
 })
 export class SequenceBuilderComponent {
+  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
-  private readonly entities = inject(EntityService);
   private readonly router = inject(Router);
 
   readonly sequences = signal<SequenceSummary[] | null>(null);
-  readonly lists = signal<ListOption[]>([]);
   readonly selected = signal<string | null>(null);
-  readonly listId = signal<string>('');
+  readonly listId = signal<string | null>(null);
   readonly busy = signal(false);
   readonly outcome = signal<EnrolOutcome | null>(null);
+  /** Why an enrolment or a new sequence failed, shown in its own panel. */
   readonly error = signal<string | null>(null);
+  readonly loadError = signal<string | null>(null);
 
   // The new-sequence form.
+  readonly adding = signal(false);
   readonly newName = signal('');
   readonly newExits = signal<ExitOn[]>([...EXITS]);
   readonly creating = signal(false);
@@ -104,31 +100,31 @@ export class SequenceBuilderComponent {
     () => NAME.test(this.newLogicalName()) && this.newExits().length > 0 && !this.creating(),
   );
 
+  readonly columns = computed<DataColumn<SequenceSummary>[]>(() => [
+    { key: 'name', label: this.lang.translate('sequences.name') },
+    { key: 'active', label: this.lang.translate('sequences.active'), kind: 'number' },
+    {
+      key: 'exit_on', label: this.lang.translate('sequences.exitsLegend'), sortable: false, wideOnly: true,
+      value: row => row.exit_on.map(e => this.lang.translate(`sequences.exit.${e}`)).join(' · '),
+    },
+  ]);
+
   constructor() {
     this.load();
-    this.entities.list('marketing_list', { limit: 100 }).subscribe({
-      next: page =>
-        this.lists.set(
-          page.data.map(r => ({ id: r.id, name: String((r.data as Record<string, unknown>)['name'] ?? r.id) })),
-        ),
-      // No lists to offer (no marketing package, or no access) is not an error here.
-      error: () => this.lists.set([]),
-    });
   }
 
   load(): void {
+    this.loadError.set(null);
     this.sdk.get<{ items: SequenceSummary[] }>('/api/v1/workflow/sequences', { query: { page_size: '200' } })
       .subscribe({
         next: r => this.sequences.set(r.items ?? []),
-        error: (e: ApiError) => {
-          this.sequences.set([]);
-          this.error.set(e?.message || null);
-        },
+        error: (e: ApiError) => this.loadError.set(this.lang.errorText(e)),
       });
   }
 
   select(logicalname: string): void {
     this.selected.set(logicalname);
+    this.listId.set(null);
     this.outcome.set(null);
     this.error.set(null);
   }
@@ -148,11 +144,12 @@ export class SequenceBuilderComponent {
         next: outcome => {
           this.busy.set(false);
           this.outcome.set(outcome);
+          this.selected.set(null);
           this.load();
         },
         error: (e: ApiError) => {
           this.busy.set(false);
-          this.error.set(e?.message || null);
+          this.error.set(this.lang.errorText(e));
         },
       });
   }
@@ -186,12 +183,12 @@ export class SequenceBuilderComponent {
         next: version => {
           this.creating.set(false);
           void this.router.navigate([
-            '/xrm/workflow/definitions', version.definition_id, 'versions', version.id,
+            '/xrm/admin/workflow/definitions', version.definition_id, 'versions', version.id,
           ]);
         },
         error: (e: ApiError) => {
           this.creating.set(false);
-          this.error.set(e?.message || null);
+          this.error.set(this.lang.errorText(e));
         },
       });
   }

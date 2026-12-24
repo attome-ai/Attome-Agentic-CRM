@@ -1,38 +1,25 @@
-/* D-791 rule 6 — the "saved with warnings" banner. The shared frame styles
-   live in styles/xrm-form.css; this file holds only what the base form adds. */
-.xf-warning-banner {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  background: color-mix(in srgb, var(--color-warning, #b45309) 8%, var(--color-bg-alt, #fff));
-  border: 1px solid color-mix(in srgb, var(--color-warning, #b45309) 30%, transparent);
-  border-inline-start: 3px solid var(--color-warning, #b45309);
-  border-radius: 8px;
-  color: var(--color-text-primary, #e5eefc);
-  font-size: 13px;
-  line-height: 1.5;
-  padding: 12px 15px;
+/* What a record's page adds to the shared page look (styles/ui.css) and form look (styles/forms.css). */
+form { display: contents; }
+
+.record-name { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .625rem; }
+.record-name .page-title { min-inline-size: 0; }
+.page-crumb { display: flex; flex-wrap: wrap; }
+
+/* Who it is for, how much, by when: one line, a point between two of them. */
+.record-facts { display: flex; flex-wrap: wrap; gap: .125rem 0; margin: .25rem 0 0; padding: 0; color: var(--color-text-secondary); list-style: none; }
+.record-facts > li { display: flex; align-items: baseline; gap: .375rem; min-inline-size: 0; }
+.record-facts > li + li::before { content: '·'; margin-inline: .5rem .125rem; }
+.record-facts xrm-field-value { color: var(--color-text-primary); }
+xrm-record-tags { display: block; margin-block-start: .5rem; }
+
+/* While the record is being changed, its name and "Save" stay in sight. */
+.record-head[data-editing] {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 5;
+  padding-block: .5rem;
+  border-block-end: 1px solid var(--color-border);
+  background: var(--color-bg);
 }
 
-.xf-warning-banner > i {
-  color: var(--color-warning, #b45309);
-  font-size: 16px;
-  flex-shrink: 0;
-  margin-top: 1px;
-}
-
-.xf-warning-title {
-  margin: 0 0 4px;
-  font-weight: 600;
-}
-
-.xf-warning-list {
-  margin: 0;
-  padding-inline-start: 18px;
-}
-
-.xf-warning-rule {
-  color: var(--color-text-secondary, #94a3b8);
-  font-size: 12px;
-  margin-inline-start: 6px;
-}
+@media print { .record-head[data-editing] { position: static; } }

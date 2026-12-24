@@ -1,110 +1,168 @@
-<section class="ad" data-app-designer>
-  <header class="ad-head">
-    <h2 class="ad-title">{{ 'appDesigner.title' | translate }} <bdi>{{ settings().name || name() }}</bdi></h2>
-    <div class="ad-actions">
-      @if (savedVersion(); as v) { <span class="ad-note" role="status">{{ 'appDesigner.saved' | translate: { version: v } }}</span> }
-      @if (published(); as v) { <span class="ad-note" role="status">{{ 'appDesigner.published' | translate: { version: v } }}</span> }
-      <button type="button" class="btn btn-primary" data-save [disabled]="busy()" (click)="save()">{{ 'appDesigner.save' | translate }}</button>
-      <button type="button" class="btn btn-secondary" data-publish [disabled]="busy() || !hash()" (click)="publish()">{{ 'appDesigner.publish' | translate }}</button>
-    </div>
-  </header>
-  @if (error()) { <p class="ad-error" role="alert">{{ error() }}</p> }
-
+@if (missing()) {
+  <div class="page-stack">
+    <base-message kind="empty" icon="las la-th-large" [heading]="'appDesigner.noApp' | translate">
+      <a class="btn-primary" routerLink="/xrm/admin/apps">{{ 'appDesigner.all' | translate }}</a>
+    </base-message>
+  </div>
+} @else {
   @if (initial(); as doc) {
-    <div class="ad-layout">
-      <nav class="ad-palette" [attr.aria-label]="'appDesigner.palette' | translate">
-        <h3>{{ 'appDesigner.palette' | translate }}</h3>
-        <button type="button" class="btn btn-secondary" data-add-group (click)="addGroup()">{{ 'appDesigner.addGroup' | translate }}</button>
-        <input type="search" [attr.aria-label]="'appDesigner.filter' | translate" [placeholder]="'appDesigner.filter' | translate"
-               [value]="sourceFilter()" (input)="sourceFilter.set(valueOf($event))" />
-        <ul class="ad-sources">
-          @for (s of shownSources(); track s.kind + s.id) {
-            <li>
-              <button type="button" class="ad-source" draggable="true" [attr.data-source]="s.id"
-                      (dragstart)="dragSource($event, s)" (click)="addSource(s)">
-                <span class="ad-kind">{{ kindKeys[s.kind] | translate }}</span> <bdi>{{ s.name }}</bdi>
-              </button>
-            </li>
-          } @empty {
-            <li class="ad-note">{{ 'appDesigner.noSources' | translate }}</li>
-          }
-        </ul>
-        <fieldset class="ad-box">
-          <legend>{{ 'appDesigner.byId' | translate }}</legend>
-          <select data-by-id-kind (change)="pickKind($event)" [attr.aria-label]="'appDesigner.kind' | translate">
-            @for (k of kinds; track k) {
-              <option [value]="k" [selected]="byIdKind() === k">{{ kindKeys[k] | translate }}</option>
-            }
-          </select>
-          <input type="text" dir="ltr" data-by-id-value [value]="byIdValue()"
-                 [placeholder]="(byIdKind() === 'url' ? 'appDesigner.urlHint' : 'appDesigner.idHint') | translate"
-                 (input)="byIdValue.set(valueOf($event))" />
-          <input type="text" [value]="byIdLabel()" [placeholder]="'appDesigner.label' | translate"
-                 (input)="byIdLabel.set(valueOf($event))" />
-          <button type="button" class="btn btn-text" data-add-by-id (click)="addById()">{{ 'appDesigner.add' | translate }}</button>
-        </fieldset>
-      </nav>
+    <xrm-designer [heading]="heading()" [lead]="'appDesigner.menuOf' | translate" back="/xrm/admin/apps" [backLabel]="'appDesigner.all' | translate"
+                  [canvas]="canvas()" [state]="state()" [dirty]="dirty()" [busy]="busy()" [version]="version()" [error]="error()" [notice]="notice()"
+                  [publishable]="true" [(preview)]="preview" (save)="save()" (publish)="publish()">
 
-      <div class="ad-main" (dragover)="$event.preventDefault()" (drop)="dropSource($event)">
-        <xrm-canvas [doc]="doc" rootPath="/root" (changed)="onChanged($event)" (save)="save($event)"
-                    (selectionChange)="onSelect($event)" />
-        @if (problems().length) {
-          <ul class="ad-problems" role="alert" data-problems>
-            @for (p of problems(); track $index) { <li>{{ problemKeys[p.problem] | translate: { item: p.at } }}</li> }
-          </ul>
-        }
+      <div designerParts class="field-stack">
+        <xrm-tool-list [tools]="ownTools()" [canvas]="canvas()" />
+        <label class="field"><span>{{ 'appDesigner.add' | translate }}</span>
+          <select data-testid="app-add-kind" (change)="lookAt($event)">
+            @for (kind of kinds; track kind) { <option [value]="kind" [selected]="kind === adding()">{{ 'appDesigner.opens.' + kind | translate }}</option> }
+          </select>
+        </label>
+        @if (things.errors()[adding()]; as message) {
+          <base-message kind="error" [text]="message" (retry)="things.retry(adding())" />
+        } @else if (tools(); as offered) {
+          @for (kind of [adding()]; track kind) {
+            <xrm-tool-list [tools]="offered" [canvas]="canvas()" [searchLabel]="'ui.search' | translate" [empty]="'appDesigner.nothingThere' | translate" />
+          }
+        } @else { <base-message kind="loading" [rows]="6" /> }
       </div>
 
-      <aside class="ad-side">
-        <section class="ad-box" data-settings>
-          <h3>{{ 'appDesigner.settings' | translate }}</h3>
-          <label class="ad-field"><span>{{ 'appDesigner.name' | translate }}</span>
-            <input type="text" maxlength="100" data-setting-name [value]="settings().name ?? ''" (input)="setSetting({ name: valueOf($event) })" />
-          </label>
-          <label class="ad-field"><span>{{ 'appDesigner.icon' | translate }}</span>
-            <input type="text" dir="ltr" maxlength="64" [value]="settings().icon ?? ''" [placeholder]="'appDesigner.iconHint' | translate"
-                   (input)="setSetting({ icon: valueOf($event) })" />
-          </label>
-          <div class="ad-field"><span>{{ 'appDesigner.languages' | translate }}</span>
-            <label class="ad-choice"><input type="checkbox" data-lang-en [checked]="settings().languages?.includes('en')" (change)="toggleLanguage('en')" />
-              {{ 'appDesigner.english' | translate }}</label>
-            <label class="ad-choice"><input type="checkbox" data-lang-ar [checked]="settings().languages?.includes('ar')" (change)="toggleLanguage('ar')" />
-              {{ 'appDesigner.arabic' | translate }}</label>
-          </div>
-          <label class="ad-field"><span>{{ 'appDesigner.timeZone' | translate }}</span>
-            <input type="text" dir="ltr" maxlength="64" [value]="settings().time_zone ?? ''" [placeholder]="'appDesigner.timeZoneHint' | translate"
-                   (input)="setSetting({ time_zone: valueOf($event) })" />
-          </label>
-          @if (!simple()) {
-            <label class="ad-field" data-advanced><span>{{ 'appDesigner.primaryColour' | translate }}</span>
-              <input type="text" dir="ltr" maxlength="7" [value]="settings().primary_colour ?? ''" (input)="setSetting({ primary_colour: valueOf($event) })" />
-            </label>
-            <label class="ad-field"><span>{{ 'appDesigner.accentColour' | translate }}</span>
-              <input type="text" dir="ltr" maxlength="7" [value]="settings().accent_colour ?? ''" (input)="setSetting({ accent_colour: valueOf($event) })" />
-            </label>
-          }
-          <label class="ad-choice">
-            <input type="checkbox" data-simple [checked]="simple()" (change)="setSetting({ simple: !simple() })" />
-            <span>{{ 'appDesigner.simple' | translate }}</span>
-          </label>
-        </section>
-
-        <section class="ad-box" data-dependencies>
-          <h3>{{ 'appDesigner.dependencies' | translate }}</h3>
-          <button type="button" class="btn btn-text" data-map (click)="mapDependencies()">{{ 'appDesigner.map' | translate }}</button>
-          <ul class="ad-deps">
-            @for (d of dependencies(); track d.item) {
-              <li [attr.data-dep]="d.item">
-                {{ 'appDesigner.opens' | translate: { item: d.item, kind: d.kind } }}
-                @if (d.uses.length) {
-                  <ul>@for (u of d.uses; track u) { <li><bdi>{{ u }}</bdi></li> }</ul>
-                }
-              </li>
+      <div class="ad-frame" [hidden]="preview()">
+        <xrm-canvas [doc]="doc" [nameOf]="nameOf" [allows]="fits" (changed)="onChanged($event)">
+          <ng-template [xrmPart]="doc.root" let-node let-part="part">
+            @switch (node.type) {
+              @case ('app') {
+                <div class="ad-app">
+                  <div class="ad-menu">
+                    <ng-container [ngTemplateOutlet]="top" />
+                    <xrm-parts class="ad-groups" [of]="part" [empty]="'appDesigner.empty' | translate" />
+                  </div>
+                  <ng-container [ngTemplateOutlet]="page" [ngTemplateOutletContext]="{ $implicit: pageName() }" />
+                </div>
+              }
+              @case ('group') {
+                <span class="ad-area"><i class="las la-folder" aria-hidden="true"></i><span dir="auto">{{ nameOf(node) }}</span></span>
+                <xrm-parts class="ad-entries" [of]="part" [empty]="'appDesigner.emptyGroup' | translate" />
+              }
+              @case ('item') {
+                <span class="ad-entry"><span dir="auto">{{ nameOf(node) }}</span>
+                  @for (mark of marksOf(node); track mark.icon) { <i [class]="mark.icon" [attr.data-tone]="mark.tone" [title]="mark.says" aria-hidden="true"></i><span class="sr-only">{{ mark.says }}</span> }
+                </span>
+              }
             }
-          </ul>
-        </section>
-        <a class="btn btn-text" [routerLink]="['/xrm', 'admin', 'apps']">{{ 'appDesigner.allApps' | translate }}</a>
-      </aside>
-    </div>
+          </ng-template>
+        </xrm-canvas>
+      </div>
+
+      @if (preview()) {
+        <div class="field-stack">
+          <label class="inline-field"><span>{{ 'appDesigner.seeAs' | translate }}</span>
+            <select data-testid="app-see-as" (change)="seeAs.set($any($event.target).value || null)">
+              <option value="" [selected]="!seeAs()">{{ 'appDesigner.administrator' | translate }}</option>
+              @for (role of roles(); track role.value) { <option [value]="role.value" [selected]="role.value === seeAs()">{{ role.label }}</option> }
+            </select>
+          </label>
+          @if (seen(); as shown) {
+            @if (shown.groups.length) {
+              <div class="ad-frame">
+                <div class="ad-app" data-testid="app-preview">
+                  <div class="ad-menu">
+                    <ng-container [ngTemplateOutlet]="top" />
+                    @for (group of shown.groups; track $index) {
+                      <span class="ad-area"><i class="las la-folder" aria-hidden="true"></i><span dir="auto">{{ nameOf(group.group) }}</span></span>
+                      @for (item of group.items; track item.id) { <span class="ad-entry" [class.ad-open]="item.id === shown.start?.id"><span dir="auto">{{ nameOf(item) }}</span></span> }
+                    }
+                  </div>
+                  <ng-container [ngTemplateOutlet]="page" [ngTemplateOutletContext]="{ $implicit: shown.start ? nameOf(shown.start) : '' }" />
+                </div>
+              </div>
+            } @else { <base-message kind="empty" icon="las la-eye-slash" [heading]="'appDesigner.seesNothing' | translate" [text]="'appDesigner.seesNothingText' | translate" /> }
+          }
+        </div>
+      }
+
+      <div designerSettings class="field-stack">
+        @if (part(); as chosen) {
+          <xrm-part-settings [canvas]="canvas()" [heading]="nameOf(chosen)" [note]="'appDesigner.' + (chosen.type === 'item' ? 'entry' : 'group') | translate" [fields]="partFields()">
+            @if (opened(); as it) {
+              <label class="field"><span>{{ 'appDesigner.opensWhat' | translate }}</span>
+                <select data-testid="entry-opens" (change)="changeKind($event)">
+                  @for (kind of kinds; track kind) { <option [value]="kind" [selected]="kind === it.opens">{{ 'appDesigner.opens.' + kind | translate }}</option> }
+                  <option value="link" [selected]="it.opens === 'link'">{{ 'appDesigner.opens.link' | translate }}</option>
+                </select>
+              </label>
+              @if (it.opens === 'link') {
+                <label class="field"><span>{{ 'appDesigner.address' | translate }}</span>
+                  <input type="text" class="mono-input" dir="ltr" autocomplete="off" spellcheck="false" data-testid="entry-address" [value]="chosen.props['url'] ?? ''" (input)="setAddress($event)" (blur)="canvas()?.stack()?.endTyping()" />
+                  <span class="hint">{{ 'appDesigner.addressHint' | translate: { example: '/xrm/service/queues' } }}</span></label>
+              } @else {
+                @for (key of [it.opens + it.key]; track key) {
+                  <div class="field"><label for="entry-thing">{{ 'appDesigner.which' | translate }}</label>
+                    <base-combo required inputId="entry-thing" testId="entry-thing" [options]="choices()" [value]="it.key || null" (chosen)="open($event)" />
+                    @if (it.gone) { <span class="field-error">{{ 'appDesigner.isGone' | translate }}</span> }
+                    @else if (it.waiting) { <span class="hint">{{ 'appDesigner.isWaiting' | translate }}</span> }
+                  </div>
+                }
+              }
+            }
+            @if (chosen.type === 'item') {
+              <fieldset class="field-stack">
+                <legend>{{ 'appDesigner.who' | translate }}</legend>
+                @if (limits().length) {
+                  <ul class="chip-list" data-testid="entry-roles">
+                    @for (role of limits(); track role) {
+                      <li class="chip"><span dir="auto">{{ roleName(role) }}</span>
+                        <button type="button" class="chip-remove" [attr.aria-label]="'queryBuilder.takeOut' | translate: { name: roleName(role) }" (click)="limit(role, false)"><i class="las la-times" aria-hidden="true"></i></button></li>
+                    }
+                  </ul>
+                } @else { <p class="muted">{{ 'appDesigner.everybody' | translate }}</p> }
+                @for (turn of [limits().length]; track turn) {
+                  <base-combo adds [options]="rolesLeft()" [label]="'appDesigner.onlyRole' | translate" [placeholder]="'appDesigner.onlyRole' | translate" testId="entry-role" (chosen)="$event && limit($event.value, true)" />
+                }
+                <p class="hint">{{ 'appDesigner.whoHint' | translate }}</p>
+              </fieldset>
+              @if (used(); as words) { <p class="muted" data-testid="entry-used">{{ words }}</p> }
+            }
+          </xrm-part-settings>
+        } @else {
+          <h2>{{ 'appDesigner.theApp' | translate }}</h2>
+          <div class="with-buttons ad-named">
+            <label class="field grow"><span>{{ 'appDesigner.name' | translate }}</span>
+              <input type="text" dir="auto" required maxlength="100" autocomplete="off" data-testid="app-name" [value]="written('name')" (input)="setApp('name', $any($event.target).value)" (blur)="canvas()?.stack()?.endTyping()" /></label>
+            <xrm-icon-picker [label]="'appDesigner.icon' | translate" [icons]="icons()" [value]="icon()" testId="app-icon" (valueChange)="setApp('icon', $event)" />
+          </div>
+          <fieldset class="field-stack">
+            <legend>{{ 'appDesigner.starts' | translate }}</legend>
+            <p class="muted">{{ 'appDesigner.startsLead' | translate }}</p>
+            @for (start of starts(); track start.role) {
+              <div class="field" [attr.data-start]="start.role"><label [for]="'start-' + start.role" dir="auto">{{ roleName(start.role) }}</label>
+                <div class="with-buttons">
+                  <select [id]="'start-' + start.role" (change)="startOn(start.role, $any($event.target).value)">
+                    @for (entry of entries(); track entry.id) { <option [value]="entry.id" [selected]="entry.id === start.item">{{ entry.name }}</option> }
+                  </select>
+                  <button type="button" class="icon-btn" [attr.aria-label]="'queryBuilder.takeOut' | translate: { name: roleName(start.role) }" (click)="startOn(start.role, null)"><i class="las la-times" aria-hidden="true"></i></button>
+                </div>
+              </div>
+            }
+            @if (entries().length) {
+              @for (turn of [starts().length]; track turn) {
+                <base-combo adds [options]="rolesWithout()" [label]="'appDesigner.addStart' | translate" [placeholder]="'appDesigner.addStart' | translate" testId="app-add-start" (chosen)="$event && startOn($event.value, entries()[0].id)" />
+              }
+            }
+          </fieldset>
+          @if (stored()) { <a class="btn-link" routerLink="/xrm/model/explorer" [queryParams]="{ kind: 'navigation', id: objectId() }">{{ 'appDesigner.history' | translate }}</a> }
+        }
+        <xrm-design-checks data-testid="app-checks" [checks]="left()" />
+      </div>
+    </xrm-designer>
+
+    <ng-template #top>
+      <p class="ad-title"><i [class]="icon()" aria-hidden="true"></i><strong dir="auto">{{ heading() }}</strong></p>
+      @for (item of everyday(); track item.id) { <span class="ad-area ad-fixed"><i [class]="item.icon" aria-hidden="true"></i><span>{{ item.name }}</span></span> }
+    </ng-template>
+    <ng-template #page let-name>
+      <div class="ad-page" aria-hidden="true"><strong dir="auto">{{ name }}</strong><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span></div>
+    </ng-template>
+  } @else {
+    <div class="page-stack"><base-message [kind]="error() ? 'error' : 'loading'" [text]="error()" (retry)="load(id())" /></div>
   }
-</section>
+}

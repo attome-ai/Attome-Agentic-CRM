@@ -1,0 +1,113 @@
+{
+  "author": "packs",
+  "checksum": "sha256:aebf9691797f47f503110311edb3cd2b3849d1792e9c91394d0100fb426ba6fe",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: vendors, their documents and their evaluations are in Finance, Purchasing.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-6d80-783f-b591-130ffc4503c1",
+  "layer": "product",
+  "name": "vendor-supplier-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 60,
+          "entity": null,
+          "icon": "las la-truck",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Finance",
+            "Purchasing",
+            "Vendors"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/vendor/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Finance/Purchasing/Vendors"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 70,
+          "entity": null,
+          "icon": "las la-certificate",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Finance",
+            "Purchasing",
+            "Vendor documents"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/vendor_compliance_document/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Finance/Purchasing/Vendor documents"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 80,
+          "entity": null,
+          "icon": "las la-star",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": null,
+          "path": [
+            "Finance",
+            "Purchasing",
+            "Vendor evaluations"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/vendor_evaluation/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "path": "Finance/Purchasing/Vendor evaluations"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 4,
+      "target": {
+        "path": "Vendor & Supplier"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "vendor-supplier",
+  "seq": 5,
+  "title": "Pack: its pages in the new menu"
+}

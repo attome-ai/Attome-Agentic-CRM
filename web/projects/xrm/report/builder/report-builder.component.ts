@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, injec
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { SdkService, LangService, TranslatePipe } from '@attome/base';
 import type { ApiError } from '@attome/base';
-import { DashboardChartComponent, SLICE_COLORS } from '@attome/xrm/dashboard/chart';
+import { DashboardChartComponent } from '@attome/xrm/dashboard/chart';
 import {
   AnswerGroup, PROMPT_TYPES, REPORT_BUCKETS, REPORT_CHARTS, REPORT_FUNCS, REPORT_LAYOUTS, REPORT_OPERATORS, ReportBucket,
   ReportChart, ReportCondition, ReportFunc, ReportGroup, ReportLayout, ReportOperator, ReportPrompt, ReportState, emptyReport,
@@ -142,9 +142,9 @@ export class ReportBuilderComponent {
   readonly chart = computed(() => {
     if (!this.chartKind()) return null;
     const s = this.summary();
-    if (s) return summaryChart(s.lines, this.lang.translate(FUNC_KEYS[this.state().func]), SLICE_COLORS[0]);
+    if (s) return summaryChart(s.lines, this.lang.translate(FUNC_KEYS[this.state().func]));
     const m = this.matrix();
-    return m ? matrixChart(m, SLICE_COLORS) : null;
+    return m ? matrixChart(m) : null;
   });
 
   constructor() {

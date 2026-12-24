@@ -4,10 +4,8 @@
 //! **Why these routes exist.** A page belongs to exactly one dashboard through
 //! `dashboard_page.dashboard_id` (D-520), and a page's authoring contract is
 //! exactly one root grid section (D-527). Generic entity CRUD can create a page
-//! row, but it cannot create the page and its root section atomically, and the
-//! old editor worked around that by creating the missing section inside a
-//! *read* path (`dashboard.service.ts::loadPageWidgets`). The page is now created
-//! here, together with its root section, in one transaction under the
+//! row, but it cannot create the page and its root section atomically. The page
+//! is created here, together with its root section, in one transaction under the
 //! dashboard's lifecycle lock — the same lock publish, clone and restore hold —
 //! through `layout::insert_page_node`, so it is validated against the same
 //! entity metadata and emits the same change events as every other tree write.

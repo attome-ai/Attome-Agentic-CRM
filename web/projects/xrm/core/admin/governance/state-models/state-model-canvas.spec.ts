@@ -1,10 +1,10 @@
 import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LangService } from '@attome/base';
 import { GraphCanvasComponent, checkConnection, outputsOf } from '@attome/xrm/canvas';
 import { StateModelsService, type StateHistoryChange, type StateTransition } from '@attome/xrm/core/admin/data';
 
+import { pageProviders } from '../../../../testing/page-providers';
 import {
   StateModelCanvasComponent, durationParts, layoutStates, stateGraph, stateKinds, stateStays, timeInState,
   transitionChanges,
@@ -33,8 +33,8 @@ function setup(svc: Partial<Record<'stateHistory', unknown>> = {}) {
   TestBed.configureTestingModule({
     imports: [StateModelCanvasComponent],
     providers: [
+      ...pageProviders({}),
       { provide: StateModelsService, useValue: svc },
-      { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
     ],
   });
   const fixture = TestBed.createComponent(StateModelCanvasComponent);

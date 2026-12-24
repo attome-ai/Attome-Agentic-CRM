@@ -566,7 +566,7 @@ pub(crate) async fn notify(state: &EngineState, user: Uuid, subject: &str, body:
         subject: Some(subject.to_owned()),
         body_html: None,
         body_text: Some(body.to_owned()),
-        route: Some("/workforce/my-schedule".to_owned()),
+        route: Some("/xrm/workforce/me".to_owned()),
         variables: std::collections::HashMap::new(),
         priority: "normal".to_string(),
         escalate_after_minutes: None,

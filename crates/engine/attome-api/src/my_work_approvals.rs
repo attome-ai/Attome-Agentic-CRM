@@ -13,14 +13,18 @@
 //! `system.admin` (D-551), so it never appears here; an admin still finds it
 //! through `GET /api/v1/admin/approvals`, unaffected by this provider.
 
+use std::collections::HashMap;
+
 use attome_core::{
-    EngineState, MyWorkAction, MyWorkFuture, MyWorkItem, MyWorkPage, MyWorkProvider,
+    EngineState, MyWorkAction, MyWorkFuture, MyWorkItem, MyWorkPage, MyWorkProvider, MyWorkSubject,
 };
 use attome_records::entity_crud::{require_record_access, resolve_entity};
 use attome_security::RecordAction;
 use attome_server::security::SecurityContext;
 use attome_types::AppError;
 use uuid::Uuid;
+
+use crate::my_work_names as names;
 
 /// Same bounded-scan posture `attome-workflow::sla_sweep` already uses for a
 /// comparable cross-cutting concern: this is a read model over "what's
@@ -55,11 +59,14 @@ impl MyWorkProvider for ApprovalsMyWorkProvider {
         Box::pin(async move {
             let requests = eligible_pending_requests(state, ctx).await?;
             let offset: usize = cursor.and_then(|c| c.parse().ok()).unwrap_or(0);
-            let items = requests
-                .iter()
-                .skip(offset)
-                .take(limit)
-                .map(to_my_work_item)
+            let shown = requests.iter().skip(offset).take(limit).collect::<Vec<_>>();
+            let asking: Vec<Uuid> = shown.iter().map(|r| r.requested_by).collect();
+            let people = names::people(state, &asking).await?;
+            let subjects =
+                names::subjects(state, ctx, shown.iter().filter_map(|r| regarding(r))).await;
+            let items = shown
+                .into_iter()
+                .map(|r| to_my_work_item(r, &people, &subjects))
                 .collect::<Vec<_>>();
             let next_cursor =
                 (offset + items.len() < requests.len()).then(|| (offset + items.len()).to_string());
@@ -186,14 +193,27 @@ pub(crate) fn approval_due_date(
     Some(started_at + chrono::Duration::minutes(sla_minutes))
 }
 
-fn to_my_work_item(request: &attome_approval::ApprovalRequest) -> MyWorkItem {
-    let due_date = approval_due_date(request);
+/// The record a request is about, as the key its name is looked up by.
+fn regarding(request: &attome_approval::ApprovalRequest) -> Option<(String, Uuid)> {
+    Some((request.regarding_entity.clone()?, request.regarding_id?))
+}
+
+fn to_my_work_item(
+    request: &attome_approval::ApprovalRequest,
+    people: &HashMap<Uuid, String>,
+    subjects: &HashMap<(String, Uuid), MyWorkSubject>,
+) -> MyWorkItem {
     MyWorkItem {
         provider: "approvals".to_string(),
         source_entity: "approval_request".to_string(),
         record_id: request.id,
-        title: format!("Approve: {}", request.action_type),
-        due_date,
+        title: names::request_title(request),
+        kind: Some(request.action_type.clone()),
+        reference: None,
+        about: regarding(request).and_then(|key| subjects.get(&key).cloned()),
+        asked_by: people.get(&request.requested_by).cloned(),
+        since: Some(request.requested_at),
+        due_date: approval_due_date(request),
         priority: None,
         state: request.status.to_string(),
         actions: decide_actions(request.id),

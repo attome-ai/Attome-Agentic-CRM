@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiError, SdkService, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { PageHeaderComponent } from '@attome/base/ui';
 
 /** `attome_events::admin::SubscriptionListItem`. */
 export interface SubscriptionItem {
@@ -88,15 +89,14 @@ function emptyDraft(): SubscriptionDraft {
   selector: 'xrm-webhook-subscriptions',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, LocalDatePipe, TranslatePipe],
+  imports: [FormsModule, LocalDatePipe, PageHeaderComponent, TranslatePipe],
   template: `
-    <section class="wh">
-      <div class="wh-head">
-        <h3>{{ 'webhooksPage.title' | translate }}</h3>
+    <section class="page-stack wh">
+      <base-page-header [heading]="'webhooksPage.title' | translate">
         <button type="button" (click)="startNew()">{{ 'webhooksPage.new' | translate }}</button>
-      </div>
+      </base-page-header>
       <p class="wh-muted">{{ 'webhooksPage.intro' | translate }}</p>
-      @if (error(); as message) { <p class="wh-error" role="alert">{{ message }}</p> }
+      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
       @if (notice(); as message) { <p class="wh-muted" role="status">{{ message }}</p> }
       @if (created(); as c) {
         <div class="wh-secret" data-created>
@@ -152,7 +152,7 @@ function emptyDraft(): SubscriptionDraft {
           </form>
         } @else if (selected(); as s) {
           <div class="wh-detail" data-detail>
-            <h4>{{ s.name }}</h4>
+            <h2>{{ s.name }}</h2>
             <p class="wh-muted" dir="ltr">{{ s.target_url }}</p>
             <p>{{ 'webhooksPage.shapes.' + s.payload_shape | translate }}
               @if (s.ordered) { · {{ 'webhooksPage.ordered' | translate }} }</p>
@@ -166,7 +166,7 @@ function emptyDraft(): SubscriptionDraft {
                 <input type="datetime-local" name="replay" [(ngModel)]="replayAt" /></label>
               <button type="button" (click)="replay()" [disabled]="busy() || !replayAt">{{ 'webhooksPage.replay' | translate }}</button>
             </div>
-            <h4>{{ 'webhooksPage.log' | translate }}</h4>
+            <h2>{{ 'webhooksPage.log' | translate }}</h2>
             <table class="wh-table">
               <thead>
                 <tr>
@@ -200,7 +200,7 @@ function emptyDraft(): SubscriptionDraft {
     :host { display: block; }
     .wh { display: flex; flex-direction: column; gap: 0.5rem; }
     .wh-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
-    .wh h3 { margin-block: 0; font-size: 1rem; }
+    .wh h3 { margin-block: 0; font-size: var(--text-section); }
     .wh-grid { display: grid; grid-template-columns: minmax(12rem, 1fr) 3fr; gap: 1rem; }
     .wh-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
     .wh-item { inline-size: 100%; text-align: start; display: flex; flex-direction: column; gap: 0.125rem;
@@ -209,11 +209,11 @@ function emptyDraft(): SubscriptionDraft {
     .wh-form, .wh-detail { display: flex; flex-direction: column; gap: 0.5rem; }
     .wh-form label { display: flex; flex-direction: column; gap: 0.125rem; }
     .wh-actions { display: flex; flex-wrap: wrap; gap: 0.375rem; align-items: end; }
-    .wh-table { inline-size: 100%; border-collapse: collapse; font-size: 0.8125rem; }
+    .wh-table { inline-size: 100%; border-collapse: collapse; font-size: var(--text-label); }
     .wh-table th, .wh-table td { text-align: start; padding: 0.25rem 0.5rem; border-block-end: 1px solid var(--color-border); }
     .wh-secret { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.5rem; border: 1px solid var(--color-border); }
-    .wh-badge { font-size: 0.75rem; color: var(--color-text-secondary); }
-    .wh-muted { color: var(--color-text-secondary); font-size: 0.8125rem; overflow-wrap: anywhere; }
+    .wh-badge { font-size: var(--text-note); color: var(--color-text-secondary); }
+    .wh-muted { color: var(--color-text-secondary); font-size: var(--text-label); overflow-wrap: anywhere; }
     .wh-error { color: var(--color-danger); }
   `],
 })
@@ -240,7 +240,7 @@ export class WebhookSubscriptionsComponent implements OnInit {
   load(): void {
     this.sdk.get<{ items: SubscriptionItem[] }>(BASE, { query: { kind: 'webhook', page_size: '200' } }).subscribe({
       next: page => this.items.set(page.items),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -249,7 +249,7 @@ export class WebhookSubscriptionsComponent implements OnInit {
     this.error.set(null);
     this.sdk.get<SubscriptionDetail>(`${BASE}/${item.id}`).subscribe({
       next: detail => this.selected.set(detail),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
     this.loadDeliveries(item.id);
   }
@@ -257,7 +257,7 @@ export class WebhookSubscriptionsComponent implements OnInit {
   private loadDeliveries(id: string): void {
     this.sdk.get<{ items: DeliveryItem[] }>(`${BASE}/${id}/deliveries`, { query: { page_size: '50' } }).subscribe({
       next: page => this.deliveries.set(page.items),
-      error: (e: ApiError) => this.error.set(e.message),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 
@@ -294,7 +294,7 @@ export class WebhookSubscriptionsComponent implements OnInit {
           this.created.set(created);
           this.load();
         },
-        error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+        error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
       });
       return;
     }
@@ -312,7 +312,7 @@ export class WebhookSubscriptionsComponent implements OnInit {
         this.selected.set(detail);
         this.load();
       },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 
@@ -322,7 +322,7 @@ export class WebhookSubscriptionsComponent implements OnInit {
     this.busy.set(true);
     this.sdk.post<{ queued: number }>(`${BASE}/${s.id}/test`, { body: {} }).subscribe({
       next: () => { this.busy.set(false); this.loadDeliveries(s.id); },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 
@@ -337,7 +337,7 @@ export class WebhookSubscriptionsComponent implements OnInit {
         this.notice.set(this.lang.translate('webhooksPage.replayed', { count: result.queued }));
         this.loadDeliveries(s.id);
       },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(e.message); },
+      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });
   }
 }

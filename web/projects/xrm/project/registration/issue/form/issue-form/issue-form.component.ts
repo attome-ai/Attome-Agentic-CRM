@@ -1,6 +1,6 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
-import { TranslatePipe, LangService } from '@attome/base';
+import { TranslatePipe } from '@attome/base';
 import {
   FieldInputComponent, XrmBaseFormComponent, EngineFormBase, XrmTabDirective, recordTabDefs,
 } from '@attome/xrm/core/entity';
@@ -12,12 +12,9 @@ import type { XrmFormTabDef } from '@attome/xrm/core/entity';
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [TranslatePipe, ReactiveFormsModule, XrmTabDirective, XrmBaseFormComponent, FieldInputComponent],
-  styleUrls:  ['../../../../../styles/xrm-form.css', './issue-form.component.css'],
   templateUrl: './issue-form.component.html',
 })
 export class ProjectIssueFormComponent extends EngineFormBase {
-  private readonly lang = inject(LangService);
-
   protected override defineTabs(): XrmFormTabDef[] {
     return [
       { id: 'general', label: 'General', icon: 'las la-list-alt' },

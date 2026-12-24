@@ -74,18 +74,14 @@ const SAMPLE: Record<string, { path: string; api: Record<string, unknown> }> = {
       '/api/v1/admin/license/modules': {
         enabled: true,
         modules: [
-          { name: 'crm', enabled: true, licensed: true, version: '1.4.0', depends_on: [], active_users_30d: 12 },
-          { name: 'marketing', enabled: false, licensed: true, version: '1.2.0', depends_on: ['crm'], active_users_30d: null },
+          { name: 'crm', enabled: true, version: '1.4.0', depends_on: [], active_users_30d: 12 },
+          { name: 'marketing', enabled: false, version: '1.2.0', depends_on: ['crm'], active_users_30d: null },
         ],
-        projects: [{
-          id: '00000000-0000-7000-8000-0000000000f1', name: 'Field Service', is_active: true, row_version: 1,
-          areas: [{ id: '00000000-0000-7000-8000-0000000000f2', name: 'Dispatch', is_active: true, row_version: 1 }],
-        }],
       },
     },
   },
-  '/xrm/admin/project/booking': {
-    path: '/xrm/admin/project/booking',
+  '/xrm/project/booking': {
+    path: '/xrm/project/booking',
     api: { '/api/v1/query/execute': { data: { records: [] } } },
   },
   '/xrm/marketing/deliverability': {

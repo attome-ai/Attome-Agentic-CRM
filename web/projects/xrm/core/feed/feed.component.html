@@ -1,0 +1,57 @@
+<div class="page-stack feed">
+  <base-page-header [heading]="'feed.title' | translate" [lead]="'feed.lead' | translate" />
+
+  <form class="card field-stack" (submit)="post($event)">
+    <label class="field">
+      <span>{{ 'feed.composeLabel' | translate }}</span>
+      <textarea rows="3" data-testid="feed-draft" [maxLength]="maxPost" [value]="draft()" [placeholder]="'feed.composePlaceholder' | translate"
+                (input)="draft.set($any($event.target).value)"></textarea>
+    </label>
+    @if (postError(); as message) {
+      <p class="notice" data-tone="danger" role="alert" data-testid="feed-post-error"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+    }
+    <div class="btn-row">
+      <button type="submit" class="btn-primary" data-testid="feed-post" [disabled]="posting() || !draft().trim()">{{ 'feed.post' | translate }}</button>
+    </div>
+  </form>
+
+  <div class="seg" role="group" [attr.aria-label]="'feed.filterLabel' | translate">
+    @for (f of filters; track f.value) {
+      <button type="button" [attr.aria-pressed]="kind() === f.value" [attr.data-testid]="'feed-filter-' + (f.value ?? 'all')" (click)="setKind(f.value)">
+        {{ f.label | translate }}
+      </button>
+    }
+  </div>
+
+  <section class="card">
+    @if (items().length) {
+      <ul class="row-list">
+        @for (item of items(); track item.kind + item.id) {
+          <li data-testid="feed-item">
+            <div class="row-text">
+              <div class="feed-top">
+                <xrm-record-name [id]="item.actor" avatar />
+                <time class="row-note" [attr.datetime]="item.occurred_at">{{ item.occurred_at | moment }}</time>
+              </div>
+              @if (item.kind === 'post') {
+                <p class="feed-body" dir="auto">{{ item.body }}</p>
+              } @else {
+                <p>{{ eventKey(item.operation) | translate }} <xrm-record-name [entity]="item.entity" [id]="item.record_id" [name]="item.record_name" link /></p>
+              }
+            </div>
+          </li>
+        }
+      </ul>
+    }
+    @if (error(); as message) {
+      <base-message kind="error" [text]="message" data-testid="feed-error" (retry)="reload()" />
+    } @else if (loading()) {
+      <base-message kind="loading" />
+    } @else if (!items().length) {
+      <base-message kind="empty" icon="las la-comments" [heading]="'feed.empty' | translate" [text]="'feed.emptyText' | translate" data-testid="feed-empty" />
+    }
+  </section>
+  @if (nextCursor() && !loading()) {
+    <button type="button" class="btn" data-testid="feed-more" (click)="more()">{{ 'feed.more' | translate }}</button>
+  }
+</div>

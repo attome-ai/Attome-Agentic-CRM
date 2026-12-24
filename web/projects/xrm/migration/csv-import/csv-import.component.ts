@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { StatusComponent } from '@attome/base/ui';
 import type { EntitySchema } from '@attome/xrm';
 import { firstValueFrom } from 'rxjs';
 import { CsvImportService } from '../csv/csv-import.service';
@@ -43,7 +44,7 @@ const POLL_TRIES = 400;
 @Component({
   selector: 'xrm-csv-import',
   standalone: true,
-  imports: [TranslatePipe],
+  imports: [StatusComponent, TranslatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./csv-import.component.css'],
   templateUrl: './csv-import.component.html',
@@ -383,7 +384,7 @@ export class CsvImportComponent {
   private message(key: string, e: unknown): string {
     const err = e as ApiError | undefined;
     if (err?.status === 403) return this.lang.translate('importJob.error.forbidden');
-    if (err?.status === 409) return this.lang.translate('importJob.error.conflict', { message: err.message ?? '' });
+    if (err?.status === 409) return this.lang.translate('importJob.error.conflict', { message: this.lang.errorText(err) });
     return this.lang.translate(key, { message: err?.message ?? String(e) });
   }
 }

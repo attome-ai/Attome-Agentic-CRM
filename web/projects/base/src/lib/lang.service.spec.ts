@@ -38,6 +38,22 @@ describe('LangService', () => {
     expect(lang.isRtl()).toBe(true);
   });
 
+  // regression: a customer with an Arabic browser was shown English first.
+  it('starts in the browser\'s language until one is chosen', async () => {
+    const wanted = vi.spyOn(window.navigator, 'languages', 'get').mockReturnValue(['fr-FR', 'ar-SA', 'en']);
+    const lang = setUp();
+    await lang.ready;
+    expect(lang.current()).toBe('ar');
+    expect(localStorage.getItem('attome-lang')).toBeNull();
+
+    TestBed.resetTestingModule();
+    localStorage.setItem('attome-lang', 'en');
+    const chosen = setUp();
+    await chosen.ready;
+    expect(chosen.current()).toBe('en');
+    wanted.mockRestore();
+  });
+
   it('namespaces the storage key by portalKey', async () => {
     localStorage.setItem('myportal-lang', 'ar');
     const lang = setUp('myportal');

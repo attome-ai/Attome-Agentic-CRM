@@ -1,17 +1,17 @@
-<section class="st">
-  <h2>{{ 'aiStatus.title' | translate }}</h2>
+<section class="page-stack st">
+  <base-page-header [heading]="'aiStatus.title' | translate" />
   @if (error(); as message) {
-    <p class="st-error" role="alert">{{ message }}</p>
+    <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
   }
   @if (status(); as s) {
     @let state = overall(s);
     <p class="st-headline" [attr.data-state]="state">{{ ('aiStatus.states.' + state) | translate }}</p>
 
-    <h3>{{ 'aiStatus.model' | translate }}</h3>
+    <h2>{{ 'aiStatus.model' | translate }}</h2>
     @if (s.generation_model) {
       <p><code dir="ltr">{{ s.generation_model }}</code> · {{ (s.model_approved ? 'aiStatus.approved' : 'aiStatus.notApproved') | translate }}</p>
     } @else {
-      <p class="st-muted">{{ 'aiStatus.noModel' | translate }}</p>
+      <base-message kind="empty" [heading]="'aiStatus.noModel' | translate" />
     }
     @for (card of s.model_cards; track card.id) {
       <dl class="st-card" [attr.data-card]="card.id">
@@ -28,9 +28,9 @@
       </dl>
     }
 
-    <h3>{{ 'aiStatus.lastDay' | translate }}</h3>
+    <h2>{{ 'aiStatus.lastDay' | translate }}</h2>
     @if (s.turns_last_day.length === 0) {
-      <p class="st-muted">{{ 'aiStatus.noTurns' | translate }}</p>
+      <base-message kind="empty" [heading]="'aiStatus.noTurns' | translate" />
     } @else {
       <ul class="st-list">
         @for (t of s.turns_last_day; track t.terminal_state) {
@@ -39,9 +39,9 @@
       </ul>
     }
 
-    <h3>{{ 'aiStatus.timeline' | translate }} ({{ s.switched_off }} {{ 'aiStatus.off' | translate }})</h3>
+    <h2>{{ 'aiStatus.timeline' | translate }} ({{ s.switched_off }} {{ 'aiStatus.off' | translate }})</h2>
     @if (s.timeline.length === 0) {
-      <p class="st-muted">{{ 'aiStatus.noIncidents' | translate }}</p>
+      <base-message kind="empty" [heading]="'aiStatus.noIncidents' | translate" />
     } @else {
       <ul class="st-list">
         @for (e of s.timeline; track e.scope_kind + '/' + e.scope_key) {

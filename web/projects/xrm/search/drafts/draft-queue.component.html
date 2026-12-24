@@ -1,10 +1,5 @@
-<section class="gap-page">
-  <header class="gap-header">
-    <div>
-      <h1>{{ 'knowledgeDrafts.title' | translate }}</h1>
-      <p class="gap-sub">{{ 'knowledgeDrafts.lede' | translate }}</p>
-    </div>
-  </header>
+<section class="page-stack gap-page">
+  <base-page-header [heading]="'knowledgeDrafts.title' | translate" [lead]="'knowledgeDrafts.lede' | translate" />
 
   @if (outcome(); as o) {
     <p class="gap-count-line" role="status">
@@ -18,9 +13,9 @@
   @if (failed()) {
     <div class="gap-error" role="alert">{{ error() ?? ('knowledgeDrafts.loadFailed' | translate) }}</div>
   } @else if (loading()) {
-    <div class="gap-empty">{{ 'knowledgeDrafts.loading' | translate }}</div>
+    <base-message kind="loading" />
   } @else if (drafts().length === 0) {
-    <div class="gap-empty">{{ 'knowledgeDrafts.empty' | translate }}</div>
+    <base-message kind="empty" [heading]="'knowledgeDrafts.empty' | translate" />
   } @else {
     <p class="gap-count-line">{{ 'knowledgeDrafts.count' | translate: { total: total() } }}</p>
     <table class="gap-table">
@@ -41,7 +36,7 @@
             <td>{{ row.collection ?? '—' }}</td>
             <td>
               @if (row.updatedAt) {
-                {{ row.updatedAt | localDate: { dateStyle: 'medium' } }}
+                {{ row.updatedAt | day }}
               }
             </td>
             <td class="gap-actions">

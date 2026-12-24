@@ -33,7 +33,8 @@ describe('GuidancePanelComponent (E6-T13)', () => {
           current,
           translate: (k: string) => (current() === 'ar' ? AR[k] ?? k : k),
           isRtl: () => current() === 'ar',
-          intlLocale: () => (current() === 'ar' ? 'ar' : 'en'),
+          // Latin digits either way, so the figures read the same in both.
+          intlLocale: () => 'en-GB',
         },
       }],
     });

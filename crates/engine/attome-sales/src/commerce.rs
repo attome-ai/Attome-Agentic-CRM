@@ -181,6 +181,7 @@ async fn badge_of(
 pub struct CartLine {
     pub product_id: Uuid,
     pub name: Option<String>,
+    pub name_ar: Option<String>,
     pub quantity: String,
     /// `None` when the product is no longer on sale.
     pub unit_price: Option<String>,
@@ -226,7 +227,7 @@ pub struct CheckedOut {
 
 pub(crate) type ProductRow = (Uuid, Option<String>, Option<String>, Option<String>);
 
-/// The products on sale whose name or SKU contains `search`.
+/// The products on sale whose name, in either language, or SKU contains `search`.
 pub(crate) async fn visible_products(
     state: &EngineState,
     search: Option<&str>,
@@ -237,7 +238,8 @@ pub(crate) async fn visible_products(
           WHERE COALESCE(is_orderable, false) \
             AND COALESCE((to_jsonb(p) ->> 'portal_visible')::boolean, false) \
             AND (is_active IS NULL OR is_active = true) \
-            AND ($1::text IS NULL OR name ILIKE '%' || $1 || '%' OR sku ILIKE '%' || $1 || '%') \
+            AND ($1::text IS NULL OR name ILIKE '%' || $1 || '%' OR sku ILIKE '%' || $1 || '%' \
+              OR to_jsonb(p) ->> 'name_ar' ILIKE '%' || $1 || '%') \
             AND ($2::uuid[] IS NULL OR id = ANY($2)) \
           ORDER BY name, id LIMIT $3",
     )
@@ -366,6 +368,7 @@ pub async fn cart(state: &EngineState, portal_user: Uuid, account: Uuid) -> Resu
         lines.push(CartLine {
             product_id: product,
             name: listed.and_then(|p| p.1.clone()),
+            name_ar: listed.and_then(|p| p.2.clone()),
             quantity: qty.normalize().to_string(),
             unit_price: unit.map(|u| u.to_string()),
             line_total: line.map(|l| l.to_string()),

@@ -3,6 +3,7 @@ import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LangService } from '@attome/base';
 import { FieldChangeService } from '@attome/xrm/core/admin/data';
+import { pageProviders } from '../../../../../testing/page-providers';
 import { RecoveryArchiveComponent } from './recovery-archive.component';
 
 describe('RecoveryArchiveComponent', () => {
@@ -21,15 +22,18 @@ describe('RecoveryArchiveComponent', () => {
     await TestBed.configureTestingModule({
       imports: [RecoveryArchiveComponent],
       providers: [
+        ...pageProviders({}),
         { provide: FieldChangeService, useValue: svc },
-        {
-          provide: LangService,
-          useValue: { translate: (key: string) => (key.startsWith('structureErrors.') ? `T:${key}` : key), errorText: () => 'errors.unknown', intlLocale: () => 'en-US' },
-        },
+        // The catalogue has words for the stable refusal codes.
+        { provide: LangService, useValue: {
+          translate: (key: string, params?: Record<string, unknown>) => (key.startsWith('structureErrors.') ? `T:${key}` : params ? `${key} ${Object.values(params).join(' ')}` : key),
+          errorText: () => 'words for the error', intlLocale: () => 'en-GB', current: () => 'en', isRtl: () => false,
+        } },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(RecoveryArchiveComponent);
     fixture.componentRef.setInput('entity', 'contact');
+    fixture.componentRef.setInput('fields', [{ name: 'rating', label: 'Rating' }]);
     fixture.componentRef.setInput('initialField', initialField);
     fixture.detectChanges();
   }
@@ -55,11 +59,11 @@ describe('RecoveryArchiveComponent', () => {
 
   it('restores one value and reloads', async () => {
     await render();
-    fixture.componentInstance.restoreOne(fixture.componentInstance.rows()[0]);
+    fixture.componentInstance.restoreOne(fixture.componentInstance.rows()![0]);
     fixture.detectChanges();
     expect(svc['restoreArchived']).toHaveBeenCalledWith('1');
     expect(svc['listArchive']).toHaveBeenCalledTimes(2);
-    expect(el().querySelector('[data-testid="archive-notice"]')?.textContent).toContain('fieldChange.archive.result');
+    expect(el().querySelector('[data-testid="archive-notice"]')?.textContent).toContain('fieldChange.archive.restoredCount 1');
   });
 
   it('restores all values of the filtered field and says what is left', async () => {
@@ -69,13 +73,14 @@ describe('RecoveryArchiveComponent', () => {
     fixture.componentInstance.restoreAll();
     fixture.detectChanges();
     expect(svc['restoreField']).toHaveBeenCalledWith('contact', 'rating');
-    expect(el().querySelector('[data-testid="archive-notice"]')?.textContent).toContain('fieldChange.archive.remaining');
+    expect(el().querySelector('[data-testid="archive-notice"]')?.textContent).toContain('fieldChange.archive.remaining 5');
   });
 
-  it('disables Restore all without a field', async () => {
+  it('names the record and the field, and offers "restore all" only for a chosen field', async () => {
     await render();
-    const btn = el().querySelector('[data-testid="restore-all"]') as HTMLButtonElement;
-    expect(btn.disabled).toBe(true);
+    expect(el().querySelector('tbody tr')?.textContent).toContain('name of rec-1');
+    expect(el().querySelector('tbody tr')?.textContent).toContain('Rating');
+    expect(el().querySelector('[data-testid="restore-all"]')).toBeNull();
   });
 
   it('explains restore_target_missing', async () => {
@@ -83,7 +88,7 @@ describe('RecoveryArchiveComponent', () => {
       kind: 'conflict', status: 409, message: 'conflict: restore_target_missing: the field no longer exists; re-add it first',
     })));
     await render();
-    fixture.componentInstance.restoreOne(fixture.componentInstance.rows()[0]);
+    fixture.componentInstance.restoreOne(fixture.componentInstance.rows()![0]);
     fixture.detectChanges();
     expect(el().querySelector('[data-testid="archive-error"]')?.textContent).toContain('structureErrors.restore_target_missing');
   });

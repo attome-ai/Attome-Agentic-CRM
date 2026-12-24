@@ -1,0 +1,329 @@
+{
+  "author": "packs",
+  "checksum": "sha256:d2615fb18f0d6c4281502124929c8a3e5b77d2a0695ab943589a3e814f43f11f",
+  "closed_at": "2026-12-23T00:00:00Z",
+  "description": "The new menu: revenue recognition and the general ledger are groups of Finance.",
+  "format": "attome-changeset/v1",
+  "id": "01a2a17c-7168-7fc8-98cd-8204059a126a",
+  "layer": "product",
+  "name": "ledger-menu",
+  "opened_at": "2026-12-23T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 10,
+          "entity": null,
+          "icon": "las la-file-contract",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "ledger",
+          "path": [
+            "Finance",
+            "Revenue recognition",
+            "Revenue contracts"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/revenue_contract/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "path": "Finance/Revenue recognition/Revenue contracts"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 20,
+          "entity": null,
+          "icon": "las la-tasks",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "ledger",
+          "path": [
+            "Finance",
+            "Revenue recognition",
+            "Performance obligations"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/performance_obligation/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "path": "Finance/Revenue recognition/Performance obligations"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 30,
+          "entity": null,
+          "icon": "las la-calendar",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "ledger",
+          "path": [
+            "Finance",
+            "Revenue recognition",
+            "Revenue schedule"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/revenue_schedule_line/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "path": "Finance/Revenue recognition/Revenue schedule"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 40,
+          "entity": null,
+          "icon": "las la-tags",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "ledger",
+          "path": [
+            "Finance",
+            "Revenue recognition",
+            "Standalone prices"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/ssp_entry/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "path": "Finance/Revenue recognition/Standalone prices"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 50,
+          "entity": null,
+          "icon": "las la-exchange-alt",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "ledger",
+          "path": [
+            "Finance",
+            "Revenue recognition",
+            "Contract changes"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/contract_change/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 5,
+      "target": {
+        "path": "Finance/Revenue recognition/Contract changes"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 60,
+          "entity": null,
+          "icon": "las la-lock",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "ledger",
+          "path": [
+            "Finance",
+            "Revenue recognition",
+            "Revenue closes"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/revrec_close_run/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 6,
+      "target": {
+        "path": "Finance/Revenue recognition/Revenue closes"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 70,
+          "entity": null,
+          "icon": "las la-coins",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "ledger",
+          "path": [
+            "Finance",
+            "Revenue recognition",
+            "Revenue balances"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/revenue_balance_snapshot/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 7,
+      "target": {
+        "path": "Finance/Revenue recognition/Revenue balances"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 10,
+          "entity": null,
+          "icon": "las la-list-ol",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "ledger",
+          "path": [
+            "Finance",
+            "General ledger",
+            "Ledger accounts"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/gl_account/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 8,
+      "target": {
+        "path": "Finance/General ledger/Ledger accounts"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 20,
+          "entity": null,
+          "icon": "las la-book",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "ledger",
+          "path": [
+            "Finance",
+            "General ledger",
+            "Journal entries"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/gl_entry/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 9,
+      "target": {
+        "path": "Finance/General ledger/Journal entries"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 30,
+          "entity": null,
+          "icon": "las la-calendar-alt",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "ledger",
+          "path": [
+            "Finance",
+            "General ledger",
+            "Accounting periods"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/gl_period/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 10,
+      "target": {
+        "path": "Finance/General ledger/Accounting periods"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "color": null,
+          "display_order": 40,
+          "entity": null,
+          "icon": "las la-code",
+          "is_container": false,
+          "is_customized": true,
+          "is_disabled": false,
+          "module_key": "ledger",
+          "path": [
+            "Finance",
+            "General ledger",
+            "Posting rules"
+          ],
+          "privileges": [],
+          "route": "/xrm/entity/gl_posting_rule/list"
+        }
+      },
+      "op": "upsert_sidebar_item",
+      "phase": "expand",
+      "seq": 11,
+      "target": {
+        "path": "Finance/General ledger/Posting rules"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_sidebar_item",
+      "phase": "contract",
+      "seq": 12,
+      "target": {
+        "path": "Revenue"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "ledger",
+  "seq": 8,
+  "title": "Pack: its pages in the new menu"
+}

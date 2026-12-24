@@ -1,77 +1,78 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService } from '@attome/base';
-import { Observable, of } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { of, throwError } from 'rxjs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { pageProviders } from '../../../../testing/page-providers';
 import { RecordTag, RecordTagsComponent } from './record-tags.component';
-import { sdkFromApi } from '../../../../testing/sdk-from-api';
 
 const VIP: RecordTag = { id: 't1', name: 'VIP', colour: '#aa3300', group_id: null, personal: false };
+const GOLD = { id: 't9', name: 'Gold', colour: null, personal: false, uses: 3 };
 
-class StubApi {
-  tags: RecordTag[] = [VIP];
-  posts: { path: string; body: unknown }[] = [];
-  deletes: string[] = [];
-  get(path: string): Observable<unknown> {
-    return of({ items: path.endsWith('/tags') ? this.tags : [] });
-  }
-  post(path: string, body: unknown): Observable<unknown> {
-    this.posts.push({ path, body });
-    return of({ items: [...this.tags, { id: 't2', name: 'متابعة', colour: null, group_id: null, personal: true }] });
-  }
-  delete(path: string): Observable<void> {
-    this.deletes.push(path);
-    return of(undefined);
-  }
-}
+describe('RecordTagsComponent (B4-T4)', () => {
+  let api: Record<'get' | 'post' | 'delete', ReturnType<typeof vi.fn>>;
 
-function setup() {
-  const api = new StubApi();
-  TestBed.configureTestingModule({
-    imports: [RecordTagsComponent],
-    providers: [
-      { provide: SdkService, useValue: sdkFromApi(api) },
-      { provide: LangService, useValue: { current: signal('en'), translate: (k: string) => k, errorText: () => 'error' } },
-    ],
+  beforeEach(() => {
+    vi.useFakeTimers();
+    api = {
+      get: vi.fn((path: string) => of({ items: path.endsWith('/suggest') ? [VIP, GOLD] : [VIP] })),
+      post: vi.fn(() => of({ items: [VIP, { ...VIP, id: 't2', name: 'متابعة', personal: true }] })),
+      delete: vi.fn(() => of(undefined)),
+    };
+    TestBed.configureTestingModule({ imports: [RecordTagsComponent], providers: pageProviders(api) });
+    return () => vi.useRealTimers();
   });
-  const fixture = TestBed.createComponent(RecordTagsComponent);
-  fixture.componentRef.setInput('entity', 'account');
-  fixture.componentRef.setInput('recordId', 'r1');
-  fixture.detectChanges();
-  return { fixture, component: fixture.componentInstance, api };
-}
 
-describe('RecordTagsComponent', () => {
-  it('shows the record\'s tags', () => {
-    const { fixture } = setup();
+  function render() {
+    const fixture = TestBed.createComponent(RecordTagsComponent);
+    fixture.componentRef.setInput('entity', 'account');
+    fixture.componentRef.setInput('recordId', 'r1');
     fixture.detectChanges();
-    const chips = (fixture.nativeElement as HTMLElement).querySelectorAll('[data-testid="record-tag"]');
+    return { fixture, page: fixture.componentInstance, el: fixture.nativeElement as HTMLElement };
+  }
+
+  it('shows the record\'s tags, each a link to the records that carry it', () => {
+    const { el } = render();
+    const chips = el.querySelectorAll('[data-testid="record-tag"]');
     expect(chips.length).toBe(1);
-    expect(chips[0].textContent).toContain('VIP');
+    expect(chips[0].querySelector('a')?.getAttribute('href')).toBe('/xrm/tags/t1');
   });
 
-  it('creates a personal tag from what was typed on Enter', () => {
-    const { component, api } = setup();
-    component.onInput('متابعة');
-    component.personal.set(true);
-    component.onKeydown(new KeyboardEvent('keydown', { key: 'Enter' }));
-    expect(api.posts[0]).toEqual({ path: '/api/v1/account/r1/tags', body: { name: 'متابعة', personal: true } });
-    expect(component.tags().length).toBe(2);
-    expect(component.typed()).toBe('');
+  it('finds existing tags while typing, without those already on the record', () => {
+    const { page } = render();
+    page.type('g');
+    vi.advanceTimersByTime(200);
+    expect(api.get).toHaveBeenCalledWith('/api/v1/tags/suggest', { q: 'g' });
+    expect(page.suggestions().map(tag => tag.id)).toEqual(['t9']);
   });
 
-  it('adds a suggested tag by id and removes a tag', () => {
-    const { component, api } = setup();
-    component.add({ id: 't9', name: 'Gold', colour: null, personal: false, uses: 3 });
-    expect(api.posts[0].body).toEqual({ tag_id: 't9' });
-    component.remove(VIP);
-    expect(api.deletes).toEqual(['/api/v1/account/r1/tags/t1']);
+  it('adds the tag that has this name, and makes a new one otherwise', () => {
+    const { page } = render();
+    page.type('gold');
+    vi.advanceTimersByTime(200);
+    page.addTyped();
+    expect(api.post).toHaveBeenCalledWith('/api/v1/account/r1/tags', { tag_id: 't9' });
+    page.type(' متابعة ');
+    vi.advanceTimersByTime(200);
+    page.personal.set(true);
+    page.addTyped();
+    expect(api.post).toHaveBeenLastCalledWith('/api/v1/account/r1/tags', { name: 'متابعة', personal: true });
+    expect(page.tags().length).toBe(2);
+    expect(page.typed()).toBe('');
   });
 
-  it('ignores an empty add', () => {
-    const { component, api } = setup();
-    const post = vi.spyOn(api, 'post');
-    component.add();
-    expect(post).not.toHaveBeenCalled();
+  it('adds nothing when nothing is typed', () => {
+    render().page.addTyped();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('removes a tag, and says why when it may not', () => {
+    const { fixture, page, el } = render();
+    api.delete.mockReturnValueOnce(throwError(() => ({ kind: 'forbidden', message: 'x' })));
+    page.remove(VIP);
+    fixture.detectChanges();
+    expect(page.tags()).toEqual([VIP]);
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('words for the error');
+    page.remove(VIP);
+    expect(api.delete).toHaveBeenLastCalledWith('/api/v1/account/r1/tags/t1');
+    expect(page.tags()).toEqual([]);
   });
 });

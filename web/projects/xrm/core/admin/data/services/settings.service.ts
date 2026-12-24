@@ -1,6 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
-import { SdkService } from '@attome/base';
+import { type ApiComponents, type Page, SdkService } from '@attome/base';
 
 /** Mirrors `SettingScope` (`attome-core::setting_descriptor`, M02/D-412). */
 export type SettingScope = 'user' | 'organization' | 'deployment';
@@ -13,6 +13,8 @@ export type SettingScope = 'user' | 'organization' | 'deployment';
  * validator understands — see `attome_core::setting_store`'s module doc).
  */
 export interface SettingValueView {
+  /** The stored row this value comes from; null while the built-in default applies. */
+  id?:             string | null;
   key:             string;
   description:     string;
   /** U10-T1: the admin console area (`general`, `security`, `features`, `ai`, `channels`). */
@@ -59,6 +61,11 @@ export class SettingsService {
       value,
     } },
     );
+  }
+
+  /** Who changed a setting and when, the latest first; `id` is its stored row. */
+  changes(id: string): Observable<Page<ApiComponents['schemas']['AuditSearchRow']>> {
+    return this.sdk.get('/api/v1/admin/audit/search', { query: { entity_name: 'setting', record_id: id, page: '1', page_size: '50' } });
   }
 
   /** Every runtime-eligible setting that allows the `user` scope, resolved

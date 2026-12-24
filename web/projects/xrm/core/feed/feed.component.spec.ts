@@ -1,11 +1,8 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { SdkService, AuthService, LangService } from '@attome/base';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { pageProviders } from '../../testing/page-providers';
 import { FeedComponent, FeedItem, FeedPage, feedEventKey } from './feed.component';
-import { sdkFromApi } from '../../testing/sdk-from-api';
 
 const ME = '01900000-0000-7000-8000-00000000000a';
 
@@ -21,18 +18,7 @@ describe('FeedComponent', () => {
 
   beforeEach(() => {
     api = { get: vi.fn(), post: vi.fn() };
-    TestBed.configureTestingModule({
-      imports: [FeedComponent],
-      providers: [
-        provideRouter([]),
-        { provide: SdkService, useValue: sdkFromApi(api) },
-        { provide: AuthService, useValue: { userId: signal<string | null>(ME) } },
-        {
-          provide: LangService,
-          useValue: { translate: (k: string) => k, intlLocale: () => 'en-US', current: signal('en') },
-        },
-      ],
-    });
+    TestBed.configureTestingModule({ imports: [FeedComponent], providers: pageProviders(api, ME) });
   });
 
   function render() {
@@ -65,7 +51,7 @@ describe('FeedComponent', () => {
     const items = el.querySelectorAll('[data-testid="feed-item"]');
     expect(items.length).toBe(2);
     expect(items[0].textContent).toContain('Q3 numbers are in');
-    expect(items[0].textContent).toContain('feed.you');
+    expect(items[0].textContent).toContain(`name of ${ME}`);
     expect(items[1].textContent).toContain('Acme');
 
     q('feed-more')!.click();
@@ -103,6 +89,6 @@ describe('FeedComponent', () => {
     fixture.detectChanges();
     q('feed-post')!.click();
     fixture.detectChanges();
-    expect(q('feed-post-error')?.textContent).toContain('feed.postForbidden');
+    expect(q('feed-post-error')?.textContent).toContain('words for the error');
   });
 });

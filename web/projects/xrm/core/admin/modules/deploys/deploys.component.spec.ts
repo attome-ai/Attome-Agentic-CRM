@@ -1,50 +1,31 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService, UserPreferencesService } from '@attome/base';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { DeployEvent, DeploysComponent, durationSeconds } from './deploys.component';
-import { sdkFromApi } from '../../../../testing/sdk-from-api';
+import { pageProviders } from '../../../../testing/page-providers';
+import { type DeployEvent, DeploysComponent, durationSeconds } from './deploys.component';
 
-const EVENTS: DeployEvent[] = [
-  {
-    id: 'a', node: 'web-1:7865', version: '2.0.1', kind: 'drain', started_by: 'ops',
-    started_at: '2026-10-15T08:00:00Z', finished_at: '2026-10-15T08:00:12Z', failed_requests: 3,
-  },
-  {
-    id: 'b', node: 'web-1:7865', version: '2.0.1', kind: 'start', started_by: null,
-    started_at: '2026-10-15T08:01:00Z', finished_at: '2026-10-15T08:01:04Z', failed_requests: null,
-  },
-];
+const STOP: DeployEvent = {
+  id: 'a', node: 'web-1:7865', version: '2.0.1', kind: 'drain', started_by: 'Sara Ali',
+  started_at: '2026-10-15T08:00:00Z', finished_at: '2026-10-15T08:00:12Z', failed_requests: 3,
+};
+const START: DeployEvent = { ...STOP, id: 'b', kind: 'start', started_by: null, finished_at: '2026-10-15T08:05:00Z', failed_requests: null };
 
-describe('DeploysComponent (AB7-T9)', () => {
-  function create() {
-    const get = vi.fn((path: string) => of({ items: path.endsWith('/deploys') ? EVENTS : [] }));
-    TestBed.configureTestingModule({
-      imports: [DeploysComponent],
-      providers: [
-        { provide: SdkService, useValue: sdkFromApi({ get }) },
-        { provide: LangService, useValue: { translate: (k: string) => k, current: signal('en'), intlLocale: () => 'en-US' } },
-        { provide: UserPreferencesService, useValue: { timezone: () => 'UTC', calendar: () => null, digits: () => null } },
-      ],
-    });
+describe('DeploysComponent', () => {
+  it('shows what a restart was, who asked for it, how long it took and what failed', async () => {
+    TestBed.configureTestingModule({ imports: [DeploysComponent], providers: pageProviders({ get: vi.fn(() => of({ items: [STOP, START] })) }) });
     const fixture = TestBed.createComponent(DeploysComponent);
+    await fixture.whenStable();
     fixture.detectChanges();
-    return { fixture, get };
-  }
-
-  it('highlights deploy with failed requests', () => {
-    const { fixture, get } = create();
-    expect(get).toHaveBeenCalledWith('/api/v1/admin/deploys');
-    const el: HTMLElement = fixture.nativeElement;
-    expect(el.querySelector('[data-deploy="a"]')?.classList.contains('dp-failed')).toBe(true);
-    expect(el.querySelector('[data-deploy="b"]')?.classList.contains('dp-failed')).toBe(false);
-    expect(el.querySelector('[data-deploy="a"]')?.textContent).toContain('12 s');
+    const rows = [...(fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr')];
+    for (const part of ['deploysPage.kinds.drain', 'Sara Ali', '12 seconds']) expect(rows[0].textContent).toContain(part);
+    expect(rows[0].querySelector('.chip')?.textContent?.trim()).toBe('3');
+    expect(rows[1].textContent).toContain('5 min');
+    expect(rows[1].querySelector('.chip')).toBeNull();
   });
 
   it('a running step has no duration', () => {
-    expect(durationSeconds({ ...EVENTS[0], finished_at: null })).toBeNull();
-    expect(durationSeconds(EVENTS[1])).toBe(4);
+    expect(durationSeconds({ ...STOP, finished_at: null })).toBeNull();
+    expect(durationSeconds(STOP)).toBe(12);
   });
 });

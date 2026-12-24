@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { displayValue, summarizeProposal, wantsCurrentRecord } from './proposal-diff';
+import { summarizeProposal, wantsCurrentRecord } from './proposal-diff';
 
 describe('summarizeProposal', () => {
   it('diffs an update against the current record', () => {
@@ -29,13 +29,15 @@ describe('summarizeProposal', () => {
   it('shows any other action’s arguments, without the target identity', () => {
     const summary = summarizeProposal('workflow.start', { definition_logicalname: 'onboard', context: { a: 1 } }, null);
     expect(summary.rows.map((r) => r.field)).toEqual(['context', 'definition_logicalname']);
-    expect(summary.rows[0].proposed).toBe('{"a":1}');
+    expect(summary.rows[0].proposed).toEqual({ a: 1 });
   });
 
-  it('renders every value as plain text', () => {
-    expect(displayValue('<b>x</b>')).toBe('<b>x</b>');
-    expect(displayValue(null)).toBe('—');
-    expect(displayValue(3)).toBe('3');
+  it('sees a value taken away, and one that stays empty', () => {
+    const changed = (current: unknown, value: unknown) =>
+      summarizeProposal('record.update_field', { entity: 'e', record_id: 'r', field: 'note', value }, { note: current }).rows[0].changed;
+    expect(changed('x', null)).toBe(true);
+    expect(changed(null, null)).toBe(false);
+    expect(changed(undefined, null)).toBe(false);
   });
 
   it('asks for the current record only for edits', () => {

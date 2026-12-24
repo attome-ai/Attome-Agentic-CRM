@@ -57962,6 +57962,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "description": "The reader's language, such as `ar-SA`; the deployment's own without it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -62728,6 +62737,59 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/VerifyEmailConfirmBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "422": {
+            "description": "Request failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "x-audit": {
+          "events": [
+            {
+              "category": "security",
+              "operation": "update"
+            }
+          ],
+          "policy": "mandatory"
+        },
+        "x-cache": "no-store",
+        "x-idempotent": "key",
+        "x-module": "core",
+        "x-privilege": "public",
+        "x-rate-class": "password_reset",
+        "x-risk": "medium"
+      }
+    },
+    "/api/v1/auth/verify-email/request": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Request a new confirmation link",
+        "description": "For someone whose link has expired. Always responds 200, whether or not the\naddress has an account that still needs confirming; only then is an email\nsent. Bypass-listed, and held to the `password_reset` budget per IP and to\nits own budget per address.",
+        "operationId": "verify_email_request",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetRequestBody"
               }
             }
           },
@@ -70654,7 +70716,7 @@
           "auth"
         ],
         "summary": "My limits",
-        "description": "My limits. Any signed-in user.\nThe limits that apply to the caller.\n\nEach rate class with the requests left in the current minute, the bulk\nsize and the query time limits.",
+        "description": "My limits. Any signed-in user.\nThe limits that apply to the caller.\n\nEach rate class with the requests left in the current minute, the bulk\nsize, the query time limits and the largest file an upload may hold.",
         "operationId": "my_limits",
         "responses": {
           "200": {
@@ -74352,7 +74414,7 @@
           "model"
         ],
         "summary": "A form's render plan",
-        "description": "The render plan of a published form: its sections and, for each field,\nthe attribute's logical name, label, type and whether it is required.\nThe form comes from the cooked registry in memory; the attribute details\nfrom one bounded query (a form holds at most 400 fields). A12-T2: with its\nkind, its tabs and each section's columns, for a caller who may read the\nentity's records; a field the caller may not read is left out, and one\nit may not change, or sees only masked, is marked read-only.",
+        "description": "The render plan of a published form: its sections and, for each field,\nthe attribute's logical name, label, type and whether it is required.\nThe form comes from the cooked registry in memory; the attribute details\nfrom one bounded query (a form holds at most 400 fields). A12-T2: with its\nkind, its tabs and each section's columns, for a caller who may read the\nentity's records; a field the caller may not read is left out, and one\nit may not change, or sees only masked, is marked read-only. A section's\nlists of related records name the lookup each one follows; a list of\nrecords the caller may not read is left out.",
         "operationId": "form_plan",
         "parameters": [
           {
@@ -74821,6 +74883,64 @@
         "x-risk": "low"
       }
     },
+    "/api/v1/my-work": {
+      "get": {
+        "tags": [
+          "my-work"
+        ],
+        "summary": "Everything that waits for me",
+        "description": "The most pressing items of every provider in one list: by the time each is\ndue, or since when it waits when it has no due time; undated ones last. A\nprovider that shows another's items from its own side is left out, so\nnothing stands in the list twice.",
+        "operationId": "overview",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most items to return.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyWorkOverview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "x-cache": "private-revalidate",
+        "x-idempotent": "natural",
+        "x-module": "core",
+        "x-privilege": "authenticated",
+        "x-rate-class": "api",
+        "x-risk": "low"
+      }
+    },
     "/api/v1/my-work/counts": {
       "get": {
         "tags": [
@@ -75038,6 +75158,88 @@
         "x-privilege": "authenticated",
         "x-rate-class": "api",
         "x-risk": "low"
+      }
+    },
+    "/api/v1/names": {
+      "post": {
+        "tags": [
+          "records"
+        ],
+        "summary": "Names for ids",
+        "description": "Names a list of records by their ids, each under the caller's own read\naccess, and record types by their API names. A colleague's name is given to\nevery signed-in person.",
+        "operationId": "names",
+        "parameters": [
+          {
+            "name": "locale",
+            "in": "query",
+            "description": "The reader's language, such as `ar-SA`; the deployment's own without it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NamesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Too many ids",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "x-audit-exempt": {
+          "note": "reads names only",
+          "reason": "read_only",
+          "via": null
+        },
+        "x-cache": "no-store",
+        "x-idempotent": "key",
+        "x-module": "core",
+        "x-privilege": "authenticated",
+        "x-rate-class": "api",
+        "x-risk": "medium"
       }
     },
     "/api/v1/notification/clear": {
@@ -76022,6 +76224,94 @@
           },
           "404": {
             "description": "No installed package carries this file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "x-cache": "private-revalidate",
+        "x-idempotent": "natural",
+        "x-module": "core",
+        "x-privilege": "authenticated",
+        "x-rate-class": "api",
+        "x-risk": "low"
+      }
+    },
+    "/api/v1/people": {
+      "get": {
+        "tags": [
+          "records"
+        ],
+        "summary": "Find a colleague",
+        "description": "The active accounts whose name or email holds the text, by name. Every\nsigned-in person may look a colleague up; the product's own accounts are\nleft out.",
+        "operationId": "find_people",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Part of the name or the email; everybody without it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "description": "Only the person with this account id.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "One-based page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "description": "People per page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse_Colleague"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
             "content": {
               "application/json": {
                 "schema": {
@@ -93908,6 +94198,13 @@
           "token"
         ],
         "properties": {
+          "locale": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The reader's language, such as `ar-SA`."
+          },
           "token": {
             "type": "string",
             "description": "The token from the emailed link."
@@ -98868,11 +99165,39 @@
           "attribute": {
             "type": "string"
           },
+          "field_type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The field's type, such as `date` or `choice`."
+          },
           "from": {
             "description": "The value when the request was opened."
           },
+          "from_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`from` in words, when it is stored as a code or an id."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the field is called, in the reader's language."
+          },
           "to": {
             "description": "The value approval writes."
+          },
+          "to_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`to` in words, when it is stored as a code or an id."
           }
         }
       },
@@ -99946,7 +100271,7 @@
               "string",
               "null"
             ],
-            "description": "The object's name; required when it does not exist yet."
+            "description": "The object's name; required when it does not exist yet. For one that\nexists, another name than its own renames it, which only an object of\nthe deployment allows: packs and the platform find theirs by name."
           }
         }
       },
@@ -102312,6 +102637,17 @@
                 "actions"
               ],
               "properties": {
+                "about": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MyWorkSubject",
+                      "description": "The record the item is about, when that is not the item itself."
+                    }
+                  ]
+                },
                 "actions": {
                   "type": "array",
                   "items": {
@@ -102319,12 +102655,26 @@
                   },
                   "description": "Resolved once, at list time, under this same visibility rule —\n`actions()` re-resolves them fresh at click time, since eligibility\ncan change between the two (the plan's \"checked at list time and\nagain at action time\")."
                 },
+                "asked_by": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The name of the person who asks, for a request."
+                },
                 "due_date": {
                   "type": [
                     "string",
                     "null"
                   ],
                   "format": "date-time"
+                },
+                "kind": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "What is asked for, as a stable code a client has its own words for: an\napproval's `action_type`, a project item's `timesheet` or\n`change_request`, an activity's type. Omitted when `source_entity`\nalready says it."
                 },
                 "priority": {
                   "type": [
@@ -102341,6 +102691,13 @@
                   "type": "string",
                   "format": "uuid"
                 },
+                "reference": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The item's own number, when it has one (a ticket's)."
+                },
                 "row_version": {
                   "type": [
                     "integer",
@@ -102348,6 +102705,14 @@
                   ],
                   "format": "int64",
                   "description": "The optimistic-concurrency version the item's `actions` routes expect\nback, when they take one — for an approval that is the approval\nrequest's current `row_version`, which `POST /api/v1/approvals/{id}/\ndecide` requires. Omitted (`None`) by every provider whose actions\nneed no version."
+                },
+                "since": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Since when it waits, for a request."
                 },
                 "source_entity": {
                   "type": "string",
@@ -102358,7 +102723,8 @@
                   "description": "The record's own state/status label, for display only."
                 },
                 "title": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "What the item is called, in words a person reads: never a code."
                 }
               }
             }
@@ -105630,7 +105996,8 @@
           "business_key_index_state",
           "master_data",
           "storage_mode",
-          "attributes"
+          "attributes",
+          "referenced_by"
         ],
         "properties": {
           "attributes": {
@@ -105706,6 +106073,13 @@
               "string",
               "null"
             ]
+          },
+          "referenced_by": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntityReference"
+            },
+            "description": "The lookups that point at this entity, by the entity that has them:\nthe lists a form can show under a record. At most 500."
           },
           "storage_mode": {
             "type": "string",
@@ -106009,6 +106383,42 @@
           "records": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "EntityReference": {
+        "type": "object",
+        "description": "A lookup of another entity (or its own) that points at this one.",
+        "required": [
+          "entity_id",
+          "entity",
+          "entity_name",
+          "attribute_id",
+          "attribute",
+          "attribute_name"
+        ],
+        "properties": {
+          "attribute": {
+            "type": "string"
+          },
+          "attribute_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The lookup."
+          },
+          "attribute_name": {
+            "type": "string"
+          },
+          "entity": {
+            "type": "string"
+          },
+          "entity_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The entity that has the lookup."
+          },
+          "entity_name": {
+            "type": "string"
           }
         }
       },
@@ -107936,7 +108346,8 @@
           "options",
           "sort_order",
           "is_required",
-          "is_sensitive"
+          "is_sensitive",
+          "is_read_only"
         ],
         "properties": {
           "display_name": {
@@ -107953,12 +108364,28 @@
             "type": "string",
             "format": "uuid"
           },
+          "is_custom": {
+            "type": "boolean",
+            "description": "Added on this deployment: a form that came with the product or an app\ndoes not name it, and shows it after its own fields. Sent only when\ntrue."
+          },
+          "is_read_only": {
+            "type": "boolean",
+            "description": "The caller sees this field and cannot change it: they hold no write\ngrant for it, see it masked, or only the system sets it. A form shows\nthe value and offers no box."
+          },
           "is_required": {
             "type": "boolean"
           },
           "is_sensitive": {
             "type": "boolean",
             "description": "B17-T5: the attribute holds sensitive data (`is_sensitive`), so a\nphone hides the record from screenshots and the app switcher while\nit is shown. Additive."
+          },
+          "max_length": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The most characters a text may have; a form gives a long one a box of\nseveral lines."
           },
           "name": {
             "type": "string"
@@ -108349,6 +108776,38 @@
           }
         }
       },
+      "FormPlanRelated": {
+        "type": "object",
+        "description": "A list of the records that point at the one on the form.",
+        "required": [
+          "entity",
+          "via"
+        ],
+        "properties": {
+          "entity": {
+            "type": "string",
+            "description": "The listed records' entity, by its logical name."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the list is called; absent when it is called what the entity is."
+          },
+          "label_ar": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is called in Arabic; absent when `label` serves both."
+          },
+          "via": {
+            "type": "string",
+            "description": "The lookup of that entity that holds the form's record."
+          }
+        }
+      },
       "FormPlanSection": {
         "type": "object",
         "required": [
@@ -108372,6 +108831,20 @@
           "label": {
             "type": "string"
           },
+          "label_ar": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is called in Arabic; absent when `label` serves both."
+          },
+          "related": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormPlanRelated"
+            },
+            "description": "The lists of related records under its fields."
+          },
           "visible_when": {
             "type": [
               "string",
@@ -108391,6 +108864,13 @@
         "properties": {
           "label": {
             "type": "string"
+          },
+          "label_ar": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is called in Arabic; absent when `label` serves both."
           },
           "sections": {
             "type": "integer",
@@ -109494,6 +109974,22 @@
           "truncated": {
             "type": "boolean",
             "description": "The walk stopped at [`CASCADE_TREE_LIMIT`] records or\n[`MAX_CASCADE_DEPTH`] levels; deeper records are not counted."
+          }
+        }
+      },
+      "ImpactField": {
+        "type": "object",
+        "description": "A choice field that takes its values from an option set.",
+        "required": [
+          "entity",
+          "field"
+        ],
+        "properties": {
+          "entity": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
           }
         }
       },
@@ -111279,6 +111775,13 @@
           "link_expires_at"
         ],
         "properties": {
+          "about": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the record the request is about."
+          },
           "action_type": {
             "type": "string"
           },
@@ -113143,9 +113646,229 @@
           }
         }
       },
+      "MyWorkItem": {
+        "type": "object",
+        "description": "One actionable work item, from whichever provider owns it.",
+        "required": [
+          "provider",
+          "source_entity",
+          "record_id",
+          "title",
+          "state",
+          "actions"
+        ],
+        "properties": {
+          "about": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MyWorkSubject",
+                "description": "The record the item is about, when that is not the item itself."
+              }
+            ]
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyWorkAction"
+            },
+            "description": "Resolved once, at list time, under this same visibility rule —\n`actions()` re-resolves them fresh at click time, since eligibility\ncan change between the two (the plan's \"checked at list time and\nagain at action time\")."
+          },
+          "asked_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the person who asks, for a request."
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What is asked for, as a stable code a client has its own words for: an\napproval's `action_type`, a project item's `timesheet` or\n`change_request`, an activity's type. Omitted when `source_entity`\nalready says it."
+          },
+          "priority": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Free-form, provider-defined (`\"high\"`/`\"1\"`/...) — Dashboard does not\ninterpret it beyond display."
+          },
+          "provider": {
+            "type": "string",
+            "description": "The provider's own `name()` — lets a caller group/filter without a\nsecond lookup. Owned, not `&'static str`: `#[derive(Deserialize)]`\ncannot prove a borrowed field outlives an arbitrary deserializer\nlifetime, and every construction site already has a `&'static str`\nliteral to hand, so `.to_string()` there costs nothing that matters."
+          },
+          "record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The item's own number, when it has one (a ticket's)."
+          },
+          "row_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The optimistic-concurrency version the item's `actions` routes expect\nback, when they take one — for an approval that is the approval\nrequest's current `row_version`, which `POST /api/v1/approvals/{id}/\ndecide` requires. Omitted (`None`) by every provider whose actions\nneed no version."
+          },
+          "since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Since when it waits, for a request."
+          },
+          "source_entity": {
+            "type": "string",
+            "description": "The owning entity's logical name, for a client that wants to link to\nthe record or run its own further checks."
+          },
+          "state": {
+            "type": "string",
+            "description": "The record's own state/status label, for display only."
+          },
+          "title": {
+            "type": "string",
+            "description": "What the item is called, in words a person reads: never a code."
+          }
+        }
+      },
+      "MyWorkOverview": {
+        "type": "object",
+        "description": "Everything that waits for the caller, in one answer.",
+        "required": [
+          "items",
+          "counts"
+        ],
+        "properties": {
+          "counts": {
+            "type": "object",
+            "description": "How many each provider has, by its name; the ones past `limit` included.",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyWorkItem"
+            },
+            "description": "The most pressing items of every provider, the first to deal with first."
+          }
+        }
+      },
       "MyWorkPage": {
         "$ref": "#/components/schemas/CursorPage_MyWorkItem",
         "description": "A page of [`MyWorkItem`]s in the platform's keyset envelope\n([`CursorPage`]): `next_cursor` is omitted on the last page."
+      },
+      "MyWorkSubject": {
+        "type": "object",
+        "description": "The record a [`MyWorkItem`] is about, under the name the caller may read.",
+        "required": [
+          "entity",
+          "record_id"
+        ],
+        "properties": {
+          "entity": {
+            "type": "string",
+            "description": "Its record type's logical name."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the record is called; omitted when it has no name."
+          },
+          "record_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "NameRef": {
+        "type": "object",
+        "description": "A record known by its id.",
+        "required": [
+          "entity",
+          "id"
+        ],
+        "properties": {
+          "entity": {
+            "type": "string",
+            "description": "The record type."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The record's id."
+          }
+        }
+      },
+      "NamesRequest": {
+        "type": "object",
+        "properties": {
+          "refs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NameRef"
+            },
+            "description": "The records to name; at most 500."
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The record types to name, by their API names; at most 500."
+          }
+        }
+      },
+      "NamesResponse": {
+        "type": "object",
+        "required": [
+          "names",
+          "types"
+        ],
+        "properties": {
+          "names": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordName"
+            },
+            "description": "The records found, in no particular order. One the caller may not read,\nor that no longer exists, is left out."
+          },
+          "types": {
+            "type": "object",
+            "description": "What each record type asked for is called, by its API name.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TypeName"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
       },
       "NewScimToken": {
         "type": "object",
@@ -113489,6 +114212,8 @@
           "id",
           "kind",
           "name",
+          "app",
+          "owner_layer",
           "version_no",
           "kind_schema_version",
           "state",
@@ -113497,6 +114222,10 @@
           "created_at"
         ],
         "properties": {
+          "app": {
+            "type": "string",
+            "description": "The app it came with; `customer` for the deployment's own."
+          },
           "content_hash": {
             "type": "string"
           },
@@ -113519,6 +114248,9 @@
             "format": "int32"
           },
           "name": {
+            "type": "string"
+          },
+          "owner_layer": {
             "type": "string"
           },
           "state": {
@@ -118281,6 +119013,64 @@
           }
         }
       },
+      "PaginatedResponse_Colleague": {
+        "type": "object",
+        "description": "The platform's canonical list envelope (guidelines §12). `total` is the size of the whole set, not of `items`. `page` echoes the page served; every offset list is one-based (D-793): page 1 is the first page. `warnings` is sent only when there is one (Z14-T6).",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A colleague, as a field that asks for a person offers them.",
+              "required": [
+                "id",
+                "name",
+                "email"
+              ],
+              "properties": {
+                "email": {
+                  "type": "string",
+                  "description": "The email they sign in with."
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "The account's id."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The person's name; the email when they have none."
+                }
+              }
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "page_size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Warning"
+            },
+            "description": "Z14-T6: what the caller should know though the list succeeded;\nomitted when empty."
+          }
+        }
+      },
       "PaginatedResponse_ConfigChange": {
         "type": "object",
         "description": "The platform's canonical list envelope (guidelines §12). `total` is the size of the whole set, not of `items`. `page` echoes the page served; every offset list is one-based (D-793): page 1 is the first page. `warnings` is sent only when there is one (Z14-T6).",
@@ -122851,7 +123641,8 @@
                 "name",
                 "schema_version",
                 "description",
-                "json_schema"
+                "json_schema",
+                "object_count"
               ],
               "properties": {
                 "description": {
@@ -122863,6 +123654,11 @@
                 },
                 "name": {
                   "type": "string"
+                },
+                "object_count": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "How many objects of the kind there are."
                 },
                 "schema_version": {
                   "type": "integer",
@@ -124416,14 +125212,28 @@
                 "owner_layer",
                 "version_no",
                 "state",
-                "content_hash"
+                "content_hash",
+                "changed_at",
+                "published"
               ],
               "properties": {
                 "app": {
                   "type": "string"
                 },
+                "changed_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "When its newest version was last saved."
+                },
                 "content_hash": {
                   "type": "string"
+                },
+                "entity": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The entity it is about, by its logical name; absent for one about none."
                 },
                 "id": {
                   "type": "string",
@@ -124434,6 +125244,10 @@
                 },
                 "owner_layer": {
                   "type": "string"
+                },
+                "published": {
+                  "type": "boolean",
+                  "description": "Whether a version of it is in use; the newest may be a draft over it."
                 },
                 "state": {
                   "type": "string"
@@ -132771,6 +133585,7 @@
           "issues",
           "dependents",
           "dependents_total",
+          "fields",
           "affected_entities",
           "affected_flows",
           "blocked",
@@ -132816,6 +133631,13 @@
             "type": "integer",
             "format": "int64",
             "description": "How many objects read it."
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImpactField"
+            },
+            "description": "The choice fields that take their values from it, for an option set."
           },
           "has_draft": {
             "type": "boolean",
@@ -133992,6 +134814,32 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "RecordName": {
+        "type": "object",
+        "description": "One record's name.",
+        "required": [
+          "entity",
+          "id"
+        ],
+        "properties": {
+          "entity": {
+            "type": "string",
+            "description": "The record type."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The record's id."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the record is called; absent when it has no name of its own."
           }
         }
       },
@@ -138392,7 +139240,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Why the file was refused: `incomplete`, `too_large`, `type_not_allowed`,\n`type_mismatch`, `not_an_image` or `blocked` (the virus check)."
           },
           "status": {
             "type": "string"
@@ -138978,10 +139827,17 @@
             "items": {
               "$ref": "#/components/schemas/SidebarItem"
             },
-            "description": "The nav tree is one level deep in practice but the type is recursive,\nso utoipa needs `no_recursion` to stop expanding it inline — without\nit, building the document recurses until the stack overflows. The\nemitted schema still carries the `$ref` back to `SidebarItem`, so a\ngenerated client keeps the recursive type."
+            "description": "The entries below. The type is recursive, so utoipa needs\n`no_recursion` to stop expanding it inline — without it, building the\ndocument recurses until the stack overflows. The emitted schema still\ncarries the `$ref` back to `SidebarItem`, so a generated client keeps\nthe recursive type."
           },
           "color": {
             "type": "string"
+          },
+          "creates": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "On a record list the caller may add to: what one record is called\n(\"Opportunity\"). The app offers these under \"Create\"."
           },
           "icon": {
             "type": "string"
@@ -141919,6 +142775,24 @@
           },
           "subject": {
             "type": "string"
+          }
+        }
+      },
+      "TypeName": {
+        "type": "object",
+        "description": "What a record type is called.",
+        "required": [
+          "name",
+          "given_name"
+        ],
+        "properties": {
+          "given_name": {
+            "type": "string",
+            "description": "The name it was given when it was made."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name in the language asked for."
           }
         }
       },

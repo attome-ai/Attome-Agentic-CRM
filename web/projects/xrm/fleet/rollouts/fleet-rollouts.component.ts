@@ -4,6 +4,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { LangService, LocalDatePipe, LocalNumberPipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, StatusComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import { FleetService } from '../data/fleet.service';
 import { fleetErrorText } from '../data/fleet-error-text';
@@ -28,8 +29,8 @@ export function rolloutTone(status: string): string {
   selector: 'attome-fleet-rollouts',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, LocalDatePipe, LocalNumberPipe, TranslatePipe],
-  styleUrls: ['../../styles/admin-page.css', '../fleet.css', './fleet-rollouts.component.css'],
+  imports: [LocalDatePipe, LocalNumberPipe, MessageComponent, RouterLink, StatusComponent, TranslatePipe],
+  styleUrls: ['../fleet.css', './fleet-rollouts.component.css'],
   templateUrl: './fleet-rollouts.component.html',
 })
 export class FleetRolloutsComponent implements OnInit {

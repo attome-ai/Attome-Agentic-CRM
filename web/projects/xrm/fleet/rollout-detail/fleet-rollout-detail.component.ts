@@ -5,6 +5,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { Observable } from 'rxjs';
 import { LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { MessageComponent, StatusComponent } from '@attome/base/ui';
 import type { ApiError } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 import { FleetService } from '../data/fleet.service';
@@ -51,8 +52,8 @@ const MAX_BACKUP_REF = 500;
   selector: 'attome-fleet-rollout-detail',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, LocalDatePipe, TranslatePipe],
-  styleUrls: ['../../styles/admin-page.css', '../fleet.css', './fleet-rollout-detail.component.css'],
+  imports: [LocalDatePipe, MessageComponent, RouterLink, StatusComponent, TranslatePipe],
+  styleUrls: ['../fleet.css', './fleet-rollout-detail.component.css'],
   templateUrl: './fleet-rollout-detail.component.html',
 })
 export class FleetRolloutDetailComponent {

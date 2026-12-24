@@ -2,7 +2,7 @@ import { inject, Injectable } from '@angular/core';
 import { EMPTY, Observable } from 'rxjs';
 import { expand, map, reduce } from 'rxjs/operators';
 import { SdkService } from '@attome/base';
-import { QueryExecParams, QueryExecResponse } from './types';
+import { GroupsSpec, ListRequest, QueryExecParams, QueryExecResponse, QueryFilter, QueryGroup } from './types';
 
 /** The most rows one `query/execute` page may hold (`base_types::MAX_PAGE_SIZE`). */
 export const MAX_QUERY_PAGE_SIZE = 200;
@@ -44,6 +44,26 @@ export class QueryService {
         },
       })),
     );
+  }
+
+  /** The records a list asks for, `size` at a time; `also` narrows them further, to the days a calendar shows. */
+  list(request: ListRequest, size: number, also: readonly QueryFilter[] = []): Observable<QueryExecResponse> {
+    return this.execute({
+      entity: request.entity,
+      view_id: request.view,
+      page: request.page,
+      page_size: size,
+      search: request.search,
+      order_by: request.sort?.field,
+      order_dir: request.sort?.descending ? 'desc' : 'asc',
+      filters: [...request.filters, ...also],
+      include_total: true,
+    });
+  }
+
+  /** Counts and sums the server works out over every record the person may read. */
+  groups(spec: GroupsSpec): Observable<QueryGroup[]> {
+    return this.sdk.post<{ groups?: QueryGroup[] }>('/api/v1/query/run', { body: { spec } }).pipe(map(answer => answer.groups ?? []));
   }
 
   private page(params: QueryExecParams): Observable<QueryExecResponse> {

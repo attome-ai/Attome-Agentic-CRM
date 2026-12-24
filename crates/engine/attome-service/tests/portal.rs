@@ -236,12 +236,13 @@ async fn the_public_offering_list_only_returns_public_active_offerings() {
     insert_offering(&db, "Private Offering", false, true).await;
     insert_offering(&db, "Public Inactive Offering", true, false).await;
 
-    let offerings = list_public_offerings(&db)
+    let offerings = list_public_offerings(&db, &[public_active])
         .await
         .expect("list_public_offerings");
     let ids: Vec<Uuid> = offerings.iter().map(|o| o.id).collect();
 
     assert!(ids.contains(&public_active));
+    assert!(offerings[0].takes_requests);
     assert_eq!(
         offerings.len(),
         1,

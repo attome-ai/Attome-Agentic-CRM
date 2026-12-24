@@ -1,9 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LangService } from '@attome/base';
 import { ChangeFeedService } from '@attome/xrm/core/admin/data';
+import { pageProviders } from '../../../../testing/page-providers';
 import { ChangeFeedComponent, dateInputToIso } from './change-feed.component';
 
 describe('ChangeFeedComponent', () => {
@@ -14,9 +13,8 @@ describe('ChangeFeedComponent', () => {
     await TestBed.configureTestingModule({
       imports: [ChangeFeedComponent],
       providers: [
-        provideRouter([]),
+        ...pageProviders({}),
         { provide: ChangeFeedService, useValue: svc },
-        { provide: LangService, useValue: { translate: (key: string) => key, intlLocale: () => 'en-US' } },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(ChangeFeedComponent);

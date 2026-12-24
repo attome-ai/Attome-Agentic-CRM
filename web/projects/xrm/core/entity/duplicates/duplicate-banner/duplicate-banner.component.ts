@@ -1,11 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { TranslatePipe } from '@attome/base';
+import { LocalFormat, TranslatePipe } from '@attome/base';
+import { MessageComponent } from '@attome/base/ui';
 import { DuplicateCandidate, DuplicatesService, MergeResponse } from '@attome/xrm/core/admin/data';
+import { DuplicateNotice, entityFormRoute } from '@attome/xrm/core/entity/data';
+import { RecordNameComponent } from '@attome/xrm/core/shipped-names';
 import { MergeDialogComponent } from '../merge-dialog/merge-dialog.component';
 import { MergeUndoBarComponent } from '../merge-dialog/merge-undo-bar.component';
-import { entityFormRoute } from '@attome/xrm/core/entity/data';
-import { DuplicateNotice } from '@attome/xrm/core/entity/data';
 
 /**
  * D-432 / M13 — the record form's duplicate banner, in two parts.
@@ -25,12 +26,75 @@ import { DuplicateNotice } from '@attome/xrm/core/entity/data';
   selector: 'xrm-duplicate-banner',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TranslatePipe, MergeDialogComponent, MergeUndoBarComponent],
-  styleUrls: ['../../../../styles/inline-actions.css', './duplicate-banner.component.css'],
-  templateUrl: './duplicate-banner.component.html',
+  imports: [MergeDialogComponent, MergeUndoBarComponent, MessageComponent, RecordNameComponent, RouterLink, TranslatePipe],
+  styles: ':host { display: contents; }',
+  template: `
+    @if (notice(); as n) {
+      <div class="notice" role="alert" data-duplicate-notice [attr.data-tone]="n.refused ? 'danger' : 'warning'">
+        <i class="las la-clone" aria-hidden="true"></i>
+        <div>
+          {{ (!n.refused ? 'duplicateBanner.savedWithMatches' : n.action === 'allow_with_reason' ? 'duplicateBanner.needsReason' : 'duplicateBanner.blocked') | translate }}
+          @if (n.matches.length) {
+            <ul>
+              @for (m of n.matches; track m.record_id) {
+                <li>
+                  <!-- A new tab: what was typed here stays. -->
+                  <a [routerLink]="formRoute()" [queryParams]="{ id: m.record_id }" target="_blank"><xrm-record-name [entity]="entity()" [id]="m.record_id" /></a>
+                  ({{ 'duplicateBanner.matchBy' | translate: { rule: m.rule_name, score: format.percent(m.score) } }})
+                </li>
+              }
+            </ul>
+          }
+          @if (n.hidden > 0) { <p data-duplicate-hidden>{{ 'duplicateBanner.hidden' | translate: { count: n.hidden } }}</p> }
+          @if (n.refused && n.action === 'allow_with_reason') {
+            <form class="with-buttons" (submit)="$event.preventDefault(); submitReason()">
+              <input type="text" dir="auto" data-duplicate-reason [placeholder]="'duplicateBanner.reasonLabel' | translate"
+                     [attr.aria-label]="'duplicateBanner.reasonLabel' | translate" [value]="reason()" (input)="reason.set($any($event.target).value)" />
+              <button type="submit" class="btn" [disabled]="!reason().trim()">{{ 'duplicateBanner.saveAnyway' | translate }}</button>
+            </form>
+          }
+        </div>
+      </div>
+    }
+
+    @if (lastMergeId(); as mergeId) {
+      @defer (on immediate) {
+        <xrm-merge-undo-bar [entity]="entity()" [mergeId]="mergeId" (undone)="onUndone()" (closed)="lastMergeId.set(null)" />
+      }
+    }
+    <!-- The dialog and the Undo bar load on first use: they stay out of the form's chunk. -->
+    @if (merging(); as c) {
+      @defer (on immediate) {
+        <xrm-merge-dialog [entity]="entity()" [survivorId]="recordId()!" [mergedId]="otherRecordId(c)"
+                          [candidateId]="c.id" (merged)="onMerged($event)" (cancelled)="merging.set(null)" />
+      } @loading (after 200ms) {
+        <base-message kind="loading" [rows]="2" />
+      }
+    }
+    <!-- D-432: open candidates the sweep found for this record. -->
+    @if (!dismissed() && candidates().length) {
+      <div class="notice" data-tone="warning" data-duplicate-candidates>
+        <i class="las la-clone" aria-hidden="true"></i>
+        <div>
+          {{ 'duplicateBanner.possible' | translate: { count: candidates().length } }}
+          <ul>
+            @for (c of candidates(); track c.id) {
+              <li>
+                <a [routerLink]="formRoute()" [queryParams]="{ id: otherRecordId(c) }" target="_blank"><xrm-record-name [entity]="entity()" [id]="otherRecordId(c)" /></a>
+                ({{ 'duplicateBanner.score' | translate: { score: format.percent(c.score) } }})
+                <button type="button" class="btn-link" data-duplicate-merge (click)="merging.set(c)">{{ 'duplicateBanner.merge' | translate }}</button>
+              </li>
+            }
+          </ul>
+        </div>
+        <button type="button" class="icon-btn" [attr.aria-label]="'ui.close' | translate" (click)="dismissed.set(true)"><i class="las la-times" aria-hidden="true"></i></button>
+      </div>
+    }
+  `,
 })
 export class DuplicateBannerComponent {
   private readonly svc = inject(DuplicatesService);
+  protected readonly format = inject(LocalFormat);
 
   readonly entity = input.required<string>();
   readonly recordId = input<string | null>(null);
@@ -80,10 +144,6 @@ export class DuplicateBannerComponent {
 
   otherRecordId(c: DuplicateCandidate): string {
     return c.record_a === this.recordId() ? c.record_b : c.record_a;
-  }
-
-  percent(score: number): string {
-    return `${Math.round(score * 100)}%`;
   }
 
   submitReason(): void {

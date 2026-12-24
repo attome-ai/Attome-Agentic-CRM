@@ -1,13 +1,12 @@
 @if (loading()) {
-  <p class="fr-status" data-testid="form-renderer-loading">{{ 'formRenderer.loading' | translate }}</p>
+  <base-message kind="loading" />
 } @else if (plan(); as plan) {
   <form class="fr" data-testid="form-renderer" (submit)="$event.preventDefault(); save()">
     <h2 class="fr-title">{{ plan.name }}</h2>
     @if (plan.tabs?.length) {
       <div class="fr-tabs" role="tablist" data-testid="form-renderer-tabs">
         @for (tab of plan.tabs; track $index) {
-          <button type="button" role="tab" class="fr-tab" [attr.aria-selected]="activeTab() === $index"
-                  [class.fr-tab-active]="activeTab() === $index" (click)="pickTab($index)">
+          <button type="button" role="tab" [attr.aria-selected]="activeTab() === $index" (click)="pickTab($index)">
             {{ labelOf(tab.label) }}
           </button>
         }
@@ -65,10 +64,10 @@
       </fieldset>
     }
     @if (hookMessage(); as message) {
-      <p class="fr-error" role="alert" data-testid="form-renderer-hook-message">{{ message }}</p>
+      <p class="notice" data-tone="danger" role="alert" data-testid="form-renderer-hook-message"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
     }
     @if (error(); as error) {
-      <p class="fr-error" role="alert">{{ error }}</p>
+      <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ error }}</p>
     }
     @if (record()) {
       <div class="fr-actions">
@@ -82,5 +81,5 @@
     }
   </form>
 } @else if (error(); as error) {
-  <p class="fr-error" role="alert">{{ error }}</p>
+  <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ error }}</p>
 }

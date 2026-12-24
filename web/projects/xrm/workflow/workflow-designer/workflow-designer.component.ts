@@ -3,6 +3,7 @@ import {
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, StatusComponent } from '@attome/base/ui';
 import { AdminService } from '@attome/xrm/core/admin/data';
 import {
   GraphCanvasComponent, connectCommand, type GraphDoc, type GraphDocNode, type GraphNodeKind, type GraphNodeMark,
@@ -67,16 +68,15 @@ export function paletteMatches(kinds: readonly GraphNodeKind[], query: string, l
   selector: 'attome-workflow-designer',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ShippedNamePipe, 
-    GraphCanvasComponent, MappingPanelComponent, RouterLink, SimulationViewComponent, StepListComponent, TranslatePipe,
-    VersionDiffComponent,
+  imports: [
+    GraphCanvasComponent, MappingPanelComponent, MessageComponent, RouterLink, ShippedNamePipe, SimulationViewComponent, StatusComponent, StepListComponent, TranslatePipe, VersionDiffComponent,
   ],
   template: `
     <section class="wd">
       <header class="wd-head">
         <h2>{{ 'workflowDesigner.title' | translate }}</h2>
         @if (version(); as v) {
-          <span class="wd-badge" data-testid="wd-status">{{ ('workflowDesigner.status.' + v.status) | translate }}</span>
+          <base-status [state]="v.status" [label]="('workflowDesigner.status.' + v.status) | translate" data-testid="wd-status" />
           <span class="wd-muted">{{ 'workflowDesigner.versionN' | translate: { n: v.version_number } }}</span>
         }
         <div class="wd-view" role="group" [attr.aria-label]="'workflowDesigner.steps.view' | translate">
@@ -84,13 +84,13 @@ export function paletteMatches(kinds: readonly GraphNodeKind[], query: string, l
           <button type="button" data-testid="wd-view-steps" [attr.aria-pressed]="view() === 'steps'" (click)="view.set('steps')">{{ 'workflowDesigner.steps.list' | translate }}</button>
         </div>
         <button type="button" data-testid="wd-compare" [attr.aria-pressed]="comparing()" (click)="comparing.set(!comparing())">{{ 'workflowDesigner.diff.open' | translate }}</button>
-        <a class="wd-classic" [routerLink]="['/xrm/workflow/definitions', definitionId(), 'versions', versionId()]">
+        <a class="wd-classic" [routerLink]="['/xrm/admin/workflow/definitions', definitionId(), 'versions', versionId()]">
           {{ 'workflowDesigner.classic' | translate }}</a>
       </header>
       @if (loading()) {
-        <p class="wd-muted">{{ 'workflowDesigner.loading' | translate }}</p>
+        <base-message kind="loading" />
       } @else if (error(); as e) {
-        <p class="wd-error" role="alert" data-testid="wd-error">{{ e }}</p>
+        <base-message kind="error" [text]="e" [canRetry]="false" data-testid="wd-error" />
       } @else {
         @if (comparing()) {
           <xrm-version-diff [definitionId]="definitionId()" [versionId]="versionId()" [doc]="current()"
@@ -123,7 +123,7 @@ export function paletteMatches(kinds: readonly GraphNodeKind[], query: string, l
                                 (save)="save()" (openSubflow)="openSubflow($event)" />
             </div>
             <div class="wd-actions">
-              @if (saveError(); as e) { <p class="wd-error" role="alert" data-testid="wd-save-error">{{ e }}</p> }
+              @if (saveError(); as e) { <p class="notice" data-tone="danger" role="alert" data-testid="wd-save-error"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ e }}</p> }
               <button type="button" data-testid="wd-simulate" [disabled]="busy() || dirty()" (click)="simulate()">{{ 'workflowDesigner.simulation.run' | translate }}</button>
               <button type="button" data-testid="wd-coverage" [disabled]="busy() || dirty()" (click)="loadCoverage()">{{ 'workflowDesigner.simulation.runCoverage' | translate }}</button>
               @if (!readonly()) {
@@ -198,7 +198,7 @@ export function paletteMatches(kinds: readonly GraphNodeKind[], query: string, l
                   @if (f.hint) { <p class="wd-muted">{{ f.hint | shippedName }}</p> }
                 </div>
               } @empty {
-                <p class="wd-muted">{{ 'workflowDesigner.noSettings' | translate }}</p>
+                <p class="muted">{{ 'workflowDesigner.noSettings' | translate }}</p>
               }
               <xrm-mapping-panel [doc]="current()" [kinds]="kinds" [nodeId]="sel.node.id" [readonly]="readonly()"
                                  [labelOf]="labelOf" (connect)="connectPorts($event)" (disconnect)="removeEdge($event)" />
@@ -215,28 +215,28 @@ export function paletteMatches(kinds: readonly GraphNodeKind[], query: string, l
   styles: [`
     .wd { display: grid; gap: .75rem; padding: 1rem; }
     .wd-head { display: flex; align-items: baseline; gap: .75rem; flex-wrap: wrap; }
-    .wd-head h2 { margin: 0; font-size: 1.25rem; }
+    .wd-head h2 { margin: 0; font-size: var(--text-figure); }
     .wd-classic { margin-inline-start: auto; }
     .wd-view { display: inline-flex; gap: .25rem; }
     .wd-view [aria-pressed="true"] { font-weight: 600; text-decoration: underline; }
     .wd-hidden { display: none; }
-    .wd-problems { display: grid; gap: .25rem; margin-block-start: .5rem; font-size: .8125rem; }
-    .wd-problems h3 { margin: 0; font-size: .875rem; }
-    .wd-problems ul { margin: 0; padding-inline-start: 1.25rem; color: var(--color-danger, #c53030); }
+    .wd-problems { display: grid; gap: .25rem; margin-block-start: .5rem; font-size: var(--text-label); }
+    .wd-problems h3 { margin: 0; font-size: var(--text-body); }
+    .wd-problems ul { margin: 0; padding-inline-start: 1.25rem; color: var(--color-danger); }
     .wd-problems button { border: none; background: none; padding: 0; cursor: pointer; color: inherit; text-align: start; font: inherit; }
-    .wd-badge { font-size: .75rem; padding-inline: .5rem; border-radius: 999px; background: var(--color-bg-alt, #eef2f7); }
+    .wd-badge { font-size: var(--text-note); padding-inline: .5rem; border-radius: var(--radius-round); background: var(--color-bg-alt); }
     .wd-body { display: grid; grid-template-columns: minmax(10rem, 13rem) minmax(0, 1fr) minmax(14rem, 18rem); gap: .75rem; align-items: start; }
     @media (max-width: 64rem) { .wd-body { grid-template-columns: minmax(0, 1fr); } }
-    .wd-palette, .wd-settings { border: 1px solid var(--color-border, #ddd); border-radius: 8px; padding: .75rem; display: grid; gap: .5rem; }
+    .wd-palette, .wd-settings { border: 1px solid var(--color-border); border-radius: var(--radius); padding: .75rem; display: grid; gap: .5rem; }
     .wd-types { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; max-block-size: 60vh; overflow: auto; }
     .wd-types button { inline-size: 100%; text-align: start; }
-    .wd-settings h3 { margin: 0; font-size: 1rem; }
-    .wd-field { display: grid; gap: .25rem; font-size: .8125rem; }
+    .wd-settings h3 { margin: 0; font-size: var(--text-section); }
+    .wd-field { display: grid; gap: .25rem; font-size: var(--text-label); }
     .wd-json { font-family: ui-monospace, monospace; min-block-size: 5rem; }
     .wd-actions { display: flex; gap: .5rem; justify-content: flex-end; align-items: center; margin-block-start: .5rem; }
-    .wd-muted { color: var(--color-text-secondary, #666); margin: 0; font-size: .8125rem; }
-    .wd-error { color: var(--color-danger, #c53030); margin: 0; }
-    .wd-label { font-size: .8125rem; }
+    .wd-muted { color: var(--color-text-secondary); margin: 0; font-size: var(--text-label); }
+    .wd-error { color: var(--color-danger); margin: 0; }
+    .wd-label { font-size: var(--text-label); }
   `],
 })
 export class WorkflowDesignerComponent implements OnInit {
@@ -312,7 +312,7 @@ export class WorkflowDesignerComponent implements OnInit {
   ngOnInit(): void {
     this.svc.getVersion(this.definitionId(), this.versionId()).subscribe({
       next: v => this.loaded(v),
-      error: (e: ApiError) => { this.error.set(e.message); this.loading.set(false); },
+      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
     });
     this.admin.listEntities().subscribe({
       next: es => this.entityNames.set(es.map(e => e.logicalname).sort()),
@@ -368,7 +368,7 @@ export class WorkflowDesignerComponent implements OnInit {
     this.saveError.set(null);
     this.svc.simulateVersion(this.definitionId(), v.id, { trigger_payload: {} }).subscribe({
       next: result => { this.simulation.set(result); this.busy.set(false); },
-      error: (e: ApiError) => { this.saveError.set(e.message); this.busy.set(false); },
+      error: (e: ApiError) => { this.saveError.set(this.lang.errorText(e)); this.busy.set(false); },
     });
   }
 
@@ -380,7 +380,7 @@ export class WorkflowDesignerComponent implements OnInit {
     this.saveError.set(null);
     this.svc.versionCoverage(this.definitionId(), v.id).subscribe({
       next: c => { this.coverage.set(c); this.busy.set(false); },
-      error: (e: ApiError) => { this.saveError.set(e.message); this.busy.set(false); },
+      error: (e: ApiError) => { this.saveError.set(this.lang.errorText(e)); this.busy.set(false); },
     });
   }
 
@@ -465,7 +465,7 @@ export class WorkflowDesignerComponent implements OnInit {
         this.savedJson.set(JSON.stringify(graph));
         this.busy.set(false);
       },
-      error: (e: ApiError) => { this.saveError.set(e.message); this.busy.set(false); },
+      error: (e: ApiError) => { this.saveError.set(this.lang.errorText(e)); this.busy.set(false); },
     });
   }
 
@@ -476,7 +476,7 @@ export class WorkflowDesignerComponent implements OnInit {
     this.saveError.set(null);
     this.svc.publishVersion(this.definitionId(), v.id).subscribe({
       next: updated => { this.version.set(updated); this.busy.set(false); },
-      error: (e: ApiError) => { this.saveError.set(e.message); this.busy.set(false); },
+      error: (e: ApiError) => { this.saveError.set(this.lang.errorText(e)); this.busy.set(false); },
     });
   }
 
@@ -496,12 +496,12 @@ export class WorkflowDesignerComponent implements OnInit {
             const versions = [...detail.versions].sort((a, b) => b.version_number - a.version_number);
             const target = versions.find(x => x.status === 'draft') ?? versions[0];
             if (!target) { this.saveError.set(this.lang.translate('workflowDesigner.subflowMissing', { name })); return; }
-            void this.router.navigate(['/xrm/workflow/definitions', def.id, 'versions', target.id, 'design']);
+            void this.router.navigate(['/xrm/admin/workflow/definitions', def.id, 'versions', target.id, 'design']);
           },
-          error: (e: ApiError) => this.saveError.set(e.message),
+          error: (e: ApiError) => this.saveError.set(this.lang.errorText(e)),
         });
       },
-      error: (e: ApiError) => this.saveError.set(e.message),
+      error: (e: ApiError) => this.saveError.set(this.lang.errorText(e)),
     });
   }
 

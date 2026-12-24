@@ -329,8 +329,8 @@ struct MetricQuery {
     labels: Option<String>,
 }
 
-/// One point: the bucket's start and the average of the samples in it.
-#[derive(serde::Serialize, utoipa::ToSchema, sqlx::FromRow)]
+/// One step of a metric: its start and its value.
+#[derive(serde::Serialize, utoipa::ToSchema)]
 struct MetricPoint {
     at: chrono::DateTime<chrono::Utc>,
     value: f64,
@@ -338,8 +338,9 @@ struct MetricPoint {
 
 /// Query a metric
 ///
-/// U4-T4: a metric's values over time from the built-in metrics store
-/// (U4-T1), averaged per `step`. Administrators only.
+/// U4-T4: a metric over time from the built-in metrics store (U4-T1), one
+/// value per `step`: for a counter how much it rose, for a histogram the
+/// average of what it recorded, for a gauge its value. Administrators only.
 #[utoipa::path(
     get,
     path = "/api/v1/admin/ops/metrics/query",
@@ -349,7 +350,7 @@ struct MetricPoint {
         (status = 200, description = "The points, oldest first", body = attome_types::PaginatedResponse<MetricPoint>),
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
         (status = 403, description = "Caller is not an administrator", body = ErrorResponse),
-        (status = 422, description = "A bad range, step or labels filter", body = ErrorResponse),
+        (status = 422, description = "An unknown metric, or a bad range, step or labels filter", body = ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
 )]
@@ -359,6 +360,8 @@ async fn metric_query(
     axum::extract::Query(query): axum::extract::Query<MetricQuery>,
 ) -> Result<Json<attome_types::PaginatedResponse<MetricPoint>>, attome_types::AppError> {
     use attome_types::AppError;
+    let metric = attome_server::metrics_catalogue::describe(query.name.trim())
+        .ok_or_else(|| AppError::Validation("no metric has this name".into()))?;
     let to = query.to.unwrap_or_else(chrono::Utc::now);
     let from = query.from.unwrap_or(to - chrono::Duration::hours(1));
     let step = query.step.unwrap_or(60);
@@ -387,20 +390,13 @@ async fn metric_query(
         },
         None => json!({}),
     };
-    let points: Vec<MetricPoint> = sqlx::query_as(
-        "SELECT date_bin(make_interval(secs => $4), ts, $2) AS at, avg(value) AS value \
-         FROM ops_metric_sample \
-         WHERE name = $1 AND ts >= $2 AND ts < $3 AND labels @> $5 \
-         GROUP BY 1 ORDER BY 1",
-    )
-    .bind(query.name.trim())
-    .bind(from)
-    .bind(to)
-    .bind(step as f64)
-    .bind(&labels)
-    .fetch_all(&state.base.db)
-    .await
-    .map_err(attome_db::classify)?;
+    let points: Vec<MetricPoint> =
+        attome_server::metrics_store::points(&state.base.db, metric, from, to, step, &labels)
+            .await
+            .map_err(attome_db::classify)?
+            .into_iter()
+            .map(|(at, value)| MetricPoint { at, value })
+            .collect();
     let total = i64::try_from(points.len()).map_err(AppError::internal)?;
     Ok(Json(attome_types::PaginatedResponse::new(
         points, total, 1, MAX_POINTS,
@@ -745,12 +741,12 @@ async fn metric_names(
     State(state): State<EngineState>,
     _ctx: Authorized<Privilege<area::Deployment>>,
 ) -> Result<Json<attome_types::PaginatedResponse<String>>, attome_types::AppError> {
-    let names: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT name FROM ops_metric_sample WHERE ts >= now() - interval '1 hour' ORDER BY name",
-    )
-    .fetch_all(&state.base.db)
-    .await
-    .map_err(attome_db::classify)?;
+    let names: Vec<String> = attome_server::metrics_store::recorded(&state.base.db)
+        .await
+        .map_err(attome_db::classify)?
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
     let total = i64::try_from(names.len()).map_err(attome_types::AppError::internal)?;
     Ok(Json(attome_types::PaginatedResponse::new(
         names,
