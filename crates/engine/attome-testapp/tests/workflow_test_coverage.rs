@@ -146,6 +146,53 @@ fn coverage_names_the_nodes_no_case_reached() {
                 .any(|e| e["flow"] == json!(flow) && e["status"] == "completed"),
             "{test}"
         );
+        // The list and the run itself name the flow, the record and why it stopped.
+        sqlx::query(
+            "INSERT INTO workflow_node_run (instance_id, node_id, status, attempt_count, last_error, completed_at) \
+             VALUES ($1, 'c', 'failed', 3, 'the address did not answer', now())",
+        )
+        .bind(failed)
+        .execute(app.db())
+        .await
+        .unwrap();
+        let (code, runs) = app
+            .request(
+                Method::GET,
+                &format!("/api/v1/workflow/instances?status=failed&definition_id={definition}"),
+                None,
+            )
+            .await;
+        assert_eq!(code, StatusCode::OK, "{runs}");
+        assert_eq!(runs["total"], 1, "{runs}");
+        let run = &runs["items"][0];
+        assert_eq!(run["flow"], json!(flow), "{run}");
+        assert_eq!(run["version_number"], 1, "{run}");
+        assert_eq!(run["entity"], json!(entity), "{run}");
+        assert_eq!(run["record_id"], json!(record_id), "{run}");
+        assert_eq!(run["error"], "the address did not answer", "{run}");
+        let (code, run) = app
+            .request(
+                Method::GET,
+                &format!("/api/v1/workflow/instances/{failed}"),
+                None,
+            )
+            .await;
+        assert_eq!(code, StatusCode::OK, "{run}");
+        assert_eq!(run["flow"], json!(flow), "{run}");
+        assert_eq!(run["record_id"], json!(record_id), "{run}");
+        // negative: the runs of another flow are not among them.
+        let (_, none) = app
+            .request(
+                Method::GET,
+                &format!(
+                    "/api/v1/workflow/instances?definition_id={}",
+                    Uuid::now_v7()
+                ),
+                None,
+            )
+            .await;
+        assert_eq!(none["total"], 0, "{none}");
+
         // A run that did not fail is refused.
         let running: Uuid = sqlx::query_scalar(
             "INSERT INTO workflow_instance (definition_version_id, status, context) \

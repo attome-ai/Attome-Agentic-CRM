@@ -435,6 +435,10 @@ const RECORDED: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// Excluded routes that take `RecordingCtx` all the same: they ask it whose the
+/// row is (only its own layer may delete a definition) and record nothing.
+const OWNER_CHECK_ONLY: &[&str] = &["DELETE /api/v1/admin/governance/domains/{id}"];
+
 /// In-scope mutating routes that record nothing, with the reason (design
 /// §1.3 and §7).
 const EXCLUDED: &[(&str, &str)] = &[
@@ -465,6 +469,11 @@ const EXCLUDED: &[(&str, &str)] = &[
     (
         "DELETE /api/v1/admin/governance/domains/{id}/roles",
         "L3-T2: takes a person's governance role away; deployment data, not metadata",
+    ),
+    (
+        "DELETE /api/v1/admin/governance/domains/{id}",
+        "deletes a domain nothing belongs to any more; no catalogue op deletes one, so another \
+         deployment keeps its own",
     ),
     (
         "DELETE /api/v1/{entity}/{id}",
@@ -840,7 +849,7 @@ fn recorded_handlers_take_the_recorder_and_excluded_ones_do_not() {
 
     for (route, _) in EXCLUDED {
         for h in handlers.iter().filter(|h| h.route == *route) {
-            if takes_recording(h) {
+            if takes_recording(h) && !OWNER_CHECK_ONLY.contains(route) {
                 problems.push(format!(
                     "{route}: listed as EXCLUDED but `{}` takes RecordingCtx; move it to RECORDED",
                     h.name
@@ -850,7 +859,9 @@ fn recorded_handlers_take_the_recorder_and_excluded_ones_do_not() {
     }
 
     for h in handlers.iter().filter(|h| takes_recording(h)) {
-        if !RECORDED.iter().any(|(r, _)| *r == h.route) {
+        if !RECORDED.iter().any(|(r, _)| *r == h.route)
+            && !OWNER_CHECK_ONLY.contains(&h.route.as_str())
+        {
             problems.push(format!(
                 "{}: `{}` ({}) takes RecordingCtx but is not in RECORDED",
                 h.route,

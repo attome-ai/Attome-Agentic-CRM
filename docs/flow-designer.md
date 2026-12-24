@@ -44,12 +44,12 @@ other).
   marked as ran, failed or skipped, and the list gives each step's result. Test
   coverage runs the flow's test cases and shades the steps none reached. Either
   clears when the graph changes.
-- **A run on the graph.** A run's page links to Open on the graph
-  (`/xrm/admin/workflow/instances/{id}/graph`): the flow as that version had it, each
-  step marked by its state and the path taken lit, kept up to date while the run
-  goes on. Selecting a step shows each of its runs (one a loop round): when, how
-  long, the error, and what went in and came out, with credentials masked. Step
-  back and Step forward replay the run from its record, the graph as it stood at
+- **A run on the graph.** The page of a run (**Flow runs** in Administration) draws
+  the flow as that version had it, each step marked by its state and the path taken
+  lit, kept up to date while the run goes on. Below it stand the steps: choosing one,
+  there or in the drawing, shows each of its runs (one a loop round): when, how
+  long, the error, and what went in and came out, with credentials masked. The
+  arrows above the drawing replay the run from its record, the graph as it stood at
   each step. A large input and output kept in file storage are not shown here.
 - **Phones.** On a narrow screen the designer opens a list of the steps in
   running order, with each step's problems; choosing one opens its settings.

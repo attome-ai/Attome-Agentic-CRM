@@ -1,6 +1,0 @@
-.cpl-tree-card {
-  background: var(--color-bg-alt); border: 1px solid var(--color-border);
-  border-radius: var(--radius-card); padding: 16px; min-height: 320px;
-}
-.cpl-space-field { max-width: 320px; margin-bottom: 16px; }
-.cpt-empty { padding: 10px; font-size: var(--text-label); color: var(--color-text-secondary); }

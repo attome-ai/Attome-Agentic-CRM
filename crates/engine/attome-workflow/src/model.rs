@@ -197,11 +197,21 @@ pub(crate) struct NodeRunRow {
 #[derive(Serialize, ToSchema)]
 pub struct InstanceListItem {
     pub id: Uuid,
+    pub definition_id: Uuid,
     pub definition_version_id: Uuid,
+    /// The flow's name.
+    pub flow: String,
+    pub version_number: i32,
     pub status: String,
     pub started_at: DateTime<Utc>,
     pub completed_at: Option<DateTime<Utc>>,
     pub correlation_entity_id: Option<Uuid>,
+    /// The record type of the record the run started on.
+    pub entity: Option<String>,
+    /// The record the run started on.
+    pub record_id: Option<Uuid>,
+    /// Why a failed run stopped, credentials masked.
+    pub error: Option<String>,
 }
 
 impl std::fmt::Debug for InstanceListItem {
@@ -240,11 +250,18 @@ pub struct InstanceDetail {
     /// M2-T3: the flow the run belongs to, to open the graph it ran.
     pub definition_id: Uuid,
     pub definition_version_id: Uuid,
+    /// The flow's name.
+    pub flow: String,
+    pub version_number: i32,
     pub status: String,
     pub started_at: DateTime<Utc>,
     pub completed_at: Option<DateTime<Utc>>,
     pub started_by: Option<Uuid>,
     pub correlation_entity_id: Option<Uuid>,
+    /// The record type of the record the run started on.
+    pub entity: Option<String>,
+    /// The record the run started on.
+    pub record_id: Option<Uuid>,
     pub context: serde_json::Value,
     pub node_data: serde_json::Value,
     pub row_version: i64,

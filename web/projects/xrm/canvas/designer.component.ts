@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, booleanAttribute, computed, inject,
 import { RouterLink } from '@angular/router';
 import { LangService, LocalFormat, TranslatePipe } from '@attome/base';
 import type { ApiError } from '@attome/base';
-import { StatusComponent } from '@attome/base/ui';
+import { AddressPipe, StatusComponent } from '@attome/base/ui';
 
 import type { CanvasComponent } from './canvas.component';
 
@@ -49,11 +49,11 @@ export function designError(lang: LangService, error: ApiError, named = false): 
   selector: 'xrm-designer',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, StatusComponent, TranslatePipe],
+  imports: [AddressPipe, RouterLink, StatusComponent, TranslatePipe],
   host: { '(keydown)': 'onKey($event)' },
   template: `
     <header class="dz-bar">
-      <a class="icon-btn" data-testid="designer-back" [routerLink]="back()" [attr.aria-label]="backLabel()" [attr.title]="backLabel()"><i class="las la-arrow-left flip-rtl" aria-hidden="true"></i></a>
+      <a class="icon-btn" data-testid="designer-back" [routerLink]="back() | address" [attr.aria-label]="backLabel()" [attr.title]="backLabel()"><i class="las la-arrow-left flip-rtl" aria-hidden="true"></i></a>
       <div class="dz-name">
         <h1 dir="auto">{{ heading() || ('names.unnamed' | translate) }}</h1>
         <p role="status" data-testid="designer-status">{{ status() }}</p>

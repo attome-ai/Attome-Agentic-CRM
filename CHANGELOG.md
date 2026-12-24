@@ -71,6 +71,11 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - The search page is `/xrm/search` (was `/xrm/admin/search`); its words, record type and way of reading stand in
   the address (`?q=&type=&ask=1`). `@attome/xrm/search` no longer exports `formatTotal`, `matchQuality`,
   `MatchQuality` and `SearchTotal`, and `SearchAnswer` takes the place of `AskingSearchResponse`.
+- A flow run has one page, `/xrm/admin/workflow/instances/{id}`; its address with `/graph` is gone. The parts and
+  types of the old run and template pages (`WorkflowInstanceListComponent`, `WorkflowInstanceDetailComponent`,
+  `WorkflowRunViewComponent`, `WorkflowTemplateGalleryComponent`, `InstanceListItem`, `InstanceDetail`,
+  `NodeRunSummary`) are no longer exported from `@attome/xrm/workflow`, nor those of the old web page list and
+  editor and of the old search topics page from `@attome/xrm/content`.
 - The agent designer's component is exported from `@attome/xrm/ai` (was `@attome/xrm/model`). The parts of the old
   AI pages are no longer exported from `@attome/xrm/ai`.
 - Configuration has one way in, the changeset engine; the bundle apply path is gone. Removed: `POST /api/v1/admin/metadata/import`, `/api/v1/admin/metadata/bundles*` (ledger, rollback) and the Bundles screen, `attome config diff|rollback`, and `attome promote`'s two-step bundle and draft import. Use `POST /api/v1/admin/metadata/changesets/from-configuration`, `/changesets/apply` and `/changesets/undo`, or `attome promote`, `attome promote undo` and `attome config push`. Packages install through `POST /api/v1/admin/packages/install`; `packages/{id}/uninstall` takes a `backup_ref`. `ChangeKind` `bundle` is now `changeset`.
@@ -110,6 +115,14 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - AI status, switches, spend, live sessions, performance, work share and governance have new pages: what an agent
   did reads as sentences instead of codes, an agent, a tool or a whole place can be switched off on one page, and
   every figure opens what stands behind it. The agent designer tests an agent beside its instructions.
+- Flow runs name the flow, its version, the record and why a run failed, and can be narrowed to one flow
+  (`GET /api/v1/workflow/instances?definition_id=`). One page shows the steps of a run beside the drawing of the
+  flow, with what went into each step and what came out. Flow templates say what they do and ask for what they need
+  by name.
+- Web pages have one designer: the page as visitors see it, its parts at the side, one button that saves everything,
+  and a list of what is left to do before it can be published. The list shows the pages of a site as they belong
+  together (`GET /api/v1/admin/content/pages?whole=true` answers all of them with their `parent_page_id`), a page can
+  be kept as a template, and search topics and the robots.txt file of a site have a page of their own.
 - Knowledge gaps, coverage and drafts lead to the article to write, name the article that answers a question and say
   whether articles are also found by their meaning.
 - Access levels, roles, permission sets, role conflicts, role templates, field profiles, sign-in providers,

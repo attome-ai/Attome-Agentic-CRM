@@ -53,19 +53,21 @@ interface Pending { from: PortRef; x: number; y: number }
   imports: [NgTemplateOutlet, TranslatePipe],
   template: `
     <div class="gc">
-      <div class="gc-toolbar" role="toolbar" [attr.aria-label]="'canvas.toolbar' | translate">
-        <button type="button" data-testid="graph-undo" [disabled]="!stack().canUndo()" (click)="undo()">{{ 'canvas.undo' | translate }}</button>
-        <button type="button" data-testid="graph-redo" [disabled]="!stack().canRedo()" (click)="redo()">{{ 'canvas.redo' | translate }}</button>
-        @if (!readonly() && !edgesOnly()) {
-          <button type="button" data-testid="graph-group" [disabled]="selectedNodes().length === 0" (click)="groupSelection()">{{ 'graphCanvas.group' | translate }}</button>
-          <button type="button" data-testid="graph-note" (click)="addNote()">{{ 'graphCanvas.note' | translate }}</button>
-          <button type="button" data-testid="graph-save" [disabled]="!stack().dirty()" (click)="emitSave()">{{ 'canvas.save' | translate }}</button>
-        }
-      </div>
-      <p class="gc-status" role="status" aria-live="polite" data-testid="graph-status">
-        @if (refusal(); as r) { {{ r.key | translate: r.params }} }
-        @else if (pending()) { {{ 'graphCanvas.connecting' | translate }} }
-      </p>
+      @if (!readonly()) {
+        <div class="gc-toolbar" role="toolbar" [attr.aria-label]="'canvas.toolbar' | translate">
+          <button type="button" data-testid="graph-undo" [disabled]="!stack().canUndo()" (click)="undo()">{{ 'canvas.undo' | translate }}</button>
+          <button type="button" data-testid="graph-redo" [disabled]="!stack().canRedo()" (click)="redo()">{{ 'canvas.redo' | translate }}</button>
+          @if (!edgesOnly()) {
+            <button type="button" data-testid="graph-group" [disabled]="selectedNodes().length === 0" (click)="groupSelection()">{{ 'graphCanvas.group' | translate }}</button>
+            <button type="button" data-testid="graph-note" (click)="addNote()">{{ 'graphCanvas.note' | translate }}</button>
+            <button type="button" data-testid="graph-save" [disabled]="!stack().dirty()" (click)="emitSave()">{{ 'canvas.save' | translate }}</button>
+          }
+        </div>
+        <p class="gc-status" role="status" aria-live="polite" data-testid="graph-status">
+          @if (refusal(); as r) { {{ r.key | translate: r.params }} }
+          @else if (pending()) { {{ 'graphCanvas.connecting' | translate }} }
+        </p>
+      }
       <div class="gc-scroll" tabindex="0" data-testid="graph-surface" [attr.aria-label]="'graphCanvas.surface' | translate"
            (pointermove)="onPointerMove($event)" (pointerup)="onPointerUp()" (click)="onBackground($event)"
            (keydown)="onKey($event)">

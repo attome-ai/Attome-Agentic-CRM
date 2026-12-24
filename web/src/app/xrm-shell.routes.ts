@@ -553,7 +553,7 @@ export const xrmShellRoutes: Routes = [
               {
                 path: 'workflow/templates',
                 canActivate: [authGuard],
-                loadComponent: () => import('@attome/xrm/workflow').then(m => m.WorkflowTemplateGalleryComponent),
+                loadComponent: () => import('@attome/xrm/workflow').then(m => m.FlowTemplatesComponent),
               },
               {
                 path: 'workflow/definitions/:definitionId/versions/:versionId/design',
@@ -568,17 +568,12 @@ export const xrmShellRoutes: Routes = [
               {
                 path: 'workflow/instances',
                 canActivate: [authGuard],
-                loadComponent: () => import('@attome/xrm/workflow').then(m => m.WorkflowInstanceListComponent),
-              },
-              {
-                path: 'workflow/instances/:id/graph',
-                canActivate: [authGuard],
-                loadComponent: () => import('@attome/xrm/workflow').then(m => m.WorkflowRunViewComponent),
+                loadComponent: () => import('@attome/xrm/workflow').then(m => m.FlowRunsComponent),
               },
               {
                 path: 'workflow/instances/:id',
                 canActivate: [authGuard],
-                loadComponent: () => import('@attome/xrm/workflow').then(m => m.WorkflowInstanceDetailComponent),
+                loadComponent: () => import('@attome/xrm/workflow').then(m => m.FlowRunComponent),
               },
               {
                 // Websites read into the knowledge base.
@@ -602,21 +597,23 @@ export const xrmShellRoutes: Routes = [
                 loadComponent: () => import('@attome/xrm/webcrawl').then(m => m.CrawledSiteComponent),
               },
               {
-                // Content Management (D-NNN) — page-builder CMS.
+                // The web pages of a site (`?space=`), and one of them in its designer.
                 path: 'content/pages',
                 canActivate: [authGuard],
-                loadComponent: () => import('@attome/xrm/content').then(m => m.ContentPageListComponent),
+                loadComponent: () => import('@attome/xrm/content').then(m => m.WebPagesComponent),
               },
               {
                 path: 'content/pages/:id',
                 canActivate: [authGuard],
-                loadComponent: () => import('@attome/xrm/content').then(m => m.ContentPageEditorComponent),
+                canDeactivate: [keepsUnsavedWork],
+                loadComponent: () => import('@attome/xrm/content').then(m => m.WebPageEditorComponent),
               },
               {
                 // E13-T12: search topics and robots.txt.
                 path: 'content/seo',
                 canActivate: [authGuard],
-                loadComponent: () => import('@attome/xrm/content').then(m => m.SeoTopicsPageComponent),
+                canDeactivate: [keepsUnsavedWork],
+                loadComponent: () => import('@attome/xrm/content').then(m => m.SearchTopicsComponent),
               },
               {
                 // D-778: Module Management. The `license/` URL is kept because

@@ -176,11 +176,16 @@ fn masked(mut value: serde_json::Value) -> serde_json::Value {
 #[derive(sqlx::FromRow)]
 struct InstanceListRow {
     id: Uuid,
+    definition_id: Uuid,
     definition_version_id: Uuid,
+    flow: String,
+    version_number: i32,
     status: String,
     started_at: chrono::DateTime<chrono::Utc>,
     completed_at: Option<chrono::DateTime<chrono::Utc>>,
     correlation_entity_id: Option<Uuid>,
+    context: serde_json::Value,
+    error: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -188,6 +193,8 @@ struct InstanceDetailRow {
     id: Uuid,
     definition_id: Uuid,
     definition_version_id: Uuid,
+    flow: String,
+    version_number: i32,
     status: String,
     started_at: chrono::DateTime<chrono::Utc>,
     completed_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -217,6 +224,8 @@ struct NodeRunSummaryRow {
 struct InstanceListQuery {
     /// Only this status.
     status: Option<String>,
+    /// Only runs of this flow.
+    definition_id: Option<Uuid>,
     /// Only instances about this record.
     correlation_entity_id: Option<Uuid>,
     /// One-based: page 1 is the first page.
@@ -228,8 +237,8 @@ struct InstanceListQuery {
 
 /// List workflow runs
 ///
-/// Runs newest first, optionally only one status or only the runs about one record, one-based pages.
-/// Automation administrators only.
+/// Runs newest first, each with its flow, the record it started on and why it failed; optionally only
+/// one status, one flow or the runs about one record; one-based pages. Automation administrators only.
 #[utoipa::path(
     get,
     path = "/api/v1/workflow/instances",
@@ -251,25 +260,39 @@ async fn list_instances(
     let window = PageWindow::resolve(q.page, q.page_size, PageBase::One, DEFAULT_PAGE_SIZE);
 
     let total: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM workflow_instance \
-         WHERE ($1::text IS NULL OR status = $1) \
-           AND ($2::uuid IS NULL OR correlation_entity_id = $2)",
+        "SELECT COUNT(*) FROM workflow_instance i \
+           JOIN workflow_definition_version v ON v.id = i.definition_version_id \
+         WHERE ($1::text IS NULL OR i.status = $1) \
+           AND ($2::uuid IS NULL OR i.correlation_entity_id = $2) \
+           AND ($3::uuid IS NULL OR v.definition_id = $3)",
     )
     .bind(&q.status)
     .bind(q.correlation_entity_id)
+    .bind(q.definition_id)
     .fetch_one(&state.base.db)
     .await
     .map_err(AppError::internal)?;
 
     let rows: Vec<InstanceListRow> = sqlx::query_as(
-        "SELECT id, definition_version_id, status, started_at, completed_at, correlation_entity_id \
-         FROM workflow_instance \
-         WHERE ($1::text IS NULL OR status = $1) \
-           AND ($2::uuid IS NULL OR correlation_entity_id = $2) \
-         ORDER BY started_at DESC LIMIT $3 OFFSET $4",
+        "SELECT i.id, v.definition_id, i.definition_version_id, d.name AS flow, v.version_number, \
+                i.status, i.started_at, i.completed_at, i.correlation_entity_id, i.context, \
+                f.last_error AS error \
+         FROM workflow_instance i \
+         JOIN workflow_definition_version v ON v.id = i.definition_version_id \
+         JOIN workflow_definition d ON d.id = v.definition_id \
+         LEFT JOIN LATERAL ( \
+             SELECT r.last_error FROM workflow_node_run r \
+              WHERE r.instance_id = i.id AND r.status = 'failed' \
+              ORDER BY r.completed_at DESC NULLS LAST LIMIT 1 \
+         ) f ON i.status = 'failed' \
+         WHERE ($1::text IS NULL OR i.status = $1) \
+           AND ($2::uuid IS NULL OR i.correlation_entity_id = $2) \
+           AND ($3::uuid IS NULL OR v.definition_id = $3) \
+         ORDER BY i.started_at DESC, i.id DESC LIMIT $4 OFFSET $5",
     )
     .bind(&q.status)
     .bind(q.correlation_entity_id)
+    .bind(q.definition_id)
     .bind(window.page_size)
     .bind(window.offset)
     .fetch_all(&state.base.db)
@@ -278,13 +301,22 @@ async fn list_instances(
 
     let items = rows
         .into_iter()
-        .map(|r| InstanceListItem {
-            id: r.id,
-            definition_version_id: r.definition_version_id,
-            status: r.status,
-            started_at: r.started_at,
-            completed_at: r.completed_at,
-            correlation_entity_id: r.correlation_entity_id,
+        .map(|r| {
+            let (entity, record_id) = run_record(&r.context).unzip();
+            InstanceListItem {
+                id: r.id,
+                definition_id: r.definition_id,
+                definition_version_id: r.definition_version_id,
+                flow: r.flow,
+                version_number: r.version_number,
+                status: r.status,
+                started_at: r.started_at,
+                completed_at: r.completed_at,
+                correlation_entity_id: r.correlation_entity_id,
+                entity,
+                record_id,
+                error: r.error.map(|e| masked_text(&e).into_owned()),
+            }
         })
         .collect();
     Ok(Json(PaginatedResponse::new(
@@ -318,11 +350,12 @@ async fn get_instance(
     Path(instance_id): Path<Uuid>,
 ) -> Result<Json<InstanceDetail>, AppError> {
     let row: InstanceDetailRow = sqlx::query_as(
-        "SELECT i.id, v.definition_id, i.definition_version_id, i.status, i.started_at, \
-                i.completed_at, i.started_by, i.correlation_entity_id, i.context, i.node_data, \
-                i.row_version \
+        "SELECT i.id, v.definition_id, i.definition_version_id, d.name AS flow, v.version_number, \
+                i.status, i.started_at, i.completed_at, i.started_by, i.correlation_entity_id, \
+                i.context, i.node_data, i.row_version \
          FROM workflow_instance i \
          JOIN workflow_definition_version v ON v.id = i.definition_version_id \
+         JOIN workflow_definition d ON d.id = v.definition_id \
          WHERE i.id = $1",
     )
     .bind(instance_id)
@@ -357,15 +390,20 @@ async fn get_instance(
         })
         .collect();
 
+    let (entity, record_id) = run_record(&row.context).unzip();
     Ok(Json(InstanceDetail {
         id: row.id,
         definition_id: row.definition_id,
         definition_version_id: row.definition_version_id,
+        flow: row.flow,
+        version_number: row.version_number,
         status: row.status,
         started_at: row.started_at,
         completed_at: row.completed_at,
         started_by: row.started_by,
         correlation_entity_id: row.correlation_entity_id,
+        entity,
+        record_id,
         context: masked(row.context),
         node_data: masked(row.node_data),
         row_version: row.row_version,

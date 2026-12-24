@@ -1,0 +1,139 @@
+@if (missing()) {
+  <div class="page-stack">
+    <base-message kind="empty" icon="las la-globe" [heading]="'webPages.gone' | translate" [text]="'webPages.goneText' | translate">
+      <a class="btn-primary" [routerLink]="back()">{{ 'webPages.all' | translate }}</a>
+    </base-message>
+  </div>
+} @else {
+  @if (initial(); as doc) {
+    <xrm-designer [publishable]="true" [heading]="facts().title" [lead]="facts().address" [back]="back()" [backLabel]="'webPages.all' | translate" [canvas]="canvas()" [state]="page()?.status ?? null"
+                  [dirty]="dirty()" [busy]="busy()" [error]="error()" [notice]="notice()" [devices]="devices" [(device)]="device" [(preview)]="preview" (save)="save()" (publish)="publish()">
+
+      <base-menu designerTools iconOnly icon="las la-ellipsis-h" buttonClass="icon-btn" testId="page-menu" [label]="'ui.moreActions' | translate">
+        @if (online(); as address) {
+          <a role="menuitem" target="_blank" rel="noopener" data-act="open" [href]="address"><i class="las la-external-link-alt" aria-hidden="true"></i>{{ 'webPages.openPage' | translate }}</a>
+        }
+        <button type="button" role="menuitem" data-act="template" (click)="keepAsTemplate()"><i class="las la-copy" aria-hidden="true"></i>{{ 'webPages.saveTemplate' | translate }}</button>
+        <hr role="separator" />
+        <button type="button" role="menuitem" class="danger" data-act="delete" (click)="remove()"><i class="las la-trash" aria-hidden="true"></i>{{ 'webPages.delete' | translate }}</button>
+      </base-menu>
+
+      @if (page()?.audience === 'internal') { <p designerNote class="notice" data-tone="info" data-testid="page-internal"><i class="las la-lock" aria-hidden="true"></i>{{ 'webPages.internal' | translate }}</p> }
+      @if (behind(); as since) { <p designerNote class="hint" data-testid="page-behind">{{ 'webPages.behind' | translate: { when: since } }}</p> }
+
+      <div designerParts class="field-stack">
+        <h2>{{ 'webPages.add' | translate }}</h2>
+        <xrm-tool-list tiles [tools]="tools()" [canvas]="canvas()" [searchLabel]="'webPages.findPart' | translate" [refusal]="'webPages.noRoom' | translate" />
+      </div>
+
+      <div class="wp-paper" [hidden]="preview()">
+        <xrm-canvas open="/root" [doc]="doc" [nameOf]="nameOf" [allows]="fits" (changed)="onChanged($event)">
+          <ng-template [xrmPart]="doc.root" let-node let-part="part">
+            @switch (node.type) {
+              @case ('page') { <xrm-parts class="wp-page" [of]="part" [empty]="'webPages.empty' | translate" /> }
+              @case ('columns') { <xrm-parts class="wp-columns" [style.--columns]="node.children?.length || 1" [of]="part" [empty]="'webPages.noColumns' | translate" /> }
+              @case ('column') { <xrm-parts class="wp-page" [of]="part" [empty]="'webPages.emptyColumn' | translate" /> }
+              @default {
+                @if (isBare(node)) { <p class="wp-bare"><strong>{{ 'webPages.parts.' + whatIs(node) | translate }}</strong> {{ 'webPages.bare' | translate }}</p> }
+                @else { <div inert><attome-content-block-view [block]="blockOf(node)" /></div> }
+              }
+            }
+          </ng-template>
+        </xrm-canvas>
+      </div>
+      @if (preview()) {
+        <article class="wp-paper wp-read" data-testid="page-preview">
+          @for (block of blocks(); track block.id) { <attome-content-block-view isPublic [block]="block" /> } @empty { <p class="muted">{{ 'webPages.check.nothing' | translate }}</p> }
+        </article>
+      }
+
+      <div designerSettings class="field-stack">
+        @if (part(); as chosen) {
+          <xrm-part-settings [canvas]="canvas()" [heading]="'webPages.parts.' + whatIs(chosen) | translate" [fields]="partFields()">
+            <ng-container partFirst>
+              @switch (whatIs(chosen)) {
+                @case ('rich_text') {
+                  <div class="field" [formGroup]="words" (focusout)="endTyping()"><span>{{ 'webPages.field.text' | translate }}</span>
+                    <xrm-rich-text-editor fieldName="html" [label]="'webPages.field.text' | translate" /></div>
+                }
+                @case ('columns') {
+                  @if (roomForColumn()) { <button type="button" class="btn" data-testid="page-add-column" (click)="addColumn()"><i class="las la-plus" aria-hidden="true"></i>{{ 'webPages.addColumn' | translate }}</button> }
+                }
+                @case ('newsletter') { <p class="muted">{{ 'webPage.notReady' | translate }}</p> }
+                @case ('form') {
+                  @if ('marketing_form_id' in (chosen.props ?? {})) {
+                    <div class="field"><label for="page-form">{{ 'webPages.field.marketingForm' | translate }}</label>
+                      <xrm-record-picker required inputId="page-form" testId="page-form" entity="marketing_form" [value]="text('marketing_form_id') || null" (valueChange)="set('marketing_form_id', $event ?? '')" />
+                      <span class="hint">{{ 'webPages.field.marketingFormHint' | translate }}</span></div>
+                  } @else {
+                    <p class="hint">{{ 'webPage.staffOnly' | translate }}</p>
+                    <div class="field"><label for="page-type">{{ 'webPages.field.type' | translate }}</label>
+                      <xrm-type-picker required inputId="page-type" testId="page-type" [value]="text('entity') || null" (valueChange)="setType($event)" /></div>
+                    @if (text('entity'); as type) {
+                      <div class="field"><label for="page-fields">{{ 'webPages.field.fields' | translate }}</label>
+                        <xrm-fields-picker inputId="page-fields" testId="page-fields" [entity]="type" [names]="formFields()" (namesChange)="set('fields', $event)" /></div>
+                    }
+                  }
+                }
+              }
+              @if (chosen.type === 'data_table' || chosen.type === 'chart') {
+                <p class="hint">{{ 'webPage.staffOnly' | translate }}</p>
+                <div class="field"><label for="page-query">{{ 'webPages.field.query' | translate }}</label>
+                  <base-combo required inputId="page-query" testId="page-query" [options]="queryChoices() ?? []" [loading]="!queryChoices()" [value]="text('query_id') || null" (valueChange)="set('query_id', $event ?? '')" />
+                  @if (queryError(); as words) { <span class="field-error">{{ words }}</span> }</div>
+              }
+            </ng-container>
+          </xrm-part-settings>
+        } @else {
+          <h2>{{ 'webPages.thePage' | translate }}</h2>
+          <label class="field"><span>{{ 'webPages.pageTitle' | translate }}</span>
+            <input type="text" dir="auto" autocomplete="off" maxlength="200" required data-page="title" [value]="facts().title" (input)="tell('title', $event, true)" (blur)="endTyping()" /></label>
+          <label class="field"><span>{{ 'webPages.address' | translate }}</span>
+            <input type="text" dir="ltr" autocomplete="off" maxlength="500" required data-page="address" [value]="facts().address" (input)="tell('address', $event, true)" (blur)="endTyping()" />
+            <span class="hint">{{ (online() ? 'webPages.oldAddress' : 'webPages.addressHint') | translate }}</span></label>
+          <label class="field"><span>{{ 'webPages.reviewBy' | translate }}</span>
+            <input type="date" data-page="review" [value]="facts().reviewBy" (change)="tell('reviewBy', $event)" />
+            <span class="hint">{{ 'webPages.reviewByHint' | translate }}</span></label>
+
+          <details class="more" data-more="search" (toggle)="look('search', $event)">
+            <summary>{{ 'webPages.more.search' | translate }}</summary>
+            @if (opened().has('search')) {
+              <xrm-page-search [page]="id()" [title]="facts().title" [address]="facts().address" [settings]="facts().search" [unsaved]="dirty()"
+                               (changed)="setFact('search', $event.settings, $event.typing)" (left)="endTyping()" (show)="showBlock($event)" />
+            }
+          </details>
+          <details class="more" data-more="related" (toggle)="look('related', $event)">
+            <summary>{{ 'webPages.more.related' | translate }}</summary>
+            @if (facts().related.length) {
+              <ul class="chip-list" data-testid="page-related">
+                @for (one of facts().related; track one.id) {
+                  <li class="chip"><span dir="auto">{{ one.title }}</span>
+                    <button type="button" class="chip-remove" [attr.aria-label]="'pickers.remove' | translate: { name: one.title }" (click)="unrelate(one.id)"><i class="las la-times" aria-hidden="true"></i></button></li>
+                }
+              </ul>
+            }
+            @for (round of [facts().related.length]; track round) {
+              <base-combo testId="page-relate" [label]="'webPages.addRelated' | translate" [placeholder]="'webPages.addRelated' | translate" [options]="relatable() ?? []" [loading]="!relatable()" (chosen)="relate($event)" />
+            }
+          </details>
+          <details class="more" data-more="stats" (toggle)="look('stats', $event)">
+            <summary>{{ 'webPages.more.stats' | translate }}</summary>
+            @if (stats.value(); as read) {
+              <dl class="facts" data-testid="page-stats">
+                <dt>{{ 'webPages.stats.views' | translate }}</dt><dd>{{ format.number(read.views) }}</dd>
+                <dt>{{ 'webPages.stats.useful' | translate }}</dt><dd>{{ format.number(read.helpfulness_up) }}</dd>
+                <dt>{{ 'webPages.stats.useless' | translate }}</dt><dd>{{ format.number(read.helpfulness_down) }}</dd>
+                <dt>{{ 'webPages.stats.answers' | translate }}</dt><dd>{{ format.number(read.retrievals) }}</dd>
+              </dl>
+              <p class="hint">{{ 'webPages.stats.when' | translate }}</p>
+            } @else if (stats.error(); as words) { <p class="field-error">{{ words }}</p> }
+          </details>
+        }
+        <xrm-design-checks data-testid="page-checks" [heading]="'webPages.before' | translate" [checks]="todo()" />
+      </div>
+    </xrm-designer>
+    @if (savingTemplate()) { <xrm-save-template [space]="page()!.content_space_id" [blocks]="blocks()" (saved)="templateKept($event)" (closed)="savingTemplate.set(false)" /> }
+  } @else {
+    <div class="page-stack"><base-message [kind]="error() ? 'error' : 'loading'" [text]="error()" (retry)="load(id())" /></div>
+  }
+}

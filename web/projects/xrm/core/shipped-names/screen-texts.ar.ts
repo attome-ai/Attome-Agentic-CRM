@@ -43,4 +43,9 @@ export const SCREEN_TEXTS_AR: Readonly<Record<string, string>> = {
   // Entity editor: the fields every record type has
   ID: 'المعرّف', 'Created On': 'تاريخ الإنشاء', 'Created By': 'أنشأه', 'Modified On': 'تاريخ التعديل', 'Modified By': 'عدّله', Owner: 'المالك', Active: 'نشط', System: 'النظام', Date: 'تاريخ', Lookup: 'ربط بسجل', 'Yes/No': 'نعم/لا',
   'Unique identifier, assigned automatically when the item is created.': 'معرّف فريد يُنشأ تلقائيًا مع السجل.', 'When the item was first created.': 'وقت إنشاء السجل.', 'Links to: User': 'يرتبط بـ: المستخدم', 'When the item was last changed.': 'وقت آخر تعديل.', 'Whether the item is active, or has been deleted.': 'هل السجل نشط أم محذوف.',
+  // Flow templates
+  'Journey abandoned form': 'رحلة: نموذج لم يكتمل', 'Journey event reminder': 'رحلة: تذكير بفعالية', 'Journey onboarding': 'رحلة: تهيئة العميل',
+  'Journey post purchase feedback': 'رحلة: رأي العميل بعد الشراء', 'Journey re engagement': 'رحلة: استعادة التفاعل', 'Journey renewal reminder': 'رحلة: تذكير بالتجديد', 'Journey welcome': 'رحلة: ترحيب',
+  'Nurture content download': 'رعاية: من نزّلوا محتوى', 'Nurture lost deal': 'رعاية: صفقة خاسرة', 'Nurture new subscriber': 'رعاية: مشترك جديد',
+  'Nurture recycled lead': 'رعاية: عميل محتمل معاد', 'Nurture webinar attendee': 'رعاية: حضور ندوة',
 };

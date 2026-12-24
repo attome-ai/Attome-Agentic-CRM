@@ -59,6 +59,7 @@ export const en = {
     impersonation_already_active: 'You are already working as somebody else. End that first.',
     domain_taken: 'This domain already belongs to another sign-in provider.',
     provider_is_config_managed: 'This sign-in provider is set up in the configuration of the server and cannot be changed here.',
+    robots_busy: 'Somebody else is saving this file right now. Try again in a moment.',
   },
   auth: {
     back:       'Back',

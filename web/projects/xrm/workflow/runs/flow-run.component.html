@@ -1,0 +1,103 @@
+<section class="page-stack">
+  <base-page-header [heading]="run()?.flow ?? ('flowRuns.run' | translate)" [crumb]="'flowRuns.title' | translate" crumbLink="/xrm/admin/workflow/instances">
+    @if (run(); as one) { <base-status titleNote data-testid="run-state" [state]="one.status" [label]="words.run(one.status)" [tone]="words.runTone(one.status)" /> }
+    @if (run(); as one) {
+      @if (one.status === 'failed') { <button type="button" class="btn btn-primary" data-act="retry" [disabled]="work.busy()" (click)="act('retry')">{{ 'flowRuns.retry' | translate }}</button> }
+      @if (one.status === 'running' || one.status === 'waiting') { <button type="button" class="btn" data-act="pause" [disabled]="work.busy()" (click)="act('pause')">{{ 'flowRuns.pause' | translate }}</button> }
+      @if (one.status === 'paused') { <button type="button" class="btn btn-primary" data-act="resume" [disabled]="work.busy()" (click)="act('resume')">{{ 'flowRuns.resume' | translate }}</button> }
+      <base-menu iconOnly icon="las la-ellipsis-h" buttonClass="icon-btn" [label]="'ui.moreActions' | translate" testId="run-more">
+        <a role="menuitem" data-open-flow [routerLink]="['/xrm/admin/workflow/definitions', one.definition_id, 'versions', one.definition_version_id, 'design']">{{ 'flowRuns.openFlow' | translate }}</a>
+        @if (testable()) { <button type="button" role="menuitem" data-act="test" [disabled]="work.busy()" (click)="keepAsTest()">{{ 'flowRuns.keepAsTest' | translate }}</button> }
+        @if (going() || one.status === 'paused') {
+          <hr role="separator" />
+          <button type="button" role="menuitem" class="danger" data-act="stop" [disabled]="work.busy()" (click)="stop()">{{ 'flowRuns.stop' | translate }}</button>
+        }
+      </base-menu>
+    }
+  </base-page-header>
+
+  <base-outcome [work]="work" />
+  @if (made(); as name) {
+    <p class="notice" data-tone="good" role="status" data-testid="made-test"><span>{{ 'flowRuns.testMade' | translate: { name } }}</span> <a routerLink="/xrm/admin/customer-tests">{{ 'flowRuns.openTests' | translate }}</a></p>
+  }
+
+  @if (run(); as one) {
+    @if (fault(); as fault) {
+      <div class="notice" data-tone="danger" role="alert" data-testid="run-fault">
+        <div><strong>{{ 'flowRuns.stoppedAt' | translate: { step: fault.step } }}</strong>@if (fault.why) { <p dir="auto">{{ fault.why }}</p> }</div>
+      </div>
+    }
+    <dl class="card facts" data-testid="run-facts">
+      <dt>{{ 'flowRuns.record' | translate }}</dt>
+      <dd>@if (one.entity && one.record_id) { <xrm-record-name [entity]="one.entity" [id]="one.record_id" link /> } @else { — }</dd>
+      <dt>{{ 'flowRuns.startedBy' | translate }}</dt>
+      <dd>@if (startedBy(); as how) { {{ how }} } @else { <xrm-record-name [entity]="person" [id]="one.started_by" link /> }</dd>
+      <dt>{{ 'flowRuns.started' | translate }}</dt>
+      <dd>{{ moment(one.started_at) }}</dd>
+      <dt>{{ 'flowRuns.took' | translate }}</dt>
+      <dd>{{ took() ?? ('flowRuns.goesOn' | translate) }}</dd>
+      <dt>{{ 'flowRuns.version' | translate }}</dt>
+      <dd>{{ one.version_number }}</dd>
+    </dl>
+
+    @if (!screen.phone() && graph().nodes.length) {
+      <section class="card field-stack">
+        <div class="section-header">
+          <h2>{{ 'flowRuns.way' | translate }}</h2>
+          <div class="btn-row">
+            <span class="muted" role="status" data-testid="run-place">{{ where() }}</span>
+            <button type="button" class="icon-btn" data-go="back" [disabled]="ordered().length < 2 || place() === 0" [attr.aria-label]="'flowRuns.back' | translate" [title]="'flowRuns.back' | translate" (click)="go(-1)"><i class="las la-angle-left flip-rtl" aria-hidden="true"></i></button>
+            <button type="button" class="icon-btn" data-go="on" [disabled]="place() === null" [attr.aria-label]="'flowRuns.on' | translate" [title]="'flowRuns.on' | translate" (click)="go(1)"><i class="las la-angle-right flip-rtl" aria-hidden="true"></i></button>
+            <button type="button" class="btn btn-sm" data-go="now" [disabled]="place() === null" (click)="place.set(null)">{{ 'flowRuns.now' | translate }}</button>
+          </div>
+        </div>
+        <xrm-graph-canvas [doc]="graph()" [kinds]="kinds()" [readonly]="true" [nodeMarks]="marks()" [litEdges]="path()" [edgeNames]="ways()" [nodeTemplate]="about" (nodeSelected)="step.set($event)" />
+        <ng-template #about let-node><bdi class="muted">{{ words.about(node.config) }}</bdi></ng-template>
+      </section>
+    }
+
+    <h2>{{ 'flowRuns.steps' | translate }}</h2>
+    @if (steps().length) {
+      <div class="with-list" data-testid="run-steps">
+        <base-pick-list [items]="steps()" [chosen]="step()" [label]="'flowRuns.steps' | translate" (picked)="step.set($event)" />
+        <div class="page-stack">
+          @for (round of rounds(); track $index) {
+            <section class="card field-stack" data-testid="run-step">
+              <div class="section-header">
+                <h3>{{ nameOf(round.node_id) }}@if (round.round) {&ngsp;<span class="badge">{{ 'flowRuns.round' | translate: { n: round.round } }}</span> }</h3>
+                <base-status [state]="round.status" [label]="words.step(round.status)" [tone]="words.stepTone(round.status)" />
+              </div>
+              @if (round.last_error) { <p class="notice" data-tone="danger" dir="auto" data-testid="step-fault">{{ round.last_error }}</p> }
+              <dl class="facts">
+                <dt>{{ 'flowRuns.started' | translate }}</dt><dd>{{ round.started_at ? moment(round.started_at) : '—' }}</dd>
+                <dt>{{ 'flowRuns.took' | translate }}</dt><dd data-testid="step-took">{{ spanOf(round) ?? '—' }}</dd>
+                @if (round.attempt_count > 1) { <dt>{{ 'flowRuns.tries' | translate }}</dt><dd>{{ round.attempt_count }}</dd> }
+              </dl>
+              @if (round.payload_ref) {
+                <p class="muted" data-testid="step-large">{{ 'flowRuns.tooLarge' | translate }}</p>
+              } @else {
+                @if (round.input !== null && round.input !== undefined) { <details><summary>{{ 'flowRuns.wentIn' | translate }}</summary><pre dir="ltr" tabindex="0" data-testid="step-input">{{ round.input | json }}</pre></details> }
+                @if (round.output !== null && round.output !== undefined) { <details><summary>{{ 'flowRuns.cameOut' | translate }}</summary><pre dir="ltr" tabindex="0" data-testid="step-output">{{ round.output | json }}</pre></details> }
+              }
+            </section>
+          } @empty { <base-message kind="empty" [heading]="'flowRuns.notReached' | translate" /> }
+        </div>
+      </div>
+    } @else {
+      <base-message kind="empty" icon="las la-list" [heading]="'flowRuns.noSteps' | translate" />
+    }
+
+    <details class="card" data-testid="run-technical">
+      <summary>{{ 'dashboard.explain.technical' | translate }}</summary>
+      <div class="field-stack">
+        <dl class="facts"><dt>{{ 'flowRuns.number' | translate }}</dt><dd><base-copy [text]="one.id" /></dd></dl>
+        <h3>{{ 'flowRuns.startedWith' | translate }}</h3>
+        <pre dir="ltr" tabindex="0">{{ one.context | json }}</pre>
+      </div>
+    </details>
+  } @else if (found.error(); as error) {
+    <base-message kind="error" [text]="error" (retry)="read()" />
+  } @else {
+    <base-message kind="loading" />
+  }
+</section>

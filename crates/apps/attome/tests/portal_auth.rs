@@ -2125,7 +2125,7 @@ async fn t34_emailed_links_are_built_on_a_portal_host() {
     );
     let p = portal(&fx, PortalType::Authenticated, MfaPolicy::Optional).await;
     // `secure_cookies` is on in the test config, so links are https.
-    let portal_base = format!("https://{PORTAL_HOST}/{}/", p.keyword);
+    let portal_base = format!("https://{PORTAL_HOST}/p/{}/", p.keyword);
     let staff_frontend = fx.base.config.frontend_url();
     let admin_cookie = format!("__Host-session_token={}", admin_session(&fx).await);
 

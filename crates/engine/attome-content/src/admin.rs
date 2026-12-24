@@ -70,6 +70,8 @@ struct ListQuery {
     parent_page_id: Option<Uuid>,
     /// Text the name contains.
     search: Option<String>,
+    /// Every page of the space instead of one level, each with its parent.
+    whole: Option<bool>,
     /// One-based: page 1 is the first page.
     #[param(minimum = 1)]
     page: Option<i64>,
@@ -82,8 +84,8 @@ struct ListQuery {
 /// List content pages
 ///
 /// The pages of one space that are not deleted: the root pages, or the children of one page, or the
-/// pages whose name contains the search text anywhere in the tree; one-based pages. Content
-/// administrators only.
+/// pages whose name contains the search text anywhere in the tree, or with `whole` all of them;
+/// one-based pages. Content administrators only.
 #[utoipa::path(
     get,
     path = "/api/v1/admin/content/pages",
@@ -107,6 +109,7 @@ async fn list_pages(
         page_size,
         offset,
     } = PageWindow::resolve(q.page, q.page_size, PageBase::One, DEFAULT_PAGE_SIZE);
+    let whole = q.whole.unwrap_or(false);
 
     let (items, total) = if let Some(search) = q.search.as_deref().filter(|s| !s.trim().is_empty())
     {
@@ -139,23 +142,25 @@ async fn list_pages(
             "SELECT id, parent_page_id, content_space_id, title, url_path, status, updated_at \
              FROM content_page \
              WHERE is_deleted = FALSE AND content_space_id = $4 \
-               AND parent_page_id IS NOT DISTINCT FROM $3 \
-             ORDER BY title ASC LIMIT $1 OFFSET $2",
+               AND ($5 OR parent_page_id IS NOT DISTINCT FROM $3) \
+             ORDER BY title ASC, id LIMIT $1 OFFSET $2",
         )
         .bind(page_size)
         .bind(offset)
         .bind(q.parent_page_id)
         .bind(q.content_space_id)
+        .bind(whole)
         .fetch_all(&state.base.db)
         .await
         .map_err(AppError::internal)?;
         let total: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM content_page \
              WHERE is_deleted = FALSE AND content_space_id = $2 \
-               AND parent_page_id IS NOT DISTINCT FROM $1",
+               AND ($3 OR parent_page_id IS NOT DISTINCT FROM $1)",
         )
         .bind(q.parent_page_id)
         .bind(q.content_space_id)
+        .bind(whole)
         .fetch_one(&state.base.db)
         .await
         .map_err(AppError::internal)?;

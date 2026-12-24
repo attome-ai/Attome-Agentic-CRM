@@ -1,6 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import { Observable, map } from 'rxjs';
-import { ApiComponents, SdkService } from '@attome/base';
+import { ApiComponents, type Page, SdkService } from '@attome/base';
 
 // ── Response types (mirror attome-workflow/src/model.rs exactly) ─────────────────
 
@@ -472,18 +472,27 @@ export function schemaFields(schema: unknown): NodeConfigField[] {
   });
 }
 
-// ── Instances (mirrors instance_admin.rs) ───────────────────────────────────────
+// ── Runs (mirrors instance_admin.rs) ─────────────────────────────────────────
 
-export interface InstanceListItem {
-  id:                    string;
-  definition_version_id: string;
-  status:                string;
-  started_at:            string;
-  completed_at:          string | null;
-  correlation_entity_id: string | null;
+/** One time a flow ran, in the list of them. */
+export interface FlowRun {
+  id:            string;
+  definition_id: string;
+  /** The flow's name. */
+  flow:           string;
+  version_number: number;
+  status:         string;
+  started_at:     string;
+  completed_at:   string | null;
+  /** The record the run started on. */
+  entity:    string | null;
+  record_id: string | null;
+  /** Why it stopped, when it failed. */
+  error:     string | null;
 }
 
-export interface NodeRunSummary {
+/** What came of one step. */
+export interface FlowStepRun {
   node_id:       string;
   /** M3-T1: the loop round, 0 outside a loop. */
   round?:        number;
@@ -492,28 +501,19 @@ export interface NodeRunSummary {
   last_error:    string | null;
   started_at:    string | null;
   completed_at:  string | null;
-  /** The node's input and output, credentials masked by the server; absent for a large pair (`payload_ref`). */
+  /** What it was given and gave back, credentials masked by the server; absent for a large pair (`payload_ref`). */
   input?:        unknown;
   output?:       unknown;
   payload_ref?:  string | null;
 }
 
-export interface InstanceDetail {
-  id:                    string;
-  /** M2-T3: the flow the run belongs to. */
-  definition_id:         string;
+export interface FlowRunDetail extends Omit<FlowRun, 'error'> {
   definition_version_id: string;
-  status:                string;
-  started_at:            string;
-  completed_at:          string | null;
   started_by:            string | null;
-  correlation_entity_id: string | null;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  context:               any;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  node_data:              any;
+  /** What it started with. */
+  context:               unknown;
   row_version:           number;
-  node_runs:             NodeRunSummary[];
+  node_runs:             FlowStepRun[];
 }
 
 export interface StartInstanceBody {
@@ -627,20 +627,19 @@ export class WorkflowAdminService {
     );
   }
 
-  /** One-based, like `/workflow/definitions` above (D-347). */
-  listInstances(status?: string): Observable<InstanceListItem[]> {
-    return this.sdk.getAllPages<InstanceListItem>(
-      '/api/v1/workflow/instances',
-      status ? { status } : {},
-    );
+  runs({ flow, state, page, pageSize }: { flow: string | null; state: string | null; page: number; pageSize: number }): Observable<Page<FlowRun>> {
+    return this.sdk.get<Page<FlowRun>>('/api/v1/workflow/instances', {
+      query: { page: String(page), page_size: String(pageSize), ...(flow ? { definition_id: flow } : {}), ...(state ? { status: state } : {}) },
+    });
   }
 
-  getInstance(id: string): Observable<InstanceDetail> {
-    return this.sdk.get<InstanceDetail>(`/api/v1/workflow/instances/${id}`);
+  run(id: string): Observable<FlowRunDetail> {
+    return this.sdk.get<FlowRunDetail>(`/api/v1/workflow/instances/${id}`);
   }
 
-  cancelInstance(id: string, rowVersion: number): Observable<unknown> {
-    return this.sdk.post(`/api/v1/workflow/instances/${id}/cancel`, { body: { row_version: rowVersion } });
+  /** Runs a failed one again from where it stopped, holds it, lets it go on or ends it. */
+  control(id: string, what: 'retry' | 'pause' | 'resume' | 'cancel', rowVersion: number): Observable<unknown> {
+    return this.sdk.post(`/api/v1/workflow/instances/${id}/${what}`, { body: { row_version: rowVersion } });
   }
 
   /** M4-T2: a customer test from a failed run on a record (it expects the flow to complete). */
