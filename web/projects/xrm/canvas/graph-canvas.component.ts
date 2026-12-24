@@ -9,7 +9,7 @@ import { EditCommand } from './commands';
 import {
   CARD, GraphDoc, GraphDocEdge, GraphDocNode, GraphNodeKind, GraphNodeMark, PortRef, Refusal,
   cardHeight, checkConnection, connectCommand, edgeKey, ensureLists, freshId, groupBox, moveNodeCommand,
-  outputsOf, portPoint, removeNodeCommands, wirePath,
+  outputsOf, portPoint, removeNodeCommands, wireMiddle, wirePath,
 } from './graph';
 
 interface Drag { id: string; index: number; startX: number; startY: number; dx: number; dy: number }
@@ -42,7 +42,9 @@ interface Pending { from: PortRef; x: number; y: number }
  * The designer around it can mark nodes (`nodeMarks`: a problem, a simulated
  * run's result, a coverage gap, each with its note) and light edges
  * (`litEdges`). A state model's canvas (M8-T4) passes `allowCycles`, and
- * `edgesOnly` when the nodes are not the builder's to add or remove.
+ * `edgesOnly` when the nodes are not the builder's to add or remove. Wires
+ * named in `edgeNames` show their name, which selects the wire and asks to
+ * open it (`edgeOpened`), also from the keyboard.
  */
 @Component({
   selector: 'xrm-graph-canvas',
@@ -83,6 +85,11 @@ interface Pending { from: PortRef; x: number; y: number }
             }
             @if (pendingWire(); as d) { <path class="gc-wire gc-wire--pending" [attr.d]="d" /> }
           </svg>
+          @for (w of namedWires(); track w.key) {
+            <button type="button" class="gc-wire-name" data-testid="graph-wire-name" dir="auto" [attr.data-wire]="w.key" [title]="w.name"
+                    [class.gc-wire-name--selected]="selectedEdge() === w.index"
+                    [style.inset-inline-start.px]="w.at.x" [style.inset-block-start.px]="w.at.y" (click)="openEdge(w.index, w.key, $event)">{{ w.name }}</button>
+          }
           @for (n of cards(); track n.node.id) {
             <div class="gc-card" data-testid="graph-node" [attr.data-node]="n.node.id"
                  [class.gc-card--selected]="selectedNodes().includes(n.node.id)"
@@ -116,11 +123,14 @@ interface Pending { from: PortRef; x: number; y: number }
                               [attr.data-port]="p.name" [disabled]="readonly()"
                               [class.gc-port--ok]="pending() && accepts(n.node.id, p.name)"
                               [class.gc-port--no]="pending() && !accepts(n.node.id, p.name)"
-                              [attr.aria-label]="('graphCanvas.input' | translate: { port: p.name, type: p.portType })"
+                              [attr.aria-label]="p.title ?? ('graphCanvas.input' | translate: { port: p.name, type: p.portType })" [title]="p.title ?? ''"
                               (pointerenter)="hoverInput(n.node.id, p.name)" (pointerleave)="refusal.set(null)"
                               (pointerup)="finishAt(n.node.id, p.name, $event)" (click)="finishAt(n.node.id, p.name, $event)">
-                        <span class="gc-dot" aria-hidden="true"></span>{{ p.name }}@if (p.required) {<span aria-hidden="true">*</span>}
-                        <span class="gc-ptype">{{ p.portType }}</span>
+                        <span class="gc-dot" aria-hidden="true"></span>
+                        @if (!p.title) {
+                          {{ p.name }}@if (p.required) {<span aria-hidden="true">*</span>}
+                          <span class="gc-ptype">{{ p.portType }}</span>
+                        }
                       </button>
                     </li>
                   }
@@ -131,9 +141,10 @@ interface Pending { from: PortRef; x: number; y: number }
                       <button type="button" class="gc-port gc-port--out" data-testid="graph-port-out"
                               [attr.data-port]="p.name" [disabled]="readonly()"
                               [class.gc-port--armed]="isArmed(n.node.id, p.name)"
-                              [attr.aria-label]="('graphCanvas.output' | translate: { port: p.name, type: p.portType })"
+                              [attr.aria-label]="p.title ?? ('graphCanvas.output' | translate: { port: p.name, type: p.portType })" [title]="p.title ?? ''"
                               (pointerdown)="arm(n.node.id, p.name, $event)" (click)="toggleArm(n.node.id, p.name, $event)">
-                        <span class="gc-ptype">{{ p.portType }}</span>{{ p.name }}<span class="gc-dot" aria-hidden="true"></span>
+                        @if (!p.title) { <span class="gc-ptype">{{ p.portType }}</span>{{ p.name }} }
+                        <span class="gc-dot" aria-hidden="true"></span>
                       </button>
                     </li>
                   }
@@ -178,6 +189,12 @@ interface Pending { from: PortRef; x: number; y: number }
     .gc-wire--selected { stroke: var(--color-primary); stroke-width: 3; }
     .gc-wire--lit { stroke: var(--color-success); stroke-width: 3; }
     .gc-wire--pending { stroke-dasharray: 6 4; pointer-events: none; }
+    .gc-wire-name { position: absolute; transform: translate(-50%, -50%); max-inline-size: 9rem; min-block-size: 0; padding: 0 .375rem;
+                    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; border-radius: var(--radius);
+                    background: var(--color-bg-alt); color: var(--color-text-secondary); font-size: var(--text-note); font-weight: 500;
+                    line-height: 1.25rem; cursor: pointer; }
+    :host-context([dir=rtl]) .gc-wire-name { transform: translate(50%, -50%); }
+    .gc-wire-name:hover, .gc-wire-name--selected { background: var(--color-accent-soft); color: var(--color-accent); }
     .gc-card { position: absolute; box-sizing: border-box; border: 1px solid var(--color-border); border-radius: var(--radius);
                background: var(--color-bg); box-shadow: 0 1px 2px color-mix(in srgb, var(--color-text-secondary) 15%, transparent); }
     .gc-card--selected { border-color: var(--color-primary); box-shadow: 0 0 0 2px var(--color-accent-soft); }
@@ -238,6 +255,8 @@ export class GraphCanvasComponent {
   readonly nodeMarks = input<Readonly<Record<string, readonly GraphNodeMark[]>>>({});
   /** The edges to light (`edgeKey`), a simulated path. */
   readonly litEdges = input<readonly string[]>([]);
+  /** What a wire is called, by its `edgeKey`. */
+  readonly edgeNames = input<Readonly<Record<string, string>>>({});
   /** Connections may go back to an earlier node (a state model). */
   readonly allowCycles = input(false);
   /** Only connections are edited: no adding or removing nodes, groups or notes, no save. */
@@ -251,6 +270,8 @@ export class GraphCanvasComponent {
   readonly nodeSelected = output<string | null>();
   /** A sub-flow node's open button. */
   readonly openSubflow = output<GraphDocNode>();
+  /** The name of a wire was pressed: its `edgeKey`. */
+  readonly edgeOpened = output<string>();
 
   readonly cardWidth = CARD.width;
   readonly stack = signal(new CommandStack<GraphDoc>({ nodes: [], edges: [] }));
@@ -288,12 +309,15 @@ export class GraphCanvasComponent {
       const a = drawn.get(e.from_node);
       const b = drawn.get(e.to_node);
       if (!a || !b) return [];
-      const d = wirePath(
-        portPoint(a, this.kindMap().get(a.type), 'out', e.from_port),
-        portPoint(b, this.kindMap().get(b.type), 'in', e.to_port),
-      );
-      return [{ key: edgeKey(e), index, d }];
+      const from = portPoint(a, this.kindMap().get(a.type), 'out', e.from_port);
+      const to = portPoint(b, this.kindMap().get(b.type), 'in', e.to_port);
+      return [{ key: edgeKey(e), index, d: wirePath(from, to), at: wireMiddle(from, to) }];
     });
+  });
+  /** The wires that have a name. */
+  readonly namedWires = computed(() => {
+    const names = this.edgeNames();
+    return this.wires().flatMap(wire => (names[wire.key] ? [{ ...wire, name: names[wire.key] }] : []));
   });
 
   readonly pendingWire = computed(() => {
@@ -416,6 +440,11 @@ export class GraphCanvasComponent {
     this.selectedNodes.set([]);
     this.selectedGroup.set(null);
     this.nodeSelected.emit(null);
+  }
+
+  openEdge(index: number, key: string, event: Event): void {
+    this.selectEdge(index, event);
+    this.edgeOpened.emit(key);
   }
 
   selectGroup(id: string, event: Event): void {

@@ -9,8 +9,7 @@ export { GovernanceNavComponent }       from './nav/governance-nav.component';
 export { DataQualityComponent }         from './data-quality/data-quality.component';
 export { DataCatalogComponent }         from './data-catalog/data-catalog.component';
 export { ChangeFeedComponent }          from './change-feed/change-feed.component';
-export { StateModelsManagerComponent }  from './state-models/state-models-manager.component';
-export { StateDiagramComponent }        from './state-diagram/state-diagram.component';
+export { StateModelsComponent }         from './state-models/state-models.component';
 // L5-T7 — the lineage canvas, its cleanup list, and the impact panel the
 // field-change preview shows.
 export { LineageComponent }             from './lineage/lineage.component';

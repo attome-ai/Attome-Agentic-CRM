@@ -1,31 +1,17 @@
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
-import { SdkService } from '@attome/base';
+import { type ApiComponents, SdkService } from '@attome/base';
 
 // ── Response types (mirror attome_api::approval_admin::ApprovalRequestView /
 // attome_approval::ApprovalRequest exactly — crates/engine/attome-api/src/approval_admin.rs) ──
 
-/** D-421 — mirrors `attome_approval::StepMode`. */
-export type StepMode = 'any' | 'all' | 'n_of_m';
-
-/** D-421 — mirrors `attome_approval::OnTimeout`. */
-export type OnTimeout = 'escalate' | 'auto_approve' | 'auto_reject';
-
-/** D-421 — mirrors `attome_approval::ApprovalStep`. `approvers` are opaque
- *  tokens (`"user:<uuid>"`/`"role:<uuid>"` are the only ones this release
- *  resolves — see `attome_audit::approval::validate_approver_token`). */
-export interface ApprovalStep {
-  mode:         StepMode;
-  threshold:    number | null;
-  approvers:    string[];
-  sla_minutes:  number | null;
-  on_timeout:   OnTimeout;
-}
-
-/** D-421 — mirrors `attome_approval::ApprovalPlan`. */
-export interface ApprovalPlan {
-  steps: ApprovalStep[];
-}
+/** How many of a step's approvers have to agree; `nof_m` needs a `threshold`. */
+export type StepMode = ApiComponents['schemas']['StepMode'];
+/** What happens when nobody decided in time. */
+export type OnTimeout = ApiComponents['schemas']['OnTimeout'];
+/** One step of an approval; its `approvers` are tokens (`user:<id>`, `role:<id>`, `owner`, …). */
+export type ApprovalStep = ApiComponents['schemas']['ApprovalStep'];
+export type ApprovalPlan = ApiComponents['schemas']['ApprovalPlan'];
 
 export interface ApprovalRequestItem {
   id:                  string;

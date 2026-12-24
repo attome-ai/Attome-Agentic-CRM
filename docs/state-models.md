@@ -1,13 +1,15 @@
 # State models: locks, reasons, actions and automatic transitions
 
-To draw a model, open it under Governance: each state (an option of the model's
-Choice field) is a step on the canvas. Connect one state's output to another's
-input to allow that change, or select a connection and press Delete to remove
-it; each goes to the server at once, and a refused one comes back off the
-canvas. Loops are allowed, as a record may go back to a state. The arrangement
-you make is kept in your browser. Below it, enter a record's id to see each stay
-in a state and the total time in each, from the record's history of the state
-field (the latest 200 changes, under your access to that field).
+To draw a model, open Administration, State models, and choose the record type. Each state (a choice
+of the model's field) is a card: connect two cards by the dots at their sides to allow a move between
+them, or use New move. Press the name on a line to say who may make the move, under which condition,
+whether it needs an approval first, whether it happens by itself and what runs afterwards; select a
+line and press Delete to take the move away. A record may go back to a state, so loops are allowed.
+Where you put the cards is kept in your browser. The States tab says what can still be changed in each
+state and which reasons a record needs to get there. The last tab shows how long one record was in each
+state, from its latest 200 changes and as far as you may see them.
+
+A model that came with an app stays as it is; you can add moves of your own to it.
 
 A state model governs one choice field of an entity (its state field): the states a record moves
 through and the transitions allowed between them. Models and transitions are administered at

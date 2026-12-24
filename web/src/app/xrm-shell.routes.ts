@@ -286,7 +286,7 @@ export const xrmShellRoutes: Routes = [
               {
                 path: 'state-models',
                 canActivate: [authGuard],
-                loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.StateModelsManagerComponent),
+                loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.StateModelsComponent),
               },
               {
                 // A21-T3 — the apps, and the app designer on the shared canvas (`new` starts one).

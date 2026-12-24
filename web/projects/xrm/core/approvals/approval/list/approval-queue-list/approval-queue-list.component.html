@@ -67,10 +67,10 @@
 </base-modal>
 
 <base-modal [open]="handOver() !== null" [heading]="'approvalQueue.handOver' | translate" [lead]="'approvalQueue.handOverText' | translate" (closed)="handOver.set(null)">
-  <label class="field">
-    <span>{{ 'approvalQueue.handOverTo' | translate }}</span>
-    <xrm-record-picker [(value)]="deputy" required />
-  </label>
+  <div class="field">
+    <label for="queue-deputy">{{ 'approvalQueue.handOverTo' | translate }}</label>
+    <xrm-record-picker inputId="queue-deputy" [(value)]="deputy" required />
+  </div>
   <ng-container modalActions>
     <button type="button" class="btn" (click)="handOver.set(null)">{{ 'work.keep' | translate }}</button>
     <button type="button" class="btn-primary" [disabled]="!deputy() || busy() !== null" (click)="delegate()">{{ 'approvalQueue.handOverDo' | translate }}</button>

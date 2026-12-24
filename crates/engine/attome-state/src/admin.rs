@@ -539,6 +539,8 @@ async fn validate_transition_states(
     Ok(initial_state)
 }
 
+const ALREADY_MODELLED: &str = "this entity (or record type) already has an active state model";
+
 // ── Handlers: state models ──────────────────────────────────────────────────
 
 /// List state models
@@ -714,9 +716,7 @@ async fn create_state_model(
     .await
     .map_err(AppError::internal)?;
     if existing.is_some() {
-        return Err(AppError::Conflict(
-            "this entity (or record type) already has an active state model",
-        ));
+        return Err(AppError::Conflict(ALREADY_MODELLED));
     }
 
     let id: Uuid = sqlx::query_scalar(
@@ -767,7 +767,9 @@ async fn create_state_model(
 
 /// Change a state model
 ///
-/// Changes the fields given. Recorded in the open changeset. Automation administrators only. Audited.
+/// Replaces everything that can be changed: send all of it, for what is left out is emptied (its
+/// locked states and reasons too). Recorded in the open changeset. Automation administrators only.
+/// Audited.
 #[utoipa::path(
     patch,
     path = "/api/v1/admin/state-models/{id}",
@@ -780,7 +782,7 @@ async fn create_state_model(
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
         (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
         (status = 404, description = "Not found", body = ErrorResponse),
-        (status = 409, description = "row_version mismatch, no open changeset to record into, or the model is owned by another layer", body = ErrorResponse),
+        (status = 409, description = "row_version mismatch, another model of the entity is active, no open changeset to record into, or the model is owned by another layer", body = ErrorResponse),
         (status = 422, description = "Request failed validation", body = ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
@@ -849,7 +851,14 @@ async fn update_state_model(
     .bind(&rules.reasons)
     .execute(&mut *tx)
     .await
-    .map_err(AppError::internal)?
+    .map_err(|error| {
+        // Only one model per record type may be in use.
+        if attome_db::is_unique_violation(&error) {
+            AppError::Conflict(ALREADY_MODELLED)
+        } else {
+            AppError::internal(error)
+        }
+    })?
     .rows_affected();
     if n == 0 {
         return Err(AppError::VersionConflict);
@@ -1070,7 +1079,9 @@ async fn create_transition(
 
 /// Change a transition
 ///
-/// Changes the fields given. Recorded in the open changeset. Automation administrators only. Audited.
+/// Replaces everything that can be changed: send all of it, for what is left out is emptied (its
+/// approval and automatic condition too); only `from_state` and `to_state` may be left out. Recorded
+/// in the open changeset. Automation administrators only. Audited.
 #[utoipa::path(
     patch,
     path = "/api/v1/admin/state-models/{id}/transitions/{transition_id}",

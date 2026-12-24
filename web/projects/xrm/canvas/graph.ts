@@ -14,7 +14,13 @@
 import { EditCommand } from './commands';
 
 /** A typed port of a node kind. */
-export interface GraphPortSpec { name: string; portType: string; required?: boolean }
+export interface GraphPortSpec {
+  name: string;
+  portType: string;
+  required?: boolean;
+  /** What connecting here means, in words. Such a port shows only its dot: its name and type say nothing more. */
+  title?: string;
+}
 
 /** What the canvas knows about a node type: its ports and whether it starts a flow. */
 export interface GraphNodeKind {
@@ -225,10 +231,30 @@ export function cardHeight(kind: GraphNodeKind | undefined): number {
   return CARD.header + CARD.pad * 2 + rows * CARD.row;
 }
 
-/** A smooth wire between two points. Pure. */
-export function wirePath(a: { x: number; y: number }, b: { x: number; y: number }): string {
-  const dx = Math.max(40, Math.abs(b.x - a.x) / 2);
+interface Point { x: number; y: number }
+
+/** How far a wire swings out before it turns back. */
+const TURN = 40;
+
+/** The height a wire runs at when it goes back to an earlier card: below both, the further it goes the lower. */
+function lowOf(a: Point, b: Point): number {
+  return Math.max(a.y, b.y) + 30 + Math.min(24, (a.x - b.x) / 30);
+}
+
+/** A smooth wire between two points; one that goes back runs below the cards, not behind them. Pure. */
+export function wirePath(a: Point, b: Point): string {
+  if (b.x < a.x) {
+    const low = lowOf(a, b);
+    return `M ${a.x} ${a.y} C ${a.x + TURN} ${a.y}, ${a.x + TURN} ${low}, ${a.x} ${low}`
+      + ` L ${b.x} ${low} C ${b.x - TURN} ${low}, ${b.x - TURN} ${b.y}, ${b.x} ${b.y}`;
+  }
+  const dx = Math.max(TURN, Math.abs(b.x - a.x) / 2);
   return `M ${a.x} ${a.y} C ${a.x + dx} ${a.y}, ${b.x - dx} ${b.y}, ${b.x} ${b.y}`;
+}
+
+/** The middle of that wire, where its name stands. Pure. */
+export function wireMiddle(a: Point, b: Point): Point {
+  return { x: (a.x + b.x) / 2, y: b.x < a.x ? lowOf(a, b) : (a.y + b.y) / 2 };
 }
 
 /** The box around a group's nodes, with a margin. `null` for an empty group. Pure. */

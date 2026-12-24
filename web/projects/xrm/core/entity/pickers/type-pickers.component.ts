@@ -1,12 +1,12 @@
 import {
-  ChangeDetectionStrategy, Component, Injector, afterNextRender, booleanAttribute, computed, effect, inject, input, model, output, signal, untracked, viewChild,
+  ChangeDetectionStrategy, Component, DestroyRef, Injector, afterNextRender, booleanAttribute, computed, effect, inject, input, model, output, signal, untracked, viewChild,
 } from '@angular/core';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
 import { ChoosesValue, ComboComponent, ComboOption, choosesValue } from '@attome/base/ui';
 import type { FieldSchema } from '@attome/xrm';
 import { AdminService } from '@attome/xrm/core/admin/data';
-import { EntityService } from '@attome/xrm/core/entity/data';
-import { EntityNamePipe, EntityNames } from '@attome/xrm/core/shipped-names';
+import { EntityService, FieldNamePipe, FieldNames } from '@attome/xrm/core/entity/data';
+import { EntityNamePipe, EntityNames, PrivilegeNames } from '@attome/xrm/core/shipped-names';
 import { Subscription } from 'rxjs';
 
 /**
@@ -171,5 +171,98 @@ export class FieldPickerComponent extends ChoosesValue {
       next: schema => { this.fields.set(schema.fields); this.loading.set(false); },
       error: () => this.loading.set(false),
     });
+  }
+}
+
+/** Several fields of a record type, each found by its label: `<xrm-fields-picker entity="account" [(names)]="fields" />`. */
+@Component({
+  selector: 'xrm-fields-picker',
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [FieldNamePipe, FieldPickerComponent, TranslatePipe],
+  template: `
+    @if (names().length) {
+      <ul class="chip-list">
+        @for (name of names(); track name) {
+          <li class="chip">{{ name | fieldName: entity() }}
+            <button type="button" class="chip-remove" [attr.aria-label]="'pickers.remove' | translate: { name: fields.of(entity(), name) }" (click)="remove(name)">
+              <i class="las la-times" aria-hidden="true"></i>
+            </button>
+          </li>
+        }
+      </ul>
+    }
+    <xrm-field-picker required [entity]="entity()" [types]="types()" [label]="label()" [inputId]="inputId()" [testId]="testId()" (chosen)="add($event)" />
+  `,
+  styles: ':host { display: grid; gap: .5rem; min-inline-size: 0; }',
+})
+export class FieldsPickerComponent {
+  protected readonly fields = inject(FieldNames);
+  private readonly injector = inject(Injector);
+
+  readonly entity = input.required<string>();
+  readonly names = model<readonly string[]>([]);
+  /** Only fields of these types; all of them when not given. */
+  readonly types = input<readonly string[] | null>(null);
+  readonly label = input('');
+  readonly inputId = input('');
+  readonly testId = input('');
+  private readonly picker = viewChild(FieldPickerComponent);
+
+  protected add(option: ComboOption | null): void {
+    if (!option) return;
+    this.names.update(names => names.includes(option.value) ? names : [...names, option.value]);
+    afterNextRender(() => this.picker()?.value.set(null), { injector: this.injector });
+  }
+
+  protected remove(name: string): void { this.names.update(names => names.filter(one => one !== name)); }
+}
+
+/**
+ * A permission, found by its words: `<xrm-privilege-picker [(value)]="code" />`.
+ * The value is its code. Whoever may not read the list of permissions, or
+ * needs one that is not made yet, types the code.
+ */
+@Component({
+  selector: 'xrm-privilege-picker',
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ComboComponent, TranslatePipe],
+  providers: [choosesValue(() => PrivilegePickerComponent)],
+  template: `
+    <base-combo free [options]="options()" [value]="value()" (valueChange)="take($event)" [text]="value() ? words.of(value()!) : ''" [loading]="loading()"
+                [disabled]="isDisabled()" [required]="required()" [label]="label()" [inputId]="inputId()" [testId]="testId()"
+                [placeholder]="placeholder() || ('pickers.privilege' | translate)" (chosen)="chosen.emit($event)" />
+  `,
+  styles: ':host { display: block; min-inline-size: 0; }',
+})
+export class PrivilegePickerComponent extends ChoosesValue {
+  private readonly admin = inject(AdminService);
+  private readonly lang = inject(LangService);
+  protected readonly words = inject(PrivilegeNames);
+
+  readonly required = input(false, { transform: booleanAttribute });
+  readonly placeholder = input('');
+  readonly label = input('');
+  readonly inputId = input('');
+  readonly testId = input('');
+  readonly chosen = output<ComboOption | null>();
+
+  readonly loading = signal(true);
+  private readonly all = signal<readonly { key: string; name: string }[]>([]);
+  readonly options = computed<ComboOption[]>(() => {
+    const locale = this.lang.intlLocale();
+    return this.all()
+      .map(({ key, name }) => ({ value: key, label: this.words.of(key, name), note: key }))
+      .sort((a, b) => a.label.localeCompare(b.label, locale));
+  });
+
+  constructor() {
+    super();
+    const request = this.admin.listSidebarPrivileges().subscribe({
+      next: all => { this.all.set(all); this.loading.set(false); },
+      error: () => this.loading.set(false),
+    });
+    inject(DestroyRef).onDestroy(() => request.unsubscribe());
   }
 }

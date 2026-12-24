@@ -8,53 +8,9 @@ import {
 } from '@attome/base/ui';
 import { APPROVAL_KINDS, ApprovalWords, RecordNames } from '@attome/xrm/core/shipped-names';
 import { Observable } from 'rxjs';
-import { ApprovalPolicy, ApprovalStep, ApprovalsAdminService, OnTimeout, StepMode } from '../../../services/approvals-admin.service';
-import { ApproversComponent, approverName } from '../../approvers.component';
-
-/** The minutes in each unit a time limit is given in, the largest first. */
-const UNITS = { days: 1440, hours: 60, minutes: 1 } as const;
-type Unit = keyof typeof UNITS;
-
-/** One step as the form holds it. */
-export interface StepDraft {
-  /** The step as it was stored, so what the form does not show is kept. */
-  stored: ApprovalStep | null;
-  approvers: readonly string[];
-  mode: StepMode;
-  /** How many have to approve, with the mode `n_of_m`. */
-  threshold: number;
-  /** The time to decide; none means no limit. */
-  time: number | null;
-  unit: Unit;
-  onTimeout: OnTimeout;
-}
-
-/** A stored step as the form shows it; without one, an empty step. */
-export function draftOf(step: ApprovalStep | null): StepDraft {
-  const minutes = step?.sla_minutes ?? null;
-  const unit = (Object.keys(UNITS) as Unit[]).find(one => minutes !== null && minutes % UNITS[one] === 0) ?? 'days';
-  return {
-    stored: step,
-    approvers: step?.approvers ?? [],
-    mode: step?.mode ?? 'any',
-    threshold: step?.threshold ?? 2,
-    time: minutes === null ? null : minutes / UNITS[unit],
-    unit,
-    onTimeout: step?.on_timeout ?? 'escalate',
-  };
-}
-
-/** The step to store for a draft. */
-export function stepOf(draft: StepDraft): ApprovalStep {
-  return {
-    ...draft.stored,
-    mode: draft.mode,
-    threshold: draft.mode === 'n_of_m' ? draft.threshold : null,
-    approvers: [...draft.approvers],
-    sla_minutes: draft.time ? Math.round(draft.time * UNITS[draft.unit]) : null,
-    on_timeout: draft.onTimeout,
-  };
-}
+import { ApprovalPolicy, ApprovalsAdminService } from '../../../services/approvals-admin.service';
+import { ApprovalStepsComponent, type StepDraft, draftOf, missingIn, stepOf } from '../../approval-steps.component';
+import { approverName } from '../../approvers.component';
 
 /**
  * The rules that make something wait for an approval (D-421): what they
@@ -66,15 +22,10 @@ export function stepOf(draft: StepDraft): ApprovalStep {
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    ApproversComponent, CellDirective, ComboComponent, DataTableComponent, MenuComponent, ModalComponent, PageHeaderComponent, RouterLink,
+    ApprovalStepsComponent, CellDirective, ComboComponent, DataTableComponent, MenuComponent, ModalComponent, PageHeaderComponent, RouterLink,
     RowActionsDirective, TranslatePipe,
   ],
   templateUrl: './approval-policy-list.component.html',
-  styles: `
-    .policy-step { display: grid; gap: .75rem; margin: 0; }
-    .policy-step legend { padding-inline: .25rem; font-weight: 600; }
-    .policy-add-step { justify-self: start; }
-  `,
 })
 export class ApprovalPolicyListComponent implements OnInit {
   private readonly lang = inject(LangService);
@@ -99,10 +50,7 @@ export class ApprovalPolicyListComponent implements OnInit {
   readonly action = signal<string | null>(null);
   readonly condition = signal('');
   readonly active = signal(true);
-  readonly steps = signal<StepDraft[]>([draftOf(null)]);
-  readonly modes: readonly StepMode[] = ['any', 'all', 'n_of_m'];
-  readonly units: readonly Unit[] = ['minutes', 'hours', 'days'];
-  readonly ways: readonly OnTimeout[] = ['escalate', 'auto_approve', 'auto_reject'];
+  readonly steps = signal<readonly StepDraft[]>([draftOf(null)]);
 
   readonly columns = computed<DataColumn<ApprovalPolicy>[]>(() => {
     const t = (key: string) => this.lang.translate(`approvalPolicies.${key}`);
@@ -152,15 +100,6 @@ export class ApprovalPolicyListComponent implements OnInit {
     this.formOpen.set(true);
   }
 
-  change(index: number, part: Partial<StepDraft>): void {
-    if ('time' in part && !((part.time ?? 0) > 0)) part = { ...part, time: null };
-    this.steps.update(steps => steps.map((step, i) => i === index ? { ...step, ...part } : step));
-  }
-
-  addStep(): void { this.steps.update(steps => [...steps, draftOf(null)]); }
-
-  removeStep(index: number): void { this.steps.update(steps => steps.filter((_, i) => i !== index)); }
-
   save(): void {
     if (this.saving()) return;
     const missing = this.missing();
@@ -201,10 +140,7 @@ export class ApprovalPolicyListComponent implements OnInit {
   /** What the form still needs, as the key of the text that asks for it. */
   private missing(): string | null {
     if (!this.action()) return 'needsWhat';
-    const steps = this.steps();
-    if (steps.some(step => !step.approvers.length)) return 'needsWho';
-    if (steps.some(step => step.mode === 'n_of_m' && !(step.threshold >= 1))) return 'needsCount';
-    return null;
+    return missingIn(this.steps());
   }
 
   private act(request: Observable<unknown>): void {

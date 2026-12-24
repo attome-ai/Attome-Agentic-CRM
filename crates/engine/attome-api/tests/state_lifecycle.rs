@@ -1658,6 +1658,51 @@ async fn create_transition_rejects_a_state_that_is_not_an_option() {
     assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
 }
 
+// regression: switching on a second model of the same entity answered 500.
+#[tokio::test]
+async fn a_second_model_of_an_entity_cannot_be_switched_on() {
+    let system = skip_if_no_db!(test_system().await);
+    let (_, _, admin_cookie) = seed_user(&system, true).await;
+    let app = full_app(system);
+    let (entity, _) = provision_governed_entity(&app, &admin_cookie, "second").await;
+    create_ticket_lifecycle(&app, &admin_cookie, &entity).await;
+    let mut model = json!({
+        "entity_logicalname": entity, "name": "Another Lifecycle", "state_field": "status",
+        "initial_state": "new", "is_active": false,
+    });
+
+    let res = app
+        .clone()
+        .oneshot(req(
+            "POST",
+            "/api/v1/admin/state-models",
+            &admin_cookie,
+            Some(&model),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let spare = body_json(res).await;
+
+    model["is_active"] = json!(true);
+    model["row_version"] = spare["row_version"].clone();
+    let res = app
+        .clone()
+        .oneshot(req(
+            "PATCH",
+            &format!(
+                "/api/v1/admin/state-models/{}",
+                spare["id"].as_str().unwrap()
+            ),
+            &admin_cookie,
+            Some(&model),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::CONFLICT);
+    assert_eq!(body_json(res).await["error"], "conflict");
+}
+
 // ── M07 Phase F (D-770): multi-party approval on a transition ────────────────
 //
 // A transition carrying an `approval_plan` does not happen on write: the

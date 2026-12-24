@@ -156,6 +156,7 @@ export const en = {
     close: 'Close',
     search: 'Search',
     nothingFound: 'Nothing matches your search',
+    keepTyping: 'There are more. Type a few letters to find them.',
     clearSearch: 'Clear the search',
     actions: 'Actions',
     yes: 'Yes',

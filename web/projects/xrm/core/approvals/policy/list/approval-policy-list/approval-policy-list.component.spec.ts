@@ -3,7 +3,8 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { ApprovalStep } from '../../../services/approvals-admin.service';
 import { pageProviders } from '../../../../../testing/page-providers';
-import { ApprovalPolicyListComponent, draftOf, stepOf } from './approval-policy-list.component';
+import { draftOf, stepOf } from '../../approval-steps.component';
+import { ApprovalPolicyListComponent } from './approval-policy-list.component';
 
 const STEP: ApprovalStep = { mode: 'any', threshold: null, approvers: ['owner'], sla_minutes: 2880, on_timeout: 'auto_reject' };
 
@@ -12,6 +13,12 @@ describe('approval rules', () => {
   it('keeps what a step holds beyond the form', () => {
     const stored = { ...STEP, requires_step_up: true, reminder_minutes: 60 } as ApprovalStep;
     expect(stepOf({ ...draftOf(stored), approvers: ['owner', 'user:u-1'] })).toEqual({ ...stored, approvers: ['owner', 'user:u-1'] });
+  });
+
+  // regression: "at least two of them" went to the server under a name it does not know.
+  it('sends how many have to agree the way the server reads it', () => {
+    expect(stepOf({ ...draftOf(null), approvers: ['role:r-1'], mode: 'nof_m', threshold: 2 })).toMatchObject({ mode: 'nof_m', threshold: 2 });
+    expect(stepOf({ ...draftOf(null), approvers: ['role:r-1'], mode: 'all', threshold: 2 })).toMatchObject({ mode: 'all', threshold: null });
   });
 
   it('shows a time limit in its largest whole unit', () => {
@@ -46,7 +53,7 @@ describe('approval rules', () => {
     const { page, post } = create();
     page.edit(null);
     page.action.set('billing.issue');
-    page.change(0, { approvers: ['owner'], time: 4, unit: 'hours' });
+    page.steps.set([{ ...draftOf(null), approvers: ['owner'], time: 4, unit: 'hours' }]);
     page.save();
     expect(post).toHaveBeenCalledWith('/api/v1/admin/approval-policies', {
       name: 'Billing issue', is_active: true, condition: null, action_type: 'billing.issue',

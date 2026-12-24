@@ -20,7 +20,7 @@ export type { EditCommand } from './commands';
 export { GraphCanvasComponent } from './graph-canvas.component';
 export {
   CARD, ON_ERROR_PORT, cardHeight, checkConnection, connectCommand, droppableInputs, edgeKey, ensureLists, freshId,
-  groupBox, moveNodeCommand, outputsOf, portPoint, portsCompatible, reaches, removeNodeCommands, wirePath,
+  groupBox, moveNodeCommand, outputsOf, portPoint, portsCompatible, reaches, removeNodeCommands, wireMiddle, wirePath,
 } from './graph';
 export type {
   GraphDoc, GraphDocEdge, GraphDocGroup, GraphDocNode, GraphDocNote, GraphNodeKind, GraphNodeMark, GraphPortSpec, PortRef, Refusal,

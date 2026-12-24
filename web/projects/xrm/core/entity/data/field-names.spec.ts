@@ -26,6 +26,16 @@ describe('FieldNames', () => {
     expect(asked).toHaveBeenCalledOnce();
   });
 
+  it('names the choices of a field by their labels, in the order it offers them', async () => {
+    const { names } = setUp(() => of({ fields: [{ name: 'status', display_name: 'Status', options: { choices: ['in_progress', 'done'], option_labels: { done: 'Finished' } } }] }));
+    expect(names.choices('task', 'status')).toBeNull();
+    await Promise.resolve();
+    expect(names.choices('task', 'status')).toEqual(['in_progress', 'done']);
+    expect(names.choice('task', 'status', 'done')).toBe('Finished');
+    expect(names.choice('task', 'status', 'in_progress')).toBe('In progress');
+    expect(names.choices('task', 'gone_field')).toBeNull();
+  });
+
   it('writes the API name in words when the record type cannot be read', async () => {
     const { names } = setUp(() => throwError(() => ({ kind: 'forbidden' })));
     names.of('secret', 'first_name');

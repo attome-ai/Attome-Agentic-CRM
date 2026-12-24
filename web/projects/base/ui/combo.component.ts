@@ -16,6 +16,9 @@ export interface ComboOption {
 
 let nextId = 0;
 
+/** The most choices drawn at once; typing brings out the others. */
+const DRAWN = 100;
+
 /** A chosen value that also works in a form (`formControl`, `ngModel`). */
 @Directive()
 export abstract class ChoosesValue implements ControlValueAccessor {
@@ -70,7 +73,7 @@ export function choosesValue(type: () => unknown) {
     } @else { <i class="las la-angle-down combo-caret" aria-hidden="true"></i> }
     <div #panel class="menu combo-list" role="listbox" popover="manual" [id]="listId" [attr.aria-label]="label() || placeholder() || lang.translate('ui.search')">
       @if (isOpen()) {
-        @for (option of found(); track option.value; let i = $index) {
+        @for (option of drawn(); track option.value; let i = $index) {
           <div role="option" tabindex="-1" [id]="listId + '-' + i" [attr.aria-selected]="i === at()" [attr.data-value]="option.value"
                (mousedown)="$event.preventDefault()" (click)="choose(option)" (keydown.enter)="choose(option)">
             <span class="combo-label" dir="auto">{{ option.label }}</span>
@@ -79,6 +82,7 @@ export function choosesValue(type: () => unknown) {
         } @empty {
           <p class="combo-none">{{ lang.translate(loading() ? 'ui.loading' : 'ui.nothingFound') }}</p>
         }
+        @if (found().length > drawn().length) { <p class="combo-none" data-more>{{ lang.translate('ui.keepTyping') }}</p> }
       }
     </div>
   `,
@@ -118,6 +122,11 @@ export class ComboComponent extends ChoosesValue {
   readonly found = computed(() => {
     const text = this.remote() ? '' : (this.typed() ?? '').trim().toLocaleLowerCase();
     return text ? this.options().filter(o => `${o.label} ${o.note ?? ''}`.toLocaleLowerCase().includes(text)) : this.options();
+  });
+  /** The found ones that are drawn, the chosen one always among them. */
+  readonly drawn = computed(() => {
+    const found = this.found();
+    return found.length > DRAWN ? found.slice(0, Math.max(DRAWN, this.at() + 1)) : found;
   });
   readonly shown = computed(() => {
     const typed = this.typed();
@@ -182,7 +191,7 @@ export class ComboComponent extends ChoosesValue {
   }
 
   onKeydown(event: KeyboardEvent): void {
-    const count = this.found().length;
+    const count = this.drawn().length;
     switch (event.key) {
       case 'ArrowDown':
       case 'ArrowUp':

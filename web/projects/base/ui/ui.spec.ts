@@ -4,7 +4,7 @@ import { provideRouter } from '@angular/router';
 import { describe, expect, it, vi } from 'vitest';
 import { ATTOME_CONFIG, provideAttomeI18n } from '@attome/base';
 import {
-  CellDirective, DataColumn, DataTableComponent, MenuComponent, MessageComponent, ModalComponent, PageHeaderComponent,
+  CellDirective, ComboComponent, DataColumn, DataTableComponent, MenuComponent, MessageComponent, ModalComponent, PageHeaderComponent,
   RowActionsDirective, StatusComponent, statusTone,
 } from './public-api';
 
@@ -157,6 +157,26 @@ describe('@attome/base/ui', () => {
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(trigger);
     el.remove();
+  });
+
+  it('draws the first hundred choices of a long list, and says there are more', () => {
+    TestBed.configureTestingModule({ providers: [{ provide: ATTOME_CONFIG, useValue: { apiUrl: '' } }, provideAttomeI18n()] });
+    const fixture = TestBed.createComponent(ComboComponent);
+    const all = Array.from({ length: 250 }, (_, i) => ({ value: `v${i}`, label: `Choice ${i}` }));
+    fixture.componentRef.setInput('options', all);
+    fixture.componentRef.setInput('value', 'v120');
+    fixture.detectChanges();
+    const host: HTMLElement = fixture.nativeElement;
+    const drawn = () => host.querySelectorAll('[role="option"]').length;
+    host.querySelector('input')!.click();
+    fixture.detectChanges();
+    // The chosen one is always among them.
+    expect(drawn()).toBe(121);
+    expect(host.querySelector('[data-more]')).not.toBeNull();
+    fixture.componentInstance.onTyped('choice 24');
+    fixture.detectChanges();
+    expect(drawn()).toBe(11);
+    expect(host.querySelector('[data-more]')).toBeNull();
   });
 
   it('opens a dialog named by its title with the cursor in its first field, and asks to close on Escape', () => {

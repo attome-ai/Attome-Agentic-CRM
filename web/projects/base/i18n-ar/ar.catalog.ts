@@ -143,6 +143,7 @@ export const ar = {
     close: 'إغلاق',
     search: 'بحث',
     nothingFound: 'لا توجد نتائج مطابقة لبحثك',
+    keepTyping: 'هناك المزيد. اكتب بضعة أحرف للعثور عليها.',
     clearSearch: 'مسح البحث',
     actions: 'الإجراءات',
     yes: 'نعم',

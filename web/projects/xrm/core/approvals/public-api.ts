@@ -1,5 +1,6 @@
 export { ApprovalsAdminService }      from './services/approvals-admin.service';
 export { ApprovalQueueListComponent } from './approval/list/approval-queue-list/approval-queue-list.component';
+export { ApprovalStepsComponent, type StepDraft, draftOf, missingIn, stepOf } from './policy/approval-steps.component';
 export { ApproversComponent } from './policy/approvers.component';
 export { ApprovalPolicyListComponent } from './policy/list/approval-policy-list/approval-policy-list.component';
 export type {

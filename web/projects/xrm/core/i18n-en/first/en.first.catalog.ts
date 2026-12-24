@@ -1642,7 +1642,7 @@ export const xrmEnFirst = {
   },
   pendingTimers: {
     recordTitle: 'Waiting to happen',
-    allTitle: 'Pending timers',
+    allTitle: 'Timers',
     empty: 'Nothing is waiting.',
     kinds: {
       service: { escalation: 'Escalation', maintenance: 'Maintenance visit' },
@@ -2668,6 +2668,7 @@ export const xrmEnFirst = {
     addChosen: '{count, plural, =0 {Add} one {Add 1} other {Add {n}}}',
     narrow: 'Only the first {n} are shown. Type a name to find others.',
     showAll: 'Show all {n}',
+    privilege: 'Find a permission',
   },
   prediction: {
     breach: 'This is likely to miss its time target ({chance}).',

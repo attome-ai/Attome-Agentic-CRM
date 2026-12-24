@@ -35,12 +35,12 @@
     @if (problem(); as message) {
       <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
     }
-    <label class="field">
-      <span>{{ 'approvalPolicies.what' | translate }}</span>
-      <base-combo free required [options]="kinds()" [(value)]="action" [text]="action() ? words.of(action()!) : ''" [disabled]="editing() !== null"
+    <div class="field">
+      <label for="policy-what">{{ 'approvalPolicies.what' | translate }}</label>
+      <base-combo inputId="policy-what" free required [options]="kinds()" [(value)]="action" [text]="action() ? words.of(action()!) : ''" [disabled]="editing() !== null"
                   [placeholder]="'approvalPolicies.whatPlaceholder' | translate" testId="policy-action" />
       <span class="hint">{{ (editing() ? 'approvalPolicies.whatFixed' : 'approvalPolicies.whatHint') | translate }}</span>
-    </label>
+    </div>
     <label class="field">
       <span>{{ 'approvalPolicies.name' | translate }}</span>
       <input type="text" data-testid="policy-name" [value]="name()" (input)="name.set($any($event.target).value)" />
@@ -50,52 +50,7 @@
       <span>{{ 'approvalPolicies.inUse' | translate }}</span>
     </label>
 
-    @for (step of steps(); track step; let i = $index) {
-      <fieldset class="card policy-step">
-        <legend>{{ 'approvalPolicies.step' | translate: { step: i + 1 } }}</legend>
-        <div class="field">
-          <span>{{ 'approvalPolicies.who' | translate }}</span>
-          <xrm-approvers [tokens]="step.approvers" (tokensChange)="change(i, { approvers: $event })" [testId]="'policy-approver-' + i" />
-        </div>
-        <div class="form-row-2">
-          <label class="field">
-            <span>{{ 'approvalPolicies.howMany' | translate }}</span>
-            <select [value]="step.mode" (change)="change(i, { mode: $any($event.target).value })">
-              @for (mode of modes; track mode) { <option [value]="mode" [selected]="mode === step.mode">{{ 'approvalPolicies.mode.' + mode | translate }}</option> }
-            </select>
-          </label>
-          @if (step.mode === 'n_of_m') {
-            <label class="field">
-              <span>{{ 'approvalPolicies.atLeast' | translate }}</span>
-              <input type="number" min="1" [value]="step.threshold" (input)="change(i, { threshold: $any($event.target).valueAsNumber })" />
-            </label>
-          }
-        </div>
-        <div class="form-row-2">
-          <label class="field">
-            <span>{{ 'approvalPolicies.time' | translate }}</span>
-            <span class="btn-row-inline">
-              <input type="number" min="1" [value]="step.time ?? ''" [placeholder]="'approvalPolicies.noLimit' | translate" (input)="change(i, { time: $any($event.target).valueAsNumber })" />
-              <select [attr.aria-label]="'approvalPolicies.unit' | translate" [value]="step.unit" (change)="change(i, { unit: $any($event.target).value })">
-                @for (unit of units; track unit) { <option [value]="unit" [selected]="unit === step.unit">{{ 'approvalPolicies.units.' + unit | translate }}</option> }
-              </select>
-            </span>
-          </label>
-          @if (step.time) {
-            <label class="field">
-              <span>{{ 'approvalPolicies.late' | translate }}</span>
-              <select [value]="step.onTimeout" (change)="change(i, { onTimeout: $any($event.target).value })">
-                @for (way of ways; track way) { <option [value]="way" [selected]="way === step.onTimeout">{{ 'approvalPolicies.timeout.' + way | translate }}</option> }
-              </select>
-            </label>
-          }
-        </div>
-        @if (steps().length > 1) {
-          <button type="button" class="btn-link" (click)="removeStep(i)">{{ 'approvalPolicies.removeStep' | translate }}</button>
-        }
-      </fieldset>
-    }
-    <button type="button" class="btn policy-add-step" (click)="addStep()"><i class="las la-plus" aria-hidden="true"></i>{{ 'approvalPolicies.addStep' | translate }}</button>
+    <xrm-approval-steps [(steps)]="steps" />
 
     <details [open]="!!condition()">
       <summary>{{ 'approvalPolicies.advanced' | translate }}</summary>
