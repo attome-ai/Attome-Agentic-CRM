@@ -1162,7 +1162,7 @@ pub async fn publish_draft(
     // documents — a later republish replaces this same object's reference
     // set rather than leaving the prior version's rows orphaned. L5-T2: the
     // edges are attribute level where the graph names fields, with what the
-    // flow does to each, under a new graph version.
+    // flow does to each.
     {
         use attome_core::lineage::EdgeSource;
         let edges = crate::lineage_source::FlowSource

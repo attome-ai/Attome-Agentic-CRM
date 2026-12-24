@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { LangService } from '@attome/base';
-import { AdminService, LineageService } from '@attome/xrm/core/admin/data';
-import type { EntityDetail, EntityMeta, ImpactReport, RelationshipDef } from '@attome/xrm/core/admin/data';
+import { AdminService, MenuService } from '@attome/xrm/core/admin/data';
+import type { EntityDetail, EntityMeta, RelationshipDef } from '@attome/xrm/core/admin/data';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { pageProviders } from '../../../../testing/page-providers';
@@ -32,10 +32,9 @@ const RELATIONSHIPS = [
   { id: 'r1', name: 'contact_tag', entity_a: 'contact', entity_b: 'tag', is_active: true },
 ] as unknown as RelationshipDef[];
 
-const IMPACT: ImpactReport = {
-  affected: [{ from_kind: 'form', from_ref: 'f', from_label: 'Contact form', depth: 1, edge_kind: 'reads',
-    confidence: 'exact', attribute_level: true, change: 1 }],
-  breaking: [{ from_kind: 'workflow', from_ref: 'w', from_label: 'Welcome email', edge_kind: 'reads' }],
+const IMPACT = {
+  affected: [{ from_kind: 'form', from_ref: 'f', from_label: 'Contact form', part_of: null, depth: 1, attribute_level: true }],
+  breaking: [{ from_kind: 'workflow', from_ref: 'w', from_label: 'Welcome email', part_of: null }],
   hidden: 0,
 };
 
@@ -45,13 +44,13 @@ function setup(rtl = false) {
     listRelationships: vi.fn().mockReturnValue(of(RELATIONSHIPS)),
     getEntity: vi.fn().mockReturnValue(of(DETAIL)),
   };
-  const lineage = { impact: vi.fn().mockReturnValue(of(IMPACT)) };
+  const api = { get: vi.fn((_path: string, _query?: unknown) => of(IMPACT)) };
   TestBed.configureTestingModule({
     imports: [DataModelDiagramComponent],
     providers: [
-      ...pageProviders({}),
+      ...pageProviders(api),
       { provide: AdminService, useValue: admin },
-      { provide: LineageService, useValue: lineage },
+      { provide: MenuService, useValue: { offers: () => true } },
     ],
   });
   if (rtl) vi.spyOn(TestBed.inject(LangService), 'isRtl').mockReturnValue(true);
@@ -60,7 +59,7 @@ function setup(rtl = false) {
   fixture.detectChanges();
   const root = fixture.nativeElement as HTMLElement;
   const press = (selector: string) => { (root.querySelector(selector) as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true })); fixture.detectChanges(); };
-  return { admin, lineage, fixture, root, press };
+  return { admin, api, fixture, root, press };
 }
 
 const nodeX = (root: HTMLElement, name: string) =>
@@ -107,7 +106,7 @@ describe('DataModelDiagramComponent (A1-T14)', () => {
   it('lists the fields and the links, and shows another record type when it is chosen', () => {
     const { fixture, root, press, admin } = setup();
     expect(root.querySelector('[data-testid="dm-fields"]')?.textContent).toContain('dataModel.linkTo account');
-    expect(root.querySelector('[data-testid="dm-fields"]')?.textContent).toContain('entitySettings.label.personal');
+    expect(root.querySelector('[data-testid="dm-fields"]')?.textContent).toContain('sensitivity.personal');
     press('[data-tab="links"]');
     const links = root.querySelector('[data-testid="dm-links"]')?.textContent ?? '';
     for (const how of ['base', 'derived', 'lookup', 'child', 'related']) expect(links).toContain(`dataModel.how.${how}`);
@@ -116,10 +115,12 @@ describe('DataModelDiagramComponent (A1-T14)', () => {
     expect(admin.getEntity).toHaveBeenLastCalledWith('a');
   });
 
-  it('shows what uses a field before it is deleted', () => {
-    const { lineage, root, press } = setup();
+  it('shows what uses a field before it is deleted', async () => {
+    const { api, fixture, root, press } = setup();
     press('[data-testid="dm-uses-delete"]');
-    expect(lineage.impact).toHaveBeenCalledWith('contact', 'account_ref', 'delete');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.get).toHaveBeenCalledWith('/api/v1/admin/lineage/impact', { entity: 'contact', attribute: 'account_ref', change: 'delete', locale: 'en-GB' });
     const uses = root.querySelector('dialog[data-testid="dm-uses"]') as HTMLElement;
     expect(uses.querySelector('[data-impact-breaking]')?.textContent).toContain('Welcome email');
     expect(uses.querySelector('[data-impact-affected]')?.textContent).toContain('Contact form');

@@ -20,6 +20,7 @@ attome-config.workspace   = true
 attome-db.workspace       = true
 attome-email.workspace    = true
 attome-jobs.workspace     = true
+attome-model.workspace    = true
 attome-modules.workspace  = true
 attome-rules.workspace    = true
 attome-server.workspace   = true

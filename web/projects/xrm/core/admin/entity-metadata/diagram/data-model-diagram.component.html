@@ -75,7 +75,7 @@
                 <base-data-table [columns]="columns()" [rows]="detail() ? fields() : null" [label]="'dataModel.tabs.fields' | translate" testId="dm-fields" [pageSize]="100"
                                  [searchLabel]="'recordType.fields.search' | translate" [emptyHeading]="'recordType.fields.none' | translate" [emptyText]="'recordType.fields.noneText' | translate">
                   <ng-template [baseCell]="fields()" column="sensitivity" let-field>
-                    <span class="badge" [attr.data-tone]="toneOf(field)">{{ sensitivityOf(field) }}</span>
+                    <xrm-sensitivity [label]="field.sensitivity" />
                   </ng-template>
                   <ng-template [baseRowActions]="fields()" let-field>
                     <base-menu [label]="'fieldChange.editor.actions' | translate: { field: field.name }" icon="las la-ellipsis-h" iconOnly buttonClass="icon-btn">

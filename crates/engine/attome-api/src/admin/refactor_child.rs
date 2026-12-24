@@ -34,6 +34,8 @@
 //! are listed the same way.
 
 use attome_core::changeset::{Op, RecordingCtx};
+use attome_core::lineage::graph::NodeRef;
+use attome_core::lineage::links;
 use attome_core::{EngineState, FieldType, quote_ident};
 use attome_metadata::provision::field_change as fc;
 use attome_server::authz::{Authorized, Privilege, area};
@@ -87,6 +89,38 @@ pub struct ToReview {
     pub id: Uuid,
     pub label: String,
     pub attribute: String,
+}
+
+/// Every definition that names one of `attributes` of `entity`, one row per
+/// attribute it names.
+async fn to_review(
+    state: &EngineState,
+    entity: &str,
+    attributes: &[String],
+) -> Result<Vec<ToReview>, AppError> {
+    let node = NodeRef::Data {
+        entity: entity.to_owned(),
+        attribute: None,
+    };
+    let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
+    Ok(links::uses(&mut conn, &node, MAX_REFERENCES)
+        .await?
+        .into_iter()
+        .flat_map(|user| {
+            let named: Vec<String> = user
+                .attributes
+                .iter()
+                .filter(|a| attributes.contains(*a))
+                .cloned()
+                .collect();
+            named.into_iter().map(move |attribute| ToReview {
+                kind: user.kind.clone(),
+                id: user.id,
+                label: user.label.clone(),
+                attribute,
+            })
+        })
+        .collect())
 }
 
 /// The queued extraction.
@@ -358,21 +392,7 @@ pub(super) async fn extract_child(
     .await?;
     attome_db::tx::commit(tx).await?;
 
-    let to_review = attome_core::metadata_reference::references_to_entity(
-        &state.base.db_migrator,
-        &plan.parent,
-        MAX_REFERENCES,
-    )
-    .await?
-    .into_iter()
-    .filter(|r| plan.sources.contains(&r.to_attribute))
-    .map(|r| ToReview {
-        kind: r.from_kind,
-        id: r.from_ref,
-        label: r.from_label,
-        attribute: r.to_attribute,
-    })
-    .collect();
+    let to_review = to_review(&state, &plan.parent, &plan.sources).await?;
     Ok((
         StatusCode::ACCEPTED,
         Json(ExtractChildQueued {
@@ -658,21 +678,12 @@ pub(super) async fn to_many_to_many(
     .await?;
     attome_db::tx::commit(tx).await?;
 
-    let to_review = attome_core::metadata_reference::references_to_entity(
-        &state.base.db_migrator,
+    let to_review = to_review(
+        &state,
         &entity.logicalname,
-        MAX_REFERENCES,
+        std::slice::from_ref(&body.lookup),
     )
-    .await?
-    .into_iter()
-    .filter(|r| r.to_attribute == body.lookup)
-    .map(|r| ToReview {
-        kind: r.from_kind,
-        id: r.from_ref,
-        label: r.from_label,
-        attribute: r.to_attribute,
-    })
-    .collect();
+    .await?;
     Ok((
         StatusCode::ACCEPTED,
         Json(ToManyToManyQueued {

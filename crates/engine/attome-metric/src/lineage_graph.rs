@@ -1,8 +1,8 @@
 //! P10-T1: metrics in the L5 lineage graph (`metadata_reference`).
 //!
-//! A metric records what it reads, under `from_kind = "metric"`: the
-//! entities and attributes its stored query reads (copied from the query's
-//! own recorded lineage, never re-parsed) and the metrics its formula
+//! A metric records what it reads, under `from_kind = "metric"`: its stored
+//! query, the entities and attributes that query reads (copied from the
+//! query's own recorded lineage, never re-parsed) and the metrics its formula
 //! references. A dashboard widget records the metrics it shows
 //! (`attome_api::catalog_admin`). So one lookup answers what a metric is made
 //! of and what uses it, and [`impact`] previews what a change to it reaches.
@@ -13,6 +13,8 @@
 
 use std::collections::BTreeMap;
 
+use attome_core::lineage::graph::NodeRef;
+use attome_core::lineage::links;
 use attome_core::{EngineState, MetadataReferenceInput};
 use attome_db::DbPool;
 use attome_server::authz::{Authorized, Privilege};
@@ -44,8 +46,9 @@ struct MetricSource {
 
 const SOURCE_COLUMNS: &str = "id, key, name, query_ref, formula";
 
-/// The references one metric records: its stored query's entity lineage and
-/// the metrics its formula reads (a key no active metric carries is skipped).
+/// The references one metric records: its stored query with that query's
+/// entity lineage, and the metrics its formula reads (a key no active metric
+/// carries is skipped).
 async fn references_of(
     db: &DbPool,
     metric: &MetricSource,
@@ -57,6 +60,7 @@ async fn references_of(
         .and_then(|q| Uuid::parse_str(q).ok())
     {
         refs.extend(attome_core::references_from(db, "query", query).await?);
+        refs.push(MetadataReferenceInput::definition("query", query));
     }
     if let Some(formula) = metric.formula.as_deref().filter(|f| !f.trim().is_empty())
         && let Ok(keys) = crate::metric::formula_metric_keys(formula)
@@ -197,6 +201,8 @@ pub async fn impact(db: &DbPool, metric_id: Uuid) -> Result<MetricImpact, AppErr
     let upstream = attome_core::references_from(db, FROM_KIND, metric_id)
         .await?
         .into_iter()
+        // The query between a metric and its data is not an input of its own.
+        .filter(|r| r.is_data() || r.to_kind == "metric")
         .map(|r| {
             if r.to_kind == "metric" {
                 MetricInput {
@@ -215,16 +221,20 @@ pub async fn impact(db: &DbPool, metric_id: Uuid) -> Result<MetricImpact, AppErr
             }
         })
         .collect();
-    let downstream: Vec<MetricConsumer> =
-        attome_core::references_to_metric(db, metric_id, MAX_CONSUMERS)
-            .await?
-            .into_iter()
-            .map(|r| MetricConsumer {
-                kind: r.from_kind,
-                id: r.from_ref,
-                label: r.from_label,
-            })
-            .collect();
+    let mut conn = db.acquire().await.map_err(AppError::internal)?;
+    let metric = NodeRef::Definition {
+        kind: FROM_KIND.to_owned(),
+        id: metric_id,
+    };
+    let downstream: Vec<MetricConsumer> = links::uses(&mut conn, &metric, MAX_CONSUMERS)
+        .await?
+        .into_iter()
+        .map(|used| MetricConsumer {
+            kind: used.kind,
+            id: used.id,
+            label: used.label,
+        })
+        .collect();
     let mut counts = BTreeMap::new();
     for consumer in &downstream {
         *counts.entry(consumer.kind.clone()).or_insert(0) += 1;

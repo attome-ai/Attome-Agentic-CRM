@@ -1,211 +1,183 @@
-import {
-  ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, output, signal, untracked,
-} from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { DayPipe, LangService, LocalNumberPipe, MomentPipe, TranslatePipe } from '@attome/base';
-import { MessageComponent, StatusComponent } from '@attome/base/ui';
-import type { ApiError } from '@attome/base';
-import {
-  DataCatalogService, type CatalogAssetPage, type CatalogAssetSummary,
-} from '@attome/xrm/core/admin/data';
-import { DescriptionEditorComponent } from './description-editor.component';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { AddressPipe, MessageComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
+import { AccessService } from '@attome/xrm/core/access/data';
+import { SensitivityComponent, definitionAddress, fillRate } from '@attome/xrm/core/admin/data';
+import { FieldNames } from '@attome/xrm/core/entity/data';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { firstValueFrom, map } from 'rxjs';
 
-/**
- * The asset page's facts as the screen reads them. The server sends each as
- * free-form JSON owned by its feature (L3 domains, C10 terms, L2 quality, L6
- * profiles, L5 lineage, the usage rollup, certification, the change log), so
- * this is the shape those features write.
- */
-export interface AssetView {
-  asset: CatalogAssetSummary;
-  domain: { name?: string; description?: string | null } | null;
-  label: string | null;
-  terms: { term?: string; definition?: string | null; status?: string }[] | null;
-  quality: { dimension?: string; score?: number; period?: string }[] | null;
-  profile: { row_count?: number; completed_at?: string } | null;
-  lineage: { from_kind?: string; from_label?: string; to_attribute?: string | null }[] | null;
-  usage: {
-    record_count?: number; last_write_at?: string | null; search_impressions_30d?: number;
-    unused?: boolean; readers?: Record<string, number>; computed_at?: string;
-  } | null;
-  certification: { status?: string; certified_at?: string | null } | null;
-  history: { change_kind?: string; created_at?: string }[] | null;
-}
+import { OpenablePages } from '../openable-pages';
+import { AskAccessComponent } from './ask-access.component';
+import { AssetAboutComponent } from './asset-about.component';
+import { AssetFieldsComponent } from './asset-fields.component';
+import { AssetUsesComponent } from './asset-uses.component';
+import { CatalogWords, fieldOf } from './catalog-words';
+import { type AssetAddress, type CatalogAsset, type CatalogPage, DataCatalogService } from './data-catalog.service';
+import { DescriptionFormComponent } from './description-form.component';
+import { FieldChoicesComponent } from './field-choices.component';
+import { FieldProfileComponent } from './field-profile.component';
 
-/** The page as its view. Pure. */
-export function assetView(page: CatalogAssetPage): AssetView {
-  return page as unknown as AssetView;
-}
-
-/** An asset's name in the reader's language, falling back to the other, then its ref. Pure. */
-export function assetName(a: Pick<CatalogAssetSummary, 'name_en' | 'name_ar' | 'ref'>, rtl: boolean): string {
-  const first = rtl ? a.name_ar : a.name_en;
-  const second = rtl ? a.name_en : a.name_ar;
-  return first || second || a.ref;
-}
-
-/**
- * L4-T6: one asset's page: its description (with the editor), domain,
- * label, glossary terms, quality, profile, what reads it, usage,
- * certification and recent changes. Each panel shows only when its feature
- * has something to say about the asset.
- */
+/** One thing of the catalogue: what it is, what it holds, what uses it and who looks after it. */
 @Component({
-  selector: 'xrm-catalog-asset-page',
+  selector: 'xrm-asset-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DayPipe, DescriptionEditorComponent, LocalNumberPipe, MessageComponent, MomentPipe, StatusComponent, TranslatePipe],
-  styleUrls: ['./catalog-assets.css'],
+  imports: [
+    AddressPipe, AskAccessComponent, AssetAboutComponent, AssetFieldsComponent, AssetUsesComponent, DescriptionFormComponent, FieldChoicesComponent, FieldProfileComponent,
+    MessageComponent, PageHeaderComponent, RouterLink, SensitivityComponent, StatusComponent, TranslatePipe,
+  ],
+  host: { class: 'page-stack' },
   template: `
-    <section class="card" aria-live="polite" data-testid="asset-page">
-      @if (loading()) {
-        <base-message kind="loading" [rows]="2" />
-      } @else if (error()) {
-        <base-message kind="error" [text]="error()" (retry)="load(assetId())" />
-      } @else if (view(); as v) {
-        <div class="section-header">
-          <h3>{{ name(v.asset) }}</h3>
-          <button type="button" class="btn-text" (click)="closed.emit()">
-            <i class="las la-times" aria-hidden="true"></i> {{ 'governance.common.close' | translate }}
-          </button>
-        </div>
-        <p class="gov-muted">
-          {{ 'governance.catalog.assets.kinds.' + v.asset.kind | translate }} ·
-          <span class="cell-mono">{{ v.asset.ref }}</span> ·
-          {{ 'governance.catalog.assets.status.' + v.asset.description_status | translate }}
-        </p>
-
-        <div class="ca-panel" data-panel="description">
-          <h4>{{ 'governance.catalog.assets.description' | translate }}</h4>
-          @if (v.asset.description_en) { <p lang="en" dir="ltr">{{ v.asset.description_en }}</p> }
-          @if (v.asset.description_ar) { <p lang="ar" dir="rtl">{{ v.asset.description_ar }}</p> }
-          <xrm-catalog-description-editor [asset]="v.asset" (changed)="updated($event)" />
-        </div>
-
-        @if (v.domain; as d) {
-          <div class="ca-panel" data-panel="domain">
-            <h4>{{ 'governance.catalog.assets.domain' | translate }}</h4>
-            <p>{{ d.name }}</p>
-            @if (d.description) { <p class="gov-muted">{{ d.description }}</p> }
-          </div>
-        }
-        @if (v.label; as l) {
-          <div class="ca-panel" data-panel="label">
-            <h4>{{ 'governance.catalog.assets.label' | translate }}</h4>
-            <span class="badge">{{ l }}</span>
-          </div>
-        }
-        @if (v.terms?.length) {
-          <div class="ca-panel" data-panel="terms">
-            <h4>{{ 'governance.catalog.glossary' | translate }}</h4>
-            <ul>
-              @for (t of v.terms; track t.term) {
-                <li><strong>{{ t.term }}</strong> @if (t.definition) { : {{ t.definition }} }</li>
-              }
-            </ul>
-          </div>
-        }
-        @if (v.quality?.length) {
-          <div class="ca-panel" data-panel="quality">
-            <h4>{{ 'governance.catalog.assets.quality' | translate }}</h4>
-            <ul>
-              @for (q of v.quality; track q.dimension) {
-                <li>{{ q.dimension }}: {{ (q.score ?? 0) | localNumber }}</li>
-              }
-            </ul>
-          </div>
-        }
-        @if (v.profile; as p) {
-          <div class="ca-panel" data-panel="profile">
-            <h4>{{ 'governance.catalog.profile.title' | translate }}</h4>
-            <p>
-              {{ 'governance.catalog.profile.allRows' | translate: { rows: p.row_count } }}
-              @if (p.completed_at) { · {{ p.completed_at | day }} }
-            </p>
-          </div>
-        }
-        @if (v.lineage?.length) {
-          <div class="ca-panel" data-panel="lineage">
-            <h4>{{ 'governance.catalog.lineage' | translate }}</h4>
-            <ul>
-              @for (r of v.lineage; track $index) {
-                <li>
-                  {{ 'governance.catalog.lineageKinds.' + r.from_kind | translate }}: {{ r.from_label }}
-                  @if (r.to_attribute) { <span class="cell-mono">({{ r.to_attribute }})</span> }
-                </li>
-              }
-            </ul>
-          </div>
-        }
-        @if (v.usage; as u) {
-          <div class="ca-panel" data-panel="usage">
-            <h4>{{ 'governance.catalog.usage' | translate }}</h4>
-            <dl class="dc-facts">
-              <dt>{{ 'governance.catalog.recordCount' | translate }}</dt>
-              <dd>{{ (u.record_count ?? 0) | localNumber }}</dd>
-              <dt>{{ 'governance.catalog.impressions' | translate }}</dt>
-              <dd>{{ (u.search_impressions_30d ?? 0) | localNumber }}</dd>
-            </dl>
-            @if (u.unused) {
-              <span class="badge" data-testid="asset-unused">{{ 'governance.catalog.assets.unused' | translate }}</span>
-            }
-          </div>
-        }
-        @if (v.certification; as c) {
-          <div class="ca-panel" data-panel="certification">
-            <h4>{{ 'governance.catalog.assets.certification' | translate }}</h4>
-            <base-status [state]="c.status" />
-          </div>
-        }
-        @if (v.history?.length) {
-          <div class="ca-panel" data-panel="history">
-            <h4>{{ 'governance.catalog.assets.history' | translate }}</h4>
-            <ul>
-              @for (h of v.history; track $index) {
-                <li>{{ h.change_kind }} · {{ h.created_at | moment }}</li>
-              }
-            </ul>
-          </div>
-        }
+    @if (page(); as page) {
+      @let asset = page.asset;
+      <base-page-header [heading]="words.name(asset)" [lead]="words.description(asset)" [crumb]="'dataCatalog.title' | translate" crumbLink="/xrm/admin/data/catalog">
+        <ng-container titleNote>
+          <span class="chip" data-kind>{{ 'dataCatalog.kind.' + asset.kind | translate }}</span>
+          @if (asset.label) { <xrm-sensitivity [label]="asset.label" /> }
+          @if (page.certification?.status === 'certified') { <base-status tone="good" [label]="'dataCatalog.trusted' | translate" /> }
+          @if (page.usage?.unused) { <span class="chip" data-unused>{{ 'dataCatalog.unused' | translate }}</span> }
+        </ng-container>
+        @if (own(); as address) { <a class="btn btn-primary" data-open [routerLink]="address | address">{{ (asset.kind === 'entity' ? 'dataCatalog.records' : 'dataCatalog.open') | translate }}</a> }
+        <button type="button" class="btn" data-describe (click)="describing.set(true)">{{ (asset.description_status === 'missing' ? 'dataCatalog.describe' : 'dataCatalog.redescribe') | translate }}</button>
+        @if (mayAsk()) { <button type="button" class="btn" data-ask (click)="asking.set({ id: asset.id, name: words.name(asset) })">{{ 'dataCatalog.ask' | translate }}</button> }
+      </base-page-header>
+      @if (said(); as text) { <p class="notice" data-tone="good" role="status"><i class="las la-check-circle" aria-hidden="true"></i>{{ text }}</p> }
+      @if (failed(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
+      @if (page.my_request; as request) {
+        <p class="notice" data-my-request><i class="las la-info-circle" aria-hidden="true"></i>{{ 'dataCatalog.askedOn' | translate: { day: format.day(request.created_at) } }}</p>
       }
-    </section>
+      @if (figures().length) {
+        <div class="figures" data-figures>
+          @for (one of figures(); track one.key) {
+            <div class="figure" [attr.data-figure]="one.key"><span class="figure-name">{{ 'dataCatalog.figure.' + one.key | translate }}</span><span class="figure-value">{{ one.value }}</span><span class="figure-note">{{ one.note }}</span></div>
+          }
+        </div>
+      }
+      <div class="with-aside">
+        <div class="page-stack">
+          @if (page.fields; as fields) {
+            <xrm-asset-fields [entity]="asset.ref" [fields]="fields" [profile]="page.profile" [canAsk]="!admin()" (ask)="asking.set({ id: $event.asset_id!, name: $event.name })" (measured)="reload()" />
+          }
+          @if (choices(); as values) { <xrm-field-choices [entity]="asset.parent_ref!" [field]="field()" [choices]="values" [profile]="profile()" /> }
+          @if (profile(); as held) { <xrm-field-profile [entity]="asset.parent_ref!" [profile]="held" [at]="page.profile?.completed_at ?? null" [choices]="!!choices()" /> }
+          @if (page.lineage; as uses) { <xrm-asset-uses [asset]="asset" [uses]="uses" /> }
+        </div>
+        <xrm-asset-about class="page-stack" [page]="page" [canApprove]="compliance()" [busy]="busy()" (approve)="approve(asset)" />
+      </div>
+      @if (describing()) { <xrm-description-form [asset]="asset" [canApprove]="compliance()" (saved)="described()" (stale)="reload()" (closed)="describing.set(false)" /> }
+    } @else {
+      <base-page-header [heading]="'dataCatalog.title' | translate" [crumb]="'dataCatalog.title' | translate" crumbLink="/xrm/admin/data/catalog" />
+      @if (gone()) { <div class="card"><base-message kind="empty" icon="las la-book" [heading]="'dataCatalog.missing' | translate" [text]="'dataCatalog.missingText' | translate" /></div> }
+      @else if (found.error(); as text) { <base-message kind="error" [text]="text" (retry)="reload()" /> }
+      @else { <base-message kind="loading" /> }
+    }
+    @if (asking(); as what) { <xrm-ask-access [asset]="what.id" [name]="what.name" (sent)="asked()" (closed)="asking.set(null)" /> }
   `,
 })
 export class AssetPageComponent {
-  private readonly svc = inject(DataCatalogService);
-  private readonly destroyRef = inject(DestroyRef);
+  private readonly service = inject(DataCatalogService);
+  private readonly access = inject(AccessService);
+  private readonly pages = inject(OpenablePages);
+  private readonly fields = inject(FieldNames);
   private readonly lang = inject(LangService);
+  protected readonly format = inject(LocalFormat);
+  protected readonly words = inject(CatalogWords);
 
-  readonly assetId = input.required<string>();
-  readonly closed = output<void>();
+  readonly address = input.required<AssetAddress>();
 
-  readonly view = signal<AssetView | null>(null);
-  readonly loading = signal(false);
-  readonly error = signal<string | null>(null);
+  private readonly turn = signal(0);
+  protected readonly found = answerTo(
+    () => ({ address: this.address(), turn: this.turn(), locale: this.lang.intlLocale() }),
+    ({ address }) => this.service.open(address).pipe(map(page => ({ address, page }))));
+  /** Of the thing the address names; the one before it stays away while this one loads. */
+  protected readonly page = computed<CatalogPage | null>(() => { const found = this.found.value(); return found?.address === this.address() ? found.page : null; });
+  protected readonly gone = computed(() => this.found.problem()?.kind === 'not_found' || (!this.found.problem() && this.found.value()?.address === this.address()));
 
-  constructor() {
-    effect(() => {
-      const id = this.assetId();
-      untracked(() => this.load(id));
-    });
+  protected readonly admin = computed(() => this.access.hasPrivilege('system.admin'));
+  protected readonly compliance = computed(() => this.access.hasPrivilege('admin.compliance'));
+  protected readonly mayAsk = computed(() => !this.admin() && !this.page()?.my_request);
+  /** Where the thing itself opens: a record type's records, or the page of a view, a report or a flow. */
+  protected readonly own = computed(() => {
+    const asset = this.page()?.asset;
+    return asset ? this.pages.only(asset.kind === 'entity' ? `/xrm/entity/${asset.ref}/list` : definitionAddress(asset.kind, asset.ref)) : null;
+  });
+
+  /** The field a page of a field, or of its choices, is about. */
+  protected readonly field = computed(() => { const asset = this.page()?.asset; return asset && (asset.kind === 'attribute' || asset.kind === 'option_set') ? fieldOf(asset.ref) : ''; });
+  protected readonly profile = computed(() => (this.field() ? this.page()?.profile?.fields.find(one => one.field === this.field()) ?? null : null));
+  protected readonly choices = computed(() => {
+    const [field, type] = [this.field(), this.page()?.asset.parent_ref];
+    const values = field && type ? this.fields.choices(type, field) : null;
+    return values?.length ? values : null;
+  });
+
+  protected readonly figures = computed(() => {
+    const page = this.page();
+    const { format, words } = this;
+    const [usage, profile] = [page?.usage, this.profile()];
+    const figures = usage ? [
+      { key: 'records', value: format.number(usage.record_count), note: usage.last_write_at ? words.say('lastWrite', { when: format.ago(usage.last_write_at) }) : '' },
+      { key: 'searches', value: format.number(usage.search_impressions_30d), note: words.say('days30') },
+    ] : [];
+    const quality = page?.quality ?? [];
+    if (quality.length) {
+      const overall = quality.find(one => one.dimension === 'overall')?.score ?? quality.reduce((sum, one) => sum + one.score, 0) / quality.length;
+      const parts = quality.filter(one => one.dimension !== 'overall').sort((a, b) => a.score - b.score);
+      figures.push({
+        key: 'quality', value: format.percent(overall / 100),
+        note: parts.length ? words.say('weakest', { part: this.lang.translate(`dataQuality.dimension.${parts[0].dimension}`), score: format.percent(parts[0].score / 100) }) : '',
+      });
+    }
+    if (profile) {
+      figures.push(
+        { key: 'filled', value: format.percent(fillRate(profile) / 100), note: words.say('ofRecords', { done: format.number(profile.rows - profile.nulls - profile.blanks), count: profile.rows, n: format.number(profile.rows) }) },
+        { key: 'different', value: format.number(profile.distinct_count), note: profile.distinct_is_lower_bound ? words.say('atLeast') : '' });
+    }
+    return figures;
+  });
+
+  protected readonly describing = signal(false);
+  /** What access is asked for. */
+  protected readonly asking = signal<{ id: string; name: string } | null>(null);
+  protected readonly busy = signal(false);
+  /** What was just done, said on the page it was done on. */
+  private readonly done = signal<{ at: AssetAddress; words: string } | null>(null);
+  protected readonly said = computed(() => (this.done()?.at === this.address() ? this.done()!.words : null));
+  private readonly refused = signal<{ at: AssetAddress; words: string } | null>(null);
+  protected readonly failed = computed(() => (this.refused()?.at === this.address() ? this.refused()!.words : null));
+
+  protected reload(): void { this.turn.update(turn => turn + 1); }
+
+  protected described(): void {
+    this.describing.set(false);
+    this.say(this.compliance() ? 'saved' : 'savedDraft');
   }
 
-  name(a: CatalogAssetSummary): string {
-    return assetName(a, this.lang.isRtl());
+  protected asked(): void {
+    this.asking.set(null);
+    this.say('asked');
   }
 
-  /** A saved or approved description: the page shows the server's copy. */
-  updated(asset: CatalogAssetSummary): void {
-    const v = this.view();
-    if (v) this.view.set({ ...v, asset });
+  protected async approve(asset: CatalogAsset): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    try {
+      await firstValueFrom(this.service.approve(asset));
+      this.say('approved');
+    } catch (error) {
+      this.done.set(null);
+      this.refused.set({ at: this.address(), words: this.words.fault(error, 'changedMeanwhile') });
+      this.reload();
+    } finally {
+      this.busy.set(false);
+    }
   }
 
-  load(id: string): void {
-    this.loading.set(true);
-    this.error.set(null);
-    this.svc.getAsset(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: page => { this.view.set(assetView(page)); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
-    });
+  private say(key: string): void {
+    this.refused.set(null);
+    this.done.set({ at: this.address(), words: this.words.say(key) });
+    this.reload();
   }
 }

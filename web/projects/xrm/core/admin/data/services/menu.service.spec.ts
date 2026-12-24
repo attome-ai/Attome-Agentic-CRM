@@ -70,6 +70,13 @@ describe('MenuService', () => {
     expect(menu.listName('account')).toBe('Accounts');
   });
 
+  it('offers what stands in the menu, and the records of its lists', () => {
+    const menu = start();
+    expect(menu.offers('/xrm/entity/account/form?id=7')).toBe(true);
+    expect(menu.offers('/xrm/dashboard/view?id=7')).toBe(true);
+    expect(menu.offers('/xrm/admin/queries/7')).toBe(false);
+  });
+
   it('follows the open page into Administration and remembers the way back', () => {
     const menu = start();
     open('/xrm/entity/account/form?id=1');

@@ -125,6 +125,24 @@ impl Sensitivity {
             DataClassification::SensitiveSpecialCategory => Self::Health,
         }
     }
+
+    /// The label of a row `a` of `attribute_info`, as SQL: the one a builder
+    /// confirmed, unless it is a milder one than the field's older marks say
+    /// ([`Self::from_classification`]; a field masked everywhere is `secret`).
+    pub const OF_FIELD: &'static str = "(CASE \
+              WHEN a.sensitivity_confirmed AND a.sensitivity NOT IN ('public', 'internal') \
+                  THEN a.sensitivity::text \
+              WHEN a.data_classification = 'sensitive_special_category' THEN 'health' \
+              WHEN a.data_classification = 'personal' THEN 'personal' \
+              WHEN a.is_sensitive THEN 'secret' \
+              WHEN a.sensitivity_confirmed THEN a.sensitivity::text \
+              ELSE 'internal' END)";
+
+    /// Whether a row `a` of `attribute_info` holds data about people, as SQL:
+    /// a builder labelled it personal, financial or health, or it carries an
+    /// older classification that says so.
+    pub const FIELD_IS_PERSONAL: &'static str = "(a.data_classification <> 'general' \
+              OR (a.sensitivity_confirmed AND a.sensitivity IN ('personal', 'financial', 'health')))";
 }
 
 /// P-data-protection-governance §4 "Classification metadata" — a broader

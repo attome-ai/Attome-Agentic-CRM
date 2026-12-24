@@ -13,7 +13,6 @@ import { BinSettingsComponent } from '../../bin-settings/bin-settings.component'
 import { FieldChangeDialogComponent, type FieldChangeMode } from '../../field-changes/field-change-dialog/field-change-dialog.component';
 import { RecoveryArchiveComponent } from '../../field-changes/recovery-archive/recovery-archive.component';
 import { TableHealthComponent } from '../../table-health/table-health.component';
-import { FillRateBadgeComponent } from './fill-rate-badge.component';
 import { LinksPanelComponent } from './links-panel.component';
 import { NamesPanelComponent } from './names-panel.component';
 import { NumbersPanelComponent } from './numbers-panel.component';
@@ -35,7 +34,7 @@ const BUILT_IN = ['id', 'created_on', 'created_by', 'modified_on', 'modified_by'
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    BinSettingsComponent, CellDirective, DataTableComponent, FieldChangeDialogComponent, FillRateBadgeComponent, FormulaEditorComponent,
+    BinSettingsComponent, CellDirective, DataTableComponent, FieldChangeDialogComponent, FormulaEditorComponent,
     LinksPanelComponent, MenuComponent, MessageComponent, NamesPanelComponent, NumbersPanelComponent, OwnerLayerBadgeComponent,
     PageHeaderComponent, RecoveryArchiveComponent, RollupEditorComponent, RouterLink, RowActionsDirective, TableHealthComponent, TranslatePipe,
   ],
@@ -80,7 +79,7 @@ export class EntityEditorComponent {
       { key: 'field_type', label: t('holds'), value: field => this.lang.translate(`fieldTypes.${field.field_type}`) },
       { key: 'is_required', label: t('required'), kind: 'yes-no' },
     ];
-    if (this.fillRates().size) columns.push({ key: 'filled', label: t('filled'), value: field => this.fillRates().get(field.logicalname) ?? -1, wideOnly: true });
+    if (this.fillRates().size) columns.push({ key: 'filled', label: t('filled'), kind: 'number', value: field => this.fillRates().get(field.logicalname), written: field => this.format.percent(this.fillRates().get(field.logicalname)! / 100), wideOnly: true });
     return [...columns, { key: 'owner_layer', label: this.lang.translate('recordTypes.layer'), wideOnly: true }];
   });
 

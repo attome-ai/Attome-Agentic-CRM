@@ -1,40 +1,40 @@
 //! L5-T4: the lineage graph routes (`attome_core::lineage::graph`).
 //!
-//! - `GET /api/v1/lineage/{kind}/{ref}?direction=up|down&depth=&kinds=&version=`
+//! - `GET /api/v1/lineage/{kind}/{ref}?direction=up|down&depth=&kinds=&at=`
 //!   walks from a node: `entity` with `<entity>` or `<entity>.<attribute>`,
 //!   or a definition kind (`workflow`, `query`, `metric`, `dashboard`, ...)
 //!   with its id. Depth 1 to 10 (default 3); `kinds` (comma separated)
-//!   keeps only those definition kinds; `version` reads the graph as it was
-//!   after that publish. An administrator sees every node. Anyone else sees
-//!   the data of entities they may read; definitions and other data are
+//!   keeps only those definition kinds; `at` reads the graph as it stood at
+//!   that moment. An administrator of the compliance area sees every node.
+//!   Anyone else sees the data they may read; definitions and other data are
 //!   counted in `hidden`.
-//! - `GET /api/v1/lineage/compare?from=&to=` (administrators) lists the
-//!   edges added and removed between two graph versions.
-//! - `GET /api/v1/lineage/cleanup` (administrators) lists edges to deleted
-//!   entities or attributes, cycles among definitions, and attributes no
-//!   definition uses.
+//! - `GET /api/v1/lineage/compare?since=&until=` (compliance area) lists what
+//!   began and what ended to use what between two moments.
+//! - `GET /api/v1/lineage/cleanup` (compliance area) lists links to things
+//!   that are gone, cycles among definitions, and attributes no definition
+//!   uses.
 //!
 //! - `POST /api/v1/lineage/manual-links` records a hand-documented link
 //!   (an outside system, or a definition's use the parser missed, to an
 //!   entity or attribute) and `DELETE /api/v1/lineage/manual-links/{id}`
-//!   removes one (L5-T5): administrators, or an owner or steward of the
+//!   removes one (L5-T5): the compliance area, or an owner or steward of the
 //!   entity's data domain; audited.
-//! - `GET /api/v1/lineage/export/openlineage` (administrators, behind
+//! - `GET /api/v1/lineage/export/openlineage` (compliance area, behind
 //!   `lineage.export_enabled`) exports the graph as OpenLineage events
 //!   ([`lineage_export`], L5-T6).
 //!
-//! The handlers parse and shape; the engine reads.
+//! Everything is named in the reader's language (`locale`). The handlers parse
+//! and shape; the engine reads.
 
 /// L5-T6: the graph as OpenLineage events.
 pub mod lineage_export;
 
 use attome_audit::AuditOperation;
 use attome_audit::security::{MandatoryCategory, SecurityEvent, write_security_event};
-use attome_core::EngineState;
 use attome_core::lineage::graph::{self, Cleanup, Comparison, Direction, Graph, NodeRef};
 use attome_core::lineage::manual::{self, LinkFrom, ManualLink};
-use attome_security::SecurityContextExt;
-use attome_server::authz::{Authorized, Privilege, SelfService, area};
+use attome_core::{EngineState, ReaderNames};
+use attome_server::authz::{AdminArea, Authorized, Privilege, SelfService, area};
 use attome_server::security::SecurityContext;
 use attome_types::{AppError, ErrorResponse};
 use axum::{
@@ -43,9 +43,13 @@ use axum::{
     http::StatusCode,
     routing::{delete, get, post},
 };
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
+
+use crate::catalog_index;
+use crate::record_names::LocaleQuery;
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -56,8 +60,10 @@ pub struct WalkQuery {
     pub depth: Option<u8>,
     /// Definition kinds to keep, comma separated.
     pub kinds: Option<String>,
-    /// The graph version to read as of; the current graph when absent.
-    pub version: Option<i64>,
+    /// Read the graph as it stood at this moment; as it is now when absent.
+    pub at: Option<DateTime<Utc>>,
+    /// The reader's language, such as `ar-SA`; the deployment's own without it.
+    pub locale: Option<String>,
 }
 
 /// Walk the lineage graph
@@ -111,37 +117,45 @@ async fn walk(
             .map(str::to_owned)
             .collect()
     });
+    let looks_after = AdminArea::Compliance.held_by(&ctx);
+    let scope = catalog_index::asset_scope(&state, &ctx);
     let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
-    let admin = ctx.is_admin;
-    let found = graph::walk(
+    let mut found = graph::walk(
         &mut conn,
         &start,
         direction,
         depth,
         kinds.as_deref(),
-        q.version,
+        q.at,
         |node| {
-            admin
-                || matches!(node, NodeRef::Data { entity, .. }
-                    if ctx.require(entity, "read").is_ok())
+            looks_after
+                || matches!(node, NodeRef::Data { entity, attribute }
+                    if scope.shows(entity, attribute.as_deref()))
         },
     )
     .await?;
+    let (labels, deployment) = (state.labels.load(), state.deployment_locale());
+    let names = ReaderNames::new(&labels, q.locale.as_deref(), &deployment);
+    for node in &mut found.nodes {
+        node.read_by(&names);
+    }
     Ok(Json(found))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct CompareQuery {
-    /// The older graph version.
-    pub from: i64,
-    /// The newer graph version.
-    pub to: i64,
+    /// The earlier moment.
+    pub since: DateTime<Utc>,
+    /// The later one; now when absent.
+    pub until: Option<DateTime<Utc>>,
+    /// The reader's language, such as `ar-SA`; the deployment's own without it.
+    pub locale: Option<String>,
 }
 
-/// Compare lineage versions
+/// What changed in the lineage
 ///
-/// Compares the lineage graph at two versions.
+/// Lists what began and what stopped to use what between two moments.
 #[utoipa::path(
     get,
     path = "/api/v1/lineage/compare",
@@ -149,9 +163,10 @@ pub struct CompareQuery {
     tag = "admin",
     params(CompareQuery),
     responses(
-        (status = 200, description = "Edges added and removed", body = Comparison),
+        (status = 200, description = "The links that began and ended, the latest first", body = Comparison),
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
         (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
+        (status = 422, description = "The later moment is not after the earlier one", body = ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
 )]
@@ -160,8 +175,18 @@ async fn compare(
     _ctx: Authorized<Privilege<area::Compliance>>,
     Query(q): Query<CompareQuery>,
 ) -> Result<Json<Comparison>, AppError> {
+    let until = q.until.unwrap_or_else(Utc::now);
+    if q.since >= until {
+        return Err(AppError::Validation("until is after since".into()));
+    }
     let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
-    Ok(Json(graph::compare(&mut conn, q.from, q.to).await?))
+    let mut found = graph::compare(&mut conn, q.since, until).await?;
+    let (labels, deployment) = (state.labels.load(), state.deployment_locale());
+    let names = ReaderNames::new(&labels, q.locale.as_deref(), &deployment);
+    for node in &mut found.nodes {
+        node.read_by(&names);
+    }
+    Ok(Json(found))
 }
 
 /// Lineage clean-up list
@@ -172,8 +197,9 @@ async fn compare(
     path = "/api/v1/lineage/cleanup",
     operation_id = "lineage_cleanup",
     tag = "admin",
+    params(LocaleQuery),
     responses(
-        (status = 200, description = "Dangling edges, cycles and unused attributes", body = Cleanup),
+        (status = 200, description = "Links to things that are gone, cycles and unused attributes", body = Cleanup),
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
         (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
     ),
@@ -182,9 +208,19 @@ async fn compare(
 async fn cleanup(
     State(state): State<EngineState>,
     _ctx: Authorized<Privilege<area::Compliance>>,
+    Query(reader): Query<LocaleQuery>,
 ) -> Result<Json<Cleanup>, AppError> {
     let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
-    Ok(Json(graph::cleanup(&mut conn).await?))
+    let mut found = graph::cleanup(&mut conn).await?;
+    let (labels, deployment) = (state.labels.load(), state.deployment_locale());
+    let names = ReaderNames::new(&labels, reader.locale.as_deref(), &deployment);
+    for node in &mut found.nodes {
+        node.read_by(&names);
+    }
+    for attribute in &mut found.unused_attributes {
+        attribute.read_by(&names);
+    }
+    Ok(Json(found))
 }
 
 /// A link to document by hand.
@@ -216,17 +252,16 @@ pub struct ManualLinkRecorded {
     pub id: Uuid,
     /// The node the link starts at (`system:<id>` or `<kind>:<id>`).
     pub from: String,
-    pub graph_version: i64,
 }
 
-/// The caller documents links to `entity`: an administrator, or an owner or
-/// steward of its data domain.
+/// The caller documents links to `entity`: an administrator of the compliance
+/// area, or an owner or steward of its data domain.
 async fn require_lineage_steward(
     state: &EngineState,
     ctx: &SecurityContext,
     entity: &str,
 ) -> Result<(), AppError> {
-    if ctx.is_admin {
+    if AdminArea::Compliance.held_by(ctx) {
         return Ok(());
     }
     let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
@@ -285,7 +320,7 @@ async fn add_manual_link(
     manual::check(&link)?;
     require_lineage_steward(&state, &ctx, &link.to_entity).await?;
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
-    let (id, graph_version) = manual::add(&mut tx, &link, ctx.user_id).await?;
+    let id = manual::add(&mut tx, &link, ctx.user_id).await?;
     let from: (String, Uuid) =
         sqlx::query_as("SELECT from_kind, from_ref FROM metadata_reference WHERE id = $1")
             .bind(id)
@@ -316,14 +351,7 @@ async fn add_manual_link(
     )
     .await?;
     attome_db::tx::commit(tx).await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(ManualLinkRecorded {
-            id,
-            from,
-            graph_version,
-        }),
-    ))
+    Ok((StatusCode::CREATED, Json(ManualLinkRecorded { id, from })))
 }
 
 /// Remove a lineage link
@@ -372,7 +400,7 @@ async fn remove_manual_link(
         )
         .named("lineage.manual_link_removed")
         .comment(format!(
-            "hand-documented link {}:{} to {}{} removed at graph version {}",
+            "hand-documented link {}:{} to {}{} removed",
             removed.from_kind,
             removed.from_ref,
             removed.to_entity,
@@ -380,8 +408,7 @@ async fn remove_manual_link(
                 String::new()
             } else {
                 format!(".{}", removed.to_attribute)
-            },
-            removed.version
+            }
         )),
     )
     .await?;

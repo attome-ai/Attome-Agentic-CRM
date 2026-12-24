@@ -5,17 +5,19 @@
 //! L1 source) that feeds or reads an entity, or a definition's use the
 //! parser missed. The system is a `lineage_system` row (migration 0090) and
 //! its node `system:<id>`; the link is a `metadata_reference` edge with
-//! confidence `hand`, `documented_by` and a `note`, under a new graph
-//! version, so `as of` reads and compares see it like any other edge.
+//! confidence `hand`, `documented_by` and a `note`, so `as of` reads and
+//! compares see it like any other edge.
 //!
-//! A definition's republish replaces only its parsed edges
-//! ([`write_edges`](super::write_edges) keeps `hand` ones), and a hand link
-//! never overwrites a parsed edge between the same two nodes. Removing a
-//! link keeps it in `lineage_edge_history` for the versions it was valid in.
+//! A definition's republish replaces only what the definition itself says
+//! ([`record_links`](attome_model::references::record_links) keeps `hand`
+//! links), and a hand link never overwrites a parsed edge between the same two
+//! nodes. Removing a link keeps it in `lineage_edge_history` for the time it
+//! held.
 //!
 //! Connector definitions (S12) carry endpoints, not entity names, so their
 //! links are documented here by hand rather than written at publish.
 
+use attome_model::references::retire_links_sql;
 use attome_types::AppError;
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
@@ -127,28 +129,12 @@ pub async fn may_document(
     .map_err(AppError::internal)
 }
 
-async fn next_version(tx: &mut Transaction<'_, Postgres>) -> Result<i64, AppError> {
-    crate::try_xact_lock(
-        tx,
-        "attome-core/lineage-version",
-        "another publish is recording its lineage; retry",
-    )
-    .await?;
-    sqlx::query_scalar(
-        "INSERT INTO lineage_version (version) \
-         SELECT COALESCE(MAX(version), 0) + 1 FROM lineage_version RETURNING version",
-    )
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(AppError::internal)
-}
-
-/// Records `link` by `documented_by`; the edge's id and the graph version.
+/// Records `link` by `documented_by`; the edge's id.
 pub async fn add(
     tx: &mut Transaction<'_, Postgres>,
     link: &ManualLink,
     documented_by: Uuid,
-) -> Result<(Uuid, i64), AppError> {
+) -> Result<Uuid, AppError> {
     check(link)?;
     let attribute = link.to_attribute.as_deref().unwrap_or("");
     let known: bool = sqlx::query_scalar(
@@ -196,24 +182,17 @@ pub async fn add(
         }
         LinkFrom::Definition { kind, id } => (kind.clone(), *id, String::new()),
     };
-    crate::try_xact_lock(
-        tx,
-        &format!("attome-core/metadata-reference:{from_kind}:{from_ref}"),
-        "metadata reference write already in progress for this object",
-    )
-    .await?;
-    let version = next_version(tx).await?;
+    super::lock(tx, &from_kind, from_ref).await?;
     // A parsed edge between the same nodes stays: the definition already
     // says it, and a hand note must not replace what the parser read.
     let id: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO metadata_reference \
              (from_kind, from_ref, from_label, to_entity, to_attribute, to_kind, edge_kind, \
-              confidence, graph_version, documented_by, note) \
-         VALUES ($1, $2, $3, $4, $5, 'entity', $6, 'hand', $7, $8, $9) \
+              confidence, documented_by, note) \
+         VALUES ($1, $2, $3, $4, $5, 'entity', $6, 'hand', $7, $8) \
          ON CONFLICT (from_kind, from_ref, to_entity, to_attribute) DO UPDATE \
             SET edge_kind = EXCLUDED.edge_kind, note = EXCLUDED.note, \
-                documented_by = EXCLUDED.documented_by, graph_version = EXCLUDED.graph_version, \
-                updated_at = now() \
+                documented_by = EXCLUDED.documented_by, updated_at = now() \
           WHERE metadata_reference.confidence = 'hand' \
          RETURNING id",
     )
@@ -223,16 +202,14 @@ pub async fn add(
     .bind(&link.to_entity)
     .bind(attribute)
     .bind(&link.edge_kind)
-    .bind(version)
     .bind(documented_by)
     .bind(link.note.trim())
     .fetch_optional(&mut **tx)
     .await
     .map_err(AppError::internal)?;
-    let id = id.ok_or(AppError::Conflict(
+    id.ok_or(AppError::Conflict(
         "the graph already records this link from the definition itself",
-    ))?;
-    Ok((id, version))
+    ))
 }
 
 /// What a removal took away, for its audit.
@@ -242,7 +219,6 @@ pub struct Removed {
     pub from_ref: Uuid,
     pub to_entity: String,
     pub to_attribute: String,
-    pub version: i64,
 }
 
 /// Removes the hand-documented link `id`, keeping it in the history.
@@ -258,34 +234,13 @@ pub async fn remove(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<Remo
     let Some((from_kind, from_ref, to_entity, to_attribute)) = row else {
         return Err(AppError::NotFound);
     };
-    crate::try_xact_lock(
-        tx,
-        &format!("attome-core/metadata-reference:{from_kind}:{from_ref}"),
-        "metadata reference write already in progress for this object",
-    )
-    .await?;
-    let version = next_version(tx).await?;
-    sqlx::query(
-        "INSERT INTO lineage_edge_history \
-             (from_kind, from_ref, from_label, to_kind, to_ref, to_entity, to_attribute, \
-              edge_kind, confidence, valid_from, valid_to) \
-         SELECT from_kind, from_ref, from_label, to_kind, to_ref, to_entity, to_attribute, \
-                edge_kind, confidence, graph_version, $2 \
-           FROM metadata_reference WHERE id = $1",
-    )
-    .bind(id)
-    .bind(version)
-    .execute(&mut **tx)
-    .await
-    .map_err(AppError::internal)?;
-    let deleted =
-        sqlx::query("DELETE FROM metadata_reference WHERE id = $1 AND confidence = 'hand'")
-            .bind(id)
-            .execute(&mut **tx)
-            .await
-            .map_err(AppError::internal)?
-            .rows_affected();
-    if deleted == 0 {
+    super::lock(tx, &from_kind, from_ref).await?;
+    let removed: i64 = sqlx::query_scalar(&retire_links_sql("r.id = $1 AND r.confidence = 'hand'"))
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(AppError::internal)?;
+    if removed == 0 {
         return Err(AppError::NotFound);
     }
     Ok(Removed {
@@ -293,7 +248,6 @@ pub async fn remove(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<Remo
         from_ref,
         to_entity,
         to_attribute,
-        version,
     })
 }
 

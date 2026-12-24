@@ -116,6 +116,12 @@ export const en = {
     operation: {
       identity_link: 'link a sign-in method',
       api_key_create: 'create an API key',
+      role_change: 'change what somebody may do',
+      approval_decision: 'decide about a request',
+      impersonation: 'work as somebody else',
+      passkey_manage: 'change your passkeys',
+      admin_mfa_reset: 'reset the two-step sign-in of somebody',
+      platform_upgrade: 'start an upgrade',
       default: 'continue',
     },
     chooseFactor: 'Confirm with',

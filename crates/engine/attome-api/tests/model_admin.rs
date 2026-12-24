@@ -977,7 +977,7 @@ fn an_app_retires_as_a_unit_and_comes_back_on_install() {
         // Something outside the app refers to it: nothing goes.
         let holder = Uuid::now_v7();
         sqlx::query(
-            "INSERT INTO metadata_reference (from_kind, from_ref, to_entity, to_attribute, mode) \
+            "INSERT INTO metadata_reference (from_kind, from_ref, to_entity, to_attribute, edge_kind) \
              VALUES ('form', $1, $2, '', 'reads')",
         )
         .bind(holder)

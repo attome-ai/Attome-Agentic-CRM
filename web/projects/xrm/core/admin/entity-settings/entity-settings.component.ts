@@ -161,7 +161,7 @@ interface SettingsRow { id: string; name: string; logicalname: string; preset: s
           <dt>{{ 'entitySettings.labels' | translate }}</dt>
           <dd>
             @for (label of labels(); track label.label) {
-              <span class="badge" [attr.data-label]="label.label">{{ 'entitySettings.label.' + label.label | translate }} {{ format.number(label.count) }}</span>
+              <span class="badge" [attr.data-label]="label.label">{{ 'sensitivity.' + label.label | translate }} {{ format.number(label.count) }}</span>
             } @empty { — }
           </dd>
           <dt>{{ 'entitySettings.retention' | translate }}</dt>

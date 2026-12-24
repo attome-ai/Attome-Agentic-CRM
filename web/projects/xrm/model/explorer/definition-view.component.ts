@@ -2,12 +2,12 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, si
 import { RouterLink } from '@angular/router';
 import { type ApiError, LangService, LocalFormat, TranslatePipe } from '@attome/base';
 import { AddressPipe, MessageComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
-import { DefinitionKindPipe } from '@attome/xrm/core/admin/data';
+import { DefinitionKindPipe, definitionAddress } from '@attome/xrm/core/admin/data';
 import { layerName } from '@attome/xrm/core/generic/components';
 import { RecordNameComponent } from '@attome/xrm/core/shipped-names';
 
 import { ModelService, type ObjectVersion, type PatchOp, type VersionSummary } from '../model.service';
-import { changeValue, changeWord, editorOf } from './changes';
+import { changeValue, changeWord } from './changes';
 import { PublishCheckComponent } from './publish-check.component';
 
 /**
@@ -126,7 +126,7 @@ export class DefinitionViewComponent {
   /** AK6-T2: the entries of an app's menu nobody opened in 60 days. */
   readonly unused = signal<readonly string[]>([]);
 
-  readonly editor = computed(() => editorOf(this.kind(), this.id()));
+  readonly editor = computed(() => definitionAddress(this.kind(), this.id()));
   /** The versions that are compared, or the only one there is. */
   readonly sides = computed(() => {
     const texts = this.texts();

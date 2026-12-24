@@ -223,6 +223,46 @@ async fn replace_references_removes_old_rows() {
     .await
     .unwrap();
     assert_eq!(targets, [target_key(&second)]);
+    // regression: a save took away what a person had documented by hand, and
+    // gave every link that stayed a new date.
+    let hand: Uuid = sqlx::query_scalar(
+        "INSERT INTO metadata_reference (from_kind, from_ref, to_entity, confidence, note) \
+         VALUES ($1, $2, 'legacy_ledger', 'hand', 'nightly copy') RETURNING id",
+    )
+    .bind(source.kind.as_str())
+    .bind(source.id.0)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE metadata_reference SET created_at = '2026-01-01' WHERE from_ref = $1 AND id <> $2",
+    )
+    .bind(source.id.0)
+    .bind(hand)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    references::replace_references(&mut tx, &source, &[reads(&second)])
+        .await
+        .unwrap();
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM metadata_reference \
+          WHERE from_ref = $1 AND (id = $2 OR created_at = '2026-01-01')",
+    )
+    .bind(source.id.0)
+    .bind(hand)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        kept, 2,
+        "the documented link, and the one that did not change"
+    );
+    sqlx::query("DELETE FROM metadata_reference WHERE id = $1")
+        .bind(hand)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     references::replace_references(&mut tx, &source, &[])
         .await
         .unwrap();

@@ -55,7 +55,7 @@
         @if (cancels()) {
           <button type="button" class="btn btn-sm" data-testid="note-cancel" [disabled]="busy()" (click)="cancelled.emit()">{{ 'notes.cancel' | translate }}</button>
         }
-        <button type="button" class="btn-primary btn-sm" data-testid="note-save" title="Ctrl + Enter" [disabled]="busy() || !ready()" (click)="save()">
+        <button type="button" class="btn-primary btn-sm" data-testid="note-save" [title]="'notes.saveKeys' | translate" [disabled]="busy() || !ready()" (click)="save()">
           @if (busy()) { <i class="las la-circle-notch spin" aria-hidden="true"></i> }{{ action() }}
         </button>
       </span>

@@ -33,6 +33,8 @@ export { XRM_FIELD_TYPES } from './services/admin.service';
 export { fieldTypeIcon } from './field-type-icon';
 export { apiName, isApiName } from './api-name';
 export { DefinitionKindPipe, definitionKind } from './definition-kind';
+export { definitionAddress } from './definition-address';
+export { SensitivityComponent } from './sensitivity.component';
 export { changeParts } from './planned-change';
 export { appName, originName } from './app-name';
 export type { ChangeParts, PlannedChange } from './planned-change';
@@ -109,25 +111,12 @@ export type {
 // Basic Units U19 (M14/M18/M89) and U8 (M07) — the governance screens'
 // services. Exported from this `/data` entry point (D-314); the components
 // live in `@attome/xrm/core/admin/governance`.
-export { DataCatalogService } from './services/data-catalog.service';
-export type {
-  CatalogEntitySummary, CatalogEntityDetail, CatalogField, CatalogLineageEntry,
-  CatalogGlossaryTerm, CatalogSearch,
-  CatalogAssetSearch, CatalogAssetSummary, CatalogAssetPage, CatalogFacet, CatalogAccessRequest,
-  PersonalDataItem, PersonalDataReader, AssetSearch, AssetDescription,
-} from './services/data-catalog.service';
-// L6-T7 — data profiles: the catalog's profile panel and the field list's fill-rate badge.
+// L6-T7 — data profiles: a field's page in the catalog and the field list's fill-rate badge.
 export { DataProfileService, fillRate, fillRates, profileFields } from './services/data-profile.service';
 export type { DataProfileRow, FieldProfile } from './services/data-profile.service';
 // S10-T1 — API usage and per-key quotas.
 export { ApiUsageService, MAX_KEY_QUOTA, USAGE_WINDOWS } from './services/api-usage.service';
 export type { ApiKeyQuotaSet, ApiKeyUsageRow, ApiUsageSummaryRow } from './services/api-usage.service';
-// L5-T7 — the lineage graph, version compare, cleanup and a change's impact.
-export { LINEAGE_KINDS, LINEAGE_MAX_DEPTH, LineageService } from './services/lineage.service';
-export type {
-  ImpactAffected, ImpactBreaking, ImpactChange, ImpactReport, LineageCleanup, LineageComparison,
-  LineageDirection, LineageEdge, LineageGraph, LineageNode, LineageNodeRef, LineageWalk,
-} from './services/lineage.service';
 export { ChangeFeedService, CHANGE_KINDS } from './services/change-feed.service';
 export type { ChangeFeedEntry, ChangeFeedPage, ChangeKind, ChangeFeedFilter } from './services/change-feed.service';
 // Solution 7 (D-785) — the open changeset the designer records into, and the

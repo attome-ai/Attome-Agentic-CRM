@@ -32,6 +32,7 @@ use attome_core::lineage::graph::{self, Direction, Graph, NodeRef};
 use attome_inference::GenerationRequest;
 use attome_modules::MODULE_AI;
 use attome_security::SecurityContextExt;
+use attome_server::authz::AdminArea;
 use attome_types::AppError;
 use serde_json::{Value, json};
 
@@ -178,7 +179,7 @@ pub fn asset_object(asset: &Value) -> Option<ConfigObject> {
     };
     let kind = match text("kind")? {
         "flow" => "workflow",
-        "saved_query" | "report" => "query",
+        "saved_query" => "query",
         other => other,
     };
     let reference = text("ref")?.to_owned();
@@ -390,8 +391,9 @@ impl Action for BuilderExplain {
 
             // What takes part with them, through data the person may read.
             let security = &ctx.security;
+            let sees_all = AdminArea::Compliance.held_by(security);
             let visible = |node: &NodeRef| {
-                security.is_admin
+                sees_all
                     || matches!(node, NodeRef::Data { entity, .. }
                         if security.require(entity, "read").is_ok())
             };
@@ -488,8 +490,9 @@ mod tests {
                         attribute: None,
                     },
                     label: "entity:service_ticket".into(),
+                    part_of: None,
                     depth: 0,
-                    reads_personal: false,
+                    personal: false,
                 },
                 Node {
                     key: format!("workflow:{flow}"),
@@ -498,8 +501,9 @@ mod tests {
                         id: flow,
                     },
                     label: "Escalate overdue cases".into(),
+                    part_of: None,
                     depth: 1,
-                    reads_personal: false,
+                    personal: false,
                 },
                 Node {
                     key: format!("rule:{rule}"),
@@ -508,8 +512,9 @@ mod tests {
                         id: rule,
                     },
                     label: "Priority from SLA breach".into(),
+                    part_of: None,
                     depth: 1,
-                    reads_personal: false,
+                    personal: false,
                 },
             ],
             edges: vec![

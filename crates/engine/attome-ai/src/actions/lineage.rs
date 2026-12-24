@@ -9,8 +9,9 @@
 //!   engine the field changes refuse a breaking delete or retype with.
 //!
 //! All three read and change nothing. They run as the person the agent acts
-//! for: an administrator sees every node; anyone else sees the data of
-//! entities they may read, and every other node is counted in `hidden`.
+//! for: an administrator of the compliance area sees every node; anyone else
+//! sees the data of entities they may read, and every other node is counted
+//! in `hidden`.
 //! An agent proposing a schema change calls `lineage.impact` first and
 //! reports its breaking list with the proposal (there is no AI builder path
 //! yet that could refuse a proposal without it).
@@ -23,6 +24,7 @@ use attome_core::lineage::graph::{self, Direction, NodeRef};
 use attome_core::lineage::impact::{self, ChangeKind, MetadataChange};
 use attome_modules::MODULE_CORE;
 use attome_security::SecurityContextExt;
+use attome_server::authz::AdminArea;
 use attome_types::AppError;
 use serde_json::{Value, json};
 
@@ -74,9 +76,9 @@ pub fn descriptors() -> Vec<ActionDescriptor> {
         ActionDescriptor::new(
             LINEAGE_IMPACT,
             "Before proposing a schema change, list what it would affect and what it would \
-             break: deleting or retyping an attribute breaks every dashboard, metric or model \
-             definition that uses it directly. Call it before any change proposal and report \
-             the breaking list with the proposal. Changes nothing.",
+             break: deleting or retyping an attribute breaks every dashboard and metric that \
+             uses it directly. Call it before any change proposal and report the breaking list \
+             with the proposal. Changes nothing.",
             RiskTier::Read,
             Effect::Read,
             RetryClass::Idempotent,
@@ -161,6 +163,7 @@ impl Action for LineageWalk {
                     .collect()
             });
             let security = &ctx.security;
+            let sees_all = AdminArea::Compliance.held_by(security);
             let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
             let found = graph::walk(
                 &mut conn,
@@ -170,7 +173,7 @@ impl Action for LineageWalk {
                 kinds.as_deref(),
                 None,
                 |node| {
-                    security.is_admin
+                    sees_all
                         || matches!(node, NodeRef::Data { entity, .. }
                             if security.require(entity, "read").is_ok())
                 },
@@ -213,13 +216,13 @@ impl Action for LineageImpact {
                     .map(str::to_owned),
                 kind,
             };
-            let admin = ctx.security.is_admin;
+            let sees_all = AdminArea::Compliance.held_by(&ctx.security);
             let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
             let report = impact::impact(
                 &mut conn,
                 std::slice::from_ref(&change),
                 depth_of(args, impact::DEFAULT_DEPTH),
-                |_, _| admin,
+                |_, _| sees_all,
             )
             .await?;
             Ok(ActionResult::plain(summarise(&change, &report)))
@@ -256,6 +259,7 @@ mod tests {
                 from_kind: "metric".into(),
                 from_ref: uuid::Uuid::nil(),
                 from_label: "Revenue".into(),
+                part_of: None,
                 edge_kind: "reads".into(),
             }],
             hidden: 2,

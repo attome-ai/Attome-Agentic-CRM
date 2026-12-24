@@ -3,10 +3,12 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { type ApiError, compareText, LangService, LocalFormat, ScreenService, TranslatePipe } from '@attome/base';
 import {
-  CellDirective, type DataColumn, DataTableComponent, MenuComponent, MessageComponent, ModalComponent, PageHeaderComponent, RowActionsDirective, type Tone,
+  CellDirective, type DataColumn, DataTableComponent, MenuComponent, MessageComponent, ModalComponent, PageHeaderComponent, RowActionsDirective,
 } from '@attome/base/ui';
-import { AdminService, type AttributeMeta, type EntityDetail, type EntityMeta, type ImpactChange, type RelationshipDef } from '@attome/xrm/core/admin/data';
-import { ImpactPanelComponent } from '@attome/xrm/core/admin/governance';
+import {
+  AdminService, type AttributeMeta, type EntityDetail, type EntityMeta, type RelationshipDef, SensitivityComponent,
+} from '@attome/xrm/core/admin/data';
+import { type ImpactChange, ImpactPanelComponent } from '@attome/xrm/core/admin/governance';
 import { FieldNames } from '@attome/xrm/core/entity/data';
 import { TypePickerComponent } from '@attome/xrm/core/entity/pickers';
 import { DraftReviewComponent } from './draft-review.component';
@@ -25,9 +27,6 @@ const CHANGE_KEYS: Record<FieldChange, string> = {
 /** One link of the record type to another (or to itself). */
 interface TypeLink { id: string; entity: string; name: string; how: string; via: string }
 
-/** Who may read a field: a word for each label, and a colour for those few people may see. */
-const TONES: Readonly<Record<string, Tone>> = { secret: 'danger', health: 'danger', financial: 'warning', personal: 'warning' };
-
 /**
  * A1-T14: the data model as a drawing. The chosen record type stands in the
  * middle with what it looks up, what looks it up, what it is linked to and
@@ -41,7 +40,7 @@ const TONES: Readonly<Record<string, Tone>> = { secret: 'danger', health: 'dange
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     CellDirective, DataTableComponent, DraftReviewComponent, ImpactPanelComponent, MenuComponent, MessageComponent, ModalComponent,
-    PageHeaderComponent, RefactorDialogComponent, RouterLink, RowActionsDirective, TranslatePipe, TypePickerComponent,
+    PageHeaderComponent, RefactorDialogComponent, RouterLink, RowActionsDirective, SensitivityComponent, TranslatePipe, TypePickerComponent,
   ],
   templateUrl: './data-model-diagram.component.html',
   styles: `
@@ -218,11 +217,7 @@ export class DataModelDiagramComponent {
   }
 
   protected sensitivityOf(field: AttributeMeta): string {
-    return this.lang.translate(`entitySettings.label.${field.sensitivity || 'internal'}`);
-  }
-
-  protected toneOf(field: AttributeMeta): Tone | null {
-    return TONES[field.sensitivity] ?? null;
+    return this.lang.translate(`sensitivity.${field.sensitivity || 'internal'}`);
   }
 
   check(field: AttributeMeta, change: FieldChange): void {

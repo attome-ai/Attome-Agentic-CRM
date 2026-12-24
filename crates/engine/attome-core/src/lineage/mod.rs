@@ -10,17 +10,20 @@
 //! their graph.
 //!
 //! [`write_edges`] replaces one definition's edges in the publish's own
-//! transaction under a new graph version (`lineage_version`), so the graph
-//! as it stood after every publish can be told apart.
+//! transaction. An edge says since when it is there and a replaced one until
+//! when, so the graph can be read as it stood on any day.
 
 pub mod capture;
 /// L5-T4: walking, comparing and tidying the graph.
 pub mod graph;
 /// L5-T3: the impact engine.
 pub mod impact;
+/// The links with the names they mean, and what a node is called.
+pub mod links;
 /// L5-T5: hand-documented links and outside systems.
 pub mod manual;
 
+use attome_model::references::{Link, record_links};
 use attome_types::AppError;
 use serde_json::Value;
 use sqlx::{Postgres, Transaction};
@@ -132,80 +135,53 @@ pub fn merge(edges: Vec<Edge>) -> Vec<Edge> {
     by_target.into_values().collect()
 }
 
-/// Replaces the edges of `(from_kind, from_ref)` with `edges`, in the
-/// publish's transaction, under a new graph version; the version.
+/// Makes `edges` what `(from_kind, from_ref)` uses, in the publish's own
+/// transaction. What it no longer uses stays in the history with the time it
+/// was replaced ([`attome_model::references::record_links`]).
 pub async fn write_edges(
     tx: &mut Transaction<'_, Postgres>,
     from_kind: &str,
     from_ref: Uuid,
     from_label: &str,
     edges: Vec<Edge>,
-) -> Result<i64, AppError> {
+) -> Result<(), AppError> {
+    let links: Vec<Link> = merge(edges)
+        .into_iter()
+        .map(|edge| Link {
+            to_kind: "entity",
+            to_ref: None,
+            to_entity: edge.to_entity,
+            to_attribute: edge.to_attribute.unwrap_or_default(),
+            edge_kind: edge.kind.as_str(),
+            confidence: edge.confidence.as_str(),
+        })
+        .collect();
+    record(tx, from_kind, from_ref, from_label, &links).await
+}
+
+/// Records `links`, one save of the same definition at a time.
+pub(crate) async fn record(
+    tx: &mut Transaction<'_, Postgres>,
+    from_kind: &str,
+    from_ref: Uuid,
+    from_label: &str,
+    links: &[Link],
+) -> Result<(), AppError> {
+    lock(tx, from_kind, from_ref).await?;
+    record_links(tx, from_kind, from_ref, from_label, links).await
+}
+
+/// Two saves of one definition must not mix their links; saves of two
+/// different ones never wait for each other.
+pub(crate) async fn lock(
+    tx: &mut Transaction<'_, Postgres>,
+    from_kind: &str,
+    from_ref: Uuid,
+) -> Result<(), AppError> {
     crate::try_xact_lock(
         tx,
         &format!("attome-core/metadata-reference:{from_kind}:{from_ref}"),
         "metadata reference write already in progress for this object",
     )
-    .await?;
-    crate::try_xact_lock(
-        tx,
-        "attome-core/lineage-version",
-        "another publish is recording its lineage; retry",
-    )
-    .await?;
-    let version: i64 = sqlx::query_scalar(
-        "INSERT INTO lineage_version (version) \
-         SELECT COALESCE(MAX(version), 0) + 1 FROM lineage_version RETURNING version",
-    )
-    .fetch_one(&mut **tx)
     .await
-    .map_err(AppError::internal)?;
-    // L5-T4: the edges being replaced stay readable as of the versions they
-    // were valid in.
-    sqlx::query(
-        "INSERT INTO lineage_edge_history \
-             (from_kind, from_ref, from_label, to_kind, to_ref, to_entity, to_attribute, \
-              edge_kind, confidence, valid_from, valid_to) \
-         SELECT from_kind, from_ref, from_label, to_kind, to_ref, to_entity, to_attribute, \
-                edge_kind, confidence, graph_version, $3 \
-           FROM metadata_reference \
-          WHERE from_kind = $1 AND from_ref = $2 AND confidence <> 'hand'",
-    )
-    .bind(from_kind)
-    .bind(from_ref)
-    .bind(version)
-    .execute(&mut **tx)
-    .await
-    .map_err(AppError::internal)?;
-    // L5-T5: a steward's hand-documented links outlive the republish.
-    sqlx::query(
-        "DELETE FROM metadata_reference \
-          WHERE from_kind = $1 AND from_ref = $2 AND confidence <> 'hand'",
-    )
-    .bind(from_kind)
-    .bind(from_ref)
-    .execute(&mut **tx)
-    .await
-    .map_err(AppError::internal)?;
-    for edge in merge(edges) {
-        sqlx::query(
-            "INSERT INTO metadata_reference \
-                (from_kind, from_ref, from_label, to_entity, to_attribute, to_kind, \
-                 edge_kind, confidence, graph_version) \
-             VALUES ($1, $2, $3, $4, $5, 'entity', $6, $7, $8) \
-             ON CONFLICT (from_kind, from_ref, to_entity, to_attribute) DO NOTHING",
-        )
-        .bind(from_kind)
-        .bind(from_ref)
-        .bind(from_label)
-        .bind(&edge.to_entity)
-        .bind(edge.to_attribute.as_deref().unwrap_or(""))
-        .bind(edge.kind.as_str())
-        .bind(edge.confidence.as_str())
-        .bind(version)
-        .execute(&mut **tx)
-        .await
-        .map_err(AppError::internal)?;
-    }
-    Ok(version)
 }

@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { LangService, LocalFormat, TranslatePipe, addDays } from '@attome/base';
 import { type DataColumn, DataTableComponent, PageHeaderComponent } from '@attome/base/ui';
-import { CHANGE_KINDS, type ChangeFeedEntry, ChangeFeedService, type ChangeKind, settingName } from '@attome/xrm/core/admin/data';
+import { CHANGE_KINDS, type ChangeFeedEntry, ChangeFeedService, type ChangeKind, definitionAddress, settingName } from '@attome/xrm/core/admin/data';
 import { answerTo } from '@attome/xrm/core/query/data';
 import { EntityNames, PERSON, RecordNames } from '@attome/xrm/core/shipped-names';
 import { auditAction } from '@attome/xrm/audit/words';
@@ -101,10 +101,10 @@ export class ChangeFeedComponent {
     if (/(^|[._])delete$/.test(action)) return null;
     switch (kind) {
       case 'metadata': return `/xrm/admin/entity?id=${reference}`;
-      case 'query': return `/xrm/admin/queries/${reference}`;
-      case 'workflow': return `/xrm/entity/workflow_definition/form?id=${reference}`;
-      case 'dashboard': return `/xrm/dashboard/view?id=${reference}`;
-      case 'content': return `/xrm/admin/content/pages/${reference}`;
+      case 'query':
+      case 'workflow':
+      case 'dashboard':
+      case 'content': return definitionAddress(kind, reference);
       case 'modules': return '/xrm/admin/license/modules';
       case 'settings': return `/xrm/admin/settings?q=${encodeURIComponent(name ?? '')}`;
       // Of the platform's own tables only those that are record types have a page.

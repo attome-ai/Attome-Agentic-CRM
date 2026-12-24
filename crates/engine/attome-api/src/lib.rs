@@ -57,8 +57,8 @@ pub mod calendar_feed;
 /// Z12-T7: country holiday packs and the yearly review reminder.
 pub mod calendar_packs;
 mod capability_probe;
-/// M18 Data Catalog Phase 1 (D-466) — `/api/v1/catalog/entities*` +
-/// the dashboard-lineage outbox sweep + usage rollup jobs. `pub` for the two
+/// M18 Data Catalog Phase 1 (D-466): `/api/v1/catalog/*`, the
+/// dashboard-lineage outbox sweep and the usage rollup jobs. `pub` for the two
 /// job handlers (`run_dashboard_lineage_sweep`, `run_usage_rollup`), which
 /// `crates/server/src/jobs.rs` calls; the route handlers stay
 /// module-private, same shape as `duplicates_admin`/`duplicates_match`.

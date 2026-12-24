@@ -103,7 +103,7 @@ describe('DraftReviewComponent', () => {
       '/api/v1/actions/model.attribute.create/invoke',
     ]);
     expect(root.querySelector('[data-testid="draft-applied"]')?.textContent).toContain('dataModel.applied 3');
-    root.querySelector('dialog')!.dispatchEvent(new Event('close'));
+    root.querySelector('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true }));
     expect(closed).toHaveBeenCalledWith(true);
   });
 });

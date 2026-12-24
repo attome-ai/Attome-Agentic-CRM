@@ -53,14 +53,15 @@ exception and certification change writes a Configuration security event.
 ## The steward inbox
 
 `GET /api/v1/governance/inbox` is one queue of the work waiting on a steward in their domains: open
-duplicates and open quality issues, the first due first, then the active legal holds, each with a link to
-the screen that owns it. Nothing is edited from the inbox. An entity's items are listed only when the
+duplicates, open quality issues and [requests for access](data-catalog.md), the first due first, then the
+active legal holds, each with a link to the screen that owns it. Nothing is edited from the inbox. An entity's items are listed only when the
 steward may read every record of it, so the inbox never names a record they cannot read. In the
 application it is **Administration > Compliance > Data governance > Stewards' inbox**.
 
 Owners and stewards see a domain's items. A deputy sees them while every steward of the domain is out of
-office, or while it has none. Once a day, items past their due date (two days for a duplicate, the issue's
-own date for a quality issue) are escalated to the domain's owners, once each.
+office, or while it has none. Once a day, items past their due date (two days for a duplicate and for a
+request for access, the issue's own date for a quality issue) are escalated to the domain's owners, once
+each.
 
 ## Governed change at publish
 

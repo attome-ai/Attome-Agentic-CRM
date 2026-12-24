@@ -1,7 +1,8 @@
 //! The steward inbox (roadmap L3-T3): one read view over the work waiting
-//! on a data steward in the domains they look after: open duplicates and
-//! open quality issues, the first due first, then the active legal holds on
-//! those domains' entities, which ask for nothing but are good to know.
+//! on a data steward in the domains they look after: open duplicates, open
+//! quality issues and requests for access that wait for an answer, the first
+//! due first, then the active legal holds on those domains' entities, which
+//! ask for nothing but are good to know.
 //! Nothing is edited here; each item carries the deep link of the screen
 //! that owns it.
 //!
@@ -13,9 +14,10 @@
 //! and DSR scopes (R1) have no entity-scoped rows yet and contribute
 //! nothing until they do.
 //!
-//! **Due.** A duplicate is due two days after it was found, a quality issue
-//! on its own due date; a legal hold never is. What is past its date counts
-//! as overdue, here and in the coverage report.
+//! **Due.** A duplicate is due two days after it was found, a request for
+//! access two days after it was made, a quality issue on its own due date; a
+//! legal hold never is. What is past its date counts as overdue, here and in
+//! the coverage report.
 //!
 //! **Cover (L3-T4).** A deputy sees a domain's items only while each of its
 //! stewards is out of office (an active `out_of_office` delegation, the
@@ -62,6 +64,7 @@ pub trait InboxProvider: Sync {
 
 struct Duplicates;
 struct QualityIssues;
+struct AccessRequests;
 struct LegalHolds;
 /// L1, Q11 and R1: nothing entity-scoped to list yet.
 struct Pending(&'static str);
@@ -105,6 +108,26 @@ impl InboxProvider for QualityIssues {
     }
 }
 
+impl InboxProvider for AccessRequests {
+    fn source(&self) -> &'static str {
+        "access_request"
+    }
+    fn select(&self) -> Option<&'static str> {
+        Some(
+            "SELECT 'access_request'::text, r.id, COALESCE(a.parent_ref, a.ref), NULL::uuid, \
+                    NULL::uuid, r.reason, \
+                    CASE WHEN a.kind IN ('attribute', 'option_set') \
+                         THEN split_part(a.ref, '.', 2) END, \
+                    r.created_at, r.created_at + interval '2 days' \
+               FROM catalog_access_request r JOIN catalog_asset a ON a.id = r.asset_id \
+              WHERE r.status = 'pending' AND COALESCE(a.parent_ref, a.ref) = ANY($1)",
+        )
+    }
+    fn link(&self, _entity: &str) -> String {
+        "/xrm/admin/data/catalog?tab=requests".to_owned()
+    }
+}
+
 impl InboxProvider for LegalHolds {
     fn source(&self) -> &'static str {
         "legal_hold"
@@ -136,10 +159,11 @@ impl InboxProvider for Pending {
 }
 
 /// Every provider, in a fixed order.
-pub fn providers() -> [&'static dyn InboxProvider; 6] {
+pub fn providers() -> [&'static dyn InboxProvider; 7] {
     [
         &Duplicates,
         &QualityIssues,
+        &AccessRequests,
         &LegalHolds,
         &Pending("held_contribution"),
         &Pending("access_review"),
@@ -171,21 +195,22 @@ pub fn inbox_sql(providers: &[&dyn InboxProvider]) -> Option<String> {
 /// One item in the inbox.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct InboxItem {
-    /// `duplicate`, `quality_issue` or `legal_hold`.
+    /// `duplicate`, `quality_issue`, `access_request` or `legal_hold`.
     pub source: String,
     /// The item's id in its own feature.
     pub id: Uuid,
     pub entity: String,
-    /// The record it is about; none for a hold on a whole entity.
+    /// The record it is about; none for a request for access, or a hold on a
+    /// whole entity.
     pub record_id: Option<Uuid>,
     /// The other record of a duplicate pair, if any.
     pub related_id: Option<Uuid>,
-    /// The duplicate's score (0 to 1), the issue's dimension, or the hold's
-    /// matter reference.
+    /// The duplicate's score (0 to 1), the issue's dimension, why access is
+    /// asked for, or the hold's matter reference.
     pub detail: String,
-    /// The attribute a quality issue is about.
+    /// The attribute a quality issue or a request for access is about.
     pub field: Option<String>,
-    /// When it was found, or the hold placed.
+    /// When it was found or asked for, or the hold placed.
     pub since: DateTime<Utc>,
     /// When it should be dealt with; none for a hold.
     pub due_at: Option<DateTime<Utc>>,
@@ -210,7 +235,8 @@ struct Row {
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 struct InboxQuery {
-    /// Only this kind: `duplicate`, `quality_issue` or `legal_hold`.
+    /// Only this kind: `duplicate`, `quality_issue`, `access_request` or
+    /// `legal_hold`.
     source: Option<String>,
     /// One-based: page 1 is the first page.
     #[param(minimum = 1)]
@@ -258,12 +284,12 @@ async fn steward_entities(db: &sqlx::PgPool, user: Uuid) -> Result<Vec<String>, 
 
 /// The steward inbox
 ///
-/// The work waiting on the caller as a data steward (L3-T3): open duplicates and open quality issues
-/// on the entities of the domains they own or steward, or deputise while no steward is at work, the
-/// first due first, then the active legal holds on them. Read only; each item links to the screen that
-/// owns it. Only
-/// entities whose every record the caller may read are listed, so no item names a record they cannot
-/// read. A caller who looks after no domain sees none.
+/// The work waiting on the caller as a data steward (L3-T3): open duplicates, open quality issues and
+/// requests for access that wait for an answer, on the entities of the domains they own or steward, or
+/// deputise while no steward is at work, the first due first, then the active legal holds on them. Read
+/// only; each item links to the screen that owns it. Only entities whose every record the caller may
+/// read are listed, so no item names a record they cannot read. A caller who looks after no domain sees
+/// none.
 #[utoipa::path(
     get,
     path = "/api/v1/governance/inbox",
@@ -294,7 +320,7 @@ async fn inbox(
         .collect();
     if chosen.is_empty() {
         return Err(AppError::Validation(
-            "source must be one of: duplicate, quality_issue, legal_hold".into(),
+            "source must be one of: duplicate, quality_issue, access_request, legal_hold".into(),
         ));
     }
     let PageWindow {
@@ -447,8 +473,8 @@ mod tests {
     #[test]
     fn providers_merge_into_one_query_and_stubs_add_nothing() {
         let all = providers();
-        let sql = inbox_sql(&all).expect("three providers have rows");
-        assert_eq!(sql.matches("UNION ALL").count(), 2);
+        let sql = inbox_sql(&all).expect("four providers have rows");
+        assert_eq!(sql.matches("UNION ALL").count(), 3);
         assert!(sql.ends_with("ORDER BY due_at NULLS LAST, since, id LIMIT $2 OFFSET $3"));
         let none: [&dyn InboxProvider; 1] = [&Pending("dsr_scope")];
         assert!(inbox_sql(&none).is_none());
@@ -457,6 +483,7 @@ mod tests {
             [
                 "duplicate",
                 "quality_issue",
+                "access_request",
                 "legal_hold",
                 "held_contribution",
                 "access_review",

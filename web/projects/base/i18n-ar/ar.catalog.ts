@@ -103,6 +103,12 @@ export const ar = {
     operation: {
       identity_link: 'ربط طريقة تسجيل دخول',
       api_key_create: 'إنشاء مفتاح API',
+      role_change: 'تغيير صلاحيات شخص',
+      approval_decision: 'البت في طلب',
+      impersonation: 'العمل باسم شخص آخر',
+      passkey_manage: 'تغيير مفاتيح المرور',
+      admin_mfa_reset: 'إعادة ضبط التحقق بخطوتين لشخص',
+      platform_upgrade: 'بدء ترقية',
       default: 'المتابعة',
     },
     chooseFactor: 'التأكيد باستخدام',

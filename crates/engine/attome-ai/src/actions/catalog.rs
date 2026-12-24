@@ -1,11 +1,13 @@
 //! Data catalogue tools (roadmap L4-T7), each as the person (or the agent's
 //! principal), through `attome_core::catalog_tools::CatalogTools`: the
-//! catalogue routes' own privilege (`metadata.read`) and visibility.
+//! catalogue routes' own privilege (`metadata.read`, or the compliance area)
+//! and visibility.
 //!
 //! - `catalog.search` and `catalog.describe_asset` read.
 //! - `catalog.draft_descriptions` proposes descriptions: each becomes a
 //!   `draft` through the description edit (with the asset's `row_version`),
-//!   never approved here; a builder approves it in the catalogue. It is
+//!   never approved here; a compliance administrator approves it in the
+//!   catalogue. It is
 //!   `Reversible` and an agent only proposes it: the gate stops every agent
 //!   invocation for a person's confirmation.
 //! - `catalog.ask` answers a question in words from the assets a search
@@ -124,7 +126,7 @@ pub fn descriptors() -> Vec<ActionDescriptor> {
         ActionDescriptor::new(
             CATALOG_DRAFT,
             "Propose descriptions for data assets, in English and/or Arabic. Each becomes a \
-             draft a builder reviews; nothing is approved by this tool.",
+             draft a compliance administrator reviews; nothing is approved by this tool.",
             RiskTier::Reversible,
             Effect::Write,
             // A second call with the same row_version is refused as stale.

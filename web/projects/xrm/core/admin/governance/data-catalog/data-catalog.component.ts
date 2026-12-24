@@ -1,143 +1,102 @@
-import {
-  ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, input, signal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
-import { DayPipe, LangService, LocalNumberPipe, MomentPipe, TranslatePipe } from '@attome/base';
-import { MessageComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
-import type { ApiError } from '@attome/base';
-import {
-  DataCatalogService, type CatalogEntityDetail, type CatalogEntitySummary,
-} from '@attome/xrm/core/admin/data';
-import { GovernanceNavComponent } from '../nav/governance-nav.component';
-import { ProfilePanelComponent } from './profile-panel.component';
-import { CatalogSearchComponent } from './catalog-search.component';
-import { PersonalDataMapComponent } from './personal-data-map.component';
-import { RequestAccessButtonComponent } from './request-access-button.component';
+import { ActivatedRoute, Router } from '@angular/router';
+import { LocalFormat, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
+import { AccessService } from '@attome/xrm/core/access/data';
+import { answerTo } from '@attome/xrm/core/query/data';
 
-/** L4-T6: the catalogue's views: the entity browser, every asset, and the personal data map. */
-export const CATALOG_VIEWS = ['entities', 'assets', 'personal'] as const;
-export type CatalogView = (typeof CATALOG_VIEWS)[number];
+import { AccessRequestsComponent } from './access-requests.component';
+import { AssetPageComponent } from './asset-page.component';
+import { CatalogListComponent } from './catalog-list.component';
+import { ASSET_KINDS, type AssetAddress, type CatalogWanted, DataCatalogService } from './data-catalog.service';
+import { PersonalDataComponent } from './personal-data.component';
 
-/** `attribute_info.data_classification`'s vocabulary
- * (P-data-protection-governance §4). */
-export const DATA_CLASSIFICATIONS = ['general', 'personal', 'sensitive_special_category'] as const;
+const TABS = ['catalog', 'personal', 'requests'] as const;
+type Tab = (typeof TABS)[number];
 
 /**
- * U19 / M18 — the data catalog browser over `/api/v1/catalog/entities*`:
- * a searchable entity list (by name or classification) and one entity's
- * aggregated detail — fields with their classification, lineage (which
- * queries, workflows, dashboards and rules read it), the nightly usage
- * rollup, glossary terms, and the latest data profile (L6-T7). `?entity=<logicalname>` deep-links the
- * detail (bound through `withComponentInputBinding()`).
+ * What data there is, what it means and what uses it (docs/data-catalog.md).
+ * `?id=` opens one thing, `?entity=` a record type by its API name, `?tab=`
+ * the personal data or the requests for access; the rest is the search.
  */
 @Component({
   selector: 'xrm-data-catalog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    CatalogSearchComponent, DayPipe, FormsModule, GovernanceNavComponent, LocalNumberPipe, MessageComponent, MomentPipe, PageHeaderComponent, PersonalDataMapComponent, ProfilePanelComponent, RequestAccessButtonComponent, StatusComponent, TranslatePipe,
-  ],
-  styleUrls: ['../governance.css', './data-catalog.component.css'],
-  templateUrl: './data-catalog.component.html',
-})
-export class DataCatalogComponent implements OnInit {
-  private readonly lang = inject(LangService);
-  private readonly svc = inject(DataCatalogService);
-  private readonly router = inject(Router);
-  private readonly destroyRef = inject(DestroyRef);
-
-  /** Query param `?entity=` — the entity whose detail is open on load. */
-  readonly entity = input<string | undefined>(undefined);
-  /** Query param `?view=` — `assets` or `personal`; the entity browser otherwise. */
-  readonly view = input<string | undefined>(undefined);
-
-  readonly views = CATALOG_VIEWS;
-  readonly tab = signal<CatalogView>('entities');
-
-  readonly classifications = DATA_CLASSIFICATIONS;
-
-  readonly query = signal('');
-  readonly classification = signal('');
-  readonly items = signal<CatalogEntitySummary[]>([]);
-  readonly total = signal(0);
-  /** One-based (D-347, D-793) — this endpoint's first page is 1. */
-  readonly page = signal(1);
-  readonly pageSize = 50;
-  readonly loading = signal(true);
-  readonly error = signal<string | null>(null);
-
-  readonly selected = signal<string | null>(null);
-  readonly detail = signal<CatalogEntityDetail | null>(null);
-  readonly detailLoading = signal(false);
-  readonly detailError = signal<string | null>(null);
-
-  readonly pages = computed(() => Math.max(1, Math.ceil(this.total() / this.pageSize)));
-
-  ngOnInit(): void {
-    const view = this.view();
-    if (view === 'assets' || view === 'personal') this.tab.set(view);
-    this.search();
-    const initial = this.entity();
-    if (initial) this.openDetail(initial, false);
-  }
-
-  /** New search from the first page. */
-  search(): void {
-    this.page.set(1);
-    this.load();
-  }
-
-  load(): void {
-    this.loading.set(true);
-    this.error.set(null);
-    this.svc.searchEntities(
-      { q: this.query(), classification: this.classification() || undefined },
-      this.page(), this.pageSize,
-    ).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: res => { this.items.set(res.items); this.total.set(res.total); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
-    });
-  }
-
-  goToPage(page: number): void {
-    if (page < 1 || page > this.pages()) return;
-    this.page.set(page);
-    this.load();
-  }
-
-  setClassification(value: string): void {
-    this.classification.set(value);
-    this.search();
-  }
-
-  /** Opens one entity's detail and records it in the URL so it can be shared. */
-  openDetail(logicalname: string, updateUrl = true): void {
-    this.selected.set(logicalname);
-    this.detail.set(null);
-    this.detailLoading.set(true);
-    this.detailError.set(null);
-    if (updateUrl) {
-      void this.router.navigate([], { queryParams: { entity: logicalname }, queryParamsHandling: 'merge' });
+  imports: [AccessRequestsComponent, AssetPageComponent, CatalogListComponent, MessageComponent, PageHeaderComponent, PersonalDataComponent, TranslatePipe],
+  template: `
+    @if (address(); as open) {
+      <xrm-asset-page [address]="open" />
+    } @else {
+      <section class="page-stack">
+        <base-page-header [heading]="'dataCatalog.title' | translate" [lead]="'dataCatalog.lead' | translate" />
+        @if (tabs(); as offered) {
+          @if (offered.length > 1) {
+            <div role="tablist" [attr.aria-label]="'dataCatalog.title' | translate">
+              @for (one of offered; track one) {
+                <button type="button" role="tab" [id]="'catalog-tab-' + one" aria-controls="catalog-panel" [attr.aria-selected]="shown() === one" [attr.data-tab]="one" (click)="show(one)">{{ 'dataCatalog.tab.' + one | translate }}
+                  @if (one === 'requests' && waiting(); as count) { <span class="count">{{ format.number(count) }}</span> }</button>
+              }
+            </div>
+          }
+          <div role="tabpanel" id="catalog-panel" [attr.aria-labelledby]="offered.length > 1 ? 'catalog-tab-' + shown() : null">
+            @switch (shown()) {
+              @case ('catalog') { <xrm-catalog-list [wanted]="wanted()" /> }
+              @case ('personal') { <xrm-personal-data /> }
+              @case ('requests') { <xrm-access-requests (answered)="turn.set(turn() + 1)" /> }
+              @default { <div class="card"><base-message kind="empty" icon="las la-lock" [heading]="'dataCatalog.notYours' | translate" [text]="'dataCatalog.notYoursText' | translate" /></div> }
+            }
+          </div>
+        } @else { <base-message kind="loading" /> }
+      </section>
     }
-    this.svc.getEntity(logicalname).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: d => { this.detail.set(d); this.detailLoading.set(false); },
-      error: (e: ApiError) => { this.detailError.set(this.lang.errorText(e)); this.detailLoading.set(false); },
-    });
+  `,
+})
+export class DataCatalogComponent {
+  private readonly service = inject(DataCatalogService);
+  private readonly access = inject(AccessService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  protected readonly format = inject(LocalFormat);
+
+  /** The thing that is open. */
+  readonly id = input<string>();
+  readonly entity = input<string>();
+  readonly tab = input<string>();
+  readonly q = input<string>();
+  readonly kind = input<string>();
+  readonly domain = input<string>();
+  readonly label = input<string>();
+
+  protected readonly address = computed<AssetAddress | null>(() => {
+    const [id, ref] = [this.id(), this.entity()];
+    return id ? { id } : ref ? { kind: 'entity', ref } : null;
+  });
+  protected readonly wanted = computed<CatalogWanted>(() => ({ q: this.q() ?? null, kind: ASSET_KINDS.find(one => one === this.kind()) ?? null, domain: this.domain() ?? null, label: this.label() ?? null }));
+
+  /** The person's rights are known. */
+  private readonly known = signal(false);
+  protected readonly turn = signal(0);
+  /** The requests that wait for this person's answer; nobody else sees that there are any. */
+  private readonly asked = answerTo(() => this.turn() + 1, () => this.service.requests('pending', 1, 1));
+  protected readonly waiting = computed(() => this.asked.value()?.total ?? 0);
+  /** Whoever had one to answer keeps the list after the last. */
+  private readonly answers = linkedSignal<boolean, boolean>({ source: () => this.waiting() > 0, computation: (now, before) => now || (before?.value ?? false) });
+
+  protected readonly tabs = computed<Tab[] | null>(() => {
+    if (!this.known() || (!this.asked.value() && !this.asked.problem())) return null;
+    const compliance = this.access.hasPrivilege('admin.compliance');
+    const all = compliance || this.access.hasPrivilege('metadata.read');
+    return TABS.filter(one => (one === 'requests' ? compliance || this.answers() || this.tab() === one : all));
+  });
+  protected readonly shown = computed<Tab | null>(() => { const tabs = this.tabs() ?? []; return tabs.find(one => one === this.tab()) ?? tabs.at(0) ?? null; });
+
+  constructor() {
+    this.access.ready().pipe(takeUntilDestroyed()).subscribe(() => this.known.set(true));
   }
 
-  /** Switches view and records it in the URL so it can be shared. */
-  setTab(view: CatalogView): void {
-    this.tab.set(view);
-    void this.router.navigate([], {
-      queryParams: { view: view === 'entities' ? null : view }, queryParamsHandling: 'merge',
-    });
-  }
-
-  closeDetail(): void {
-    this.selected.set(null);
-    this.detail.set(null);
-    void this.router.navigate([], { queryParams: { entity: null }, queryParamsHandling: 'merge' });
+  protected show(tab: Tab): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { tab: tab === 'catalog' ? null : tab }, queryParamsHandling: 'merge' });
   }
 }

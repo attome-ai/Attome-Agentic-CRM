@@ -18,7 +18,8 @@ use crate::state::EngineState;
 pub type CatalogFuture<'a> = Pin<Box<dyn Future<Output = Result<Value, AppError>> + Send + 'a>>;
 
 /// Implemented once, by `attome-api`. Every call is as `ctx`, with the same
-/// privilege (`metadata.read`) and visibility the catalogue routes apply.
+/// privilege (`metadata.read`, or the compliance area) and visibility the
+/// catalogue routes apply.
 pub trait CatalogTools: Send + Sync + 'static {
     /// The visible assets the words (and kind) select, at most `limit`.
     fn search<'a>(
@@ -38,8 +39,8 @@ pub trait CatalogTools: Send + Sync + 'static {
         asset: Uuid,
     ) -> CatalogFuture<'a>;
 
-    /// Proposes a description at `row_version`; it is a draft until a
-    /// builder approves it.
+    /// Proposes a description at `row_version`; it is a draft until an
+    /// administrator of the compliance area approves it.
     fn draft_description<'a>(
         &'a self,
         state: &'a EngineState,

@@ -31,19 +31,35 @@ function templates(dir, out = []) {
 }
 
 const LETTERS = /[A-Za-z؀-ۿ]{2,}/;
-const BLOCK = /@(?:if|else if|else|for|switch|case|default|defer|empty|placeholder|loading|error)\b[^{}]*\{/g;
+const BLOCK = /@(?:if|else if|else|for|switch|case|default|defer|empty|placeholder|loading|error)\b\s*/g;
+
+/** The template without its control flow: the `>` of `@if (total() > 25) {` ends no tag. */
+function withoutBlocks(html) {
+  let out = '';
+  let at = 0;
+  for (const match of html.matchAll(BLOCK)) {
+    if (match.index < at) continue;
+    out += `${html.slice(at, match.index)} `;
+    at = match.index + match[0].length;
+    if (html[at] !== '(') continue;
+    for (let open = 0; at < html.length; at++) {
+      if (html[at] === '(') open++;
+      else if (html[at] === ')' && --open === 0) { at++; break; }
+    }
+  }
+  return out + html.slice(at);
+}
 
 /** The literal, readable text in one template. */
 export function literals(html) {
   const found = [];
-  const text = html
+  const text = withoutBlocks(html
     .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(code|pre|kbd|style|script|svg)\b[\s\S]*?<\/\1>/gi, ' ');
+    .replace(/<(code|pre|kbd|style|script|svg)\b[\s\S]*?<\/\1>/gi, ' '));
   for (const match of text.matchAll(/>([^<>]+)</g)) {
     const chunk = match[1]
       .replace(/\{\{[\s\S]*?\}\}/g, ' ')
       .replace(/@let\s[^;]*;/g, ' ')
-      .replace(BLOCK, ' ')
       .replace(/[{}]/g, ' ')
       .replace(/&[a-z]+;|&#\d+;/gi, ' ')
       .trim();

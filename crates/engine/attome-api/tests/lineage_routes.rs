@@ -1,5 +1,5 @@
-//! L5-T4: the lineage graph routes walk down and up, compare two graph
-//! versions, and count the nodes a caller may not see.
+//! L5-T4: the lineage graph routes walk down and up, tell what changed
+//! between two moments, and count the nodes a caller may not see.
 //!
 //! Requires a live Postgres (`DATABASE_URL`) and Redis (`TEST_REDIS_HOST`/
 //! `TEST_REDIS_PORT`), as `attribute_retire.rs`.
@@ -310,12 +310,13 @@ fn downstream_upstream_compare_and_hidden_counts() {
         .execute(&db)
         .await
         .unwrap();
-        // An edge the metric had before a publish replaced it (valid 0..5).
+        // A link the metric had until a publish replaced it an hour ago.
         sqlx::query(
             "INSERT INTO lineage_edge_history \
                  (from_kind, from_ref, from_label, to_entity, to_attribute, edge_kind, \
-                  confidence, valid_from, valid_to) \
-             VALUES ('metric', $1, 'Routes revenue', $2, 'old_amount', 'reads', 'parsed', 0, 5)",
+                  confidence, written_at, replaced_at) \
+             VALUES ('metric', $1, 'Routes revenue', $2, 'old_amount', 'reads', 'parsed', \
+                     now() - interval '2 hours', now() - interval '1 hour')",
         )
         .bind(metric)
         .bind(&entity)
@@ -357,32 +358,48 @@ fn downstream_upstream_compare_and_hidden_counts() {
         assert!(found.contains(&format!("metric:{metric}")), "{up}");
         assert!(found.contains(&format!("entity:{entity}.amount")), "{up}");
 
-        // As of version 1 the metric also read the replaced attribute.
+        // An hour and a half ago the metric read the replaced attribute, and
+        // not yet the one it reads now.
+        let before = (chrono::Utc::now() - chrono::Duration::minutes(90))
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         let (_, then) = get_json(
             &app,
-            format!("/api/v1/lineage/metric/{metric}?direction=up&version=1"),
+            format!("/api/v1/lineage/metric/{metric}?direction=up&at={before}"),
             &admin_cookie,
         )
         .await;
+        let found = keys(&then);
         assert!(
-            keys(&then).contains(&format!("entity:{entity}.old_amount")),
+            found.contains(&format!("entity:{entity}.old_amount")),
+            "{then}"
+        );
+        assert!(
+            !found.contains(&format!("entity:{entity}.amount")),
             "{then}"
         );
         let (status, diff) = get_json(
             &app,
-            "/api/v1/lineage/compare?from=1&to=10".into(),
+            format!("/api/v1/lineage/compare?since={before}"),
             &admin_cookie,
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{diff}");
-        assert!(
-            diff["removed"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|e| e["to"] == format!("entity:{entity}.old_amount")),
-            "{diff}"
-        );
+        for (attribute, added) in [("old_amount", false), ("amount", true)] {
+            assert!(
+                diff["changes"].as_array().unwrap().iter().any(|c| {
+                    c["to"] == format!("entity:{entity}.{attribute}") && c["added"] == added
+                }),
+                "{attribute}: {diff}"
+            );
+        }
+        // negative: the later moment comes first.
+        let (status, _) = get_json(
+            &app,
+            format!("/api/v1/lineage/compare?since={before}&until=2020-01-01T00:00:00Z"),
+            &admin_cookie,
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 
         // A person who may read nothing here sees counts only.
         let plain = Uuid::now_v7();
@@ -414,6 +431,100 @@ fn downstream_upstream_compare_and_hidden_counts() {
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
+    })
+}
+
+/// A form keeps the ids of what it shows. The graph finds it by the names, says
+/// what it is called and which entity it is for, to whoever looks after the
+/// graph.
+// regression: "what uses this field" never named a form or a view, and an
+// administrator of the compliance area was shown no definition at all.
+#[test]
+fn a_form_is_found_by_the_field_it_shows() {
+    attome_testkit::run_shared(async {
+        let system = skip_if_no_db!(test_system().await);
+        let db = system.state().base.db.clone();
+        let app = full_app(system);
+        let (entity, field) = (Uuid::now_v7(), Uuid::now_v7());
+        let name = format!("lrf_{}", entity.simple());
+        sqlx::query(
+            "INSERT INTO entity_info (id, logicalname, name, is_active, owner_layer) \
+             VALUES ($1, $2, 'Lineage visit', true, 'project')",
+        )
+        .bind(entity)
+        .bind(&name)
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO attribute_info \
+                 (id, entity_ref, logicalname, name, type, is_active, owner_layer) \
+             VALUES ($1, $2, 'outcome', 'Outcome', 3, true, 'project')",
+        )
+        .bind(field)
+        .bind(entity)
+        .execute(&db)
+        .await
+        .unwrap();
+        let form = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO metadata_object (id, kind, name, owner_layer) \
+             VALUES ($1, 'form', $2, 'customer')",
+        )
+        .bind(form)
+        .bind(format!("Visit form {form}"))
+        .execute(&db)
+        .await
+        .unwrap();
+        for target in [format!("entity:{entity}"), format!("attribute:{field}")] {
+            sqlx::query(
+                "INSERT INTO metadata_reference (from_kind, from_ref, from_label, to_entity) \
+                 VALUES ('form', $1, 'Visit form', $2)",
+            )
+            .bind(form)
+            .bind(target)
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+
+        // Someone with the compliance area and nothing else.
+        let keeper = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO user_account (id, user_name, email, is_active) \
+             VALUES ($1, $2, $2 || '@test.invalid', true)",
+        )
+        .bind(keeper)
+        .bind(format!("lineage-keeper-{keeper}"))
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO user_account_mm_privilege (id, user_ref, privilege_ref, is_active) \
+             SELECT uuidv7(), $1, id, true FROM privilege WHERE key = 'admin.compliance'",
+        )
+        .bind(keeper)
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let (status, down) = get_json(
+            &app,
+            format!("/api/v1/lineage/entity/{name}.outcome?depth=1"),
+            &session_cookie(keeper),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{down}");
+        let nodes = down["nodes"].as_array().unwrap();
+        let found = nodes
+            .iter()
+            .find(|n| n["key"] == format!("form:{form}"))
+            .unwrap_or_else(|| panic!("the form is found: {down}"));
+        assert_eq!(found["label"], format!("Visit form {form}"), "{down}");
+        assert_eq!(found["part_of"]["ref"], name, "{down}");
+        assert_eq!(found["part_of"]["name"], "Lineage visit", "{down}");
+        assert_eq!(nodes[0]["label"], "Outcome", "the field is named: {down}");
+        assert_eq!(down["hidden"], 0, "{down}");
     })
 }
 
@@ -599,9 +710,28 @@ fn cycle_and_dangling_reference_listed_in_cleanup() {
             .unwrap();
         }
 
+        // A table without metadata of its own is still there.
+        sqlx::query(
+            "INSERT INTO metadata_reference (from_kind, from_ref, from_label, to_entity) \
+             VALUES ('query', $1, 'Reads a platform table', 'catalog_asset')",
+        )
+        .bind(reader)
+        .execute(&db)
+        .await
+        .unwrap();
+
         let (status, cleanup) =
             get_json(&app, "/api/v1/lineage/cleanup".into(), &admin_cookie).await;
         assert_eq!(status, StatusCode::OK, "{cleanup}");
+        // regression: everything that read a platform table was called broken.
+        assert!(
+            !cleanup["dangling"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e["to"] == "entity:catalog_asset"),
+            "{cleanup}"
+        );
         assert!(
             cleanup["dangling"].as_array().unwrap().iter().any(|e| {
                 e["from"] == format!("query:{reader}")

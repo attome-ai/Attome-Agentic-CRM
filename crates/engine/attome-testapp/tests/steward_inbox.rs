@@ -1,6 +1,6 @@
-//! L3-T3: the steward inbox lists the open duplicates and quality issues of
-//! the steward's domains, oldest first, and leaves out an entity whose
-//! records the steward may read only in part.
+//! L3-T3: the steward inbox lists the open duplicates, quality issues and
+//! requests for access of the steward's domains, the first due first, and
+//! leaves out an entity whose records the steward may read only in part.
 
 #![recursion_limit = "512"]
 #![allow(
@@ -220,6 +220,39 @@ fn inbox_lists_duplicate_and_issue_hides_unreadable() {
             )
             .await;
         assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY);
+
+        // A request for access to the data waits there too, until it is
+        // answered.
+        let request: Uuid = sqlx::query_scalar(
+            "WITH asset AS ( \
+                 INSERT INTO catalog_asset (kind, ref, parent_ref) \
+                 VALUES ('attribute', $1 || '.label', $1) RETURNING id) \
+             INSERT INTO catalog_access_request (asset_id, requester_id, reason) \
+             SELECT id, $2, 'Month end' FROM asset RETURNING id",
+        )
+        .bind(&readable)
+        .bind(app.admin.id)
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+        let (code, asked) = app
+            .request_as(
+                &steward.cookie,
+                Method::GET,
+                "/api/v1/governance/inbox?source=access_request",
+                None,
+            )
+            .await;
+        assert_eq!(code, StatusCode::OK, "{asked}");
+        assert_eq!(asked["total"], 1, "{asked}");
+        assert_eq!(asked["items"][0]["id"], json!(request));
+        assert_eq!(asked["items"][0]["field"], "label", "{asked}");
+        assert_eq!(asked["items"][0]["detail"], "Month end", "{asked}");
+        sqlx::query("UPDATE catalog_access_request SET status = 'refused' WHERE id = $1")
+            .bind(request)
+            .execute(app.db())
+            .await
+            .unwrap();
 
         // Someone who stewards nothing sees an empty inbox.
         let other = attome_testapp::seed_user(app.db(), "inbox-other").await;

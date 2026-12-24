@@ -1982,10 +1982,10 @@ async fn dispatch_platform_job(
         EngineJob::CatalogDashboardLineageSweep => {
             let stats =
                 attome_api::catalog_admin::run_dashboard_lineage_sweep(&attome_state).await?;
-            if stats.widgets_synced > 0 {
+            if stats.synced > 0 {
                 tracing::info!(
                     events_processed = stats.events_processed,
-                    widgets_synced = stats.widgets_synced,
+                    synced = stats.synced,
                     "catalog dashboard lineage sweep: run complete"
                 );
             }
@@ -6168,7 +6168,8 @@ pub fn register_job_types() {
                     .await
                     .map_err(|e| Box::new(e) as attome_jobs::registry::BoxError)?;
                 tracing::debug!(
-                    upserted = counts.upserted,
+                    indexed = counts.indexed,
+                    written = counts.written,
                     removed = counts.removed,
                     "catalog asset index rebuilt"
                 );

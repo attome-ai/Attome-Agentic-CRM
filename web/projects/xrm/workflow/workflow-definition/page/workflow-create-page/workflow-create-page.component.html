@@ -17,7 +17,7 @@
     </label>
     <label class="field"><span>{{ 'workflowForm.logicalName' | translate }}</span>
       <input #code type="text" dir="ltr" class="mono-input" required data-testid="workflow-code" autocomplete="off" spellcheck="false" [value]="logicalname()"
-             (input)="ownCode.set(code.value)" [attr.aria-invalid]="badCode() || null" placeholder="lead-approval">
+             (input)="ownCode.set(code.value)" [attr.aria-invalid]="badCode() || null">
       @if (badCode()) { <span class="field-error" role="alert">{{ 'recordTools.logicalNameShape' | translate }}</span> }
       @else { <span class="hint">{{ 'workflowForm.logicalNameHelp' | translate }}</span> }
     </label>

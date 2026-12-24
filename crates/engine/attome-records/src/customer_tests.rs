@@ -708,7 +708,7 @@ pub fn touches(definition: &TestDefinition) -> Impact {
 }
 
 /// T7-T2: what publishing one metadata object can affect, from the L5
-/// reference graph (`metadata_reference`, replaced on every save): the
+/// reference graph (every save writes the object's own links again): the
 /// entities the object reads, writes or triggers on, the entity itself when
 /// it is one, and the flow itself when it is a workflow.
 pub async fn publish_impact(
@@ -717,10 +717,13 @@ pub async fn publish_impact(
     id: Uuid,
     logicalname: Option<&str>,
 ) -> Result<Impact, AppError> {
-    let referenced: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT to_entity FROM metadata_reference \
-          WHERE from_kind = $1 AND from_ref = $2 AND position(':' in to_entity) = 0",
-    )
+    // A form or a view keeps the ids of what it shows: read by name.
+    let referenced: Vec<String> = sqlx::query_scalar(&format!(
+        "SELECT DISTINCT l.to_entity FROM {} l \
+          WHERE l.from_kind = $1 AND l.from_ref = $2 AND l.replaced_at IS NULL \
+            AND position(':' in l.to_entity) = 0",
+        attome_core::lineage::links::LINKS
+    ))
     .bind(kind)
     .bind(id)
     .fetch_all(db)

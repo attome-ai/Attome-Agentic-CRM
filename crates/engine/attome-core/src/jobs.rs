@@ -853,8 +853,8 @@ pub enum EngineJob {
     CatalogDashboardLineageSweep,
     /// M18 Data Catalog Phase 1 (D-466) — nightly per-entity usage snapshot
     /// (record count, last write, 30-day search impressions) into
-    /// `catalog_usage_rollup` (migration `0358`), read by
-    /// `GET /api/v1/catalog/entities/{name}`. Bare unit variant, same
+    /// `catalog_usage_rollup` (migration `0358`), read by the entity's page
+    /// in the catalogue, `GET /api/v1/catalog/assets/{id}`. Bare unit variant, same
     /// re-derive-current-state shape as `ApiUsageRollup`/
     /// `ContentPageStatsRollup` — the handler
     /// (`attome_server::catalog_admin::run_usage_rollup`) always recomputes

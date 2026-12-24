@@ -5,7 +5,10 @@
 //! A metadata-model target is written as `to_entity = '<kind>:<object id>'`
 //! with an empty `to_attribute` (migration 0012), so the table's unique
 //! `(from_kind, from_ref, to_entity, to_attribute)` index still holds one row
-//! per source and target and the existing name-based readers are untouched.
+//! per source and target.
+//!
+//! [`record_links`] is the table's one writer: the queries, flows, dashboards
+//! and metrics of the engines above come through it too (`attome_core::lineage`).
 //!
 //! A reference to an object that does not exist is *dangling*. It does not
 //! block saving a draft (the target may be created next); publishing refuses
@@ -37,43 +40,138 @@ pub fn target_key(target: &ObjectRef) -> String {
     format!("{}:{}", target.kind, target.id)
 }
 
+/// One link a definition makes: what it uses, and how.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    /// `entity`, or `metric` with the metric's id in `to_ref`.
+    pub to_kind: &'static str,
+    pub to_ref: Option<Uuid>,
+    /// An entity's name, or `<kind>:<id>` of a metadata object or another
+    /// definition.
+    pub to_entity: String,
+    /// One of the entity's attributes; empty for the whole.
+    pub to_attribute: String,
+    /// `reads`, `writes`, `derives` or `triggers`.
+    pub edge_kind: &'static str,
+    /// `parsed`, or `entity_only` when the definition could not be read.
+    pub confidence: &'static str,
+}
+
+/// The statement that takes away the links (`metadata_reference r`) that match
+/// `condition` and says how many there were. Each stays in
+/// `lineage_edge_history` with the time it was replaced, so the graph can still
+/// be read as it stood on an earlier day; one that was made in this very
+/// transaction never stood on any. `condition` is written in code, never input.
+pub fn retire_links_sql(condition: &str) -> String {
+    const COLUMNS: &str = "from_kind, from_ref, from_label, to_kind, to_ref, to_entity, \
+         to_attribute, edge_kind, confidence";
+    format!(
+        "WITH gone AS ( \
+             DELETE FROM metadata_reference r WHERE {condition} RETURNING {COLUMNS}, created_at \
+         ), kept AS ( \
+             INSERT INTO lineage_edge_history ({COLUMNS}, written_at, replaced_at) \
+             SELECT {COLUMNS}, created_at, now() FROM gone WHERE created_at < now() \
+         ) \
+         SELECT count(*) FROM gone"
+    )
+}
+
+/// Makes `links` what `(from_kind, from_ref)` uses, in the save's own
+/// transaction: every definition's links are written here.
+///
+/// A link that stays keeps the day it was made. One that is gone, or is used
+/// differently now, goes to the history ([`retire_links_sql`]). A link a
+/// person documented by hand is not the definition's to take away: it stays.
+pub async fn record_links(
+    tx: &mut Tx<'_>,
+    from_kind: &str,
+    from_ref: Uuid,
+    from_label: &str,
+    links: &[Link],
+) -> Result<(), AppError> {
+    // One row per target: the first one named.
+    let mut seen = std::collections::BTreeSet::new();
+    let links: Vec<&Link> = links
+        .iter()
+        .filter(|l| seen.insert((l.to_entity.as_str(), l.to_attribute.as_str())))
+        .collect();
+    let entities: Vec<String> = links.iter().map(|l| l.to_entity.clone()).collect();
+    let attributes: Vec<String> = links.iter().map(|l| l.to_attribute.clone()).collect();
+    let edge_kinds: Vec<String> = links.iter().map(|l| l.edge_kind.to_owned()).collect();
+    let confidences: Vec<String> = links.iter().map(|l| l.confidence.to_owned()).collect();
+    let to_kinds: Vec<String> = links.iter().map(|l| l.to_kind.to_owned()).collect();
+    let to_refs: Vec<Option<Uuid>> = links.iter().map(|l| l.to_ref).collect();
+    let _: i64 = sqlx::query_scalar(&retire_links_sql(
+        "r.from_kind = $1 AND r.from_ref = $2 AND r.confidence <> 'hand' \
+         AND NOT EXISTS ( \
+             SELECT 1 FROM unnest($3::text[], $4::text[], $5::text[], $6::text[]) \
+                      AS n(to_entity, to_attribute, edge_kind, confidence) \
+              WHERE n.to_entity = r.to_entity AND n.to_attribute = r.to_attribute \
+                AND n.edge_kind = r.edge_kind AND n.confidence = r.confidence)",
+    ))
+    .bind(from_kind)
+    .bind(from_ref)
+    .bind(&entities)
+    .bind(&attributes)
+    .bind(&edge_kinds)
+    .bind(&confidences)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    sqlx::query(
+        "INSERT INTO metadata_reference \
+             (from_kind, from_ref, from_label, to_entity, to_attribute, edge_kind, confidence, \
+              to_kind, to_ref) \
+         SELECT $1, $2, $3, n.to_entity, n.to_attribute, n.edge_kind, n.confidence, n.to_kind, \
+                n.to_ref \
+           FROM unnest($4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::uuid[]) \
+                AS n(to_entity, to_attribute, edge_kind, confidence, to_kind, to_ref) \
+         ON CONFLICT (from_kind, from_ref, to_entity, to_attribute) DO UPDATE \
+            SET from_label = EXCLUDED.from_label \
+          WHERE metadata_reference.from_label <> EXCLUDED.from_label",
+    )
+    .bind(from_kind)
+    .bind(from_ref)
+    .bind(from_label)
+    .bind(&entities)
+    .bind(&attributes)
+    .bind(&edge_kinds)
+    .bind(&confidences)
+    .bind(&to_kinds)
+    .bind(&to_refs)
+    .execute(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(())
+}
+
 /// Replaces `source`'s outgoing references with `refs`, in `tx`.
 pub async fn replace_references(
     tx: &mut Tx<'_>,
     source: &ObjectRef,
     refs: &[Reference],
 ) -> Result<(), AppError> {
-    sqlx::query("DELETE FROM metadata_reference WHERE from_kind = $1 AND from_ref = $2")
-        .bind(source.kind.as_str())
-        .bind(source.id.0)
-        .execute(&mut **tx)
-        .await
-        .map_err(AppError::internal)?;
-    let mut seen = std::collections::BTreeSet::new();
-    for reference in refs {
-        // One row per target: the strongest use wins (triggers > writes > reads).
-        if !seen.insert(target_key(&reference.target)) {
-            continue;
-        }
-        let mode = refs
-            .iter()
-            .filter(|r| r.target == reference.target)
-            .map(|r| r.mode)
-            .max()
-            .unwrap_or(reference.mode);
-        sqlx::query(
-            "INSERT INTO metadata_reference (from_kind, from_ref, to_entity, to_attribute, mode) \
-             VALUES ($1, $2, $3, '', $4)",
-        )
-        .bind(source.kind.as_str())
-        .bind(source.id.0)
-        .bind(target_key(&reference.target))
-        .bind(mode.as_str())
-        .execute(&mut **tx)
-        .await
-        .map_err(AppError::internal)?;
-    }
-    Ok(())
+    let links: Vec<Link> = refs
+        .iter()
+        .map(|reference| Link {
+            to_kind: "entity",
+            to_ref: None,
+            to_entity: target_key(&reference.target),
+            to_attribute: String::new(),
+            // A target named more than once: the strongest use counts
+            // (triggers > writes > reads).
+            edge_kind: refs
+                .iter()
+                .filter(|r| r.target == reference.target)
+                .map(|r| r.mode)
+                .max()
+                .unwrap_or(reference.mode)
+                .as_str(),
+            confidence: "parsed",
+        })
+        .collect();
+    // Its name is read where it is shown (`attome_core::lineage::links`).
+    record_links(tx, source.kind.as_str(), source.id.0, "", &links).await
 }
 
 /// The targets of `refs` that do not exist. A target of an adapter kind is
@@ -149,7 +247,8 @@ pub struct ReferenceRow {
     pub created_at: DateTime<Utc>,
 }
 
-const ROW_COLUMNS: &str = "from_kind, from_ref, to_entity, to_attribute, mode, created_at";
+const ROW_COLUMNS: &str =
+    "from_kind, from_ref, to_entity, to_attribute, edge_kind AS mode, created_at";
 const ROW_ORDER: &str = "ORDER BY from_kind, from_ref, to_entity, to_attribute";
 
 /// The references pointing at `target`.

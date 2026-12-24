@@ -17,7 +17,9 @@ import { StepUpLocalFactor, StepUpProvider, StepUpService } from './step-up.serv
  * renders `stepUp.operation.default`. Exported so catalog-coverage.spec.ts
  * requires a catalog entry per value (NGB-3.5).
  */
-export const KNOWN_OPERATIONS = ['identity_link', 'api_key_create'] as const;
+export const KNOWN_OPERATIONS = [
+  'identity_link', 'api_key_create', 'role_change', 'approval_decision', 'impersonation', 'passkey_manage', 'admin_mfa_reset', 'platform_upgrade',
+] as const;
 
 /**
  * Renders `StepUpService.prompt` (D-510 rule 9). Mount exactly once, next to

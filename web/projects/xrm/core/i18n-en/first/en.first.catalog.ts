@@ -522,6 +522,7 @@ export const xrmEnFirst = {
     older: 'Show older notes',
     empty: 'No notes yet',
     emptyText: 'Write what others should know about this record: a call, a decision, a question. Type @ to name somebody.',
+    saveKeys: 'Ctrl + Enter saves it too',
   },
   fieldInput: {
     required: 'Required', isRequired: '{field} is required.', choose: 'Choose…', selectNamed: 'Choose {field}…',

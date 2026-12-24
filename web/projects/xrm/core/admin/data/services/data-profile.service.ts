@@ -1,5 +1,5 @@
 import { inject, Injectable } from '@angular/core';
-import { Observable, map } from 'rxjs';
+import { Observable, last, map, switchMap, take, takeWhile, timer } from 'rxjs';
 import { ApiComponents, SdkService, Page } from '@attome/base';
 
 /**
@@ -65,6 +65,11 @@ export function fillRates(row: DataProfileRow | null): Map<string, number> {
 /** The newest completed profiles looked at for one entity. */
 const LATEST_WINDOW = 10;
 
+const PROFILES = '/api/v1/admin/data/profile';
+/** Milliseconds between two looks at a profile that is being worked out, and how often to look. */
+const EVERY = 2000;
+const LOOKS = 90;
+
 @Injectable({ providedIn: 'root' })
 export class DataProfileService {
   private readonly sdk = inject(SdkService);
@@ -72,7 +77,17 @@ export class DataProfileService {
   list(entity: string | undefined, page = 1, pageSize = 50): Observable<Page<DataProfileRow>> {
     const params: Record<string, string> = { page: String(page), page_size: String(pageSize) };
     if (entity) params['entity'] = entity;
-    return this.sdk.get<Page<DataProfileRow>>('/api/v1/admin/data/profile', { query: params });
+    return this.sdk.get<Page<DataProfileRow>>(PROFILES, { query: params });
+  }
+
+  /** Works out a new profile of an entity's records. Says whether that is done; it goes on by itself when nobody waits any longer. */
+  measure(entity: string): Observable<boolean> {
+    return this.sdk.post<{ id: string }>(PROFILES, { body: { entity } }).pipe(
+      switchMap(({ id }) => timer(EVERY, EVERY).pipe(take(LOOKS), switchMap(() => this.sdk.get<DataProfileRow>(`${PROFILES}/${id}`)))),
+      takeWhile(({ status }) => status === 'pending' || status === 'running', true),
+      last(),
+      map(({ status }) => status === 'completed'),
+    );
   }
 
   /** The entity's newest completed profile of its own records (not of a

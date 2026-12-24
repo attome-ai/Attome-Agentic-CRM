@@ -33,7 +33,6 @@
                 }
               </span>
             </ng-template>
-            <ng-template [baseCell]="fields()" column="filled" let-field><xrm-fill-rate-badge [rate]="fillRates().get(field.logicalname)" /></ng-template>
             <ng-template [baseCell]="fields()" column="owner_layer" let-field><xrm-owner-layer-badge [layer]="field.owner_layer" /></ng-template>
             <ng-template [baseRowActions]="fields()" let-field>
               <base-menu [label]="'fieldChange.editor.actions' | translate: { field: fieldName(field) }" icon="las la-ellipsis-h" iconOnly buttonClass="icon-btn">

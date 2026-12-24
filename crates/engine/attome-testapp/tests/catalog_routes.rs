@@ -1,7 +1,8 @@
 //! L4-T4: the asset catalogue routes end to end: search with facets, the
 //! asset page, a drafted then approved description (each with If-Match),
-//! and an access request decided by the owner with a role grant. L4-T5: the
-//! personal data map. L4-T8: a non-owner never decides a request.
+//! and an access request decided by the owner with a role grant, which the
+//! people who look after the data and the person who asked are told of. L4-T5:
+//! the personal data map. L4-T8: a non-owner never decides a request.
 
 #![recursion_limit = "512"]
 #![allow(
@@ -54,6 +55,7 @@ fn search_page_describe_and_request_access() {
             "{page}"
         );
         assert_eq!(page["facets"]["label"][0]["value"], "finance", "{page}");
+        assert_eq!(page["items"][0]["node"], json!(format!("view:{token}")));
         let (_, narrowed) = app
             .request(
                 Method::GET,
@@ -62,6 +64,8 @@ fn search_page_describe_and_request_access() {
             )
             .await;
         assert_eq!(narrowed["total"], 0, "{narrowed}");
+        // regression: a choice took every other one out of its own list.
+        assert_eq!(narrowed["facets"]["kind"][0]["value"], "view", "{narrowed}");
 
         // The asset page: facts this kind has none of are null.
         let (status, view) = app
@@ -73,11 +77,12 @@ fn search_page_describe_and_request_access() {
             .await;
         assert_eq!(status, StatusCode::OK, "{view}");
         assert_eq!(view["asset"]["id"], json!(asset));
-        assert_eq!(view["label"], "finance");
+        assert_eq!(view["asset"]["label"], "finance");
+        assert_eq!(view["fields"], Value::Null);
         assert_eq!(view["terms"], Value::Null);
         assert_eq!(view["certification"], Value::Null);
 
-        // A description is drafted with If-Match, then approved by a builder.
+        // A description is drafted with If-Match, then approved.
         let description = format!("/api/v1/catalog/assets/{asset}/description");
         let (status, body) = app
             .request(
@@ -113,7 +118,7 @@ fn search_page_describe_and_request_access() {
         let (status, _) = app
             .request_as(&outsider.cookie, Method::POST, &approve, None)
             .await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "only a builder approves");
+        assert_eq!(status, StatusCode::FORBIDDEN, "not everyone approves");
         let (status, approved) = app
             .request_with(Method::POST, &approve, &[("if-match", "\"1\"")], None)
             .await;
@@ -191,6 +196,8 @@ fn search_page_describe_and_request_access() {
 }
 
 // feature: L4
+// regression: a field classified as personal, but without a confirmed label,
+// was missing from the map.
 #[test]
 fn personal_data_map_lists_labelled_attribute_and_reader() {
     attome_testkit::run_shared(async {
@@ -207,7 +214,7 @@ fn personal_data_map_lists_labelled_attribute_and_reader() {
             .await;
         assert_eq!(status, StatusCode::CREATED, "{created}");
         let entity_id = Uuid::parse_str(created["id"].as_str().unwrap()).unwrap();
-        for field in ["phone", "notes"] {
+        for field in ["phone", "mobile", "notes"] {
             let (status, body) = app
                 .request(
                     Method::POST,
@@ -220,6 +227,14 @@ fn personal_data_map_lists_labelled_attribute_and_reader() {
         sqlx::query(
             "UPDATE attribute_info SET sensitivity = 'personal', sensitivity_confirmed = true \
               WHERE entity_ref = $1 AND logicalname = 'phone'",
+        )
+        .bind(entity_id)
+        .execute(app.db())
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE attribute_info SET data_classification = 'personal' \
+              WHERE entity_ref = $1 AND logicalname = 'mobile'",
         )
         .bind(entity_id)
         .execute(app.db())
@@ -238,8 +253,8 @@ fn personal_data_map_lists_labelled_attribute_and_reader() {
         .await
         .unwrap();
 
-        // Walk the map until the entity shows up (other tests label too).
-        let mut found = None;
+        // Walk the whole map: other tests label too.
+        let mut found: Vec<Value> = Vec::new();
         for page in 1..=50 {
             let (status, body) = app
                 .request(
@@ -250,29 +265,27 @@ fn personal_data_map_lists_labelled_attribute_and_reader() {
                 .await;
             assert_eq!(status, StatusCode::OK, "{body}");
             let items = body["items"].as_array().unwrap().clone();
-            if let Some(item) = items.iter().find(|i| i["entity"] == json!(name)) {
-                found = Some(item.clone());
-                break;
-            }
+            found.extend(items.iter().filter(|i| i["entity"] == json!(name)).cloned());
             if items.len() < 100 {
                 break;
             }
         }
-        let item = found.expect("the labelled attribute is on the map");
-        assert_eq!(
-            item["attribute"], "phone",
-            "only the labelled attribute: {item}"
-        );
-        assert_eq!(item["sensitivity"], "personal");
-        let readers = item["readers"].as_array().unwrap();
+        found.sort_by_key(|i| i["attribute"].to_string());
+        let attributes: Vec<&Value> = found.iter().map(|i| &i["attribute"]).collect();
+        assert_eq!(attributes, ["mobile", "phone"], "only the personal ones");
+        assert_eq!(found[0]["label"], "personal");
+        let item = &found[1];
+        assert_eq!(item["label"], "personal");
+        assert_eq!(item["entity_name"], json!(name));
+        let used_by = item["used_by"].as_array().unwrap();
         assert!(
-            readers.iter().any(|r| r["ref"] == json!(report)
+            used_by.iter().any(|r| r["id"] == json!(report)
                 && r["label"] == "Monthly contact report"
                 && r["whole_entity"] == false),
             "{item}"
         );
         assert!(
-            readers
+            used_by
                 .iter()
                 .any(|r| r["kind"] == "workflow" && r["whole_entity"] == true),
             "{item}"
@@ -283,6 +296,234 @@ fn personal_data_map_lists_labelled_attribute_and_reader() {
         assert!(attome_api::catalog_admin::is_unused(None, 0, 0, now));
         assert!(!attome_api::catalog_admin::is_unused(Some(now), 0, 0, now));
         assert!(!attome_api::catalog_admin::is_unused(None, 0, 2, now));
+    });
+}
+
+/// What `user` was told: the pages of their notices with the subjects.
+async fn notices(app: &TestApp, user: Uuid) -> Vec<(Option<String>, Option<String>)> {
+    sqlx::query_as(
+        "SELECT route, subject FROM notification_dispatch WHERE recipient_user_ref = $1 \
+          ORDER BY created_at, id",
+    )
+    .bind(user)
+    .fetch_all(app.db())
+    .await
+    .unwrap()
+}
+
+/// A request for access reaches the steward of the data: as a notice, in the
+/// list of requests and in their inbox. The person who asked hears the answer.
+// feature: L4
+// regression: a request was stored, and nobody was ever told or could list it.
+// negative: GET /api/v1/catalog/access-requests
+#[test]
+fn a_request_for_access_reaches_the_steward_and_the_answer_the_person() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        let name = format!("car_{}", &Uuid::now_v7().simple().to_string()[..12]);
+        let (status, created) = app
+            .request(
+                Method::POST,
+                "/api/v1/admin/entities",
+                Some(json!({ "logicalname": name, "name": name })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let steward = seed_user(app.db(), "catalog-asked-steward").await;
+        let person = seed_user(app.db(), "catalog-asking").await;
+        let domain: Uuid = sqlx::query_scalar(
+            "INSERT INTO data_domain (name, owner_layer) VALUES ($1, 'customer') RETURNING id",
+        )
+        .bind(format!("Domain of {name}"))
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO governance_role (domain_ref, user_id, role) VALUES ($1, $2, 'steward')",
+        )
+        .bind(domain)
+        .bind(steward.id)
+        .execute(app.db())
+        .await
+        .unwrap();
+        sqlx::query("UPDATE entity_info SET domain_ref = $1 WHERE logicalname = $2")
+            .bind(domain)
+            .bind(&name)
+            .execute(app.db())
+            .await
+            .unwrap();
+        // The steward reads the type; whoever reads it holds this privilege.
+        let reads = format!("{name}.read");
+        sqlx::query(
+            "INSERT INTO privilege (key, name, owner_layer) VALUES ($1, $1, 'customer') \
+             ON CONFLICT (key) DO NOTHING",
+        )
+        .bind(&reads)
+        .execute(app.db())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO user_account_mm_privilege (user_ref, privilege_ref) \
+             SELECT $1, id FROM privilege WHERE key = $2",
+        )
+        .bind(steward.id)
+        .bind(&reads)
+        .execute(app.db())
+        .await
+        .unwrap();
+        let index = async |kind: &str, reference: String| -> Uuid {
+            sqlx::query_scalar(
+                "INSERT INTO catalog_asset (kind, ref, parent_ref, name_en) \
+                 VALUES ($1, $2, $3, 'IBAN list') RETURNING id",
+            )
+            .bind(kind)
+            .bind(reference)
+            .bind(&name)
+            .fetch_one(app.db())
+            .await
+            .unwrap()
+        };
+        let asset = index("view", Uuid::now_v7().to_string()).await;
+        let hidden = index("attribute", format!("{name}.iban")).await;
+        // The person may read the catalogue, and nothing else.
+        sqlx::query(
+            "INSERT INTO user_account_mm_privilege (user_ref, privilege_ref) \
+             SELECT $1, id FROM privilege WHERE key = 'metadata.read'",
+        )
+        .bind(person.id)
+        .execute(app.db())
+        .await
+        .unwrap();
+
+        // negative: what the catalogue does not show them is not there for them.
+        let (status, _) = app
+            .request_as(
+                &person.cookie,
+                Method::POST,
+                &format!("/api/v1/catalog/assets/{hidden}/access-requests"),
+                Some(json!({ "reason": "Refund by bank transfer" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(notices(&app, steward.id).await.is_empty());
+
+        let (status, request) = app
+            .request_as(
+                &person.cookie,
+                Method::POST,
+                &format!("/api/v1/catalog/assets/{asset}/access-requests"),
+                Some(json!({ "reason": "Refund by bank transfer" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{request}");
+        let told = notices(&app, steward.id).await;
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(
+            told[0].0.as_deref(),
+            Some("/xrm/admin/data/catalog?tab=requests")
+        );
+        assert!(told[0].1.as_deref().unwrap().contains("IBAN"), "{told:?}");
+
+        let list = "/api/v1/catalog/access-requests?status=pending&page_size=200";
+        let waiting = async |cookie: &str| -> Vec<Value> {
+            let (status, page) = app.request_as(cookie, Method::GET, list, None).await;
+            assert_eq!(status, StatusCode::OK, "{page}");
+            page["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|item| item["id"] == request["id"])
+                .cloned()
+                .collect()
+        };
+        let theirs = waiting(&steward.cookie).await;
+        assert_eq!(theirs.len(), 1);
+        assert_eq!(theirs[0]["asset"]["id"], json!(asset));
+        assert_eq!(theirs[0]["reason"], "Refund by bank transfer");
+        assert_eq!(waiting(&app.admin.cookie).await.len(), 1);
+        assert_eq!(waiting(&person.cookie).await.len(), 0, "only who decides");
+        let (status, _) = app
+            .request(
+                Method::GET,
+                "/api/v1/catalog/access-requests?status=lost",
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        // Of the roles that let someone read the type, a steward is offered
+        // those that carry nothing they do not hold themselves.
+        let mut made = Vec::new();
+        for (what, carries) in [
+            ("reads", vec![reads.as_str()]),
+            ("reads-more", vec![reads.as_str(), "metadata.read"]),
+            ("everything", vec![reads.as_str(), "system.admin"]),
+            ("other", vec!["metadata.read"]),
+        ] {
+            let role: Uuid = sqlx::query_scalar(
+                "INSERT INTO role (name, owner_layer) VALUES ($1, 'customer') RETURNING id",
+            )
+            .bind(format!("{what} {name}"))
+            .fetch_one(app.db())
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO role_mm_privilege (role_ref, privilege_ref, owner_layer) \
+                 SELECT $1, id, 'customer' FROM privilege WHERE key = ANY($2)",
+            )
+            .bind(role)
+            .bind(&carries)
+            .execute(app.db())
+            .await
+            .unwrap();
+            made.push(json!(role));
+        }
+        let roles = format!(
+            "/api/v1/catalog/access-requests/{}/roles",
+            request["id"].as_str().unwrap()
+        );
+        let offered = async |cookie: &str| -> Vec<Value> {
+            let (status, page) = app.request_as(cookie, Method::GET, &roles, None).await;
+            assert_eq!(status, StatusCode::OK, "{page}");
+            page["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|role| role["id"].clone())
+                .filter(|role| made.contains(role))
+                .collect()
+        };
+        assert_eq!(offered(&steward.cookie).await, made[..1]);
+        // The smallest role first; never full administration, nor one that
+        // does not give the access.
+        assert_eq!(offered(&app.admin.cookie).await, made[..2]);
+        // negative: GET /api/v1/catalog/access-requests/{id}/roles
+        let (status, _) = app
+            .request_as(&person.cookie, Method::GET, &roles, None)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        let (status, refused) = app
+            .request_as(
+                &steward.cookie,
+                Method::POST,
+                &format!(
+                    "/api/v1/catalog/access-requests/{}/decide",
+                    request["id"].as_str().unwrap()
+                ),
+                Some(json!({ "grant": false })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{refused}");
+        assert_eq!(waiting(&steward.cookie).await.len(), 0);
+        let heard = notices(&app, person.id).await;
+        assert_eq!(heard.len(), 1, "{heard:?}");
+        assert_eq!(
+            heard[0].0,
+            Some(format!("/xrm/admin/data/catalog?id={asset}"))
+        );
     });
 }
 

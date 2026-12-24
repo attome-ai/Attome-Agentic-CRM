@@ -23,6 +23,8 @@ enum Need<'a> {
     Area(AdminArea),
     /// One privilege by its key.
     Key(&'a str),
+    /// A privilege by its key, or the administration area that looks after it.
+    KeyOr(&'a str, AdminArea),
     /// `system.admin`: an administration page with no area of its own.
     Admin,
 }
@@ -31,7 +33,7 @@ use AdminArea::{
     Ai, Audit, Automation, Communication, Compliance, DataModel, Deployment, Integrations, Roles,
     Security, Users,
 };
-use Need::{Admin, Area, Everyone, Has, Key, Read};
+use Need::{Admin, Area, Everyone, Has, Key, KeyOr, Read};
 
 /// Every page of the app by its address after `/xrm/`; the longest match
 /// wins. A record list is not here: its address names the record type. An
@@ -97,7 +99,7 @@ const PAGES: &[(&str, Need<'static>)] = &[
     ("admin/customer-tests", Area(Deployment)),
     ("admin/data-model", Area(DataModel)),
     ("admin/data-protection", Area(Compliance)),
-    ("admin/data/catalog", Area(Compliance)),
+    ("admin/data/catalog", KeyOr("metadata.read", Compliance)),
     ("admin/data/quality", Area(DataModel)),
     ("admin/dependencies", Area(Deployment)),
     ("admin/derived-entities", Area(DataModel)),
@@ -238,6 +240,7 @@ pub(crate) fn offered(
         }
         Area(area) => area.held_by(ctx),
         Key(key) => ctx.is_admin || ctx.privileges.contains(key),
+        KeyOr(key, area) => ctx.privileges.contains(key) || area.held_by(ctx),
         Admin => ctx.is_admin,
     }
 }
@@ -304,6 +307,21 @@ mod tests {
         assert!(!offered("/xrm/entity/contact/list"));
         assert!(!offered("/xrm/admin/security/oidc-providers"));
         assert!(!offered("/xrm/admin/not-listed"));
+    }
+
+    // regression: whoever may read the catalogue did not find it, and a
+    // compliance administrator was refused on the page the menu offered.
+    #[test]
+    fn the_catalogue_is_offered_to_its_readers_and_its_keepers() {
+        for key in ["metadata.read", "admin.compliance"] {
+            let ctx = person(&[key]);
+            assert!(
+                offered(&ctx, everywhere, "/xrm/admin/data/catalog", true),
+                "{key}"
+            );
+        }
+        let ctx = person(&["admin.data_model"]);
+        assert!(!offered(&ctx, everywhere, "/xrm/admin/data/catalog", true));
     }
 
     // regression: pages of a pack that is not installed stood in the menu and

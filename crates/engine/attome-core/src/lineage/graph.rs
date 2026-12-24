@@ -1,38 +1,41 @@
 //! L5-T4: reading the lineage graph.
 //!
 //! Nodes are definitions (`<kind>:<id>`: a flow, stored query, metric,
-//! dashboard, model object) and data (`entity:<entity>` or
-//! `entity:<entity>.<attribute>`). An edge runs from a definition to what
-//! it uses (`metadata_reference`).
+//! dashboard, form, view, any model object) and data (`entity:<entity>` or
+//! `entity:<entity>.<attribute>`). An edge runs from a definition to what it
+//! uses ([`links::LINKS`]).
 //!
-//! - **Downstream** of a node is what depends on it: the definitions with
-//!   an edge to it (for an attribute, also the entity-only edges to its
-//!   entity), then what depends on those.
-//! - **Upstream** of a definition is what it uses: its edges' targets,
-//!   then theirs when a target is itself a definition (a metric). Upstream
-//!   of data is the definitions that write or derive it.
+//! - **Downstream** of a node is what depends on it: the definitions that use
+//!   it (for an attribute, also the ones that use its entity without saying
+//!   which attributes; for an entity, also the ones that use an attribute of
+//!   it), then what depends on those.
+//! - **Upstream** of a definition is what it uses, then what that uses when it
+//!   is itself a definition (a view's query, a metric). Upstream of data is the
+//!   definitions that write or derive it.
 //!
-//! [`walk`] goes breadth first, at most [`MAX_DEPTH`] hops and
-//! [`MAX_NODES`] nodes, optionally only through definition kinds in
-//! `kinds`, and optionally **as of** a graph version: an edge counts at
-//! version `v` when it was written at or before `v` and not replaced by
-//! then. [`write_edges`](super::write_edges) keeps a replaced edge in
-//! `lineage_edge_history` (migration 0224) with the versions it was valid
-//! between; edges written by older writers carry version 0 and count at
-//! every version. [`compare`] lists the edges added and removed between two
-//! versions, and [`cleanup`] the edges to deleted data, the cycles among
-//! definitions, and the attributes nothing uses.
+//! [`walk`] goes level by level, at most [`MAX_DEPTH`] levels and
+//! [`MAX_NODES`] nodes, optionally only through definition kinds in `kinds`,
+//! and optionally **as of** a moment: a link counts from the time it was made
+//! until the time it was replaced ([`write_edges`](super::write_edges) keeps
+//! replaced ones in `lineage_edge_history`). Both ends of every edge it
+//! answers are among its nodes. [`compare`] lists what changed between two
+//! moments, and [`cleanup`] the links to things that are gone, the cycles
+//! among definitions, and the attributes nothing uses.
 //!
-//! A node reading a personal attribute is flagged `reads_personal`. Nodes
-//! the caller may not see are left out and counted in `hidden`.
+//! A node about people is flagged `personal`. Nodes the caller may not see are
+//! left out and counted in `hidden`.
 
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use attome_types::AppError;
+
+use super::links::{self, HELD, LINKS, Part};
+use crate::{ReaderNames, Sensitivity};
 
 /// The deepest walk.
 pub const MAX_DEPTH: u8 = 10;
@@ -41,20 +44,8 @@ pub const MAX_NODES: usize = 2000;
 /// The most items one compare or cleanup list returns.
 pub const MAX_ITEMS: usize = 2000;
 
-/// The most definition links one lineage read takes: five per item.
+/// The most links one lineage read takes: five per item.
 const MAX_LINK_ROWS: usize = MAX_ITEMS * 5;
-
-/// The edges valid at `$1` (NULL: the current graph), one row each.
-const EDGES_AT: &str = "( \
-    SELECT from_kind, from_ref, from_label, to_kind, to_ref, to_entity, to_attribute, \
-           edge_kind, confidence \
-      FROM metadata_reference WHERE $1::bigint IS NULL OR graph_version <= $1 \
-    UNION ALL \
-    SELECT from_kind, from_ref, from_label, to_kind, to_ref, to_entity, to_attribute, \
-           edge_kind, confidence \
-      FROM lineage_edge_history \
-     WHERE $1::bigint IS NOT NULL AND valid_from <= $1 AND valid_to > $1 \
-)";
 
 /// Which way to walk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,6 +56,7 @@ pub enum Direction {
 
 /// A node of the graph.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, utoipa::ToSchema)]
+#[schema(as = LineageNodeRef)]
 pub enum NodeRef {
     /// An entity, or one of its attributes.
     Data {
@@ -136,13 +128,46 @@ impl NodeRef {
 
 /// A node as a walk reports it.
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[schema(as = LineageNode)]
 pub struct Node {
     pub key: String,
     pub node: NodeRef,
+    /// What it is called; empty when it is gone.
     pub label: String,
+    /// The entity an attribute, a view or a form belongs to, the dashboard a
+    /// widget is on.
+    pub part_of: Option<Part>,
+    /// How many links away from the start it is.
     pub depth: u8,
-    /// A definition that uses a personal attribute.
-    pub reads_personal: bool,
+    /// An attribute that holds data about people, or a definition that uses
+    /// one.
+    pub personal: bool,
+}
+
+impl Node {
+    /// Named in the reader's language.
+    pub fn read_by(&mut self, names: &ReaderNames<'_>) {
+        links::read_by(&self.node, &mut self.label, &mut self.part_of, names);
+    }
+}
+
+/// What one end of an edge is called.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[schema(as = LineageNodeName)]
+pub struct NodeName {
+    pub key: String,
+    #[serde(skip)]
+    pub node: NodeRef,
+    /// Empty when it is gone.
+    pub label: String,
+    pub part_of: Option<Part>,
+}
+
+impl NodeName {
+    /// Named in the reader's language.
+    pub fn read_by(&mut self, names: &ReaderNames<'_>) {
+        links::read_by(&self.node, &mut self.label, &mut self.part_of, names);
+    }
 }
 
 /// An edge as a walk reports it: `from` uses `to`.
@@ -157,108 +182,202 @@ pub struct GraphEdge {
 
 /// A walk's result.
 #[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
+#[schema(as = LineageGraph)]
 pub struct Graph {
     pub nodes: Vec<Node>,
     pub edges: Vec<GraphEdge>,
     /// Nodes the caller may not see, counted only.
     pub hidden: usize,
-    /// The walk stopped at [`MAX_NODES`].
+    /// There is more than was read.
     pub truncated: bool,
 }
 
-type EdgeRow = (
-    String,
-    Uuid,
-    String,
-    String,
-    Option<Uuid>,
-    String,
-    String,
-    String,
-    String,
-);
-
-/// The edges into a data node: its entity, or one of its fields.
-const DATA_EDGES: &str = "e.to_kind = 'entity' AND e.to_entity = $2 \
-     AND ($3::text IS NULL OR e.to_attribute = $3 OR e.to_attribute = '')";
-
-/// The edges into a definition node, by kind and id.
-const DEFINITION_EDGES: &str =
-    "(e.to_kind = $2 AND e.to_ref = $4) OR e.to_entity = $2 || ':' || $4::text";
-
-async fn edges_into(
-    conn: &mut PgConnection,
-    node: &NodeRef,
-    version: Option<i64>,
-) -> Result<Vec<EdgeRow>, AppError> {
-    let sql = match node {
-        NodeRef::Data { .. } => format!(
-            "SELECT from_kind, from_ref, from_label, to_kind, to_ref, to_entity, to_attribute, \
-                    edge_kind, confidence FROM {EDGES_AT} e WHERE {DATA_EDGES} LIMIT {MAX_NODES}"
-        ),
-        NodeRef::Definition { .. } => format!(
-            "SELECT from_kind, from_ref, from_label, to_kind, to_ref, to_entity, to_attribute, \
-                    edge_kind, confidence FROM {EDGES_AT} e WHERE {DEFINITION_EDGES} \
-              LIMIT {MAX_NODES}"
-        ),
-    };
-    let (a, b, c) = match node {
-        NodeRef::Data { entity, attribute } => (entity.clone(), attribute.clone(), None),
-        NodeRef::Definition { kind, id } => (kind.clone(), None, Some(*id)),
-    };
-    sqlx::query_as(&sql)
-        .bind(version)
-        .bind(a)
-        .bind(b)
-        .bind(c)
-        .fetch_all(conn)
-        .await
-        .map_err(AppError::internal)
+/// A link as the readers here take it ([`LINK_COLUMNS`]).
+#[derive(sqlx::FromRow)]
+struct LinkRow {
+    from_kind: String,
+    from_ref: Uuid,
+    from_label: String,
+    to_kind: String,
+    to_ref: Option<Uuid>,
+    to_entity: String,
+    to_attribute: String,
+    edge_kind: String,
+    confidence: String,
 }
 
-async fn edges_from(
-    conn: &mut PgConnection,
-    node: &NodeRef,
-    version: Option<i64>,
-) -> Result<Vec<EdgeRow>, AppError> {
-    let (sql, a, b, c): (String, String, Option<String>, Option<Uuid>) = match node {
-        NodeRef::Definition { kind, id } => (
-            format!(
-                "SELECT from_kind, from_ref, from_label, to_kind, to_ref, to_entity, \
-                        to_attribute, edge_kind, confidence FROM {EDGES_AT} e \
-                  WHERE e.from_kind = $2 AND e.from_ref = $4 LIMIT {MAX_NODES}"
-            ),
-            kind.clone(),
-            None,
-            Some(*id),
-        ),
-        // What writes or derives the data.
-        NodeRef::Data { entity, attribute } => (
-            format!(
-                "SELECT from_kind, from_ref, from_label, to_kind, to_ref, to_entity, \
-                        to_attribute, edge_kind, confidence FROM {EDGES_AT} e \
-                  WHERE e.to_kind = 'entity' AND e.to_entity = $2 \
-                    AND ($3::text IS NULL OR e.to_attribute = $3) \
-                    AND e.edge_kind IN ('writes', 'derives') AND $4::uuid IS NULL \
-                  LIMIT {MAX_NODES}"
-            ),
-            entity.clone(),
-            attribute.clone(),
-            None,
-        ),
-    };
-    sqlx::query_as(&sql)
-        .bind(version)
-        .bind(a)
-        .bind(b)
-        .bind(c)
-        .fetch_all(conn)
-        .await
-        .map_err(AppError::internal)
+const LINK_COLUMNS: &str = "l.from_kind, l.from_ref, l.from_label, l.to_kind, l.to_ref, \
+     l.to_entity, l.to_attribute, l.edge_kind, l.confidence";
+
+impl LinkRow {
+    /// The definition that uses [`Self::target`].
+    fn source(&self) -> NodeRef {
+        NodeRef::Definition {
+            kind: self.from_kind.clone(),
+            id: self.from_ref,
+        }
+    }
+
+    fn target(&self) -> NodeRef {
+        NodeRef::target(
+            &self.to_kind,
+            self.to_ref,
+            &self.to_entity,
+            &self.to_attribute,
+        )
+    }
+
+    fn edge(&self) -> GraphEdge {
+        GraphEdge {
+            from: self.source().key(),
+            to: self.target().key(),
+            edge_kind: self.edge_kind.clone(),
+            confidence: self.confidence.clone(),
+        }
+    }
 }
 
-/// Walks the graph from `start`. `visible` says whether the caller may see
-/// a node; a hidden node is counted and not walked through.
+/// `nodes` as the statements below bind them: the definitions' keys, and the
+/// entities and attributes (empty for the entity itself).
+fn bound(nodes: &[NodeRef]) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let (mut keys, mut entities, mut attributes) = (Vec::new(), Vec::new(), Vec::new());
+    for node in nodes {
+        match node {
+            NodeRef::Definition { .. } => keys.push(node.key()),
+            NodeRef::Data { entity, attribute } => {
+                entities.push(entity.clone());
+                attributes.push(attribute.clone().unwrap_or_default());
+            }
+        }
+    }
+    (keys, entities, attributes)
+}
+
+/// Whether a link points into one of the data nodes `$3`, `$4`: at the
+/// attribute itself, at any attribute of an entity, or at an attribute's entity
+/// without naming the attributes.
+const INTO_DATA: &str = "l.to_kind = 'entity' AND EXISTS ( \
+     SELECT 1 FROM unnest($3::text[], $4::text[]) AS n(entity, attribute) \
+      WHERE n.entity = l.to_entity \
+        AND (n.attribute = '' OR n.attribute = l.to_attribute \
+             OR (l.to_attribute = '' AND NOT l.by_id)))";
+
+async fn read_links(
+    conn: &mut PgConnection,
+    condition: &str,
+    nodes: &[NodeRef],
+    at: Option<DateTime<Utc>>,
+) -> Result<Vec<LinkRow>, AppError> {
+    let (keys, entities, attributes) = bound(nodes);
+    sqlx::query_as(&format!(
+        "SELECT {LINK_COLUMNS} FROM {LINKS} l WHERE {HELD} AND ({condition}) \
+          ORDER BY l.from_kind, l.from_ref, l.to_entity, l.to_attribute LIMIT {MAX_LINK_ROWS}"
+    ))
+    .bind(at)
+    .bind(keys)
+    .bind(entities)
+    .bind(attributes)
+    .fetch_all(conn)
+    .await
+    .map_err(AppError::internal)
+}
+
+/// The links into `nodes`.
+async fn into(
+    conn: &mut PgConnection,
+    nodes: &[NodeRef],
+    at: Option<DateTime<Utc>>,
+) -> Result<Vec<LinkRow>, AppError> {
+    read_links(
+        conn,
+        &format!("l.to_entity = ANY($2) OR ({INTO_DATA})"),
+        nodes,
+        at,
+    )
+    .await
+}
+
+/// The links upstream of `nodes`: what its definitions use, and what writes or
+/// derives its data.
+async fn upstream(
+    conn: &mut PgConnection,
+    nodes: &[NodeRef],
+    at: Option<DateTime<Utc>>,
+) -> Result<Vec<LinkRow>, AppError> {
+    read_links(
+        conn,
+        &format!(
+            "l.from_kind || ':' || l.from_ref::text = ANY($2) \
+             OR (l.edge_kind IN ('writes', 'derives') AND {INTO_DATA})"
+        ),
+        nodes,
+        at,
+    )
+    .await
+}
+
+/// The graph records a dashboard's links by its widgets: a walk from the
+/// dashboard starts at every one of them.
+async fn widgets_of(conn: &mut PgConnection, start: &NodeRef) -> Result<Vec<NodeRef>, AppError> {
+    let NodeRef::Definition { kind, id } = start else {
+        return Ok(Vec::new());
+    };
+    if kind != "dashboard" || !links::table_exists(conn, "dashboard_widget").await? {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT w.id FROM dashboard_widget w \
+           JOIN dashboard_section s ON s.id = w.section_id \
+           JOIN dashboard_page p ON p.id = s.page_id \
+          WHERE p.dashboard_id = $1 AND w.is_active = true ORDER BY w.id",
+    )
+    .bind(id)
+    .fetch_all(conn)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(ids
+        .into_iter()
+        .map(|id| NodeRef::Definition {
+            kind: kind.clone(),
+            id,
+        })
+        .collect())
+}
+
+/// The nodes a walk has found, each once, at the depth it was first met.
+#[derive(Default)]
+struct Found {
+    nodes: Vec<(NodeRef, u8)>,
+    seen: HashSet<String>,
+    /// More were met than [`MAX_NODES`].
+    full: bool,
+}
+
+impl Found {
+    /// Takes `node` in; `true` when it is new. A node beyond the limit is left
+    /// out, and `false`.
+    fn take(&mut self, node: &NodeRef, depth: u8) -> bool {
+        let key = node.key();
+        if self.seen.contains(&key) {
+            return false;
+        }
+        if self.nodes.len() >= MAX_NODES {
+            self.full = true;
+            return false;
+        }
+        self.seen.insert(key);
+        self.nodes.push((node.clone(), depth));
+        true
+    }
+
+    fn has(&self, node: &NodeRef) -> bool {
+        self.seen.contains(&node.key())
+    }
+}
+
+/// Walks the graph from `start`, as it stood at `at` (now without one).
+/// `visible` says whether the caller may see a node; a hidden node is counted
+/// and not walked through.
 #[allow(clippy::too_many_arguments)]
 pub async fn walk(
     conn: &mut PgConnection,
@@ -266,146 +385,161 @@ pub async fn walk(
     direction: Direction,
     depth: u8,
     kinds: Option<&[String]>,
-    version: Option<i64>,
+    at: Option<DateTime<Utc>>,
     visible: impl Fn(&NodeRef) -> bool,
 ) -> Result<Graph, AppError> {
-    let depth = depth.clamp(1, MAX_DEPTH);
     let allowed = |n: &NodeRef| match (n, kinds) {
         (NodeRef::Definition { kind, .. }, Some(kinds)) => kinds.iter().any(|k| k == kind),
         _ => true,
     };
-    let mut graph = Graph::default();
-    let mut seen: HashSet<String> = HashSet::from([start.key()]);
+    let mut level = vec![start.clone()];
+    level.extend(widgets_of(conn, start).await?);
+    let mut found = Found::default();
+    for node in &level {
+        found.take(node, 0);
+    }
     let mut hidden: HashSet<String> = HashSet::new();
     let mut edges: BTreeSet<GraphEdge> = BTreeSet::new();
-    let mut queue = VecDeque::from([(start.clone(), 0u8)]);
-    let label = match start {
-        NodeRef::Data { .. } => start.key(),
-        NodeRef::Definition { .. } => String::new(),
-    };
-    graph.nodes.push(Node {
-        key: start.key(),
-        node: start.clone(),
-        label,
-        depth: 0,
-        reads_personal: false,
-    });
-    while let Some((node, at)) = queue.pop_front() {
-        if at >= depth {
-            continue;
+    // The names the links carry, for a definition that is gone.
+    let mut given: HashMap<String, String> = HashMap::new();
+    let mut truncated = false;
+    for step in 1..=depth.clamp(1, MAX_DEPTH) {
+        if level.is_empty() {
+            break;
         }
         let rows = match direction {
-            Direction::Down => edges_into(conn, &node, version).await?,
-            Direction::Up => edges_from(conn, &node, version).await?,
+            Direction::Down => into(conn, &level, at).await?,
+            Direction::Up => upstream(conn, &level, at).await?,
         };
-        for (from_kind, from_ref, from_label, to_kind, to_ref, to_entity, to_attr, kind, conf) in
-            rows
-        {
-            let source = NodeRef::Definition {
-                kind: from_kind,
-                id: from_ref,
+        truncated |= rows.len() >= MAX_LINK_ROWS;
+        let here: HashSet<String> = level.iter().map(NodeRef::key).collect();
+        let mut next = Vec::new();
+        for row in rows {
+            let (source, target) = (row.source(), row.target());
+            // Up from a definition is what it uses; every other way is who
+            // uses the data or the definition.
+            let (reached, near) = if direction == Direction::Up && here.contains(&source.key()) {
+                (&target, &source)
+            } else {
+                (&source, &target)
             };
-            let target = NodeRef::target(&to_kind, to_ref, &to_entity, &to_attr);
-            let (next, next_label) = match direction {
-                // Down from data or a definition: the definition using it.
-                Direction::Down => (source.clone(), from_label),
-                // Up from a definition: what it uses; up from data: who
-                // writes it.
-                Direction::Up => match &node {
-                    NodeRef::Definition { .. } => (target.clone(), target.key()),
-                    NodeRef::Data { .. } => (source.clone(), from_label),
-                },
-            };
-            if !allowed(&next) {
+            if !allowed(reached) {
                 continue;
             }
-            let key = next.key();
-            if !visible(&next) {
-                hidden.insert(key);
+            // What is in the answer already may stand at the end of an edge: the
+            // start is the caller's own word.
+            let unseen = [reached, near]
+                .into_iter()
+                .find(|n| !found.has(n) && !visible(n));
+            if let Some(unseen) = unseen {
+                hidden.insert(unseen.key());
                 continue;
             }
-            edges.insert(GraphEdge {
-                from: source.key(),
-                to: target.key(),
-                edge_kind: kind,
-                confidence: conf,
-            });
-            if seen.insert(key.clone()) {
-                if graph.nodes.len() >= MAX_NODES {
-                    graph.truncated = true;
-                    continue;
-                }
-                graph.nodes.push(Node {
+            // The attribute of the entity the walk is at, or the entity of the
+            // attribute: the near end of the edge belongs in the answer too.
+            found.take(near, step - 1);
+            if found.take(reached, step) {
+                next.push(reached.clone());
+            }
+            if found.has(near) && found.has(reached) {
+                edges.insert(row.edge());
+            }
+            given.entry(source.key()).or_insert(row.from_label);
+        }
+        level = next;
+    }
+    let nodes: Vec<NodeRef> = found.nodes.iter().map(|(node, _)| node.clone()).collect();
+    let mut names = links::names(conn, &nodes).await?;
+    let personal = personal_among(conn, &nodes, at).await?;
+    Ok(Graph {
+        nodes: found
+            .nodes
+            .into_iter()
+            .map(|(node, depth)| {
+                let key = node.key();
+                let name = names.remove(&key).unwrap_or_default();
+                Node {
+                    label: name.label_or(given.remove(&key).unwrap_or_default()),
+                    part_of: name.part_of,
+                    depth,
+                    personal: personal.contains(&key),
                     key,
-                    node: next.clone(),
-                    label: next_label,
-                    depth: at + 1,
-                    reads_personal: false,
-                });
-                queue.push_back((next, at + 1));
-            }
-        }
-    }
-    flag_personal(conn, &mut graph.nodes, version).await?;
-    graph.hidden = hidden.difference(&seen).count();
-    graph.edges = edges.into_iter().collect();
-    Ok(graph)
+                    node,
+                }
+            })
+            .collect(),
+        edges: edges.into_iter().collect(),
+        hidden: hidden.len(),
+        truncated: truncated || found.full,
+    })
 }
 
-/// Marks the definitions that use a personal attribute.
-async fn flag_personal(
+/// The keys of the `nodes` about people: an attribute that holds personal
+/// data, a definition that uses one.
+async fn personal_among(
     conn: &mut PgConnection,
-    nodes: &mut [Node],
-    version: Option<i64>,
-) -> Result<(), AppError> {
-    let ids: Vec<Uuid> = nodes
-        .iter()
-        .filter_map(|n| match &n.node {
-            NodeRef::Definition { id, .. } => Some(*id),
-            NodeRef::Data { .. } => None,
-        })
-        .collect();
-    if ids.is_empty() {
-        return Ok(());
-    }
-    let personal: Vec<Uuid> = sqlx::query_scalar(&format!(
-        "SELECT DISTINCT e.from_ref FROM {EDGES_AT} e \
-           JOIN entity_info ei ON ei.logicalname = e.to_entity \
-           JOIN attribute_info a ON a.entity_ref = ei.id AND a.logicalname = e.to_attribute \
-          WHERE e.from_ref = ANY($2) AND a.data_classification <> 'general'"
+    nodes: &[NodeRef],
+    at: Option<DateTime<Utc>>,
+) -> Result<HashSet<String>, AppError> {
+    let (keys, entities, attributes) = bound(nodes);
+    let found: Vec<String> = sqlx::query_scalar(&format!(
+        "SELECT DISTINCT l.from_kind || ':' || l.from_ref::text \
+           FROM {LINKS} l \
+           JOIN entity_info e ON e.logicalname = l.to_entity \
+           JOIN attribute_info a ON a.entity_ref = e.id AND a.logicalname = l.to_attribute \
+          WHERE {HELD} AND l.from_kind || ':' || l.from_ref::text = ANY($2) AND {PERSONAL} \
+         UNION \
+         SELECT 'entity:' || e.logicalname || '.' || a.logicalname \
+           FROM unnest($3::text[], $4::text[]) AS n(entity, attribute) \
+           JOIN entity_info e ON e.logicalname = n.entity \
+           JOIN attribute_info a ON a.entity_ref = e.id AND a.logicalname = n.attribute \
+          WHERE {PERSONAL}",
+        PERSONAL = Sensitivity::FIELD_IS_PERSONAL
     ))
-    .bind(version)
-    .bind(&ids)
+    .bind(at)
+    .bind(keys)
+    .bind(entities)
+    .bind(attributes)
     .fetch_all(conn)
     .await
     .map_err(AppError::internal)?;
-    let personal: HashSet<Uuid> = personal.into_iter().collect();
-    for node in nodes {
-        if let NodeRef::Definition { id, .. } = &node.node {
-            node.reads_personal = personal.contains(id);
-        }
-    }
-    Ok(())
+    Ok(found.into_iter().collect())
 }
 
-async fn edges_at(conn: &mut PgConnection, version: i64) -> Result<BTreeSet<GraphEdge>, AppError> {
-    let rows: Vec<EdgeRow> = sqlx::query_as(&format!(
-        "SELECT from_kind, from_ref, from_label, to_kind, to_ref, to_entity, to_attribute, \
-                edge_kind, confidence FROM {EDGES_AT} e"
-    ))
-    .bind(Some(version))
-    .fetch_all(conn)
-    .await
-    .map_err(AppError::internal)?;
-    Ok(rows
+/// What `keys` are called: every end of `edges`, each once. `given` holds the
+/// names the links carry, for a definition that is gone.
+async fn names_of(
+    conn: &mut PgConnection,
+    nodes: BTreeMap<String, NodeRef>,
+    given: &HashMap<String, String>,
+) -> Result<Vec<NodeName>, AppError> {
+    let refs: Vec<NodeRef> = nodes.values().cloned().collect();
+    let mut names = links::names(conn, &refs).await?;
+    Ok(nodes
         .into_iter()
-        .map(|(fk, fr, _, tk, tr, te, ta, kind, conf)| GraphEdge {
-            from: NodeRef::Definition { kind: fk, id: fr }.key(),
-            to: NodeRef::target(&tk, tr, &te, &ta).key(),
-            edge_kind: kind,
-            confidence: conf,
+        .map(|(key, node)| {
+            let name = names.remove(&key).unwrap_or_default();
+            NodeName {
+                label: name.label_or(given.get(&key).cloned().unwrap_or_default()),
+                part_of: name.part_of,
+                key,
+                node,
+            }
         })
         .collect())
+}
+
+/// The ends of `rows` by key, and the names the links carry.
+fn ends(rows: &[LinkRow]) -> (BTreeMap<String, NodeRef>, HashMap<String, String>) {
+    let mut nodes = BTreeMap::new();
+    let mut given = HashMap::new();
+    for row in rows {
+        for node in [row.source(), row.target()] {
+            nodes.insert(node.key(), node);
+        }
+        given.insert(row.source().key(), row.from_label.clone());
+    }
+    (nodes, given)
 }
 
 /// L5-T6: one edge of the whole graph, as an export reads it.
@@ -428,85 +562,181 @@ const EXPORT_READ_LIMIT: usize = MAX_EXPORT_EDGES + 1;
 /// L5-T6: every edge of the current graph, up to [`MAX_EXPORT_EDGES`];
 /// `true` when there were more.
 pub async fn all_edges(conn: &mut PgConnection) -> Result<(Vec<Edge>, bool), AppError> {
-    let sql = format!(
-        "SELECT from_kind, from_ref, from_label, to_kind, to_ref, to_entity, to_attribute, \
-                edge_kind, confidence FROM {EDGES_AT} e \
-          ORDER BY from_kind, from_ref, to_entity, to_attribute LIMIT {EXPORT_READ_LIMIT}"
-    );
-    let rows: Vec<EdgeRow> = sqlx::query_as(&sql)
-        .bind(None::<i64>)
-        .fetch_all(conn)
-        .await
-        .map_err(AppError::internal)?;
+    let mut rows: Vec<LinkRow> = sqlx::query_as(&format!(
+        "SELECT {LINK_COLUMNS} FROM {LINKS} l WHERE l.replaced_at IS NULL \
+          ORDER BY l.from_kind, l.from_ref, l.to_entity, l.to_attribute \
+          LIMIT {EXPORT_READ_LIMIT}"
+    ))
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(AppError::internal)?;
     let truncated = rows.len() > MAX_EXPORT_EDGES;
+    rows.truncate(MAX_EXPORT_EDGES);
+    let sources: BTreeMap<String, NodeRef> = rows
+        .iter()
+        .map(|row| (row.source().key(), row.source()))
+        .collect();
+    let names = links::names(conn, &sources.into_values().collect::<Vec<_>>()).await?;
     Ok((
         rows.into_iter()
-            .take(MAX_EXPORT_EDGES)
-            .map(
-                |(
-                    from_kind,
-                    from_ref,
-                    from_label,
-                    to_kind,
-                    to_ref,
-                    to_entity,
-                    to_attribute,
-                    edge_kind,
-                    confidence,
-                )| Edge {
-                    from: NodeRef::Definition {
-                        kind: from_kind,
-                        id: from_ref,
-                    },
-                    from_label,
-                    to: NodeRef::target(&to_kind, to_ref, &to_entity, &to_attribute),
-                    edge_kind,
-                    confidence,
-                },
-            )
+            .map(|row| {
+                let from = row.source();
+                let name = names.get(&from.key()).cloned().unwrap_or_default();
+                Edge {
+                    to: row.target(),
+                    from_label: name.label_or(row.from_label),
+                    from,
+                    edge_kind: row.edge_kind,
+                    confidence: row.confidence,
+                }
+            })
             .collect(),
         truncated,
     ))
 }
 
-/// The edges added and removed between two versions.
+/// One link that began or ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[schema(as = LineageChange)]
+pub struct Change {
+    /// The definition that uses `to`.
+    pub from: String,
+    pub to: String,
+    pub edge_kind: String,
+    pub confidence: String,
+    /// `true`: it began to; `false`: it stopped.
+    pub added: bool,
+    pub at: DateTime<Utc>,
+}
+
+/// What changed in the graph between two moments.
 #[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
+#[schema(as = LineageComparison)]
 pub struct Comparison {
-    pub from: i64,
-    pub to: i64,
-    pub added: Vec<GraphEdge>,
-    pub removed: Vec<GraphEdge>,
+    pub since: DateTime<Utc>,
+    pub until: DateTime<Utc>,
+    /// The latest first.
+    pub changes: Vec<Change>,
+    /// What both ends of those links are called.
+    pub nodes: Vec<NodeName>,
+    /// There were more changes than were read.
     pub truncated: bool,
 }
 
-/// Compares the graph at `from` with the graph at `to`.
-pub async fn compare(conn: &mut PgConnection, from: i64, to: i64) -> Result<Comparison, AppError> {
-    let before = edges_at(conn, from).await?;
-    let after = edges_at(conn, to).await?;
-    let mut out = Comparison {
-        from,
-        to,
-        ..Comparison::default()
+/// A link that held at only one of two moments, and when that changed.
+#[derive(sqlx::FromRow)]
+struct ChangedRow {
+    #[sqlx(flatten)]
+    link: LinkRow,
+    added: bool,
+    changed_at: DateTime<Utc>,
+}
+
+/// What began and what ended between `since` and `until`. A link that ended
+/// and began again in between did not change.
+pub async fn compare(
+    conn: &mut PgConnection,
+    since: DateTime<Utc>,
+    until: DateTime<Utc>,
+) -> Result<Comparison, AppError> {
+    // Whatever held at both moments was neither made nor replaced in between.
+    let rows: Vec<ChangedRow> = sqlx::query_as(&format!(
+        "SELECT {LINK_COLUMNS}, l.created_at > $1 AS added, \
+                CASE WHEN l.created_at > $1 THEN l.created_at ELSE l.replaced_at END AS changed_at \
+           FROM {LINKS} l \
+          WHERE (l.created_at <= $1 AND l.replaced_at > $1 AND l.replaced_at <= $2) \
+             OR (l.created_at > $1 AND l.created_at <= $2 \
+                 AND (l.replaced_at IS NULL OR l.replaced_at > $2)) \
+          ORDER BY changed_at DESC, l.from_kind, l.from_ref, l.to_entity, l.to_attribute \
+          LIMIT {MAX_LINK_ROWS}"
+    ))
+    .bind(since)
+    .bind(until)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(AppError::internal)?;
+    let mut truncated = rows.len() >= MAX_LINK_ROWS;
+    let sides = |added: bool| -> HashSet<GraphEdge> {
+        rows.iter()
+            .filter(|row| row.added == added)
+            .map(|row| row.link.edge())
+            .collect()
     };
-    out.added = after.difference(&before).cloned().collect();
-    out.removed = before.difference(&after).cloned().collect();
-    if out.added.len() > MAX_ITEMS || out.removed.len() > MAX_ITEMS {
-        out.truncated = true;
-        out.added.truncate(MAX_ITEMS);
-        out.removed.truncate(MAX_ITEMS);
+    let (began, ended) = (sides(true), sides(false));
+    let mut kept: Vec<ChangedRow> = Vec::new();
+    for row in rows {
+        let other = if row.added { &ended } else { &began };
+        if other.contains(&row.link.edge()) {
+            continue;
+        }
+        if kept.len() >= MAX_ITEMS {
+            truncated = true;
+            break;
+        }
+        kept.push(row);
     }
-    Ok(out)
+    let changes = kept
+        .iter()
+        .map(|row| {
+            let edge = row.link.edge();
+            Change {
+                from: edge.from,
+                to: edge.to,
+                edge_kind: edge.edge_kind,
+                confidence: edge.confidence,
+                added: row.added,
+                at: row.changed_at,
+            }
+        })
+        .collect();
+    let links: Vec<LinkRow> = kept.into_iter().map(|row| row.link).collect();
+    let (nodes, given) = ends(&links);
+    Ok(Comparison {
+        since,
+        until,
+        changes,
+        nodes: names_of(conn, nodes, &given).await?,
+        truncated,
+    })
+}
+
+/// An attribute no definition uses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema, sqlx::FromRow)]
+#[schema(as = LineageUnusedAttribute)]
+pub struct UnusedAttribute {
+    pub entity: String,
+    pub attribute: String,
+    pub entity_name: String,
+    pub attribute_name: String,
+}
+
+impl UnusedAttribute {
+    /// Named in the reader's language.
+    pub fn read_by(&mut self, names: &ReaderNames<'_>) {
+        self.entity_name = names.entity(&self.entity, std::mem::take(&mut self.entity_name));
+        self.attribute_name = names.field(
+            &self.entity,
+            &self.attribute,
+            std::mem::take(&mut self.attribute_name),
+        );
+    }
 }
 
 /// What needs tidying in the graph.
 #[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
+#[schema(as = LineageCleanup)]
 pub struct Cleanup {
-    /// Edges to an entity or attribute that no longer exists.
+    /// Links to data or to a definition that is no longer there.
     pub dangling: Vec<GraphEdge>,
     /// Definitions that, through other definitions, depend on themselves.
     pub cycles: Vec<Vec<String>>,
-    /// Active attributes no definition uses, as `entity.attribute`.
-    pub unused_attributes: Vec<String>,
+    /// Attributes this deployment added that no definition uses: the ones it
+    /// may take away.
+    pub unused_attributes: Vec<UnusedAttribute>,
+    /// What the ends of the links and the steps of the cycles are called.
+    pub nodes: Vec<NodeName>,
+    /// One of the lists is longer than was read.
+    pub truncated: bool,
 }
 
 /// The cycles among definition-to-definition edges, each listed once.
@@ -548,59 +778,96 @@ pub fn find_cycles(edges: &[(String, String)]) -> Vec<Vec<String>> {
     cycles.into_iter().collect()
 }
 
-/// The graph's dangling edges, cycles and unused attributes.
+/// Whether the data a link `l` names is gone. An entity that carries metadata
+/// is gone when it was retired; one without is there as long as its table is (a
+/// log, a partition). The same goes for an attribute and its column. A link of
+/// a metadata object that still shows an id found nothing under it.
+const DATA_IS_GONE: &str = "CASE \
+     WHEN l.to_entity LIKE 'entity:%' OR l.to_entity LIKE 'attribute:%' THEN true \
+     WHEN position(':' in l.to_entity) > 0 THEN false \
+     WHEN e.id IS NOT NULL AND e.is_active IS FALSE THEN true \
+     WHEN e.id IS NULL AND to_regclass(quote_ident(l.to_entity)) IS NULL THEN true \
+     WHEN l.to_attribute = '' THEN false \
+     WHEN a.id IS NOT NULL THEN a.is_active IS FALSE \
+     ELSE NOT EXISTS (SELECT 1 FROM pg_attribute c \
+                       WHERE c.attrelid = to_regclass(quote_ident(l.to_entity)) \
+                         AND c.attname = l.to_attribute AND c.attnum > 0 AND NOT c.attisdropped) \
+     END";
+
+/// The graph's dangling links, cycles and unused attributes.
 pub async fn cleanup(conn: &mut PgConnection) -> Result<Cleanup, AppError> {
-    let dangling: Vec<EdgeRow> = sqlx::query_as(&format!(
-        "SELECT from_kind, from_ref, from_label, to_kind, to_ref, to_entity, to_attribute, \
-                edge_kind, confidence FROM metadata_reference e \
-          WHERE e.to_kind = 'entity' AND position(':' in e.to_entity) = 0 \
-            AND (NOT EXISTS (SELECT 1 FROM entity_info ei WHERE ei.logicalname = e.to_entity \
-                               AND (ei.is_active IS NULL OR ei.is_active)) \
-                 OR (e.to_attribute <> '' AND NOT EXISTS ( \
-                     SELECT 1 FROM entity_info ei JOIN attribute_info a ON a.entity_ref = ei.id \
-                      WHERE ei.logicalname = e.to_entity AND a.logicalname = e.to_attribute \
-                        AND (a.is_active IS NULL OR a.is_active)))) \
-          ORDER BY e.to_entity, e.to_attribute LIMIT {MAX_ITEMS}"
+    let mut dangling: Vec<LinkRow> = sqlx::query_as(&format!(
+        "SELECT {LINK_COLUMNS} FROM {LINKS} l \
+           LEFT JOIN entity_info e ON e.logicalname = l.to_entity \
+           LEFT JOIN attribute_info a ON a.entity_ref = e.id AND a.logicalname = l.to_attribute \
+          WHERE l.replaced_at IS NULL AND l.to_kind = 'entity' AND {DATA_IS_GONE} \
+          ORDER BY l.to_entity, l.to_attribute, l.from_kind, l.from_ref LIMIT {MAX_ITEMS}"
     ))
     .fetch_all(&mut *conn)
     .await
     .map_err(AppError::internal)?;
-    let links: Vec<EdgeRow> = sqlx::query_as(&format!(
-        "SELECT from_kind, from_ref, from_label, to_kind, to_ref, to_entity, to_attribute, \
-                edge_kind, confidence FROM metadata_reference e \
-          WHERE e.to_kind <> 'entity' OR position(':' in e.to_entity) > 0 \
-          LIMIT {MAX_LINK_ROWS}"
+    let between: Vec<LinkRow> = sqlx::query_as(&format!(
+        "SELECT {LINK_COLUMNS} FROM {LINKS} l \
+          WHERE l.replaced_at IS NULL AND position(':' in l.to_entity) > 0 \
+            AND l.to_entity NOT LIKE 'entity:%' AND l.to_entity NOT LIKE 'attribute:%' \
+          ORDER BY l.from_kind, l.from_ref, l.to_entity LIMIT {MAX_LINK_ROWS}"
     ))
     .fetch_all(&mut *conn)
     .await
     .map_err(AppError::internal)?;
-    let unused: Vec<String> = sqlx::query_scalar(&format!(
-        "SELECT ei.logicalname || '.' || a.logicalname \
-           FROM attribute_info a JOIN entity_info ei ON ei.id = a.entity_ref \
-          WHERE (a.is_active IS NULL OR a.is_active) AND (ei.is_active IS NULL OR ei.is_active) \
-            AND NOT EXISTS (SELECT 1 FROM metadata_reference r \
-                             WHERE r.to_entity = ei.logicalname \
-                               AND (r.to_attribute = a.logicalname OR r.to_attribute = '')) \
-          ORDER BY 1 LIMIT {MAX_ITEMS}"
+    let unused_attributes: Vec<UnusedAttribute> = sqlx::query_as(&format!(
+        "WITH used AS MATERIALIZED ( \
+             SELECT DISTINCT l.to_entity, l.to_attribute FROM {LINKS} l \
+              WHERE l.replaced_at IS NULL AND NOT (l.by_id AND l.to_attribute = '')) \
+         SELECT e.logicalname::text AS entity, a.logicalname::text AS attribute, \
+                COALESCE(e.name, e.logicalname)::text AS entity_name, \
+                COALESCE(a.name, a.logicalname)::text AS attribute_name \
+           FROM attribute_info a JOIN entity_info e ON e.id = a.entity_ref \
+          WHERE a.is_active IS NOT FALSE AND e.is_active IS NOT FALSE \
+            AND a.owner_layer IN ('project', 'customer') \
+            AND NOT EXISTS (SELECT 1 FROM used u WHERE u.to_entity = e.logicalname \
+                               AND u.to_attribute IN ('', a.logicalname)) \
+          ORDER BY e.logicalname, a.logicalname LIMIT {MAX_ITEMS}"
     ))
     .fetch_all(&mut *conn)
     .await
     .map_err(AppError::internal)?;
-    let edge = |(fk, fr, _, tk, tr, te, ta, kind, conf): EdgeRow| GraphEdge {
-        from: NodeRef::Definition { kind: fk, id: fr }.key(),
-        to: NodeRef::target(&tk, tr, &te, &ta).key(),
-        edge_kind: kind,
-        confidence: conf,
-    };
-    let pairs: Vec<(String, String)> = links
-        .into_iter()
-        .map(edge)
-        .map(|e| (e.from, e.to))
+    let mut truncated = dangling.len() >= MAX_ITEMS
+        || between.len() >= MAX_LINK_ROWS
+        || unused_attributes.len() >= MAX_ITEMS;
+    let pairs: Vec<(String, String)> = between
+        .iter()
+        .map(|row| (row.source().key(), row.target().key()))
         .collect();
+    let cycles = find_cycles(&pairs);
+    // A link to a definition is dangling when nothing is found under its id.
+    let (targets, _) = ends(&between);
+    let there = links::names(conn, &targets.into_values().collect::<Vec<_>>()).await?;
+    let on_a_cycle: HashSet<&String> = cycles.iter().flatten().collect();
+    let mut on_cycles: Vec<LinkRow> = Vec::new();
+    for row in between {
+        let target = row.target();
+        if links::named_by_table(&target) && !there.contains_key(&target.key()) {
+            if dangling.len() < MAX_ITEMS {
+                dangling.push(row);
+            } else {
+                truncated = true;
+            }
+        } else if on_a_cycle.contains(&row.source().key()) {
+            on_cycles.push(row);
+        }
+    }
+    let edges = dangling.iter().map(LinkRow::edge).collect();
+    let (mut nodes, given) = ends(&dangling);
+    let (cycle_nodes, cycle_given) = ends(&on_cycles);
+    nodes.extend(cycle_nodes);
+    let given = given.into_iter().chain(cycle_given).collect();
     Ok(Cleanup {
-        dangling: dangling.into_iter().map(edge).collect(),
-        cycles: find_cycles(&pairs),
-        unused_attributes: unused,
+        dangling: edges,
+        nodes: names_of(conn, nodes, &given).await?,
+        cycles,
+        unused_attributes,
+        truncated,
     })
 }
 

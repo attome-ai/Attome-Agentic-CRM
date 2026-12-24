@@ -1,91 +1,93 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { LangService, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { LangService, LocalFormat, TranslatePipe, compareText } from '@attome/base';
 import { MessageComponent } from '@attome/base/ui';
-import type { ApiError } from '@attome/base';
-import { DefinitionKindPipe, LineageService, type ImpactChange, type ImpactReport } from '@attome/xrm/core/admin/data';
+import { answerTo } from '@attome/xrm/core/query/data';
+
+import { type Thing, thingOf } from './lineage-rows';
+import { LineageWords } from './lineage-words';
+import { type ImpactBreaking, type ImpactChange, LineageService } from './lineage.service';
+
+/** The most lines shown before a person asks for all of them. */
+const BRIEF = 10;
+
+interface Affected extends Thing { depth: number; direct: boolean }
 
 /**
- * L5-T7: the impact of a draft change, shown in the change's preview
- * (`GET /api/v1/admin/lineage/impact`): the definitions it would break
- * first (a deleted or retyped attribute that a dashboard, metric or model
- * reads and no field hook adjusts; the server refuses the change with the
- * same list), then every definition downstream of it by depth. Items the
- * caller may not see are only counted.
+ * What a change to a record type or a field does to everything that uses it,
+ * shown before the change is made: first what would stop working (the server
+ * refuses such a change), then all that uses it, the nearest first.
  */
 @Component({
   selector: 'xrm-lineage-impact',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DefinitionKindPipe, MessageComponent, TranslatePipe],
+  imports: [MessageComponent, TranslatePipe],
   template: `
     <section class="field-stack" aria-labelledby="impact-title" data-impact>
-      <h3 id="impact-title">{{ 'governance.lineage.impact.title' | translate }}</h3>
-      @if (loading()) {
-        <base-message kind="loading" [rows]="2" />
-      } @else if (error(); as message) {
-        <base-message kind="error" [text]="message" (retry)="load(entity(), attribute(), change())" />
-      } @else if (report(); as r) {
-        @if (r.breaking.length) {
+      <h3 id="impact-title">{{ 'lineage.impact.title' | translate }}</h3>
+      @if (report(); as found) {
+        @if (breaking().length) {
           <div class="notice" data-tone="danger" role="alert">
             <i class="las la-exclamation-circle" aria-hidden="true"></i>
             <div>
-              {{ 'governance.lineage.impact.breaking' | translate: { count: r.breaking.length } }}
-              <ul data-impact-breaking>@for (one of r.breaking; track one.from_kind + one.from_ref) { <li><span class="badge">{{ one.from_kind | definitionKind }}</span> {{ one.from_label }}</li> }</ul>
+              {{ words.count('impact.breaking', breaking().length) }}
+              <ul data-impact-breaking>@for (one of breaking(); track one.key) { <li>{{ one.label }} <span class="badge">{{ words.kind(one) }}</span></li> }</ul>
             </div>
           </div>
         }
-        @if (r.affected.length) {
-          <p>{{ 'governance.lineage.impact.affected' | translate: { count: r.affected.length } }}</p>
+        @if (affected().length) {
+          <p>{{ words.count('impact.affected', affected().length) }}</p>
           <ul class="row-list" data-impact-affected>
-            @for (one of affected(); track one.from_kind + one.from_ref) {
-              <li><span class="row-text">{{ one.from_label }}
-                <span class="row-note">{{ (one.depth === 1 ? 'governance.lineage.impact.direct' : 'governance.lineage.impact.indirect') | translate: { depth: one.depth } }}
-                  @if (!one.attribute_level) { · {{ 'governance.lineage.impact.entityLevel' | translate }} }</span></span>
-                <span class="badge">{{ one.from_kind | definitionKind }}</span></li>
+            @for (one of drawn(); track one.key) {
+              <li><span class="row-text">{{ one.label }}
+                <span class="row-note">{{ one.depth > 1 ? words.count('impact.away', one.depth) : ((one.direct ? 'lineage.impact.direct' : 'lineage.impact.wholeType') | translate) }}</span></span>
+                <span class="badge">{{ words.kind(one) }}</span></li>
             }
           </ul>
-        } @else {
-          <p class="muted" data-impact-none>{{ 'governance.lineage.impact.none' | translate }}</p>
-        }
-        @if (r.hidden > 0) { <p class="hint">{{ 'governance.lineage.impact.hidden' | translate: { count: r.hidden } }}</p> }
-      }
+          @if (drawn().length < affected().length) { <button type="button" class="btn-text" data-impact-all (click)="all.set(true)">{{ 'lineage.impact.all' | translate: { n: format.number(affected().length) } }}</button> }
+        } @else { <p class="muted" data-impact-none>{{ 'lineage.impact.none' | translate }}</p> }
+        @if (found.hidden) { <p class="hint" data-impact-hidden>{{ words.count('hidden', found.hidden) }}</p> }
+      } @else if (found.error(); as text) {
+        <base-message kind="error" [text]="text" (retry)="turn.set(turn() + 1)" />
+      } @else { <base-message kind="loading" [rows]="2" /> }
     </section>
   `,
 })
 export class ImpactPanelComponent {
+  private readonly service = inject(LineageService);
   private readonly lang = inject(LangService);
-  private readonly svc = inject(LineageService);
-  private readonly destroyRef = inject(DestroyRef);
+  protected readonly format = inject(LocalFormat);
+  protected readonly words = inject(LineageWords);
 
   readonly entity = input.required<string>();
   readonly attribute = input<string | null>(null);
   readonly change = input<ImpactChange>('other');
 
-  readonly report = signal<ImpactReport | null>(null);
-  readonly loading = signal(true);
-  readonly error = signal<string | null>(null);
+  protected readonly turn = signal(0);
+  private readonly asked = computed(() => ({ entity: this.entity(), attribute: this.attribute(), change: this.change() }));
+  protected readonly found = answerTo(() => ({ ...this.asked(), turn: this.turn(), locale: this.lang.intlLocale() }), ({ entity, attribute, change }) => this.service.impact(entity, attribute, change));
+  protected readonly report = computed(() => (this.found.error() ? null : this.found.value()));
+  /** Another question starts with the short list again. */
+  protected readonly all = linkedSignal({ source: this.asked, computation: () => false });
 
-  /** Direct uses first, then by depth. */
-  readonly affected = computed(() =>
-    [...(this.report()?.affected ?? [])].sort((a, b) => a.depth - b.depth || a.from_label.localeCompare(b.from_label)),
-  );
+  protected readonly breaking = computed(() => {
+    const things = (this.report()?.breaking ?? []).map(one => this.named(one));
+    return [...new Map(things.map(thing => [thing.key, thing])).values()];
+  });
+  /** A dashboard stands once for all its widgets. */
+  protected readonly affected = computed(() => {
+    const things = new Map<string, Affected>();
+    for (const one of this.report()?.affected ?? []) {
+      const thing = this.named(one);
+      const known = things.get(thing.key);
+      things.set(thing.key, { ...thing, depth: Math.min(known?.depth ?? one.depth, one.depth), direct: (known?.direct ?? false) || one.attribute_level || !this.attribute() });
+    }
+    return [...things.values()].sort((a, b) => a.depth - b.depth || compareText(a.label, b.label));
+  });
+  protected readonly drawn = computed(() => (this.all() ? this.affected() : this.affected().slice(0, BRIEF)));
 
-  constructor() {
-    effect(() => {
-      const entity = this.entity();
-      const attribute = this.attribute();
-      const change = this.change();
-      untracked(() => this.load(entity, attribute, change));
-    });
-  }
-
-  load(entity: string, attribute: string | null, change: ImpactChange): void {
-    this.loading.set(true);
-    this.error.set(null);
-    this.svc.impact(entity, attribute, change).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: r => { this.report.set(r); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
-    });
+  private named({ from_kind, from_ref, from_label, part_of }: ImpactBreaking): Thing {
+    const thing = thingOf({ key: `${from_kind}:${from_ref}`, label: from_label, part_of });
+    return { ...thing, label: this.words.name(thing) };
   }
 }

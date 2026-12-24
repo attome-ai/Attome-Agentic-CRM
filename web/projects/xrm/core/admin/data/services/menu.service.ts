@@ -128,6 +128,9 @@ export class MenuService {
     });
   }
 
+  /** Whether this person's menu holds the page at `address`, or the list it belongs to. */
+  offers(address: string): boolean { return trailTo(this.all(), address).length > 0; }
+
   /** The menu's name for the list of `entity` ("Opportunities"), when it holds one. */
   listName(entity: string): string | null {
     return this.pages().find(page => listedType(page.route) === entity)?.name ?? null;
